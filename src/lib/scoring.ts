@@ -1,0 +1,123 @@
+import type { Question, QuestionOutcome, QuestionType } from '../types'
+
+export interface ScoreResult {
+  outcome: QuestionOutcome
+  earnedScore: number
+  maxScore: number
+  label: string
+}
+
+export function normalizeOptionIds(ids: readonly string[] | undefined | null): string[] {
+  if (!ids || ids.length === 0) return []
+  const unique = new Set<string>()
+  for (const id of ids) {
+    const cleaned = String(id).trim().toUpperCase()
+    if (cleaned) unique.add(cleaned)
+  }
+  return Array.from(unique).sort()
+}
+
+function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, idx) => v === b[idx])
+}
+
+/**
+ * Scores a single or multiple choice question following official 一消 / 注安 rules:
+ * - Single choice: max 1.0 pt; supports optional `acceptedAnswerSets` (e.g. [["A"],["D"]]).
+ * - Multiple choice: max 2.0 pts; exact match = 2.0, strict non-empty subset = 0.5 * count (omission),
+ *   any wrong option = 0 (wrong).
+ * - Empty selection = skipped (0 pts).
+ */
+export function scoreAnswer(
+  type: QuestionType,
+  selectedRaw: readonly string[],
+  correctRaw: readonly string[],
+  acceptedAnswerSets?: readonly (readonly string[])[],
+): ScoreResult {
+  const maxScore = type === 'multiple_choice' ? 2 : 1
+  const selected = normalizeOptionIds(selectedRaw)
+  if (selected.length === 0) {
+    return { outcome: 'skipped', earnedScore: 0, maxScore, label: '未作答' }
+  }
+
+  const candidateSets: string[][] =
+    acceptedAnswerSets && acceptedAnswerSets.length > 0
+      ? acceptedAnswerSets.map((s) => normalizeOptionIds(s)).filter((s) => s.length > 0)
+      : [normalizeOptionIds(correctRaw)]
+
+  if (type === 'single_choice') {
+    const matched = candidateSets.some((set) => arraysEqual(selected, set))
+    return matched
+      ? { outcome: 'correct', earnedScore: 1, maxScore: 1, label: '正确' }
+      : { outcome: 'wrong', earnedScore: 0, maxScore: 1, label: '错选' }
+  }
+
+  // Multiple choice: check exact match against any accepted set first
+  if (candidateSets.some((set) => arraysEqual(selected, set))) {
+    return { outcome: 'correct', earnedScore: 2, maxScore: 2, label: '全对' }
+  }
+
+  // Check strict subset (omission / 少选): every selected option must be in a valid answer set
+  const isOmission = candidateSets.some(
+    (set) => selected.length < set.length && selected.every((opt) => set.includes(opt)),
+  )
+  if (isOmission) {
+    const earned = Math.min(maxScore, selected.length * 0.5)
+    return {
+      outcome: 'omission',
+      earnedScore: earned,
+      maxScore: 2,
+      label: `少选（+${earned}分）`,
+    }
+  }
+
+  return { outcome: 'wrong', earnedScore: 0, maxScore: 2, label: '错选' }
+}
+
+export function scoreQuestion(question: Question, selectedRaw: readonly string[]): ScoreResult {
+  return scoreAnswer(
+    question.type,
+    selectedRaw,
+    question.correctOptionIds,
+    question.acceptedAnswerSets,
+  )
+}
+
+export function formatCorrectAnswer(
+  correctOptionIds: readonly string[],
+  acceptedAnswerSets?: readonly (readonly string[])[],
+): string {
+  if (acceptedAnswerSets && acceptedAnswerSets.length > 1) {
+    return acceptedAnswerSets.map((set) => normalizeOptionIds(set).join('')).join(' 或 ')
+  }
+  return normalizeOptionIds(correctOptionIds).join('')
+}
+
+/**
+ * Highlights negative question-direction phrases in Chinese exam stems
+ * so the learner never misreads reverse questions.
+ */
+const NEGATIVE_DIRECTION_RE =
+  /(错误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不满足|不具备|不具有|不适用|不要求|不应|不得|不能|不宜|无须|无需|可不|未达到|未按|存在.{0,4}隐患|做法中.{0,3}错误)/g
+
+export interface StemSegment {
+  text: string
+  highlight: boolean
+}
+
+export function splitStemDirections(text: string): StemSegment[] {
+  const segments: StemSegment[] = []
+  let lastIndex = 0
+  for (const match of text.matchAll(NEGATIVE_DIRECTION_RE)) {
+    const idx = match.index ?? 0
+    if (idx > lastIndex) {
+      segments.push({ text: text.slice(lastIndex, idx), highlight: false })
+    }
+    segments.push({ text: match[0], highlight: true })
+    lastIndex = idx + match[0].length
+  }
+  if (lastIndex < text.length) {
+    segments.push({ text: text.slice(lastIndex), highlight: false })
+  }
+  return segments.length > 0 ? segments : [{ text, highlight: false }]
+}

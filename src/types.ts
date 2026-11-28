@@ -1,0 +1,176 @@
+export type QuestionType = 'single_choice' | 'multiple_choice'
+
+export interface QuestionOption {
+  id: string
+  text: string
+  imagePath?: string
+}
+
+export interface QuestionNotice {
+  level: 'substantive_issue' | 'source_pending' | 'verification_pending' | string
+  label: string
+  detail: string
+}
+
+export interface KnowledgePoint {
+  id: number
+  code: string
+  title: string
+  kind: 'section' | 'topic' | string
+  group: string
+  sourceTitle: string
+  pageStart: number | null
+  pageEnd: number | null
+}
+
+export interface Question {
+  id: number
+  canonicalId: number
+  sourceKey: string
+  year: string
+  questionNo: number
+  sourceLabel: string
+  type: QuestionType
+  stem: string
+  options: QuestionOption[]
+  correctOptionIds: string[]
+  acceptedAnswerSets?: string[][]
+  explanation: string
+  kpIds: number[]
+  imagePaths?: string[]
+  isolated?: boolean
+  notice?: QuestionNotice
+}
+
+export interface SubjectInfo {
+  code: string
+  name: string
+  shortName: string
+  exam: string
+}
+
+export interface SubjectPack {
+  schemaVersion: number
+  exportedAt: string
+  baseline: string
+  subject: SubjectInfo
+  years: string[]
+  knowledgePoints: KnowledgePoint[]
+  questions: Question[]
+}
+
+export interface ManifestSubject extends SubjectInfo {
+  file: string
+  sha: string
+  questionCount: number
+  eligibleCount: number
+  kpCount: number
+  years: string[]
+}
+
+export interface PackManifest {
+  schemaVersion: number
+  updatedAt: string
+  subjects: ManifestSubject[]
+}
+
+export type PracticeMode = 'exam' | 'study'
+export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'all'
+export type QuestionOutcome = 'correct' | 'omission' | 'wrong' | 'skipped'
+
+export interface DraftItem {
+  selected: string[]
+  excluded: string[]
+  note: string
+  revealed?: boolean
+  updatedAt: number
+}
+
+export interface ActiveRun {
+  id: string
+  subjectCode: string
+  title: string
+  subtitle: string
+  scopeKind: RunScopeKind
+  mode: PracticeMode
+  questionIds: number[]
+  currentIndex: number
+  drafts: Record<number, DraftItem>
+  createdAt: number
+  updatedAt: number
+}
+
+export interface SettledItem {
+  questionId: number
+  canonicalId: number
+  selected: string[]
+  correctOptionIds: string[]
+  acceptedAnswerSets?: string[][]
+  outcome: QuestionOutcome
+  earnedScore: number
+  maxScore: number
+  note: string
+  noteUpdatedAt: number
+}
+
+export interface SettledRun {
+  id: string
+  subjectCode: string
+  title: string
+  subtitle: string
+  scopeKind: RunScopeKind
+  mode: PracticeMode
+  questionIds: number[]
+  items: SettledItem[]
+  totalScore: number
+  maxScore: number
+  correctCount: number
+  omissionCount: number
+  wrongCount: number
+  skippedCount: number
+  startedAt: number
+  settledAt: number
+  updatedAt: number
+}
+
+export interface QuestionNoteRecord {
+  canonicalId: number
+  text: string
+  updatedAt: number
+}
+
+export interface SyncableProgress {
+  schemaVersion: 1
+  updatedAt: number
+  activeRuns: Record<string, ActiveRun>
+  settledRuns: Record<string, SettledRun>
+  deletedRunIds: Record<string, number>
+  questionNotes: Record<string, QuestionNoteRecord>
+  promptTemplate?: {
+    text: string
+    updatedAt: number
+  }
+}
+
+export interface LocalSettings {
+  githubOwner: string
+  githubRepo: string
+  githubBranch: string
+  githubPath: string
+  githubToken: string
+  autoSyncOnSubmit: boolean
+  defaultMode: PracticeMode
+  lastSyncedAt?: number
+}
+
+export interface CanonicalQuestionStat {
+  canonicalId: number
+  attemptCount: number
+  correctCount: number
+  omissionCount: number
+  wrongCount: number
+  latestOutcome?: QuestionOutcome
+  latestSettledAt?: number
+  hasWrong: boolean
+  hasOmission: boolean
+}

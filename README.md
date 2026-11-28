@@ -1,2 +1,27 @@
 # LearnLoop-PWA
-Offline-first personal study PWA for iPhone and Windows with one-click AI review prompt copy.
+
+离线优先的一级注册消防工程师刷题与复盘 PWA，支持 **iPhone 竖屏** 与 **Windows 左右分栏**，纯静态托管于 GitHub Pages，使用 GitHub Fine-grained Token 读写独立 `sync` 分支完成双端进度同步。
+
+## 特性
+
+- **开箱即用 · 离线可刷**：内置一级注册消防工程师《消防安全技术实务》（500 题，含 3 题待补材料隔离标记、161 讲义考点）与《消防安全技术综合能力》（500 题、97 讲义考点）2021–2025 年真题，Service Worker 缓存后完全离线可用。
+- **双端自适应布局**：
+  - **iPhone 竖屏（`< 960px`）**：纯黑 `#000` 暗色单栏 + 底部玻璃操作坞 + 题号抽屉 + 软键盘自动避让。
+  - **Windows 宽屏（`>= 960px`）**：左右分栏（左侧题干/选项/解析，右侧题号网格/大块理由笔记/快捷操作与键盘快捷键 `A–E`、`←/→`）。
+- **准确本地判分**：保留单选 1 分、多选全对 2 分 / 少选每项 0.5 分 / 错选 0 分规则，自动高亮题干否定词与争议/截断提示。
+- **一键复制 AI 复盘**：交卷或核对后，一键复制结构化 Markdown（题干、选项、你的作答与理由笔记、参考答案解析、对应讲义页码与复盘指令），可自由粘贴到任意 AI（ChatGPT / Claude / Gemini / DeepSeek）。
+- **无后端双端同步**：在设置页填入一次 GitHub Fine-grained PAT（仅授本仓库 `Contents: Read and write`），进度自动按时间无损合并同步至独立 `sync` 分支（不触发 Pages 重建）；同时支持本地 JSON 备份导入导出。
+
+## 本地开发
+
+```bash
+npm install
+npm run dev
+```
+
+测试与构建：
+
+```bash
+npm test
+npm run build
+```

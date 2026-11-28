@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-28",
+  "subjects": [
+    {
+      "code": "fire_technical",
+      "name": "消防安全技术实务",
+      "shortName": "技术实务",
+      "exam": "一级注册消防工程师",
+      "file": "data/fire_technical.json",
+      "sha": "6420590dfdb1",
+      "questionCount": 500,
+      "eligibleCount": 497,
+      "kpCount": 161,
+      "years": [
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "2021"
+      ]
+    },
+    {
+      "code": "fire_comprehensive",
+      "name": "消防安全技术综合能力",
+      "shortName": "综合能力",
+      "exam": "一级注册消防工程师",
+      "file": "data/fire_comprehensive.json",
+      "sha": "72d3d5c2c627",
+      "questionCount": 500,
+      "eligibleCount": 500,
+      "kpCount": 97,
+      "years": [
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "2021"
+      ]
+    }
+  ]
+}
