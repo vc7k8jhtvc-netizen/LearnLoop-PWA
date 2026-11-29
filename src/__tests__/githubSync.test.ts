@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
-import { syncWithGitHub, testGitHubConnection } from '../lib/githubSync'
+import { RemotePlaintextError, syncWithGitHub, testGitHubConnection } from '../lib/githubSync'
 import { createEmptyProgress } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { SyncCredentials, SyncableProgress } from '../types'
@@ -171,13 +171,65 @@ describe('githubSync integration', () => {
       }),
     )
 
-    const result = await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    // Default sync must reject remote plaintext to prevent downgrade/tombstone injection
+    await expect(
+      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
+    ).rejects.toBeInstanceOf(RemotePlaintextError)
+    expect(uploadedRaw).toBe('')
+
+    // Explicit opt-in migrates legacy plaintext and overwrites remote with encrypted envelope
+    const result = await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
+      allowPlaintextMigration: true,
+    })
     expect(result.pushed).toBe(true)
     expect(result.pulled).toBe(true)
     expect(result.upgradedFromPlaintext).toBe(true)
     expect(result.progress.questionNotes['5']?.text).toBe('历史明文笔记')
     expect(uploadedRaw).not.toContain('历史明文笔记')
     expect(isEncryptedEnvelope(JSON.parse(uploadedRaw))).toBe(true)
+  })
+
+  it('skips redundant push when local and remote differ only by object key insertion order', async () => {
+    const remoteProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 2000,
+      questionNotes: {
+        '10': { canonicalId: 10, text: 'A', updatedAt: 1000 },
+        '20': { canonicalId: 20, text: 'B', updatedAt: 1000 },
+      },
+    }
+    // Reverse insertion order locally
+    const localProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1500,
+      questionNotes: {
+        '20': { canonicalId: 20, text: 'B', updatedAt: 1000 },
+        '10': { canonicalId: 10, text: 'A', updatedAt: 1000 },
+      },
+    }
+    const env = JSON.stringify(
+      await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000),
+    )
+    let putCalled = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          putCalled = true
+          return jsonResponse({}, 200)
+        }
+        return jsonResponse({
+          sha: 'same-sha',
+          encoding: 'base64',
+          content: encodeUtf8Base64(env),
+        })
+      }),
+    )
+
+    const result = await syncWithGitHub(localProgress, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(result.pushed).toBe(false)
+    expect(result.pulled).toBe(false)
+    expect(putCalled).toBe(false)
   })
 
   it('rejects wrong passphrase without overwriting remote encrypted state', async () => {

@@ -90,8 +90,15 @@ export interface YearSummary {
   }
 }
 
-function isFullAnnualPaperRun(run: SettledRun, eligibleYearIds: Set<number>): boolean {
+function isFullAnnualPaperRun(
+  run: SettledRun,
+  year: string,
+  eligibleYearIds: Set<number>,
+): boolean {
   if (run.scopeKind !== 'annual') return false
+  if (run.isFullPaper === false) return false
+  if (run.paperYear && run.paperYear !== year) return false
+  if (run.isFullPaper === true && run.paperYear === year) return true
   if (/(多选|未做|错题)/.test(run.title)) return false
   if (eligibleYearIds.size === 0 || run.questionIds.length < eligibleYearIds.size) return false
   const runQidSet = new Set(run.questionIds)
@@ -139,13 +146,16 @@ export function buildYearSummaries(
     }
 
     const yearRuns = settledRuns.filter((r) => {
+      if (r.paperYear) return r.paperYear === year
       if (r.title.includes(`${year}年`)) return true
       if (r.scopeKind !== 'annual') return false
       return r.questionIds.length > 0 && r.questionIds.every((id) => eligibleYearIds.has(id))
     })
 
-    const latestFullRun = yearRuns.find((r) => isFullAnnualPaperRun(r, eligibleYearIds))
-    const latestSubsetCandidate = yearRuns.find((r) => !isFullAnnualPaperRun(r, eligibleYearIds))
+    const latestFullRun = yearRuns.find((r) => isFullAnnualPaperRun(r, year, eligibleYearIds))
+    const latestSubsetCandidate = yearRuns.find(
+      (r) => !isFullAnnualPaperRun(r, year, eligibleYearIds),
+    )
 
     return {
       year,

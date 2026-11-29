@@ -15,6 +15,7 @@ import {
   saveProgress,
   saveSettings,
   saveSyncCredentials,
+  subscribeProgressChanges,
 } from '../lib/storage'
 
 function createMockLocalStorage() {
@@ -324,5 +325,142 @@ describe('storage security and durability', () => {
     // Credentials in sync-creds-v1 must remain untouched by progress reset
     const creds = await loadSyncCredentials()
     expect(creds.githubToken).toBe('github_pat_NEVER_EXPORT')
+  })
+
+  it('rejects non-empty saveSyncCredentials without IndexedDB while allowing credential clear', async () => {
+    vi.stubGlobal('indexedDB', undefined)
+    await expect(
+      saveSyncCredentials({
+        githubToken: 'github_pat_no_idb',
+        syncPassphrase: 'Password#2026',
+      }),
+    ).rejects.toThrow(/IndexedDB/)
+
+    // Clearing or saving empty credentials must not fail when IndexedDB is unavailable
+    await expect(clearSyncCredentials()).resolves.toBeUndefined()
+    await expect(
+      saveSyncCredentials({ githubToken: '', syncPassphrase: '' }),
+    ).resolves.toBeUndefined()
+  })
+
+  it('ignores self-originated BroadcastChannel messages while notifying on external tab updates', async () => {
+    const channels = new Set<MockBroadcastChannel>()
+    class MockBroadcastChannel {
+      name: string
+      onmessage: ((event: MessageEvent) => void) | null = null
+      closed = false
+      constructor(name: string) {
+        this.name = name
+        channels.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && !ch.closed && ch.name === this.name) {
+            ch.onmessage?.({ data } as MessageEvent)
+          }
+        }
+      }
+      close() {
+        this.closed = true
+        channels.delete(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel)
+
+    const onExternal = vi.fn()
+    const unsubscribe = subscribeProgressChanges(onExternal)
+    try {
+      await saveProgress({ ...createEmptyProgress(), updatedAt: 100 })
+      expect(onExternal).not.toHaveBeenCalled()
+
+      const externalTab = new MockBroadcastChannel('learnloop-progress-sync')
+      externalTab.postMessage({
+        type: 'progress-updated',
+        revision: 99,
+        senderId: 'other-tab-id',
+      })
+      externalTab.close()
+      expect(onExternal).toHaveBeenCalledTimes(1)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('prevents an in-flight IndexedDB progress write from resurrecting cleared progress after resetProgressStorage', async () => {
+    const mockIdb = createMockIndexedDb()
+    let releasePut: (() => void) | null = null
+    let putStartedResolve: (() => void) | null = null
+    const putStarted = new Promise<void>((resolve) => {
+      putStartedResolve = resolve
+    })
+
+    const origOpen = mockIdb.open.bind(mockIdb)
+    let interceptedFirstPut = false
+    mockIdb.open = () => {
+      const openReq = origOpen()
+      const origOnSuccessSetter = Object.getOwnPropertyDescriptor(openReq, 'onsuccess')
+      const wrapDb = (db: typeof openReq.result) => {
+        const origTx = db.transaction.bind(db)
+        db.transaction = () => {
+          const tx = origTx()
+          const origObjectStore = tx.objectStore.bind(tx)
+          tx.objectStore = () => {
+            const os = origObjectStore()
+            const origPut = os.put.bind(os)
+            os.put = (val: unknown, key: string) => {
+              if (!interceptedFirstPut && key === 'progress-v1') {
+                interceptedFirstPut = true
+                const req = {
+                  error: null,
+                  onsuccess: null as (() => void) | null,
+                  onerror: null as (() => void) | null,
+                }
+                releasePut = () => {
+                  mockIdb._rawStore.set(key, val)
+                  req.onsuccess?.()
+                  tx.oncomplete?.()
+                }
+                putStartedResolve?.()
+                return req
+              }
+              return origPut(val, key)
+            }
+            return os
+          }
+          return tx
+        }
+      }
+      if (origOnSuccessSetter?.configurable !== false) {
+        let handler: (() => void) | null = null
+        Object.defineProperty(openReq, 'onsuccess', {
+          get: () => handler,
+          set: (fn: (() => void) | null) => {
+            handler = () => {
+              wrapDb(openReq.result)
+              fn?.()
+            }
+          },
+          configurable: true,
+        })
+      }
+      return openReq
+    }
+
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const staleWrite = saveProgress({
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      questionNotes: { '1': { canonicalId: 1, text: '待清除笔记', updatedAt: 500 } },
+    })
+
+    await putStarted
+    await resetProgressStorage()
+    releasePut!()
+
+    await expect(staleWrite).rejects.toThrow(/已重置/)
+    expect(mockLs.getItem('learnloop:progress-v1')).toBeNull()
+    const reloaded = await loadProgress()
+    expect(Object.keys(reloaded.questionNotes)).toHaveLength(0)
   })
 })

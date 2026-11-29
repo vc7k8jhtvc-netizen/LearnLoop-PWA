@@ -24,22 +24,39 @@
 1. **纯静态离线优先、去 ChatGPT / 去云后端化**：不引入独立后端服务或数据库，所有刷题、草稿、判分与笔记均在本地浏览器完成；AI 复盘统一采用「一键复制结构化 Markdown」解耦。
 2. **数据预扁平化与运行时校验**：题库按科目存放在 `public/data/*.json`（由 `public/data/manifest.json` 索引），导出时已展开 `canonicalId`、`acceptedAnswerSets`、`notice`、`isolated` 和 `kpIds`；[packLoader.ts](../src/lib/packLoader.ts) 加载时执行结构校验与 12 位 SHA-256 完整性核验，且由 [data.test.ts](../src/__tests__/data.test.ts) 在测试阶段全量回归。
 3. **客户端端到端加密与凭证 `localStorage` 隔离**：
-   - 云同步通过 [crypto.ts](../src/lib/crypto.ts) 强制使用 **PBKDF2-HMAC-SHA256（210,000 次迭代）+ AES-256-GCM** 在本地加密 `SyncableProgress` 后再上传至 GitHub `sync` 分支；遇到历史未加密明文会自动拉取合并并以密文覆写。
-   - GitHub Fine-grained PAT 与加密口令（`SyncCredentials`）**仅保存于本机 IndexedDB 专属键 `sync-creds-v1`**（一次填写长期免重输、不随本地备份导出），严禁写入 `localStorage`；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除历史遗留的 `localStorage['learnloop:settings-v1']`，并将旧版 IndexedDB `settings-v1` 中的 `githubToken` 自动迁移至 `sync-creds-v1` 后净化原记录。
+   - 云同步通过 [crypto.ts](../src/lib/crypto.ts) 强制使用 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM** 在本地加密 `SyncableProgress` 后再上传至 GitHub `sync` 分支，并对解码后的 `salt`（16B）/ `iv`（12B）/ 密文长度做严格校验；默认拒绝远端未加密明文自动合并（抛出 `RemotePlaintextError` 防降级/墓碑注入），仅在用户手动确认迁移（`allowPlaintextMigration: true`）后执行合并并密文覆写。
+   - GitHub Fine-grained PAT 与加密口令（`SyncCredentials`）**仅保存于本机 IndexedDB 专属键 `sync-creds-v1`**（一次填写长期免重输、不随本地备份导出），严禁写入 `localStorage`；无 IndexedDB 环境下写入非空密钥将显式拒绝而非静默假成功（清除/空凭证放行）；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除历史遗留的 `localStorage['learnloop:settings-v1']`，并将旧版 IndexedDB `settings-v1` 中的 `githubToken` 自动迁移至 `sync-creds-v1` 后净化原记录。
    - [index.html](../index.html) 启用严格 CSP（移除所有内联脚本，外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src 'self' https://api.github.com`）与 `Referrer-Policy: no-referrer`。
-4. **本地耐久存储与防抖队列**：[storage.ts](../src/lib/storage.ts) 缓存单实例 `IDBDatabase` Promise、使用按 key 合并的串行写入队列与单调递增 `revision` 信封避免并发乱序覆盖；刷题笔记在 [PracticeView.tsx](../src/components/PracticeView.tsx) 采用本地即时状态 + 350ms 防抖落盘（切题/交卷/失焦/卸载自动 flush），双端持久化均失败时向用户明确报错。
+4. **本地耐久存储、跨标签页同步与防抖队列**：[storage.ts](../src/lib/storage.ts) 缓存单实例 `IDBDatabase` Promise、使用按 key 合并的串行写入队列、单调递增 `revision` 信封与 `progressResetEpoch` 防止并发乱序覆盖及重置回写，并通过带 per-tab `senderId` 的 `BroadcastChannel` + `storage` 事件实现同浏览器跨标签页进度合并；刷题笔记在 [PracticeView.tsx](../src/components/PracticeView.tsx) 采用本地即时状态 + 350ms 防抖落盘（切题/交卷/失焦/卸载/`visibilitychange`/`pagehide` 自动 flush），双端持久化均失败时向用户明确报错。
 5. **清爽学院风双主题与多端响应式布局**：
    - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`）。
    - 主导航断点 `768px`：`< 768px` 为原生底部毛玻璃 `TabBar`；`>= 768px` 为居中胶囊式顶栏 + 右侧会话同步与主题切换按钮（均满足触控尺寸与对比度）。
    - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 模态题卡抽屉 + 切题 `window.scrollTo` 回顶；`>= 960px` 为左右分栏（切题重置 `.readingPane.scrollTop`）。
-6. **确定性可交换合并、深度校验容错与构建注入式离线冷启动**：
-   - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker 保证 `merge(A, B) === merge(B, A)`；`sanitizeProgressWithReport` 逐层深度校验轮次/作答/笔记并隔离损坏记录，顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 提供原始备份导出与进度重置恢复入口。
-   - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包并扫描 `dist/assets/` 的 JS/CSS 产物一并注入 [sw.js](../public/sw.js) 预缓存列表；SW 仅清理自身 `learnloop-pwa-` 前缀缓存，不干扰同 Origin 其他项目。
+6. **确定性可交换合并、深度校验容错与分桶式离线冷启动**：
+   - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker 保证 `merge(A, B) === merge(B, A)`，统一 `settledRuns` 墓碑判定为 `>=`，提供键序无关的 `canonicalProgressFingerprint` 供同步变更检测；`sanitizeProgressWithReport` 逐层深度校验轮次/作答/笔记、拦截 `__proto__`/`constructor`/`prototype` 危险键并隔离损坏记录，顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 提供原始备份导出与进度重置恢复入口。
+   - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包、计算 `manifest.json` 哈希生成 `__DATA_STAMP__` 并扫描 `dist/assets/` 的 JS/CSS 产物一并注入 [sw.js](../public/sw.js)；SW 将 App Shell（`CACHE_NAME`）与题库包（`DATA_CACHE_NAME`）分桶缓存以避免发版重下题库，所有后台 `cache.put` 由 `event.waitUntil` 保护，离线未命中统一返回 `503`，且仅清理自身 `learnloop-pwa-` 前缀缓存。
 7. **不触发冗余 CI 与供应链固定**：[deploy.yml](../.github/workflows/deploy.yml) 仅监听 `main` 分支，全部 GitHub Actions 均固定到不可变 commit SHA，并在 CI 中执行 `npm audit && npm audit --omit=dev` 全量/生产审计与 `npm run typecheck`。
 
 ---
 
 ## 迭代记录
+
+### 2026-11-29 · v1.2.0 全量代码审计 14 项缺陷闭环修复（H1–H3、M1–M6、L1–L5）
+
+- **P0 高危同步与安全闭环（H1–H3）**：
+  - [App.tsx](../src/App.tsx) 引入 `syncingRef` 重入互斥锁，并在 `syncWithGitHub` 返回后与当前 `progressRef.current` 二次 `mergeProgress`，彻底消除异步同步耗时期间新本地作答/笔记被覆盖的竞态风险。
+  - [githubSync.ts](../src/lib/githubSync.ts) 默认拒绝远端未加密明文自动合并（抛出 `RemotePlaintextError` 防止明文墓碑注入），仅在用户手动确认迁移（`allowPlaintextMigration: true`）后执行加密升级；同时改用 [merge.ts](../src/lib/merge.ts) 导出的 `canonicalProgressFingerprint` 做键序无关变更检测，消除无实质改动时的重复推送抖动。
+- **P1 离线缓存、存储与交互一致性（M1–M6）**：
+  - [sw.js](../public/sw.js) 与 [vite.config.ts](../vite.config.ts) 拆分 `DATA_CACHE_NAME`（按 `manifest.json` 哈希分桶）避免发版重下 1.85MB 题库；全部后台 `cache.put` 均由 `event.waitUntil` 保护，离线未命中统一返回合法 `503` 响应。
+  - [storage.ts](../src/lib/storage.ts) 修复无 IndexedDB 环境下保存非空 `sync-creds-v1` 静默假成功问题（同时保证清除/空凭证不误报错）；新增带 per-tab `senderId` 过滤的 `BroadcastChannel` + `storage` 跨标签页进度同步订阅，避免同标签页自回环；在 `resetProgressStorage` 及 IDB `await` 完成后双重校验 `progressResetEpoch` 防止在途旧写任务回写已清空的进度。
+  - [App.tsx](../src/App.tsx) 为失效练习路由补充独立兜底界面（不再误穿透至设置页），并将 `practiceStats` 纳入 `useMemo` 缓存；[merge.ts](../src/lib/merge.ts) 统一 `settledRuns` 墓碑判定为 `>=` 并拦截 `__proto__` / `constructor` / `prototype` 危险键。
+  - [HomeView.tsx](../src/components/HomeView.tsx) 将「错题笔记」默认口径与顶部「待修错题」卡片对齐（新增「待修错题」与「历史曾错」双筛选）并缓存各年多选题计数；[SettingsView.tsx](../src/components/SettingsView.tsx) 将「测试连接」改为只读验证不提前落盘，导入备份时改为 `sanitizeProgressWithReport` 并提示被隔离的异常条目数。
+- **P2 无障碍、加密参数与工程细节（L1–L5）**：
+  - [PracticeView.tsx](../src/components/PracticeView.tsx) 避免 `Enter` 快捷键劫持聚焦按钮/链接，补充 `visibilitychange` / `pagehide` 自动 flush 笔记防抖，切换已结算轮次自动重置题号并在筛选为空时显示提示。
+  - [crypto.ts](../src/lib/crypto.ts) 将默认 PBKDF2-SHA256 迭代数提升至 `600,000` 并严格校验解码后 `salt`（16B）/ `iv`（12B）/ 密文长度；[githubSync.ts](../src/lib/githubSync.ts) 清洗首尾斜杠并友好包装空文件/非法 JSON 异常；[stats.ts](../src/lib/stats.ts) 与 [types.ts](../src/types.ts) 引入结构化 `paperYear` / `isFullPaper` 字段；[scoring.ts](../src/lib/scoring.ts) 补齐空二维答案集回退；[manifest.webmanifest](../public/manifest.webmanifest) 对齐 `theme_color` 为 `#F6F7FB`。
+- **单元测试扩充与验证记录**：
+  - 扩充 [githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)（含无 IDB 清除凭证、`BroadcastChannel` 同页过滤与在途写重置防回写回归）、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[scoring.test.ts](../src/__tests__/scoring.test.ts) 与 [sw.test.ts](../src/__tests__/sw.test.ts)。
+  - `npm audit` 与 `npm audit --omit=dev` 均显示 `0 vulnerabilities`；Vitest 9 个测试文件 / 37 项测试用例全部通过；`tsc --noEmit && vite build` 零错误通过，核验 `dist/sw.js` 已准确注入 `CACHE_NAME`、`DATA_CACHE_NAME`、`DATA_ASSETS` 与 `BUILD_ASSETS`。
 
 ### 2026-11-29 · v1.2.0 复测六项 P2/P3 问题闭环（统计分离、动态 SW、深度校验、暗色对比度、选项配图与 CI 加固）
 

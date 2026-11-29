@@ -25,11 +25,12 @@ import {
   saveProgress,
   saveSettings,
   saveSyncCredentials,
+  subscribeProgressChanges,
 } from './lib/storage'
 import { clearPackCache, loadManifest, loadSubjectPack } from './lib/packLoader'
 import { buildSubjectStats } from './lib/stats'
 import { normalizeOptionIds, scoreQuestion } from './lib/scoring'
-import { syncWithGitHub } from './lib/githubSync'
+import { RemotePlaintextError, syncWithGitHub } from './lib/githubSync'
 import { HomeView } from './components/HomeView'
 import { PracticeView } from './components/PracticeView'
 import { HistoryView } from './components/HistoryView'
@@ -90,6 +91,7 @@ export function App() {
   )
 
   const toastTimerRef = useRef<number | null>(null)
+  const syncingRef = useRef(false)
   const progressRef = useRef(progress)
   progressRef.current = progress
   const settingsRef = useRef(settings)
@@ -111,6 +113,19 @@ export function App() {
       appleStatus.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default')
     }
   }, [theme])
+
+  // Merge external progress updates saved by other tabs in the same browser
+  useEffect(() => {
+    return subscribeProgressChanges(() => {
+      void loadProgress()
+        .then((external) => {
+          const merged = mergeProgress(progressRef.current, external)
+          progressRef.current = merged
+          setProgress(merged)
+        })
+        .catch(() => {})
+    })
+  }, [])
 
   const notify = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
     setToast({ msg, tone })
@@ -245,7 +260,7 @@ export function App() {
   }, [commitSettings])
 
   const runSync = useCallback(
-    async (silent = false) => {
+    async (silent = false, allowPlaintextMigration = false): Promise<void> => {
       const creds = syncCredsRef.current
       if (!hasValidSyncCredentials(creds)) {
         if (!silent) {
@@ -254,14 +269,20 @@ export function App() {
         }
         return
       }
-      if (syncing) return
+      if (syncingRef.current) return
+      syncingRef.current = true
       setSyncing(true)
       setSyncError(false)
+      let shouldRetryWithPlaintext = false
       try {
-        const result = await syncWithGitHub(progressRef.current, settingsRef.current, creds)
-        setProgress(result.progress)
-        progressRef.current = result.progress
-        await saveProgress(result.progress)
+        const result = await syncWithGitHub(progressRef.current, settingsRef.current, creds, {
+          allowPlaintextMigration,
+        })
+        // Re-merge with latest progressRef to preserve any local edits made while sync was in flight
+        const mergedLatest = mergeProgress(progressRef.current, result.progress)
+        progressRef.current = mergedLatest
+        setProgress(mergedLatest)
+        await saveProgress(mergedLatest)
 
         const syncedAt = result.syncedAt
         commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
@@ -270,14 +291,25 @@ export function App() {
           notify(result.summary, result.upgradedFromPlaintext ? 'info' : 'success')
         }
       } catch (err) {
-        setSyncError(true)
-        const msg = err instanceof Error ? err.message : '同步失败'
-        notify(silent ? `自动同步未完成（本地已保存）：${msg}` : msg, 'error')
+        if (err instanceof RemotePlaintextError && !silent && !allowPlaintextMigration) {
+          shouldRetryWithPlaintext = window.confirm(
+            '检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。',
+          )
+        }
+        if (!shouldRetryWithPlaintext) {
+          setSyncError(true)
+          const msg = err instanceof Error ? err.message : '同步失败'
+          notify(silent ? `自动同步未完成（本地已保存）：${msg}` : msg, 'error')
+        }
       } finally {
+        syncingRef.current = false
         setSyncing(false)
       }
+      if (shouldRetryWithPlaintext) {
+        await runSync(false, true)
+      }
     },
-    [syncing, commitSettings, notify],
+    [commitSettings, notify],
   )
 
   const currentPack = packs[currentSubjectCode] ?? null
@@ -287,12 +319,26 @@ export function App() {
     [currentPack, progress],
   )
 
+  const practiceActiveRun =
+    route.view === 'practice' && !route.settled ? progress.activeRuns[route.runId] : undefined
+  const practiceSettledRun =
+    route.view === 'practice' && route.settled ? progress.settledRuns[route.runId] : undefined
+  const practiceSubjectCode =
+    practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? currentSubjectCode
+  const practicePack = packs[practiceSubjectCode] ?? null
+  const practiceStats = useMemo(
+    () => (practicePack ? buildSubjectStats(practicePack, progress) : new Map()),
+    [practicePack, progress],
+  )
+
   function handleStartRun(opts: {
     title: string
     subtitle: string
     scopeKind: RunScopeKind
     questionIds: number[]
     subjectCode?: string
+    paperYear?: string
+    isFullPaper?: boolean
   }) {
     const subjectCode = opts.subjectCode ?? currentSubjectCode
     const now = Date.now()
@@ -303,6 +349,8 @@ export function App() {
       title: opts.title,
       subtitle: opts.subtitle,
       scopeKind: opts.scopeKind,
+      ...(opts.paperYear ? { paperYear: opts.paperYear } : {}),
+      ...(opts.isFullPaper !== undefined ? { isFullPaper: opts.isFullPaper } : {}),
       mode: settingsRef.current.defaultMode,
       questionIds: opts.questionIds,
       currentIndex: 0,
@@ -541,6 +589,8 @@ export function App() {
       title: active.title,
       subtitle: active.subtitle,
       scopeKind: active.scopeKind,
+      ...(active.paperYear ? { paperYear: active.paperYear } : {}),
+      ...(active.isFullPaper !== undefined ? { isFullPaper: active.isFullPaper } : {}),
       mode: active.mode,
       questionIds: [...active.questionIds],
       items,
@@ -676,21 +726,15 @@ export function App() {
 
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {
-    const activeRun = route.settled ? undefined : progress.activeRuns[route.runId]
-    const settledRun = route.settled ? progress.settledRuns[route.runId] : undefined
-    const targetSubjectCode = activeRun?.subjectCode ?? settledRun?.subjectCode ?? currentSubjectCode
-    const targetPack = packs[targetSubjectCode]
-
-    if ((activeRun || settledRun) && targetPack) {
-      const targetStats = buildSubjectStats(targetPack, progress)
+    if ((practiceActiveRun || practiceSettledRun) && practicePack) {
       return (
         <>
           <PracticeView
-            pack={targetPack}
-            activeRun={activeRun}
-            settledRun={settledRun}
+            pack={practicePack}
+            activeRun={practiceActiveRun}
+            settledRun={practiceSettledRun}
             progress={progress}
-            stats={targetStats}
+            stats={practiceStats}
             theme={theme}
             onToggleTheme={handleToggleTheme}
             onUpdateDraft={handleUpdateDraft}
@@ -711,6 +755,21 @@ export function App() {
         </>
       )
     }
+
+    return (
+      <main className="pageWrap">
+        <div className="emptyState">
+          <p>{loadingPack ? '正在加载题库数据…' : '该练习记录已失效或已被同步删除。'}</p>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => setRoute({ view: 'home' })}
+          >
+            返回学习主页
+          </button>
+        </div>
+      </main>
+    )
   }
 
   const syncConnected = hasValidSyncCredentials(syncCreds)

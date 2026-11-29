@@ -40,10 +40,12 @@ export function scoreAnswer(
     return { outcome: 'skipped', earnedScore: 0, maxScore, label: '未作答' }
   }
 
-  const candidateSets: string[][] =
+  const normalizedAccepted =
     acceptedAnswerSets && acceptedAnswerSets.length > 0
       ? acceptedAnswerSets.map((s) => normalizeOptionIds(s)).filter((s) => s.length > 0)
-      : [normalizeOptionIds(correctRaw)]
+      : []
+  const candidateSets: string[][] =
+    normalizedAccepted.length > 0 ? normalizedAccepted : [normalizeOptionIds(correctRaw)]
 
   if (type === 'single_choice') {
     const matched = candidateSets.some((set) => arraysEqual(selected, set))

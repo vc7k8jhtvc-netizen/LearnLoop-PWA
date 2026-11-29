@@ -5,7 +5,12 @@ import {
   encryptProgress,
   isEncryptedEnvelope,
 } from './crypto'
-import { createEmptyProgress, mergeProgress, sanitizeImportedProgress } from './merge'
+import {
+  canonicalProgressFingerprint,
+  createEmptyProgress,
+  mergeProgress,
+  sanitizeImportedProgress,
+} from './merge'
 
 export interface SyncResult {
   progress: SyncableProgress
@@ -14,6 +19,34 @@ export interface SyncResult {
   syncedAt: number
   summary: string
   upgradedFromPlaintext?: boolean
+}
+
+export interface SyncOptions {
+  allowPlaintextMigration?: boolean
+}
+
+export class RemotePlaintextError extends Error {
+  readonly code = 'REMOTE_PLAINTEXT_REJECTED'
+  constructor() {
+    super(
+      '远端同步文件为未加密明文，已拒绝自动合并以防篡改；如确需迁移历史明文进度，请手动确认迁移',
+    )
+    this.name = 'RemotePlaintextError'
+  }
+}
+
+function normalizeGitHubPath(rawPath: string): string {
+  const normalized = rawPath
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..')
+    .map(encodeURIComponent)
+    .join('/')
+  if (!normalized) {
+    throw new Error('同步文件路径无效，请填写相对路径（如 progress.json）')
+  }
+  return normalized
 }
 
 const API_BASE = 'https://api.github.com'
@@ -90,6 +123,7 @@ function explainGitHubError(status: number, detail?: string): string {
 async function fetchRemoteProgress(
   settings: LocalSettings,
   credentials: SyncCredentials,
+  options?: SyncOptions,
 ): Promise<{
   progress: SyncableProgress
   sha?: string
@@ -99,11 +133,7 @@ async function fetchRemoteProgress(
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
   const branch = encodeURIComponent(settings.githubBranch.trim())
-  const filePath = settings.githubPath
-    .trim()
-    .split('/')
-    .map(encodeURIComponent)
-    .join('/')
+  const filePath = normalizeGitHubPath(settings.githubPath)
 
   const url = `${API_BASE}/repos/${owner}/${repo}/contents/${filePath}?ref=${branch}`
   const res = await fetch(url, {
@@ -151,23 +181,36 @@ async function fetchRemoteProgress(
     return { progress: createEmptyProgress(), sha: data.sha, wasPlaintext: false }
   }
 
-  const parsedJson: unknown = JSON.parse(rawText)
+  if (!rawText.trim()) {
+    throw new Error('远端同步文件为空，无法解析学习进度')
+  }
+  let parsedJson: unknown
+  try {
+    parsedJson = JSON.parse(rawText)
+  } catch {
+    throw new Error('远端同步文件不是有效的 JSON 格式，已中止同步以保护本地进度')
+  }
+
   if (isEncryptedEnvelope(parsedJson)) {
     const decrypted = await decryptProgress(parsedJson, credentials.syncPassphrase)
     return {
       progress: decrypted,
       sha: data.sha,
-      rawCanonical: JSON.stringify(decrypted),
+      rawCanonical: canonicalProgressFingerprint(decrypted),
       wasPlaintext: false,
     }
   }
 
-  // Backward compatibility: migrate legacy plaintext progress.json to encrypted envelope
+  // Security: refuse silent plaintext downgrade unless user explicitly confirms legacy migration
+  if (!options?.allowPlaintextMigration) {
+    throw new RemotePlaintextError()
+  }
+
   const legacyPlain = sanitizeImportedProgress(parsedJson)
   return {
     progress: legacyPlain,
     sha: data.sha,
-    rawCanonical: JSON.stringify(legacyPlain),
+    rawCanonical: canonicalProgressFingerprint(legacyPlain),
     wasPlaintext: true,
   }
 }
@@ -181,11 +224,7 @@ async function putRemoteProgress(
 ): Promise<{ status: number; errorText?: string }> {
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
-  const filePath = settings.githubPath
-    .trim()
-    .split('/')
-    .map(encodeURIComponent)
-    .join('/')
+  const filePath = normalizeGitHubPath(settings.githubPath)
 
   // Always encrypt progress on the client before uploading to GitHub
   const encryptedEnvelope = await encryptProgress(progress, credentials.syncPassphrase)
@@ -215,6 +254,7 @@ export async function syncWithGitHub(
   local: SyncableProgress,
   settings: LocalSettings,
   credentials: SyncCredentials,
+  options?: SyncOptions,
 ): Promise<SyncResult> {
   validateSyncConfig(settings, credentials, true)
 
@@ -222,12 +262,12 @@ export async function syncWithGitHub(
   let lastError = ''
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const remoteState = await fetchRemoteProgress(settings, credentials)
+    const remoteState = await fetchRemoteProgress(settings, credentials, options)
     const merged = mergeProgress(local, remoteState.progress)
     const now = Date.now()
 
-    const localCanonical = JSON.stringify(local)
-    const mergedCanonical = JSON.stringify(merged)
+    const localCanonical = canonicalProgressFingerprint(local)
+    const mergedCanonical = canonicalProgressFingerprint(merged)
     const pulled = mergedCanonical !== localCanonical
     const needsPush =
       !remoteState.sha || remoteState.wasPlaintext || mergedCanonical !== remoteState.rawCanonical

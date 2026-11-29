@@ -62,4 +62,10 @@ describe('scoreAnswer', () => {
     const segs = splitStemDirections('关于消防设施的说法，错误的是（）。')
     expect(segs.some((s) => s.highlight && s.text === '错误')).toBe(true)
   })
+
+  it('falls back to correctOptionIds when acceptedAnswerSets normalizes to empty', () => {
+    const res = scoreAnswer('single_choice', ['B'], ['B'], [[]])
+    expect(res.outcome).toBe('correct')
+    expect(res.earnedScore).toBe(1)
+  })
 })

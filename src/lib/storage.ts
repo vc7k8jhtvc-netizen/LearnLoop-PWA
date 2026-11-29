@@ -12,6 +12,7 @@ export const THEME_LOCAL_KEY = 'learnloop:theme'
 export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
 const PROGRESS_LOCAL_KEY = `learnloop:${PROGRESS_KEY}`
 const DELETE_SENTINEL = Symbol('delete')
+const PROGRESS_CHANNEL_NAME = 'learnloop-progress-sync'
 
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   githubOwner: 'vc7k8jhtvc-netizen',
@@ -38,11 +39,58 @@ export interface SaveProgressResult {
 
 let dbPromise: Promise<IDBDatabase> | null = null
 let currentRevision = 0
+let progressResetEpoch = 0
+const TAB_INSTANCE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 interface PendingWrite {
   value: unknown
+  epoch: number
   resolve: (res: SaveProgressResult) => void
   reject: (err: Error) => void
+}
+
+function broadcastProgressUpdated(revision: number): void {
+  if (typeof BroadcastChannel === 'undefined') return
+  try {
+    const ch = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
+    ch.postMessage({ type: 'progress-updated', revision, senderId: TAB_INSTANCE_ID })
+    ch.close()
+  } catch {
+    // Ignore restricted BroadcastChannel environments
+  }
+}
+
+export function subscribeProgressChanges(onExternalChange: () => void): () => void {
+  const cleanups: Array<() => void> = []
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
+      ch.onmessage = (event: MessageEvent) => {
+        const msg = event.data as { type?: string; revision?: number; senderId?: string } | null
+        if (msg?.type === 'progress-updated' && msg.senderId !== TAB_INSTANCE_ID) {
+          if (typeof msg.revision === 'number') {
+            currentRevision = Math.max(currentRevision, msg.revision)
+          }
+          onExternalChange()
+        }
+      }
+      cleanups.push(() => ch.close())
+    } catch {
+      // Ignore restricted BroadcastChannel environments
+    }
+  }
+  if (typeof window !== 'undefined') {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PROGRESS_LOCAL_KEY) {
+        onExternalChange()
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    cleanups.push(() => window.removeEventListener('storage', onStorage))
+  }
+  return () => {
+    for (const fn of cleanups) fn()
+  }
 }
 
 const pendingWrites = new Map<string, PendingWrite[]>()
@@ -271,6 +319,11 @@ async function flushWriteQueue(): Promise<void> {
       pendingWrites.clear()
       for (const [key, batch] of entries) {
         const latest = batch[batch.length - 1]
+        if (key === PROGRESS_KEY && latest.epoch !== progressResetEpoch) {
+          const err = new Error('本地进度已重置，已取消旧的待写入任务')
+          for (const item of batch) item.reject(err)
+          continue
+        }
         currentRevision += 1
         const revision = currentRevision
         const isDelete = latest.value === DELETE_SENTINEL
@@ -296,6 +349,20 @@ async function flushWriteQueue(): Promise<void> {
           idbError = err
         }
 
+        // Re-check reset epoch after awaiting IDB so an in-flight write cannot resurrect cleared progress
+        if (key === PROGRESS_KEY && latest.epoch !== progressResetEpoch) {
+          if (idbSaved && !isDelete) {
+            try {
+              await idbDeleteRaw(PROGRESS_KEY)
+            } catch {
+              // Ignore best-effort cleanup failure
+            }
+          }
+          const err = new Error('本地进度已重置，已取消旧的待写入任务')
+          for (const item of batch) item.reject(err)
+          continue
+        }
+
         if (key === PROGRESS_KEY && !isDelete) {
           const envelope: StorageEnvelope<unknown> = {
             __v: 1,
@@ -318,7 +385,9 @@ async function flushWriteQueue(): Promise<void> {
           key === PROGRESS_KEY
             ? idbSaved || localSaved
             : key === SYNC_CREDS_KEY
-              ? idbSaved || !hasIndexedDb()
+              ? isDelete
+                ? idbSaved || !hasIndexedDb()
+                : idbSaved
               : idbSaved || !hasIndexedDb()
 
         if (!succeeded) {
@@ -327,10 +396,15 @@ async function flushWriteQueue(): Promise<void> {
               ? `：${idbError.message}`
               : ''
           const err = new Error(
-            `无法将学习数据保存到本地浏览器存储，请检查浏览器存储空间与权限${detail}`,
+            key === SYNC_CREDS_KEY
+              ? `当前浏览器环境不支持或禁止访问 IndexedDB，无法在本机持久化同步密钥${detail}`
+              : `无法将学习数据保存到本地浏览器存储，请检查浏览器存储空间与权限${detail}`,
           )
           for (const item of batch) item.reject(err)
         } else {
+          if (key === PROGRESS_KEY && !isDelete) {
+            broadcastProgressUpdated(revision)
+          }
           const result: SaveProgressResult = { idbSaved, localSaved, revision }
           for (const item of batch) item.resolve(result)
         }
@@ -345,9 +419,10 @@ async function flushWriteQueue(): Promise<void> {
 }
 
 function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> {
+  const epoch = progressResetEpoch
   return new Promise<SaveProgressResult>((resolve, reject) => {
     const queue = pendingWrites.get(key) ?? []
-    queue.push({ value, resolve, reject })
+    queue.push({ value, epoch, resolve, reject })
     pendingWrites.set(key, queue)
     void flushWriteQueue()
   })
@@ -543,6 +618,13 @@ export async function exportRawStorageSnapshot(): Promise<string> {
 }
 
 export async function resetProgressStorage(): Promise<void> {
+  progressResetEpoch += 1
+  const queuedProgress = pendingWrites.get(PROGRESS_KEY)
+  if (queuedProgress) {
+    pendingWrites.delete(PROGRESS_KEY)
+    const cancelErr = new Error('本地进度已重置，已取消待写入任务')
+    for (const item of queuedProgress) item.reject(cancelErr)
+  }
   currentRevision = 0
   if (typeof localStorage !== 'undefined') {
     try {
@@ -563,6 +645,7 @@ export async function resetProgressStorage(): Promise<void> {
 export function resetStorageStateForTests(): void {
   dbPromise = null
   currentRevision = 0
+  progressResetEpoch = 0
   pendingWrites.clear()
   writeLoopRunning = false
 }

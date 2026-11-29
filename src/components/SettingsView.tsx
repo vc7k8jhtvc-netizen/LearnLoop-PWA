@@ -9,7 +9,7 @@ import type {
 import { MIN_SYNC_PASSPHRASE_LENGTH } from '../lib/crypto'
 import { DEFAULT_PROMPT_TEMPLATE } from '../lib/prompt'
 import { testGitHubConnection } from '../lib/githubSync'
-import { sanitizeImportedProgress } from '../lib/merge'
+import { sanitizeProgressWithReport } from '../lib/merge'
 import {
   ChevronDownIcon,
   CloudIcon,
@@ -181,17 +181,10 @@ export function SettingsView({
       syncPassphrase: credForm.syncPassphrase,
     }
 
-    onUpdateSettings((prev) => ({ ...prev, ...patch }))
-    onUpdateCredentials(candidateCreds)
-    setSyncForm(patch)
-    setCredForm(candidateCreds)
-    setSyncDirty(false)
-    setCredDirty(false)
-
     setTesting(true)
     try {
       const msg = await testGitHubConnection(candidateSettings, candidateCreds)
-      onNotify(msg, 'success')
+      onNotify(`${msg}（如需生效请点击「保存配置」）`, 'success')
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '连接测试失败', 'error')
     } finally {
@@ -219,8 +212,19 @@ export function SettingsView({
     if (!file) return
     try {
       const raw = await file.text()
-      const parsed = sanitizeImportedProgress(JSON.parse(raw))
-      onImportProgress(parsed)
+      const report = sanitizeProgressWithReport(JSON.parse(raw))
+      onImportProgress(report.progress)
+      const droppedTotal =
+        report.droppedActiveRuns +
+        report.droppedSettledRuns +
+        report.droppedNotes +
+        report.droppedDeletedIds
+      if (droppedTotal > 0) {
+        onNotify(
+          `已合并导入有效记录，另有 ${droppedTotal} 条格式异常条目被自动隔离跳过`,
+          'info',
+        )
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '导入失败：无效的 JSON 文件', 'error')
     } finally {

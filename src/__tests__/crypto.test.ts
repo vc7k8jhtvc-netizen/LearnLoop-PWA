@@ -60,4 +60,15 @@ describe('client-side progress encryption', () => {
     await expect(encryptProgress(progress, '        ')).rejects.toThrow(/空白|至少/)
     expect(DEFAULT_PBKDF2_ITERATIONS).toBeGreaterThanOrEqual(210_000)
   })
+
+  it('rejects envelopes with invalid decoded salt or iv byte lengths', async () => {
+    const progress = createEmptyProgress()
+    const envelope = await encryptProgress(progress, 'CorrectPass123', 10_000)
+    await expect(
+      decryptProgress({ ...envelope, iv: btoa('short') }, 'CorrectPass123'),
+    ).rejects.toThrow(/长度异常|损坏/)
+    await expect(
+      decryptProgress({ ...envelope, salt: btoa('short') }, 'CorrectPass123'),
+    ).rejects.toThrow(/长度异常|损坏/)
+  })
 })

@@ -10,7 +10,10 @@ describe('service worker and CSP security configuration', () => {
   it('scopes cache cleanup strictly to learnloop-pwa- prefix and avoids hardcoded pack filenames', () => {
     const swText = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
     expect(swText).toContain("const CACHE_PREFIX = 'learnloop-pwa-'")
-    expect(swText).toContain('k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME')
+    expect(swText).toContain('k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME')
+    expect(swText).toContain('__DATA_STAMP__')
+    expect(swText).toContain('event.waitUntil(networkPromise)')
+    expect(swText).toContain('offlineResponse()')
     expect(swText).toContain('./theme-init.js')
     expect(swText).toContain('./icons/icon-192.png')
     expect(swText).toContain('./icons/icon-512.png')

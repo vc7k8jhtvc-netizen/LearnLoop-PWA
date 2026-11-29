@@ -15,7 +15,7 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : 1
 }
 
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value)
   }
@@ -48,6 +48,22 @@ function isPositiveIntArray(val: unknown): val is number[] {
 const VALID_MODES = new Set<PracticeMode>(['exam', 'study'])
 const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'all'])
 const VALID_OUTCOMES = new Set<QuestionOutcome>(['correct', 'omission', 'wrong', 'skipped'])
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+function isSafeObjectKey(key: string): boolean {
+  return Boolean(key) && !FORBIDDEN_OBJECT_KEYS.has(key)
+}
+
+export function canonicalProgressFingerprint(progress: SyncableProgress): string {
+  return stableJson({
+    schemaVersion: progress.schemaVersion,
+    activeRuns: progress.activeRuns,
+    settledRuns: progress.settledRuns,
+    deletedRunIds: progress.deletedRunIds,
+    questionNotes: progress.questionNotes,
+    ...(progress.promptTemplate ? { promptTemplate: progress.promptTemplate } : {}),
+  })
+}
 
 export interface SanitizeReport {
   progress: SyncableProgress
@@ -241,7 +257,7 @@ export function mergeProgress(
     const b = remote.settledRuns?.[runId]
     const merged = a && b ? mergeSettledRun(a, b) : { ...(a ?? b)! }
     const deletedAt = deletedRunIds[runId] ?? 0
-    if (deletedAt > merged.updatedAt) continue
+    if (deletedAt >= merged.updatedAt) continue
     settledRuns[runId] = merged
   }
 
@@ -342,6 +358,8 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
     title: raw.title,
     subtitle: raw.subtitle,
     scopeKind: raw.scopeKind as RunScopeKind,
+    ...(typeof raw.paperYear === 'string' && raw.paperYear ? { paperYear: raw.paperYear } : {}),
+    ...(typeof raw.isFullPaper === 'boolean' ? { isFullPaper: raw.isFullPaper } : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     currentIndex: Math.min(Math.floor(raw.currentIndex), raw.questionIds.length - 1),
@@ -424,6 +442,8 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     title: raw.title,
     subtitle: raw.subtitle,
     scopeKind: raw.scopeKind as RunScopeKind,
+    ...(typeof raw.paperYear === 'string' && raw.paperYear ? { paperYear: raw.paperYear } : {}),
+    ...(typeof raw.isFullPaper === 'boolean' ? { isFullPaper: raw.isFullPaper } : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     items,
@@ -459,7 +479,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const activeRuns: Record<string, ActiveRun> = {}
   if (isPlainObject(raw.activeRuns)) {
     for (const [key, val] of Object.entries(raw.activeRuns)) {
-      const clean = validateActiveRun(key, val)
+      const clean = isSafeObjectKey(key) ? validateActiveRun(key, val) : null
       if (clean) activeRuns[key] = clean
       else droppedActiveRuns += 1
     }
@@ -470,7 +490,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const settledRuns: Record<string, SettledRun> = {}
   if (isPlainObject(raw.settledRuns)) {
     for (const [key, val] of Object.entries(raw.settledRuns)) {
-      const clean = validateSettledRun(key, val)
+      const clean = isSafeObjectKey(key) ? validateSettledRun(key, val) : null
       if (clean) settledRuns[key] = clean
       else droppedSettledRuns += 1
     }
@@ -481,7 +501,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const deletedRunIds: Record<string, number> = {}
   if (isPlainObject(raw.deletedRunIds)) {
     for (const [key, val] of Object.entries(raw.deletedRunIds)) {
-      if (key && isFiniteNum(val) && val >= 0) {
+      if (isSafeObjectKey(key) && isFiniteNum(val) && val >= 0) {
         deletedRunIds[key] = val
       } else {
         droppedDeletedIds += 1
@@ -495,6 +515,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   if (isPlainObject(raw.questionNotes)) {
     for (const [key, val] of Object.entries(raw.questionNotes)) {
       if (
+        isSafeObjectKey(key) &&
         isPlainObject(val) &&
         Number.isInteger(val.canonicalId) &&
         (val.canonicalId as number) > 0 &&

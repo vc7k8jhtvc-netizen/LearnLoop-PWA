@@ -4,7 +4,7 @@ import { sanitizeImportedProgress } from './merge'
 export const MIN_SYNC_PASSPHRASE_LENGTH = 8
 export const ENCRYPTED_PROGRESS_FORMAT = 'learnloop-encrypted-progress'
 export const ENCRYPTED_PROGRESS_VERSION = 1
-export const DEFAULT_PBKDF2_ITERATIONS = 210_000
+export const DEFAULT_PBKDF2_ITERATIONS = 600_000
 
 const MIN_ITERATIONS = 10_000
 const MAX_ITERATIONS = 5_000_000
@@ -185,6 +185,9 @@ export async function decryptProgress(
     ciphertext = base64ToBytes(envelope.ciphertext)
   } catch {
     throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
+  }
+  if (salt.byteLength !== SALT_BYTES || iv.byteLength !== IV_BYTES || ciphertext.byteLength < 16) {
+    throw new Error('远端加密数据参数长度异常或密文已损坏')
   }
 
   const key = await deriveAesKey(passphrase, salt, envelope.iterations, 'decrypt')

@@ -31,7 +31,7 @@ import {
 
 type HomeTab = 'annual' | 'kp' | 'bank'
 type KpFilterMode = 'all' | 'unseen' | 'wrong'
-type BankFilterMode = 'all_wrong' | 'wrong_only' | 'omission_only' | 'with_notes'
+type BankFilterMode = 'current_wrong' | 'all_wrong' | 'wrong_only' | 'omission_only' | 'with_notes'
 
 interface Props {
   subjects: ManifestSubject[]
@@ -50,6 +50,8 @@ interface Props {
     subtitle: string
     scopeKind: RunScopeKind
     questionIds: number[]
+    paperYear?: string
+    isFullPaper?: boolean
   }) => void
   onResumeRun: (runId: string) => void
   onAbandonRun: (runId: string) => void
@@ -78,7 +80,7 @@ export function HomeView({
   const [kpGroup, setKpGroup] = useState<string>('全部')
   const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
   const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
-  const [bankFilter, setBankFilter] = useState<BankFilterMode>('all_wrong')
+  const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
 
   const activeRuns = useMemo(() => {
     return Object.values(progress.activeRuns)
@@ -160,7 +162,18 @@ export function HomeView({
     })
   }, [pack, eligibleQuestions, selectedKpIds, kpFilter, stats])
 
+  const multiCountByYear = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const q of eligibleQuestions) {
+      if (q.type === 'multiple_choice') {
+        map.set(q.year, (map.get(q.year) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [eligibleQuestions])
+
   const bankCounts = useMemo(() => {
+    let currentWrong = 0
     let allWrong = 0
     let wrongOnly = 0
     let omissionOnly = 0
@@ -168,12 +181,15 @@ export function HomeView({
     for (const q of eligibleQuestions) {
       const st = stats.get(q.canonicalId)
       const note = progress.questionNotes[String(q.canonicalId)]?.text?.trim()
+      if (st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission')) {
+        currentWrong += 1
+      }
       if (st && (st.hasWrong || st.hasOmission)) allWrong += 1
       if (st && st.hasWrong) wrongOnly += 1
       if (st && st.hasOmission) omissionOnly += 1
       if (note) withNotes += 1
     }
-    return { allWrong, wrongOnly, omissionOnly, withNotes }
+    return { currentWrong, allWrong, wrongOnly, omissionOnly, withNotes }
   }, [eligibleQuestions, stats, progress.questionNotes])
 
   const bankQuestions = useMemo(() => {
@@ -182,6 +198,8 @@ export function HomeView({
       const st = stats.get(q.canonicalId)
       const note = progress.questionNotes[String(q.canonicalId)]?.text?.trim()
       switch (bankFilter) {
+        case 'current_wrong':
+          return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
         case 'all_wrong':
           return Boolean(st && (st.hasWrong || st.hasOmission))
         case 'wrong_only':
@@ -230,6 +248,8 @@ export function HomeView({
       title: titleMap[mode],
       subtitle: `${pack.subject.shortName} · 共 ${qs.length} 题`,
       scopeKind: mode === 'wrong' ? 'wrong' : 'annual',
+      paperYear: year,
+      isFullPaper: mode === 'all',
       questionIds: qs.map((q) => q.id),
     })
   }
@@ -279,7 +299,8 @@ export function HomeView({
     if (!pack || bankQuestions.length === 0) return
     const chosen = limit ? bankQuestions.slice(0, limit) : bankQuestions
     const labelMap: Record<BankFilterMode, string> = {
-      all_wrong: '错题与少选回顾',
+      current_wrong: '待修错题巩固',
+      all_wrong: '历史错题回顾',
       wrong_only: '错选题专项',
       omission_only: '少选题专项',
       with_notes: '笔记题回顾',
@@ -536,7 +557,10 @@ export function HomeView({
                 <button
                   type="button"
                   className="heroStatBox wrong clickable"
-                  onClick={() => setTab('bank')}
+                  onClick={() => {
+                    setBankFilter('current_wrong')
+                    setTab('bank')
+                  }}
                   title="点击查看待修错题"
                 >
                   <span className="heroStatLabel">待修错题</span>
@@ -629,7 +653,7 @@ export function HomeView({
           >
             <EditNoteIcon size={16} />
             <span>错题笔记</span>
-            {bankCounts.allWrong > 0 && <em className="tabCountBadge">{bankCounts.allWrong}</em>}
+            {bankCounts.currentWrong > 0 && <em className="tabCountBadge">{bankCounts.currentWrong}</em>}
           </button>
         </div>
 
@@ -668,9 +692,7 @@ export function HomeView({
                   ? ys.latestSubsetRun
                   : null
               const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
-              const multiCount = eligibleQuestions.filter(
-                (q) => q.year === ys.year && q.type === 'multiple_choice',
-              ).length
+              const multiCount = multiCountByYear.get(ys.year) ?? 0
               return (
                 <article key={ys.year} className="paperCard">
                   <div className="paperHead">
@@ -903,7 +925,8 @@ export function HomeView({
               <div className="pillTabs" role="group" aria-label="错题与笔记筛选">
                 {(
                   [
-                    ['all_wrong', `全部错题 (${bankCounts.allWrong})`],
+                    ['current_wrong', `待修错题 (${bankCounts.currentWrong})`],
+                    ['all_wrong', `历史曾错 (${bankCounts.allWrong})`],
                     ['wrong_only', `错选 (${bankCounts.wrongOnly})`],
                     ['omission_only', `少选 (${bankCounts.omissionOnly})`],
                     ['with_notes', `笔记题 (${bankCounts.withNotes})`],

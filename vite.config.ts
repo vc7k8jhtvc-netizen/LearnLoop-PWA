@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite'
 import preact from '@preact/preset-vite'
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 
 export function collectManifestDataAssets(rootDir: string): string[] {
   const manifestPath = path.join(rootDir, 'data', 'manifest.json')
@@ -60,6 +61,8 @@ function stampServiceWorker(): Plugin {
 
       const buildStamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
       const dataAssets = collectManifestDataAssets(distDir)
+      const manifestRaw = fs.readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
+      const dataStamp = crypto.createHash('sha256').update(manifestRaw).digest('hex').slice(0, 12)
       const buildAssets = collectDistAssets(distDir)
       const hasJs = buildAssets.some((f) => f.endsWith('.js'))
       const hasCss = buildAssets.some((f) => f.endsWith('.css'))
@@ -72,6 +75,7 @@ function stampServiceWorker(): Plugin {
       let content = fs.readFileSync(swPath, 'utf-8')
       if (
         !content.includes('__BUILD_STAMP__') ||
+        !content.includes('__DATA_STAMP__') ||
         !/\/\*__DATA_ASSETS__\*\/\s*\[\]/.test(content) ||
         !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content)
       ) {
@@ -80,6 +84,7 @@ function stampServiceWorker(): Plugin {
 
       content = content
         .replace(/__BUILD_STAMP__/g, buildStamp)
+        .replace(/__DATA_STAMP__/g, dataStamp)
         .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(dataAssets))
         .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(buildAssets))
       fs.writeFileSync(swPath, content, 'utf-8')

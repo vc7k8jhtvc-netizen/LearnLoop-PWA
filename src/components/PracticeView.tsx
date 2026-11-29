@@ -203,12 +203,24 @@ export function PracticeView({
     }
   }, [noteContextKey, committedNote, noteDirty, noteDraft, flushNote])
 
-  // Flush pending note on unmount
+  // Flush pending note on unmount or when tab/app goes into background (iOS Safari)
   useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNote()
+    }
+    const handlePageHide = () => flushNote()
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('pagehide', handlePageHide)
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('pagehide', handlePageHide)
       flushNote()
     }
   }, [flushNote])
+
+  useEffect(() => {
+    setSettledIdx(0)
+  }, [settledRun?.id])
 
   // Reset expandable notice & scroll the active scroll container to top when changing question
   useEffect(() => {
@@ -445,6 +457,9 @@ export function PracticeView({
         return
       }
       if (e.key === 'Enter' && !isSettled && activeRun) {
+        if (target && (target.tagName === 'BUTTON' || target.tagName === 'A' || target.closest('button, a'))) {
+          return
+        }
         e.preventDefault()
         if (activeRun.mode === 'study' && !isRevealed && currentSelected.length > 0) {
           handleCheckCurrentInStudyMode()
@@ -601,9 +616,8 @@ export function PracticeView({
   }
 
   function renderQuestionGrid(onPick?: () => void) {
-    return (
-      <div className="qGrid">
-        {questions.map((q, idx) => {
+    const buttons = questions
+      .map((q, idx) => {
           const settledItem = settledByQid.get(q.id)
           const draft = activeRun?.drafts[q.id]
           const noteText =
@@ -643,9 +657,13 @@ export function PracticeView({
               {idx + 1}
             </button>
           )
-        })}
-      </div>
-    )
+        })
+      .filter(Boolean)
+
+    if (buttons.length === 0) {
+      return <div className="emptyState">当前筛选条件下暂无题目</div>
+    }
+    return <div className="qGrid">{buttons}</div>
   }
 
   function renderNoteEditor(idSuffix: string) {

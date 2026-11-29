@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from '../lib/merge'
+import {
+  canonicalProgressFingerprint,
+  createEmptyProgress,
+  mergeProgress,
+  sanitizeProgressWithReport,
+} from '../lib/merge'
 import type { SyncableProgress } from '../types'
 
 describe('mergeProgress', () => {
@@ -428,5 +433,57 @@ describe('mergeProgress', () => {
     expect(report.progress.activeRuns.validActive.drafts[2]).toBeUndefined()
     expect(Object.keys(report.progress.settledRuns)).toEqual(['validSettled'])
     expect(report.progress.questionNotes['1']?.text).toBe('正常笔记')
+  })
+
+  it('applies deletedRunIds symmetrically at equal timestamps and rejects prototype keys', () => {
+    const settled = {
+      id: 'run_same_ms',
+      subjectCode: 'fire_technical',
+      title: '2026年真题整卷',
+      subtitle: '技术实务',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [1],
+      items: [],
+      totalScore: 0,
+      maxScore: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 1,
+      startedAt: 1000,
+      settledAt: 1000,
+      updatedAt: 2000,
+    }
+    const local = { ...createEmptyProgress(), updatedAt: 2000, settledRuns: { run_same_ms: settled } }
+    const remote = { ...createEmptyProgress(), updatedAt: 2000, deletedRunIds: { run_same_ms: 2000 } }
+    const merged = mergeProgress(local, remote)
+    expect(merged.settledRuns.run_same_ms).toBeUndefined()
+
+    const poisoned = JSON.parse(
+      '{"schemaVersion":1,"updatedAt":100,"activeRuns":{},"settledRuns":{},"deletedRunIds":{"__proto__":123,"ok":456},"questionNotes":{"constructor":{"canonicalId":1,"text":"bad","updatedAt":1}}}',
+    )
+    const report = sanitizeProgressWithReport(poisoned)
+    expect(report.droppedDeletedIds).toBe(1)
+    expect(report.droppedNotes).toBe(1)
+    expect(report.progress.deletedRunIds.ok).toBe(456)
+
+    const pA = {
+      ...createEmptyProgress(),
+      updatedAt: 100,
+      questionNotes: {
+        '2': { canonicalId: 2, text: 'b', updatedAt: 1 },
+        '1': { canonicalId: 1, text: 'a', updatedAt: 1 },
+      },
+    }
+    const pB = {
+      ...createEmptyProgress(),
+      updatedAt: 999,
+      questionNotes: {
+        '1': { canonicalId: 1, text: 'a', updatedAt: 1 },
+        '2': { canonicalId: 2, text: 'b', updatedAt: 1 },
+      },
+    }
+    expect(canonicalProgressFingerprint(pA)).toBe(canonicalProgressFingerprint(pB))
   })
 })

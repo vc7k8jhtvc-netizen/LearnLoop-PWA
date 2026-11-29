@@ -94,6 +94,8 @@ export interface ActiveRun {
   title: string
   subtitle: string
   scopeKind: RunScopeKind
+  paperYear?: string
+  isFullPaper?: boolean
   mode: PracticeMode
   questionIds: number[]
   currentIndex: number
@@ -121,6 +123,8 @@ export interface SettledRun {
   title: string
   subtitle: string
   scopeKind: RunScopeKind
+  paperYear?: string
+  isFullPaper?: boolean
   mode: PracticeMode
   questionIds: number[]
   items: SettledItem[]
