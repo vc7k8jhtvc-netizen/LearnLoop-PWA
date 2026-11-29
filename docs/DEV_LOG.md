@@ -13,6 +13,7 @@
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Service Worker + Vitest |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入）：<br>• `fire_technical`：600 题（597 可出题，3 题隔离：`902665`/`903008`/`903062`；含 2026 年真题 100 题 `903662`–`903761` 及 3 条原卷校订提示；`sha: feb6f5ce3881`），161 个讲义考点<br>• `fire_comprehensive`：600 题（600 可出题；含 2026 年真题 100 题 `903762`–`903861`；`sha: 4070108bd654`），97 个讲义考点 |
 | 核心源码 | [App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[scoring.ts](../src/lib/scoring.ts)、[merge.ts](../src/lib/merge.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[app.css](../src/styles/app.css) |
+| 协作规则 | [AGENTS.md](../AGENTS.md)（约定每次迭代与提交推送前自动同步更新开发日志、题库摘要与构建测试校验） |
 
 ---
 
