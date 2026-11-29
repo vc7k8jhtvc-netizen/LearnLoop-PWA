@@ -486,4 +486,86 @@ describe('mergeProgress', () => {
     }
     expect(canonicalProgressFingerprint(pA)).toBe(canonicalProgressFingerprint(pB))
   })
+
+  it('keeps active run merge strictly commutative when only paperYear or isFullPaper differ, and quarantines mismatched note keys or negative settled scores', () => {
+    const baseActive = {
+      id: 'run_meta',
+      subjectCode: 'fire_technical',
+      title: '2026年真题',
+      subtitle: '技术实务',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [1],
+      currentIndex: 0,
+      drafts: {},
+      createdAt: 100,
+      updatedAt: 500,
+    }
+    const p1: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      activeRuns: { run_meta: { ...baseActive, paperYear: '2026', isFullPaper: true } },
+    }
+    const p2: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      activeRuns: { run_meta: { ...baseActive, paperYear: '2026', isFullPaper: false } },
+    }
+    expect(mergeProgress(p1, p2)).toEqual(mergeProgress(p2, p1))
+
+    const report = sanitizeProgressWithReport({
+      schemaVersion: 1,
+      updatedAt: 1000,
+      activeRuns: {},
+      settledRuns: {
+        emptyQs: {
+          id: 'emptyQs',
+          subjectCode: 'fire_technical',
+          title: '空题列表',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [],
+          items: [],
+          totalScore: 0,
+          maxScore: 0,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+        negScore: {
+          id: 'negScore',
+          subjectCode: 'fire_technical',
+          title: '负分异常',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [],
+          totalScore: -5,
+          maxScore: 1,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {
+        wrongKey: { canonicalId: 903662, text: '键与canonicalId不一致', updatedAt: 100 },
+        '903662': { canonicalId: 903662, text: '合法笔记', updatedAt: 100 },
+      },
+    })
+
+    expect(report.droppedSettledRuns).toBe(2)
+    expect(report.droppedNotes).toBe(1)
+    expect(Object.keys(report.progress.questionNotes)).toEqual(['903662'])
+  })
 })

@@ -52,12 +52,13 @@ describe('client-side progress encryption', () => {
     await expect(decryptProgress(tampered, 'CorrectPass123')).rejects.toThrow(/口令错误|损坏/)
   })
 
-  it('enforces minimum passphrase length and rejects blank-only passphrases', async () => {
+  it('enforces minimum passphrase length and rejects blank-only or whitespace-padded passphrases', async () => {
     const progress = createEmptyProgress()
     await expect(encryptProgress(progress, 'short')).rejects.toThrow(
       new RegExp(String(MIN_SYNC_PASSPHRASE_LENGTH)),
     )
     await expect(encryptProgress(progress, '        ')).rejects.toThrow(/空白|至少/)
+    await expect(encryptProgress(progress, 'a       ')).rejects.toThrow(/空白|至少/)
     expect(DEFAULT_PBKDF2_ITERATIONS).toBeGreaterThanOrEqual(210_000)
   })
 

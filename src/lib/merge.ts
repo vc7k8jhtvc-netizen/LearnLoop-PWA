@@ -146,6 +146,8 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       title: a.title,
       subtitle: a.subtitle,
       scopeKind: a.scopeKind,
+      paperYear: a.paperYear ?? '',
+      isFullPaper: a.isFullPaper ?? null,
       mode: a.mode,
       currentIndex: a.currentIndex,
       questionIds: a.questionIds,
@@ -156,6 +158,8 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       title: b.title,
       subtitle: b.subtitle,
       scopeKind: b.scopeKind,
+      paperYear: b.paperYear ?? '',
+      isFullPaper: b.isFullPaper ?? null,
       mode: b.mode,
       currentIndex: b.currentIndex,
       questionIds: b.questionIds,
@@ -377,8 +381,11 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   if (!VALID_OUTCOMES.has(raw.outcome as QuestionOutcome)) return null
   if (
     !isFiniteNum(raw.earnedScore) ||
+    raw.earnedScore < 0 ||
     !isFiniteNum(raw.maxScore) ||
-    !isFiniteNum(raw.noteUpdatedAt)
+    raw.maxScore <= 0 ||
+    !isFiniteNum(raw.noteUpdatedAt) ||
+    raw.noteUpdatedAt < 0
   ) {
     return null
   }
@@ -413,15 +420,21 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
   if (typeof raw.title !== 'string' || typeof raw.subtitle !== 'string') return null
   if (!VALID_SCOPES.has(raw.scopeKind as RunScopeKind)) return null
   if (!VALID_MODES.has(raw.mode as PracticeMode)) return null
-  if (!isPositiveIntArray(raw.questionIds)) return null
+  if (!isPositiveIntArray(raw.questionIds) || raw.questionIds.length === 0) return null
   if (!Array.isArray(raw.items)) return null
   if (
     !isFiniteNum(raw.totalScore) ||
+    raw.totalScore < 0 ||
     !isFiniteNum(raw.maxScore) ||
+    raw.maxScore < 0 ||
     !isFiniteNum(raw.correctCount) ||
+    raw.correctCount < 0 ||
     !isFiniteNum(raw.omissionCount) ||
+    raw.omissionCount < 0 ||
     !isFiniteNum(raw.wrongCount) ||
+    raw.wrongCount < 0 ||
     !isFiniteNum(raw.skippedCount) ||
+    raw.skippedCount < 0 ||
     !isFiniteNum(raw.startedAt) ||
     !isFiniteNum(raw.settledAt) ||
     !isFiniteNum(raw.updatedAt)
@@ -519,6 +532,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         isPlainObject(val) &&
         Number.isInteger(val.canonicalId) &&
         (val.canonicalId as number) > 0 &&
+        key === String(val.canonicalId) &&
         typeof val.text === 'string' &&
         isFiniteNum(val.updatedAt)
       ) {

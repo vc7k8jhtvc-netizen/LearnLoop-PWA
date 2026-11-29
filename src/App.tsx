@@ -14,8 +14,8 @@ import type {
   SyncableProgress,
   ThemeMode,
 } from './types'
-import { MIN_SYNC_PASSPHRASE_LENGTH } from './lib/crypto'
-import { createEmptyProgress, mergeProgress } from './lib/merge'
+import { isValidSyncPassphrase } from './lib/crypto'
+import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   loadProgress,
@@ -58,11 +58,7 @@ function generateRunId(): string {
 }
 
 function hasValidSyncCredentials(creds: SyncCredentials): boolean {
-  return (
-    creds.githubToken.trim().length > 0 &&
-    creds.syncPassphrase.trim().length > 0 &&
-    creds.syncPassphrase.length >= MIN_SYNC_PASSPHRASE_LENGTH
-  )
+  return creds.githubToken.trim().length > 0 && isValidSyncPassphrase(creds.syncPassphrase)
 }
 
 export function App() {
@@ -72,6 +68,7 @@ export function App() {
   const [loadingPack, setLoadingPack] = useState<boolean>(true)
   const [initError, setInitError] = useState<string | null>(null)
   const [packError, setPackError] = useState<string | null>(null)
+  const [packErrors, setPackErrors] = useState<Record<string, string>>({})
   const [retryNonce, setRetryNonce] = useState(0)
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
@@ -92,6 +89,7 @@ export function App() {
 
   const toastTimerRef = useRef<number | null>(null)
   const syncingRef = useRef(false)
+  const pendingResyncRef = useRef<{ silent: boolean } | null>(null)
   const progressRef = useRef(progress)
   progressRef.current = progress
   const settingsRef = useRef(settings)
@@ -114,9 +112,16 @@ export function App() {
     }
   }, [theme])
 
-  // Merge external progress updates saved by other tabs in the same browser
+  // Sync external progress updates or resets saved by other tabs in the same browser
   useEffect(() => {
-    return subscribeProgressChanges(() => {
+    return subscribeProgressChanges((kind) => {
+      if (kind === 'reset') {
+        const empty = createEmptyProgress()
+        progressRef.current = empty
+        setProgress(empty)
+        setRoute((prev) => (prev.view === 'practice' ? { view: 'home' } : prev))
+        return
+      }
       void loadProgress()
         .then((external) => {
           const merged = mergeProgress(progressRef.current, external)
@@ -133,12 +138,12 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3600)
   }, [])
 
-  // Initial bootstrap: hydrate local data first so app remains usable even if packs fail
+  // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
   useEffect(() => {
     requestPersistentStorage()
     let cancelled = false
 
-    async function init() {
+    async function hydrateLocal() {
       try {
         const storedSettings = await loadSettings()
         const [storedProgress, storedCreds] = await Promise.all([
@@ -158,11 +163,24 @@ export function App() {
         setHydrated(true)
         notify(err instanceof Error ? err.message : '读取本地学习记录失败', 'error')
       }
+    }
 
+    void hydrateLocal()
+    return () => {
+      cancelled = true
+    }
+  }, [notify])
+
+  // Step 2: Load offline question manifest & packs independently so retries never overwrite local state
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadPacks() {
       let manifest: PackManifest
       try {
         setInitError(null)
         setPackError(null)
+        setPackErrors({})
         setLoadingPack(true)
         manifest = await loadManifest()
         if (cancelled) return
@@ -182,27 +200,36 @@ export function App() {
         return
       }
 
-      try {
-        const loadedEntries = await Promise.all(
-          manifest.subjects.map(async (s) => [s.code, await loadSubjectPack(s.file, s)] as const),
-        )
-        if (cancelled) return
-        const nextPacks: Record<string, SubjectPack> = {}
-        for (const [code, pack] of loadedEntries) nextPacks[code] = pack
-        setPacks(nextPacks)
-        setPackError(null)
-        setLoadingPack(false)
-      } catch (err) {
-        if (!cancelled) {
-          const msg = err instanceof Error ? err.message : '离线题库加载失败'
-          setPackError(msg)
-          setLoadingPack(false)
-          notify(msg, 'error')
+      const settled = await Promise.allSettled(
+        manifest.subjects.map(async (s) => [s.code, await loadSubjectPack(s.file, s)] as const),
+      )
+      if (cancelled) return
+
+      const nextPacks: Record<string, SubjectPack> = {}
+      const nextErrors: Record<string, string> = {}
+      settled.forEach((entry, idx) => {
+        const sub = manifest.subjects[idx]
+        if (entry.status === 'fulfilled') {
+          const [code, pack] = entry.value
+          nextPacks[code] = pack
+        } else {
+          const reason = entry.reason
+          nextErrors[sub.code] =
+            reason instanceof Error ? reason.message : `离线题库（${sub.shortName}）加载失败`
         }
+      })
+
+      setPacks(nextPacks)
+      setPackErrors(nextErrors)
+      const firstErr = Object.values(nextErrors)[0] ?? null
+      setPackError(firstErr)
+      setLoadingPack(false)
+      if (firstErr) {
+        notify(firstErr, 'error')
       }
     }
 
-    void init()
+    void loadPacks()
     return () => {
       cancelled = true
     }
@@ -212,6 +239,7 @@ export function App() {
     clearPackCache()
     setInitError(null)
     setPackError(null)
+    setPackErrors({})
     setLoadingPack(true)
     setRetryNonce((n) => n + 1)
   }, [])
@@ -260,7 +288,7 @@ export function App() {
   }, [commitSettings])
 
   const runSync = useCallback(
-    async (silent = false, allowPlaintextMigration = false): Promise<void> => {
+    async (silent = false, allowPlaintextMigration = false, chainDepth = 0): Promise<void> => {
       const creds = syncCredsRef.current
       if (!hasValidSyncCredentials(creds)) {
         if (!silent) {
@@ -269,11 +297,17 @@ export function App() {
         }
         return
       }
-      if (syncingRef.current) return
+      if (syncingRef.current) {
+        pendingResyncRef.current = {
+          silent: pendingResyncRef.current ? pendingResyncRef.current.silent && silent : silent,
+        }
+        return
+      }
       syncingRef.current = true
       setSyncing(true)
       setSyncError(false)
       let shouldRetryWithPlaintext = false
+      let syncSucceeded = false
       try {
         const result = await syncWithGitHub(progressRef.current, settingsRef.current, creds, {
           allowPlaintextMigration,
@@ -283,6 +317,16 @@ export function App() {
         progressRef.current = mergedLatest
         setProgress(mergedLatest)
         await saveProgress(mergedLatest)
+        syncSucceeded = true
+
+        // If local edits happened while sync was in flight and aren't on remote yet, queue a follow-up push
+        if (
+          canonicalProgressFingerprint(mergedLatest) !==
+            canonicalProgressFingerprint(result.progress) &&
+          chainDepth === 0
+        ) {
+          pendingResyncRef.current = pendingResyncRef.current ?? { silent: true }
+        }
 
         const syncedAt = result.syncedAt
         commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
@@ -297,6 +341,7 @@ export function App() {
           )
         }
         if (!shouldRetryWithPlaintext) {
+          pendingResyncRef.current = null
           setSyncError(true)
           const msg = err instanceof Error ? err.message : '同步失败'
           notify(silent ? `自动同步未完成（本地已保存）：${msg}` : msg, 'error')
@@ -306,7 +351,15 @@ export function App() {
         setSyncing(false)
       }
       if (shouldRetryWithPlaintext) {
-        await runSync(false, true)
+        await runSync(false, true, chainDepth)
+        return
+      }
+      const queued = pendingResyncRef.current
+      if (queued && syncSucceeded && chainDepth < 1) {
+        pendingResyncRef.current = null
+        await runSync(queued.silent, false, chainDepth + 1)
+      } else {
+        pendingResyncRef.current = null
       }
     },
     [commitSettings, notify],
@@ -694,10 +747,14 @@ export function App() {
       return
     }
     const pack = packs[run.subjectCode]
+    if (!pack) {
+      notify('该科目题库尚未加载，请先返回学习页重试加载后再重练', 'error')
+      return
+    }
     handleStartRun({
       subjectCode: run.subjectCode,
       title: `错题重练 · ${run.title}`,
-      subtitle: `${pack?.subject.shortName ?? ''} · 共 ${wrongIds.length} 题`,
+      subtitle: `${pack.subject.shortName} · 共 ${wrongIds.length} 题`,
       scopeKind: 'retest',
       questionIds: wrongIds,
     })
@@ -756,17 +813,34 @@ export function App() {
       )
     }
 
+    const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
+    const missingPackMsg = packErrors[practiceSubjectCode] ?? packError
+
     return (
       <main className="pageWrap">
         <div className="emptyState">
-          <p>{loadingPack ? '正在加载题库数据…' : '该练习记录已失效或已被同步删除。'}</p>
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => setRoute({ view: 'home' })}
-          >
-            返回学习主页
-          </button>
+          <p>
+            {loadingPack
+              ? '正在加载题库数据…'
+              : hasRun && !practicePack
+                ? missingPackMsg || '该练习所属科目题库未能加载，请重试加载题库。'
+                : '该练习记录已失效或已被同步删除。'}
+          </p>
+          <div className="errorStateActions">
+            {hasRun && !practicePack && !loadingPack && (
+              <button type="button" className="btn soft" onClick={handleRetryBootstrap}>
+                <RefreshIcon size={15} />
+                <span>重新加载题库</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => setRoute({ view: 'home' })}
+            >
+              返回学习主页
+            </button>
+          </div>
         </div>
       </main>
     )
@@ -888,7 +962,7 @@ export function App() {
           onSelectSubject={setCurrentSubjectCode}
           pack={currentPack}
           loadingPack={loadingPack}
-          packError={packError}
+          packError={packErrors[currentSubjectCode] ?? packError}
           onRetryLoadPacks={handleRetryBootstrap}
           progress={progress}
           stats={currentStats}

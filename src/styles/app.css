@@ -6,7 +6,6 @@
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --visual-viewport-bottom: 0px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -39,7 +38,6 @@
   /* Brand Indigo & Accent Emerald */
   --brand: #4f46e5;
   --brand-solid: #4f46e5;
-  --brand-hover: #4338ca;
   --brand-grad: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
   --brand-soft: #eef2ff;
   --brand-border: #c7d2fe;
@@ -72,6 +70,9 @@
   --wrong-bg: #fef2f2;
   --wrong-border: #fecaca;
 
+  --toast-success-bg: #ecfdf5;
+  --toast-error-bg: #fef2f2;
+
   --omission: #b45309;
   --omission-bg: #fffbeb;
   --omission-border: #fde68a;
@@ -82,8 +83,6 @@
   --note-dot: #f59e0b;
 
   /* Radii */
-  --radius-sm: 10px;
-  --radius-md: 14px;
   --radius-lg: 18px;
   --radius-xl: 24px;
 
@@ -116,7 +115,6 @@
 
   --brand: #818cf8;
   --brand-solid: #4f46e5;
-  --brand-hover: #6366f1;
   --brand-grad: linear-gradient(135deg, #4f46e5 0%, #5b52f0 100%);
   --brand-soft: rgba(99, 102, 241, 0.17);
   --brand-border: rgba(129, 140, 248, 0.42);
@@ -146,6 +144,9 @@
   --wrong-solid: #b91c1c;
   --wrong-bg: rgba(239, 68, 68, 0.15);
   --wrong-border: rgba(248, 113, 113, 0.38);
+
+  --toast-success-bg: #102a24;
+  --toast-error-bg: #2d161b;
 
   --omission: #fbbf24;
   --omission-bg: rgba(245, 158, 11, 0.15);
@@ -1685,7 +1686,7 @@ button:not(:disabled):active {
   max-width: 780px;
   margin: 0 auto;
   flex: 1;
-  padding: 18px max(14px, var(--safe-right)) calc(146px + var(--visual-viewport-bottom) + var(--safe-bottom)) max(14px, var(--safe-left));
+  padding: 18px max(14px, var(--safe-right)) calc(146px + var(--safe-bottom)) max(14px, var(--safe-left));
 }
 
 .practiceShell[data-keyboard-open="true"] .practiceWorkspace {
@@ -2054,13 +2055,12 @@ button:not(:disabled):active {
 .optBtn.excluded {
   border-color: var(--line);
   background: var(--surface-soft);
-  opacity: 0.65;
 }
 
 .optBtn.excluded .optText {
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 .optBtn.excluded .optLetter {
@@ -2252,7 +2252,6 @@ button:not(:disabled):active {
 
 .kpTagChip em {
   font-style: normal;
-  opacity: 0.78;
   font-size: 11px;
 }
 
@@ -2341,7 +2340,7 @@ button:not(:disabled):active {
 .mobileDock {
   position: fixed;
   left: 50%;
-  bottom: var(--visual-viewport-bottom);
+  bottom: 0;
   z-index: 35;
   width: min(100%, 780px);
   transform: translateX(-50%);
@@ -2438,6 +2437,7 @@ button:not(:disabled):active {
 
 .drawerBody {
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px 0;
 }
 
@@ -2764,7 +2764,6 @@ button:not(:disabled):active {
 .historyScoreNum span {
   font-size: 11.5px;
   font-weight: 600;
-  opacity: 0.78;
 }
 
 .historyScoreRate {
@@ -3219,13 +3218,13 @@ button:not(:disabled):active {
 
 .toast.error {
   border-color: var(--wrong-border);
-  background: var(--wrong-bg);
+  background: var(--toast-error-bg);
   color: var(--wrong);
 }
 
 .toast.success {
   border-color: var(--correct-border);
-  background: var(--correct-bg);
+  background: var(--toast-success-bg);
   color: var(--correct);
 }
 

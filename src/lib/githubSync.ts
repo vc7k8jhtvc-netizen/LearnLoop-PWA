@@ -4,6 +4,7 @@ import {
   decryptProgress,
   encryptProgress,
   isEncryptedEnvelope,
+  isValidSyncPassphrase,
 } from './crypto'
 import {
   canonicalProgressFingerprint,
@@ -49,6 +50,19 @@ function normalizeGitHubPath(rawPath: string): string {
   return normalized
 }
 
+function encodeBranchRefPath(rawBranch: string): string {
+  const encoded = rawBranch
+    .trim()
+    .split('/')
+    .filter((seg) => seg.length > 0)
+    .map(encodeURIComponent)
+    .join('/')
+  if (!encoded) {
+    throw new Error('请先填写同步分支名和文件路径')
+  }
+  return encoded
+}
+
 const API_BASE = 'https://api.github.com'
 
 function encodeUtf8Base64(text: string): string {
@@ -62,13 +76,17 @@ function encodeUtf8Base64(text: string): string {
 }
 
 function decodeUtf8Base64(b64: string): string {
-  const cleaned = b64.replace(/\s+/g, '')
-  const binary = atob(cleaned)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i)
+  try {
+    const cleaned = b64.replace(/\s+/g, '')
+    const binary = atob(cleaned)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    return new TextDecoder('utf-8').decode(bytes)
+  } catch {
+    throw new Error('远端同步文件编码异常，无法解码 Base64 内容')
   }
-  return new TextDecoder('utf-8').decode(bytes)
 }
 
 function formatBeijingTimestamp(ms: number): string {
@@ -96,16 +114,14 @@ function validateSyncConfig(
   if (!settings.githubBranch.trim() || !settings.githubPath.trim()) {
     throw new Error('请先填写同步分支名和文件路径')
   }
+  encodeBranchRefPath(settings.githubBranch)
+  normalizeGitHubPath(settings.githubPath)
   if (!credentials.githubToken.trim()) {
     throw new Error('请先在设置中填写 GitHub Fine-grained Token')
   }
-  if (
-    requirePassphrase &&
-    (credentials.syncPassphrase.trim().length === 0 ||
-      credentials.syncPassphrase.length < MIN_SYNC_PASSPHRASE_LENGTH)
-  ) {
+  if (requirePassphrase && !isValidSyncPassphrase(credentials.syncPassphrase)) {
     throw new Error(
-      `请先设置至少 ${MIN_SYNC_PASSPHRASE_LENGTH} 位的客户端加密口令，同步数据将以 AES-256-GCM 密文上传`,
+      `请先设置去除空白后至少 ${MIN_SYNC_PASSPHRASE_LENGTH} 位的客户端加密口令，同步数据将以 AES-256-GCM 密文上传`,
     )
   }
 }
@@ -132,10 +148,11 @@ async function fetchRemoteProgress(
 }> {
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
-  const branch = encodeURIComponent(settings.githubBranch.trim())
+  const branchQuery = encodeURIComponent(settings.githubBranch.trim())
+  const branchRefPath = encodeBranchRefPath(settings.githubBranch)
   const filePath = normalizeGitHubPath(settings.githubPath)
 
-  const url = `${API_BASE}/repos/${owner}/${repo}/contents/${filePath}?ref=${branch}`
+  const url = `${API_BASE}/repos/${owner}/${repo}/contents/${filePath}?ref=${branchQuery}`
   const res = await fetch(url, {
     method: 'GET',
     headers: authHeaders(credentials.githubToken),
@@ -143,7 +160,7 @@ async function fetchRemoteProgress(
   })
 
   if (res.status === 404) {
-    const refRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branch}`, {
+    const refRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`, {
       method: 'GET',
       headers: authHeaders(credentials.githubToken),
       cache: 'no-store',
@@ -162,9 +179,19 @@ async function fetchRemoteProgress(
     throw new Error(explainGitHubError(res.status, errText.slice(0, 120)))
   }
 
-  const data = (await res.json()) as { sha?: string; content?: string; encoding?: string }
+  const rawResp: unknown = await res.json()
+  if (Array.isArray(rawResp)) {
+    throw new Error('远端同步路径指向目录而非文件，请修改同步文件路径（如 progress.json）')
+  }
+  const data = (rawResp && typeof rawResp === 'object'
+    ? rawResp
+    : {}) as { sha?: string; content?: string; encoding?: string; type?: string }
+  if (data.type && data.type !== 'file') {
+    throw new Error(`远端同步路径类型为 "${data.type}" 而非普通文件，请检查同步文件路径`)
+  }
+
   let rawText = ''
-  if (data.content && data.encoding === 'base64') {
+  if (typeof data.content === 'string' && data.encoding === 'base64') {
     rawText = decodeUtf8Base64(data.content)
   } else if (data.sha) {
     const blobRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/blobs/${data.sha}`, {
@@ -175,7 +202,10 @@ async function fetchRemoteProgress(
     if (!blobRes.ok) {
       throw new Error(explainGitHubError(blobRes.status))
     }
-    const blob = (await blobRes.json()) as { content: string }
+    const blob = (await blobRes.json()) as { content?: string }
+    if (typeof blob.content !== 'string') {
+      throw new Error('远端同步文件内容缺失，无法读取学习进度')
+    }
     rawText = decodeUtf8Base64(blob.content)
   } else {
     return { progress: createEmptyProgress(), sha: data.sha, wasPlaintext: false }
@@ -304,8 +334,10 @@ export async function syncWithGitHub(
       }
     }
 
-    if (put.status === 409 && attempt < maxAttempts - 1) {
-      lastError = explainGitHubError(409)
+    // Retry on 409 conflict, or 422 when racing another client on initial file creation (missing sha)
+    const isRetryableConflict = put.status === 409 || (put.status === 422 && !remoteState.sha)
+    if (isRetryableConflict && attempt < maxAttempts - 1) {
+      lastError = explainGitHubError(put.status, put.errorText?.slice(0, 120))
       continue
     }
 
@@ -322,7 +354,7 @@ export async function testGitHubConnection(
   validateSyncConfig(settings, credentials, false)
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
-  const branch = encodeURIComponent(settings.githubBranch.trim())
+  const branchRefPath = encodeBranchRefPath(settings.githubBranch)
 
   const repoRes = await fetch(`${API_BASE}/repos/${owner}/${repo}`, {
     headers: authHeaders(credentials.githubToken),
@@ -336,10 +368,13 @@ export async function testGitHubConnection(
     throw new Error('Token 只有只读权限，请为该仓库开启 Contents: Read and write')
   }
 
-  const branchRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branch}`, {
-    headers: authHeaders(credentials.githubToken),
-    cache: 'no-store',
-  })
+  const branchRes = await fetch(
+    `${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`,
+    {
+      headers: authHeaders(credentials.githubToken),
+      cache: 'no-store',
+    },
+  )
   if (!branchRes.ok) {
     throw new Error(
       branchRes.status === 404

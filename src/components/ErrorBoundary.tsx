@@ -1,4 +1,5 @@
 import { Component, type ComponentChildren } from 'preact'
+import { downloadJsonFile } from '../lib/download'
 import { exportRawStorageSnapshot, resetProgressStorage } from '../lib/storage'
 
 interface Props {
@@ -9,16 +10,6 @@ interface State {
   error: Error | null
   busy: boolean
   statusMessage: string | null
-}
-
-function downloadJson(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -40,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
     this.setState({ busy: true, statusMessage: null })
     try {
       const rawJson = await exportRawStorageSnapshot()
-      downloadJson(`learnloop-recovery-backup-${Date.now()}.json`, rawJson)
+      downloadJsonFile(`learnloop-recovery-backup-${Date.now()}.json`, rawJson)
       this.setState({ busy: false, statusMessage: '已导出原始本地数据备份（不含 Token 与口令）。' })
     } catch (err) {
       this.setState({
@@ -58,15 +49,21 @@ export class ErrorBoundary extends Component<Props, State> {
     ) {
       return
     }
-    this.setState({ busy: true, statusMessage: null })
+    this.setState({ busy: true, statusMessage: '正在导出原始备份并重置本地进度…' })
+    let exported = false
     try {
       const rawJson = await exportRawStorageSnapshot()
-      downloadJson(`learnloop-recovery-backup-${Date.now()}.json`, rawJson)
+      downloadJsonFile(`learnloop-recovery-backup-${Date.now()}.json`, rawJson)
+      exported = true
     } catch {
       // Proceed with reset only after attempting raw export
     }
     try {
       await resetProgressStorage()
+      // Give browsers (especially Safari/iOS) a brief grace period so the triggered download is not aborted by reload
+      if (exported) {
+        await new Promise((resolve) => window.setTimeout(resolve, 800))
+      }
       window.location.reload()
     } catch (err) {
       this.setState({

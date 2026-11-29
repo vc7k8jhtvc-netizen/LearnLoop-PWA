@@ -291,4 +291,94 @@ describe('githubSync integration', () => {
       /只读权限/,
     )
   })
+
+  it('encodes slash-containing branch refs cleanly and validates githubPath in testGitHubConnection', async () => {
+    const requestedUrls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        requestedUrls.push(url)
+        if (url.includes('/git/ref/heads/')) {
+          return jsonResponse({ ref: 'refs/heads/learnloop/sync' }, 200)
+        }
+        return jsonResponse({ private: true, permissions: { push: true } }, 200)
+      }),
+    )
+
+    const slashSettings = { ...DEFAULT_LOCAL_SETTINGS, githubBranch: 'learnloop/sync' }
+    const msg = await testGitHubConnection(slashSettings, TEST_CREDS)
+    expect(msg).toContain('learnloop/sync')
+    expect(requestedUrls.some((u) => u.endsWith('/git/ref/heads/learnloop/sync'))).toBe(true)
+
+    await expect(
+      testGitHubConnection({ ...DEFAULT_LOCAL_SETTINGS, githubPath: ' /../ ' }, TEST_CREDS),
+    ).rejects.toThrow(/同步文件路径无效/)
+  })
+
+  it('rejects directory targets or corrupt base64 and retries 422 on initial file creation race', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse([{ name: 'a.json', type: 'file' }], 200)),
+    )
+    await expect(
+      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
+    ).rejects.toThrow(/指向目录/)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ sha: 'bad-b64', encoding: 'base64', content: '!!!not-base64!!!' }, 200),
+      ),
+    )
+    await expect(
+      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
+    ).rejects.toThrow(/Base64/)
+
+    const remoteCreated: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1000,
+      questionNotes: { '99': { canonicalId: 99, text: '对端抢先创建', updatedAt: 1000 } },
+    }
+    const envCreated = JSON.stringify(
+      await encryptProgress(remoteCreated, TEST_CREDS.syncPassphrase, 10_000),
+    )
+    let getAttempt = 0
+    let putAttempt = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        if ((!init?.method || init.method === 'GET') && url.includes('/git/ref/heads/')) {
+          return jsonResponse({ ref: 'refs/heads/sync' }, 200)
+        }
+        if (!init?.method || init.method === 'GET') {
+          getAttempt += 1
+          if (getAttempt === 1) return jsonResponse({ message: 'Not Found' }, 404)
+          return jsonResponse({
+            sha: 'created-by-peer',
+            encoding: 'base64',
+            content: encodeUtf8Base64(envCreated),
+          })
+        }
+        if (init.method === 'PUT') {
+          putAttempt += 1
+          if (putAttempt === 1) return jsonResponse({ message: 'sha wasn\'t supplied' }, 422)
+          return jsonResponse({ content: { sha: 'merged-sha' } }, 200)
+        }
+        throw new Error('Unexpected fetch')
+      }),
+    )
+
+    const local: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1200,
+      questionNotes: { '1': { canonicalId: 1, text: '本地笔记', updatedAt: 1200 } },
+    }
+    const res = await syncWithGitHub(local, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(putAttempt).toBe(2)
+    expect(res.pushed).toBe(true)
+    expect(res.progress.questionNotes['99']?.text).toBe('对端抢先创建')
+    expect(res.progress.questionNotes['1']?.text).toBe('本地笔记')
+  })
 })

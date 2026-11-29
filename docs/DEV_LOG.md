@@ -10,11 +10,11 @@
 | --- | --- |
 | 应用版本 | `v1.2.0`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
-| 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（独立孤儿分支，存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
+| 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 |
-| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入）：<br>• `fire_technical`：600 题（597 可出题，3 题隔离：`902665`/`903008`/`903062`；含 2026 年真题 100 题 `903662`–`903761` 及 3 条原卷校订提示；`sha: feb6f5ce3881`），161 个讲义考点（含 6 个暂无真题关联考点）<br>• `fire_comprehensive`：600 题（600 可出题；含 2026 年真题 100 题 `903762`–`903861`；`sha: 4070108bd654`），97 个讲义考点（含 2 个暂无真题关联考点） |
-| 核心源码 | [App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[QuestionStem.tsx](../src/components/QuestionStem.tsx)、[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)、[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[crypto.ts](../src/lib/crypto.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[merge.ts](../src/lib/merge.ts)、[packLoader.ts](../src/lib/packLoader.ts)、[scoring.ts](../src/lib/scoring.ts)、[stats.ts](../src/lib/stats.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[app.css](../src/styles/app.css)、[sw.js](../public/sw.js)、[theme-init.js](../public/theme-init.js) |
-| 自动化测试 | [scoring.test.ts](../src/__tests__/scoring.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[prompt.test.ts](../src/__tests__/prompt.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[data.test.ts](../src/__tests__/data.test.ts)、[sw.test.ts](../src/__tests__/sw.test.ts)、[githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[stats.test.ts](../src/__tests__/stats.test.ts) |
+| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入与原卷附表补注）：<br>• `fire_technical`：600 题（597 可出题，3 题隔离：`902665`/`903008`/`903062`；含 2026 年真题 100 题 `903662`–`903761`、3 条原卷校订提示及 2021 Q47 `902702` GB 50084 表 5.0.1 附表提示；`sha: ec833f4278c1`），161 个讲义考点（含 6 个暂无真题关联考点）<br>• `fire_comprehensive`：600 题（600 可出题；含 2026 年真题 100 题 `903762`–`903861`；`sha: 4070108bd654`），97 个讲义考点（含 2 个暂无真题关联考点） |
+| 核心源码 | [App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[QuestionStem.tsx](../src/components/QuestionStem.tsx)、[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)、[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[crypto.ts](../src/lib/crypto.ts)、[download.ts](../src/lib/download.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[merge.ts](../src/lib/merge.ts)、[packLoader.ts](../src/lib/packLoader.ts)、[scoring.ts](../src/lib/scoring.ts)、[stats.ts](../src/lib/stats.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[app.css](../src/styles/app.css)、[sw.js](../public/sw.js)、[theme-init.js](../public/theme-init.js) |
+| 自动化测试 | [scoring.test.ts](../src/__tests__/scoring.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[prompt.test.ts](../src/__tests__/prompt.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[data.test.ts](../src/__tests__/data.test.ts)、[packLoader.test.ts](../src/__tests__/packLoader.test.ts)、[sw.test.ts](../src/__tests__/sw.test.ts)、[githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[stats.test.ts](../src/__tests__/stats.test.ts) |
 | 协作规则 | [AGENTS.md](../AGENTS.md)（约定每次迭代与提交推送前自动同步更新开发日志、题库摘要与构建测试校验） |
 
 ---
@@ -22,24 +22,47 @@
 ## 关键架构决策（后续改动请保持一致）
 
 1. **纯静态离线优先、去 ChatGPT / 去云后端化**：不引入独立后端服务或数据库，所有刷题、草稿、判分与笔记均在本地浏览器完成；AI 复盘统一采用「一键复制结构化 Markdown」解耦。
-2. **数据预扁平化与运行时校验**：题库按科目存放在 `public/data/*.json`（由 `public/data/manifest.json` 索引），导出时已展开 `canonicalId`、`acceptedAnswerSets`、`notice`、`isolated` 和 `kpIds`；[packLoader.ts](../src/lib/packLoader.ts) 加载时执行结构校验与 12 位 SHA-256 完整性核验，且由 [data.test.ts](../src/__tests__/data.test.ts) 在测试阶段全量回归。
+2. **数据预扁平化与运行时校验**：题库按科目存放在 `public/data/*.json`（由 `public/data/manifest.json` 索引），导出时已展开 `canonicalId`、`acceptedAnswerSets`、`notice`、`isolated` 和 `kpIds`；[packLoader.ts](../src/lib/packLoader.ts) 加载时执行相对路径安全检查、题目/选项/解析结构校验与 12 位 SHA-256 完整性核验（遇 SHA 失配自动触发一次 `cache: 'reload'` 恢复重试），[App.tsx](../src/App.tsx) 采用 `Promise.allSettled` 单科隔离加载，且由 [data.test.ts](../src/__tests__/data.test.ts) 与 [packLoader.test.ts](../src/__tests__/packLoader.test.ts) 回归守护。
 3. **客户端端到端加密与凭证 `localStorage` 隔离**：
-   - 云同步通过 [crypto.ts](../src/lib/crypto.ts) 强制使用 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM** 在本地加密 `SyncableProgress` 后再上传至 GitHub `sync` 分支，并对解码后的 `salt`（16B）/ `iv`（12B）/ 密文长度做严格校验；默认拒绝远端未加密明文自动合并（抛出 `RemotePlaintextError` 防降级/墓碑注入），仅在用户手动确认迁移（`allowPlaintextMigration: true`）后执行合并并密文覆写。
-   - GitHub Fine-grained PAT 与加密口令（`SyncCredentials`）**仅保存于本机 IndexedDB 专属键 `sync-creds-v1`**（一次填写长期免重输、不随本地备份导出），严禁写入 `localStorage`；无 IndexedDB 环境下写入非空密钥将显式拒绝而非静默假成功（清除/空凭证放行）；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除历史遗留的 `localStorage['learnloop:settings-v1']`，并将旧版 IndexedDB `settings-v1` 中的 `githubToken` 自动迁移至 `sync-creds-v1` 后净化原记录。
+   - 云同步通过 [crypto.ts](../src/lib/crypto.ts) 强制使用 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM** 在本地加密 `SyncableProgress` 后再上传至 GitHub `sync` 分支，统一使用 `isValidSyncPassphrase` 校验去除首尾空白后 ≥ 8 位有效口令，并对解码后的 `salt`（16B）/ `iv`（12B）/ 密文长度做严格校验；默认拒绝远端未加密明文自动合并（抛出 `RemotePlaintextError` 防降级/墓碑注入），仅在用户手动确认迁移（`allowPlaintextMigration: true`）后执行合并并密文覆写。
+   - GitHub Fine-grained PAT 与加密口令（`SyncCredentials`）**仅保存于本机 IndexedDB 专属键 `sync-creds-v1`**（一次填写长期免重输、不随本地备份导出），严禁写入 `localStorage`；无 IndexedDB 或隐私模式拦截（`SecurityError` / `InvalidStateError`）下写入非空密钥将显式拒绝，清除凭证与主题回退放行；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除历史遗留的 `localStorage['learnloop:settings-v1']`，并将旧版 IndexedDB `settings-v1` 中的 `githubToken` 自动迁移至 `sync-creds-v1` 后净化原记录。
    - [index.html](../index.html) 启用严格 CSP（移除所有内联脚本，外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src 'self' https://api.github.com`）与 `Referrer-Policy: no-referrer`。
-4. **本地耐久存储、跨标签页同步与防抖队列**：[storage.ts](../src/lib/storage.ts) 缓存单实例 `IDBDatabase` Promise、使用按 key 合并的串行写入队列、单调递增 `revision` 信封与 `progressResetEpoch` 防止并发乱序覆盖及重置回写，并通过带 per-tab `senderId` 的 `BroadcastChannel` + `storage` 事件实现同浏览器跨标签页进度合并；刷题笔记在 [PracticeView.tsx](../src/components/PracticeView.tsx) 采用本地即时状态 + 350ms 防抖落盘（切题/交卷/失焦/卸载/`visibilitychange`/`pagehide` 自动 flush），双端持久化均失败时向用户明确报错。
+4. **本地耐久存储、跨标签页同步与防抖队列**：[storage.ts](../src/lib/storage.ts) 缓存单实例 `IDBDatabase` Promise、使用按 key 合并的串行写入队列、单调递增 `revision` 信封与 `progressResetEpoch` 防止并发乱序覆盖及重置回写，并通过带 per-tab `senderId` 的 `BroadcastChannel` + `storage` 事件同步跨标签页的 `update` 与 `reset` 事件（他页重置立即清空内存，防止旧数据复活）；刷题笔记在 [PracticeView.tsx](../src/components/PracticeView.tsx) 采用本地即时状态 + 350ms 防抖落盘（切题/交卷/失焦/卸载/`visibilitychange`/`pagehide` 自动 flush），双端持久化均失败时向用户明确报错。
 5. **清爽学院风双主题与多端响应式布局**：
-   - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`）。
+   - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`），全站常规与悬浮 Toast 语义色均满足 WCAG AA（≥ 4.5:1）。
    - 主导航断点 `768px`：`< 768px` 为原生底部毛玻璃 `TabBar`；`>= 768px` 为居中胶囊式顶栏 + 右侧会话同步与主题切换按钮（均满足触控尺寸与对比度）。
    - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 模态题卡抽屉 + 切题 `window.scrollTo` 回顶；`>= 960px` 为左右分栏（切题重置 `.readingPane.scrollTop`）。
-6. **确定性可交换合并、深度校验容错与分桶式离线冷启动**：
-   - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker 保证 `merge(A, B) === merge(B, A)`，统一 `settledRuns` 墓碑判定为 `>=`，提供键序无关的 `canonicalProgressFingerprint` 供同步变更检测；`sanitizeProgressWithReport` 逐层深度校验轮次/作答/笔记、拦截 `__proto__`/`constructor`/`prototype` 危险键并隔离损坏记录，顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 提供原始备份导出与进度重置恢复入口。
-   - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包、计算 `manifest.json` 哈希生成 `__DATA_STAMP__` 并扫描 `dist/assets/` 的 JS/CSS 产物一并注入 [sw.js](../public/sw.js)；SW 将 App Shell（`CACHE_NAME`）与题库包（`DATA_CACHE_NAME`）分桶缓存以避免发版重下题库，所有后台 `cache.put` 由 `event.waitUntil` 保护，离线未命中统一返回 `503`，且仅清理自身 `learnloop-pwa-` 前缀缓存。
-7. **不触发冗余 CI 与供应链固定**：[deploy.yml](../.github/workflows/deploy.yml) 仅监听 `main` 分支，全部 GitHub Actions 均固定到不可变 commit SHA，并在 CI 中执行 `npm audit && npm audit --omit=dev` 全量/生产审计与 `npm run typecheck`。
+6. **确定性可交换合并、深度校验容错与分桶式原子离线冷启动**：
+   - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker（含 `paperYear`/`isFullPaper`）保证 `merge(A, B) === merge(B, A)`，统一 `settledRuns` 墓碑判定为 `>=`，提供键序无关的 `canonicalProgressFingerprint` 供同步变更检测；`sanitizeProgressWithReport` 逐层深度校验轮次/作答/非负分值/笔记键对齐、拦截 `__proto__`/`constructor`/`prototype` 危险键并隔离损坏记录，顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 配合 [download.ts](../src/lib/download.ts) 提供 Safari 安全的原始备份导出与进度重置恢复入口。
+   - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包、计算 `manifest.json` 哈希生成 `__DATA_STAMP__` 并扫描 `dist/assets/` 的 JS/CSS 产物一并注入 [sw.js](../public/sw.js)；SW 将 App Shell（`CACHE_NAME`）与题库包（`DATA_CACHE_NAME`）分桶并以**版本化原子 Cache-First** 提供服务（支持 `cache: 'reload'` 强制绕过缓存），避免发版重下题库或 `manifest` 与题库包版本撕裂；导航与静态资源缓存过滤 `res.redirected`、限定匹配范围至 `CACHE_NAME`，离线未命中统一返回 `503`，且仅清理自身 `learnloop-pwa-` 前缀缓存。
+7. **不触发冗余 CI、最小权限与供应链固定**：[deploy.yml](../.github/workflows/deploy.yml) 监听 `main` 的 `push` / `pull_request` / `workflow_dispatch`（PR 仅执行校验不部署），顶层权限最小化为 `contents: read`（`pages: write` / `id-token: write` 仅授予 `deploy` job），全部 GitHub Actions 均固定到不可变 commit SHA，并在 CI 中执行 `npm audit && npm audit --omit=dev` 全量/生产审计与覆盖全部测试及 `vite.config.ts` 的 `npm run typecheck`。
 
 ---
 
 ## 迭代记录
+
+### 2026-11-29 · v1.2.0 二次全量深度审计 13 项问题全量闭环（`F-01`–`F-13`）与孤儿 `sync` 分支重建
+
+- **P0 运维隐私清理（`F-01`）**：
+  - 删除公开仓库旧 `sync` 分支（含 6 条历史明文提交 `65778f5`..`c8bdbed`），基于零父提交重建干净的孤儿分支 `sync@0e9fc83`（仅含说明 `README.md`，无明文 `progress.json`），首次客户端加密同步将自动生成 AES-256-GCM 密文文件。
+- **P1 离线架构、同步并发、多页状态与暗夜可读性闭环（`F-02`–`F-06`）**：
+  - [sw.js](../public/sw.js) 将 `/data/`（`manifest.json` 与题库包）改为分桶原子 Cache-First（同时支持 `cache: 'reload'` 显式回源刷新），彻底消除题库更新期 `manifest` 与大体积题库各自 SWR 导致的 SHA 撕裂与离线锁死风险；补齐导航/资源缓存 `!res.redirected` 保护，并将默认静态资源查找严格限定在 `CACHE_NAME`。
+  - [App.tsx](../src/App.tsx) 为 `runSync` 增加 `pendingResyncRef` 补同步队列与在途本地编辑变更检测，交卷后自动同步或同步期间新增答题/笔记不再因互斥锁被静默丢弃。
+  - [PracticeView.tsx](../src/components/PracticeView.tsx) 在 `[run.id, isSettled]` 变更时自动重置 `settledIdx`、`gridFilter` 与 `drawerOpen`（修复「重练错题」沿用旧筛选导致答题卡空显），并将 `currentIndex`、`answeredCount` 与交卷未答计数统一以实际解析后的 `questions.length` 约束。
+  - [storage.ts](../src/lib/storage.ts) 与 [App.tsx](../src/App.tsx) 升级跨标签页订阅为 `'update' | 'reset'` 事件，`resetProgressStorage()` 主动广播 `progress-reset` 并在他页监听 `storage` 删除事件，彻底消除多页同时打开时重置后旧数据复活的问题。
+  - [app.css](../src/styles/app.css) 为日/暗主题新增不透明语义浮层变量 `--toast-error-bg` / `--toast-success-bg`（暗夜 `#2d161b` / `#102a24`，对比度 6.11:1 / 7.92:1），修复暗夜模式 Toast 85% 透明叠字问题；同步移除 `.kpTagChip em`、`.historyScoreNum span` 与 `.optBtn.excluded` 的低对比度透明衰减并清理 4 个未使用的死 CSS 变量。
+- **P2 兼容性、同步容错、加载隔离、无障碍与题库补注（`F-07`–`F-11`）**：
+  - 新增 [download.ts](../src/lib/download.ts) 统一封装 Safari/iOS 安全的 DOM 挂接下载与 10 秒延迟 `URL.revokeObjectURL`；[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 在「保留备份并重置进度」导出后增加 800ms 缓冲再刷新，避免中断备份下载。
+  - [githubSync.ts](../src/lib/githubSync.ts) 修复含 `/` 分支名在 `/git/ref/heads/` 被编码为 `%2F` 导致的 404，`testGitHubConnection` 纳入 `githubPath` 合法性校验，拦截指向目录的远端路径并友好包装非法 Base64 异常，补充双端首次建文件竞态 HTTP 422 自动重试；[crypto.ts](../src/lib/crypto.ts) 导出共享 `isValidSyncPassphrase` 拦截纯空格填充绕过；[SettingsView.tsx](../src/components/SettingsView.tsx) 无论 Token 是否为空均校验口令长度，并在表单存在未保存改动时提醒先保存再点击「立即同步」。
+  - [App.tsx](../src/App.tsx) 将本地水合与题库加载拆分为两个独立 `useEffect`（重试加载题库不再重读/覆盖本地状态），采用 `Promise.allSettled` 实现单科故障隔离，拦截未加载科目包时点击「重练错题」创建幽灵轮次，并优化练习兜底页报错提示；[packLoader.ts](../src/lib/packLoader.ts) 增补相对路径安全校验、`explanation`/`sourceLabel`/选项结构校验及 SHA 失配单次 `cache: 'reload'` 自动恢复重试。
+  - [PracticeView.tsx](../src/components/PracticeView.tsx) 与 [ImageLightbox.tsx](../src/components/ImageLightbox.tsx) 补全移动端抽屉焦点陷阱、弹窗/抽屉开启时背景滚动锁定与 `.drawerBody` `overscroll-behavior: contain`，键盘选选项时清零 `lastTapRef` 防止回滚误删选项，软键盘检测增加 `vv.scale <= 1.05` 过滤双指缩放误判；[storage.ts](../src/lib/storage.ts) 兼容隐私模式 `indexedDB.open` 抛 `SecurityError` 时的清除凭证与主题保存行为。
+  - 题库补注：[fire_technical.json](../public/data/fire_technical.json) 为 2021 年第 47 题（`902702`，「根据下表」缺表真题）补充原卷 GB 50084 表 5.0.1 文字参数 `notice`（保持 597 可出题不变），同步更新 [manifest.json](../public/data/manifest.json) 摘要为 `ec833f4278c1`。
+- **P3 合并、清单、CI 与测试补盲（`F-12`–`F-13`）**：
+  - [merge.ts](../src/lib/merge.ts) 将 `paperYear` / `isFullPaper` 纳入 `mergeActiveRun` tie-breaker，并在 `sanitizeProgressWithReport` 中校验 `questionNotes` 键名与 `canonicalId` 一致、已结算轮次 `questionIds` 非空且分值计数非负；[scoring.ts](../src/lib/scoring.ts) 否定词高亮新增「可以排除 / 可排除」。
+  - [manifest.webmanifest](../public/manifest.webmanifest) 将 `192×192` / `512×512` 图标拆分为独立的 `any` 与 `maskable` 条目；[deploy.yml](../.github/workflows/deploy.yml) 增加 `pull_request` 触发器并下沉写权限至 `deploy` job；新增 `@types/node`（devDependency）并将 [tsconfig.json](../tsconfig.json) 扩展至全量 `src` 与 [vite.config.ts](../vite.config.ts) 无排除项。
+- **验证记录**：
+  - 新增 [packLoader.test.ts](../src/__tests__/packLoader.test.ts)（3 用例），在 [sw.test.ts](../src/__tests__/sw.test.ts) 新增沙箱化 SW 运行时生命周期/缓存/重定向/强制刷新测试，并扩充 [githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[scoring.test.ts](../src/__tests__/scoring.test.ts)。
+  - `npm audit` 与 `npm audit --omit=dev` 均为 `0 vulnerabilities`；全量 `tsc --noEmit` 零错误；Vitest **10 个测试文件 / 45 项用例**全部通过；`vite build` 零错误通过并核验 `dist/sw.js` 注入正确。
 
 ### 2026-11-29 · v1.2.0 全量代码审计 14 项缺陷闭环修复（H1–H3、M1–M6、L1–L5）
 
@@ -143,7 +166,7 @@
 ## 已知边界与后续待办
 
 - **待用户手工清理或实机验证**：
-  - [ ] 若之前已向公开仓库 `sync` 分支同步过未加密的 `progress.json`，请先删除并重建干净的孤儿 `sync` 分支（或改用私有仓库），并重新生成 / 轮换 Fine-grained PAT。
+  - [x] 已删除并重建干净的孤儿 `sync` 分支（`sync@0e9fc83`，不含旧明文提交）；如历史曾使用过旧 Fine-grained PAT，请在 GitHub 手动轮换生成新 PAT。
   - [ ] iPhone 实机 Safari「添加到主屏幕」后的首次离线冷启动、新品牌图标展示、软键盘弹出与剪贴板复制手感确认。
   - [ ] 填入 Fine-grained PAT 与 ≥8 位加密口令后，在 iPhone 与 Windows 间完成一次端到端 AES-256-GCM 双向合并同步验证。
 - **后续可按需扩展（保持极简，用得到再做）**：

@@ -124,10 +124,6 @@ export function PracticeView({
     wasExcluded: boolean
   } | null>(null)
 
-  const currentIndex = isSettled
-    ? settledIdx
-    : Math.min(activeRun!.currentIndex, run.questionIds.length - 1)
-
   const qById = useMemo(() => new Map(pack.questions.map((q) => [q.id, q])), [pack])
   const kpById = useMemo(() => new Map(pack.knowledgePoints.map((k) => [k.id, k])), [pack])
 
@@ -135,6 +131,10 @@ export function PracticeView({
     () => run.questionIds.map((id) => qById.get(id)).filter((q): q is Question => Boolean(q)),
     [run.questionIds, qById],
   )
+
+  const rawIndex = isSettled ? settledIdx : activeRun!.currentIndex
+  const currentIndex =
+    questions.length > 0 ? Math.max(0, Math.min(rawIndex, questions.length - 1)) : 0
 
   const settledByQid = useMemo(() => {
     const map = new Map<number, SettledItem>()
@@ -218,9 +218,12 @@ export function PracticeView({
     }
   }, [flushNote])
 
+  // Reset transient per-run UI state when switching runs or transitioning active -> settled
   useEffect(() => {
     setSettledIdx(0)
-  }, [settledRun?.id])
+    setGridFilter('all')
+    setDrawerOpen(false)
+  }, [run.id, isSettled])
 
   // Reset expandable notice & scroll the active scroll container to top when changing question
   useEffect(() => {
@@ -238,11 +241,15 @@ export function PracticeView({
     window.scrollTo({ top: 0, behavior: 'auto' })
   }, [currentQuestion?.id])
 
-  // Detect iOS soft keyboard via visualViewport so mobile dock steps out of the way
+  // Detect iOS soft keyboard via visualViewport (ignoring pinch-zoom) so mobile dock steps out of the way
   useEffect(() => {
     const vv = window.visualViewport
     if (!vv) return
     const check = () => {
+      if (vv.scale > 1.05) {
+        setKeyboardOpen(false)
+        return
+      }
       const diff = window.innerHeight - vv.height
       setKeyboardOpen(diff > 140)
     }
@@ -250,10 +257,12 @@ export function PracticeView({
     return () => vv.removeEventListener('resize', check)
   }, [])
 
-  // Accessible focus management & Escape handling for mobile drawer
+  // Accessible focus management, body scroll lock & Escape handling for mobile drawer
   useEffect(() => {
     if (!drawerOpen) return
     prevFocusRef.current = document.activeElement as HTMLElement | null
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     drawerCloseBtnRef.current?.focus()
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -265,16 +274,22 @@ export function PracticeView({
       if (e.key === 'Tab' && drawerSheetRef.current) {
         const focusable = Array.from(
           drawerSheetRef.current.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
           ),
         )
-        if (focusable.length === 0) return
+        if (focusable.length === 0) {
+          e.preventDefault()
+          return
+        }
         const first = focusable[0]
         const last = focusable[focusable.length - 1]
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault()
-          last.focus()
-        } else if (!e.shiftKey && document.activeElement === last) {
+        const inside = drawerSheetRef.current.contains(document.activeElement)
+        if (e.shiftKey) {
+          if (!inside || document.activeElement === first) {
+            e.preventDefault()
+            last.focus()
+          }
+        } else if (!inside || document.activeElement === last) {
           e.preventDefault()
           first.focus()
         }
@@ -284,6 +299,7 @@ export function PracticeView({
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = prevOverflow
       const restoreTarget = prevFocusRef.current ?? drawerTriggerRef.current
       restoreTarget?.focus()
     }
@@ -291,6 +307,7 @@ export function PracticeView({
 
   function goToIndex(idx: number) {
     flushNote()
+    if (questions.length === 0) return
     const clamped = Math.max(0, Math.min(questions.length - 1, idx))
     if (isSettled) {
       setSettledIdx(clamped)
@@ -333,9 +350,8 @@ export function PracticeView({
       return settledRun.items.filter((it) => it.selected.length > 0).length
     }
     if (!activeRun) return 0
-    return activeRun.questionIds.filter((qid) => (activeRun.drafts[qid]?.selected.length ?? 0) > 0)
-      .length
-  }, [activeRun, settledRun])
+    return questions.filter((q) => (activeRun.drafts[q.id]?.selected.length ?? 0) > 0).length
+  }, [activeRun, settledRun, questions])
 
   const prevSavedNote = useMemo(() => {
     if (!currentQuestion) return ''
@@ -346,6 +362,7 @@ export function PracticeView({
 
   function handleOptionClick(optionId: string) {
     if (!activeRun || !currentQuestion || isRevealed) return
+    lastTapRef.current = null
     onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optionId)
   }
 
@@ -419,7 +436,7 @@ export function PracticeView({
   function handleSubmitClick() {
     if (!activeRun) return
     flushNote()
-    const unanswered = activeRun.questionIds.length - answeredCount
+    const unanswered = Math.max(0, questions.length - answeredCount)
     if (unanswered > 0) {
       const ok = window.confirm(
         `还有 ${unanswered} 题未作答，确定现在交卷判分吗？（未作答题将记为跳过）`,
@@ -488,8 +505,10 @@ export function PracticeView({
   }, [
     drawerOpen,
     currentIndex,
+    questions.length,
     isSettled,
     activeRun,
+    settledRun,
     isRevealed,
     currentQuestion,
     currentSelected,

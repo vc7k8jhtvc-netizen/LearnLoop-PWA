@@ -16,6 +16,16 @@ async function computeShortSha256(bytes: ArrayBuffer): Promise<string | null> {
   return hex.slice(0, 12)
 }
 
+function isSafeRelativePackPath(file: string): boolean {
+  const trimmed = file.trim()
+  if (!trimmed) return false
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.startsWith('//') || trimmed.startsWith('/')) {
+    return false
+  }
+  const normalized = trimmed.replace(/\\/g, '/')
+  return !normalized.split('/').some((seg) => seg === '..')
+}
+
 export function validateManifest(raw: unknown): PackManifest {
   assertCondition(raw && typeof raw === 'object', '题库索引格式无效：不是 JSON 对象')
   const obj = raw as Partial<PackManifest>
@@ -32,12 +42,13 @@ export function validateManifest(raw: unknown): PackManifest {
         typeof sub.name === 'string' &&
         typeof sub.shortName === 'string' &&
         typeof sub.file === 'string' &&
+        isSafeRelativePackPath(sub.file) &&
         typeof sub.sha === 'string' &&
         typeof sub.questionCount === 'number' &&
         typeof sub.eligibleCount === 'number' &&
         typeof sub.kpCount === 'number' &&
         Array.isArray(sub.years),
-      '题库索引存在字段缺失的科目项',
+      '题库索引存在字段缺失或路径非法的科目项',
     )
   }
 
@@ -65,16 +76,27 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
 
   let eligibleCount = 0
   for (const q of pack.questions) {
+    const validOptions =
+      Array.isArray(q?.options) &&
+      q.options.length > 0 &&
+      q.options.every(
+        (opt) =>
+          opt &&
+          typeof opt.id === 'string' &&
+          opt.id.trim().length > 0 &&
+          typeof opt.text === 'string',
+      )
     assertCondition(
       q &&
         typeof q.id === 'number' &&
         typeof q.canonicalId === 'number' &&
         typeof q.year === 'string' &&
+        typeof q.sourceLabel === 'string' &&
         (q.type === 'single_choice' || q.type === 'multiple_choice') &&
         typeof q.stem === 'string' &&
         q.stem.trim().length > 0 &&
-        Array.isArray(q.options) &&
-        q.options.length > 0 &&
+        typeof q.explanation === 'string' &&
+        validOptions &&
         Array.isArray(q.correctOptionIds) &&
         q.correctOptionIds.length > 0 &&
         Array.isArray(q.kpIds),
@@ -122,22 +144,41 @@ export async function loadManifest(): Promise<PackManifest> {
   return manifestCache
 }
 
+async function fetchPackBuffer(url: string, file: string, cacheMode?: RequestCache): Promise<ArrayBuffer> {
+  const res = await fetch(url, cacheMode ? { cache: cacheMode } : undefined)
+  if (!res.ok) {
+    throw new Error(`无法加载题库包 ${file}（HTTP ${res.status}）`)
+  }
+  return res.arrayBuffer()
+}
+
 export async function loadSubjectPack(
   file: string,
   expected?: ManifestSubject,
 ): Promise<SubjectPack> {
+  assertCondition(isSafeRelativePackPath(file), `题库路径非法：${file}`)
   const cached = packCache.get(file)
   if (cached) return cached
 
-  const url = file.startsWith('./') || file.startsWith('/') ? file : `./${file}`
-  const res = await fetch(url)
-  if (!res.ok) {
-    throw new Error(`无法加载题库包 ${file}（HTTP ${res.status}）`)
-  }
-
-  const buffer = await res.arrayBuffer()
+  const url = file.startsWith('./') ? file : `./${file}`
+  let buffer = await fetchPackBuffer(url, file)
   if (expected?.sha) {
-    const actualSha = await computeShortSha256(buffer)
+    let actualSha = await computeShortSha256(buffer)
+    if (actualSha && actualSha !== expected.sha) {
+      // Retry once bypassing stale HTTP/proxy cache before surfacing an integrity error
+      try {
+        const freshBuffer = await fetchPackBuffer(url, file, 'reload')
+        const freshSha = await computeShortSha256(freshBuffer)
+        if (!freshSha || freshSha === expected.sha) {
+          buffer = freshBuffer
+          actualSha = freshSha
+        } else {
+          actualSha = freshSha
+        }
+      } catch {
+        // Keep original SHA mismatch error when offline or reload fails
+      }
+    }
     if (actualSha && actualSha !== expected.sha) {
       throw new Error(
         `题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,

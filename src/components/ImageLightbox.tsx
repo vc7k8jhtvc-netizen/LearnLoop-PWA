@@ -14,6 +14,8 @@ export function ImageLightbox({ src, alt, triggerEl, onClose }: Props) {
 
   useEffect(() => {
     const restoreTarget = triggerEl ?? (document.activeElement as HTMLElement | null)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     closeBtnRef.current?.focus()
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -52,6 +54,7 @@ export function ImageLightbox({ src, alt, triggerEl, onClose }: Props) {
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = prevOverflow
       restoreTarget?.focus()
     }
   }, [triggerEl, onClose])

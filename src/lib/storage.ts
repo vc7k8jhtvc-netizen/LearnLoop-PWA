@@ -49,29 +49,45 @@ interface PendingWrite {
   reject: (err: Error) => void
 }
 
-function broadcastProgressUpdated(revision: number): void {
+export type ProgressChangeKind = 'update' | 'reset'
+
+function postProgressChannelMessage(payload: Record<string, unknown>): void {
   if (typeof BroadcastChannel === 'undefined') return
   try {
     const ch = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
-    ch.postMessage({ type: 'progress-updated', revision, senderId: TAB_INSTANCE_ID })
+    ch.postMessage({ ...payload, senderId: TAB_INSTANCE_ID })
     ch.close()
   } catch {
     // Ignore restricted BroadcastChannel environments
   }
 }
 
-export function subscribeProgressChanges(onExternalChange: () => void): () => void {
+function broadcastProgressUpdated(revision: number): void {
+  postProgressChannelMessage({ type: 'progress-updated', revision })
+}
+
+function broadcastProgressReset(): void {
+  postProgressChannelMessage({ type: 'progress-reset' })
+}
+
+export function subscribeProgressChanges(
+  onExternalChange: (kind: ProgressChangeKind) => void,
+): () => void {
   const cleanups: Array<() => void> = []
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const ch = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
       ch.onmessage = (event: MessageEvent) => {
         const msg = event.data as { type?: string; revision?: number; senderId?: string } | null
-        if (msg?.type === 'progress-updated' && msg.senderId !== TAB_INSTANCE_ID) {
+        if (!msg || msg.senderId === TAB_INSTANCE_ID) return
+        if (msg.type === 'progress-updated') {
           if (typeof msg.revision === 'number') {
             currentRevision = Math.max(currentRevision, msg.revision)
           }
-          onExternalChange()
+          onExternalChange('update')
+        } else if (msg.type === 'progress-reset') {
+          currentRevision = 0
+          onExternalChange('reset')
         }
       }
       cleanups.push(() => ch.close())
@@ -82,7 +98,12 @@ export function subscribeProgressChanges(onExternalChange: () => void): () => vo
   if (typeof window !== 'undefined') {
     const onStorage = (e: StorageEvent) => {
       if (e.key === PROGRESS_LOCAL_KEY) {
-        onExternalChange()
+        if (e.newValue === null) {
+          currentRevision = 0
+          onExternalChange('reset')
+        } else {
+          onExternalChange('update')
+        }
       }
     }
     window.addEventListener('storage', onStorage)
@@ -363,6 +384,15 @@ async function flushWriteQueue(): Promise<void> {
           continue
         }
 
+        const idbUnavailable =
+          !hasIndexedDb() ||
+          (idbError instanceof Error &&
+            (idbError.name === 'SecurityError' ||
+              idbError.name === 'InvalidStateError' ||
+              idbError.message === 'IndexedDB unavailable' ||
+              idbError.message === 'IndexedDB open failed' ||
+              idbError.message === 'IndexedDB open blocked'))
+
         if (key === PROGRESS_KEY && !isDelete) {
           const envelope: StorageEnvelope<unknown> = {
             __v: 1,
@@ -374,8 +404,8 @@ async function flushWriteQueue(): Promise<void> {
         } else if (key === SETTINGS_KEY && !isDelete) {
           const settings = sanitizeSettingsForStorage(latest.value)
           persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')
-          // Never mirror settings objects to localStorage; allow fallback only if IDB is absent
-          if (!hasIndexedDb()) {
+          // Never mirror settings objects to localStorage; allow graceful fallback when IDB is unavailable/blocked
+          if (idbUnavailable) {
             localSaved = true
           }
         }
@@ -386,9 +416,9 @@ async function flushWriteQueue(): Promise<void> {
             ? idbSaved || localSaved
             : key === SYNC_CREDS_KEY
               ? isDelete
-                ? idbSaved || !hasIndexedDb()
+                ? idbSaved || idbUnavailable
                 : idbSaved
-              : idbSaved || !hasIndexedDb()
+              : idbSaved || idbUnavailable
 
         if (!succeeded) {
           const detail =
@@ -640,6 +670,7 @@ export async function resetProgressStorage(): Promise<void> {
       // Ignore IDB deletion errors if unavailable
     }
   }
+  broadcastProgressReset()
 }
 
 export function resetStorageStateForTests(): void {

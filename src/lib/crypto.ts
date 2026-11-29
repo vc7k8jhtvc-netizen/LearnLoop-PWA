@@ -51,13 +51,13 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
+export function isValidSyncPassphrase(passphrase: unknown): passphrase is string {
+  return typeof passphrase === 'string' && passphrase.trim().length >= MIN_SYNC_PASSPHRASE_LENGTH
+}
+
 function assertValidPassphrase(passphrase: string): void {
-  if (
-    typeof passphrase !== 'string' ||
-    passphrase.trim().length === 0 ||
-    passphrase.length < MIN_SYNC_PASSPHRASE_LENGTH
-  ) {
-    throw new Error(`同步加密口令至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符且不能仅为空白`)
+  if (!isValidSyncPassphrase(passphrase)) {
+    throw new Error(`同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`)
   }
 }
 

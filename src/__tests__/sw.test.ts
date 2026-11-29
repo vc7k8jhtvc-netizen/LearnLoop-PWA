@@ -1,10 +1,131 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { collectManifestDataAssets } from '../../vite.config'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
+
+function createMockSwHarness(fetchImpl: (req: Request) => Promise<Response>) {
+  const swSource = fs
+    .readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
+    .replace(/__BUILD_STAMP__/g, '20261129000000')
+    .replace(/__DATA_STAMP__/g, 'abc123456789')
+    .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./data/fire_technical.json']))
+    .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./assets/index.js']))
+
+  const cacheStore = new Map<string, Map<string, Response>>()
+  const origin = 'https://example.github.io'
+  const baseHref = `${origin}/LearnLoop-PWA/`
+
+  function resolveKey(reqOrUrl: string | Request): string {
+    const raw = typeof reqOrUrl === 'string' ? reqOrUrl : reqOrUrl.url
+    return new URL(raw, baseHref).href
+  }
+
+  function makeCache(name: string) {
+    if (!cacheStore.has(name)) cacheStore.set(name, new Map())
+    const bucket = cacheStore.get(name)!
+    return {
+      match: async (reqOrUrl: string | Request) => {
+        const hit = bucket.get(resolveKey(reqOrUrl))
+        return hit ? hit.clone() : undefined
+      },
+      put: async (reqOrUrl: string | Request, res: Response) => {
+        bucket.set(resolveKey(reqOrUrl), res.clone())
+      },
+      add: async (url: string) => {
+        const req = new Request(resolveKey(url))
+        const res = await fetchImpl(req)
+        bucket.set(resolveKey(url), res.clone())
+      },
+      addAll: async (urls: string[]) => {
+        for (const u of urls) {
+          const req = new Request(resolveKey(u))
+          const res = await fetchImpl(req)
+          bucket.set(resolveKey(u), res.clone())
+        }
+      },
+    }
+  }
+
+  const cachesMock = {
+    open: async (name: string) => makeCache(name),
+    keys: async () => Array.from(cacheStore.keys()),
+    delete: async (name: string) => cacheStore.delete(name),
+    match: async (reqOrUrl: string | Request) => {
+      const k = resolveKey(reqOrUrl)
+      for (const bucket of cacheStore.values()) {
+        if (bucket.has(k)) return bucket.get(k)!.clone()
+      }
+      return undefined
+    },
+  }
+
+  const listeners = new Map<string, (event: unknown) => void>()
+  const selfMock = {
+    location: { origin, href: `${baseHref}sw.js` },
+    addEventListener: (type: string, fn: (event: unknown) => void) => {
+      listeners.set(type, fn)
+    },
+    skipWaiting: async () => {},
+    clients: { claim: async () => {} },
+  }
+
+  const sandbox = {
+    self: selfMock,
+    caches: cachesMock,
+    fetch: (reqOrUrl: string | Request) =>
+      fetchImpl(typeof reqOrUrl === 'string' ? new Request(resolveKey(reqOrUrl)) : reqOrUrl),
+    URL,
+    Response,
+    Request,
+    Promise,
+    Set,
+    Array,
+  }
+
+  vm.runInNewContext(swSource, sandbox)
+
+  return {
+    cacheStore,
+    baseHref,
+    async dispatchLifecycle(type: 'install' | 'activate') {
+      const waits: Promise<unknown>[] = []
+      const handler = listeners.get(type)!
+      handler({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
+      await Promise.all(waits)
+    },
+    async dispatchFetch(request: {
+      url: string
+      method?: string
+      mode?: string
+      cache?: RequestCache
+    }): Promise<Response | null> {
+      let responsePromise: Promise<Response> | null = null
+      const waits: Promise<unknown>[] = []
+      const handler = listeners.get('fetch')!
+      handler({
+        request: {
+          url: request.url,
+          method: request.method ?? 'GET',
+          mode: request.mode ?? 'cors',
+          cache: request.cache ?? 'default',
+        },
+        respondWith: (p: Promise<Response>) => {
+          responsePromise = p
+        },
+        waitUntil: (p: Promise<unknown>) => {
+          waits.push(p)
+        },
+      })
+      const response: Response | null = responsePromise ? await responsePromise : null
+      await Promise.all(waits)
+      return response
+    },
+  }
+}
 
 describe('service worker and CSP security configuration', () => {
   it('scopes cache cleanup strictly to learnloop-pwa- prefix and avoids hardcoded pack filenames', () => {
@@ -12,7 +133,7 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toContain("const CACHE_PREFIX = 'learnloop-pwa-'")
     expect(swText).toContain('k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME')
     expect(swText).toContain('__DATA_STAMP__')
-    expect(swText).toContain('event.waitUntil(networkPromise)')
+    expect(swText).toContain('res.ok && !res.redirected')
     expect(swText).toContain('offlineResponse()')
     expect(swText).toContain('./theme-init.js')
     expect(swText).toContain('./icons/icon-192.png')
@@ -23,6 +144,78 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toMatch(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/)
     expect(swText).not.toContain('fire_technical.json')
     expect(swText).not.toContain('fire_comprehensive.json')
+  })
+
+  it('executes install/activate cleanup, atomic cache-first data serving, reload bypass, and redirect guard', async () => {
+    let networkCalls = 0
+    let packVersion = 'v1'
+    let failNetwork = false
+    let simulateRedirect = false
+
+    const harness = createMockSwHarness(async (req) => {
+      networkCalls += 1
+      if (failNetwork) {
+        throw new Error('Offline network error')
+      }
+      if (req.url.endsWith('/data/fire_technical.json')) {
+        return new Response(JSON.stringify({ version: packVersion }), { status: 200 })
+      }
+      if (req.url.endsWith('/data/manifest.json')) {
+        return new Response(JSON.stringify({ version: packVersion }), { status: 200 })
+      }
+      const res = new Response(`<html>${packVersion}</html>`, { status: 200 })
+      if (simulateRedirect) {
+        Object.defineProperty(res, 'redirected', { value: true })
+      }
+      return res
+    })
+
+    // Seed an older LearnLoop cache and an unrelated sibling app cache
+    harness.cacheStore.set('learnloop-pwa-oldbuild', new Map())
+    harness.cacheStore.set(
+      'other-app-cache',
+      new Map([[`${harness.baseHref}assets/other.js`, new Response('foreign')]]),
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    expect(harness.cacheStore.has('learnloop-pwa-oldbuild')).toBe(false)
+    expect(harness.cacheStore.has('other-app-cache')).toBe(true)
+    expect(harness.cacheStore.has('learnloop-pwa-20261129000000')).toBe(true)
+    expect(harness.cacheStore.has('learnloop-pwa-data-abc123456789')).toBe(true)
+
+    // Normal data fetch must serve atomically from cache without triggering background SWR desync
+    const callsAfterInstall = networkCalls
+    packVersion = 'v2'
+    const manifestHit = await harness.dispatchFetch({
+      url: `${harness.baseHref}data/manifest.json`,
+    })
+    expect(await manifestHit?.text()).toContain('v1')
+    expect(networkCalls).toBe(callsAfterInstall)
+
+    // Explicit cache: 'reload' bypasses cache and updates the cached pack
+    const reloadedPack = await harness.dispatchFetch({
+      url: `${harness.baseHref}data/fire_technical.json`,
+      cache: 'reload',
+    })
+    expect(await reloadedPack?.text()).toContain('v2')
+    expect(networkCalls).toBe(callsAfterInstall + 1)
+
+    // Redirected navigation response must NOT overwrite cached ./index.html
+    simulateRedirect = true
+    await harness.dispatchFetch({ url: `${harness.baseHref}`, mode: 'navigate' })
+    simulateRedirect = false
+    failNetwork = true
+    const offlineNav = await harness.dispatchFetch({ url: `${harness.baseHref}`, mode: 'navigate' })
+    expect(offlineNav?.status).toBe(200)
+    expect(await offlineNav?.text()).toContain('v1')
+
+    // Offline uncached asset (even if present in a foreign cache) returns 503
+    const offlineMiss = await harness.dispatchFetch({
+      url: `${harness.baseHref}assets/other.js`,
+    })
+    expect(offlineMiss?.status).toBe(503)
   })
 
   it('collects data packs dynamically from manifest.json including newly added subjects', () => {

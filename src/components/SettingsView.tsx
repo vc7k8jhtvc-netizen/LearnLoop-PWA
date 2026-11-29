@@ -6,7 +6,8 @@ import type {
   SyncableProgress,
   ThemeMode,
 } from '../types'
-import { MIN_SYNC_PASSPHRASE_LENGTH } from '../lib/crypto'
+import { MIN_SYNC_PASSPHRASE_LENGTH, isValidSyncPassphrase } from '../lib/crypto'
+import { downloadJsonFile } from '../lib/download'
 import { DEFAULT_PROMPT_TEMPLATE } from '../lib/prompt'
 import { testGitHubConnection } from '../lib/githubSync'
 import { sanitizeProgressWithReport } from '../lib/merge'
@@ -108,11 +109,8 @@ export function SettingsView({
   const currentTheme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
   const syncUnlocked =
     syncCredentials.githubToken.trim().length > 0 &&
-    syncCredentials.syncPassphrase.trim().length > 0 &&
-    syncCredentials.syncPassphrase.length >= MIN_SYNC_PASSPHRASE_LENGTH
-  const draftPassphraseValid =
-    credForm.syncPassphrase.trim().length > 0 &&
-    credForm.syncPassphrase.length >= MIN_SYNC_PASSPHRASE_LENGTH
+    isValidSyncPassphrase(syncCredentials.syncPassphrase)
+  const draftPassphraseValid = isValidSyncPassphrase(credForm.syncPassphrase)
 
   function handleSelectTheme(theme: ThemeMode) {
     onUpdateSettings((prev) => ({ ...prev, theme }))
@@ -140,12 +138,11 @@ export function SettingsView({
       syncPassphrase: credForm.syncPassphrase,
     }
 
-    if (
-      cleanCreds.githubToken &&
-      cleanCreds.syncPassphrase.length > 0 &&
-      !draftPassphraseValid
-    ) {
-      onNotify(`同步加密口令至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, 'error')
+    if (cleanCreds.syncPassphrase.length > 0 && !draftPassphraseValid) {
+      onNotify(
+        `同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`,
+        'error',
+      )
       return
     }
 
@@ -163,6 +160,14 @@ export function SettingsView({
     } else {
       onNotify('仓库配置已保存到本机', 'success')
     }
+  }
+
+  function handleSyncNowClick() {
+    if (syncDirty || credDirty) {
+      onNotify('你有未保存的同步配置或密钥改动，请先点击「保存配置」后再立即同步', 'info')
+      return
+    }
+    onSyncNow()
   }
 
   function handleClearSavedCredentials() {
@@ -194,15 +199,9 @@ export function SettingsView({
 
   function handleExportBackup() {
     const payload = JSON.stringify(progress, null, 2) + '\n'
-    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
     const now = new Date(Date.now() + 8 * 3600 * 1000)
     const stamp = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}-${String(now.getUTCHours()).padStart(2, '0')}${String(now.getUTCMinutes()).padStart(2, '0')}`
-    a.href = url
-    a.download = `learnloop-progress-${stamp}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadJsonFile(`learnloop-progress-${stamp}.json`, payload)
     onNotify('已导出本地进度备份（不含 Token 与加密口令）', 'success')
   }
 
@@ -417,7 +416,7 @@ export function SettingsView({
             type="button"
             className="btn soft"
             disabled={syncing || !syncUnlocked}
-            onClick={onSyncNow}
+            onClick={handleSyncNowClick}
           >
             <RefreshIcon size={14} className={syncing ? 'spin' : undefined} />
             <span>{syncing ? '加密同步中…' : '立即同步'}</span>

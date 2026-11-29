@@ -463,4 +463,67 @@ describe('storage security and durability', () => {
     const reloaded = await loadProgress()
     expect(Object.keys(reloaded.questionNotes)).toHaveLength(0)
   })
+
+  it('broadcasts progress-reset to sibling tabs and tolerates SecurityError IDB blocks on credential clear', async () => {
+    const channels = new Set<MockBroadcastChannel>()
+    class MockBroadcastChannel {
+      name: string
+      onmessage: ((event: MessageEvent) => void) | null = null
+      closed = false
+      constructor(name: string) {
+        this.name = name
+        channels.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && !ch.closed && ch.name === this.name) {
+            ch.onmessage?.({ data } as MessageEvent)
+          }
+        }
+      }
+      close() {
+        this.closed = true
+        channels.delete(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel)
+
+    const receivedEvents: string[] = []
+    const unsubscribe = subscribeProgressChanges((kind) => receivedEvents.push(kind))
+    try {
+      const sibling = new MockBroadcastChannel('learnloop-progress-sync')
+      sibling.postMessage({ type: 'progress-reset', senderId: 'sibling-tab' })
+      sibling.close()
+      expect(receivedEvents).toEqual(['reset'])
+
+      // Local resetProgressStorage must NOT trigger self listener
+      await resetProgressStorage()
+      expect(receivedEvents).toEqual(['reset'])
+    } finally {
+      unsubscribe()
+    }
+
+    // Simulate private-browsing SecurityError on indexedDB.open()
+    resetStorageStateForTests()
+    const securityErr = Object.assign(new Error('Access denied'), { name: 'SecurityError' })
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const req = {
+          result: null,
+          error: securityErr,
+          onupgradeneeded: null as (() => void) | null,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+        }
+        queueMicrotask(() => req.onerror?.())
+        return req
+      },
+    } as unknown as IDBFactory)
+
+    await expect(clearSyncCredentials()).resolves.toBeUndefined()
+    await expect(
+      saveSyncCredentials({ githubToken: 'github_pat_blocked', syncPassphrase: 'Password#2026' }),
+    ).rejects.toThrow(/IndexedDB/)
+  })
 })

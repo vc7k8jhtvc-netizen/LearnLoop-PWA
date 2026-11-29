@@ -1,0 +1,149 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  clearPackCache,
+  loadSubjectPack,
+  validateManifest,
+  validateSubjectPack,
+} from '../lib/packLoader'
+import type { ManifestSubject, SubjectPack } from '../types'
+
+function makeValidPack(): SubjectPack {
+  return {
+    schemaVersion: 1,
+    exportedAt: '2026-11-29',
+    baseline: 'test',
+    subject: {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+    },
+    years: ['2026'],
+    knowledgePoints: [
+      {
+        id: 1,
+        code: 'kp1',
+        title: '考点一',
+        kind: 'section',
+        group: '2026教材精讲班',
+        sourceTitle: '测试',
+        pageStart: 1,
+        pageEnd: 2,
+      },
+    ],
+    questions: [
+      {
+        id: 101,
+        canonicalId: 101,
+        sourceKey: 'fire-technical|2026|Q1',
+        year: '2026',
+        questionNo: 1,
+        sourceLabel: '2026年真题 第1题',
+        type: 'single_choice',
+        stem: '测试题干',
+        options: [
+          { id: 'A', text: '选项A' },
+          { id: 'B', text: '选项B' },
+        ],
+        correctOptionIds: ['A'],
+        explanation: '参考解析',
+        kpIds: [1],
+      },
+    ],
+  }
+}
+
+async function shortSha256(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text)
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .slice(0, 12)
+}
+
+describe('packLoader validation and integrity recovery', () => {
+  afterEach(() => {
+    clearPackCache()
+    vi.unstubAllGlobals()
+  })
+
+  it('rejects unsafe subject file paths in manifest validation', () => {
+    const baseSub = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      sha: 'abcdef123456',
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+
+    for (const badFile of ['../escape.json', 'https://evil.example/pack.json', '/etc/passwd', '//cdn/x.json']) {
+      expect(() =>
+        validateManifest({
+          schemaVersion: 1,
+          updatedAt: '2026-11-29',
+          subjects: [{ ...baseSub, file: badFile }],
+        }),
+      ).toThrow(/路径非法|字段缺失/)
+    }
+  })
+
+  it('rejects questions missing explanation, sourceLabel, or valid option entries', () => {
+    const missingExpl = makeValidPack()
+    delete (missingExpl.questions[0] as unknown as Record<string, unknown>).explanation
+    expect(() => validateSubjectPack(missingExpl)).toThrow(/格式错误/)
+
+    const badOption = makeValidPack()
+    badOption.questions[0].options = [{ id: '', text: '无ID选项' }]
+    expect(() => validateSubjectPack(badOption)).toThrow(/格式错误/)
+  })
+
+  it('retries once with cache: reload on SHA mismatch and throws if integrity still fails', async () => {
+    const validText = JSON.stringify(makeValidPack())
+    const expectedSha = await shortSha256(validText)
+    const staleText = JSON.stringify({ ...makeValidPack(), baseline: 'stale-copy' })
+    const expectedSubject: ManifestSubject = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: expectedSha,
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        calls += 1
+        if (calls === 1) {
+          return new Response(staleText, { status: 200 })
+        }
+        expect(init?.cache).toBe('reload')
+        return new Response(validText, { status: 200 })
+      }),
+    )
+
+    const recovered = await loadSubjectPack(expectedSubject.file, expectedSubject)
+    expect(calls).toBe(2)
+    expect(recovered.subject.code).toBe('fire_technical')
+
+    // If reload still returns mismatched bytes, reject with integrity error
+    clearPackCache()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(staleText, { status: 200 })),
+    )
+    await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(
+      /完整性校验失败/,
+    )
+  })
+})

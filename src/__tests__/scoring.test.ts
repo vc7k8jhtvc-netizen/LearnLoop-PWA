@@ -61,6 +61,8 @@ describe('scoreAnswer', () => {
   it('highlights negative stem directions', () => {
     const segs = splitStemDirections('关于消防设施的说法，错误的是（）。')
     expect(segs.some((s) => s.highlight && s.text === '错误')).toBe(true)
+    const excludeSegs = splitStemDirections('分析产生上述现象的原因，可以排除的是（ ）。')
+    expect(excludeSegs.some((s) => s.highlight && s.text === '可以排除')).toBe(true)
   })
 
   it('falls back to correctOptionIds when acceptedAnswerSets normalizes to empty', () => {

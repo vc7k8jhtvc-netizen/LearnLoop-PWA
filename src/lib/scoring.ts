@@ -100,7 +100,7 @@ export function formatCorrectAnswer(
  * so the learner never misreads reverse questions.
  */
 const NEGATIVE_DIRECTION_RE =
-  /(错误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不满足|不具备|不具有|不适用|不要求|不应|不得|不能|不宜|无须|无需|可不|未达到|未按|存在.{0,4}隐患|做法中.{0,3}错误)/g
+  /(错误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不满足|不具备|不具有|不适用|不要求|不应|不得|不能|不宜|无须|无需|可不|可以排除|可排除|未达到|未按|存在.{0,4}隐患|做法中.{0,3}错误)/g
 
 export interface StemSegment {
   text: string

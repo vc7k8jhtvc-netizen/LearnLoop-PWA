@@ -76,7 +76,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && !res.redirected) {
             const clone = res.clone()
             event.waitUntil(
               caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone)),
@@ -86,53 +86,55 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() =>
           caches
-            .match('./index.html')
-            .then((r) => r || caches.match('./'))
+            .open(CACHE_NAME)
+            .then((cache) => cache.match('./index.html').then((r) => r || cache.match('./')))
             .then((r) => r || offlineResponse()),
         ),
     )
     return
   }
 
-  // Static question packs: stale-while-revalidate in dedicated SHA-versioned data cache
+  // Static manifest & question packs: atomic cache-first within versioned buckets so manifest
+  // and packs never desynchronize across releases; explicit reload requests bypass cache.
   if (url.pathname.includes('/data/')) {
     const targetCacheName = url.pathname.endsWith('/manifest.json') ? CACHE_NAME : DATA_CACHE_NAME
+    const forceReload = request.cache === 'reload' || request.cache === 'no-store'
     event.respondWith(
       caches.open(targetCacheName).then((cache) =>
         cache.match(request).then((cached) => {
-          const networkPromise = fetch(request)
+          if (cached && !forceReload) {
+            return cached
+          }
+          return fetch(request)
             .then((res) => {
-              if (res.ok) {
+              if (res.ok && !res.redirected) {
                 const clone = res.clone()
-                return cache.put(request, clone).then(() => res)
+                event.waitUntil(cache.put(request, clone))
               }
               return res
             })
             .catch(() => cached || offlineResponse())
-          if (cached) {
-            event.waitUntil(networkPromise)
-            return cached
-          }
-          return networkPromise
         }),
       ),
     )
     return
   }
 
-  // Build assets & icons: cache-first, populate cache on miss
+  // Build assets & icons: cache-first scoped to CACHE_NAME, populate cache on miss
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached
-      return fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const clone = res.clone()
-            event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)))
-          }
-          return res
-        })
-        .catch(() => offlineResponse())
-    }),
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(request).then((cached) => {
+        if (cached) return cached
+        return fetch(request)
+          .then((res) => {
+            if (res.ok && !res.redirected) {
+              const clone = res.clone()
+              event.waitUntil(cache.put(request, clone))
+            }
+            return res
+          })
+          .catch(() => offlineResponse())
+      }),
+    ),
   )
 })
