@@ -327,7 +327,12 @@ export function App() {
     })
   }
 
-  function handleToggleExclude(runId: string, questionId: number, optionId: string) {
+  function handleToggleExclude(
+    runId: string,
+    questionId: number,
+    optionId: string,
+    override?: { restoreSelected: string[]; targetExcluded: boolean },
+  ) {
     const now = Date.now()
     commitProgress((prev) => {
       const existingRun = prev.activeRuns[runId]
@@ -339,13 +344,28 @@ export function App() {
         updatedAt: 0,
       }
       if (existingRun.mode === 'study' && oldDraft.revealed) return prev
-      const alreadyExcluded = oldDraft.excluded.includes(optionId)
-      const nextExcluded = alreadyExcluded
-        ? oldDraft.excluded.filter((id) => id !== optionId)
-        : [...oldDraft.excluded, optionId]
-      const nextSelected = alreadyExcluded
-        ? oldDraft.selected
-        : oldDraft.selected.filter((id) => id !== optionId)
+
+      let nextExcluded: string[]
+      let nextSelected: string[]
+      if (override) {
+        nextExcluded = override.targetExcluded
+          ? oldDraft.excluded.includes(optionId)
+            ? oldDraft.excluded
+            : [...oldDraft.excluded, optionId]
+          : oldDraft.excluded.filter((id) => id !== optionId)
+        nextSelected = override.targetExcluded
+          ? override.restoreSelected.filter((id) => id !== optionId)
+          : [...override.restoreSelected]
+      } else {
+        const alreadyExcluded = oldDraft.excluded.includes(optionId)
+        nextExcluded = alreadyExcluded
+          ? oldDraft.excluded.filter((id) => id !== optionId)
+          : [...oldDraft.excluded, optionId]
+        nextSelected = alreadyExcluded
+          ? oldDraft.selected
+          : oldDraft.selected.filter((id) => id !== optionId)
+      }
+
       return {
         ...prev,
         updatedAt: now,

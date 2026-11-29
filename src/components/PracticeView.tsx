@@ -48,7 +48,12 @@ interface Props {
     questionType: 'single_choice' | 'multiple_choice',
     optionId: string,
   ) => void
-  onToggleExclude: (runId: string, questionId: number, optionId: string) => void
+  onToggleExclude: (
+    runId: string,
+    questionId: number,
+    optionId: string,
+    override?: { restoreSelected: string[]; targetExcluded: boolean },
+  ) => void
   onChangeIndex: (runId: string, index: number) => void
   onSubmitRun: (runId: string) => void
   onUpdateSettledNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
@@ -89,6 +94,13 @@ export function PracticeView({
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
+  const lastTapRef = useRef<{
+    questionId: number
+    optionId: string
+    time: number
+    prevSelected: string[]
+    wasExcluded: boolean
+  } | null>(null)
 
   const currentIndex = isSettled
     ? settledIdx
@@ -114,6 +126,7 @@ export function PracticeView({
 
   // Reset expandable notice & scroll reading pane to top when changing question
   useEffect(() => {
+    lastTapRef.current = null
     setNoticeOpen(false)
     if (readingPaneRef.current) {
       readingPaneRef.current.scrollTop = 0
@@ -199,8 +212,37 @@ export function PracticeView({
     onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optionId)
   }
 
+  function handleOptionButtonClick(optionId: string) {
+    if (!activeRun || !currentQuestion || isRevealed) return
+    const now = Date.now()
+    const prevTap = lastTapRef.current
+    if (
+      prevTap &&
+      prevTap.questionId === currentQuestion.id &&
+      prevTap.optionId === optionId &&
+      now - prevTap.time <= 300
+    ) {
+      lastTapRef.current = null
+      onToggleExclude(activeRun.id, currentQuestion.id, optionId, {
+        restoreSelected: prevTap.prevSelected,
+        targetExcluded: !prevTap.wasExcluded,
+      })
+      return
+    }
+
+    lastTapRef.current = {
+      questionId: currentQuestion.id,
+      optionId,
+      time: now,
+      prevSelected: [...currentSelected],
+      wasExcluded: currentExcluded.includes(optionId),
+    }
+    onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optionId)
+  }
+
   function handleToggleExclude(optionId: string) {
     if (!activeRun || !currentQuestion || isRevealed) return
+    lastTapRef.current = null
     onToggleExclude(activeRun.id, currentQuestion.id, optionId)
   }
 
@@ -391,6 +433,9 @@ export function PracticeView({
           <XIcon size={16} strokeWidth={2.5} />
         </span>
       )
+    }
+    if (stateCls === 'excluded') {
+      return <span className="optExcludedPill">已排除</span>
     }
     if (stateCls === 'missedCorrect') {
       return (
@@ -718,37 +763,24 @@ export function PracticeView({
             <div className="optionsList" role="group" aria-label="题目选项">
               {currentQuestion.options.map((opt) => {
                 const stateCls = getOptionStateClass(opt.id)
-                const isExcluded = !isRevealed && currentExcluded.includes(opt.id)
                 return (
-                  <div key={opt.id} className="optRow">
-                    <button
-                      type="button"
-                      className={`optBtn ${stateCls}`}
-                      disabled={isRevealed}
-                      onClick={() => handleOptionClick(opt.id)}
-                      onContextMenu={(e) => {
-                        if (!isRevealed) {
-                          e.preventDefault()
-                          handleToggleExclude(opt.id)
-                        }
-                      }}
-                    >
-                      <span className="optLetter">{opt.id}</span>
-                      <span className="optText">{opt.text}</span>
-                      {renderOptionStatusMark(stateCls)}
-                    </button>
-                    {!isRevealed && (
-                      <button
-                        type="button"
-                        className={`excludeBtn${isExcluded ? ' active' : ''}`}
-                        title={isExcluded ? '取消排除' : '划掉排除此项（桌面也可右键）'}
-                        aria-label={`排除选项 ${opt.id}`}
-                        onClick={() => handleToggleExclude(opt.id)}
-                      >
-                        <XIcon size={14} />
-                      </button>
-                    )}
-                  </div>
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`optBtn ${stateCls}`}
+                    disabled={isRevealed}
+                    onClick={() => handleOptionButtonClick(opt.id)}
+                    onContextMenu={(e) => {
+                      if (!isRevealed) {
+                        e.preventDefault()
+                        handleToggleExclude(opt.id)
+                      }
+                    }}
+                  >
+                    <span className="optLetter">{opt.id}</span>
+                    <span className="optText">{opt.text}</span>
+                    {renderOptionStatusMark(stateCls)}
+                  </button>
                 )
               })}
             </div>
@@ -767,6 +799,47 @@ export function PracticeView({
                 </button>
               </div>
             )}
+
+            {/* Desktop Question Card Footer Navigation (>= 960px) */}
+            <div className="desktopCardNav">
+              <button
+                type="button"
+                className="btn soft"
+                disabled={currentIndex === 0}
+                onClick={() => goToIndex(currentIndex - 1)}
+              >
+                <ChevronLeftIcon size={16} />
+                <span>上一题</span>
+              </button>
+
+              {currentIndex < questions.length - 1 ? (
+                <button
+                  type="button"
+                  className="btn primary desktopNextBtn"
+                  onClick={() => goToIndex(currentIndex + 1)}
+                >
+                  <span>下一题</span>
+                  <ChevronRightIcon size={16} />
+                </button>
+              ) : !isSettled ? (
+                <button
+                  type="button"
+                  className="btn primary desktopNextBtn"
+                  onClick={handleSubmitClick}
+                >
+                  交卷判分
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn ai desktopNextBtn"
+                  onClick={() => copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single')}
+                >
+                  <SparklesIcon size={15} />
+                  <span>复制 AI 复盘</span>
+                </button>
+              )}
+            </div>
           </article>
 
           {/* Revealed Result, Explanation & Linked Lecture KPs */}
@@ -884,27 +957,6 @@ export function PracticeView({
           <div className="sideCard sidePaneNoteBox">{renderNoteEditor('desktop')}</div>
 
           <div className="sidePaneFooter">
-            <div className="sideNavRow">
-              <button
-                type="button"
-                className="btn soft"
-                disabled={currentIndex === 0}
-                onClick={() => goToIndex(currentIndex - 1)}
-              >
-                <ChevronLeftIcon size={16} />
-                <span>上一题</span>
-              </button>
-              <button
-                type="button"
-                className="btn soft"
-                disabled={currentIndex === questions.length - 1}
-                onClick={() => goToIndex(currentIndex + 1)}
-              >
-                <span>下一题</span>
-                <ChevronRightIcon size={16} />
-              </button>
-            </div>
-
             {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
               <button
                 type="button"
@@ -934,7 +986,7 @@ export function PracticeView({
               </button>
             )}
 
-            <div className="shortcutHint">快捷键：A–E 选项 · 右键排除 · ← / → 切题</div>
+            <div className="shortcutHint">快捷键：A–E 选项 · 双击 / 右键排除 · ← / → 切题</div>
           </div>
         </aside>
       </div>

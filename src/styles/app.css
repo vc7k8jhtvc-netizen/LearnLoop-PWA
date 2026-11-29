@@ -1883,15 +1883,8 @@ button:not(:disabled):active {
   margin-top: 22px;
 }
 
-.optRow {
-  position: relative;
-  display: flex;
-  align-items: stretch;
-  gap: 7px;
-}
-
 .optBtn {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   position: relative;
   display: flex;
@@ -1904,6 +1897,8 @@ button:not(:disabled):active {
   background: var(--surface);
   color: var(--ink);
   text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
   transition: border-color 0.16s, background 0.16s, box-shadow 0.16s, transform 0.12s;
 }
 
@@ -1962,6 +1957,17 @@ button:not(:disabled):active {
   border: 1px solid var(--correct-border);
   font-size: 11px;
   font-weight: 700;
+  flex-shrink: 0;
+}
+
+.optExcludedPill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wrong-bg);
+  color: var(--wrong);
+  border: 1px solid var(--wrong-border);
+  font-size: 11px;
+  font-weight: 680;
   flex-shrink: 0;
 }
 
@@ -2024,28 +2030,12 @@ button:not(:disabled):active {
   border: 1px solid var(--correct-border);
 }
 
-.excludeBtn {
-  width: 34px;
-  flex-shrink: 0;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--dim);
-  display: grid;
-  place-items: center;
-  opacity: 0.6;
-  transition: color 0.15s, border-color 0.15s, background 0.15s, opacity 0.15s;
-}
-
-.excludeBtn.active {
-  opacity: 1;
-  border-color: var(--wrong-border);
-  background: var(--wrong-bg);
-  color: var(--wrong);
-}
-
 .studyCheckWrap {
   margin-top: 18px;
+}
+
+.desktopCardNav {
+  display: none;
 }
 
 /* Explanation & KP Panel */
@@ -2540,10 +2530,22 @@ button:not(:disabled):active {
     gap: 9px;
   }
 
-  .sideNavRow {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+  .desktopCardNav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  .desktopCardNav .btn {
+    min-width: 120px;
+  }
+
+  .desktopNextBtn {
+    min-width: 148px;
   }
 
   .shortcutHint {
@@ -3141,11 +3143,6 @@ button:not(:disabled):active {
   .optBtn.selected:not(:disabled):hover {
     border-color: var(--selected-border);
     background: var(--selected-hover);
-  }
-  .excludeBtn:hover {
-    opacity: 1;
-    background: var(--wrong-bg);
-    color: var(--wrong);
   }
   .qGridBtn:hover {
     border-color: var(--brand);
