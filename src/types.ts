@@ -75,6 +75,7 @@ export interface PackManifest {
 }
 
 export type PracticeMode = 'exam' | 'study'
+export type ThemeMode = 'light' | 'dark'
 export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'all'
 export type QuestionOutcome = 'correct' | 'omission' | 'wrong' | 'skipped'
 
@@ -160,6 +161,7 @@ export interface LocalSettings {
   githubToken: string
   autoSyncOnSubmit: boolean
   defaultMode: PracticeMode
+  theme?: ThemeMode
   lastSyncedAt?: number
 }
 

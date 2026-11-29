@@ -15,6 +15,7 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   githubToken: '',
   autoSyncOnSubmit: true,
   defaultMode: 'exam',
+  theme: 'light',
 }
 
 function openDb(): Promise<IDBDatabase> {

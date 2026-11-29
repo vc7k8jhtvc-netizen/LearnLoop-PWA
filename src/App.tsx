@@ -10,6 +10,7 @@ import type {
   SettledRun,
   SubjectPack,
   SyncableProgress,
+  ThemeMode,
 } from './types'
 import { createEmptyProgress, mergeProgress } from './lib/merge'
 import {
@@ -28,6 +29,16 @@ import { HomeView } from './components/HomeView'
 import { PracticeView } from './components/PracticeView'
 import { HistoryView } from './components/HistoryView'
 import { SettingsView } from './components/SettingsView'
+import {
+  BookOpenIcon,
+  BrandLogoIcon,
+  ChartBarIcon,
+  CloudIcon,
+  MoonIcon,
+  RefreshIcon,
+  SettingsIcon,
+  SunIcon,
+} from './components/Icons'
 
 type AppRoute =
   | { view: 'home' }
@@ -62,6 +73,21 @@ export function App() {
   progressRef.current = progress
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+
+  const theme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
+
+  // Apply theme to document & PWA status bar
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    const metaTheme = document.querySelector('meta[name="theme-color"]')
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0F141F' : '#F6F7FB')
+    }
+    const appleStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
+    if (appleStatus) {
+      appleStatus.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default')
+    }
+  }, [theme])
 
   const notify = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
     setToast({ msg, tone })
@@ -127,13 +153,18 @@ export function App() {
     void saveSettings(next)
   }, [])
 
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme: ThemeMode = settingsRef.current.theme === 'dark' ? 'light' : 'dark'
+    commitSettings({ ...settingsRef.current, theme: nextTheme })
+  }, [commitSettings])
+
   const runSync = useCallback(
     async (silent = false) => {
       const currentSettings = settingsRef.current
       if (!currentSettings.githubToken.trim()) {
         if (!silent) {
           setRoute({ view: 'settings' })
-          notify('请先在设置中粘贴 GitHub Token 开启同步', 'info')
+          notify('在设置中开启云同步，即可在手机和电脑间同步进度', 'info')
         }
         return
       }
@@ -481,7 +512,7 @@ export function App() {
         deletedRunIds: { ...prev.deletedRunIds, [runId]: now },
       }
     })
-    notify('已放弃该未完成练习', 'info')
+    notify('已清除该未完成练习', 'info')
   }
 
   function handleDeleteSettledRun(runId: string) {
@@ -536,7 +567,7 @@ export function App() {
     notify('已合并导入本地进度备份', 'success')
   }
 
-  // Practice View renders full-screen without the global topbar
+  // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {
     const activeRun = route.settled ? undefined : progress.activeRuns[route.runId]
     const settledRun = route.settled ? progress.settledRuns[route.runId] : undefined
@@ -553,6 +584,8 @@ export function App() {
             settledRun={settledRun}
             progress={progress}
             stats={targetStats}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
             onUpdateDraft={handleUpdateDraft}
             onToggleOption={handleToggleOption}
             onToggleExclude={handleToggleExclude}
@@ -576,7 +609,8 @@ export function App() {
   const syncConnected = Boolean(settings.githubToken.trim())
 
   return (
-    <>
+    <div className="appShell">
+      {/* Top App Bar */}
       <header className="topbar">
         <div className="topbarInner">
           <button
@@ -585,56 +619,78 @@ export function App() {
             onClick={() => setRoute({ view: 'home' })}
           >
             <span className="brandMark" aria-hidden="true">
-              L
+              <BrandLogoIcon size={20} />
             </span>
             <span className="brandText">
               <span className="brandName">LearnLoop</span>
-              <span className="brandSub">一消离线题库</span>
+              <span className="brandSub">一消学习空间</span>
             </span>
           </button>
 
-          <nav className="navTabs" aria-label="主导航">
+          {/* Desktop Center Navigation */}
+          <nav className="desktopNav" aria-label="主导航">
             <button
               type="button"
-              className={`navTab${route.view === 'home' ? ' active' : ''}`}
+              className={`desktopNavItem${route.view === 'home' ? ' active' : ''}`}
               onClick={() => setRoute({ view: 'home' })}
             >
-              题库
+              <BookOpenIcon size={16} />
+              <span>学习</span>
             </button>
             <button
               type="button"
-              className={`navTab${route.view === 'history' ? ' active' : ''}`}
+              className={`desktopNavItem${route.view === 'history' ? ' active' : ''}`}
               onClick={() => setRoute({ view: 'history' })}
             >
-              记录
+              <ChartBarIcon size={16} />
+              <span>记录</span>
             </button>
             <button
               type="button"
-              className={`navTab${route.view === 'settings' ? ' active' : ''}`}
+              className={`desktopNavItem${route.view === 'settings' ? ' active' : ''}`}
               onClick={() => setRoute({ view: 'settings' })}
             >
-              设置
+              <SettingsIcon size={16} />
+              <span>设置</span>
             </button>
           </nav>
 
-          <button
-            type="button"
-            className="syncPill"
-            disabled={syncing}
-            onClick={() => void runSync(false)}
-            title={syncConnected ? '点击立即与 GitHub 同步' : '配置 GitHub Token 开启双端同步'}
-          >
-            <span
-              className={`syncDot${syncing ? ' syncing' : syncError ? ' error' : syncConnected ? ' connected' : ''}`}
-            />
-            <span>{syncing ? '同步中' : syncConnected ? '同步' : '未配同步'}</span>
-          </button>
+          {/* Subtle App Utility Actions */}
+          <div className="topbarTools">
+            <button
+              type="button"
+              className="iconToolBtn"
+              onClick={handleToggleTheme}
+              title={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
+              aria-label={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
+            >
+              {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+            </button>
+
+            <button
+              type="button"
+              className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncing ? ' syncing' : ''}${syncError ? ' error' : ''}`}
+              disabled={syncing}
+              onClick={() => void runSync(false)}
+              title={
+                syncing
+                  ? '正在同步云端进度…'
+                  : syncConnected
+                    ? '点击立即云端同步'
+                    : '云端同步未开启（点击去设置）'
+              }
+              aria-label={syncConnected ? '立即云端同步' : '开启云端同步'}
+            >
+              {syncing ? <RefreshIcon size={18} className="spin" /> : <CloudIcon size={18} />}
+              {(syncConnected || syncError) && <span className="syncBadgeDot" aria-hidden="true" />}
+            </button>
+          </div>
         </div>
       </header>
 
       {!hydrated ? (
         <main className="pageWrap">
-          <div className="emptyState">正在读取本地学习数据…</div>
+          <div className="emptyState">正在打开你的学习空间…</div>
         </main>
       ) : route.view === 'home' ? (
         <HomeView
@@ -675,11 +731,45 @@ export function App() {
         />
       )}
 
+      {/* Mobile Native Bottom Tab Bar */}
+      <nav className="bottomTabBar" aria-label="底部导航">
+        <button
+          type="button"
+          className={`bottomTabItem${route.view === 'home' ? ' active' : ''}`}
+          onClick={() => setRoute({ view: 'home' })}
+        >
+          <span className="bottomTabIcon">
+            <BookOpenIcon size={20} />
+          </span>
+          <span className="bottomTabLabel">学习</span>
+        </button>
+        <button
+          type="button"
+          className={`bottomTabItem${route.view === 'history' ? ' active' : ''}`}
+          onClick={() => setRoute({ view: 'history' })}
+        >
+          <span className="bottomTabIcon">
+            <ChartBarIcon size={20} />
+          </span>
+          <span className="bottomTabLabel">记录</span>
+        </button>
+        <button
+          type="button"
+          className={`bottomTabItem${route.view === 'settings' ? ' active' : ''}`}
+          onClick={() => setRoute({ view: 'settings' })}
+        >
+          <span className="bottomTabIcon">
+            <SettingsIcon size={20} />
+          </span>
+          <span className="bottomTabLabel">设置</span>
+        </button>
+      </nav>
+
       {toast && (
         <div className={`toast ${toast.tone}`} role="status">
           {toast.msg}
         </div>
       )}
-    </>
+    </div>
   )
 }

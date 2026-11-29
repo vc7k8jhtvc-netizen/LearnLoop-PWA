@@ -1,23 +1,35 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#F6F7FB" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="LearnLoop" />
     <meta
       name="description"
-      content="离线优先的一级注册消防工程师刷题与复盘助手，支持 iPhone 竖屏、Windows 左右分栏、本地持久化与 GitHub 同步。"
+      content="清爽专注的一级注册消防工程师离线刷题与复盘学习 App，支持手机与桌面双端同步。"
     />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
-    <title>LearnLoop · 一消离线刷题</title>
+    <title>LearnLoop · 一消备考助手</title>
+    <script>
+      ;(function () {
+        try {
+          var raw = localStorage.getItem('learnloop:settings-v1')
+          var saved = raw ? JSON.parse(raw) : null
+          var theme = saved && saved.theme === 'dark' ? 'dark' : 'light'
+          document.documentElement.dataset.theme = theme
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#0F141F' : '#F6F7FB')
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

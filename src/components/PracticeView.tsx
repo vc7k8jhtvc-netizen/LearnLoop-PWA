@@ -8,10 +8,30 @@ import type {
   SettledRun,
   SubjectPack,
   SyncableProgress,
+  ThemeMode,
 } from '../types'
 import { formatCorrectAnswer, normalizeOptionIds, scoreQuestion } from '../lib/scoring'
 import { buildReviewPrompt, copyTextToClipboard, type ReviewEntry } from '../lib/prompt'
 import { QuestionStem } from './QuestionStem'
+import {
+  AlertTriangleIcon,
+  AwardIcon,
+  BookmarkIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  EditNoteIcon,
+  GridIcon,
+  MoonIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  SunIcon,
+  TargetIcon,
+  XCircleIcon,
+  XIcon,
+} from './Icons'
 
 interface Props {
   pack: SubjectPack
@@ -19,6 +39,8 @@ interface Props {
   settledRun?: SettledRun
   progress: SyncableProgress
   stats: Map<number, CanonicalQuestionStat>
+  theme: ThemeMode
+  onToggleTheme: () => void
   onUpdateDraft: (runId: string, questionId: number, patch: Partial<DraftItem>) => void
   onToggleOption: (
     runId: string,
@@ -37,12 +59,18 @@ interface Props {
 
 type GridFilter = 'all' | 'wrong' | 'notes'
 
+function formatScoreValue(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}
+
 export function PracticeView({
   pack,
   activeRun,
   settledRun,
   progress,
   stats,
+  theme,
+  onToggleTheme,
   onUpdateDraft,
   onToggleOption,
   onToggleExclude,
@@ -62,7 +90,9 @@ export function PracticeView({
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
 
-  const currentIndex = isSettled ? settledIdx : Math.min(activeRun!.currentIndex, run.questionIds.length - 1)
+  const currentIndex = isSettled
+    ? settledIdx
+    : Math.min(activeRun!.currentIndex, run.questionIds.length - 1)
 
   const qById = useMemo(() => new Map(pack.questions.map((q) => [q.id, q])), [pack])
   const kpById = useMemo(() => new Map(pack.knowledgePoints.map((k) => [k.id, k])), [pack])
@@ -82,7 +112,7 @@ export function PracticeView({
 
   const currentQuestion = questions[currentIndex]
 
-  // Reset expandable notice & scroll left reading pane to top when changing question
+  // Reset expandable notice & scroll reading pane to top when changing question
   useEffect(() => {
     setNoticeOpen(false)
     if (readingPaneRef.current) {
@@ -137,11 +167,11 @@ export function PracticeView({
           currentSettledItem.outcome === 'correct'
             ? currentQuestion.type === 'multiple_choice'
               ? '全对'
-              : '正确'
+              : '回答正确'
             : currentSettledItem.outcome === 'omission'
               ? `少选（+${currentSettledItem.earnedScore}分）`
               : currentSettledItem.outcome === 'wrong'
-                ? '错选'
+                ? '答错了'
                 : '未作答',
       }
     }
@@ -197,7 +227,7 @@ export function PracticeView({
     const unanswered = activeRun.questionIds.length - answeredCount
     if (unanswered > 0) {
       const ok = window.confirm(
-        `还有 ${unanswered} 题未作答，确定现在交卷结算吗？（未作答题将记为跳过）`,
+        `还有 ${unanswered} 题未作答，确定现在交卷判分吗？（未作答题将记为跳过）`,
       )
       if (!ok) return
     }
@@ -315,7 +345,7 @@ export function PracticeView({
     onNotify(
       ok
         ? `已复制 ${entries.length} 题 AI 复盘内容，直接粘贴给任意 AI 即可`
-        : '复制失败，请检查剪贴板权限',
+        : '复制失败，请检查浏览器剪贴板权限',
       ok ? 'success' : 'error',
     )
   }
@@ -338,6 +368,38 @@ export function PracticeView({
     if (isChosen && !inAnyCorrect) return 'wrongChoice'
     if (!isChosen && inAnyCorrect) return 'missedCorrect'
     return ''
+  }
+
+  function renderOptionStatusMark(stateCls: string) {
+    if (stateCls === 'selected') {
+      return (
+        <span className="optEndMark selected">
+          <CheckIcon size={15} strokeWidth={2.5} />
+        </span>
+      )
+    }
+    if (stateCls === 'correctChoice') {
+      return (
+        <span className="optEndMark correct">
+          <CheckIcon size={16} strokeWidth={2.6} />
+        </span>
+      )
+    }
+    if (stateCls === 'wrongChoice') {
+      return (
+        <span className="optEndMark wrong">
+          <XIcon size={16} strokeWidth={2.5} />
+        </span>
+      )
+    }
+    if (stateCls === 'missedCorrect') {
+      return (
+        <span className="optMissedPill">
+          {currentQuestion?.type === 'multiple_choice' ? '漏选' : '正解'}
+        </span>
+      )
+    }
+    return null
   }
 
   function renderQuestionGrid(onPick?: () => void) {
@@ -389,11 +451,12 @@ export function PracticeView({
     return (
       <>
         <div className="noteHeader">
-          <label htmlFor={`note-input-${idSuffix}`}>理由 / 笔记</label>
+          <label htmlFor={`note-input-${idSuffix}`}>
+            <EditNoteIcon size={14} />
+            <span>思路与笔记</span>
+          </label>
           <span className="noteStatus">
-            {currentNote.trim().length > 0
-              ? `${currentNote.length} 字 · 已本地保存`
-              : '自动本地保存'}
+            {currentNote.trim().length > 0 ? `${currentNote.length} 字 · 已保存` : '自动保存在本地'}
           </span>
         </div>
         <textarea
@@ -401,19 +464,23 @@ export function PracticeView({
           className="noteTextarea"
           value={currentNote}
           onInput={(e) => handleNoteChange((e.target as HTMLTextAreaElement).value)}
-          placeholder="写下你的判断依据、排除理由或易混规范点（复制 AI 复盘时会自动带上）…"
+          placeholder="记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…"
         />
         {prevSavedNote && (
           <div className="prevNoteHint">
-            上次历史笔记：{prevSavedNote.slice(0, 70)}
-            {prevSavedNote.length > 70 ? '…' : ''}
+            <span>
+              历史笔记：{prevSavedNote.slice(0, 68)}
+              {prevSavedNote.length > 68 ? '…' : ''}
+            </span>
             <button
               type="button"
               onClick={() =>
-                handleNoteChange(currentNote.trim() ? `${currentNote}\n\n${prevSavedNote}` : prevSavedNote)
+                handleNoteChange(
+                  currentNote.trim() ? `${currentNote}\n\n${prevSavedNote}` : prevSavedNote,
+                )
               }
             >
-              填入
+              引用填入
             </button>
           </div>
         )}
@@ -425,10 +492,10 @@ export function PracticeView({
     return (
       <div className="pageWrap">
         <div className="emptyState">
-          未找到题目数据。
-          <div style={{ marginTop: 12 }}>
+          未找到这道练习的题目数据。
+          <div style={{ marginTop: 14 }}>
             <button type="button" className="btn primary" onClick={onExit}>
-              返回首页
+              返回学习主页
             </button>
           </div>
         </div>
@@ -445,69 +512,126 @@ export function PracticeView({
     ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount
     : 0
 
+  // Settled overview ring & 60% passing line feedback (一消 72/120 = 60%)
+  const settledRatio =
+    settledRun && settledRun.maxScore > 0 ? settledRun.totalScore / settledRun.maxScore : 0
+  const settledPct = Math.round(settledRatio * 100)
+  const settledPassed = settledRatio >= 0.6
+  const passLineScore = settledRun ? Math.ceil(settledRun.maxScore * 0.6 * 10) / 10 : 0
+  const gapToPass = settledRun ? Math.max(0, Math.round((passLineScore - settledRun.totalScore) * 10) / 10) : 0
+  const sRingR = 38
+  const sRingC = 2 * Math.PI * sRingR
+  const sRingOffset = sRingC * (1 - Math.min(1, settledRatio))
+
   return (
     <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
-      {/* Sticky Top Header */}
+      {/* Sticky Top Focus Bar */}
       <header className="practiceBar">
         <div className="practiceBarInner">
-          <button type="button" className="btn sm subtle" onClick={onExit}>
-            ← 返回
+          <button type="button" className="practiceBackBtn" onClick={onExit}>
+            <ChevronLeftIcon size={18} />
+            <span>返回</span>
           </button>
+
           <div className="practiceBarTitle">
             <strong>{run.title}</strong>
             <span>
               {isSettled
-                ? `已结算 · ${settledRun!.totalScore}/${settledRun!.maxScore} 分`
-                : `已答 ${answeredCount}/${questions.length} · ${activeRun!.mode === 'study' ? '逐题即看' : '交卷判分'}`}
+                ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分`
+                : `已答 ${answeredCount} / ${questions.length} · ${activeRun!.mode === 'study' ? '逐题即看' : '模考交卷'}`}
             </span>
           </div>
-          {!isSettled && (
-            <button type="button" className="btn sm primary" onClick={handleSubmitClick}>
-              交卷
-            </button>
-          )}
-          {isSettled && wrongOrSkipCount > 0 && (
+
+          <div className="practiceBarRight">
             <button
               type="button"
-              className="btn sm primary"
-              onClick={() => copyReviewScope('wrong')}
+              className="iconToolBtn sm"
+              onClick={onToggleTheme}
+              title={theme === 'dark' ? '切换清爽日间' : '切换护眼暗夜'}
+              aria-label={theme === 'dark' ? '切换清爽日间' : '切换护眼暗夜'}
             >
-              复制错题复盘
+              {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             </button>
-          )}
+
+            {!isSettled && (
+              <button type="button" className="btn sm primary" onClick={handleSubmitClick}>
+                交卷
+              </button>
+            )}
+            {isSettled && wrongOrSkipCount > 0 && (
+              <button
+                type="button"
+                className="btn sm ai"
+                onClick={() => copyReviewScope('wrong')}
+              >
+                <SparklesIcon size={14} />
+                <span className="hideOnTiny">错题复盘</span>
+              </button>
+            )}
+          </div>
         </div>
         <div className="practiceProgressLine" aria-hidden="true">
           <i style={{ width: `${progressPct}%` }} />
         </div>
       </header>
 
-      {/* Responsive Workspace: Single-Column on iPhone, Split-Screen on Windows */}
+      {/* Responsive Study Workspace */}
       <div className="practiceWorkspace">
-        {/* LEFT PANE: Reading, Options, Result & Explanation */}
+        {/* LEFT PANE: Reading Card, Options, Explanation */}
         <main ref={readingPaneRef} className="readingPane">
-          {/* Settled Run Overview Banner */}
+          {/* Settled Report Card with 60% (72/120) Pass-Line Feedback */}
           {settledRun && (
-            <section className="settledOverview" aria-label="本轮成绩汇总">
-              <div className="settledScoreGrid">
-                <div className="settledStat">
-                  <strong>
-                    {settledRun.totalScore}/{settledRun.maxScore}
-                  </strong>
-                  <span>本轮得分</span>
+            <section
+              className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`}
+              aria-label="本轮成绩报告"
+            >
+              <div className="settledTopRow">
+                <div className="settledRingWrap">
+                  <svg width="92" height="92" viewBox="0 0 92 92" className="progressRingSvg">
+                    <circle cx="46" cy="46" r={sRingR} className="progressRingBg" />
+                    <circle
+                      cx="46"
+                      cy="46"
+                      r={sRingR}
+                      className={`settledRingFill ${settledPassed ? 'pass' : 'warn'}`}
+                      stroke-dasharray={sRingC}
+                      stroke-dashoffset={sRingOffset}
+                    />
+                  </svg>
+                  <div className="progressRingCenter">
+                    <strong>{settledPct}%</strong>
+                    <span>得分率</span>
+                  </div>
                 </div>
-                <div className="settledStat correct">
-                  <strong>{settledRun.correctCount}</strong>
-                  <span>正确</span>
-                </div>
-                <div className="settledStat omission">
-                  <strong>{settledRun.omissionCount}</strong>
-                  <span>少选</span>
-                </div>
-                <div className="settledStat wrong">
-                  <strong>{settledRun.wrongCount + settledRun.skippedCount}</strong>
-                  <span>错选 / 未答</span>
+
+                <div className="settledSummaryMain">
+                  <div className={`passStatusHeadline ${settledPassed ? 'pass' : 'warn'}`}>
+                    {settledPassed ? <AwardIcon size={17} /> : <TargetIcon size={17} />}
+                    <span>
+                      {settledPct >= 80
+                        ? '表现出色！远超一消 60% 及格线'
+                        : settledPassed
+                          ? '已达一消 60% 及格线，稳步推进'
+                          : `距 60% 及格线（${formatScoreValue(passLineScore)}分）差 ${formatScoreValue(gapToPass)} 分`}
+                    </span>
+                  </div>
+
+                  <div className="settledScoreLine">
+                    <strong>{formatScoreValue(settledRun.totalScore)}</strong>
+                    <span>/ {formatScoreValue(settledRun.maxScore)} 分</span>
+                  </div>
+
+                  <div className="settledMiniStats">
+                    <span className="chip correct">正确 {settledRun.correctCount}</span>
+                    <span className="chip omission">少选 {settledRun.omissionCount}</span>
+                    <span className="chip wrong">错选 {settledRun.wrongCount}</span>
+                    {settledRun.skippedCount > 0 && (
+                      <span className="chip">未答 {settledRun.skippedCount}</span>
+                    )}
+                  </div>
                 </div>
               </div>
+
               <div className="settledActionRow">
                 {wrongOrSkipCount > 0 && (
                   <button
@@ -515,151 +639,185 @@ export function PracticeView({
                     className="btn sm primary"
                     onClick={() => copyReviewScope('wrong')}
                   >
-                    一键复制错题 AI 复盘 ({wrongOrSkipCount})
+                    <SparklesIcon size={14} />
+                    <span>复制错题 AI 复盘 ({wrongOrSkipCount})</span>
+                  </button>
+                )}
+                {wrongOrSkipCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn sm soft"
+                    onClick={() => onRetestWrongFromRun(settledRun)}
+                  >
+                    <RotateCcwIcon size={13} />
+                    <span>重练错题</span>
                   </button>
                 )}
                 <button
                   type="button"
-                  className="btn sm"
+                  className="btn sm ghost"
                   onClick={() => copyReviewScope('all')}
                 >
-                  复制整轮复盘 ({settledRun.items.length})
+                  复制整轮 ({settledRun.items.length})
                 </button>
-                {wrongOrSkipCount > 0 && (
-                  <button
-                    type="button"
-                    className="btn sm subtle"
-                    onClick={() => onRetestWrongFromRun(settledRun)}
-                  >
-                    重练错题
-                  </button>
-                )}
               </div>
             </section>
           )}
 
-          {/* Question Metadata Row */}
-          <div className="qMetaRow">
-            <span className="qOrdinalBadge">
-              第 {currentIndex + 1} / {questions.length} 题
-            </span>
-            <span className="chip">
-              {currentQuestion.type === 'multiple_choice' ? '多选题（2分）' : '单选题（1分）'}
-            </span>
-            <span className="chip">{currentQuestion.sourceLabel}</span>
-            {qStat && qStat.attemptCount > 0 && (
-              <span
-                className={`chip${qStat.latestOutcome === 'wrong' ? ' wrong' : qStat.latestOutcome === 'omission' ? ' omission' : ''}`}
-              >
-                历史 {qStat.attemptCount} 次 · 错 {qStat.wrongCount}
-                {qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
+          {/* Paper-like Question Reading Card */}
+          <article className="questionCard">
+            {/* Metadata Header */}
+            <div className="qMetaRow">
+              <span className="qOrdinalBadge">
+                <b>{currentIndex + 1}</b>
+                <small>/ {questions.length}</small>
               </span>
-            )}
-            {currentQuestion.notice && (
-              <button
-                type="button"
-                className="chip warn"
-                aria-expanded={noticeOpen}
-                onClick={() => setNoticeOpen((v) => !v)}
+
+              <span
+                className={`typeBadge ${currentQuestion.type === 'multiple_choice' ? 'multi' : 'single'}`}
               >
-                ⚠ {currentQuestion.notice.label} {noticeOpen ? '▴' : '▾'}
-              </button>
-            )}
-          </div>
+                {currentQuestion.type === 'multiple_choice' ? '多选题 · 2分' : '单选题 · 1分'}
+              </span>
 
-          {currentQuestion.notice && noticeOpen && (
-            <div className="noticePanel">
-              <strong>{currentQuestion.notice.label}：</strong>
-              {currentQuestion.notice.detail}
+              <span className="chip">{currentQuestion.sourceLabel}</span>
+
+              {qStat && qStat.attemptCount > 0 && (
+                <span
+                  className={`chip${qStat.latestOutcome === 'wrong' ? ' wrong' : qStat.latestOutcome === 'omission' ? ' omission' : ''}`}
+                >
+                  做过 {qStat.attemptCount} 次 · 错 {qStat.wrongCount}
+                  {qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
+                </span>
+              )}
+
+              {currentQuestion.notice && (
+                <button
+                  type="button"
+                  className="chip warn interactive"
+                  aria-expanded={noticeOpen}
+                  onClick={() => setNoticeOpen((v) => !v)}
+                >
+                  <AlertTriangleIcon size={12} />
+                  <span>{currentQuestion.notice.label}</span>
+                  <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
+                </button>
+              )}
             </div>
-          )}
 
-          {/* Question Stem */}
-          <QuestionStem stem={currentQuestion.stem} imagePaths={currentQuestion.imagePaths} />
+            {currentQuestion.notice && noticeOpen && (
+              <div className="noticePanel">
+                <strong>{currentQuestion.notice.label}：</strong>
+                {currentQuestion.notice.detail}
+              </div>
+            )}
 
-          {/* Options */}
-          <div className="optionsList" role="group" aria-label="题目选项">
-            {currentQuestion.options.map((opt) => {
-              const stateCls = getOptionStateClass(opt.id)
-              const isExcluded = !isRevealed && currentExcluded.includes(opt.id)
-              return (
-                <div key={opt.id} className="optRow">
-                  <button
-                    type="button"
-                    className={`optBtn ${stateCls}`}
-                    disabled={isRevealed}
-                    onClick={() => handleOptionClick(opt.id)}
-                    onContextMenu={(e) => {
-                      if (!isRevealed) {
-                        e.preventDefault()
-                        handleToggleExclude(opt.id)
-                      }
-                    }}
-                  >
-                    <span className="optLetter">{opt.id}</span>
-                    <span className="optText">{opt.text}</span>
-                  </button>
-                  {!isRevealed && (
+            {/* Question Stem */}
+            <QuestionStem stem={currentQuestion.stem} imagePaths={currentQuestion.imagePaths} />
+
+            {/* Options */}
+            <div className="optionsList" role="group" aria-label="题目选项">
+              {currentQuestion.options.map((opt) => {
+                const stateCls = getOptionStateClass(opt.id)
+                const isExcluded = !isRevealed && currentExcluded.includes(opt.id)
+                return (
+                  <div key={opt.id} className="optRow">
                     <button
                       type="button"
-                      className={`excludeBtn${isExcluded ? ' active' : ''}`}
-                      title="排除此项（桌面也可右键）"
-                      aria-label={`排除选项 ${opt.id}`}
-                      onClick={() => handleToggleExclude(opt.id)}
+                      className={`optBtn ${stateCls}`}
+                      disabled={isRevealed}
+                      onClick={() => handleOptionClick(opt.id)}
+                      onContextMenu={(e) => {
+                        if (!isRevealed) {
+                          e.preventDefault()
+                          handleToggleExclude(opt.id)
+                        }
+                      }}
                     >
-                      ×
+                      <span className="optLetter">{opt.id}</span>
+                      <span className="optText">{opt.text}</span>
+                      {renderOptionStatusMark(stateCls)}
                     </button>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Study Mode Check Button (inline for mobile convenience) */}
-          {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
-            <div style={{ marginTop: 16 }}>
-              <button
-                type="button"
-                className="btn lg primary full"
-                disabled={currentSelected.length === 0}
-                onClick={handleCheckCurrentInStudyMode}
-              >
-                核对本题答案
-              </button>
+                    {!isRevealed && (
+                      <button
+                        type="button"
+                        className={`excludeBtn${isExcluded ? ' active' : ''}`}
+                        title={isExcluded ? '取消排除' : '划掉排除此项（桌面也可右键）'}
+                        aria-label={`排除选项 ${opt.id}`}
+                        onClick={() => handleToggleExclude(opt.id)}
+                      >
+                        <XIcon size={14} />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
             </div>
-          )}
+
+            {/* Study Mode Check Button */}
+            {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
+              <div className="studyCheckWrap">
+                <button
+                  type="button"
+                  className="btn lg primary full"
+                  disabled={currentSelected.length === 0}
+                  onClick={handleCheckCurrentInStudyMode}
+                >
+                  <CheckCircleIcon size={17} />
+                  <span>核对本题答案</span>
+                </button>
+              </div>
+            )}
+          </article>
 
           {/* Revealed Result, Explanation & Linked Lecture KPs */}
           {isRevealed && currentScore && (
-            <section className="resultPanel" aria-label="解析与讲义">
+            <section className="resultPanel" aria-label="解析与关联讲义">
               <div className={`resultBanner ${currentScore.outcome}`}>
                 <div className="resultVerdict">
-                  <strong>{currentScore.label}</strong>
-                  <span>
-                    参考答案：
-                    <b>
-                      {formatCorrectAnswer(
-                        currentQuestion.correctOptionIds,
-                        currentQuestion.acceptedAnswerSets,
-                      )}
-                    </b>
-                    {' · '}你的作答：
-                    <b>{normalizeOptionIds(currentSelected).join('') || '未作答'}</b>
+                  <span className="resultVerdictIcon">
+                    {currentScore.outcome === 'correct' ? (
+                      <CheckCircleIcon size={20} />
+                    ) : currentScore.outcome === 'wrong' ? (
+                      <XCircleIcon size={20} />
+                    ) : (
+                      <AlertTriangleIcon size={20} />
+                    )}
                   </span>
+                  <div>
+                    <strong>{currentScore.label}</strong>
+                    <div className="answerCompareRow">
+                      <span>
+                        参考答案
+                        <b className="ansPill correct">
+                          {formatCorrectAnswer(
+                            currentQuestion.correctOptionIds,
+                            currentQuestion.acceptedAnswerSets,
+                          )}
+                        </b>
+                      </span>
+                      <span>
+                        你的作答
+                        <b className={`ansPill ${currentScore.outcome}`}>
+                          {normalizeOptionIds(currentSelected).join('') || '未作答'}
+                        </b>
+                      </span>
+                    </div>
+                  </div>
                 </div>
                 <button
                   type="button"
-                  className="btn sm"
+                  className="btn sm ai"
                   onClick={() => copyReviewScope('single')}
                 >
-                  复制本题 AI 复盘
+                  <SparklesIcon size={14} />
+                  <span>AI 复盘本题</span>
                 </button>
               </div>
 
               <div className="explanationBody">
                 <div className="explanationHeading">参考解析</div>
                 <p className="explanationText">
-                  {currentQuestion.explanation.trim() || '题源未提供解析。'}
+                  {currentQuestion.explanation.trim() || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
                 </p>
 
                 {linkedKps.length > 0 && (
@@ -668,13 +826,14 @@ export function PracticeView({
                       const pages =
                         kp.pageStart !== null
                           ? kp.pageEnd && kp.pageEnd !== kp.pageStart
-                            ? ` · P${kp.pageStart}–P${kp.pageEnd}`
-                            : ` · P${kp.pageStart}`
+                            ? `P${kp.pageStart}–P${kp.pageEnd}`
+                            : `P${kp.pageStart}`
                           : ''
                       return (
-                        <span key={kp.id} className="chip">
-                          {kp.title}
-                          {pages}
+                        <span key={kp.id} className="kpTagChip">
+                          <BookmarkIcon size={12} />
+                          <span>{kp.title}</span>
+                          {pages && <em>{pages}</em>}
                         </span>
                       )
                     })}
@@ -685,19 +844,22 @@ export function PracticeView({
           )}
 
           {/* Mobile Inline Reasoning / Note Editor */}
-          <section className="mobileNoteSection" aria-label="理由与笔记">
+          <section className="mobileNoteSection" aria-label="思路与笔记">
             {renderNoteEditor('mobile')}
           </section>
         </main>
 
-        {/* RIGHT PANE (Windows Split-Screen Sticky Workspace >= 960px) */}
-        <aside className="sidePane" aria-label="题号与笔记工作栏">
-          <div className="sidePaneGridBox">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 680, color: 'var(--ink-secondary)' }}>
-                题卡总览（{answeredCount}/{questions.length}）
+        {/* RIGHT PANE (Desktop Split-Screen Study Companion >= 960px) */}
+        <aside className="sidePane" aria-label="题卡与笔记栏">
+          <div className="sideCard sidePaneGridBox">
+            <div className="sideCardHead">
+              <span className="sideCardTitle">
+                <GridIcon size={14} />
+                <span>
+                  答题卡（{answeredCount}/{questions.length}）
+                </span>
               </span>
-              <div className="modeToggle">
+              <div className="modeSegment compact">
                 {(
                   [
                     ['all', '全'],
@@ -719,25 +881,27 @@ export function PracticeView({
             <div className="sidePaneGridScroll">{renderQuestionGrid()}</div>
           </div>
 
-          <div className="sidePaneNoteBox">{renderNoteEditor('desktop')}</div>
+          <div className="sideCard sidePaneNoteBox">{renderNoteEditor('desktop')}</div>
 
           <div className="sidePaneFooter">
             <div className="sideNavRow">
               <button
                 type="button"
-                className="btn"
+                className="btn soft"
                 disabled={currentIndex === 0}
                 onClick={() => goToIndex(currentIndex - 1)}
               >
-                ← 上一题
+                <ChevronLeftIcon size={16} />
+                <span>上一题</span>
               </button>
               <button
                 type="button"
-                className="btn"
+                className="btn soft"
                 disabled={currentIndex === questions.length - 1}
                 onClick={() => goToIndex(currentIndex + 1)}
               >
-                下一题 →
+                <span>下一题</span>
+                <ChevronRightIcon size={16} />
               </button>
             </div>
 
@@ -748,61 +912,70 @@ export function PracticeView({
                 disabled={currentSelected.length === 0}
                 onClick={handleCheckCurrentInStudyMode}
               >
-                核对本题答案
+                <CheckCircleIcon size={16} />
+                <span>核对本题答案</span>
               </button>
             )}
 
             {!isSettled && (
               <button type="button" className="btn primary full" onClick={handleSubmitClick}>
-                交卷结算（已答 {answeredCount}/{questions.length}）
+                交卷判分（已答 {answeredCount}/{questions.length}）
               </button>
             )}
 
             {isRevealed && (
               <button
                 type="button"
-                className="btn full"
+                className="btn ai full"
                 onClick={() => copyReviewScope('single')}
               >
-                复制本题 AI 复盘
+                <SparklesIcon size={15} />
+                <span>复制本题 AI 复盘</span>
               </button>
             )}
 
-            <div className="shortcutHint">A–E / 1–5 选答案 · 右键排除 · ←/→ 切题</div>
+            <div className="shortcutHint">快捷键：A–E 选项 · 右键排除 · ← / → 切题</div>
           </div>
         </aside>
       </div>
 
-      {/* Mobile Bottom Glass Dock (< 960px) */}
+      {/* Mobile Bottom Dock (< 960px) */}
       <footer className="mobileDock">
         <div className="mobileDockMain">
           <button
             type="button"
-            className="btn subtle"
+            className="btn soft"
             disabled={currentIndex === 0}
             onClick={() => goToIndex(currentIndex - 1)}
           >
-            上一题
+            <ChevronLeftIcon size={17} />
+            <span>上一题</span>
           </button>
+
           <button
             type="button"
-            className="btn"
-            style={{ minWidth: 96 }}
+            className="btn dockGridBtn"
             onClick={() => setDrawerOpen(true)}
+            aria-label="打开答题卡"
           >
-            {currentIndex + 1} / {questions.length}
+            <GridIcon size={15} />
+            <span>
+              {currentIndex + 1} / {questions.length}
+            </span>
           </button>
+
           {currentIndex < questions.length - 1 ? (
             <button
               type="button"
               className="btn primary"
               onClick={() => goToIndex(currentIndex + 1)}
             >
-              下一题
+              <span>下一题</span>
+              <ChevronRightIcon size={17} />
             </button>
           ) : !isSettled ? (
             <button type="button" className="btn primary" onClick={handleSubmitClick}>
-              交卷
+              交卷判分
             </button>
           ) : (
             <button
@@ -810,10 +983,12 @@ export function PracticeView({
               className="btn primary"
               onClick={() => copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single')}
             >
-              复制复盘
+              <SparklesIcon size={15} />
+              <span>AI 复盘</span>
             </button>
           )}
         </div>
+
         <div className="mobileDockSub">
           {!isSettled && (
             <button type="button" onClick={handleSubmitClick}>
@@ -822,7 +997,7 @@ export function PracticeView({
           )}
           {isRevealed && (
             <button type="button" onClick={() => copyReviewScope('single')}>
-              复制本题复盘
+              复制本题 AI 复盘
             </button>
           )}
         </div>
@@ -832,19 +1007,25 @@ export function PracticeView({
       {drawerOpen && (
         <div className="drawerBackdrop" onClick={() => setDrawerOpen(false)}>
           <div className="drawerSheet" onClick={(e) => e.stopPropagation()}>
+            <div className="drawerHandle" aria-hidden="true" />
             <div className="drawerHead">
               <strong>
-                题卡导航（已答 {answeredCount}/{questions.length}）
+                答题卡（已答 {answeredCount} / {questions.length}）
               </strong>
-              <button type="button" className="btn sm subtle" onClick={() => setDrawerOpen(false)}>
-                关闭
+              <button
+                type="button"
+                className="iconToolBtn sm"
+                aria-label="关闭答题卡"
+                onClick={() => setDrawerOpen(false)}
+              >
+                <XIcon size={16} />
               </button>
             </div>
-            <div className="pillTabs" style={{ marginBottom: 12 }}>
+            <div className="pillTabs" style={{ marginBottom: 14 }}>
               {(
                 [
                   ['all', '全部'],
-                  ['wrong', '错题/少选'],
+                  ['wrong', '错题 / 少选'],
                   ['notes', '有笔记'],
                 ] as const
               ).map(([k, lbl]) => (

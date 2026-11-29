@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { buildReviewPrompt, copyTextToClipboard } from '../lib/prompt'
+import { AwardIcon, BookOpenIcon, RotateCcwIcon, SparklesIcon, TrashIcon } from './Icons'
 
 interface Props {
   subjects: ManifestSubject[]
@@ -35,10 +36,25 @@ export function HistoryView({
       .sort((a, b) => b.settledAt - a.settledAt)
   }, [progress.settledRuns, filterSubject])
 
+  const summary = useMemo(() => {
+    let totalQuestions = 0
+    let passedCount = 0
+    let earnedSum = 0
+    let maxSum = 0
+    for (const r of runs) {
+      totalQuestions += r.items.length
+      earnedSum += r.totalScore
+      maxSum += r.maxScore
+      if (r.maxScore > 0 && r.totalScore / r.maxScore >= 0.6) passedCount += 1
+    }
+    const avgPct = maxSum > 0 ? Math.round((earnedSum / maxSum) * 100) : 0
+    return { count: runs.length, totalQuestions, passedCount, avgPct }
+  }, [runs])
+
   async function handleCopyWrong(run: SettledRun) {
     const pack = packs[run.subjectCode]
     if (!pack) {
-      onNotify('请先返回题库加载该科目后再复制', 'error')
+      onNotify('请先返回学习页加载该科目后再复制', 'error')
       return
     }
     const qById = new Map(pack.questions.map((q) => [q.id, q]))
@@ -85,7 +101,44 @@ export function HistoryView({
 
   return (
     <main className="pageWrap">
-      <h1 className="srOnly">历史练习记录</h1>
+      <div className="pageHeader">
+        <div>
+          <h1 className="pageTitle">学习记录</h1>
+          <p className="pageSubtitle">每一次交卷都会沉淀为可回溯的成绩与复盘档案</p>
+        </div>
+      </div>
+
+      {/* Growth Overview Card */}
+      <section className="historySummaryGrid" aria-label="学习档案汇总">
+        <div className="summaryTile">
+          <span className="summaryTileLabel">完成练习</span>
+          <strong className="summaryTileValue">
+            {summary.count}
+            <small> 轮</small>
+          </strong>
+        </div>
+        <div className="summaryTile">
+          <span className="summaryTileLabel">累计作答</span>
+          <strong className="summaryTileValue">
+            {summary.totalQuestions}
+            <small> 题</small>
+          </strong>
+        </div>
+        <div className="summaryTile accent">
+          <span className="summaryTileLabel">综合得分率</span>
+          <strong className="summaryTileValue">
+            {summary.avgPct}
+            <small>%</small>
+          </strong>
+        </div>
+        <div className="summaryTile pass">
+          <span className="summaryTileLabel">达标次数 (≥60%)</span>
+          <strong className="summaryTileValue">
+            {summary.passedCount}
+            <small> 次</small>
+          </strong>
+        </div>
+      </section>
 
       <div className="homeScopeBar">
         <div className="pillTabs">
@@ -115,22 +168,27 @@ export function HistoryView({
         <div className="historyList">
           {runs.map((run) => {
             const wrongOrSkip = run.wrongCount + run.omissionCount + run.skippedCount
+            const ratio = run.maxScore > 0 ? run.totalScore / run.maxScore : 0
+            const pct = Math.round(ratio * 100)
+            const passed = ratio >= 0.6
             return (
               <article key={run.id} className="historyCard">
                 <div className="historyTop">
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 15, fontWeight: 700, overflowWrap: 'anywhere' }}>
-                      {run.title}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                  <div className="historyTitleCol">
+                    <div className="historyTitle">{run.title}</div>
+                    <div className="historyMeta">
                       {run.subtitle} · {formatBeijingDateTime(run.settledAt)}
                     </div>
                   </div>
-                  <div className="historyScore">
-                    {run.totalScore}
-                    <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 500 }}>
-                      /{run.maxScore}分
-                    </span>
+                  <div className={`historyScoreBadge ${passed ? 'pass' : 'warn'}`}>
+                    <div className="historyScoreNum">
+                      {run.totalScore}
+                      <span>/{run.maxScore}分</span>
+                    </div>
+                    <div className="historyScoreRate">
+                      {passed && <AwardIcon size={12} />}
+                      <span>{passed ? `达标 ${pct}%` : `得分率 ${pct}%`}</span>
+                    </div>
                   </div>
                 </div>
 
@@ -143,42 +201,50 @@ export function HistoryView({
                   {run.skippedCount > 0 && <span className="chip">跳过 {run.skippedCount}</span>}
                 </div>
 
-                <div className="paperActions">
-                  <button
-                    type="button"
-                    className="btn sm primary"
-                    onClick={() => onOpenSettledRun(run.id)}
-                  >
-                    查看解析与笔记
-                  </button>
-                  {wrongOrSkip > 0 && (
+                <div className="historyFooterRow">
+                  <div className="paperActions">
                     <button
                       type="button"
-                      className="btn sm"
-                      onClick={() => handleCopyWrong(run)}
+                      className="btn sm primary"
+                      onClick={() => onOpenSettledRun(run.id)}
                     >
-                      复制错题复盘 ({wrongOrSkip})
+                      <BookOpenIcon size={14} />
+                      <span>查看解析</span>
                     </button>
-                  )}
-                  {wrongOrSkip > 0 && (
-                    <button
-                      type="button"
-                      className="btn sm subtle"
-                      onClick={() => onRetestWrongFromRun(run)}
-                    >
-                      重练错题
-                    </button>
-                  )}
+                    {wrongOrSkip > 0 && (
+                      <button
+                        type="button"
+                        className="btn sm ai"
+                        onClick={() => handleCopyWrong(run)}
+                      >
+                        <SparklesIcon size={14} />
+                        <span>AI 复盘 ({wrongOrSkip})</span>
+                      </button>
+                    )}
+                    {wrongOrSkip > 0 && (
+                      <button
+                        type="button"
+                        className="btn sm soft"
+                        onClick={() => onRetestWrongFromRun(run)}
+                      >
+                        <RotateCcwIcon size={13} />
+                        <span>重练错题</span>
+                      </button>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    className="btn sm subtle"
+                    className="btn sm ghost dangerGhost"
+                    aria-label={`删除 ${run.title}`}
+                    title="删除该条记录"
                     onClick={() => {
                       if (window.confirm(`确定删除「${run.title}」的练习记录吗？`)) {
                         onDeleteRun(run.id)
                       }
                     }}
                   >
-                    删除
+                    <TrashIcon size={15} />
                   </button>
                 </div>
               </article>
