@@ -1265,62 +1265,32 @@ button:not(:disabled):active {
   height: 5px;
 }
 
-.paperPrimaryRow {
+.paperActionBar {
   display: flex;
-}
-
-.sliceSection {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
-}
-
-.sliceLabel {
-  font-size: 11px;
-  font-weight: 640;
-  color: var(--dim);
-}
-
-.sliceGrid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.sliceBtn {
-  display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding: 7px 4px;
-  border-radius: 11px;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.paperMainBtn {
+  flex: 1;
+}
+
+.paperSubBtn {
+  flex-shrink: 0;
+  border-color: transparent;
   background: var(--surface-soft);
   color: var(--ink-secondary);
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
-.sliceBtn strong {
-  font-size: 11.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.sliceBtn span {
-  font-size: 10px;
-  color: var(--muted);
-}
-
-.sliceBtn.multi {
+.paperSubBtn.multi {
   background: var(--teal-soft);
   color: var(--teal);
 }
 
-.sliceBtn.multi span {
-  color: var(--teal);
-  opacity: 0.85;
+.paperSubBtn.wrong {
+  background: var(--wrong-bg);
+  color: var(--wrong);
 }
 
 /* Knowledge Points Browser */
@@ -3153,15 +3123,12 @@ button:not(:disabled):active {
     border-color: var(--brand-border);
     box-shadow: 0 10px 28px rgba(79, 70, 229, 0.08);
   }
-  .sliceBtn:hover {
-    background: var(--brand-soft);
-    color: var(--brand);
-  }
-  .sliceBtn.multi:hover {
+  .paperSubBtn.multi:hover {
     background: var(--teal);
     color: #ffffff;
   }
-  .sliceBtn.multi:hover span {
+  .paperSubBtn.wrong:hover {
+    background: var(--wrong);
     color: #ffffff;
   }
   .kpRow:hover {
@@ -3227,9 +3194,6 @@ button:not(:disabled):active {
   .fieldGrid2 {
     grid-template-columns: 1fr;
   }
-  .sliceGrid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .stemText {
     font-size: 16.5px;
   }
@@ -3263,6 +3227,13 @@ button:not(:disabled):active {
   .tabCountBadge {
     font-size: 10px;
     padding: 1px 5px;
+  }
+  .paperActionBar {
+    gap: 6px;
+  }
+  .paperSubBtn {
+    padding: 0 10px;
+    font-size: 12px;
   }
 }
 

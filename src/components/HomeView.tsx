@@ -53,14 +53,6 @@ interface Props {
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
-const PAPER_SLICES = [
-  { label: '1–20', hint: '单选', start: 1, end: 20 },
-  { label: '21–40', hint: '单选', start: 21, end: 40 },
-  { label: '41–60', hint: '单选', start: 41, end: 60 },
-  { label: '61–80', hint: '单选', start: 61, end: 80 },
-  { label: '81–100', hint: '多选', start: 81, end: 100 },
-]
-
 export function HomeView({
   subjects,
   currentSubjectCode,
@@ -204,21 +196,35 @@ export function HomeView({
     onSelectSubject(code)
   }
 
-  function startAnnualPaper(year: string, range?: { label: string; start: number; end: number }) {
+  function startAnnualPaper(year: string, mode: 'all' | 'multi' | 'unseen' | 'wrong' = 'all') {
     if (!pack) return
     const qs = eligibleQuestions.filter((q) => {
       if (q.year !== year) return false
-      if (range) return q.questionNo >= range.start && q.questionNo <= range.end
+      if (mode === 'multi') return q.type === 'multiple_choice'
+      if (mode === 'unseen') {
+        const st = stats.get(q.canonicalId)
+        return !st || st.attemptCount === 0
+      }
+      if (mode === 'wrong') {
+        const st = stats.get(q.canonicalId)
+        return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
+      }
       return true
     })
     if (qs.length === 0) {
       onNotify('该范围暂无可练习题目', 'error')
       return
     }
+    const titleMap = {
+      all: `${year}年真题整卷`,
+      multi: `${year}年真题 · 多选题`,
+      unseen: `${year}年真题 · 未做题`,
+      wrong: `${year}年真题 · 错题`,
+    }
     onStartRun({
-      title: range ? `${year}年真题 · ${range.label}` : `${year}年真题整卷`,
+      title: titleMap[mode],
       subtitle: `${pack.subject.shortName} · 共 ${qs.length} 题`,
-      scopeKind: 'annual',
+      scopeKind: mode === 'wrong' ? 'wrong' : 'annual',
       questionIds: qs.map((q) => q.id),
     })
   }
@@ -300,9 +306,10 @@ export function HomeView({
         return
       }
     }
-    const firstYear = yearSummaries[0]?.year
+    const firstYear = yearSummaries[0]
     if (firstYear) {
-      startAnnualPaper(firstYear, PAPER_SLICES[0])
+      const hasUnseen = firstYear.answeredCount > 0 && firstYear.answeredCount < firstYear.eligibleCount
+      startAnnualPaper(firstYear.year, hasUnseen ? 'unseen' : 'all')
     }
   }
 
@@ -547,7 +554,7 @@ export function HomeView({
                   <span>
                     {subjectOverview.wrongLatest > 0
                       ? '先练 15 题高效扫盲，配合 AI 复盘记忆更牢'
-                      : '每组 20 题轻量化推进，随时暂停自动保存'}
+                      : '随时暂停自动保存进度，支持整卷或单刷多选'}
                   </span>
                 </div>
               </div>
@@ -618,6 +625,10 @@ export function HomeView({
                 ? ys.latestRun.totalScore / ys.latestRun.maxScore
                 : null
             const passed = scoreRatio !== null && scoreRatio >= 0.6
+            const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
+            const multiCount = eligibleQuestions.filter(
+              (q) => q.year === ys.year && q.type === 'multiple_choice',
+            ).length
             return (
               <article key={ys.year} className="paperCard">
                 <div className="paperHead">
@@ -645,32 +656,46 @@ export function HomeView({
                   <div className="miniFill" style={{ width: `${pct}%` }} />
                 </div>
 
-                <div className="paperPrimaryRow">
+                <div className="paperActionBar">
                   <button
                     type="button"
-                    className="btn primary full"
-                    onClick={() => startAnnualPaper(ys.year)}
+                    className="btn sm primary paperMainBtn"
+                    onClick={() => startAnnualPaper(ys.year, 'all')}
                   >
-                    <PlayIcon size={14} />
-                    <span>开始整卷练习（{ys.eligibleCount} 题）</span>
+                    <PlayIcon size={13} />
+                    <span>刷整卷</span>
                   </button>
-                </div>
 
-                <div className="sliceSection">
-                  <span className="sliceLabel">分段快练</span>
-                  <div className="sliceGrid">
-                    {PAPER_SLICES.map((slice) => (
+                  {multiCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn sm paperSubBtn multi"
+                      onClick={() => startAnnualPaper(ys.year, 'multi')}
+                    >
+                      仅多选 ({multiCount})
+                    </button>
+                  )}
+
+                  {ys.wrongLatestCount > 0 ? (
+                    <button
+                      type="button"
+                      className="btn sm paperSubBtn wrong"
+                      onClick={() => startAnnualPaper(ys.year, 'wrong')}
+                    >
+                      错题 ({ys.wrongLatestCount})
+                    </button>
+                  ) : (
+                    ys.answeredCount > 0 &&
+                    unseenCount > 0 && (
                       <button
-                        key={slice.label}
                         type="button"
-                        className={`sliceBtn${slice.hint === '多选' ? ' multi' : ''}`}
-                        onClick={() => startAnnualPaper(ys.year, slice)}
+                        className="btn sm soft paperSubBtn"
+                        onClick={() => startAnnualPaper(ys.year, 'unseen')}
                       >
-                        <strong>{slice.label}</strong>
-                        <span>{slice.hint}</span>
+                        未做 ({unseenCount})
                       </button>
-                    ))}
-                  </div>
+                    )
+                  )}
                 </div>
               </article>
             )
