@@ -1,11 +1,13 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { collectManifestDataAssets } from '../../vite.config'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
 
 describe('service worker and CSP security configuration', () => {
-  it('scopes cache cleanup strictly to learnloop-pwa- prefix and precaches core assets', () => {
+  it('scopes cache cleanup strictly to learnloop-pwa- prefix and avoids hardcoded pack filenames', () => {
     const swText = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
     expect(swText).toContain("const CACHE_PREFIX = 'learnloop-pwa-'")
     expect(swText).toContain('k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME')
@@ -14,7 +16,40 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toContain('./icons/icon-512.png')
     expect(swText).toContain('./icons/apple-touch-icon.png')
     expect(swText).toContain('__BUILD_STAMP__')
+    expect(swText).toMatch(/\/\*__DATA_ASSETS__\*\/\s*\[\]/)
     expect(swText).toMatch(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/)
+    expect(swText).not.toContain('fire_technical.json')
+    expect(swText).not.toContain('fire_comprehensive.json')
+  })
+
+  it('collects data packs dynamically from manifest.json including newly added subjects', () => {
+    const realPacks = collectManifestDataAssets(path.join(ROOT_DIR, 'public'))
+    expect(realPacks).toEqual(['./data/fire_comprehensive.json', './data/fire_technical.json'])
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-sw-test-'))
+    try {
+      const dataDir = path.join(tmpRoot, 'data')
+      fs.mkdirSync(dataDir, { recursive: true })
+      fs.writeFileSync(
+        path.join(dataDir, 'manifest.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          subjects: [
+            { file: 'data/fire_technical.json' },
+            { file: 'data/fire_case_study.json' },
+          ],
+        }),
+      )
+      fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), '{}')
+      fs.writeFileSync(path.join(dataDir, 'fire_case_study.json'), '{}')
+
+      expect(collectManifestDataAssets(tmpRoot)).toEqual([
+        './data/fire_case_study.json',
+        './data/fire_technical.json',
+      ])
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
   })
 
   it('enforces strict CSP without inline scripts in index.html', () => {

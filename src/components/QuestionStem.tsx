@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { splitStemDirections } from '../lib/scoring'
-import { XIcon } from './Icons'
+import { ImageLightbox } from './ImageLightbox'
 
 interface Props {
   stem: string
@@ -8,28 +8,10 @@ interface Props {
 }
 
 export function QuestionStem({ stem, imagePaths }: Props) {
-  const [zoomSrc, setZoomSrc] = useState<string | null>(null)
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null)
-  const triggerBtnRef = useRef<HTMLButtonElement | null>(null)
+  const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
+    null,
+  )
   const segments = splitStemDirections(stem)
-
-  useEffect(() => {
-    if (!zoomSrc) return
-    closeBtnRef.current?.focus()
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        setZoomSrc(null)
-      }
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      triggerBtnRef.current?.focus()
-    }
-  }, [zoomSrc])
 
   return (
     <>
@@ -52,38 +34,26 @@ export function QuestionStem({ stem, imagePaths }: Props) {
               type="button"
               className="stemImageBtn"
               aria-label={`放大查看题图 ${idx + 1}`}
-              onClick={(e) => {
-                triggerBtnRef.current = e.currentTarget
-                setZoomSrc(src)
-              }}
+              onClick={(e) =>
+                setZoom({
+                  src,
+                  alt: `题图 ${idx + 1}`,
+                  triggerEl: e.currentTarget,
+                })
+              }
             >
               <img src={src} alt={`题图 ${idx + 1}`} className="stemImage" loading="lazy" />
             </button>
           ))}
         </div>
       )}
-      {zoomSrc && (
-        <div
-          className="lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label="放大查看题图"
-          onClick={() => setZoomSrc(null)}
-        >
-          <button
-            ref={closeBtnRef}
-            type="button"
-            className="lightboxCloseBtn"
-            aria-label="关闭大图"
-            onClick={(e) => {
-              e.stopPropagation()
-              setZoomSrc(null)
-            }}
-          >
-            <XIcon size={20} />
-          </button>
-          <img src={zoomSrc} alt="放大题图" onClick={(e) => e.stopPropagation()} />
-        </div>
+      {zoom && (
+        <ImageLightbox
+          src={zoom.src}
+          alt={zoom.alt}
+          triggerEl={zoom.triggerEl}
+          onClose={() => setZoom(null)}
+        />
       )}
     </>
   )

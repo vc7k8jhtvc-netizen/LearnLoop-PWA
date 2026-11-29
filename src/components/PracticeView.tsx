@@ -12,6 +12,7 @@ import type {
 } from '../types'
 import { formatCorrectAnswer, normalizeOptionIds, scoreQuestion } from '../lib/scoring'
 import { buildReviewPrompt, copyTextToClipboard, type ReviewEntry } from '../lib/prompt'
+import { ImageLightbox } from './ImageLightbox'
 import { QuestionStem } from './QuestionStem'
 import {
   AlertTriangleIcon,
@@ -103,6 +104,11 @@ export function PracticeView({
   const [noticeOpen, setNoticeOpen] = useState(false)
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [zoomOptImage, setZoomOptImage] = useState<{
+    src: string
+    alt: string
+    triggerEl: HTMLElement | null
+  } | null>(null)
 
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -208,6 +214,7 @@ export function PracticeView({
   useEffect(() => {
     lastTapRef.current = null
     setNoticeOpen(false)
+    setZoomOptImage(null)
     const pane = readingPaneRef.current
     if (pane) {
       const overflowY = window.getComputedStyle(pane).overflowY
@@ -926,7 +933,7 @@ export function PracticeView({
                 const stateCls = getOptionStateClass(opt.id)
                 const isSelected = currentSelected.includes(opt.id)
                 const isExcluded = !isRevealed && currentExcluded.includes(opt.id)
-                return (
+                const buttonEl = (
                   <button
                     key={opt.id}
                     type="button"
@@ -947,12 +954,52 @@ export function PracticeView({
                     }}
                   >
                     <span className="optLetter">{opt.id}</span>
-                    <span className="optText">{opt.text}</span>
+                    <span className="optContent">
+                      <span className="optText">{opt.text}</span>
+                      {opt.imagePath && (
+                        <img
+                          src={opt.imagePath}
+                          alt={`选项 ${opt.id} 配图`}
+                          className="optImage"
+                          loading="lazy"
+                        />
+                      )}
+                    </span>
                     {renderOptionStatusMark(stateCls)}
                   </button>
                 )
+
+                if (!opt.imagePath) return buttonEl
+
+                return (
+                  <div key={opt.id} className="optRow">
+                    {buttonEl}
+                    <button
+                      type="button"
+                      className="btn sm soft optZoomBtn"
+                      aria-label={`放大查看选项 ${opt.id} 配图`}
+                      onClick={(e) =>
+                        setZoomOptImage({
+                          src: opt.imagePath!,
+                          alt: `选项 ${opt.id} 配图`,
+                          triggerEl: e.currentTarget,
+                        })
+                      }
+                    >
+                      大图
+                    </button>
+                  </div>
+                )
               })}
             </div>
+            {zoomOptImage && (
+              <ImageLightbox
+                src={zoomOptImage.src}
+                alt={zoomOptImage.alt}
+                triggerEl={zoomOptImage.triggerEl}
+                onClose={() => setZoomOptImage(null)}
+              />
+            )}
 
             {/* Study Mode Check Button */}
             {!isSettled && activeRun?.mode === 'study' && !isRevealed && (

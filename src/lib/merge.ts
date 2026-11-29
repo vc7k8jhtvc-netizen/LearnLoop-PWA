@@ -1,7 +1,10 @@
 import type {
   ActiveRun,
   DraftItem,
+  PracticeMode,
   QuestionNoteRecord,
+  QuestionOutcome,
+  RunScopeKind,
   SettledItem,
   SettledRun,
   SyncableProgress,
@@ -24,6 +27,34 @@ function stableJson(value: unknown): string {
     .filter((k) => obj[k] !== undefined)
     .sort(compareStrings)
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(obj[k])}`).join(',')}}`
+}
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val)
+}
+
+function isFiniteNum(val: unknown): val is number {
+  return typeof val === 'number' && Number.isFinite(val)
+}
+
+function isStringArray(val: unknown): val is string[] {
+  return Array.isArray(val) && val.every((x) => typeof x === 'string')
+}
+
+function isPositiveIntArray(val: unknown): val is number[] {
+  return Array.isArray(val) && val.every((x) => Number.isInteger(x) && x > 0)
+}
+
+const VALID_MODES = new Set<PracticeMode>(['exam', 'study'])
+const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'all'])
+const VALID_OUTCOMES = new Set<QuestionOutcome>(['correct', 'omission', 'wrong', 'skipped'])
+
+export interface SanitizeReport {
+  progress: SyncableProgress
+  droppedActiveRuns: number
+  droppedSettledRuns: number
+  droppedNotes: number
+  droppedDeletedIds: number
 }
 
 export function createEmptyProgress(): SyncableProgress {
@@ -268,30 +299,246 @@ export function mergeProgress(
   }
 }
 
-export function sanitizeImportedProgress(raw: unknown): SyncableProgress {
-  if (!raw || typeof raw !== 'object') {
+function validateDraftItem(raw: unknown): DraftItem | null {
+  if (!isPlainObject(raw)) return null
+  if (!isStringArray(raw.selected) || !isStringArray(raw.excluded)) return null
+  if (typeof raw.note !== 'string' || !isFiniteNum(raw.updatedAt)) return null
+  if (raw.noteUpdatedAt !== undefined && !isFiniteNum(raw.noteUpdatedAt)) return null
+  if (raw.revealed !== undefined && typeof raw.revealed !== 'boolean') return null
+
+  return {
+    selected: [...raw.selected],
+    excluded: [...raw.excluded],
+    note: raw.note,
+    ...(raw.noteUpdatedAt !== undefined ? { noteUpdatedAt: raw.noteUpdatedAt } : {}),
+    ...(raw.revealed !== undefined ? { revealed: raw.revealed } : {}),
+    updatedAt: raw.updatedAt,
+  }
+}
+
+function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
+  if (!isPlainObject(raw)) return null
+  if (typeof raw.id !== 'string' || !raw.id || raw.id !== runKey) return null
+  if (typeof raw.subjectCode !== 'string' || !raw.subjectCode) return null
+  if (typeof raw.title !== 'string' || typeof raw.subtitle !== 'string') return null
+  if (!VALID_SCOPES.has(raw.scopeKind as RunScopeKind)) return null
+  if (!VALID_MODES.has(raw.mode as PracticeMode)) return null
+  if (!isPositiveIntArray(raw.questionIds) || raw.questionIds.length === 0) return null
+  if (!isFiniteNum(raw.currentIndex) || raw.currentIndex < 0) return null
+  if (!isFiniteNum(raw.createdAt) || !isFiniteNum(raw.updatedAt)) return null
+  if (!isPlainObject(raw.drafts)) return null
+
+  const drafts: Record<number, DraftItem> = {}
+  for (const [k, v] of Object.entries(raw.drafts)) {
+    const qid = Number(k)
+    if (!Number.isInteger(qid) || qid <= 0) continue
+    const cleanDraft = validateDraftItem(v)
+    if (cleanDraft) drafts[qid] = cleanDraft
+  }
+
+  return {
+    id: raw.id,
+    subjectCode: raw.subjectCode,
+    title: raw.title,
+    subtitle: raw.subtitle,
+    scopeKind: raw.scopeKind as RunScopeKind,
+    mode: raw.mode as PracticeMode,
+    questionIds: [...raw.questionIds],
+    currentIndex: Math.min(Math.floor(raw.currentIndex), raw.questionIds.length - 1),
+    drafts,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  }
+}
+
+function validateSettledItem(raw: unknown): SettledItem | null {
+  if (!isPlainObject(raw)) return null
+  if (!Number.isInteger(raw.questionId) || (raw.questionId as number) <= 0) return null
+  if (!Number.isInteger(raw.canonicalId) || (raw.canonicalId as number) <= 0) return null
+  if (!isStringArray(raw.selected) || !isStringArray(raw.correctOptionIds)) return null
+  if (!VALID_OUTCOMES.has(raw.outcome as QuestionOutcome)) return null
+  if (
+    !isFiniteNum(raw.earnedScore) ||
+    !isFiniteNum(raw.maxScore) ||
+    !isFiniteNum(raw.noteUpdatedAt)
+  ) {
+    return null
+  }
+  if (typeof raw.note !== 'string') return null
+
+  let acceptedAnswerSets: string[][] | undefined
+  if (raw.acceptedAnswerSets !== undefined) {
+    if (!Array.isArray(raw.acceptedAnswerSets) || !raw.acceptedAnswerSets.every(isStringArray)) {
+      return null
+    }
+    acceptedAnswerSets = raw.acceptedAnswerSets.map((s) => [...s])
+  }
+
+  return {
+    questionId: raw.questionId as number,
+    canonicalId: raw.canonicalId as number,
+    selected: [...raw.selected],
+    correctOptionIds: [...raw.correctOptionIds],
+    ...(acceptedAnswerSets ? { acceptedAnswerSets } : {}),
+    outcome: raw.outcome as QuestionOutcome,
+    earnedScore: raw.earnedScore,
+    maxScore: raw.maxScore,
+    note: raw.note,
+    noteUpdatedAt: raw.noteUpdatedAt,
+  }
+}
+
+function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
+  if (!isPlainObject(raw)) return null
+  if (typeof raw.id !== 'string' || !raw.id || raw.id !== runKey) return null
+  if (typeof raw.subjectCode !== 'string' || !raw.subjectCode) return null
+  if (typeof raw.title !== 'string' || typeof raw.subtitle !== 'string') return null
+  if (!VALID_SCOPES.has(raw.scopeKind as RunScopeKind)) return null
+  if (!VALID_MODES.has(raw.mode as PracticeMode)) return null
+  if (!isPositiveIntArray(raw.questionIds)) return null
+  if (!Array.isArray(raw.items)) return null
+  if (
+    !isFiniteNum(raw.totalScore) ||
+    !isFiniteNum(raw.maxScore) ||
+    !isFiniteNum(raw.correctCount) ||
+    !isFiniteNum(raw.omissionCount) ||
+    !isFiniteNum(raw.wrongCount) ||
+    !isFiniteNum(raw.skippedCount) ||
+    !isFiniteNum(raw.startedAt) ||
+    !isFiniteNum(raw.settledAt) ||
+    !isFiniteNum(raw.updatedAt)
+  ) {
+    return null
+  }
+
+  const items: SettledItem[] = []
+  for (const rawItem of raw.items) {
+    const clean = validateSettledItem(rawItem)
+    if (!clean) return null
+    items.push(clean)
+  }
+
+  return {
+    id: raw.id,
+    subjectCode: raw.subjectCode,
+    title: raw.title,
+    subtitle: raw.subtitle,
+    scopeKind: raw.scopeKind as RunScopeKind,
+    mode: raw.mode as PracticeMode,
+    questionIds: [...raw.questionIds],
+    items,
+    totalScore: raw.totalScore,
+    maxScore: raw.maxScore,
+    correctCount: raw.correctCount,
+    omissionCount: raw.omissionCount,
+    wrongCount: raw.wrongCount,
+    skippedCount: raw.skippedCount,
+    startedAt: raw.startedAt,
+    settledAt: raw.settledAt,
+    updatedAt: raw.updatedAt,
+  }
+}
+
+/**
+ * Deeply validates imported or stored SyncableProgress snapshots,
+ * quarantining malformed runs/notes instead of letting corrupt entries crash the UI.
+ */
+export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
+  if (!isPlainObject(raw)) {
     throw new Error('导入文件格式无效：不是 JSON 对象')
   }
-  const obj = raw as Partial<SyncableProgress>
-  if (obj.schemaVersion !== 1) {
-    throw new Error(`不支持的备份版本：${String(obj.schemaVersion ?? '未知')}`)
+  if (raw.schemaVersion !== 1) {
+    throw new Error(`不支持的备份版本：${String(raw.schemaVersion ?? '未知')}`)
   }
-  return {
-    schemaVersion: 1,
-    updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : Date.now(),
-    activeRuns: obj.activeRuns && typeof obj.activeRuns === 'object' ? obj.activeRuns : {},
-    settledRuns: obj.settledRuns && typeof obj.settledRuns === 'object' ? obj.settledRuns : {},
-    deletedRunIds:
-      obj.deletedRunIds && typeof obj.deletedRunIds === 'object' ? obj.deletedRunIds : {},
-    questionNotes:
-      obj.questionNotes && typeof obj.questionNotes === 'object' ? obj.questionNotes : {},
-    ...(obj.promptTemplate && typeof obj.promptTemplate.text === 'string'
-      ? {
-          promptTemplate: {
-            text: obj.promptTemplate.text,
-            updatedAt: Number(obj.promptTemplate.updatedAt) || 0,
-          },
+
+  let droppedActiveRuns = 0
+  let droppedSettledRuns = 0
+  let droppedNotes = 0
+  let droppedDeletedIds = 0
+
+  const activeRuns: Record<string, ActiveRun> = {}
+  if (isPlainObject(raw.activeRuns)) {
+    for (const [key, val] of Object.entries(raw.activeRuns)) {
+      const clean = validateActiveRun(key, val)
+      if (clean) activeRuns[key] = clean
+      else droppedActiveRuns += 1
+    }
+  } else if (raw.activeRuns !== undefined) {
+    droppedActiveRuns += 1
+  }
+
+  const settledRuns: Record<string, SettledRun> = {}
+  if (isPlainObject(raw.settledRuns)) {
+    for (const [key, val] of Object.entries(raw.settledRuns)) {
+      const clean = validateSettledRun(key, val)
+      if (clean) settledRuns[key] = clean
+      else droppedSettledRuns += 1
+    }
+  } else if (raw.settledRuns !== undefined) {
+    droppedSettledRuns += 1
+  }
+
+  const deletedRunIds: Record<string, number> = {}
+  if (isPlainObject(raw.deletedRunIds)) {
+    for (const [key, val] of Object.entries(raw.deletedRunIds)) {
+      if (key && isFiniteNum(val) && val >= 0) {
+        deletedRunIds[key] = val
+      } else {
+        droppedDeletedIds += 1
+      }
+    }
+  } else if (raw.deletedRunIds !== undefined) {
+    droppedDeletedIds += 1
+  }
+
+  const questionNotes: Record<string, QuestionNoteRecord> = {}
+  if (isPlainObject(raw.questionNotes)) {
+    for (const [key, val] of Object.entries(raw.questionNotes)) {
+      if (
+        isPlainObject(val) &&
+        Number.isInteger(val.canonicalId) &&
+        (val.canonicalId as number) > 0 &&
+        typeof val.text === 'string' &&
+        isFiniteNum(val.updatedAt)
+      ) {
+        questionNotes[key] = {
+          canonicalId: val.canonicalId as number,
+          text: val.text,
+          updatedAt: val.updatedAt,
         }
-      : {}),
+      } else {
+        droppedNotes += 1
+      }
+    }
+  } else if (raw.questionNotes !== undefined) {
+    droppedNotes += 1
   }
+
+  let promptTemplate: SyncableProgress['promptTemplate']
+  if (isPlainObject(raw.promptTemplate) && typeof raw.promptTemplate.text === 'string') {
+    promptTemplate = {
+      text: raw.promptTemplate.text,
+      updatedAt: isFiniteNum(raw.promptTemplate.updatedAt) ? raw.promptTemplate.updatedAt : 0,
+    }
+  }
+
+  return {
+    progress: {
+      schemaVersion: 1,
+      updatedAt: isFiniteNum(raw.updatedAt) ? raw.updatedAt : Date.now(),
+      activeRuns,
+      settledRuns,
+      deletedRunIds,
+      questionNotes,
+      ...(promptTemplate ? { promptTemplate } : {}),
+    },
+    droppedActiveRuns,
+    droppedSettledRuns,
+    droppedNotes,
+    droppedDeletedIds,
+  }
+}
+
+export function sanitizeImportedProgress(raw: unknown): SyncableProgress {
+  return sanitizeProgressWithReport(raw).progress
 }

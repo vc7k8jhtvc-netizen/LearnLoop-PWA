@@ -38,14 +38,17 @@
 
   /* Brand Indigo & Accent Emerald */
   --brand: #4f46e5;
+  --brand-solid: #4f46e5;
   --brand-hover: #4338ca;
   --brand-grad: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
   --brand-soft: #eef2ff;
   --brand-border: #c7d2fe;
   --brand-ink: #ffffff;
+  --solid-ink: #ffffff;
   --brand-shadow: 0 6px 18px rgba(79, 70, 229, 0.22);
 
-  --teal: #0d9488;
+  --teal: #0f766e;
+  --teal-solid: #0f766e;
   --teal-soft: #f0fdfa;
   --teal-border: #99f6e4;
 
@@ -59,11 +62,13 @@
   --selected-hover: #e0e7ff;
   --selected-border: #6366f1;
 
-  --correct: #059669;
+  --correct: #047857;
+  --correct-solid: #047857;
   --correct-bg: #ecfdf5;
   --correct-border: #a7f3d0;
 
-  --wrong: #dc2626;
+  --wrong: #b91c1c;
+  --wrong-solid: #b91c1c;
   --wrong-bg: #fef2f2;
   --wrong-border: #fecaca;
 
@@ -110,14 +115,17 @@
   --dim: #8a9bb5;
 
   --brand: #818cf8;
+  --brand-solid: #4f46e5;
   --brand-hover: #6366f1;
   --brand-grad: linear-gradient(135deg, #4f46e5 0%, #5b52f0 100%);
   --brand-soft: rgba(99, 102, 241, 0.17);
   --brand-border: rgba(129, 140, 248, 0.42);
   --brand-ink: #ffffff;
+  --solid-ink: #ffffff;
   --brand-shadow: 0 8px 20px rgba(79, 70, 229, 0.32);
 
   --teal: #2dd4bf;
+  --teal-solid: #0f766e;
   --teal-soft: rgba(20, 184, 166, 0.15);
   --teal-border: rgba(45, 212, 191, 0.35);
 
@@ -130,10 +138,12 @@
   --selected-border: #818cf8;
 
   --correct: #34d399;
+  --correct-solid: #047857;
   --correct-bg: rgba(16, 185, 129, 0.14);
   --correct-border: rgba(52, 211, 153, 0.36);
 
   --wrong: #f87171;
+  --wrong-solid: #b91c1c;
   --wrong-bg: rgba(239, 68, 68, 0.15);
   --wrong-border: rgba(248, 113, 113, 0.38);
 
@@ -1064,14 +1074,14 @@ button:not(:disabled):active {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--teal);
-  color: #ffffff;
+  background: var(--teal-solid);
+  color: var(--solid-ink);
   font-size: 10.5px;
   font-weight: 700;
 }
 
 .resumeCard.primary .resumePill {
-  background: var(--brand);
+  background: var(--brand-solid);
 }
 
 .resumeModeTag {
@@ -1227,6 +1237,14 @@ button:not(:disabled):active {
   margin-top: 3px;
   font-size: 12px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.paperSubsetMeta {
+  margin-top: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--brand);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1403,9 +1421,9 @@ button:not(:disabled):active {
 }
 
 .kpRow.selected .kpCheck {
-  border-color: var(--brand);
-  background: var(--brand);
-  color: #ffffff;
+  border-color: var(--brand-solid);
+  background: var(--brand-solid);
+  color: var(--solid-ink);
 }
 
 .kpMain {
@@ -1938,12 +1956,45 @@ button:not(:disabled):active {
   transition: background 0.16s, color 0.16s;
 }
 
-.optText {
+.optRow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.optRow .optBtn {
   flex: 1;
+}
+
+.optZoomBtn {
+  flex-shrink: 0;
+  align-self: center;
+  min-height: 44px;
+}
+
+.optContent {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.optText {
   min-width: 0;
   font-size: 15.5px;
   line-height: 1.65;
   overflow-wrap: anywhere;
+}
+
+.optImage {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  object-fit: contain;
 }
 
 .optEndMark {
@@ -1996,8 +2047,8 @@ button:not(:disabled):active {
 }
 
 .optBtn.selected .optLetter {
-  background: var(--brand);
-  color: #ffffff;
+  background: var(--brand-solid);
+  color: var(--solid-ink);
 }
 
 .optBtn.excluded {
@@ -2023,8 +2074,8 @@ button:not(:disabled):active {
 }
 
 .optBtn.correctChoice .optLetter {
-  background: var(--correct);
-  color: #ffffff;
+  background: var(--correct-solid);
+  color: var(--solid-ink);
 }
 
 .optBtn.wrongChoice {
@@ -2033,8 +2084,8 @@ button:not(:disabled):active {
 }
 
 .optBtn.wrongChoice .optLetter {
-  background: var(--wrong);
-  color: #ffffff;
+  background: var(--wrong-solid);
+  color: var(--solid-ink);
 }
 
 .optBtn.missedCorrect {
@@ -3056,6 +3107,25 @@ button:not(:disabled):active {
   margin-top: 8px;
 }
 
+.errorBoundaryPage {
+  padding-top: 48px;
+}
+
+.errorBoundaryTrace {
+  width: 100%;
+  max-width: 100%;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .advancedRepoBox {
   margin-top: 8px;
   padding: 6px 14px 14px;
@@ -3222,12 +3292,12 @@ button:not(:disabled):active {
     box-shadow: 0 10px 28px rgba(79, 70, 229, 0.08);
   }
   .paperSubBtn.multi:hover {
-    background: var(--teal);
-    color: #ffffff;
+    background: var(--teal-solid);
+    color: var(--solid-ink);
   }
   .paperSubBtn.wrong:hover {
-    background: var(--wrong);
-    color: #ffffff;
+    background: var(--wrong-solid);
+    color: var(--solid-ink);
   }
   .kpRow:hover {
     border-color: var(--brand-border);

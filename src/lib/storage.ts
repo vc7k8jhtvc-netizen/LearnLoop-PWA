@@ -1,5 +1,5 @@
 import type { LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
-import { createEmptyProgress } from './merge'
+import { createEmptyProgress, sanitizeProgressWithReport } from './merge'
 
 const DB_NAME = 'learnloop-pwa-db'
 const DB_VERSION = 1
@@ -197,22 +197,10 @@ function persistThemePreference(theme: ThemeMode): void {
 }
 
 function sanitizeProgressSnapshot(raw: unknown): SyncableProgress | null {
-  if (!raw || typeof raw !== 'object') return null
-  const stored = raw as Partial<SyncableProgress>
-  if (stored.schemaVersion !== 1) return null
-  return {
-    schemaVersion: 1,
-    updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : 0,
-    activeRuns: stored.activeRuns && typeof stored.activeRuns === 'object' ? stored.activeRuns : {},
-    settledRuns:
-      stored.settledRuns && typeof stored.settledRuns === 'object' ? stored.settledRuns : {},
-    deletedRunIds:
-      stored.deletedRunIds && typeof stored.deletedRunIds === 'object' ? stored.deletedRunIds : {},
-    questionNotes:
-      stored.questionNotes && typeof stored.questionNotes === 'object' ? stored.questionNotes : {},
-    ...(stored.promptTemplate && typeof stored.promptTemplate.text === 'string'
-      ? { promptTemplate: stored.promptTemplate }
-      : {}),
+  try {
+    return sanitizeProgressWithReport(raw).progress
+  } catch {
+    return null
   }
 }
 
@@ -521,6 +509,54 @@ export async function saveSettings(settings: LocalSettings): Promise<void> {
 export function requestPersistentStorage(): void {
   if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
     void navigator.storage.persist().catch(() => {})
+  }
+}
+
+export async function exportRawStorageSnapshot(): Promise<string> {
+  let idbProgress: unknown = null
+  let idbSettings: unknown = null
+  try {
+    idbProgress = (await idbGetRaw(PROGRESS_KEY)) ?? null
+  } catch {
+    idbProgress = null
+  }
+  try {
+    idbSettings = (await idbGetRaw(SETTINGS_KEY)) ?? null
+  } catch {
+    idbSettings = null
+  }
+  const localProgress = readLocalStorageRaw(PROGRESS_LOCAL_KEY) ?? null
+
+  // Explicitly exclude sync-creds-v1 so PAT & passphrase never appear in recovery exports
+  return (
+    JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        idbProgress,
+        localProgress,
+        idbSettings: idbSettings ? sanitizeSettingsForStorage(unwrapEnvelope(idbSettings)?.data) : null,
+      },
+      null,
+      2,
+    ) + '\n'
+  )
+}
+
+export async function resetProgressStorage(): Promise<void> {
+  currentRevision = 0
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(PROGRESS_LOCAL_KEY)
+    } catch {
+      // Ignore restricted storage
+    }
+  }
+  if (hasIndexedDb()) {
+    try {
+      await idbDeleteRaw(PROGRESS_KEY)
+    } catch {
+      // Ignore IDB deletion errors if unavailable
+    }
   }
 }
 

@@ -82,7 +82,30 @@ export interface YearSummary {
   answeredCount: number
   correctLatestCount: number
   wrongLatestCount: number
+  latestFullRun?: SettledRun
   latestRun?: SettledRun
+  latestSubsetRun?: {
+    run: SettledRun
+    label: string
+  }
+}
+
+function isFullAnnualPaperRun(run: SettledRun, eligibleYearIds: Set<number>): boolean {
+  if (run.scopeKind !== 'annual') return false
+  if (/(多选|未做|错题)/.test(run.title)) return false
+  if (eligibleYearIds.size === 0 || run.questionIds.length < eligibleYearIds.size) return false
+  const runQidSet = new Set(run.questionIds)
+  for (const qid of eligibleYearIds) {
+    if (!runQidSet.has(qid)) return false
+  }
+  return true
+}
+
+function extractSubsetLabel(run: SettledRun): string {
+  if (run.title.includes('多选')) return '多选'
+  if (run.title.includes('未做')) return '未做'
+  if (run.title.includes('错题') || run.scopeKind === 'wrong') return '错题'
+  return '专项'
 }
 
 export function buildYearSummaries(
@@ -91,12 +114,18 @@ export function buildYearSummaries(
   stats: Map<number, CanonicalQuestionStat>,
 ): YearSummary[] {
   const settledRuns = Object.values(progress.settledRuns)
-    .filter((r) => r.subjectCode === pack.subject.code && r.scopeKind === 'annual')
+    .filter(
+      (r) =>
+        r.subjectCode === pack.subject.code &&
+        (r.scopeKind === 'annual' || r.scopeKind === 'wrong'),
+    )
     .sort((a, b) => b.settledAt - a.settledAt)
 
   return pack.years.map((year) => {
     const qs = pack.questions.filter((q) => q.year === year)
     const eligible = qs.filter((q) => !q.isolated)
+    const eligibleYearIds = new Set(eligible.map((q) => q.id))
+
     let answeredCount = 0
     let correctLatestCount = 0
     let wrongLatestCount = 0
@@ -108,7 +137,16 @@ export function buildYearSummaries(
         else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') wrongLatestCount += 1
       }
     }
-    const latestRun = settledRuns.find((r) => r.title.includes(year))
+
+    const yearRuns = settledRuns.filter((r) => {
+      if (r.title.includes(`${year}年`)) return true
+      if (r.scopeKind !== 'annual') return false
+      return r.questionIds.length > 0 && r.questionIds.every((id) => eligibleYearIds.has(id))
+    })
+
+    const latestFullRun = yearRuns.find((r) => isFullAnnualPaperRun(r, eligibleYearIds))
+    const latestSubsetCandidate = yearRuns.find((r) => !isFullAnnualPaperRun(r, eligibleYearIds))
+
     return {
       year,
       totalCount: qs.length,
@@ -117,7 +155,16 @@ export function buildYearSummaries(
       answeredCount,
       correctLatestCount,
       wrongLatestCount,
-      latestRun,
+      latestFullRun,
+      latestRun: latestFullRun,
+      ...(latestSubsetCandidate
+        ? {
+            latestSubsetRun: {
+              run: latestSubsetCandidate,
+              label: extractSubsetLabel(latestSubsetCandidate),
+            },
+          }
+        : {}),
     }
   })
 }

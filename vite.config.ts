@@ -3,6 +3,32 @@ import preact from '@preact/preset-vite'
 import fs from 'node:fs'
 import path from 'node:path'
 
+export function collectManifestDataAssets(rootDir: string): string[] {
+  const manifestPath = path.join(rootDir, 'data', 'manifest.json')
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Missing data manifest at ${manifestPath}`)
+  }
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
+    subjects?: Array<{ file?: string }>
+  }
+  if (!Array.isArray(manifest.subjects) || manifest.subjects.length === 0) {
+    throw new Error('data/manifest.json contains no subjects')
+  }
+  const files = new Set<string>()
+  for (const subject of manifest.subjects) {
+    if (!subject?.file || typeof subject.file !== 'string') {
+      throw new Error('Invalid subject file entry in data/manifest.json')
+    }
+    const cleanRel = subject.file.replace(/^\.\//, '').replace(/\\/g, '/')
+    const resolved = path.resolve(rootDir, cleanRel)
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Manifest referenced data pack missing: ${resolved}`)
+    }
+    files.add(`./${cleanRel}`)
+  }
+  return Array.from(files).sort()
+}
+
 function collectDistAssets(distDir: string): string[] {
   const assetsDir = path.join(distDir, 'assets')
   if (!fs.existsSync(assetsDir)) return []
@@ -33,6 +59,7 @@ function stampServiceWorker(): Plugin {
       if (!fs.existsSync(swPath)) return
 
       const buildStamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
+      const dataAssets = collectManifestDataAssets(distDir)
       const buildAssets = collectDistAssets(distDir)
       const hasJs = buildAssets.some((f) => f.endsWith('.js'))
       const hasCss = buildAssets.some((f) => f.endsWith('.css'))
@@ -42,15 +69,19 @@ function stampServiceWorker(): Plugin {
         )
       }
 
-      const assetListLiteral = JSON.stringify(buildAssets)
       let content = fs.readFileSync(swPath, 'utf-8')
-      if (!content.includes('__BUILD_STAMP__') || !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content)) {
+      if (
+        !content.includes('__BUILD_STAMP__') ||
+        !/\/\*__DATA_ASSETS__\*\/\s*\[\]/.test(content) ||
+        !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content)
+      ) {
         throw new Error('dist/sw.js is missing expected build injection placeholders')
       }
 
       content = content
         .replace(/__BUILD_STAMP__/g, buildStamp)
-        .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, assetListLiteral)
+        .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(dataAssets))
+        .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(buildAssets))
       fs.writeFileSync(swPath, content, 'utf-8')
     },
   }

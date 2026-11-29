@@ -5,9 +5,11 @@ import {
   LEGACY_SETTINGS_LOCAL_KEY,
   THEME_LOCAL_KEY,
   clearSyncCredentials,
+  exportRawStorageSnapshot,
   loadProgress,
   loadSettings,
   loadSyncCredentials,
+  resetProgressStorage,
   resetStorageStateForTests,
   sanitizeSettingsForStorage,
   saveProgress,
@@ -273,5 +275,54 @@ describe('storage security and durability', () => {
     })
 
     await expect(saveProgress(createEmptyProgress())).rejects.toThrow(/无法将学习数据保存/)
+  })
+
+  it('picks higher-revision snapshot across localStorage and IndexedDB and excludes creds from recovery snapshot', async () => {
+    const mockIdb = createMockIndexedDb()
+    mockIdb._rawStore.set('progress-v1', {
+      __v: 1,
+      revision: 3,
+      savedAt: 1000,
+      data: {
+        ...createEmptyProgress(),
+        updatedAt: 1000,
+        questionNotes: { '1': { canonicalId: 1, text: '旧标签页笔记', updatedAt: 1000 } },
+      },
+    })
+    mockIdb._rawStore.set('sync-creds-v1', {
+      __v: 1,
+      revision: 4,
+      savedAt: 1200,
+      data: { githubToken: 'github_pat_NEVER_EXPORT', syncPassphrase: 'secret-passphrase' },
+    })
+    mockLs.setItem(
+      'learnloop:progress-v1',
+      JSON.stringify({
+        __v: 1,
+        revision: 8,
+        savedAt: 2000,
+        data: {
+          ...createEmptyProgress(),
+          updatedAt: 2000,
+          questionNotes: { '1': { canonicalId: 1, text: '并发标签页最新笔记', updatedAt: 2000 } },
+        },
+      }),
+    )
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const loaded = await loadProgress()
+    expect(loaded.questionNotes['1']?.text).toBe('并发标签页最新笔记')
+
+    const snapshot = await exportRawStorageSnapshot()
+    expect(snapshot).toContain('并发标签页最新笔记')
+    expect(snapshot).not.toContain('github_pat_NEVER_EXPORT')
+    expect(snapshot).not.toContain('secret-passphrase')
+
+    await resetProgressStorage()
+    const afterReset = await loadProgress()
+    expect(Object.keys(afterReset.questionNotes)).toHaveLength(0)
+    // Credentials in sync-creds-v1 must remain untouched by progress reset
+    const creds = await loadSyncCredentials()
+    expect(creds.githubToken).toBe('github_pat_NEVER_EXPORT')
   })
 })

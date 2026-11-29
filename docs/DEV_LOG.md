@@ -13,8 +13,8 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（独立孤儿分支，存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入）：<br>• `fire_technical`：600 题（597 可出题，3 题隔离：`902665`/`903008`/`903062`；含 2026 年真题 100 题 `903662`–`903761` 及 3 条原卷校订提示；`sha: feb6f5ce3881`），161 个讲义考点（含 6 个暂无真题关联考点）<br>• `fire_comprehensive`：600 题（600 可出题；含 2026 年真题 100 题 `903762`–`903861`；`sha: 4070108bd654`），97 个讲义考点（含 2 个暂无真题关联考点） |
-| 核心源码 | [App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[QuestionStem.tsx](../src/components/QuestionStem.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[crypto.ts](../src/lib/crypto.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[merge.ts](../src/lib/merge.ts)、[packLoader.ts](../src/lib/packLoader.ts)、[scoring.ts](../src/lib/scoring.ts)、[stats.ts](../src/lib/stats.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[app.css](../src/styles/app.css)、[sw.js](../public/sw.js)、[theme-init.js](../public/theme-init.js) |
-| 自动化测试 | [scoring.test.ts](../src/__tests__/scoring.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[prompt.test.ts](../src/__tests__/prompt.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[data.test.ts](../src/__tests__/data.test.ts)、[sw.test.ts](../src/__tests__/sw.test.ts) |
+| 核心源码 | [App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[QuestionStem.tsx](../src/components/QuestionStem.tsx)、[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)、[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[crypto.ts](../src/lib/crypto.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[merge.ts](../src/lib/merge.ts)、[packLoader.ts](../src/lib/packLoader.ts)、[scoring.ts](../src/lib/scoring.ts)、[stats.ts](../src/lib/stats.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[app.css](../src/styles/app.css)、[sw.js](../public/sw.js)、[theme-init.js](../public/theme-init.js) |
+| 自动化测试 | [scoring.test.ts](../src/__tests__/scoring.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[prompt.test.ts](../src/__tests__/prompt.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[data.test.ts](../src/__tests__/data.test.ts)、[sw.test.ts](../src/__tests__/sw.test.ts)、[githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[stats.test.ts](../src/__tests__/stats.test.ts) |
 | 协作规则 | [AGENTS.md](../AGENTS.md)（约定每次迭代与提交推送前自动同步更新开发日志、题库摘要与构建测试校验） |
 
 ---
@@ -32,16 +32,34 @@
    - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`）。
    - 主导航断点 `768px`：`< 768px` 为原生底部毛玻璃 `TabBar`；`>= 768px` 为居中胶囊式顶栏 + 右侧会话同步与主题切换按钮（均满足触控尺寸与对比度）。
    - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 模态题卡抽屉 + 切题 `window.scrollTo` 回顶；`>= 960px` 为左右分栏（切题重置 `.readingPane.scrollTop`）。
-6. **确定性可交换合并与构建注入式离线冷启动**：
-   - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，并对所有时间戳相等分支引入确定性内容 tie-breaker，保证 `merge(A, B)` 严格等于 `merge(B, A)`。
-   - [vite.config.ts](../vite.config.ts) 在构建结束时扫描 `dist/assets/` 的 JS/CSS 产物自动注入 [sw.js](../public/sw.js) 预缓存列表；SW 仅清理自身 `learnloop-pwa-` 前缀缓存，不干扰同 Origin 其他项目。
-7. **不触发冗余 CI**：[deploy.yml](../.github/workflows/deploy.yml) 仅监听 `main` 分支，并在 CI 中执行 `npm audit --omit=dev` 生产依赖审计。
+6. **确定性可交换合并、深度校验容错与构建注入式离线冷启动**：
+   - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker 保证 `merge(A, B) === merge(B, A)`；`sanitizeProgressWithReport` 逐层深度校验轮次/作答/笔记并隔离损坏记录，顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 提供原始备份导出与进度重置恢复入口。
+   - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包并扫描 `dist/assets/` 的 JS/CSS 产物一并注入 [sw.js](../public/sw.js) 预缓存列表；SW 仅清理自身 `learnloop-pwa-` 前缀缓存，不干扰同 Origin 其他项目。
+7. **不触发冗余 CI 与供应链固定**：[deploy.yml](../.github/workflows/deploy.yml) 仅监听 `main` 分支，全部 GitHub Actions 均固定到不可变 commit SHA，并在 CI 中执行 `npm audit && npm audit --omit=dev` 全量/生产审计与 `npm run typecheck`。
 
 ---
 
 ## 迭代记录
 
-### 2026-11-29 · v1.2.0 全量安全审计与质量专项修复（P0–P3 共 18 项）
+### 2026-11-29 · v1.2.0 复测六项 P2/P3 问题闭环（统计分离、动态 SW、深度校验、暗色对比度、选项配图与 CI 加固）
+
+- **P2 年度整卷与子集练习分离**：[stats.ts](../src/lib/stats.ts) 仅将完整覆盖年度题目的整卷轮次设为 `latestFullRun`，子集练习（「仅多选」「未做」「错题」）归入 `latestSubsetRun`；[HomeView.tsx](../src/components/HomeView.tsx) 卡片主成绩徽章只显示整卷成绩，子集练习独立展示为「最近练习：多选 X/Y分」。
+- **P2 manifest 驱动动态题库预缓存**：移除 [sw.js](../public/sw.js) 硬编码题库路径，改为由 [vite.config.ts](../vite.config.ts) 的 `collectManifestDataAssets` 在构建时从 `manifest.json` 自动收集并注入 `DATA_ASSETS`，新增科目无需改写 SW 即可参与首次离线冷启动预缓存。
+- **P2 深度 Schema 校验与顶层错误边界**：[merge.ts](../src/lib/merge.ts) 新增 `sanitizeProgressWithReport` 逐层校验 `activeRuns`、`settledRuns`、`items`、`deletedRunIds` 与 `questionNotes` 并隔离坏记录；[storage.ts](../src/lib/storage.ts) 新增不含凭证的 `exportRawStorageSnapshot` 与 `resetProgressStorage`；[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 包裹 [main.tsx](../src/main.tsx) 提供「导出原始备份」「保留备份并重置进度」「刷新重试」。
+- **P2 暗色动态状态对比度达标**：[app.css](../src/styles/app.css) 为双主题引入 `--brand-solid`（`#4f46e5`）、`--teal-solid`（`#0f766e`）、`--correct-solid`（`#047857`）、`--wrong-solid`（`#b91c1c`）与 `--solid-ink`，修复暗色下 `.resumePill`、选中/正误 `.optLetter` 等白字压亮底（从 1.92–2.98:1 全部提升至 ≥ 5.4:1）。
+- **P3 选项配图闭环与灯箱焦点陷阱**：新增支持完整 `Tab`/`Shift+Tab` 焦点陷阱与 `Escape` 焦点还原的 [ImageLightbox.tsx](../src/components/ImageLightbox.tsx)；[PracticeView.tsx](../src/components/PracticeView.tsx) 完整渲染 `QuestionOption.imagePath` 缩略图与无障碍兄弟「大图」按钮。
+- **P3 自动化测试与 CI 加固**：新增 [githubSync.test.ts](../src/__tests__/githubSync.test.ts)（加密上传、无变更跳过、409 重试、明文升级、错口令拒绝与连接测试）、[stats.test.ts](../src/__tests__/stats.test.ts)，扩充 [merge.test.ts](../src/__tests__/merge.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)（跨标签 revision 择新、恢复备份脱敏与重置）及 [sw.test.ts](../src/__tests__/sw.test.ts)；[package.json](../package.json) 新增 `typecheck` 脚本，[deploy.yml](../.github/workflows/deploy.yml) 固定 Actions commit SHA 并升级为全量 `npm audit`。
+- **验证记录**：
+  - `npm audit` 与 `npm audit --omit=dev` 均显示 `0 vulnerabilities`。
+  - Vitest 9 个测试文件 / 30 项测试用例全部通过；`tsc --noEmit && vite build` 零错误通过，检查 `dist/sw.js` 已准确注入 `DATA_ASSETS` 与 `BUILD_ASSETS`。
+
+### 2026-11-29 · v1.2.0 Lighthouse 对比度收口与 `robots.txt` 补全
+
+- **对比度修复**：针对 Lighthouse 复测指出的日间「仅多选」按钮对比度（`3.59:1`）问题，在 [app.css](../src/styles/app.css) 中将日间 `--teal` 由 `#0d9488` 加深至 `#0f766e`（`--teal-soft` 底上对比度提升至 `5.25:1`），同步将日间 `--correct` 加深至 `#047857`（`5.21:1`）、`--wrong` 加深至 `#b91c1c`（`5.91:1`），并固定 `.paperSubBtn.multi:hover` 与 `.paperSubBtn.wrong:hover` 悬停背景为 `#0f766e` / `#b91c1c` 以确保双主题白字均满足 WCAG AA（≥ 4.5:1）。
+- **静态爬虫声明**：新增 [robots.txt](../public/robots.txt)（`User-agent: *` / `Allow: /`）。
+- **验证记录**：Vitest 7 个测试文件 / 20 项用例全过，`tsc --noEmit && vite build` 零错误通过并确认输出 `dist/robots.txt`。
+
+### 2026-11-29 · v1.2.0 全量安全审计与质量专项修复（P0–P3 共 18 项，`main@635a103`）
 
 - **P0 安全架构加固**：
   - 新增 [crypto.ts](../src/lib/crypto.ts)，在 [githubSync.ts](../src/lib/githubSync.ts) 中强制要求至少 8 位口令进行 PBKDF2-SHA256 + AES-256-GCM 端到端加密同步；支持向后读取历史明文并立即升级覆写为密文，连接测试自动识别公开仓库并提示加密保护与历史清理建议。

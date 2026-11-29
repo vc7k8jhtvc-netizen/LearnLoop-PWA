@@ -658,11 +658,15 @@ export function HomeView({
             {yearSummaries.map((ys) => {
               const pct =
                 ys.eligibleCount > 0 ? Math.round((ys.answeredCount / ys.eligibleCount) * 100) : 0
+              const fullRun = ys.latestFullRun
               const scoreRatio =
-                ys.latestRun && ys.latestRun.maxScore > 0
-                  ? ys.latestRun.totalScore / ys.latestRun.maxScore
-                  : null
+                fullRun && fullRun.maxScore > 0 ? fullRun.totalScore / fullRun.maxScore : null
               const passed = scoreRatio !== null && scoreRatio >= 0.6
+              const subsetInfo =
+                ys.latestSubsetRun &&
+                (!fullRun || ys.latestSubsetRun.run.settledAt > fullRun.settledAt)
+                  ? ys.latestSubsetRun
+                  : null
               const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
               const multiCount = eligibleQuestions.filter(
                 (q) => q.year === ys.year && q.type === 'multiple_choice',
@@ -678,12 +682,18 @@ export function HomeView({
                           已做 {ys.answeredCount}/{ys.eligibleCount} 题
                           {ys.isolatedCount > 0 ? ` · ${ys.isolatedCount} 题待补图` : ''}
                         </div>
+                        {subsetInfo && (
+                          <div className="paperSubsetMeta">
+                            最近练习：{subsetInfo.label} {subsetInfo.run.totalScore}/
+                            {subsetInfo.run.maxScore}分
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    {ys.latestRun ? (
+                    {fullRun ? (
                       <span className={`scorePill ${passed ? 'pass' : 'warn'}`}>
-                        {ys.latestRun.totalScore}/{ys.latestRun.maxScore}分
+                        {fullRun.totalScore}/{fullRun.maxScore}分
                       </span>
                     ) : (
                       <span className="paperCountTag">{ys.eligibleCount} 题</span>

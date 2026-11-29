@@ -1,0 +1,242 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
+import { syncWithGitHub, testGitHubConnection } from '../lib/githubSync'
+import { createEmptyProgress } from '../lib/merge'
+import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
+import type { SyncCredentials, SyncableProgress } from '../types'
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+  return btoa(binary)
+}
+
+function decodeUtf8Base64(b64: string): string {
+  const binary = atob(b64.replace(/\s+/g, ''))
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new TextDecoder('utf-8').decode(bytes)
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const TEST_CREDS: SyncCredentials = {
+  githubToken: 'github_pat_test_token',
+  syncPassphrase: 'TestSyncPassword#2026',
+}
+
+describe('githubSync integration', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('encrypts progress on push (no plaintext) and skips redundant push when unchanged', async () => {
+    const local: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1000,
+      questionNotes: {
+        '903662': { canonicalId: 903662, text: '私人防火分区笔记', updatedAt: 1000 },
+      },
+    }
+
+    let uploadedRaw = ''
+    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input)
+      if ((!init?.method || init.method === 'GET') && url.includes('/contents/')) {
+        if (!uploadedRaw) {
+          return jsonResponse({ message: 'Not Found' }, 404)
+        }
+        return jsonResponse({
+          sha: 'remote-sha-1',
+          encoding: 'base64',
+          content: encodeUtf8Base64(uploadedRaw),
+        })
+      }
+      if ((!init?.method || init.method === 'GET') && url.includes('/git/ref/heads/')) {
+        return jsonResponse({ ref: 'refs/heads/sync' }, 200)
+      }
+      if (init?.method === 'PUT' && url.includes('/contents/')) {
+        const payload = JSON.parse(String(init.body)) as { content: string }
+        uploadedRaw = decodeUtf8Base64(payload.content)
+        return jsonResponse({ content: { sha: 'remote-sha-1' } }, 200)
+      }
+      throw new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const firstSync = await syncWithGitHub(local, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(firstSync.pushed).toBe(true)
+    expect(uploadedRaw).not.toContain('私人防火分区笔记')
+    expect(isEncryptedEnvelope(JSON.parse(uploadedRaw))).toBe(true)
+
+    // Second sync with identical snapshot should pull/verify cleanly without pushing
+    const secondSync = await syncWithGitHub(firstSync.progress, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(secondSync.pushed).toBe(false)
+    expect(secondSync.pulled).toBe(false)
+    expect(secondSync.progress).toEqual(firstSync.progress)
+  })
+
+  it('retries on HTTP 409 conflict, merges latest remote state, and preserves both notes', async () => {
+    const local: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1500,
+      questionNotes: {
+        '10': { canonicalId: 10, text: '本地笔记', updatedAt: 1500 },
+      },
+    }
+    const remoteV1: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1200,
+      questionNotes: {
+        '20': { canonicalId: 20, text: '远端旧笔记', updatedAt: 1200 },
+      },
+    }
+    const remoteV2: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1600,
+      questionNotes: {
+        '20': { canonicalId: 20, text: '远端并发新笔记', updatedAt: 1600 },
+      },
+    }
+
+    const envV1 = JSON.stringify(await encryptProgress(remoteV1, TEST_CREDS.syncPassphrase, 10_000))
+    const envV2 = JSON.stringify(await encryptProgress(remoteV2, TEST_CREDS.syncPassphrase, 10_000))
+
+    let getCount = 0
+    let putCount = 0
+    let finalUploadedText = ''
+
+    const fetchMock = vi.fn(async (_input: string | URL, init?: RequestInit) => {
+      if (!init?.method || init.method === 'GET') {
+        getCount += 1
+        return jsonResponse({
+          sha: getCount === 1 ? 'sha-1' : 'sha-2',
+          encoding: 'base64',
+          content: encodeUtf8Base64(getCount === 1 ? envV1 : envV2),
+        })
+      }
+      if (init.method === 'PUT') {
+        putCount += 1
+        if (putCount === 1) {
+          return jsonResponse({ message: 'Conflict' }, 409)
+        }
+        const body = JSON.parse(String(init.body)) as { content: string }
+        finalUploadedText = decodeUtf8Base64(body.content)
+        return jsonResponse({ content: { sha: 'sha-3' } }, 200)
+      }
+      throw new Error('Unexpected request')
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await syncWithGitHub(local, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(putCount).toBe(2)
+    expect(result.pushed).toBe(true)
+    expect(result.progress.questionNotes['10']?.text).toBe('本地笔记')
+    expect(result.progress.questionNotes['20']?.text).toBe('远端并发新笔记')
+    expect(isEncryptedEnvelope(JSON.parse(finalUploadedText))).toBe(true)
+  })
+
+  it('migrates legacy plaintext remote progress to encrypted envelope and flags upgrade', async () => {
+    const legacyRemote: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 900,
+      questionNotes: {
+        '5': { canonicalId: 5, text: '历史明文笔记', updatedAt: 900 },
+      },
+    }
+
+    let uploadedRaw = ''
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        if (!init?.method || init.method === 'GET') {
+          return jsonResponse({
+            sha: 'legacy-sha',
+            encoding: 'base64',
+            content: encodeUtf8Base64(JSON.stringify(legacyRemote)),
+          })
+        }
+        if (init.method === 'PUT') {
+          const body = JSON.parse(String(init.body)) as { content: string }
+          uploadedRaw = decodeUtf8Base64(body.content)
+          return jsonResponse({ content: { sha: 'encrypted-sha' } }, 200)
+        }
+        throw new Error('Unexpected request')
+      }),
+    )
+
+    const result = await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(result.pushed).toBe(true)
+    expect(result.pulled).toBe(true)
+    expect(result.upgradedFromPlaintext).toBe(true)
+    expect(result.progress.questionNotes['5']?.text).toBe('历史明文笔记')
+    expect(uploadedRaw).not.toContain('历史明文笔记')
+    expect(isEncryptedEnvelope(JSON.parse(uploadedRaw))).toBe(true)
+  })
+
+  it('rejects wrong passphrase without overwriting remote encrypted state', async () => {
+    const remoteProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1000,
+      questionNotes: { '1': { canonicalId: 1, text: '秘文', updatedAt: 1000 } },
+    }
+    const env = JSON.stringify(
+      await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000),
+    )
+
+    let putCalled = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          putCalled = true
+          return jsonResponse({}, 200)
+        }
+        return jsonResponse({
+          sha: 'remote-sha',
+          encoding: 'base64',
+          content: encodeUtf8Base64(env),
+        })
+      }),
+    )
+
+    await expect(
+      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, {
+        githubToken: TEST_CREDS.githubToken,
+        syncPassphrase: 'WrongPassphrase!!',
+      }),
+    ).rejects.toThrow(/口令错误/)
+    expect(putCalled).toBe(false)
+  })
+
+  it('reports public repo encryption warning and permission errors in testGitHubConnection', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url.endsWith('/git/ref/heads/sync')) {
+          return jsonResponse({ ref: 'refs/heads/sync' }, 200)
+        }
+        return jsonResponse({ private: false, permissions: { push: true } }, 200)
+      }),
+    )
+
+    const msg = await testGitHubConnection(DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(msg).toContain('连接成功')
+    expect(msg).toContain('AES-256-GCM')
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ private: true, permissions: { push: false } }, 200)),
+    )
+    await expect(testGitHubConnection(DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toThrow(
+      /只读权限/,
+    )
+  })
+})

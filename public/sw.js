@@ -10,11 +10,10 @@ const CORE_ASSETS = [
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './data/manifest.json',
-  './data/fire_technical.json',
-  './data/fire_comprehensive.json',
 ]
+const DATA_ASSETS = /*__DATA_ASSETS__*/ []
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
-const PRECACHE_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
+const PRECACHE_ASSETS = Array.from(new Set([...CORE_ASSETS, ...DATA_ASSETS, ...BUILD_ASSETS]))
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

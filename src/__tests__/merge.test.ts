@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEmptyProgress, mergeProgress } from '../lib/merge'
+import { createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from '../lib/merge'
 import type { SyncableProgress } from '../types'
 
 describe('mergeProgress', () => {
@@ -307,5 +307,126 @@ describe('mergeProgress', () => {
     expect(merged.activeRuns.run1.drafts[1].selected).toEqual(['B'])
     expect(merged.activeRuns.run1.drafts[1].note).toBe('10:03更新的新笔记')
     expect(merged.activeRuns.run1.drafts[1].noteUpdatedAt).toBe(1003)
+  })
+
+  it('quarantines malformed runs and notes during deep schema sanitization while keeping valid records', () => {
+    const raw = {
+      schemaVersion: 1,
+      updatedAt: 1000,
+      activeRuns: {
+        validActive: {
+          id: 'validActive',
+          subjectCode: 'fire_technical',
+          title: '有效进行中',
+          subtitle: '技术实务',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1, 2],
+          currentIndex: 99,
+          drafts: {
+            '1': { selected: ['A'], excluded: [], note: '合法笔记', updatedAt: 900 },
+            '2': 'corrupt-draft',
+          },
+          createdAt: 800,
+          updatedAt: 900,
+        },
+        corruptActive: {
+          id: 'corruptActive',
+          subjectCode: 'fire_technical',
+          title: '缺题号列表',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 800,
+          updatedAt: 900,
+        },
+      },
+      settledRuns: {
+        validSettled: {
+          id: 'validSettled',
+          subjectCode: 'fire_technical',
+          title: '有效成绩',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [
+            {
+              questionId: 1,
+              canonicalId: 1,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+        badItemSettled: {
+          id: 'badItemSettled',
+          subjectCode: 'fire_technical',
+          title: '损坏子项',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [
+            {
+              questionId: 1,
+              canonicalId: 1,
+              selected: 'not-an-array',
+              correctOptionIds: ['A'],
+              outcome: 'invalid_outcome',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+      },
+      deletedRunIds: {
+        okDel: 500,
+        badDel: -1,
+      },
+      questionNotes: {
+        '1': { canonicalId: 1, text: '正常笔记', updatedAt: 500 },
+        badNote: { canonicalId: -5, text: 123, updatedAt: 'bad' },
+      },
+    }
+
+    const report = sanitizeProgressWithReport(raw)
+    expect(report.droppedActiveRuns).toBe(1)
+    expect(report.droppedSettledRuns).toBe(1)
+    expect(report.droppedDeletedIds).toBe(1)
+    expect(report.droppedNotes).toBe(1)
+    expect(Object.keys(report.progress.activeRuns)).toEqual(['validActive'])
+    expect(report.progress.activeRuns.validActive.currentIndex).toBe(1)
+    expect(report.progress.activeRuns.validActive.drafts[2]).toBeUndefined()
+    expect(Object.keys(report.progress.settledRuns)).toEqual(['validSettled'])
+    expect(report.progress.questionNotes['1']?.text).toBe('正常笔记')
   })
 })
