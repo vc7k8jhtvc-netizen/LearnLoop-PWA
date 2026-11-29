@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
@@ -64,6 +64,16 @@ interface Props {
 
 type GridFilter = 'all' | 'wrong' | 'notes'
 
+interface PendingNoteSave {
+  runId: string
+  questionId: number
+  canonicalId: number
+  isSettled: boolean
+  value: string
+}
+
+const NOTE_DEBOUNCE_MS = 350
+
 function formatScoreValue(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
 }
@@ -93,7 +103,13 @@ export function PracticeView({
   const [noticeOpen, setNoticeOpen] = useState(false)
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
+  const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const drawerSheetRef = useRef<HTMLDivElement | null>(null)
+  const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
+  const prevFocusRef = useRef<HTMLElement | null>(null)
+
   const lastTapRef = useRef<{
     questionId: number
     optionId: string
@@ -124,15 +140,83 @@ export function PracticeView({
 
   const currentQuestion = questions[currentIndex]
 
-  // Reset expandable notice & scroll reading pane to top when changing question
+  const currentDraft: DraftItem | undefined =
+    !isSettled && activeRun && currentQuestion ? activeRun.drafts[currentQuestion.id] : undefined
+  const currentSettledItem: SettledItem | undefined =
+    isSettled && currentQuestion ? settledByQid.get(currentQuestion.id) : undefined
+
+  const currentSelected = isSettled
+    ? currentSettledItem?.selected ?? []
+    : currentDraft?.selected ?? []
+  const currentExcluded = isSettled ? [] : currentDraft?.excluded ?? []
+  const committedNote = isSettled ? currentSettledItem?.note ?? '' : currentDraft?.note ?? ''
+
+  // Debounced local note editor state so typing never blocks on IDB/JSON serialization
+  const [noteDraft, setNoteDraft] = useState(committedNote)
+  const [noteDirty, setNoteDirty] = useState(false)
+  const noteTimerRef = useRef<number | null>(null)
+  const pendingNoteRef = useRef<PendingNoteSave | null>(null)
+  const noteContextKeyRef = useRef<string>('')
+
+  const onUpdateDraftRef = useRef(onUpdateDraft)
+  onUpdateDraftRef.current = onUpdateDraft
+  const onUpdateSettledNoteRef = useRef(onUpdateSettledNote)
+  onUpdateSettledNoteRef.current = onUpdateSettledNote
+
+  const flushNote = useCallback(() => {
+    if (noteTimerRef.current !== null) {
+      window.clearTimeout(noteTimerRef.current)
+      noteTimerRef.current = null
+    }
+    const pending = pendingNoteRef.current
+    if (!pending) return
+    pendingNoteRef.current = null
+    setNoteDirty(false)
+    if (pending.isSettled) {
+      onUpdateSettledNoteRef.current(
+        pending.runId,
+        pending.questionId,
+        pending.canonicalId,
+        pending.value,
+      )
+    } else {
+      onUpdateDraftRef.current(pending.runId, pending.questionId, { note: pending.value })
+    }
+  }, [])
+
+  const noteContextKey = `${run.id}:${isSettled ? 'settled' : 'active'}:${currentQuestion?.id ?? 'none'}`
+
+  useEffect(() => {
+    if (noteContextKeyRef.current !== noteContextKey) {
+      flushNote()
+      noteContextKeyRef.current = noteContextKey
+      setNoteDraft(committedNote)
+      setNoteDirty(false)
+    } else if (!noteDirty && noteDraft !== committedNote) {
+      setNoteDraft(committedNote)
+    }
+  }, [noteContextKey, committedNote, noteDirty, noteDraft, flushNote])
+
+  // Flush pending note on unmount
+  useEffect(() => {
+    return () => {
+      flushNote()
+    }
+  }, [flushNote])
+
+  // Reset expandable notice & scroll the active scroll container to top when changing question
   useEffect(() => {
     lastTapRef.current = null
     setNoticeOpen(false)
-    if (readingPaneRef.current) {
-      readingPaneRef.current.scrollTop = 0
-    } else {
-      window.scrollTo({ top: 0, behavior: 'auto' })
+    const pane = readingPaneRef.current
+    if (pane) {
+      const overflowY = window.getComputedStyle(pane).overflowY
+      if (overflowY === 'auto' || overflowY === 'scroll') {
+        pane.scrollTop = 0
+        return
+      }
     }
+    window.scrollTo({ top: 0, behavior: 'auto' })
   }, [currentQuestion?.id])
 
   // Detect iOS soft keyboard via visualViewport so mobile dock steps out of the way
@@ -147,7 +231,47 @@ export function PracticeView({
     return () => vv.removeEventListener('resize', check)
   }, [])
 
+  // Accessible focus management & Escape handling for mobile drawer
+  useEffect(() => {
+    if (!drawerOpen) return
+    prevFocusRef.current = document.activeElement as HTMLElement | null
+    drawerCloseBtnRef.current?.focus()
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setDrawerOpen(false)
+        return
+      }
+      if (e.key === 'Tab' && drawerSheetRef.current) {
+        const focusable = Array.from(
+          drawerSheetRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        )
+        if (focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      const restoreTarget = prevFocusRef.current ?? drawerTriggerRef.current
+      restoreTarget?.focus()
+    }
+  }, [drawerOpen])
+
   function goToIndex(idx: number) {
+    flushNote()
     const clamped = Math.max(0, Math.min(questions.length - 1, idx))
     if (isSettled) {
       setSettledIdx(clamped)
@@ -156,16 +280,10 @@ export function PracticeView({
     }
   }
 
-  const currentDraft: DraftItem | undefined =
-    !isSettled && activeRun && currentQuestion ? activeRun.drafts[currentQuestion.id] : undefined
-  const currentSettledItem: SettledItem | undefined =
-    isSettled && currentQuestion ? settledByQid.get(currentQuestion.id) : undefined
-
-  const currentSelected = isSettled
-    ? currentSettledItem?.selected ?? []
-    : currentDraft?.selected ?? []
-  const currentExcluded = isSettled ? [] : currentDraft?.excluded ?? []
-  const currentNote = isSettled ? currentSettledItem?.note ?? '' : currentDraft?.note ?? ''
+  function handleExitView() {
+    flushNote()
+    onExit()
+  }
 
   const isRevealed = isSettled || Boolean(activeRun?.mode === 'study' && currentDraft?.revealed)
 
@@ -203,9 +321,9 @@ export function PracticeView({
   const prevSavedNote = useMemo(() => {
     if (!currentQuestion) return ''
     const saved = progress.questionNotes[String(currentQuestion.canonicalId)]?.text?.trim() ?? ''
-    if (!saved || saved === currentNote.trim()) return ''
+    if (!saved || saved === noteDraft.trim()) return ''
     return saved
-  }, [currentQuestion, progress.questionNotes, currentNote])
+  }, [currentQuestion, progress.questionNotes, noteDraft])
 
   function handleOptionClick(optionId: string) {
     if (!activeRun || !currentQuestion || isRevealed) return
@@ -246,13 +364,27 @@ export function PracticeView({
     onToggleExclude(activeRun.id, currentQuestion.id, optionId)
   }
 
-  function handleNoteChange(value: string) {
+  function handleNoteChange(value: string, immediate = false) {
     if (!currentQuestion) return
-    if (settledRun) {
-      onUpdateSettledNote(settledRun.id, currentQuestion.id, currentQuestion.canonicalId, value)
-    } else if (activeRun) {
-      onUpdateDraft(activeRun.id, currentQuestion.id, { note: value })
+    setNoteDraft(value)
+    pendingNoteRef.current = {
+      runId: run.id,
+      questionId: currentQuestion.id,
+      canonicalId: currentQuestion.canonicalId,
+      isSettled,
+      value,
     }
+    if (immediate) {
+      flushNote()
+      return
+    }
+    setNoteDirty(true)
+    if (noteTimerRef.current !== null) {
+      window.clearTimeout(noteTimerRef.current)
+    }
+    noteTimerRef.current = window.setTimeout(() => {
+      flushNote()
+    }, NOTE_DEBOUNCE_MS)
   }
 
   function handleCheckCurrentInStudyMode() {
@@ -261,11 +393,13 @@ export function PracticeView({
       onNotify('请先选择一个答案再核对', 'info')
       return
     }
+    flushNote()
     onUpdateDraft(activeRun.id, currentQuestion.id, { revealed: true })
   }
 
   function handleSubmitClick() {
     if (!activeRun) return
+    flushNote()
     const unanswered = activeRun.questionIds.length - answeredCount
     if (unanswered > 0) {
       const ok = window.confirm(
@@ -277,9 +411,11 @@ export function PracticeView({
     setSettledIdx(0)
   }
 
-  // Desktop keyboard shortcuts (ignored inside inputs/textareas)
+  // Desktop keyboard shortcuts (ignored inside inputs/textareas or modal dialogs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (drawerOpen) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const target = e.target as HTMLElement | null
       if (
         target &&
@@ -327,10 +463,20 @@ export function PracticeView({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [currentIndex, isSettled, activeRun, isRevealed, currentQuestion, currentSelected, currentExcluded])
+  }, [
+    drawerOpen,
+    currentIndex,
+    isSettled,
+    activeRun,
+    isRevealed,
+    currentQuestion,
+    currentSelected,
+    currentExcluded,
+  ])
 
   async function copyReviewScope(scope: 'single' | 'wrong' | 'all') {
     if (!currentQuestion) return
+    flushNote()
 
     let entries: ReviewEntry[] = []
     let scopeLabel = ''
@@ -345,7 +491,7 @@ export function PracticeView({
           outcome: score.outcome,
           earnedScore: score.earnedScore,
           maxScore: score.maxScore,
-          note: currentNote,
+          note: noteDraft,
         },
       ]
       scopeLabel = `第 ${currentIndex + 1} 题单题复盘`
@@ -361,7 +507,7 @@ export function PracticeView({
             outcome: item.outcome,
             earnedScore: item.earnedScore,
             maxScore: item.maxScore,
-            note: item.note,
+            note: item.questionId === currentQuestion.id ? noteDraft : item.note,
           }
         })
         .filter((x): x is ReviewEntry => Boolean(x))
@@ -453,7 +599,9 @@ export function PracticeView({
         {questions.map((q, idx) => {
           const settledItem = settledByQid.get(q.id)
           const draft = activeRun?.drafts[q.id]
-          const hasNote = Boolean((settledItem?.note ?? draft?.note ?? '').trim())
+          const noteText =
+            q.id === currentQuestion?.id ? noteDraft : settledItem?.note ?? draft?.note ?? ''
+          const hasNote = Boolean(noteText.trim())
 
           if (gridFilter === 'wrong') {
             const out =
@@ -478,6 +626,7 @@ export function PracticeView({
               key={q.id}
               type="button"
               className={`qGridBtn ${stateClass}${idx === currentIndex ? ' current' : ''}${hasNote ? ' hasNote' : ''}`}
+              aria-current={idx === currentIndex ? 'step' : undefined}
               aria-label={`跳到第 ${idx + 1} 题`}
               onClick={() => {
                 goToIndex(idx)
@@ -493,6 +642,11 @@ export function PracticeView({
   }
 
   function renderNoteEditor(idSuffix: string) {
+    const statusText = noteDirty
+      ? '正在保存…'
+      : noteDraft.trim().length > 0
+        ? `${noteDraft.length} 字 · 已保存`
+        : '自动保存在本地'
     return (
       <>
         <div className="noteHeader">
@@ -500,15 +654,14 @@ export function PracticeView({
             <EditNoteIcon size={14} />
             <span>思路与笔记</span>
           </label>
-          <span className="noteStatus">
-            {currentNote.trim().length > 0 ? `${currentNote.length} 字 · 已保存` : '自动保存在本地'}
-          </span>
+          <span className="noteStatus">{statusText}</span>
         </div>
         <textarea
           id={`note-input-${idSuffix}`}
           className="noteTextarea"
-          value={currentNote}
+          value={noteDraft}
           onInput={(e) => handleNoteChange((e.target as HTMLTextAreaElement).value)}
+          onBlur={() => flushNote()}
           placeholder="记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…"
         />
         {prevSavedNote && (
@@ -521,7 +674,8 @@ export function PracticeView({
               type="button"
               onClick={() =>
                 handleNoteChange(
-                  currentNote.trim() ? `${currentNote}\n\n${prevSavedNote}` : prevSavedNote,
+                  noteDraft.trim() ? `${noteDraft}\n\n${prevSavedNote}` : prevSavedNote,
+                  true,
                 )
               }
             >
@@ -539,7 +693,7 @@ export function PracticeView({
         <div className="emptyState">
           未找到这道练习的题目数据。
           <div style={{ marginTop: 14 }}>
-            <button type="button" className="btn primary" onClick={onExit}>
+            <button type="button" className="btn primary" onClick={handleExitView}>
               返回学习主页
             </button>
           </div>
@@ -557,13 +711,26 @@ export function PracticeView({
     ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount
     : 0
 
-  // Settled overview ring & 60% passing line feedback (一消 72/120 = 60%)
+  // Settled overview ring & 60% passing-line feedback (72/120 official exam vs scoped reference line)
   const settledRatio =
     settledRun && settledRun.maxScore > 0 ? settledRun.totalScore / settledRun.maxScore : 0
   const settledPct = Math.round(settledRatio * 100)
   const settledPassed = settledRatio >= 0.6
+  const isStandardFullExam = Boolean(settledRun && settledRun.maxScore === 120)
   const passLineScore = settledRun ? Math.ceil(settledRun.maxScore * 0.6 * 10) / 10 : 0
-  const gapToPass = settledRun ? Math.max(0, Math.round((passLineScore - settledRun.totalScore) * 10) / 10) : 0
+  const gapToPass = settledRun
+    ? Math.max(0, Math.round((passLineScore - settledRun.totalScore) * 10) / 10)
+    : 0
+  const passLineLabel = isStandardFullExam
+    ? '官方及格线 72 分'
+    : `本轮 60% 参考线（${formatScoreValue(passLineScore)}分）`
+  const passHeadline =
+    settledPct >= 80
+      ? `表现出色！远超${passLineLabel}`
+      : settledPassed
+        ? `已达${passLineLabel}，稳步推进`
+        : `距${passLineLabel}差 ${formatScoreValue(gapToPass)} 分`
+
   const sRingR = 38
   const sRingC = 2 * Math.PI * sRingR
   const sRingOffset = sRingC * (1 - Math.min(1, settledRatio))
@@ -573,7 +740,7 @@ export function PracticeView({
       {/* Sticky Top Focus Bar */}
       <header className="practiceBar">
         <div className="practiceBarInner">
-          <button type="button" className="practiceBackBtn" onClick={onExit}>
+          <button type="button" className="practiceBackBtn" onClick={handleExitView}>
             <ChevronLeftIcon size={18} />
             <span>返回</span>
           </button>
@@ -624,7 +791,7 @@ export function PracticeView({
       <div className="practiceWorkspace">
         {/* LEFT PANE: Reading Card, Options, Explanation */}
         <main ref={readingPaneRef} className="readingPane">
-          {/* Settled Report Card with 60% (72/120) Pass-Line Feedback */}
+          {/* Settled Report Card */}
           {settledRun && (
             <section
               className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`}
@@ -652,13 +819,7 @@ export function PracticeView({
                 <div className="settledSummaryMain">
                   <div className={`passStatusHeadline ${settledPassed ? 'pass' : 'warn'}`}>
                     {settledPassed ? <AwardIcon size={17} /> : <TargetIcon size={17} />}
-                    <span>
-                      {settledPct >= 80
-                        ? '表现出色！远超一消 60% 及格线'
-                        : settledPassed
-                          ? '已达一消 60% 及格线，稳步推进'
-                          : `距 60% 及格线（${formatScoreValue(passLineScore)}分）差 ${formatScoreValue(gapToPass)} 分`}
-                    </span>
+                    <span>{passHeadline}</span>
                   </div>
 
                   <div className="settledScoreLine">
@@ -763,11 +924,19 @@ export function PracticeView({
             <div className="optionsList" role="group" aria-label="题目选项">
               {currentQuestion.options.map((opt) => {
                 const stateCls = getOptionStateClass(opt.id)
+                const isSelected = currentSelected.includes(opt.id)
+                const isExcluded = !isRevealed && currentExcluded.includes(opt.id)
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     className={`optBtn ${stateCls}`}
+                    aria-pressed={isSelected}
+                    aria-label={
+                      isExcluded
+                        ? `选项 ${opt.id}：${opt.text}（已排除）`
+                        : `选项 ${opt.id}：${opt.text}`
+                    }
                     disabled={isRevealed}
                     onClick={() => handleOptionButtonClick(opt.id)}
                     onContextMenu={(e) => {
@@ -890,7 +1059,8 @@ export function PracticeView({
               <div className="explanationBody">
                 <div className="explanationHeading">参考解析</div>
                 <p className="explanationText">
-                  {currentQuestion.explanation.trim() || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
+                  {currentQuestion.explanation.trim() ||
+                    '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
                 </p>
 
                 {linkedKps.length > 0 && (
@@ -932,7 +1102,7 @@ export function PracticeView({
                   答题卡（{answeredCount}/{questions.length}）
                 </span>
               </span>
-              <div className="modeSegment compact">
+              <div className="modeSegment compact" role="group" aria-label="筛选答题卡题号">
                 {(
                   [
                     ['all', '全'],
@@ -943,6 +1113,7 @@ export function PracticeView({
                   <button
                     key={k}
                     type="button"
+                    aria-pressed={gridFilter === k}
                     className={gridFilter === k ? 'active' : ''}
                     onClick={() => setGridFilter(k)}
                   >
@@ -1005,10 +1176,12 @@ export function PracticeView({
           </button>
 
           <button
+            ref={drawerTriggerRef}
             type="button"
             className="btn dockGridBtn"
             onClick={() => setDrawerOpen(true)}
             aria-label="打开答题卡"
+            aria-expanded={drawerOpen}
           >
             <GridIcon size={15} />
             <span>
@@ -1058,13 +1231,21 @@ export function PracticeView({
       {/* Mobile Question Grid Drawer */}
       {drawerOpen && (
         <div className="drawerBackdrop" onClick={() => setDrawerOpen(false)}>
-          <div className="drawerSheet" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={drawerSheetRef}
+            className="drawerSheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="practice-drawer-title"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="drawerHandle" aria-hidden="true" />
             <div className="drawerHead">
-              <strong>
+              <strong id="practice-drawer-title">
                 答题卡（已答 {answeredCount} / {questions.length}）
               </strong>
               <button
+                ref={drawerCloseBtnRef}
                 type="button"
                 className="iconToolBtn sm"
                 aria-label="关闭答题卡"
@@ -1073,7 +1254,7 @@ export function PracticeView({
                 <XIcon size={16} />
               </button>
             </div>
-            <div className="pillTabs" style={{ marginBottom: 14 }}>
+            <div className="pillTabs" style={{ marginBottom: 14 }} role="group" aria-label="筛选题号">
               {(
                 [
                   ['all', '全部'],
@@ -1084,6 +1265,7 @@ export function PracticeView({
                 <button
                   key={k}
                   type="button"
+                  aria-pressed={gridFilter === k}
                   className={`pillTab${gridFilter === k ? ' active' : ''}`}
                   onClick={() => setGridFilter(k)}
                 >

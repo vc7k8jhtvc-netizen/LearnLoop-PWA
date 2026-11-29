@@ -83,6 +83,7 @@ export interface DraftItem {
   selected: string[]
   excluded: string[]
   note: string
+  noteUpdatedAt?: number
   revealed?: boolean
   updatedAt: number
 }
@@ -158,11 +159,15 @@ export interface LocalSettings {
   githubRepo: string
   githubBranch: string
   githubPath: string
-  githubToken: string
   autoSyncOnSubmit: boolean
   defaultMode: PracticeMode
   theme?: ThemeMode
   lastSyncedAt?: number
+}
+
+export interface SyncCredentials {
+  githubToken: string
+  syncPassphrase: string
 }
 
 export interface CanonicalQuestionStat {

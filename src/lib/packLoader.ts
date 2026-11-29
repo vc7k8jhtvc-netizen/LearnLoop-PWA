@@ -1,7 +1,115 @@
-import type { PackManifest, SubjectPack } from '../types'
+import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 
 const packCache = new Map<string, SubjectPack>()
 let manifestCache: PackManifest | null = null
+
+function assertCondition(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message)
+}
+
+async function computeShortSha256(bytes: ArrayBuffer): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+  return hex.slice(0, 12)
+}
+
+export function validateManifest(raw: unknown): PackManifest {
+  assertCondition(raw && typeof raw === 'object', '题库索引格式无效：不是 JSON 对象')
+  const obj = raw as Partial<PackManifest>
+  assertCondition(obj.schemaVersion === 1, `题库索引版本不受支持：${String(obj.schemaVersion)}`)
+  assertCondition(
+    Array.isArray(obj.subjects) && obj.subjects.length > 0,
+    '题库索引缺少有效科目列表',
+  )
+
+  for (const sub of obj.subjects) {
+    assertCondition(
+      sub &&
+        typeof sub.code === 'string' &&
+        typeof sub.name === 'string' &&
+        typeof sub.shortName === 'string' &&
+        typeof sub.file === 'string' &&
+        typeof sub.sha === 'string' &&
+        typeof sub.questionCount === 'number' &&
+        typeof sub.eligibleCount === 'number' &&
+        typeof sub.kpCount === 'number' &&
+        Array.isArray(sub.years),
+      '题库索引存在字段缺失的科目项',
+    )
+  }
+
+  return obj as PackManifest
+}
+
+export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): SubjectPack {
+  assertCondition(raw && typeof raw === 'object', '题库包格式无效：不是 JSON 对象')
+  const pack = raw as Partial<SubjectPack>
+  assertCondition(pack.schemaVersion === 1, `题库包版本不受支持：${String(pack.schemaVersion)}`)
+  assertCondition(
+    pack.subject && typeof pack.subject.code === 'string' && typeof pack.subject.name === 'string',
+    '题库包缺少科目元信息',
+  )
+  assertCondition(Array.isArray(pack.years) && pack.years.length > 0, '题库包缺少有效年份列表')
+  assertCondition(Array.isArray(pack.knowledgePoints), '题库包缺少考点数据')
+  assertCondition(Array.isArray(pack.questions) && pack.questions.length > 0, '题库包题目为空')
+
+  for (const kp of pack.knowledgePoints) {
+    assertCondition(
+      kp && typeof kp.id === 'number' && typeof kp.code === 'string' && typeof kp.title === 'string',
+      '题库包包含无效的考点记录',
+    )
+  }
+
+  let eligibleCount = 0
+  for (const q of pack.questions) {
+    assertCondition(
+      q &&
+        typeof q.id === 'number' &&
+        typeof q.canonicalId === 'number' &&
+        typeof q.year === 'string' &&
+        (q.type === 'single_choice' || q.type === 'multiple_choice') &&
+        typeof q.stem === 'string' &&
+        q.stem.trim().length > 0 &&
+        Array.isArray(q.options) &&
+        q.options.length > 0 &&
+        Array.isArray(q.correctOptionIds) &&
+        q.correctOptionIds.length > 0 &&
+        Array.isArray(q.kpIds),
+      `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
+    )
+    if (!q.isolated) eligibleCount += 1
+  }
+
+  if (expected) {
+    assertCondition(
+      pack.subject.code === expected.code,
+      `题库科目不匹配：期望 ${expected.code}，实际 ${pack.subject.code}`,
+    )
+    assertCondition(
+      pack.questions.length === expected.questionCount,
+      `题库总题量校验失败（${expected.code}）：期望 ${expected.questionCount}，实际 ${pack.questions.length}`,
+    )
+    assertCondition(
+      eligibleCount === expected.eligibleCount,
+      `可出题数量校验失败（${expected.code}）：期望 ${expected.eligibleCount}，实际 ${eligibleCount}`,
+    )
+    assertCondition(
+      pack.knowledgePoints.length === expected.kpCount,
+      `考点数量校验失败（${expected.code}）：期望 ${expected.kpCount}，实际 ${pack.knowledgePoints.length}`,
+    )
+    const expectedYears = [...expected.years].sort().join(',')
+    const actualYears = [...pack.years].sort().join(',')
+    assertCondition(
+      expectedYears === actualYears,
+      `题库年份校验失败（${expected.code}）：期望 [${expectedYears}]，实际 [${actualYears}]`,
+    )
+  }
+
+  return pack as SubjectPack
+}
 
 export async function loadManifest(): Promise<PackManifest> {
   if (manifestCache) return manifestCache
@@ -9,19 +117,42 @@ export async function loadManifest(): Promise<PackManifest> {
   if (!res.ok) {
     throw new Error(`无法加载题库索引（HTTP ${res.status}）`)
   }
-  manifestCache = (await res.json()) as PackManifest
+  const raw: unknown = await res.json()
+  manifestCache = validateManifest(raw)
   return manifestCache
 }
 
-export async function loadSubjectPack(file: string): Promise<SubjectPack> {
+export async function loadSubjectPack(
+  file: string,
+  expected?: ManifestSubject,
+): Promise<SubjectPack> {
   const cached = packCache.get(file)
   if (cached) return cached
+
   const url = file.startsWith('./') || file.startsWith('/') ? file : `./${file}`
   const res = await fetch(url)
   if (!res.ok) {
     throw new Error(`无法加载题库包 ${file}（HTTP ${res.status}）`)
   }
-  const pack = (await res.json()) as SubjectPack
+
+  const buffer = await res.arrayBuffer()
+  if (expected?.sha) {
+    const actualSha = await computeShortSha256(buffer)
+    if (actualSha && actualSha !== expected.sha) {
+      throw new Error(
+        `题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
+      )
+    }
+  }
+
+  const rawText = new TextDecoder('utf-8').decode(buffer)
+  const parsed: unknown = JSON.parse(rawText)
+  const pack = validateSubjectPack(parsed, expected)
   packCache.set(file, pack)
   return pack
+}
+
+export function clearPackCache(): void {
+  manifestCache = null
+  packCache.clear()
 }

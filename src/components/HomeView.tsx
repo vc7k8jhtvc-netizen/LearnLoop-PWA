@@ -22,6 +22,7 @@ import {
   FileTextIcon,
   LayersIcon,
   PlayIcon,
+  RefreshIcon,
   SearchIcon,
   SparklesIcon,
   TargetIcon,
@@ -38,6 +39,8 @@ interface Props {
   onSelectSubject: (code: string) => void
   pack: SubjectPack | null
   loadingPack: boolean
+  packError?: string | null
+  onRetryLoadPacks?: () => void
   progress: SyncableProgress
   stats: Map<number, CanonicalQuestionStat>
   practiceMode: PracticeMode
@@ -59,6 +62,8 @@ export function HomeView({
   onSelectSubject,
   pack,
   loadingPack,
+  packError,
+  onRetryLoadPacks,
   progress,
   stats,
   practiceMode,
@@ -432,9 +437,11 @@ export function HomeView({
             return (
               <button
                 key={sub.code}
+                id={`subject-tab-${sub.code}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls="subject-dashboard-panel"
                 className={`subjectSegBtn${active ? ' active' : ''}`}
                 onClick={() => handleSubjectSwitch(sub.code)}
               >
@@ -448,513 +455,549 @@ export function HomeView({
         </div>
       )}
 
-      {/* Learning Dashboard Hero Card */}
-      <section className="learningHeroCard" aria-label="学习进度概览">
-        <div className="heroMainRow">
-          <div className="progressRingWrap" aria-label={`本科目已刷 ${subjectOverview.pct}%`}>
-            <svg width="98" height="98" viewBox="0 0 98 98" className="progressRingSvg">
-              <defs>
-                <linearGradient id="learnloopRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="var(--brand)" />
-                  <stop offset="100%" stop-color="var(--teal)" />
-                </linearGradient>
-              </defs>
-              <circle cx="49" cy="49" r={ringR} className="progressRingBg" />
-              <circle
-                cx="49"
-                cy="49"
-                r={ringR}
-                className="progressRingFill"
-                stroke-dasharray={ringC}
-                stroke-dashoffset={ringOffset}
-              />
-            </svg>
-            <div className="progressRingCenter">
-              <strong>{subjectOverview.pct}%</strong>
-              <span>已刷覆盖</span>
+      <div
+        id="subject-dashboard-panel"
+        role="tabpanel"
+        aria-labelledby={currentSubject ? `subject-tab-${currentSubject.code}` : undefined}
+      >
+        {/* Learning Dashboard Hero Card */}
+        <section className="learningHeroCard" aria-label="学习进度概览">
+          <div className="heroMainRow">
+            <div className="progressRingWrap" aria-label={`本科目已刷 ${subjectOverview.pct}%`}>
+              <svg width="98" height="98" viewBox="0 0 98 98" className="progressRingSvg">
+                <defs>
+                  <linearGradient id="learnloopRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--brand)" />
+                    <stop offset="100%" stop-color="var(--teal)" />
+                  </linearGradient>
+                </defs>
+                <circle cx="49" cy="49" r={ringR} className="progressRingBg" />
+                <circle
+                  cx="49"
+                  cy="49"
+                  r={ringR}
+                  className="progressRingFill"
+                  stroke-dasharray={ringC}
+                  stroke-dashoffset={ringOffset}
+                />
+              </svg>
+              <div className="progressRingCenter">
+                <strong>{subjectOverview.pct}%</strong>
+                <span>已刷覆盖</span>
+              </div>
+            </div>
+
+            <div className="heroInfoCol">
+              <div className="heroTopLine">
+                <div>
+                  <div className="heroEyebrow">当前备考科目</div>
+                  <h2 className="heroSubjectTitle">{currentSubject?.name ?? '一级注册消防工程师'}</h2>
+                </div>
+
+                <div className="modeSegment" role="group" aria-label="刷题反馈模式">
+                  <button
+                    type="button"
+                    aria-pressed={practiceMode === 'exam'}
+                    className={practiceMode === 'exam' ? 'active' : ''}
+                    onClick={() => onChangePracticeMode('exam')}
+                    title="整组做完后统一交卷判分，模拟考场节奏"
+                  >
+                    <FileTextIcon size={13} />
+                    <span>模考</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={practiceMode === 'study'}
+                    className={practiceMode === 'study' ? 'active' : ''}
+                    onClick={() => onChangePracticeMode('study')}
+                    title="每做完一题立刻核对答案并看解析"
+                  >
+                    <EyeIcon size={13} />
+                    <span>逐题看</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="heroMetricsGrid">
+                <div className="heroStatBox">
+                  <span className="heroStatLabel">已刷题数</span>
+                  <strong className="heroStatValue">
+                    {subjectOverview.answered}
+                    <small>/{subjectOverview.total}</small>
+                  </strong>
+                </div>
+                <div className="heroStatBox correct">
+                  <span className="heroStatLabel">掌握良好</span>
+                  <strong className="heroStatValue">
+                    {subjectOverview.correctLatest}
+                    {subjectOverview.answered > 0 && <small>{subjectOverview.accuracy}%</small>}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="heroStatBox wrong clickable"
+                  onClick={() => setTab('bank')}
+                  title="点击查看待修错题"
+                >
+                  <span className="heroStatLabel">待修错题</span>
+                  <strong className="heroStatValue">{subjectOverview.wrongLatest}</strong>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="heroInfoCol">
-            <div className="heroTopLine">
-              <div>
-                <div className="heroEyebrow">当前备考科目</div>
-                <h2 className="heroSubjectTitle">{currentSubject?.name ?? '一级注册消防工程师'}</h2>
-              </div>
-
-              <div className="modeSegment" role="group" aria-label="刷题反馈模式">
+          {/* Smart Next Action / Primary Resume Banner */}
+          {primaryActiveRun ? (
+            <div className="heroEmbeddedResume">{renderResumeBanner(primaryActiveRun, true)}</div>
+          ) : (
+            !loadingPack &&
+            pack && (
+              <div className="heroQuickStart">
+                <div className="heroQuickStartText">
+                  <span className="quickStartIcon">
+                    <TargetIcon size={16} />
+                  </span>
+                  <div>
+                    <strong>
+                      {subjectOverview.wrongLatest > 0
+                        ? `有 ${subjectOverview.wrongLatest} 道待修错题等待巩固`
+                        : yearSummaries[0]
+                          ? `从 ${yearSummaries[0].year} 年真题开启今日练习`
+                          : '开启今日刷题计划'}
+                    </strong>
+                    <span>
+                      {subjectOverview.wrongLatest > 0
+                        ? '先练 15 题高效扫盲，配合 AI 复盘记忆更牢'
+                        : '随时暂停自动保存进度，支持整卷或单刷多选'}
+                    </span>
+                  </div>
+                </div>
                 <button
                   type="button"
-                  className={practiceMode === 'exam' ? 'active' : ''}
-                  onClick={() => onChangePracticeMode('exam')}
-                  title="整组做完后统一交卷判分，模拟考场节奏"
+                  className="btn sm primary"
+                  onClick={startQuickSmartPractice}
                 >
-                  <FileTextIcon size={13} />
-                  <span>模考</span>
-                </button>
-                <button
-                  type="button"
-                  className={practiceMode === 'study' ? 'active' : ''}
-                  onClick={() => onChangePracticeMode('study')}
-                  title="每做完一题立刻核对答案并看解析"
-                >
-                  <EyeIcon size={13} />
-                  <span>逐题看</span>
+                  <PlayIcon size={13} />
+                  <span>{subjectOverview.wrongLatest > 0 ? '去消错' : '立刻开练'}</span>
                 </button>
               </div>
-            </div>
+            )
+          )}
+        </section>
 
-            <div className="heroMetricsGrid">
-              <div className="heroStatBox">
-                <span className="heroStatLabel">已刷题数</span>
-                <strong className="heroStatValue">
-                  {subjectOverview.answered}
-                  <small>/{subjectOverview.total}</small>
-                </strong>
-              </div>
-              <div className="heroStatBox correct">
-                <span className="heroStatLabel">掌握良好</span>
-                <strong className="heroStatValue">
-                  {subjectOverview.correctLatest}
-                  {subjectOverview.answered > 0 && <small>{subjectOverview.accuracy}%</small>}
-                </strong>
-              </div>
-              <button
-                type="button"
-                className="heroStatBox wrong clickable"
-                onClick={() => setTab('bank')}
-                title="点击查看待修错题"
-              >
-                <span className="heroStatLabel">待修错题</span>
-                <strong className="heroStatValue">{subjectOverview.wrongLatest}</strong>
-              </button>
-            </div>
-          </div>
+        {/* Additional Unfinished Runs */}
+        {extraActiveRuns.length > 0 && (
+          <section className="resumeList" aria-label="其他未完成练习">
+            {extraActiveRuns.map((run) => renderResumeBanner(run, false))}
+          </section>
+        )}
+
+        {/* Study Scope Tabs */}
+        <div className="scopeSegmentBar" role="tablist" aria-label="学习方式">
+          <button
+            id="home-scope-tab-annual"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'annual'}
+            aria-controls="home-scope-panel"
+            className={`scopeSegBtn${tab === 'annual' ? ' active' : ''}`}
+            onClick={() => setTab('annual')}
+          >
+            <BookOpenIcon size={16} />
+            <span>历年真题</span>
+          </button>
+          <button
+            id="home-scope-tab-kp"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'kp'}
+            aria-controls="home-scope-panel"
+            className={`scopeSegBtn${tab === 'kp' ? ' active' : ''}`}
+            onClick={() => setTab('kp')}
+          >
+            <LayersIcon size={16} />
+            <span>讲义章节</span>
+          </button>
+          <button
+            id="home-scope-tab-bank"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'bank'}
+            aria-controls="home-scope-panel"
+            className={`scopeSegBtn${tab === 'bank' ? ' active' : ''}`}
+            onClick={() => setTab('bank')}
+          >
+            <EditNoteIcon size={16} />
+            <span>错题笔记</span>
+            {bankCounts.allWrong > 0 && <em className="tabCountBadge">{bankCounts.allWrong}</em>}
+          </button>
         </div>
 
-        {/* Smart Next Action / Primary Resume Banner */}
-        {primaryActiveRun ? (
-          <div className="heroEmbeddedResume">{renderResumeBanner(primaryActiveRun, true)}</div>
-        ) : (
-          !loadingPack &&
-          pack && (
-            <div className="heroQuickStart">
-              <div className="heroQuickStartText">
-                <span className="quickStartIcon">
-                  <TargetIcon size={16} />
-                </span>
-                <div>
-                  <strong>
-                    {subjectOverview.wrongLatest > 0
-                      ? `有 ${subjectOverview.wrongLatest} 道待修错题等待巩固`
-                      : yearSummaries[0]
-                        ? `从 ${yearSummaries[0].year} 年真题开启今日练习`
-                        : '开启今日刷题计划'}
-                  </strong>
-                  <span>
-                    {subjectOverview.wrongLatest > 0
-                      ? '先练 15 题高效扫盲，配合 AI 复盘记忆更牢'
-                      : '随时暂停自动保存进度，支持整卷或单刷多选'}
-                  </span>
-                </div>
+        {!pack && packError ? (
+          <div className="emptyState errorStateCard" role="alert">
+            <p className="errorStateTitle">本地离线题库加载失败</p>
+            <p className="errorStateDetail">{packError}</p>
+            {onRetryLoadPacks && (
+              <div className="errorStateActions">
+                <button type="button" className="btn primary" onClick={onRetryLoadPacks}>
+                  <RefreshIcon size={15} />
+                  <span>重新加载题库</span>
+                </button>
               </div>
-              <button
-                type="button"
-                className="btn sm primary"
-                onClick={startQuickSmartPractice}
-              >
-                <PlayIcon size={13} />
-                <span>{subjectOverview.wrongLatest > 0 ? '去消错' : '立刻开练'}</span>
-              </button>
-            </div>
-          )
-        )}
-      </section>
-
-      {/* Additional Unfinished Runs */}
-      {extraActiveRuns.length > 0 && (
-        <section className="resumeList" aria-label="其他未完成练习">
-          {extraActiveRuns.map((run) => renderResumeBanner(run, false))}
-        </section>
-      )}
-
-      {/* Study Scope Tabs */}
-      <div className="scopeSegmentBar" role="tablist" aria-label="学习方式">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'annual'}
-          className={`scopeSegBtn${tab === 'annual' ? ' active' : ''}`}
-          onClick={() => setTab('annual')}
-        >
-          <BookOpenIcon size={16} />
-          <span>历年真题</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'kp'}
-          className={`scopeSegBtn${tab === 'kp' ? ' active' : ''}`}
-          onClick={() => setTab('kp')}
-        >
-          <LayersIcon size={16} />
-          <span>讲义章节</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'bank'}
-          className={`scopeSegBtn${tab === 'bank' ? ' active' : ''}`}
-          onClick={() => setTab('bank')}
-        >
-          <EditNoteIcon size={16} />
-          <span>错题笔记</span>
-          {bankCounts.allWrong > 0 && <em className="tabCountBadge">{bankCounts.allWrong}</em>}
-        </button>
-      </div>
-
-      {loadingPack || !pack ? (
-        <div className="emptyState">正在加载本地离线题库…</div>
-      ) : tab === 'annual' ? (
-        <section className="paperGrid" aria-label="历年真题列表">
-          {yearSummaries.map((ys) => {
-            const pct =
-              ys.eligibleCount > 0 ? Math.round((ys.answeredCount / ys.eligibleCount) * 100) : 0
-            const scoreRatio =
-              ys.latestRun && ys.latestRun.maxScore > 0
-                ? ys.latestRun.totalScore / ys.latestRun.maxScore
-                : null
-            const passed = scoreRatio !== null && scoreRatio >= 0.6
-            const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
-            const multiCount = eligibleQuestions.filter(
-              (q) => q.year === ys.year && q.type === 'multiple_choice',
-            ).length
-            return (
-              <article key={ys.year} className="paperCard">
-                <div className="paperHead">
-                  <div className="paperTitleGroup">
-                    <span className="paperYearBadge">{ys.year}</span>
-                    <div>
-                      <h3 className="paperTitle">{ys.year} 年真题卷</h3>
-                      <div className="paperSubMeta">
-                        已做 {ys.answeredCount}/{ys.eligibleCount} 题
-                        {ys.isolatedCount > 0 ? ` · ${ys.isolatedCount} 题待补图` : ''}
+            )}
+          </div>
+        ) : loadingPack || !pack ? (
+          <div className="emptyState">正在加载本地离线题库…</div>
+        ) : tab === 'annual' ? (
+          <section
+            id="home-scope-panel"
+            role="tabpanel"
+            aria-labelledby="home-scope-tab-annual"
+            className="paperGrid"
+          >
+            {yearSummaries.map((ys) => {
+              const pct =
+                ys.eligibleCount > 0 ? Math.round((ys.answeredCount / ys.eligibleCount) * 100) : 0
+              const scoreRatio =
+                ys.latestRun && ys.latestRun.maxScore > 0
+                  ? ys.latestRun.totalScore / ys.latestRun.maxScore
+                  : null
+              const passed = scoreRatio !== null && scoreRatio >= 0.6
+              const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
+              const multiCount = eligibleQuestions.filter(
+                (q) => q.year === ys.year && q.type === 'multiple_choice',
+              ).length
+              return (
+                <article key={ys.year} className="paperCard">
+                  <div className="paperHead">
+                    <div className="paperTitleGroup">
+                      <span className="paperYearBadge">{ys.year}</span>
+                      <div>
+                        <h3 className="paperTitle">{ys.year} 年真题卷</h3>
+                        <div className="paperSubMeta">
+                          已做 {ys.answeredCount}/{ys.eligibleCount} 题
+                          {ys.isolatedCount > 0 ? ` · ${ys.isolatedCount} 题待补图` : ''}
+                        </div>
                       </div>
                     </div>
+
+                    {ys.latestRun ? (
+                      <span className={`scorePill ${passed ? 'pass' : 'warn'}`}>
+                        {ys.latestRun.totalScore}/{ys.latestRun.maxScore}分
+                      </span>
+                    ) : (
+                      <span className="paperCountTag">{ys.eligibleCount} 题</span>
+                    )}
                   </div>
 
-                  {ys.latestRun ? (
-                    <span className={`scorePill ${passed ? 'pass' : 'warn'}`}>
-                      {ys.latestRun.totalScore}/{ys.latestRun.maxScore}分
-                    </span>
-                  ) : (
-                    <span className="paperCountTag">{ys.eligibleCount} 题</span>
-                  )}
-                </div>
+                  <div className="miniTrack paperProgressTrack" aria-hidden="true">
+                    <div className="miniFill" style={{ width: `${pct}%` }} />
+                  </div>
 
-                <div className="miniTrack paperProgressTrack" aria-hidden="true">
-                  <div className="miniFill" style={{ width: `${pct}%` }} />
-                </div>
-
-                <div className="paperActionBar">
-                  <button
-                    type="button"
-                    className="btn sm primary paperMainBtn"
-                    onClick={() => startAnnualPaper(ys.year, 'all')}
-                  >
-                    <PlayIcon size={13} />
-                    <span>刷整卷</span>
-                  </button>
-
-                  {multiCount > 0 && (
+                  <div className="paperActionBar">
                     <button
                       type="button"
-                      className="btn sm paperSubBtn multi"
-                      onClick={() => startAnnualPaper(ys.year, 'multi')}
+                      className="btn sm primary paperMainBtn"
+                      onClick={() => startAnnualPaper(ys.year, 'all')}
                     >
-                      仅多选 ({multiCount})
+                      <PlayIcon size={13} />
+                      <span>刷整卷</span>
                     </button>
-                  )}
 
-                  {ys.wrongLatestCount > 0 ? (
-                    <button
-                      type="button"
-                      className="btn sm paperSubBtn wrong"
-                      onClick={() => startAnnualPaper(ys.year, 'wrong')}
-                    >
-                      错题 ({ys.wrongLatestCount})
-                    </button>
-                  ) : (
-                    ys.answeredCount > 0 &&
-                    unseenCount > 0 && (
+                    {multiCount > 0 && (
                       <button
                         type="button"
-                        className="btn sm soft paperSubBtn"
-                        onClick={() => startAnnualPaper(ys.year, 'unseen')}
+                        className="btn sm paperSubBtn multi"
+                        onClick={() => startAnnualPaper(ys.year, 'multi')}
                       >
-                        未做 ({unseenCount})
+                        仅多选 ({multiCount})
                       </button>
-                    )
-                  )}
+                    )}
+
+                    {ys.wrongLatestCount > 0 ? (
+                      <button
+                        type="button"
+                        className="btn sm paperSubBtn wrong"
+                        onClick={() => startAnnualPaper(ys.year, 'wrong')}
+                      >
+                        错题 ({ys.wrongLatestCount})
+                      </button>
+                    ) : (
+                      ys.answeredCount > 0 &&
+                      unseenCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn sm soft paperSubBtn"
+                          onClick={() => startAnnualPaper(ys.year, 'unseen')}
+                        >
+                          未做 ({unseenCount})
+                        </button>
+                      )
+                    )}
+                  </div>
+                </article>
+              )
+            })}
+          </section>
+        ) : tab === 'kp' ? (
+          <section id="home-scope-panel" role="tabpanel" aria-labelledby="home-scope-tab-kp">
+            <div className="kpToolbar">
+              <div className="searchField">
+                <SearchIcon size={16} className="searchFieldIcon" />
+                <input
+                  type="search"
+                  className="searchInput"
+                  aria-label="搜索讲次或考点关键词"
+                  value={kpSearch}
+                  onInput={(e) => setKpSearch((e.target as HTMLInputElement).value)}
+                  placeholder="搜索讲次或考点关键词，如：自喷、防烟、第12讲…"
+                />
+                {kpSearch && (
+                  <button
+                    type="button"
+                    className="searchClearBtn"
+                    aria-label="清空搜索"
+                    onClick={() => setKpSearch('')}
+                  >
+                    <XIcon size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="kpFilterRow">
+                <div className="scrollPills" role="group" aria-label="考点课程分类">
+                  {kpGroups.map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      aria-pressed={kpGroup === g}
+                      className={`pillTab${kpGroup === g ? ' active' : ''}`}
+                      onClick={() => setKpGroup(g)}
+                    >
+                      {g}
+                    </button>
+                  ))}
                 </div>
-              </article>
-            )
-          })}
-        </section>
-      ) : tab === 'kp' ? (
-        <section aria-label="讲义章节与知识点">
-          <div className="kpToolbar">
-            <div className="searchField">
-              <SearchIcon size={16} className="searchFieldIcon" />
-              <input
-                type="search"
-                className="searchInput"
-                value={kpSearch}
-                onInput={(e) => setKpSearch((e.target as HTMLInputElement).value)}
-                placeholder="搜索讲次或考点关键词，如：自喷、防烟、第12讲…"
-              />
-              {kpSearch && (
-                <button
-                  type="button"
-                  className="searchClearBtn"
-                  aria-label="清空搜索"
-                  onClick={() => setKpSearch('')}
-                >
-                  <XIcon size={14} />
-                </button>
-              )}
+                <div className="modeSegment compact" role="group" aria-label="考点完成状态筛选">
+                  {(
+                    [
+                      ['all', '全部'],
+                      ['unseen', '仅未做'],
+                      ['wrong', '仅错题'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={kpFilter === key}
+                      className={kpFilter === key ? 'active' : ''}
+                      onClick={() => setKpFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            <div className="kpFilterRow">
-              <div className="scrollPills">
-                {kpGroups.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    className={`pillTab${kpGroup === g ? ' active' : ''}`}
-                    onClick={() => setKpGroup(g)}
-                  >
-                    {g}
-                  </button>
-                ))}
+            {filteredKps.length === 0 ? (
+              <div className="emptyState">当前筛选条件下暂无匹配的讲义考点，换个关键词试试吧。</div>
+            ) : (
+              <div className="kpList">
+                {filteredKps.map((kp) => {
+                  const summary = kpSummaries.get(kp.id)!
+                  const isSelected = selectedKpIds.includes(kp.id)
+                  const doneCount = summary.totalCount - summary.unseenCount
+                  const donePct =
+                    summary.totalCount > 0 ? Math.round((doneCount / summary.totalCount) * 100) : 0
+                  const pages =
+                    kp.pageStart !== null
+                      ? kp.pageEnd && kp.pageEnd !== kp.pageStart
+                        ? `P${kp.pageStart}–P${kp.pageEnd}`
+                        : `P${kp.pageStart}`
+                      : ''
+                  return (
+                    <div key={kp.id} className={`kpRow${isSelected ? ' selected' : ''}`}>
+                      <button
+                        type="button"
+                        className="kpSelectBtn"
+                        aria-pressed={isSelected}
+                        onClick={() => toggleKpSelection(kp.id)}
+                      >
+                        <span className="kpCheck" aria-hidden="true">
+                          <CheckIcon size={13} strokeWidth={2.6} />
+                        </span>
+                        <span className="kpMain">
+                          <span className="kpTitle">{kp.title}</span>
+                          <span className="kpSub">
+                            <span className="kpMetaChip">{summary.totalCount} 题</span>
+                            <span className="kpMetaChip">未做 {summary.unseenCount}</span>
+                            {summary.wrongCount > 0 && (
+                              <span className="kpMetaChip wrong">错题 {summary.wrongCount}</span>
+                            )}
+                            {pages && (
+                              <span className="kpMetaChip page">
+                                <BookmarkIcon size={11} />
+                                {pages}
+                              </span>
+                            )}
+                          </span>
+                          <span className="miniTrack kpMiniTrack" aria-hidden="true">
+                            <span className="miniFill" style={{ width: `${donePct}%` }} />
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm soft kpStartBtn"
+                        onClick={() => startSingleKp(kp.id, kp.title)}
+                      >
+                        <span>刷本讲</span>
+                        <ChevronRightIcon size={14} />
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
-              <div className="modeSegment compact">
+            )}
+
+            {selectedKpIds.length > 0 && (
+              <div className="stickySelectionBar">
+                <div className="stickySelectionInfo">
+                  已选 <b>{selectedKpIds.length}</b> 讲 · 共 <b>{selectedKpQuestions.length}</b> 题
+                </div>
+                <div className="stickySelectionActions">
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    onClick={() => setSelectedKpIds([])}
+                  >
+                    清空
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    disabled={selectedKpQuestions.length === 0}
+                    onClick={startSelectedKps}
+                  >
+                    <span>合并开练</span>
+                    <ChevronRightIcon size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        ) : (
+          <section id="home-scope-panel" role="tabpanel" aria-labelledby="home-scope-tab-bank">
+            <div className="sectionCard bankHeaderCard">
+              <div className="pillTabs" role="group" aria-label="错题与笔记筛选">
                 {(
                   [
-                    ['all', '全部'],
-                    ['unseen', '仅未做'],
-                    ['wrong', '仅错题'],
+                    ['all_wrong', `全部错题 (${bankCounts.allWrong})`],
+                    ['wrong_only', `错选 (${bankCounts.wrongOnly})`],
+                    ['omission_only', `少选 (${bankCounts.omissionOnly})`],
+                    ['with_notes', `笔记题 (${bankCounts.withNotes})`],
                   ] as const
                 ).map(([key, label]) => (
                   <button
                     key={key}
                     type="button"
-                    className={kpFilter === key ? 'active' : ''}
-                    onClick={() => setKpFilter(key)}
+                    aria-pressed={bankFilter === key}
+                    className={`pillTab${bankFilter === key ? ' active' : ''}`}
+                    onClick={() => setBankFilter(key)}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-            </div>
-          </div>
 
-          {filteredKps.length === 0 ? (
-            <div className="emptyState">当前筛选条件下暂无匹配的讲义考点，换个关键词试试吧。</div>
-          ) : (
-            <div className="kpList">
-              {filteredKps.map((kp) => {
-                const summary = kpSummaries.get(kp.id)!
-                const isSelected = selectedKpIds.includes(kp.id)
-                const doneCount = summary.totalCount - summary.unseenCount
-                const donePct =
-                  summary.totalCount > 0 ? Math.round((doneCount / summary.totalCount) * 100) : 0
-                const pages =
-                  kp.pageStart !== null
-                    ? kp.pageEnd && kp.pageEnd !== kp.pageStart
-                      ? `P${kp.pageStart}–P${kp.pageEnd}`
-                      : `P${kp.pageStart}`
-                    : ''
-                return (
-                  <div
-                    key={kp.id}
-                    className={`kpRow${isSelected ? ' selected' : ''}`}
-                    onClick={() => toggleKpSelection(kp.id)}
-                  >
-                    <div className="kpCheck" aria-hidden="true">
-                      <CheckIcon size={13} strokeWidth={2.6} />
-                    </div>
-                    <div className="kpMain">
-                      <div className="kpTitle">{kp.title}</div>
-                      <div className="kpSub">
-                        <span className="kpMetaChip">{summary.totalCount} 题</span>
-                        <span className="kpMetaChip">未做 {summary.unseenCount}</span>
-                        {summary.wrongCount > 0 && (
-                          <span className="kpMetaChip wrong">错题 {summary.wrongCount}</span>
-                        )}
-                        {pages && (
-                          <span className="kpMetaChip page">
-                            <BookmarkIcon size={11} />
-                            {pages}
-                          </span>
-                        )}
-                      </div>
-                      <div className="miniTrack kpMiniTrack" aria-hidden="true">
-                        <div className="miniFill" style={{ width: `${donePct}%` }} />
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn sm soft kpStartBtn"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        startSingleKp(kp.id, kp.title)
-                      }}
-                    >
-                      <span>刷本讲</span>
-                      <ChevronRightIcon size={14} />
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-
-          {selectedKpIds.length > 0 && (
-            <div className="stickySelectionBar">
-              <div className="stickySelectionInfo">
-                已选 <b>{selectedKpIds.length}</b> 讲 · 共 <b>{selectedKpQuestions.length}</b> 题
-              </div>
-              <div className="stickySelectionActions">
-                <button
-                  type="button"
-                  className="btn sm ghost"
-                  onClick={() => setSelectedKpIds([])}
-                >
-                  清空
-                </button>
+              <div className="settingsActions">
                 <button
                   type="button"
                   className="btn sm primary"
-                  disabled={selectedKpQuestions.length === 0}
-                  onClick={startSelectedKps}
+                  disabled={bankQuestions.length === 0}
+                  onClick={() => startBankPractice()}
                 >
-                  <span>合并开练</span>
-                  <ChevronRightIcon size={14} />
+                  <PlayIcon size={13} />
+                  <span>全部重练（{bankQuestions.length} 题）</span>
+                </button>
+                {bankQuestions.length > 10 && (
+                  <button
+                    type="button"
+                    className="btn sm soft"
+                    onClick={() => startBankPractice(10)}
+                  >
+                    先练 10 题
+                  </button>
+                )}
+                {bankQuestions.length > 20 && (
+                  <button
+                    type="button"
+                    className="btn sm soft"
+                    onClick={() => startBankPractice(20)}
+                  >
+                    先练 20 题
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn sm ai"
+                  disabled={bankQuestions.length === 0}
+                  onClick={handleCopyBankReview}
+                >
+                  <SparklesIcon size={14} />
+                  <span>复制 AI 复盘</span>
                 </button>
               </div>
             </div>
-          )}
-        </section>
-      ) : (
-        <section aria-label="错题与笔记集">
-          <div className="sectionCard bankHeaderCard">
-            <div className="pillTabs">
-              {(
-                [
-                  ['all_wrong', `全部错题 (${bankCounts.allWrong})`],
-                  ['wrong_only', `错选 (${bankCounts.wrongOnly})`],
-                  ['omission_only', `少选 (${bankCounts.omissionOnly})`],
-                  ['with_notes', `笔记题 (${bankCounts.withNotes})`],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`pillTab${bankFilter === key ? ' active' : ''}`}
-                  onClick={() => setBankFilter(key)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
 
-            <div className="settingsActions">
-              <button
-                type="button"
-                className="btn sm primary"
-                disabled={bankQuestions.length === 0}
-                onClick={() => startBankPractice()}
-              >
-                <PlayIcon size={13} />
-                <span>全部重练（{bankQuestions.length} 题）</span>
-              </button>
-              {bankQuestions.length > 10 && (
-                <button
-                  type="button"
-                  className="btn sm soft"
-                  onClick={() => startBankPractice(10)}
-                >
-                  先练 10 题
-                </button>
-              )}
-              {bankQuestions.length > 20 && (
-                <button
-                  type="button"
-                  className="btn sm soft"
-                  onClick={() => startBankPractice(20)}
-                >
-                  先练 20 题
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn sm ai"
-                disabled={bankQuestions.length === 0}
-                onClick={handleCopyBankReview}
-              >
-                <SparklesIcon size={14} />
-                <span>复制 AI 复盘</span>
-              </button>
-            </div>
-          </div>
-
-          {bankQuestions.length === 0 ? (
-            <div className="emptyState" style={{ marginTop: 14 }}>
-              目前还没有符合条件的题目。去刷一组真题，你的错题与思考笔记会自动沉淀在这里！
-            </div>
-          ) : (
-            <div className="bankList">
-              {bankQuestions.slice(0, 60).map((q) => {
-                const st = stats.get(q.canonicalId)
-                const note = progress.questionNotes[String(q.canonicalId)]?.text?.trim()
-                return (
-                  <article key={q.id} className="bankItem">
-                    <div className="bankItemHead">
-                      <div className="bankHeadLeft">
-                        <span
-                          className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}
-                        >
-                          {q.type === 'multiple_choice' ? '多选' : '单选'}
-                        </span>
-                        <span className="bankSource">{q.sourceLabel}</span>
+            {bankQuestions.length === 0 ? (
+              <div className="emptyState" style={{ marginTop: 14 }}>
+                目前还没有符合条件的题目。去刷一组真题，你的错题与思考笔记会自动沉淀在这里！
+              </div>
+            ) : (
+              <div className="bankList">
+                {bankQuestions.slice(0, 60).map((q) => {
+                  const st = stats.get(q.canonicalId)
+                  const note = progress.questionNotes[String(q.canonicalId)]?.text?.trim()
+                  return (
+                    <article key={q.id} className="bankItem">
+                      <div className="bankItemHead">
+                        <div className="bankHeadLeft">
+                          <span
+                            className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}
+                          >
+                            {q.type === 'multiple_choice' ? '多选' : '单选'}
+                          </span>
+                          <span className="bankSource">{q.sourceLabel}</span>
+                        </div>
+                        {st && (
+                          <span className="bankStatText">
+                            作答 {st.attemptCount} 次 · 错 {st.wrongCount}
+                            {st.omissionCount > 0 ? ` · 少选 ${st.omissionCount}` : ''}
+                          </span>
+                        )}
                       </div>
-                      {st && (
-                        <span className="bankStatText">
-                          作答 {st.attemptCount} 次 · 错 {st.wrongCount}
-                          {st.omissionCount > 0 ? ` · 少选 ${st.omissionCount}` : ''}
-                        </span>
+                      <div className="bankStem">{q.stem}</div>
+                      {note && (
+                        <div className="bankNotePreview">
+                          <EditNoteIcon size={13} className="bankNoteIcon" />
+                          <span>{note}</span>
+                        </div>
                       )}
-                    </div>
-                    <div className="bankStem">{q.stem}</div>
-                    {note && (
-                      <div className="bankNotePreview">
-                        <EditNoteIcon size={13} className="bankNoteIcon" />
-                        <span>{note}</span>
-                      </div>
-                    )}
-                  </article>
-                )
-              })}
-              {bankQuestions.length > 60 && (
-                <div className="emptyState">
-                  仅预览前 60 题，点击上方「全部重练」可练习全部 {bankQuestions.length} 题。
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
+                    </article>
+                  )
+                })}
+                {bankQuestions.length > 60 && (
+                  <div className="emptyState">
+                    仅预览前 60 题，点击上方「全部重练」可练习全部 {bankQuestions.length} 题。
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
     </main>
   )
 }

@@ -8,30 +8,66 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
+| 应用版本 | `v1.2.0`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
-| 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（独立孤儿分支，仅存 `progress.json`，写同步不触发 Pages 重建） |
-| 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Service Worker + Vitest |
-| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入）：<br>• `fire_technical`：600 题（597 可出题，3 题隔离：`902665`/`903008`/`903062`；含 2026 年真题 100 题 `903662`–`903761` 及 3 条原卷校订提示；`sha: feb6f5ce3881`），161 个讲义考点<br>• `fire_comprehensive`：600 题（600 可出题；含 2026 年真题 100 题 `903762`–`903861`；`sha: 4070108bd654`），97 个讲义考点 |
-| 核心源码 | [App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[scoring.ts](../src/lib/scoring.ts)、[merge.ts](../src/lib/merge.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[app.css](../src/styles/app.css) |
+| 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（独立孤儿分支，存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
+| 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 |
+| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入）：<br>• `fire_technical`：600 题（597 可出题，3 题隔离：`902665`/`903008`/`903062`；含 2026 年真题 100 题 `903662`–`903761` 及 3 条原卷校订提示；`sha: feb6f5ce3881`），161 个讲义考点（含 6 个暂无真题关联考点）<br>• `fire_comprehensive`：600 题（600 可出题；含 2026 年真题 100 题 `903762`–`903861`；`sha: 4070108bd654`），97 个讲义考点（含 2 个暂无真题关联考点） |
+| 核心源码 | [App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[QuestionStem.tsx](../src/components/QuestionStem.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[crypto.ts](../src/lib/crypto.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[merge.ts](../src/lib/merge.ts)、[packLoader.ts](../src/lib/packLoader.ts)、[scoring.ts](../src/lib/scoring.ts)、[stats.ts](../src/lib/stats.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[app.css](../src/styles/app.css)、[sw.js](../public/sw.js)、[theme-init.js](../public/theme-init.js) |
+| 自动化测试 | [scoring.test.ts](../src/__tests__/scoring.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[prompt.test.ts](../src/__tests__/prompt.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[data.test.ts](../src/__tests__/data.test.ts)、[sw.test.ts](../src/__tests__/sw.test.ts) |
 | 协作规则 | [AGENTS.md](../AGENTS.md)（约定每次迭代与提交推送前自动同步更新开发日志、题库摘要与构建测试校验） |
 
 ---
 
 ## 关键架构决策（后续改动请保持一致）
 
-1. **纯静态离线优先、去 ChatGPT / 去云后端化**：不引入独立后端服务或数据库，所有刷题、草稿、判分与笔记均在本地浏览器（IndexedDB，辅以 `localStorage` 镜像）完成；AI 复盘统一采用「一键复制结构化 Markdown」解耦。
-2. **数据预扁平化**：题库按科目存放在 `public/data/*.json`（由 `public/data/manifest.json` 索引），导出时已展开同题身份 `canonicalId`、多解集合 `acceptedAnswerSets`、争议/截断 `notice`、隔离标记 `isolated` 和讲义考点关联 `kpIds`，前端不背负复杂关系查询。
-3. **清爽学院风双主题与多端响应式布局**：
-   - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好持久化在 `LocalSettings`，[index.html](../index.html) 首帧内联脚本防闪烁）。
-   - 主导航断点 `768px`：`< 768px` 为原生底部毛玻璃 `TabBar`（学习 / 记录 / 设置）；`>= 768px` 为居中胶囊式顶栏 + 右侧静默云同步图标与主题切换。
-   - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 题卡抽屉 + `visualViewport` 软键盘避让；`>= 960px` 为左右分栏（切题「上一题 / 下一题」置于左侧题目卡片底部以缩短动线，右侧伴学栏专注答题卡、思路笔记与交卷/复盘）。
-   - 选项排除统一采用**双击选项**（300ms 检测且原子恢复原选中状态，零单击延迟）与**桌面右键**。
-4. **无损双向同步**：通过 GitHub Contents API v3 读写 `sync` 分支 `progress.json`；[merge.ts](../src/lib/merge.ts) 按时间戳与轮次 ID 确定性合并（已结算记录不可回退为进行中、删除使用 `deletedRunIds` 墓碑、冲突 409 自动拉取重试），Fine-grained PAT 仅存本机 `LocalSettings`，不上传不导出。
-5. **不触发冗余 CI**：`deploy.yml` 仅监听 `main` 分支，确保每次 `sync` 分支同步提交不会触发 GitHub Pages 构建。
+1. **纯静态离线优先、去 ChatGPT / 去云后端化**：不引入独立后端服务或数据库，所有刷题、草稿、判分与笔记均在本地浏览器完成；AI 复盘统一采用「一键复制结构化 Markdown」解耦。
+2. **数据预扁平化与运行时校验**：题库按科目存放在 `public/data/*.json`（由 `public/data/manifest.json` 索引），导出时已展开 `canonicalId`、`acceptedAnswerSets`、`notice`、`isolated` 和 `kpIds`；[packLoader.ts](../src/lib/packLoader.ts) 加载时执行结构校验与 12 位 SHA-256 完整性核验，且由 [data.test.ts](../src/__tests__/data.test.ts) 在测试阶段全量回归。
+3. **客户端端到端加密与凭证 `localStorage` 隔离**：
+   - 云同步通过 [crypto.ts](../src/lib/crypto.ts) 强制使用 **PBKDF2-HMAC-SHA256（210,000 次迭代）+ AES-256-GCM** 在本地加密 `SyncableProgress` 后再上传至 GitHub `sync` 分支；遇到历史未加密明文会自动拉取合并并以密文覆写。
+   - GitHub Fine-grained PAT 与加密口令（`SyncCredentials`）**仅保存于本机 IndexedDB 专属键 `sync-creds-v1`**（一次填写长期免重输、不随本地备份导出），严禁写入 `localStorage`；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除历史遗留的 `localStorage['learnloop:settings-v1']`，并将旧版 IndexedDB `settings-v1` 中的 `githubToken` 自动迁移至 `sync-creds-v1` 后净化原记录。
+   - [index.html](../index.html) 启用严格 CSP（移除所有内联脚本，外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src 'self' https://api.github.com`）与 `Referrer-Policy: no-referrer`。
+4. **本地耐久存储与防抖队列**：[storage.ts](../src/lib/storage.ts) 缓存单实例 `IDBDatabase` Promise、使用按 key 合并的串行写入队列与单调递增 `revision` 信封避免并发乱序覆盖；刷题笔记在 [PracticeView.tsx](../src/components/PracticeView.tsx) 采用本地即时状态 + 350ms 防抖落盘（切题/交卷/失焦/卸载自动 flush），双端持久化均失败时向用户明确报错。
+5. **清爽学院风双主题与多端响应式布局**：
+   - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`）。
+   - 主导航断点 `768px`：`< 768px` 为原生底部毛玻璃 `TabBar`；`>= 768px` 为居中胶囊式顶栏 + 右侧会话同步与主题切换按钮（均满足触控尺寸与对比度）。
+   - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 模态题卡抽屉 + 切题 `window.scrollTo` 回顶；`>= 960px` 为左右分栏（切题重置 `.readingPane.scrollTop`）。
+6. **确定性可交换合并与构建注入式离线冷启动**：
+   - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，并对所有时间戳相等分支引入确定性内容 tie-breaker，保证 `merge(A, B)` 严格等于 `merge(B, A)`。
+   - [vite.config.ts](../vite.config.ts) 在构建结束时扫描 `dist/assets/` 的 JS/CSS 产物自动注入 [sw.js](../public/sw.js) 预缓存列表；SW 仅清理自身 `learnloop-pwa-` 前缀缓存，不干扰同 Origin 其他项目。
+7. **不触发冗余 CI**：[deploy.yml](../.github/workflows/deploy.yml) 仅监听 `main` 分支，并在 CI 中执行 `npm audit --omit=dev` 生产依赖审计。
 
 ---
 
 ## 迭代记录
+
+### 2026-11-29 · v1.2.0 全量安全审计与质量专项修复（P0–P3 共 18 项）
+
+- **P0 安全架构加固**：
+  - 新增 [crypto.ts](../src/lib/crypto.ts)，在 [githubSync.ts](../src/lib/githubSync.ts) 中强制要求至少 8 位口令进行 PBKDF2-SHA256 + AES-256-GCM 端到端加密同步；支持向后读取历史明文并立即升级覆写为密文，连接测试自动识别公开仓库并提示加密保护与历史清理建议。
+  - 彻底将 `githubToken` 与 `syncPassphrase` 从 `localStorage` 与 `LocalSettings` 中剥离，改用本机 IndexedDB 专属键 `sync-creds-v1` 持久化（一次配置免重输、绝不写 `localStorage`、不随备份导出）；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除同源 `localStorage['learnloop:settings-v1']` 并将旧 IDB Token 迁移净化。
+  - 为 [index.html](../index.html) 启用严格 CSP 与 `no-referrer` 策略，移除首帧内联脚本改为外置 `./theme-init.js`。
+- **P1 高频 UI/交互修复**：
+  - 修复 [app.css](../src/styles/app.css) 中通用 `.btn:hover` 覆盖 `.btn.primary` 导致桌面端悬停文字几乎不可见的问题，同步稳固 `.btn.ai` 与 `.btn.dangerGhost` 悬停规则。
+  - 修复 [PracticeView.tsx](../src/components/PracticeView.tsx) 移动端切题不回顶问题，通过 `getComputedStyle(readingPane).overflowY` 动态判断滚动容器并在移动端执行 `window.scrollTo({ top: 0 })`。
+- **P2 可靠性、统计与依赖修复**：
+  - 升级 [vite.config.ts](../vite.config.ts) 与 [sw.js](../public/sw.js)，构建时自动扫描注入 `dist/assets/*.js` 与 `*.css` 至预缓存清单，保证首次添加主屏幕后离线冷启动完整可用。
+  - 重构 [SettingsView.tsx](../src/components/SettingsView.tsx) 状态同步模型，拆离 `syncForm` / `credForm` 与脏标记，彻底消除旧草稿保存时回退顶栏刚切换主题或默认模式的问题。
+  - 修复 [HistoryView.tsx](../src/components/HistoryView.tsx)「累计作答」口径（改为统计 `selected.length > 0` 的实际作答题数）。
+  - 升级 `vitest` 至 `^4.1.12` 修复 `@vitest/mocker` 与 `tinypool` 安全漏洞，并在 CI 中新增 `npm audit --omit=dev`。
+  - 重构 [storage.ts](../src/lib/storage.ts) 单实例 IDB 连接缓存、按 key 合并串行队列、单调 `revision` 择新与双写失败显式报错，并在 [PracticeView.tsx](../src/components/PracticeView.tsx) 为笔记编辑器增加 350ms 防抖与切题/交卷/失焦自动 flush。
+  - `DraftItem` 新增独立 `noteUpdatedAt`，在 [App.tsx](../src/App.tsx) 与 [merge.ts](../src/lib/merge.ts) 中避免改选选项污染笔记时间戳。
+  - 为 [packLoader.ts](../src/lib/packLoader.ts) 补全 manifest 与科目包运行时结构/SHA-256 校验，并新增 [data.test.ts](../src/__tests__/data.test.ts) 全量自动化检验。
+  - 重新按 [icon.svg](../public/icons/icon.svg) 视觉渲染新版靛蓝渐变书本图标 `icon-192.png`、`icon-512.png` 与 `apple-touch-icon.png`。
+- **P3 健壮性、无障碍、语义与文档同步**：
+  - 拆分 [App.tsx](../src/App.tsx) 本地水合与题库加载状态，manifest 或题库失败时提供清晰错误卡片与「重新加载题库」恢复按钮。
+  - 在 [merge.ts](../src/lib/merge.ts) 中补齐同时间戳不同内容的 UTF-16 确定性 tie-breaker，严格满足交换律。
+  - 补全选项 `aria-pressed`、导航 `aria-current`、首页 `tablist`/`tabpanel` 关联、抽屉与灯箱 `role="dialog"` / `aria-modal` / Escape 关闭 / 焦点管理；提升 `--dim` 与 `--brand-grad` 对比度并将 `.iconToolBtn` 触控目标提升至 `44×44px`。
+  - 区分完整 120 分整卷「官方及格线 72 分」与其他范围「本轮 60% 参考线」；`sw.js` 仅清理 `learnloop-pwa-` 前缀缓存；同步升级 `package.json` 至 `1.2.0` 与 [README.md](../README.md)。
+- **验证记录**：
+  - `npm audit` 与 `npm audit --omit=dev` 均显示 `0 vulnerabilities`。
+  - Vitest 7 个测试文件 / 20 项测试用例全部通过；`tsc --noEmit && vite build` 零错误通过，实检 `dist/sw.js` 已注入构建资产、`dist/index.html` 无内联脚本。
+  - 本地 `vite preview` 真实浏览器验证（`1280×840` 桌面端与 `390×844` 移动端）：全页加载零控制台/CSP 报错；桌面主按钮悬停保持渐变与白字清晰可见；设置页顶栏切暗夜主题后保存不回退；移动端第 1 题向下滚动后切题第 2 题 `<article>` 回到顶部 `y=80`；答题卡抽屉具有 `role="dialog"` 与 `aria-modal="true"`。
 
 ### 2026-11-29 · v1.1.0 清爽学院风 UI 重塑、2026 真题入库与交互打磨（`main@0279fd8`..`main@61bc381`）
 
@@ -71,10 +107,10 @@
 
 ## 已知边界与后续待办
 
-- **待实机/真实同步验证**：
-  - [ ] iPhone 实机 Safari「添加到主屏幕」后的离线启动、软键盘弹出与剪贴板复制手感确认。
-  - [ ] 填入真实 Fine-grained PAT 后，在 iPhone 与 Windows 间完成一次端到端 `sync` 分支双向合并同步验证。
+- **待用户手工清理或实机验证**：
+  - [ ] 若之前已向公开仓库 `sync` 分支同步过未加密的 `progress.json`，请先删除并重建干净的孤儿 `sync` 分支（或改用私有仓库），并重新生成 / 轮换 Fine-grained PAT。
+  - [ ] iPhone 实机 Safari「添加到主屏幕」后的首次离线冷启动、新品牌图标展示、软键盘弹出与剪贴板复制手感确认。
+  - [ ] 填入 Fine-grained PAT 与 ≥8 位加密口令后，在 iPhone 与 Windows 间完成一次端到端 AES-256-GCM 双向合并同步验证。
 - **后续可按需扩展（保持极简，用得到再做）**：
-  - [ ] 若一消新增题图或补齐 3 道隔离题（`902665`、`903008`、`903062`），更新 `public/data/fire_technical.json` 与 `manifest.json` 的 `sha` 即可，前端已内置题图展示与点击放大灯箱。
+  - [ ] 若一消新增题图或补齐 3 道隔离题（`902665`、`903008`、`903062`），同步补齐对应孤立考点真题映射并更新 `public/data/fire_technical.json` 与 `manifest.json` 的 `sha` 即可，前端与 [data.test.ts](../src/__tests__/data.test.ts) 会自动核验。
   - [ ] 如需导入其他科目（如注安或一消案例），按 `public/data/manifest.json` 的科目包格式新增 JSON 文件，无需改核心流程。
-  - [ ] 后续可根据实际刷题反馈微调 Windows 快捷键、分栏宽度比例或 AI 复盘默认提示词。

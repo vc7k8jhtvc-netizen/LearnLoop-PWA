@@ -1,4 +1,4 @@
-import type { LocalSettings, SyncableProgress } from '../types'
+import type { LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
 import { createEmptyProgress } from './merge'
 
 const DB_NAME = 'learnloop-pwa-db'
@@ -6,24 +6,97 @@ const DB_VERSION = 1
 const STORE_NAME = 'kv'
 const PROGRESS_KEY = 'progress-v1'
 const SETTINGS_KEY = 'settings-v1'
+const SYNC_CREDS_KEY = 'sync-creds-v1'
+
+export const THEME_LOCAL_KEY = 'learnloop:theme'
+export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
+const PROGRESS_LOCAL_KEY = `learnloop:${PROGRESS_KEY}`
+const DELETE_SENTINEL = Symbol('delete')
 
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   githubOwner: 'vc7k8jhtvc-netizen',
   githubRepo: 'LearnLoop-PWA',
   githubBranch: 'sync',
   githubPath: 'progress.json',
-  githubToken: '',
   autoSyncOnSubmit: true,
   defaultMode: 'exam',
   theme: 'light',
 }
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB unavailable'))
-      return
+interface StorageEnvelope<T> {
+  __v: 1
+  revision: number
+  savedAt: number
+  data: T
+}
+
+export interface SaveProgressResult {
+  idbSaved: boolean
+  localSaved: boolean
+  revision: number
+}
+
+let dbPromise: Promise<IDBDatabase> | null = null
+let currentRevision = 0
+
+interface PendingWrite {
+  value: unknown
+  resolve: (res: SaveProgressResult) => void
+  reject: (err: Error) => void
+}
+
+const pendingWrites = new Map<string, PendingWrite[]>()
+let writeLoopRunning = false
+
+function isEnvelope<T>(raw: unknown): raw is StorageEnvelope<T> {
+  if (!raw || typeof raw !== 'object') return false
+  const obj = raw as Record<string, unknown>
+  return (
+    obj.__v === 1 &&
+    typeof obj.revision === 'number' &&
+    typeof obj.savedAt === 'number' &&
+    'data' in obj
+  )
+}
+
+function unwrapEnvelope<T>(raw: unknown): {
+  data: T
+  revision: number
+  savedAt: number
+  wrapped: boolean
+} | null {
+  if (raw === undefined || raw === null) return null
+  if (isEnvelope<T>(raw)) {
+    return {
+      data: raw.data,
+      revision: raw.revision,
+      savedAt: raw.savedAt,
+      wrapped: true,
     }
+  }
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>
+    return {
+      data: raw as T,
+      revision: 0,
+      savedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : 0,
+      wrapped: false,
+    }
+  }
+  return null
+}
+
+function hasIndexedDb(): boolean {
+  return typeof indexedDB !== 'undefined'
+}
+
+function openDb(): Promise<IDBDatabase> {
+  if (!hasIndexedDb()) {
+    return Promise.reject(new Error('IndexedDB unavailable'))
+  }
+  if (dbPromise) return dbPromise
+
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
     req.onupgradeneeded = () => {
       const db = req.result
@@ -31,83 +104,429 @@ function openDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME)
       }
     }
+    req.onsuccess = () => {
+      const db = req.result
+      db.onclose = () => {
+        dbPromise = null
+      }
+      db.onversionchange = () => {
+        db.close()
+        dbPromise = null
+      }
+      resolve(db)
+    }
+    req.onerror = () => {
+      dbPromise = null
+      reject(req.error ?? new Error('IndexedDB open failed'))
+    }
+    req.onblocked = () => {
+      dbPromise = null
+      reject(new Error('IndexedDB open blocked'))
+    }
+  })
+
+  return dbPromise
+}
+
+async function idbGetRaw(key: string): Promise<unknown> {
+  if (!hasIndexedDb()) return undefined
+  const db = await openDb()
+  return new Promise<unknown>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly')
+    const req = tx.objectStore(STORE_NAME).get(key)
     req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'))
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB read failed'))
   })
 }
 
-async function idbGet<T>(key: string): Promise<T | undefined> {
+async function idbPutRaw(key: string, value: unknown): Promise<void> {
+  if (!hasIndexedDb()) {
+    throw new Error('IndexedDB unavailable')
+  }
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.objectStore(STORE_NAME).put(value, key)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'))
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'))
+  })
+}
+
+async function idbDeleteRaw(key: string): Promise<void> {
+  if (!hasIndexedDb()) {
+    throw new Error('IndexedDB unavailable')
+  }
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.objectStore(STORE_NAME).delete(key)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'))
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB delete aborted'))
+  })
+}
+
+function readLocalStorageRaw(storageKey: string): unknown {
+  if (typeof localStorage === 'undefined') return undefined
   try {
-    const db = await openDb()
-    return await new Promise<T | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly')
-      const req = tx.objectStore(STORE_NAME).get(key)
-      req.onsuccess = () => resolve(req.result as T | undefined)
-      req.onerror = () => reject(req.error)
-    })
+    const raw = localStorage.getItem(storageKey)
+    return raw ? JSON.parse(raw) : undefined
   } catch {
-    try {
-      const raw = localStorage.getItem(`learnloop:${key}`)
-      return raw ? (JSON.parse(raw) as T) : undefined
-    } catch {
-      return undefined
+    return undefined
+  }
+}
+
+function writeLocalStorageRaw(storageKey: string, value: unknown): boolean {
+  if (typeof localStorage === 'undefined') return false
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(value))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function persistThemePreference(theme: ThemeMode): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(THEME_LOCAL_KEY, theme)
+  } catch {
+    // Ignore storage quota issues for lightweight theme hint
+  }
+}
+
+function sanitizeProgressSnapshot(raw: unknown): SyncableProgress | null {
+  if (!raw || typeof raw !== 'object') return null
+  const stored = raw as Partial<SyncableProgress>
+  if (stored.schemaVersion !== 1) return null
+  return {
+    schemaVersion: 1,
+    updatedAt: typeof stored.updatedAt === 'number' ? stored.updatedAt : 0,
+    activeRuns: stored.activeRuns && typeof stored.activeRuns === 'object' ? stored.activeRuns : {},
+    settledRuns:
+      stored.settledRuns && typeof stored.settledRuns === 'object' ? stored.settledRuns : {},
+    deletedRunIds:
+      stored.deletedRunIds && typeof stored.deletedRunIds === 'object' ? stored.deletedRunIds : {},
+    questionNotes:
+      stored.questionNotes && typeof stored.questionNotes === 'object' ? stored.questionNotes : {},
+    ...(stored.promptTemplate && typeof stored.promptTemplate.text === 'string'
+      ? { promptTemplate: stored.promptTemplate }
+      : {}),
+  }
+}
+
+export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const theme: ThemeMode = obj.theme === 'dark' ? 'dark' : 'light'
+  const defaultMode = obj.defaultMode === 'study' ? 'study' : 'exam'
+  return {
+    githubOwner:
+      typeof obj.githubOwner === 'string' && obj.githubOwner.trim()
+        ? obj.githubOwner.trim()
+        : DEFAULT_LOCAL_SETTINGS.githubOwner,
+    githubRepo:
+      typeof obj.githubRepo === 'string' && obj.githubRepo.trim()
+        ? obj.githubRepo.trim()
+        : DEFAULT_LOCAL_SETTINGS.githubRepo,
+    githubBranch:
+      typeof obj.githubBranch === 'string' && obj.githubBranch.trim()
+        ? obj.githubBranch.trim()
+        : DEFAULT_LOCAL_SETTINGS.githubBranch,
+    githubPath:
+      typeof obj.githubPath === 'string' && obj.githubPath.trim()
+        ? obj.githubPath.trim()
+        : DEFAULT_LOCAL_SETTINGS.githubPath,
+    autoSyncOnSubmit:
+      typeof obj.autoSyncOnSubmit === 'boolean'
+        ? obj.autoSyncOnSubmit
+        : DEFAULT_LOCAL_SETTINGS.autoSyncOnSubmit,
+    defaultMode,
+    theme,
+    ...(typeof obj.lastSyncedAt === 'number' && Number.isFinite(obj.lastSyncedAt)
+      ? { lastSyncedAt: obj.lastSyncedAt }
+      : {}),
+  }
+}
+
+function sanitizeCredentials(raw: unknown): SyncCredentials {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  return {
+    githubToken: typeof obj.githubToken === 'string' ? obj.githubToken.trim() : '',
+    syncPassphrase: typeof obj.syncPassphrase === 'string' ? obj.syncPassphrase : '',
+  }
+}
+
+function pickNewerCandidate<T>(
+  candidates: Array<{
+    data: T
+    revision: number
+    updatedAt: number
+    savedAt: number
+  }>,
+): { data: T; revision: number } | null {
+  if (candidates.length === 0) return null
+  candidates.sort((a, b) => {
+    if (a.revision !== b.revision) return b.revision - a.revision
+    if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt
+    return b.savedAt - a.savedAt
+  })
+  return { data: candidates[0].data, revision: candidates[0].revision }
+}
+
+async function flushWriteQueue(): Promise<void> {
+  if (writeLoopRunning) return
+  writeLoopRunning = true
+  try {
+    while (pendingWrites.size > 0) {
+      const entries = Array.from(pendingWrites.entries())
+      pendingWrites.clear()
+      for (const [key, batch] of entries) {
+        const latest = batch[batch.length - 1]
+        currentRevision += 1
+        const revision = currentRevision
+        const isDelete = latest.value === DELETE_SENTINEL
+
+        let idbSaved = false
+        let localSaved = false
+        let idbError: unknown = null
+
+        try {
+          if (isDelete) {
+            await idbDeleteRaw(key)
+          } else {
+            const envelope: StorageEnvelope<unknown> = {
+              __v: 1,
+              revision,
+              savedAt: Date.now(),
+              data: latest.value,
+            }
+            await idbPutRaw(key, envelope)
+          }
+          idbSaved = true
+        } catch (err) {
+          idbError = err
+        }
+
+        if (key === PROGRESS_KEY && !isDelete) {
+          const envelope: StorageEnvelope<unknown> = {
+            __v: 1,
+            revision,
+            savedAt: Date.now(),
+            data: latest.value,
+          }
+          localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
+        } else if (key === SETTINGS_KEY && !isDelete) {
+          const settings = sanitizeSettingsForStorage(latest.value)
+          persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')
+          // Never mirror settings objects to localStorage; allow fallback only if IDB is absent
+          if (!hasIndexedDb()) {
+            localSaved = true
+          }
+        }
+        // SYNC_CREDS_KEY is strictly IndexedDB-only and NEVER written to localStorage
+
+        const succeeded =
+          key === PROGRESS_KEY
+            ? idbSaved || localSaved
+            : key === SYNC_CREDS_KEY
+              ? idbSaved || !hasIndexedDb()
+              : idbSaved || !hasIndexedDb()
+
+        if (!succeeded) {
+          const detail =
+            idbError instanceof Error && idbError.message !== 'IndexedDB unavailable'
+              ? `：${idbError.message}`
+              : ''
+          const err = new Error(
+            `无法将学习数据保存到本地浏览器存储，请检查浏览器存储空间与权限${detail}`,
+          )
+          for (const item of batch) item.reject(err)
+        } else {
+          const result: SaveProgressResult = { idbSaved, localSaved, revision }
+          for (const item of batch) item.resolve(result)
+        }
+      }
+    }
+  } finally {
+    writeLoopRunning = false
+    if (pendingWrites.size > 0) {
+      void flushWriteQueue()
     }
   }
 }
 
-async function idbSet<T>(key: string, value: T): Promise<void> {
-  try {
-    const db = await openDb()
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite')
-      tx.objectStore(STORE_NAME).put(value, key)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error)
-    })
-  } catch {
-    // Fallback below
-  }
-  try {
-    localStorage.setItem(`learnloop:${key}`, JSON.stringify(value))
-  } catch {
-    // Ignore quota errors on secondary mirror
-  }
+function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> {
+  return new Promise<SaveProgressResult>((resolve, reject) => {
+    const queue = pendingWrites.get(key) ?? []
+    queue.push({ value, resolve, reject })
+    pendingWrites.set(key, queue)
+    void flushWriteQueue()
+  })
 }
 
 export async function loadProgress(): Promise<SyncableProgress> {
-  const stored = await idbGet<SyncableProgress>(PROGRESS_KEY)
-  if (stored && stored.schemaVersion === 1) {
-    return {
-      schemaVersion: 1,
-      updatedAt: stored.updatedAt ?? 0,
-      activeRuns: stored.activeRuns ?? {},
-      settledRuns: stored.settledRuns ?? {},
-      deletedRunIds: stored.deletedRunIds ?? {},
-      questionNotes: stored.questionNotes ?? {},
-      ...(stored.promptTemplate ? { promptTemplate: stored.promptTemplate } : {}),
+  const candidates: Array<{
+    data: SyncableProgress
+    revision: number
+    updatedAt: number
+    savedAt: number
+  }> = []
+
+  try {
+    const idbRaw = await idbGetRaw(PROGRESS_KEY)
+    const unwrapped = unwrapEnvelope<unknown>(idbRaw)
+    if (unwrapped) {
+      const valid = sanitizeProgressSnapshot(unwrapped.data)
+      if (valid) {
+        candidates.push({
+          data: valid,
+          revision: unwrapped.revision,
+          updatedAt: valid.updatedAt,
+          savedAt: unwrapped.savedAt,
+        })
+      }
     }
+  } catch {
+    // Fall back to localStorage mirror below
+  }
+
+  const localRaw = readLocalStorageRaw(PROGRESS_LOCAL_KEY)
+  const localUnwrapped = unwrapEnvelope<unknown>(localRaw)
+  if (localUnwrapped) {
+    const valid = sanitizeProgressSnapshot(localUnwrapped.data)
+    if (valid) {
+      candidates.push({
+        data: valid,
+        revision: localUnwrapped.revision,
+        updatedAt: valid.updatedAt,
+        savedAt: localUnwrapped.savedAt,
+      })
+    }
+  }
+
+  const winner = pickNewerCandidate(candidates)
+  if (winner) {
+    currentRevision = Math.max(currentRevision, winner.revision)
+    return winner.data
   }
   return createEmptyProgress()
 }
 
-export async function saveProgress(progress: SyncableProgress): Promise<void> {
-  await idbSet(PROGRESS_KEY, progress)
+export async function saveProgress(progress: SyncableProgress): Promise<SaveProgressResult> {
+  return enqueueWrite(PROGRESS_KEY, progress)
+}
+
+export async function loadSyncCredentials(): Promise<SyncCredentials> {
+  try {
+    const idbRaw = await idbGetRaw(SYNC_CREDS_KEY)
+    const unwrapped = unwrapEnvelope<unknown>(idbRaw)
+    if (unwrapped) {
+      currentRevision = Math.max(currentRevision, unwrapped.revision)
+      return sanitizeCredentials(unwrapped.data)
+    }
+  } catch {
+    // Fall back to empty credentials if IndexedDB is unavailable
+  }
+  return { githubToken: '', syncPassphrase: '' }
+}
+
+export async function saveSyncCredentials(creds: SyncCredentials): Promise<void> {
+  const clean = sanitizeCredentials(creds)
+  if (!clean.githubToken && !clean.syncPassphrase) {
+    await enqueueWrite(SYNC_CREDS_KEY, DELETE_SENTINEL)
+    return
+  }
+  await enqueueWrite(SYNC_CREDS_KEY, clean)
+}
+
+export async function clearSyncCredentials(): Promise<void> {
+  await enqueueWrite(SYNC_CREDS_KEY, DELETE_SENTINEL)
 }
 
 export async function loadSettings(): Promise<LocalSettings> {
-  const stored = await idbGet<Partial<LocalSettings>>(SETTINGS_KEY)
-  return {
-    ...DEFAULT_LOCAL_SETTINGS,
-    ...(stored ?? {}),
+  let migratedTheme: ThemeMode | undefined
+
+  // Purge legacy localStorage settings blob that could previously hold githubToken
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_LOCAL_KEY)
+      if (legacyRaw !== null) {
+        try {
+          const parsed = JSON.parse(legacyRaw) as Record<string, unknown> | null
+          if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
+            migratedTheme = parsed.theme
+          }
+        } catch {
+          // Ignore malformed legacy entry; purge it unconditionally
+        }
+        localStorage.removeItem(LEGACY_SETTINGS_LOCAL_KEY)
+      }
+      const storedTheme = localStorage.getItem(THEME_LOCAL_KEY)
+      if (storedTheme === 'dark' || storedTheme === 'light') {
+        migratedTheme = storedTheme
+      }
+    } catch {
+      // Ignore restricted storage access
+    }
   }
+
+  let settings = {
+    ...DEFAULT_LOCAL_SETTINGS,
+    ...(migratedTheme ? { theme: migratedTheme } : {}),
+  }
+
+  try {
+    const idbRaw = await idbGetRaw(SETTINGS_KEY)
+    const unwrapped = unwrapEnvelope<Record<string, unknown>>(idbRaw)
+    if (unwrapped) {
+      currentRevision = Math.max(currentRevision, unwrapped.revision)
+      const rawObj = unwrapped.data
+      const legacyToken =
+        rawObj && typeof rawObj.githubToken === 'string' ? rawObj.githubToken.trim() : ''
+      const hasLegacySecrets =
+        rawObj &&
+        typeof rawObj === 'object' &&
+        ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
+
+      if (legacyToken) {
+        const existingCreds = await loadSyncCredentials()
+        if (!existingCreds.githubToken) {
+          await saveSyncCredentials({
+            githubToken: legacyToken,
+            syncPassphrase: existingCreds.syncPassphrase,
+          }).catch(() => {})
+        }
+      }
+
+      settings = sanitizeSettingsForStorage(rawObj)
+      if (hasLegacySecrets || !unwrapped.wrapped) {
+        // Scrub legacy githubToken from settings-v1 after migration
+        await enqueueWrite(SETTINGS_KEY, settings).catch(() => {})
+      }
+    }
+  } catch {
+    // Ignore IDB read failure and use safe defaults + migrated theme
+  }
+
+  persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')
+  return settings
 }
 
 export async function saveSettings(settings: LocalSettings): Promise<void> {
-  await idbSet(SETTINGS_KEY, settings)
+  const clean = sanitizeSettingsForStorage(settings)
+  await enqueueWrite(SETTINGS_KEY, clean)
 }
 
 export function requestPersistentStorage(): void {
   if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
     void navigator.storage.persist().catch(() => {})
   }
+}
+
+export function resetStorageStateForTests(): void {
+  dbPromise = null
+  currentRevision = 0
+  pendingWrites.clear()
+  writeLoopRunning = false
 }

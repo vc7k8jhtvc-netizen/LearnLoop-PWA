@@ -37,18 +37,18 @@ export function HistoryView({
   }, [progress.settledRuns, filterSubject])
 
   const summary = useMemo(() => {
-    let totalQuestions = 0
+    let totalAnswered = 0
     let passedCount = 0
     let earnedSum = 0
     let maxSum = 0
     for (const r of runs) {
-      totalQuestions += r.items.length
+      totalAnswered += r.items.filter((it) => it.selected.length > 0).length
       earnedSum += r.totalScore
       maxSum += r.maxScore
       if (r.maxScore > 0 && r.totalScore / r.maxScore >= 0.6) passedCount += 1
     }
     const avgPct = maxSum > 0 ? Math.round((earnedSum / maxSum) * 100) : 0
-    return { count: runs.length, totalQuestions, passedCount, avgPct }
+    return { count: runs.length, totalAnswered, passedCount, avgPct }
   }, [runs])
 
   async function handleCopyWrong(run: SettledRun) {
@@ -120,7 +120,7 @@ export function HistoryView({
         <div className="summaryTile">
           <span className="summaryTileLabel">累计作答</span>
           <strong className="summaryTileValue">
-            {summary.totalQuestions}
+            {summary.totalAnswered}
             <small> 题</small>
           </strong>
         </div>
@@ -132,7 +132,7 @@ export function HistoryView({
           </strong>
         </div>
         <div className="summaryTile pass">
-          <span className="summaryTileLabel">达标次数 (≥60%)</span>
+          <span className="summaryTileLabel">达 60% 线次数</span>
           <strong className="summaryTileValue">
             {summary.passedCount}
             <small> 次</small>
@@ -141,9 +141,10 @@ export function HistoryView({
       </section>
 
       <div className="homeScopeBar">
-        <div className="pillTabs">
+        <div className="pillTabs" role="group" aria-label="按科目筛选记录">
           <button
             type="button"
+            aria-pressed={filterSubject === 'all'}
             className={`pillTab${filterSubject === 'all' ? ' active' : ''}`}
             onClick={() => setFilterSubject('all')}
           >
@@ -153,6 +154,7 @@ export function HistoryView({
             <button
               key={sub.code}
               type="button"
+              aria-pressed={filterSubject === sub.code}
               className={`pillTab${filterSubject === sub.code ? ' active' : ''}`}
               onClick={() => setFilterSubject(sub.code)}
             >

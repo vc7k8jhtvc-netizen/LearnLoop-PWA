@@ -33,13 +33,13 @@
   /* Ink */
   --ink: #171c2b;
   --ink-secondary: #434d63;
-  --muted: #64748b;
-  --dim: #94a3b8;
+  --muted: #5a677a;
+  --dim: #5b6b82;
 
   /* Brand Indigo & Accent Emerald */
   --brand: #4f46e5;
   --brand-hover: #4338ca;
-  --brand-grad: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  --brand-grad: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
   --brand-soft: #eef2ff;
   --brand-border: #c7d2fe;
   --brand-ink: #ffffff;
@@ -107,11 +107,11 @@
   --ink: #f1f5f9;
   --ink-secondary: #cbd5e1;
   --muted: #94a3b8;
-  --dim: #64748b;
+  --dim: #8a9bb5;
 
   --brand: #818cf8;
   --brand-hover: #6366f1;
-  --brand-grad: linear-gradient(135deg, #6366f1 0%, #818cf8 100%);
+  --brand-grad: linear-gradient(135deg, #4f46e5 0%, #5b52f0 100%);
   --brand-soft: rgba(99, 102, 241, 0.17);
   --brand-border: rgba(129, 140, 248, 0.42);
   --brand-ink: #ffffff;
@@ -254,7 +254,7 @@ button:not(:disabled):active {
 .topbarInner {
   max-width: 1120px;
   margin: 0 auto;
-  height: 58px;
+  height: 60px;
   padding: 0 max(16px, var(--safe-right)) 0 max(16px, var(--safe-left));
   display: flex;
   align-items: center;
@@ -341,10 +341,10 @@ button:not(:disabled):active {
   position: relative;
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 13px;
   background: var(--surface);
   color: var(--ink-secondary);
   box-shadow: var(--shadow-xs);
@@ -352,9 +352,9 @@ button:not(:disabled):active {
 }
 
 .iconToolBtn.sm {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
 }
 
 .syncIconBtn {
@@ -1365,19 +1365,28 @@ button:not(:disabled):active {
 .kpRow {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 14px 15px;
+  gap: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-xs);
-  cursor: pointer;
   transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
 }
 
 .kpRow.selected {
   border-color: var(--selected-border);
   background: var(--selected-bg);
+}
+
+.kpSelectBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  padding: 2px 0;
 }
 
 .kpCheck {
@@ -1588,7 +1597,7 @@ button:not(:disabled):active {
 .practiceBarInner {
   max-width: 1360px;
   margin: 0 auto;
-  height: 54px;
+  height: 58px;
   padding: 0 max(14px, var(--safe-right)) 0 max(12px, var(--safe-left));
   display: flex;
   align-items: center;
@@ -1865,6 +1874,16 @@ button:not(:disabled):active {
   margin-top: 16px;
 }
 
+.stemImageBtn {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
 .stemImage {
   display: block;
   max-width: 100%;
@@ -1872,7 +1891,6 @@ button:not(:disabled):active {
   border-radius: 14px;
   border: 1px solid var(--line);
   background: #ffffff;
-  cursor: zoom-in;
   object-fit: contain;
 }
 
@@ -2446,7 +2464,7 @@ button:not(:disabled):active {
 
   .practiceWorkspace {
     max-width: 1360px;
-    height: calc(100dvh - 57px);
+    height: calc(100dvh - 61px);
     padding: 0 20px;
     display: grid;
     grid-template-columns: minmax(0, 1.68fr) minmax(340px, 1fr);
@@ -2979,13 +2997,63 @@ button:not(:disabled):active {
   color: var(--ink-secondary);
 }
 
-.helpBox code {
+.sectionSub code,
+.helpBox code,
+.securityCallout code {
   padding: 1px 6px;
   border-radius: 6px;
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--brand);
   font-size: 11.5px;
+}
+
+.securityCallout {
+  margin-top: 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--omission-border);
+  border-radius: 13px;
+  background: var(--omission-bg);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.securityCallout strong {
+  color: var(--omission);
+}
+
+.promptTextarea {
+  min-height: 140px;
+}
+
+.errorStateCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border-color: var(--wrong-border);
+}
+
+.errorStateTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--wrong);
+}
+
+.errorStateDetail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.errorStateActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
 }
 
 .advancedRepoBox {
@@ -3037,11 +3105,26 @@ button:not(:disabled):active {
   cursor: zoom-out;
 }
 
+.lightboxCloseBtn {
+  position: fixed;
+  top: calc(16px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
 .lightbox img {
   max-width: 96vw;
   max-height: 92vh;
   border-radius: 14px;
   background: #ffffff;
+  cursor: default;
 }
 
 /* Toast Notification */
@@ -3105,13 +3188,26 @@ button:not(:disabled):active {
     background: var(--surface-soft);
     color: var(--ink);
   }
-  .btn:not(:disabled):hover {
+  .btn:not(:disabled):not(.primary):not(.ai):not(.dangerGhost):not(.paperSubBtn):hover {
     border-color: var(--brand-border);
     background: var(--surface-soft);
   }
   .btn.primary:not(:disabled):hover {
+    border-color: transparent;
+    background: var(--brand-grad);
+    color: var(--brand-ink);
     filter: brightness(1.06);
     box-shadow: 0 8px 22px rgba(79, 70, 229, 0.32);
+  }
+  .btn.ai:not(:disabled):hover {
+    border-color: var(--brand-border);
+    background: var(--ai-bg);
+    color: var(--ai-ink);
+  }
+  .btn.dangerGhost:not(:disabled):hover {
+    border-color: var(--wrong-border);
+    background: var(--wrong-bg);
+    color: var(--wrong);
   }
   .btn.soft:not(:disabled):hover {
     background: var(--surface-hover);

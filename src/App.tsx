@@ -4,24 +4,29 @@ import type {
   DraftItem,
   LocalSettings,
   ManifestSubject,
+  PackManifest,
   PracticeMode,
   RunScopeKind,
   SettledItem,
   SettledRun,
   SubjectPack,
+  SyncCredentials,
   SyncableProgress,
   ThemeMode,
 } from './types'
+import { MIN_SYNC_PASSPHRASE_LENGTH } from './lib/crypto'
 import { createEmptyProgress, mergeProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   loadProgress,
   loadSettings,
+  loadSyncCredentials,
   requestPersistentStorage,
   saveProgress,
   saveSettings,
+  saveSyncCredentials,
 } from './lib/storage'
-import { loadManifest, loadSubjectPack } from './lib/packLoader'
+import { clearPackCache, loadManifest, loadSubjectPack } from './lib/packLoader'
 import { buildSubjectStats } from './lib/stats'
 import { normalizeOptionIds, scoreQuestion } from './lib/scoring'
 import { syncWithGitHub } from './lib/githubSync'
@@ -51,14 +56,30 @@ function generateRunId(): string {
   return `run_${Date.now().toString(36)}_${rand}`
 }
 
+function hasValidSyncCredentials(creds: SyncCredentials): boolean {
+  return (
+    creds.githubToken.trim().length > 0 &&
+    creds.syncPassphrase.trim().length > 0 &&
+    creds.syncPassphrase.length >= MIN_SYNC_PASSPHRASE_LENGTH
+  )
+}
+
 export function App() {
   const [subjects, setSubjects] = useState<ManifestSubject[]>([])
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
   const [packs, setPacks] = useState<Record<string, SubjectPack>>({})
   const [loadingPack, setLoadingPack] = useState<boolean>(true)
+  const [initError, setInitError] = useState<string | null>(null)
+  const [packError, setPackError] = useState<string | null>(null)
+  const [retryNonce, setRetryNonce] = useState(0)
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
   const [settings, setSettings] = useState<LocalSettings>(DEFAULT_LOCAL_SETTINGS)
+  // Credentials are persisted solely inside IndexedDB (never written to localStorage)
+  const [syncCreds, setSyncCreds] = useState<SyncCredentials>({
+    githubToken: '',
+    syncPassphrase: '',
+  })
   const [hydrated, setHydrated] = useState(false)
 
   const [route, setRoute] = useState<AppRoute>({ view: 'home' })
@@ -73,6 +94,8 @@ export function App() {
   progressRef.current = progress
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  const syncCredsRef = useRef(syncCreds)
+  syncCredsRef.current = syncCreds
 
   const theme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
 
@@ -92,79 +115,142 @@ export function App() {
   const notify = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
     setToast({ msg, tone })
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200)
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600)
   }, [])
 
-  // Initial bootstrap: load manifest, IndexedDB progress, local settings, and all fire packs
+  // Initial bootstrap: hydrate local data first so app remains usable even if packs fail
   useEffect(() => {
     requestPersistentStorage()
     let cancelled = false
+
     async function init() {
       try {
-        const [manifest, storedProgress, storedSettings] = await Promise.all([
-          loadManifest(),
+        const storedSettings = await loadSettings()
+        const [storedProgress, storedCreds] = await Promise.all([
           loadProgress(),
-          loadSettings(),
+          loadSyncCredentials(),
         ])
         if (cancelled) return
-        setSubjects(manifest.subjects)
+        progressRef.current = storedProgress
+        settingsRef.current = storedSettings
+        syncCredsRef.current = storedCreds
         setProgress(storedProgress)
         setSettings(storedSettings)
+        setSyncCreds(storedCreds)
         setHydrated(true)
+      } catch (err) {
+        if (cancelled) return
+        setHydrated(true)
+        notify(err instanceof Error ? err.message : '读取本地学习记录失败', 'error')
+      }
 
-        const firstCode = manifest.subjects[0]?.code ?? 'fire_technical'
-        setCurrentSubjectCode(firstCode)
-
-        // Preload both subject packs (~320KB + ~360KB) so switching and history review work instantly offline
+      let manifest: PackManifest
+      try {
+        setInitError(null)
+        setPackError(null)
         setLoadingPack(true)
+        manifest = await loadManifest()
+        if (cancelled) return
+        setSubjects(manifest.subjects)
+        const firstCode = manifest.subjects[0]?.code ?? 'fire_technical'
+        setCurrentSubjectCode((prev) =>
+          manifest.subjects.some((s) => s.code === prev) ? prev : firstCode,
+        )
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : '题库索引加载失败'
+          setInitError(msg)
+          setPackError(msg)
+          setLoadingPack(false)
+          notify(msg, 'error')
+        }
+        return
+      }
+
+      try {
         const loadedEntries = await Promise.all(
-          manifest.subjects.map(async (s) => [s.code, await loadSubjectPack(s.file)] as const),
+          manifest.subjects.map(async (s) => [s.code, await loadSubjectPack(s.file, s)] as const),
         )
         if (cancelled) return
         const nextPacks: Record<string, SubjectPack> = {}
         for (const [code, pack] of loadedEntries) nextPacks[code] = pack
         setPacks(nextPacks)
+        setPackError(null)
         setLoadingPack(false)
       } catch (err) {
         if (!cancelled) {
+          const msg = err instanceof Error ? err.message : '离线题库加载失败'
+          setPackError(msg)
           setLoadingPack(false)
-          notify(err instanceof Error ? err.message : '初始化加载失败', 'error')
+          notify(msg, 'error')
         }
       }
     }
+
     void init()
     return () => {
       cancelled = true
     }
-  }, [notify])
+  }, [retryNonce, notify])
 
-  const commitProgress = useCallback((updater: (prev: SyncableProgress) => SyncableProgress) => {
-    setProgress((prev) => {
-      const next = updater(prev)
+  const handleRetryBootstrap = useCallback(() => {
+    clearPackCache()
+    setInitError(null)
+    setPackError(null)
+    setLoadingPack(true)
+    setRetryNonce((n) => n + 1)
+  }, [])
+
+  const commitProgress = useCallback(
+    (updater: (prev: SyncableProgress) => SyncableProgress) => {
+      const next = updater(progressRef.current)
+      if (next === progressRef.current) return
       progressRef.current = next
-      void saveProgress(next)
-      return next
-    })
-  }, [])
+      setProgress(next)
+      void saveProgress(next).catch((err) => {
+        notify(err instanceof Error ? err.message : '本地进度保存失败，请检查存储空间', 'error')
+      })
+    },
+    [notify],
+  )
 
-  const commitSettings = useCallback((next: LocalSettings) => {
-    setSettings(next)
-    settingsRef.current = next
-    void saveSettings(next)
-  }, [])
+  const commitSettings = useCallback(
+    (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => {
+      const next = typeof updater === 'function' ? updater(settingsRef.current) : updater
+      settingsRef.current = next
+      setSettings(next)
+      void saveSettings(next).catch((err) => {
+        notify(err instanceof Error ? err.message : '本地设置保存失败', 'error')
+      })
+    },
+    [notify],
+  )
+
+  const updateSyncCreds = useCallback(
+    (next: SyncCredentials) => {
+      syncCredsRef.current = next
+      setSyncCreds(next)
+      void saveSyncCredentials(next).catch((err) => {
+        notify(err instanceof Error ? err.message : '同步密钥保存失败', 'error')
+      })
+    },
+    [notify],
+  )
 
   const handleToggleTheme = useCallback(() => {
-    const nextTheme: ThemeMode = settingsRef.current.theme === 'dark' ? 'light' : 'dark'
-    commitSettings({ ...settingsRef.current, theme: nextTheme })
+    commitSettings((prev) => ({
+      ...prev,
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }))
   }, [commitSettings])
 
   const runSync = useCallback(
     async (silent = false) => {
-      const currentSettings = settingsRef.current
-      if (!currentSettings.githubToken.trim()) {
+      const creds = syncCredsRef.current
+      if (!hasValidSyncCredentials(creds)) {
         if (!silent) {
           setRoute({ view: 'settings' })
-          notify('在设置中开启云同步，即可在手机和电脑间同步进度', 'info')
+          notify('请在设置中填入 GitHub Token 与至少 8 位加密口令以开启加密云同步', 'info')
         }
         return
       }
@@ -172,20 +258,17 @@ export function App() {
       setSyncing(true)
       setSyncError(false)
       try {
-        const result = await syncWithGitHub(progressRef.current, currentSettings)
+        const result = await syncWithGitHub(progressRef.current, settingsRef.current, creds)
         setProgress(result.progress)
         progressRef.current = result.progress
         await saveProgress(result.progress)
 
-        const nextSettings: LocalSettings = {
-          ...settingsRef.current,
-          lastSyncedAt: result.syncedAt,
-        }
-        setSettings(nextSettings)
-        settingsRef.current = nextSettings
-        await saveSettings(nextSettings)
+        const syncedAt = result.syncedAt
+        commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
 
-        if (!silent) notify(result.summary, 'success')
+        if (!silent || result.upgradedFromPlaintext) {
+          notify(result.summary, result.upgradedFromPlaintext ? 'info' : 'success')
+        }
       } catch (err) {
         setSyncError(true)
         const msg = err instanceof Error ? err.message : '同步失败'
@@ -194,7 +277,7 @@ export function App() {
         setSyncing(false)
       }
     },
-    [syncing, notify],
+    [syncing, commitSettings, notify],
   )
 
   const currentPack = packs[currentSubjectCode] ?? null
@@ -220,7 +303,7 @@ export function App() {
       title: opts.title,
       subtitle: opts.subtitle,
       scopeKind: opts.scopeKind,
-      mode: settings.defaultMode,
+      mode: settingsRef.current.defaultMode,
       questionIds: opts.questionIds,
       currentIndex: 0,
       drafts: {},
@@ -250,6 +333,7 @@ export function App() {
       const nextDraft: DraftItem = {
         ...oldDraft,
         ...patch,
+        noteUpdatedAt: patch.note !== undefined ? now : oldDraft.noteUpdatedAt,
         updatedAt: now,
       }
       const nextNotes = { ...prev.questionNotes }
@@ -434,6 +518,7 @@ export function App() {
       else if (res.outcome === 'wrong') wrongCount += 1
       else skippedCount += 1
 
+      const canonicalNoteTs = progressRef.current.questionNotes[String(q.canonicalId)]?.updatedAt
       items.push({
         questionId: q.id,
         canonicalId: q.canonicalId,
@@ -444,7 +529,9 @@ export function App() {
         earnedScore: res.earnedScore,
         maxScore: res.maxScore,
         note: draft?.note ?? '',
-        noteUpdatedAt: draft?.note ? draft.updatedAt || now : 0,
+        noteUpdatedAt: draft?.note
+          ? (draft.noteUpdatedAt ?? canonicalNoteTs ?? draft.updatedAt ?? now)
+          : (draft?.noteUpdatedAt ?? 0),
       })
     }
 
@@ -482,7 +569,7 @@ export function App() {
     setRoute({ view: 'practice', runId, settled: true })
     notify(`交卷完成：${totalScore} / ${maxScore} 分`, 'success')
 
-    if (settingsRef.current.autoSyncOnSubmit && settingsRef.current.githubToken.trim()) {
+    if (settingsRef.current.autoSyncOnSubmit && hasValidSyncCredentials(syncCredsRef.current)) {
       window.setTimeout(() => {
         void runSync(true)
       }, 150)
@@ -567,7 +654,7 @@ export function App() {
   }
 
   function handleChangePracticeMode(mode: PracticeMode) {
-    commitSettings({ ...settings, defaultMode: mode })
+    commitSettings((prev) => ({ ...prev, defaultMode: mode }))
   }
 
   function handleUpdatePromptTemplate(text: string) {
@@ -626,7 +713,7 @@ export function App() {
     }
   }
 
-  const syncConnected = Boolean(settings.githubToken.trim())
+  const syncConnected = hasValidSyncCredentials(syncCreds)
 
   return (
     <div className="appShell">
@@ -652,6 +739,7 @@ export function App() {
             <button
               type="button"
               className={`desktopNavItem${route.view === 'home' ? ' active' : ''}`}
+              aria-current={route.view === 'home' ? 'page' : undefined}
               onClick={() => setRoute({ view: 'home' })}
             >
               <BookOpenIcon size={16} />
@@ -660,6 +748,7 @@ export function App() {
             <button
               type="button"
               className={`desktopNavItem${route.view === 'history' ? ' active' : ''}`}
+              aria-current={route.view === 'history' ? 'page' : undefined}
               onClick={() => setRoute({ view: 'history' })}
             >
               <ChartBarIcon size={16} />
@@ -668,6 +757,7 @@ export function App() {
             <button
               type="button"
               className={`desktopNavItem${route.view === 'settings' ? ' active' : ''}`}
+              aria-current={route.view === 'settings' ? 'page' : undefined}
               onClick={() => setRoute({ view: 'settings' })}
             >
               <SettingsIcon size={16} />
@@ -675,7 +765,7 @@ export function App() {
             </button>
           </nav>
 
-          {/* Subtle App Utility Actions */}
+          {/* App Utility Actions */}
           <div className="topbarTools">
             <button
               type="button"
@@ -694,12 +784,12 @@ export function App() {
               onClick={() => void runSync(false)}
               title={
                 syncing
-                  ? '正在同步云端进度…'
+                  ? '正在加密同步云端进度…'
                   : syncConnected
-                    ? '点击立即云端同步'
+                    ? '点击立即加密云同步'
                     : '云端同步未开启（点击去设置）'
               }
-              aria-label={syncConnected ? '立即云端同步' : '开启云端同步'}
+              aria-label={syncConnected ? '立即加密云同步' : '开启加密云同步'}
             >
               {syncing ? <RefreshIcon size={18} className="spin" /> : <CloudIcon size={18} />}
               {(syncConnected || syncError) && <span className="syncBadgeDot" aria-hidden="true" />}
@@ -712,6 +802,26 @@ export function App() {
         <main className="pageWrap">
           <div className="emptyState">正在打开你的学习空间…</div>
         </main>
+      ) : route.view === 'home' && initError ? (
+        <main className="pageWrap">
+          <div className="emptyState errorStateCard" role="alert">
+            <p className="errorStateTitle">离线题库索引加载失败</p>
+            <p className="errorStateDetail">{initError}</p>
+            <div className="errorStateActions">
+              <button type="button" className="btn primary" onClick={handleRetryBootstrap}>
+                <RefreshIcon size={15} />
+                <span>重新加载题库</span>
+              </button>
+              <button
+                type="button"
+                className="btn soft"
+                onClick={() => setRoute({ view: 'settings' })}
+              >
+                前往设置导出本地备份
+              </button>
+            </div>
+          </div>
+        </main>
       ) : route.view === 'home' ? (
         <HomeView
           subjects={subjects}
@@ -719,6 +829,8 @@ export function App() {
           onSelectSubject={setCurrentSubjectCode}
           pack={currentPack}
           loadingPack={loadingPack}
+          packError={packError}
+          onRetryLoadPacks={handleRetryBootstrap}
           progress={progress}
           stats={currentStats}
           practiceMode={settings.defaultMode}
@@ -741,9 +853,11 @@ export function App() {
       ) : (
         <SettingsView
           settings={settings}
+          syncCredentials={syncCreds}
           progress={progress}
           syncing={syncing}
-          onSaveSettings={commitSettings}
+          onUpdateSettings={commitSettings}
+          onUpdateCredentials={updateSyncCreds}
           onSyncNow={() => void runSync(false)}
           onUpdatePromptTemplate={handleUpdatePromptTemplate}
           onImportProgress={handleImportProgress}
@@ -756,6 +870,7 @@ export function App() {
         <button
           type="button"
           className={`bottomTabItem${route.view === 'home' ? ' active' : ''}`}
+          aria-current={route.view === 'home' ? 'page' : undefined}
           onClick={() => setRoute({ view: 'home' })}
         >
           <span className="bottomTabIcon">
@@ -766,6 +881,7 @@ export function App() {
         <button
           type="button"
           className={`bottomTabItem${route.view === 'history' ? ' active' : ''}`}
+          aria-current={route.view === 'history' ? 'page' : undefined}
           onClick={() => setRoute({ view: 'history' })}
         >
           <span className="bottomTabIcon">
@@ -776,6 +892,7 @@ export function App() {
         <button
           type="button"
           className={`bottomTabItem${route.view === 'settings' ? ' active' : ''}`}
+          aria-current={route.view === 'settings' ? 'page' : undefined}
           onClick={() => setRoute({ view: 'settings' })}
         >
           <span className="bottomTabIcon">

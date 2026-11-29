@@ -135,4 +135,177 @@ describe('mergeProgress', () => {
     expect(merged.settledRuns.r1).toBeDefined()
     expect(merged.activeRuns.rDeleted).toBeUndefined()
   })
+
+  it('is strictly commutative even when timestamps match exactly with differing content', () => {
+    const baseSettledItem = {
+      questionId: 10,
+      canonicalId: 10,
+      selected: ['A'],
+      correctOptionIds: ['A'],
+      outcome: 'correct' as const,
+      earnedScore: 1,
+      maxScore: 1,
+      note: '设备甲笔记',
+      noteUpdatedAt: 500,
+    }
+
+    const a: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      activeRuns: {
+        run1: {
+          id: 'run1',
+          subjectCode: 'fire_technical',
+          title: '2026年真题',
+          subtitle: '技术实务',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1, 2],
+          currentIndex: 1,
+          drafts: {
+            1: {
+              selected: ['A'],
+              excluded: ['C'],
+              note: '草稿笔记A',
+              noteUpdatedAt: 500,
+              updatedAt: 500,
+            },
+          },
+          createdAt: 100,
+          updatedAt: 500,
+        },
+      },
+      settledRuns: {
+        s1: {
+          id: 's1',
+          subjectCode: 'fire_technical',
+          title: '2025年真题',
+          subtitle: '技术实务',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [10],
+          items: [baseSettledItem],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 400,
+          updatedAt: 500,
+        },
+      },
+      questionNotes: {
+        '10': { canonicalId: 10, text: '知识点笔记甲', updatedAt: 500 },
+      },
+      promptTemplate: { text: '提示词甲', updatedAt: 500 },
+    }
+
+    const b: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      activeRuns: {
+        run1: {
+          id: 'run1',
+          subjectCode: 'fire_technical',
+          title: '2026年真题',
+          subtitle: '技术实务',
+          scopeKind: 'annual',
+          mode: 'study',
+          questionIds: [1, 2],
+          currentIndex: 0,
+          drafts: {
+            1: {
+              selected: ['B'],
+              excluded: [],
+              note: '草稿笔记B',
+              noteUpdatedAt: 500,
+              updatedAt: 500,
+            },
+          },
+          createdAt: 100,
+          updatedAt: 500,
+        },
+      },
+      settledRuns: {
+        s1: {
+          ...a.settledRuns.s1,
+          items: [{ ...baseSettledItem, note: '设备乙笔记', noteUpdatedAt: 500 }],
+        },
+      },
+      questionNotes: {
+        '10': { canonicalId: 10, text: '知识点笔记乙', updatedAt: 500 },
+      },
+      promptTemplate: { text: '提示词乙', updatedAt: 500 },
+    }
+
+    const ab = mergeProgress(a, b)
+    const ba = mergeProgress(b, a)
+
+    expect(ab).toEqual(ba)
+  })
+
+  it('tracks draft noteUpdatedAt independently from option selections', () => {
+    const devA: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1005,
+      activeRuns: {
+        run1: {
+          id: 'run1',
+          subjectCode: 'fire_technical',
+          title: '2026年真题',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {
+            1: {
+              selected: ['B'],
+              excluded: [],
+              note: '10:00写的旧笔记',
+              noteUpdatedAt: 1000,
+              updatedAt: 1005,
+            },
+          },
+          createdAt: 900,
+          updatedAt: 1005,
+        },
+      },
+    }
+
+    const devB: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1003,
+      activeRuns: {
+        run1: {
+          id: 'run1',
+          subjectCode: 'fire_technical',
+          title: '2026年真题',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {
+            1: {
+              selected: ['A'],
+              excluded: [],
+              note: '10:03更新的新笔记',
+              noteUpdatedAt: 1003,
+              updatedAt: 1003,
+            },
+          },
+          createdAt: 900,
+          updatedAt: 1003,
+        },
+      },
+    }
+
+    const merged = mergeProgress(devA, devB)
+    expect(merged.activeRuns.run1.drafts[1].selected).toEqual(['B'])
+    expect(merged.activeRuns.run1.drafts[1].note).toBe('10:03更新的新笔记')
+    expect(merged.activeRuns.run1.drafts[1].noteUpdatedAt).toBe(1003)
+  })
 })

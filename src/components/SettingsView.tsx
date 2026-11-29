@@ -1,5 +1,12 @@
-import { useRef, useState } from 'preact/hooks'
-import type { LocalSettings, PracticeMode, SyncableProgress, ThemeMode } from '../types'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type {
+  LocalSettings,
+  PracticeMode,
+  SyncCredentials,
+  SyncableProgress,
+  ThemeMode,
+} from '../types'
+import { MIN_SYNC_PASSPHRASE_LENGTH } from '../lib/crypto'
 import { DEFAULT_PROMPT_TEMPLATE } from '../lib/prompt'
 import { testGitHubConnection } from '../lib/githubSync'
 import { sanitizeImportedProgress } from '../lib/merge'
@@ -18,13 +25,33 @@ import {
 
 interface Props {
   settings: LocalSettings
+  syncCredentials: SyncCredentials
   progress: SyncableProgress
   syncing: boolean
-  onSaveSettings: (next: LocalSettings) => void
+  onUpdateSettings: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => void
+  onUpdateCredentials: (next: SyncCredentials) => void
   onSyncNow: () => void
   onUpdatePromptTemplate: (text: string) => void
   onImportProgress: (imported: SyncableProgress) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+interface SyncConfigForm {
+  githubOwner: string
+  githubRepo: string
+  githubBranch: string
+  githubPath: string
+  autoSyncOnSubmit: boolean
+}
+
+function pickSyncForm(settings: LocalSettings): SyncConfigForm {
+  return {
+    githubOwner: settings.githubOwner,
+    githubRepo: settings.githubRepo,
+    githubBranch: settings.githubBranch,
+    githubPath: settings.githubPath,
+    autoSyncOnSubmit: settings.autoSyncOnSubmit,
+  }
 }
 
 function formatBeijingTime(ms?: number): string {
@@ -36,65 +63,134 @@ function formatBeijingTime(ms?: number): string {
 
 export function SettingsView({
   settings,
+  syncCredentials,
   progress,
   syncing,
-  onSaveSettings,
+  onUpdateSettings,
+  onUpdateCredentials,
   onSyncNow,
   onUpdatePromptTemplate,
   onImportProgress,
   onNotify,
 }: Props) {
-  const [draft, setDraft] = useState<LocalSettings>(settings)
+  const [syncForm, setSyncForm] = useState<SyncConfigForm>(() => pickSyncForm(settings))
+  const [syncDirty, setSyncDirty] = useState(false)
+  const [credForm, setCredForm] = useState<SyncCredentials>(syncCredentials)
+  const [credDirty, setCredDirty] = useState(false)
+
   const [showAdvancedRepo, setShowAdvancedRepo] = useState(false)
   const [showTokenGuide, setShowTokenGuide] = useState(false)
   const [testing, setTesting] = useState(false)
   const [promptDraft, setPromptDraft] = useState(
     progress.promptTemplate?.text ?? DEFAULT_PROMPT_TEMPLATE,
   )
+  const [promptDirty, setPromptDirty] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
+  useEffect(() => {
+    if (!syncDirty) {
+      setSyncForm(pickSyncForm(settings))
+    }
+  }, [settings, syncDirty])
+
+  useEffect(() => {
+    if (!credDirty) {
+      setCredForm(syncCredentials)
+    }
+  }, [syncCredentials, credDirty])
+
+  useEffect(() => {
+    if (!promptDirty) {
+      setPromptDraft(progress.promptTemplate?.text ?? DEFAULT_PROMPT_TEMPLATE)
+    }
+  }, [progress.promptTemplate?.text, promptDirty])
+
   const currentTheme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
+  const syncUnlocked =
+    syncCredentials.githubToken.trim().length > 0 &&
+    syncCredentials.syncPassphrase.trim().length > 0 &&
+    syncCredentials.syncPassphrase.length >= MIN_SYNC_PASSPHRASE_LENGTH
+  const draftPassphraseValid =
+    credForm.syncPassphrase.trim().length > 0 &&
+    credForm.syncPassphrase.length >= MIN_SYNC_PASSPHRASE_LENGTH
 
   function handleSelectTheme(theme: ThemeMode) {
-    const next = { ...settings, ...draft, theme }
-    setDraft(next)
-    onSaveSettings(next)
+    onUpdateSettings((prev) => ({ ...prev, theme }))
   }
 
   function handleSelectDefaultMode(mode: PracticeMode) {
-    const next = { ...settings, ...draft, defaultMode: mode }
-    setDraft(next)
-    onSaveSettings(next)
+    onUpdateSettings((prev) => ({ ...prev, defaultMode: mode }))
     onNotify(mode === 'study' ? '默认已切换为「逐题即看」模式' : '默认已切换为「模考交卷」模式', 'info')
   }
 
+  function buildNormalizedSyncPatch(): SyncConfigForm {
+    return {
+      githubOwner: syncForm.githubOwner.trim(),
+      githubRepo: syncForm.githubRepo.trim(),
+      githubBranch: syncForm.githubBranch.trim() || 'sync',
+      githubPath: syncForm.githubPath.trim() || 'progress.json',
+      autoSyncOnSubmit: syncForm.autoSyncOnSubmit,
+    }
+  }
+
   function handleSaveSyncSettings() {
-    onSaveSettings({
-      ...settings,
-      ...draft,
-      githubOwner: draft.githubOwner.trim(),
-      githubRepo: draft.githubRepo.trim(),
-      githubBranch: draft.githubBranch.trim() || 'sync',
-      githubPath: draft.githubPath.trim() || 'progress.json',
-      githubToken: draft.githubToken.trim(),
-    })
-    onNotify('云同步配置已保存到本机', 'success')
+    const patch = buildNormalizedSyncPatch()
+    const cleanCreds: SyncCredentials = {
+      githubToken: credForm.githubToken.trim(),
+      syncPassphrase: credForm.syncPassphrase,
+    }
+
+    if (
+      cleanCreds.githubToken &&
+      cleanCreds.syncPassphrase.length > 0 &&
+      !draftPassphraseValid
+    ) {
+      onNotify(`同步加密口令至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, 'error')
+      return
+    }
+
+    onUpdateSettings((prev) => ({ ...prev, ...patch }))
+    onUpdateCredentials(cleanCreds)
+    setSyncForm(patch)
+    setCredForm(cleanCreds)
+    setSyncDirty(false)
+    setCredDirty(false)
+
+    if (cleanCreds.githubToken && cleanCreds.syncPassphrase) {
+      onNotify('配置与加密密钥已保存到本机 IndexedDB，后续无需重复输入', 'success')
+    } else if (cleanCreds.githubToken) {
+      onNotify('仓库配置与 Token 已保存，请补充至少 8 位加密口令后再执行同步', 'info')
+    } else {
+      onNotify('仓库配置已保存到本机', 'success')
+    }
+  }
+
+  function handleClearSavedCredentials() {
+    const empty: SyncCredentials = { githubToken: '', syncPassphrase: '' }
+    setCredForm(empty)
+    setCredDirty(false)
+    onUpdateCredentials(empty)
+    onNotify('已从本机清除 GitHub Token 与加密口令', 'info')
   }
 
   async function handleTestConnection() {
-    const candidate: LocalSettings = {
-      ...settings,
-      ...draft,
-      githubOwner: draft.githubOwner.trim(),
-      githubRepo: draft.githubRepo.trim(),
-      githubBranch: draft.githubBranch.trim() || 'sync',
-      githubPath: draft.githubPath.trim() || 'progress.json',
-      githubToken: draft.githubToken.trim(),
+    const patch = buildNormalizedSyncPatch()
+    const candidateSettings: LocalSettings = { ...settings, ...patch }
+    const candidateCreds: SyncCredentials = {
+      githubToken: credForm.githubToken.trim(),
+      syncPassphrase: credForm.syncPassphrase,
     }
-    onSaveSettings(candidate)
+
+    onUpdateSettings((prev) => ({ ...prev, ...patch }))
+    onUpdateCredentials(candidateCreds)
+    setSyncForm(patch)
+    setCredForm(candidateCreds)
+    setSyncDirty(false)
+    setCredDirty(false)
+
     setTesting(true)
     try {
-      const msg = await testGitHubConnection(candidate)
+      const msg = await testGitHubConnection(candidateSettings, candidateCreds)
       onNotify(msg, 'success')
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '连接测试失败', 'error')
@@ -114,7 +210,7 @@ export function SettingsView({
     a.download = `learnloop-progress-${stamp}.json`
     a.click()
     URL.revokeObjectURL(url)
-    onNotify('已导出本地进度备份（不含 Token）', 'success')
+    onNotify('已导出本地进度备份（不含 Token 与加密口令）', 'success')
   }
 
   async function handleFileChange(e: Event) {
@@ -135,14 +231,13 @@ export function SettingsView({
   const settledCount = Object.keys(progress.settledRuns).length
   const activeCount = Object.keys(progress.activeRuns).length
   const noteCount = Object.values(progress.questionNotes).filter((n) => n.text.trim()).length
-  const syncConnected = Boolean(settings.githubToken.trim())
 
   return (
     <main className="pageWrap">
       <div className="pageHeader">
         <div>
           <h1 className="pageTitle">学习偏好与设置</h1>
-          <p className="pageSubtitle">自定义你的阅读外观、刷题节奏与双端数据同步</p>
+          <p className="pageSubtitle">自定义你的阅读外观、刷题节奏与客户端加密云同步</p>
         </div>
       </div>
 
@@ -157,6 +252,7 @@ export function SettingsView({
             <button
               type="button"
               className={`themeChoiceCard${currentTheme === 'light' ? ' active' : ''}`}
+              aria-pressed={currentTheme === 'light'}
               onClick={() => handleSelectTheme('light')}
             >
               <span className="themeSwatch light" aria-hidden="true">
@@ -174,6 +270,7 @@ export function SettingsView({
             <button
               type="button"
               className={`themeChoiceCard${currentTheme === 'dark' ? ' active' : ''}`}
+              aria-pressed={currentTheme === 'dark'}
               onClick={() => handleSelectTheme('dark')}
             >
               <span className="themeSwatch dark" aria-hidden="true">
@@ -196,6 +293,7 @@ export function SettingsView({
             <button
               type="button"
               className={`themeChoiceCard${settings.defaultMode === 'exam' ? ' active' : ''}`}
+              aria-pressed={settings.defaultMode === 'exam'}
               onClick={() => handleSelectDefaultMode('exam')}
             >
               <span className="prefIconBubble">
@@ -210,6 +308,7 @@ export function SettingsView({
             <button
               type="button"
               className={`themeChoiceCard${settings.defaultMode === 'study' ? ' active' : ''}`}
+              aria-pressed={settings.defaultMode === 'study'}
               onClick={() => handleSelectDefaultMode('study')}
             >
               <span className="prefIconBubble teal">
@@ -224,45 +323,78 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* Section 2: Cloud Sync */}
+      {/* Section 2: End-to-End Encrypted Cloud Sync */}
       <section className="sectionCard">
         <div className="sectionHeadRow">
           <div className="sectionTitleWithIcon">
             <CloudIcon size={18} />
-            <h2 className="sectionTitle">多端云同步</h2>
+            <h2 className="sectionTitle">客户端加密云同步</h2>
           </div>
-          <span className={`statusPill ${syncConnected ? 'connected' : ''}`}>
-            {syncConnected ? '已开启同步' : '仅本地存储'}
+          <span className={`statusPill ${syncUnlocked ? 'connected' : ''}`}>
+            {syncUnlocked ? '已开启加密同步' : '仅本地存储'}
           </span>
         </div>
         <p className="sectionSub">
-          通过个人 GitHub 仓库的独立数据分支在手机与电脑之间安全同步进度与笔记。密钥仅存于当前设备。
+          所有学习记录、笔记与复盘模板在离开浏览器前均强制使用{' '}
+          <strong>PBKDF2-SHA256 + AES-256-GCM</strong> 加密。Token 与口令仅存本机{' '}
+          <code>IndexedDB</code>（一次填写长期免重输），绝不写入 <code>localStorage</code>，也不会随备份导出。
         </p>
 
-        <div className="fieldGroup">
-          <label htmlFor="gh-token">同步访问密钥（GitHub Fine-grained Token）</label>
-          <input
-            id="gh-token"
-            type="password"
-            className="textInput"
-            autoComplete="off"
-            value={draft.githubToken}
-            onInput={(e) =>
-              setDraft({ ...draft, githubToken: (e.target as HTMLInputElement).value })
-            }
-            placeholder="粘贴 github_pat_... 后保存即可启用"
-          />
+        <div className="securityCallout">
+          <strong>安全提示：</strong>若你此前曾向公开仓库同步过未加密的{' '}
+          <code>sync/progress.json</code>，即使后续以密文覆写，Git 历史提交仍可查看旧数据；建议删除并重建{' '}
+          <code>sync</code> 孤儿分支（或改用私有仓库）并轮换 GitHub PAT。另因同账号 GitHub Pages 共享域名，请确保 PAT 仅授予本同步仓库最小权限。
+        </div>
+
+        <div className="fieldGrid2">
+          <div className="fieldGroup">
+            <label htmlFor="gh-token">GitHub Fine-grained PAT（仅存本机数据库）</label>
+            <input
+              id="gh-token"
+              type="password"
+              className="textInput"
+              autoComplete="off"
+              value={credForm.githubToken}
+              onInput={(e) => {
+                setCredDirty(true)
+                setCredForm({ ...credForm, githubToken: (e.target as HTMLInputElement).value })
+              }}
+              placeholder="粘贴 github_pat_... 后保存即可长期使用"
+            />
+          </div>
+
+          <div className="fieldGroup">
+            <label htmlFor="sync-passphrase">
+              客户端加密口令（至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位，双端一致）
+            </label>
+            <input
+              id="sync-passphrase"
+              type="password"
+              className="textInput"
+              autoComplete="off"
+              value={credForm.syncPassphrase}
+              onInput={(e) => {
+                setCredDirty(true)
+                setCredForm({ ...credForm, syncPassphrase: (e.target as HTMLInputElement).value })
+              }}
+              placeholder="双端需一致，丢失将无法解密远端密文"
+            />
+          </div>
         </div>
 
         <label className="checkboxRow">
           <input
             type="checkbox"
-            checked={draft.autoSyncOnSubmit}
-            onChange={(e) =>
-              setDraft({ ...draft, autoSyncOnSubmit: (e.target as HTMLInputElement).checked })
-            }
+            checked={syncForm.autoSyncOnSubmit}
+            onChange={(e) => {
+              setSyncDirty(true)
+              setSyncForm({
+                ...syncForm,
+                autoSyncOnSubmit: (e.target as HTMLInputElement).checked,
+              })
+            }}
           />
-          <span>每次交卷后自动静默同步（断网不影响本地记录）</span>
+          <span>每次交卷后自动静默加密同步（断网不影响本地记录）</span>
         </label>
 
         <div className="settingsActions">
@@ -272,7 +404,7 @@ export function SettingsView({
           <button
             type="button"
             className="btn soft"
-            disabled={testing || !draft.githubToken.trim()}
+            disabled={testing || !credForm.githubToken.trim()}
             onClick={handleTestConnection}
           >
             {testing ? '测试中…' : '测试连接'}
@@ -280,12 +412,21 @@ export function SettingsView({
           <button
             type="button"
             className="btn soft"
-            disabled={syncing || !settings.githubToken.trim()}
+            disabled={syncing || !syncUnlocked}
             onClick={onSyncNow}
           >
             <RefreshIcon size={14} className={syncing ? 'spin' : undefined} />
-            <span>{syncing ? '同步中…' : '立即同步'}</span>
+            <span>{syncing ? '加密同步中…' : '立即同步'}</span>
           </button>
+          {(credForm.githubToken || credForm.syncPassphrase || syncUnlocked) && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={handleClearSavedCredentials}
+            >
+              清除本机密钥
+            </button>
+          )}
         </div>
 
         <div className="syncMetaFooter">
@@ -296,14 +437,16 @@ export function SettingsView({
             <button
               type="button"
               className="linkToggleBtn"
+              aria-expanded={showTokenGuide}
               onClick={() => setShowTokenGuide((v) => !v)}
             >
-              <span>如何获取密钥</span>
+              <span>如何配置安全同步</span>
               <ChevronDownIcon size={14} className={showTokenGuide ? 'rotated' : undefined} />
             </button>
             <button
               type="button"
               className="linkToggleBtn"
+              aria-expanded={showAdvancedRepo}
               onClick={() => setShowAdvancedRepo((v) => !v)}
             >
               <span>自定义同步仓库</span>
@@ -314,16 +457,18 @@ export function SettingsView({
 
         {showTokenGuide && (
           <div className="helpBox">
-            <strong>3 步生成安全同步密钥：</strong>
+            <strong>4 步配置端到端加密同步：</strong>
             <br />
-            1. 打开 GitHub → Settings → Developer settings → Personal access tokens →{' '}
-            <code>Fine-grained tokens</code> → Generate new token。
+            1. 建议在 GitHub 新建私有仓库专门存放同步数据；如继续使用公开分支，数据会经本地 AES-256-GCM 加密后上传。
             <br />
-            2. Repository access 选择 <code>Only select repositories</code> → 仅勾选{' '}
-            <code>{draft.githubRepo || 'LearnLoop-PWA'}</code>。
+            2. GitHub → Settings → Developer settings → Personal access tokens →{' '}
+            <code>Fine-grained tokens</code> → Repository access 选择 <code>Only select repositories</code> →
+            仅勾选 <code>{syncForm.githubRepo || 'LearnLoop-PWA'}</code>。
             <br />
-            3. Permissions → Repository permissions → <code>Contents</code> 选{' '}
-            <code>Read and write</code>，生成后粘贴到上方即可。
+            3. Permissions → Repository permissions → <code>Contents</code> 设为{' '}
+            <code>Read and write</code>（建议设置较短有效期）。
+            <br />
+            4. 粘贴 PAT 并设置至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位的加密口令（双端保持一致），点击「保存配置」即可长期使用。
           </div>
         )}
 
@@ -336,10 +481,11 @@ export function SettingsView({
                   id="gh-owner"
                   type="text"
                   className="textInput"
-                  value={draft.githubOwner}
-                  onInput={(e) =>
-                    setDraft({ ...draft, githubOwner: (e.target as HTMLInputElement).value })
-                  }
+                  value={syncForm.githubOwner}
+                  onInput={(e) => {
+                    setSyncDirty(true)
+                    setSyncForm({ ...syncForm, githubOwner: (e.target as HTMLInputElement).value })
+                  }}
                 />
               </div>
               <div className="fieldGroup">
@@ -348,10 +494,11 @@ export function SettingsView({
                   id="gh-repo"
                   type="text"
                   className="textInput"
-                  value={draft.githubRepo}
-                  onInput={(e) =>
-                    setDraft({ ...draft, githubRepo: (e.target as HTMLInputElement).value })
-                  }
+                  value={syncForm.githubRepo}
+                  onInput={(e) => {
+                    setSyncDirty(true)
+                    setSyncForm({ ...syncForm, githubRepo: (e.target as HTMLInputElement).value })
+                  }}
                 />
               </div>
             </div>
@@ -362,10 +509,11 @@ export function SettingsView({
                   id="gh-branch"
                   type="text"
                   className="textInput"
-                  value={draft.githubBranch}
-                  onInput={(e) =>
-                    setDraft({ ...draft, githubBranch: (e.target as HTMLInputElement).value })
-                  }
+                  value={syncForm.githubBranch}
+                  onInput={(e) => {
+                    setSyncDirty(true)
+                    setSyncForm({ ...syncForm, githubBranch: (e.target as HTMLInputElement).value })
+                  }}
                 />
               </div>
               <div className="fieldGroup">
@@ -374,10 +522,11 @@ export function SettingsView({
                   id="gh-path"
                   type="text"
                   className="textInput"
-                  value={draft.githubPath}
-                  onInput={(e) =>
-                    setDraft({ ...draft, githubPath: (e.target as HTMLInputElement).value })
-                  }
+                  value={syncForm.githubPath}
+                  onInput={(e) => {
+                    setSyncDirty(true)
+                    setSyncForm({ ...syncForm, githubPath: (e.target as HTMLInputElement).value })
+                  }}
                 />
               </div>
             </div>
@@ -392,14 +541,17 @@ export function SettingsView({
           <h2 className="sectionTitle">AI 复盘提示词模板</h2>
         </div>
         <p className="sectionSub">
-          点击「AI 复盘」时自动附在错题、个人笔记与关联讲义之前，支持随云同步到所有设备。
+          点击「AI 复盘」时自动附在错题、个人笔记与关联讲义之前，加密同步时也会随进度一并同步。
         </p>
         <div className="fieldGroup">
           <textarea
-            className="noteTextarea"
-            style={{ minHeight: 140 }}
+            aria-label="AI 复盘提示词模板"
+            className="noteTextarea promptTextarea"
             value={promptDraft}
-            onInput={(e) => setPromptDraft((e.target as HTMLTextAreaElement).value)}
+            onInput={(e) => {
+              setPromptDirty(true)
+              setPromptDraft((e.target as HTMLTextAreaElement).value)
+            }}
           />
         </div>
         <div className="settingsActions">
@@ -408,6 +560,7 @@ export function SettingsView({
             className="btn primary"
             onClick={() => {
               onUpdatePromptTemplate(promptDraft)
+              setPromptDirty(false)
               onNotify('AI 复盘提示词模板已保存', 'success')
             }}
           >
@@ -418,6 +571,7 @@ export function SettingsView({
             className="btn ghost"
             onClick={() => {
               setPromptDraft(DEFAULT_PROMPT_TEMPLATE)
+              setPromptDirty(false)
               onUpdatePromptTemplate(DEFAULT_PROMPT_TEMPLATE)
               onNotify('已恢复默认提示词模板', 'info')
             }}

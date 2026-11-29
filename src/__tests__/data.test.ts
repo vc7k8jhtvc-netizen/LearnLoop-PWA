@@ -1,0 +1,78 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { validateManifest, validateSubjectPack } from '../lib/packLoader'
+
+const DATA_DIR = path.resolve(__dirname, '../../public/data')
+
+describe('question bank and manifest integrity', () => {
+  it('matches SHA-256, counts, years, schema, and answer invariants across all packs', () => {
+    const manifestPath = path.join(DATA_DIR, 'manifest.json')
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))
+
+    const orphanSummary: Record<string, number> = {}
+
+    for (const subject of manifest.subjects) {
+      const packRel = subject.file.replace(/^data\//, '')
+      const packPath = path.join(DATA_DIR, packRel)
+      const rawBytes = fs.readFileSync(packPath)
+      const actualSha = crypto.createHash('sha256').update(rawBytes).digest('hex').slice(0, 12)
+      expect(actualSha, `${subject.code} SHA mismatch`).toBe(subject.sha)
+
+      const pack = validateSubjectPack(JSON.parse(rawBytes.toString('utf-8')), subject)
+
+      const kpMap = new Map(pack.knowledgePoints.map((kp) => [kp.id, kp]))
+      expect(kpMap.size).toBe(pack.knowledgePoints.length)
+
+      const seenQuestionIds = new Set<number>()
+      const usedKpIds = new Set<number>()
+      const yearSet = new Set<string>()
+
+      for (const q of pack.questions) {
+        expect(seenQuestionIds.has(q.id), `duplicate question id ${q.id}`).toBe(false)
+        seenQuestionIds.add(q.id)
+        yearSet.add(q.year)
+        expect(subject.years).toContain(q.year)
+        expect(q.stem.trim().length).toBeGreaterThan(0)
+        expect(q.explanation.trim().length).toBeGreaterThan(0)
+
+        const optIds = new Set(q.options.map((o) => o.id))
+        expect(optIds.size, `duplicate option id in question ${q.id}`).toBe(q.options.length)
+        for (const opt of q.options) {
+          expect(opt.text.trim().length, `empty option text in ${q.id}:${opt.id}`).toBeGreaterThan(0)
+        }
+
+        for (const ansId of q.correctOptionIds) {
+          expect(optIds.has(ansId), `invalid answer ${ansId} in question ${q.id}`).toBe(true)
+        }
+        if (q.acceptedAnswerSets) {
+          for (const altSet of q.acceptedAnswerSets) {
+            expect(altSet.length).toBeGreaterThan(0)
+            for (const ansId of altSet) {
+              expect(optIds.has(ansId), `invalid alt answer ${ansId} in ${q.id}`).toBe(true)
+            }
+          }
+        }
+
+        for (const kpId of q.kpIds) {
+          expect(kpMap.has(kpId), `missing kpId ${kpId} in question ${q.id}`).toBe(true)
+          usedKpIds.add(kpId)
+        }
+      }
+
+      for (const y of subject.years) {
+        expect(yearSet.has(y), `missing year ${y} in ${subject.code}`).toBe(true)
+      }
+
+      const orphans = pack.knowledgePoints.filter((kp) => !usedKpIds.has(kp.id))
+      orphanSummary[subject.code] = orphans.length
+    }
+
+    // Track known unreferenced KPs from source syllabus so regressions are caught immediately
+    expect(orphanSummary).toEqual({
+      fire_technical: 6,
+      fire_comprehensive: 2,
+    })
+  })
+})

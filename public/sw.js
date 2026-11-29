@@ -1,17 +1,24 @@
+const CACHE_PREFIX = 'learnloop-pwa-'
 const CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__'
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './theme-init.js',
   './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png',
   './data/manifest.json',
   './data/fire_technical.json',
   './data/fire_comprehensive.json',
 ]
+const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
+const PRECACHE_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).then(() => self.skipWaiting()),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)).then(() => self.skipWaiting()),
   )
 })
 
@@ -19,7 +26,13 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
+            .map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   )
 })
@@ -37,11 +50,13 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          const clone = res.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone))
+          if (res.ok) {
+            const clone = res.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone))
+          }
           return res
         })
-        .catch(() => caches.match('./index.html')),
+        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./'))),
     )
     return
   }

@@ -1,4 +1,10 @@
-import type { LocalSettings, SyncableProgress } from '../types'
+import type { LocalSettings, SyncCredentials, SyncableProgress } from '../types'
+import {
+  MIN_SYNC_PASSPHRASE_LENGTH,
+  decryptProgress,
+  encryptProgress,
+  isEncryptedEnvelope,
+} from './crypto'
 import { createEmptyProgress, mergeProgress, sanitizeImportedProgress } from './merge'
 
 export interface SyncResult {
@@ -7,6 +13,7 @@ export interface SyncResult {
   pushed: boolean
   syncedAt: number
   summary: string
+  upgradedFromPlaintext?: boolean
 }
 
 const API_BASE = 'https://api.github.com'
@@ -45,29 +52,50 @@ function authHeaders(token: string): Record<string, string> {
   }
 }
 
-function validateSyncConfig(settings: LocalSettings): void {
+function validateSyncConfig(
+  settings: LocalSettings,
+  credentials: SyncCredentials,
+  requirePassphrase: boolean,
+): void {
   if (!settings.githubOwner.trim() || !settings.githubRepo.trim()) {
     throw new Error('请先填写 GitHub 用户名和仓库名')
   }
   if (!settings.githubBranch.trim() || !settings.githubPath.trim()) {
     throw new Error('请先填写同步分支名和文件路径')
   }
-  if (!settings.githubToken.trim()) {
+  if (!credentials.githubToken.trim()) {
     throw new Error('请先在设置中填写 GitHub Fine-grained Token')
+  }
+  if (
+    requirePassphrase &&
+    (credentials.syncPassphrase.trim().length === 0 ||
+      credentials.syncPassphrase.length < MIN_SYNC_PASSPHRASE_LENGTH)
+  ) {
+    throw new Error(
+      `请先设置至少 ${MIN_SYNC_PASSPHRASE_LENGTH} 位的客户端加密口令，同步数据将以 AES-256-GCM 密文上传`,
+    )
   }
 }
 
 function explainGitHubError(status: number, detail?: string): string {
   if (status === 401) return 'Token 无效或已过期，请检查 GitHub Fine-grained PAT（HTTP 401）'
-  if (status === 403) return '权限不足：请确认 Token 已授予该仓库 Contents 的 Read and write 权限（HTTP 403）'
-  if (status === 404) return '未找到目标仓库或分支，请确认仓库名、分支名及 Token 授权范围（HTTP 404）'
+  if (status === 403)
+    return '权限不足：请确认 Token 已授予该仓库 Contents 的 Read and write 权限（HTTP 403）'
+  if (status === 404)
+    return '未找到目标仓库或分支，请确认仓库名、分支名及 Token 授权范围（HTTP 404）'
   if (status === 409) return '远端同步冲突，请重试（HTTP 409）'
   return `GitHub API 请求失败（HTTP ${status}）${detail ? `：${detail}` : ''}`
 }
 
 async function fetchRemoteProgress(
   settings: LocalSettings,
-): Promise<{ progress: SyncableProgress; sha?: string; rawCanonical?: string }> {
+  credentials: SyncCredentials,
+): Promise<{
+  progress: SyncableProgress
+  sha?: string
+  rawCanonical?: string
+  wasPlaintext: boolean
+}> {
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
   const branch = encodeURIComponent(settings.githubBranch.trim())
@@ -80,27 +108,23 @@ async function fetchRemoteProgress(
   const url = `${API_BASE}/repos/${owner}/${repo}/contents/${filePath}?ref=${branch}`
   const res = await fetch(url, {
     method: 'GET',
-    headers: authHeaders(settings.githubToken),
+    headers: authHeaders(credentials.githubToken),
     cache: 'no-store',
   })
 
   if (res.status === 404) {
-    // Verify whether the branch exists so we give a clear actionable error if not
-    const refRes = await fetch(
-      `${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branch}`,
-      {
-        method: 'GET',
-        headers: authHeaders(settings.githubToken),
-        cache: 'no-store',
-      },
-    )
+    const refRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branch}`, {
+      method: 'GET',
+      headers: authHeaders(credentials.githubToken),
+      cache: 'no-store',
+    })
     if (refRes.status === 404) {
       throw new Error(`远端仓库不存在分支 "${settings.githubBranch.trim()}"，请先创建该分支或检查分支名`)
     }
     if (!refRes.ok) {
       throw new Error(explainGitHubError(refRes.status))
     }
-    return { progress: createEmptyProgress(), sha: undefined }
+    return { progress: createEmptyProgress(), sha: undefined, wasPlaintext: false }
   }
 
   if (!res.ok) {
@@ -113,10 +137,9 @@ async function fetchRemoteProgress(
   if (data.content && data.encoding === 'base64') {
     rawText = decodeUtf8Base64(data.content)
   } else if (data.sha) {
-    // Large files (>1MB) omit content in Contents API; read via Git Blob API
     const blobRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/blobs/${data.sha}`, {
       method: 'GET',
-      headers: authHeaders(settings.githubToken),
+      headers: authHeaders(credentials.githubToken),
       cache: 'no-store',
     })
     if (!blobRes.ok) {
@@ -125,19 +148,33 @@ async function fetchRemoteProgress(
     const blob = (await blobRes.json()) as { content: string }
     rawText = decodeUtf8Base64(blob.content)
   } else {
-    return { progress: createEmptyProgress(), sha: data.sha }
+    return { progress: createEmptyProgress(), sha: data.sha, wasPlaintext: false }
   }
 
-  const parsed = sanitizeImportedProgress(JSON.parse(rawText))
+  const parsedJson: unknown = JSON.parse(rawText)
+  if (isEncryptedEnvelope(parsedJson)) {
+    const decrypted = await decryptProgress(parsedJson, credentials.syncPassphrase)
+    return {
+      progress: decrypted,
+      sha: data.sha,
+      rawCanonical: JSON.stringify(decrypted),
+      wasPlaintext: false,
+    }
+  }
+
+  // Backward compatibility: migrate legacy plaintext progress.json to encrypted envelope
+  const legacyPlain = sanitizeImportedProgress(parsedJson)
   return {
-    progress: parsed,
+    progress: legacyPlain,
     sha: data.sha,
-    rawCanonical: JSON.stringify(parsed),
+    rawCanonical: JSON.stringify(legacyPlain),
+    wasPlaintext: true,
   }
 }
 
 async function putRemoteProgress(
   settings: LocalSettings,
+  credentials: SyncCredentials,
   progress: SyncableProgress,
   sha: string | undefined,
   now: number,
@@ -150,9 +187,11 @@ async function putRemoteProgress(
     .map(encodeURIComponent)
     .join('/')
 
-  const serialized = JSON.stringify(progress, null, 2) + '\n'
+  // Always encrypt progress on the client before uploading to GitHub
+  const encryptedEnvelope = await encryptProgress(progress, credentials.syncPassphrase)
+  const serialized = JSON.stringify(encryptedEnvelope, null, 2) + '\n'
   const body: Record<string, unknown> = {
-    message: `sync: progress ${formatBeijingTimestamp(now)}`,
+    message: `sync: encrypted progress ${formatBeijingTimestamp(now)}`,
     content: encodeUtf8Base64(serialized),
     branch: settings.githubBranch.trim(),
   }
@@ -161,7 +200,7 @@ async function putRemoteProgress(
   const res = await fetch(`${API_BASE}/repos/${owner}/${repo}/contents/${filePath}`, {
     method: 'PUT',
     headers: {
-      ...authHeaders(settings.githubToken),
+      ...authHeaders(credentials.githubToken),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -175,21 +214,23 @@ async function putRemoteProgress(
 export async function syncWithGitHub(
   local: SyncableProgress,
   settings: LocalSettings,
+  credentials: SyncCredentials,
 ): Promise<SyncResult> {
-  validateSyncConfig(settings)
+  validateSyncConfig(settings, credentials, true)
 
   const maxAttempts = 3
   let lastError = ''
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const remoteState = await fetchRemoteProgress(settings)
+    const remoteState = await fetchRemoteProgress(settings, credentials)
     const merged = mergeProgress(local, remoteState.progress)
     const now = Date.now()
 
     const localCanonical = JSON.stringify(local)
     const mergedCanonical = JSON.stringify(merged)
     const pulled = mergedCanonical !== localCanonical
-    const needsPush = !remoteState.sha || mergedCanonical !== remoteState.rawCanonical
+    const needsPush =
+      !remoteState.sha || remoteState.wasPlaintext || mergedCanonical !== remoteState.rawCanonical
 
     if (!needsPush) {
       return {
@@ -197,7 +238,7 @@ export async function syncWithGitHub(
         pulled,
         pushed: false,
         syncedAt: now,
-        summary: pulled ? '已从 GitHub 拉取最新进度' : '已是最新，无需上传',
+        summary: pulled ? '已从 GitHub 解密拉取最新进度' : '已是最新加密状态，无需上传',
       }
     }
 
@@ -206,14 +247,20 @@ export async function syncWithGitHub(
       updatedAt: Math.max(merged.updatedAt || 0, now),
     }
 
-    const put = await putRemoteProgress(settings, toPush, remoteState.sha, now)
+    const put = await putRemoteProgress(settings, credentials, toPush, remoteState.sha, now)
     if (put.status >= 200 && put.status < 300) {
+      const upgraded = remoteState.wasPlaintext
       return {
         progress: toPush,
         pulled,
         pushed: true,
         syncedAt: now,
-        summary: pulled ? '已合并远端并上传同步' : '已上传同步至 GitHub',
+        upgradedFromPlaintext: upgraded,
+        summary: upgraded
+          ? '已加密覆写远端旧明文进度；公开仓库 Git 历史仍含旧提交，建议清理 sync 分支并轮换 PAT'
+          : pulled
+            ? '已解密合并并加密上传至 GitHub'
+            : '已使用 AES-256-GCM 加密并上传至 GitHub',
       }
     }
 
@@ -228,26 +275,29 @@ export async function syncWithGitHub(
   throw new Error(lastError || '同步重试失败')
 }
 
-export async function testGitHubConnection(settings: LocalSettings): Promise<string> {
-  validateSyncConfig(settings)
+export async function testGitHubConnection(
+  settings: LocalSettings,
+  credentials: SyncCredentials,
+): Promise<string> {
+  validateSyncConfig(settings, credentials, false)
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
   const branch = encodeURIComponent(settings.githubBranch.trim())
 
   const repoRes = await fetch(`${API_BASE}/repos/${owner}/${repo}`, {
-    headers: authHeaders(settings.githubToken),
+    headers: authHeaders(credentials.githubToken),
     cache: 'no-store',
   })
   if (!repoRes.ok) {
     throw new Error(explainGitHubError(repoRes.status))
   }
-  const repoJson = (await repoRes.json()) as { permissions?: { push?: boolean } }
+  const repoJson = (await repoRes.json()) as { private?: boolean; permissions?: { push?: boolean } }
   if (repoJson.permissions && repoJson.permissions.push === false) {
     throw new Error('Token 只有只读权限，请为该仓库开启 Contents: Read and write')
   }
 
   const branchRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branch}`, {
-    headers: authHeaders(settings.githubToken),
+    headers: authHeaders(credentials.githubToken),
     cache: 'no-store',
   })
   if (!branchRes.ok) {
@@ -258,5 +308,9 @@ export async function testGitHubConnection(settings: LocalSettings): Promise<str
     )
   }
 
-  return `连接成功：${settings.githubOwner.trim()}/${settings.githubRepo.trim()} (${settings.githubBranch.trim()})`
+  const visibilityNote =
+    repoJson.private === false
+      ? '（公开仓库：同步时将强制采用客户端 AES-256-GCM 加密上传）'
+      : ''
+  return `连接成功：${settings.githubOwner.trim()}/${settings.githubRepo.trim()} (${settings.githubBranch.trim()})${visibilityNote}`
 }
