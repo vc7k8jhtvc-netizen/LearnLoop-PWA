@@ -25,3 +25,8 @@ npm run dev
 npm test
 npm run build
 ```
+
+## 文档
+
+- [开发日志](docs/DEV_LOG.md)：当前基线、关键架构决策、迭代记录与后续待办。
+
