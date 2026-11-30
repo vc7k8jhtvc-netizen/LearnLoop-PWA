@@ -35,6 +35,36 @@ async function waitForSwAndAllPacksCached(page: Page) {
   })
 }
 
+async function clickMainNavigation(page: Page, name: '学习' | '记录' | '设置') {
+  const desktopButton = page.locator('nav.desktopNav').getByRole('button', { name, exact: true })
+  if (await desktopButton.isVisible()) {
+    await desktopButton.click()
+    return
+  }
+  await page.locator('nav.bottomTabBar').getByRole('button', { name, exact: true }).click()
+}
+
+async function jumpToQuestion(page: Page, questionNumber: number) {
+  const directButton = page.getByRole('button', { name: `跳到第 ${questionNumber} 题`, exact: true })
+  if (await directButton.isVisible()) {
+    await directButton.click()
+    return
+  }
+  await page.locator('footer.mobileDock .dockGridBtn').click()
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: `跳到第 ${questionNumber} 题`, exact: true })
+    .click()
+}
+async function clickPracticeNext(page: Page) {
+  const desktopButton = page.locator('.desktopCardNav').getByRole('button', { name: '下一题', exact: true })
+  if (await desktopButton.isVisible()) {
+    await desktopButton.click()
+    return
+  }
+  await page.locator('footer.mobileDock').getByRole('button', { name: '下一题', exact: true }).click()
+}
+
 test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('home loading, single-subject failure isolation, aria-controls stability, and keyboard tabs', async ({
     page,
@@ -202,7 +232,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
 
     // Navigate to settings
-    await page.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await clickMainNavigation(page, '设置')
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
     await expectNoSeriousAxeViolations(page)
 
@@ -309,7 +339,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     })
     await expect(page.locator('.toast')).toContainText('1 条格式异常条目被自动隔离跳过')
 
-    await page.locator('nav.desktopNav').getByRole('button', { name: '记录' }).click()
+    await clickMainNavigation(page, '记录')
     await expect(page.getByText('E2E 合法历史记录')).toBeVisible()
     await expect(page.getByText('E2E 畸形作弊记录')).toHaveCount(0)
 
@@ -337,7 +367,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     const noIdbPage = await noIdbContext.newPage()
     await noIdbPage.goto('/')
-    await noIdbPage.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await clickMainNavigation(noIdbPage, '设置')
 
     await noIdbPage.getByRole('button', { name: /逐题即看/ }).click()
     await noIdbPage.getByRole('button', { name: '自定义同步仓库' }).click()
@@ -347,7 +377,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     // Reload with IDB still blocked: non-secret preferences & repo settings persist
     await noIdbPage.reload()
-    await noIdbPage.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await clickMainNavigation(noIdbPage, '设置')
     await expect(noIdbPage.getByRole('button', { name: /逐题即看/ })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -410,7 +440,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('button.practiceBackBtn').click()
 
     // Settings page also surfaces the offline-unavailable explanation
-    await page.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await clickMainNavigation(page, '设置')
     await expect(page.getByText('离线缓存不可用：Blocked by policy')).toBeVisible()
     await expectNoSeriousAxeViolations(page)
 
@@ -582,14 +612,14 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
 
     // 1. Configure sync credentials in Settings (auto-sync checkbox defaults to checked)
-    await page.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await clickMainNavigation(page, '设置')
     await page.locator('#gh-token').fill('github_pat_e2e_autosync')
     await page.locator('#sync-passphrase').fill('AutoSyncPass#2026')
     await page.getByRole('button', { name: '保存配置' }).click()
     await expect(page.locator('.statusPill').first()).toHaveText('已开启加密同步')
 
     // 2. Start unfinished exam run, answer Q1 without submitting -> debounced auto-sync uploads encrypted envelope
-    await page.locator('nav.desktopNav').getByRole('button', { name: '学习' }).click()
+    await clickMainNavigation(page, '学习')
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await page.locator('.optBtn').first().click()
     await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
@@ -602,7 +632,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     expect(uploadedEnv.format).toBe('learnloop-encrypted-progress')
 
     // 3. Move to Q2, select option, and exit -> exit_practice flushes immediately (no 20s wait)
-    await page.getByRole('button', { name: '跳到第 2 题' }).click()
+    await jumpToQuestion(page, 2)
     await page.locator('.optBtn').first().click()
     await page.locator('button.practiceBackBtn').click()
     await expect.poll(() => putCount, { timeout: 10_000 }).toBe(2)
@@ -639,7 +669,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     // 5. Offline edit defers silently with explicit offline-dirty indicator, then online reconnect flushes
     await context.setOffline(true)
     await expect(page.locator('header.practiceBar .syncIconBtn.offline')).toBeVisible()
-    await page.getByRole('button', { name: '跳到第 3 题' }).click()
+    await jumpToQuestion(page, 3)
     await page.locator('.optBtn').first().click()
     await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toBeVisible()
     await expect(page.locator('.practiceBarTitle span')).toContainText('离线暂存')
@@ -682,10 +712,15 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.getByRole('button', { name: '逐题看' }).click()
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
 
-    await expect(page.locator('.optLetter')).toHaveText(['A', 'B', 'C', 'D'])
+    const optionCount = await page.locator('.optBtn').count()
+    expect(optionCount).toBeGreaterThanOrEqual(4)
+    expect(optionCount).toBeLessThanOrEqual(5)
+    await expect(page.locator('.optLetter')).toHaveText(
+      Array.from({ length: optionCount }, (_, index) => String.fromCharCode(65 + index)),
+    )
     await page.locator('.optBtn').first().click()
     await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
-    await expect(page.locator('.optOrigTag')).toHaveCount(4)
+    await expect(page.locator('.optOrigTag')).toHaveCount(optionCount)
     await expect(page.locator('.origAnsHint').first()).toContainText('原卷')
     await expectNoSeriousAxeViolations(page)
 
@@ -742,7 +777,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.waitForTimeout(1_050)
     await expect(page.locator('.qOrdinalBadge b')).toHaveText('1')
 
-    await page.locator('.desktopCardNav').getByRole('button', { name: '下一题' }).click()
+    await clickPracticeNext(page)
     await expect(page.locator('.qOrdinalBadge b')).toHaveText('2')
 
     await selectCorrectForCurrent()

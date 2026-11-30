@@ -598,6 +598,7 @@ export function PracticeView({
       return (
         <span className="optEndMark correct">
           <CheckIcon size={16} strokeWidth={2.6} />
+          <span className="srOnly">已选，正确</span>
         </span>
       )
     }
@@ -605,6 +606,7 @@ export function PracticeView({
       return (
         <span className="optEndMark wrong">
           <XIcon size={16} strokeWidth={2.5} />
+          <span className="srOnly">已选，错误</span>
         </span>
       )
     }
@@ -999,25 +1001,6 @@ export function PracticeView({
                 const stateCls = getOptionStateClass(item.originalId)
                 const isSelected = currentSelected.includes(item.originalId)
                 const showOriginalTag = Boolean(isRevealed && run.shuffleOptions)
-                const optionStatusLabel =
-                  stateCls === 'excluded'
-                    ? '已排除'
-                    : stateCls === 'missedCorrect'
-                      ? currentQuestion.type === 'multiple_choice'
-                        ? '漏选'
-                        : '正解'
-                      : stateCls === 'correctChoice'
-                        ? '已选，正确'
-                        : stateCls === 'wrongChoice'
-                          ? '已选，错误'
-                          : ''
-                const origHintLabel = showOriginalTag ? `原${item.originalId}` : ''
-                const ariaParts = [
-                  `选项 ${item.displayLetter}`,
-                  opt.text,
-                  origHintLabel,
-                  optionStatusLabel,
-                ].filter(Boolean)
 
                 const buttonEl = (
                   <button
@@ -1025,7 +1008,6 @@ export function PracticeView({
                     type="button"
                     className={`optBtn ${stateCls}`}
                     aria-pressed={isSelected}
-                    aria-label={ariaParts.join(' ')}
                     disabled={isRevealed}
                     onClick={() => handleOptionButtonClick(item.originalId)}
                     onContextMenu={(e) => {

@@ -44,10 +44,12 @@
 
 ## 迭代记录
 
-### 2026-11-30 10:37（UTC+8） · CI 热修复（恢复 actions/checkout v4 固定 SHA）
+### 2026-11-30 10:37（UTC+8） · CI 热修复与移动端 E2E/无障碍回归修复
 
-- 修复 [deploy.yml](../.github/workflows/deploy.yml) 中错误的 `actions/checkout` 固定提交标识；该错误导致 GitHub Actions 在 `Set up job` 阶段无法解析 Action，构建与部署任务均未执行。
-- 已用 `git ls-remote` 与 GitHub API 双向确认 v4 的有效固定 SHA 为 `11d5960a326750d5838078e36cf38b85af677262`；本地测试与构建门禁通过后重新推送，并以远端工作流结果为准。
+- 修复 [deploy.yml](../.github/workflows/deploy.yml) 中错误的 `actions/checkout` 固定提交标识；该错误导致 GitHub Actions 在 `Set up job` 阶段无法解析 Action，构建与部署任务均未执行。已用 `git ls-remote` 与 GitHub API 双向确认 v4 的有效 SHA 为 `11d5960a326750d5838078e36cf38b85af677262`。
+- 修复 [app.spec.ts](../e2e/app.spec.ts) 在 360px 移动布局下仍查找桌面导航的问题，新增桌面/底部导航与答题卡抽屉的统一跳转 helper，并动态校验 4–5 个选项。
+- 修复 [PracticeView.tsx](../src/components/PracticeView.tsx) 选项按钮的 `label-content-name-mismatch`：移除覆盖可见文本的 `aria-label`，为正确/错误图标补充屏幕阅读器文本。
+- **自动化验证**：`npm test`（16/16 文件、79/79 用例）、`npm run build`、`npm run test:e2e`（Chromium 桌面 + 360×640 移动端共 20/20）全部通过。
 
 ### 2026-11-30 · 第三轮全量深度审计修复闭环（并发同步、离线升级、解析表格渲染与题库质检门禁）
 
