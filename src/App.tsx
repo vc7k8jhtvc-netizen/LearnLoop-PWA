@@ -11,6 +11,7 @@ import type {
   SettledRun,
   SubjectPack,
   SyncCredentials,
+  SyncVisualState,
   SyncableProgress,
   ThemeMode,
 } from './types'
@@ -30,7 +31,8 @@ import {
 import { clearPackCache, loadManifest, loadSubjectPack } from './lib/packLoader'
 import { buildSubjectStats } from './lib/stats'
 import { normalizeOptionIds, scoreQuestion } from './lib/scoring'
-import { AutoSyncScheduler } from './lib/autoSync'
+import { shuffleWithSeed } from './lib/shuffle'
+import { AutoSyncScheduler, getSyncVisualMeta } from './lib/autoSync'
 import {
   RemotePlaintextError,
   clearGitHubSyncCache,
@@ -52,6 +54,7 @@ import {
   BrandLogoIcon,
   ChartBarIcon,
   CloudIcon,
+  CloudOffIcon,
   MoonIcon,
   RefreshIcon,
   SettingsIcon,
@@ -94,6 +97,9 @@ export function App() {
   const [hydrated, setHydrated] = useState(false)
 
   const [route, setRoute] = useState<AppRoute>({ view: 'home' })
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  )
   const [syncing, setSyncing] = useState(false)
   const [syncPending, setSyncPending] = useState(false)
   const [syncError, setSyncError] = useState(false)
@@ -522,7 +528,10 @@ export function App() {
         }
         return
       }
-      if (silent && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (!silent) {
+          notify('当前处于离线状态，学习进度已安全暂存在本机，恢复联网后将自动加密同步', 'info')
+        }
         return
       }
       if (syncingRef.current) {
@@ -661,17 +670,23 @@ export function App() {
       scheduler.onVisibilityHidden()
     }
     const onOnline = () => {
+      setIsOnline(true)
       scheduler.onOnline()
+    }
+    const onOffline = () => {
+      setIsOnline(false)
     }
 
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('pagehide', onPageHide)
     window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('pagehide', onPageHide)
       window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
       scheduler.dispose()
       if (autoSyncRef.current === scheduler) {
         autoSyncRef.current = null
@@ -745,10 +760,20 @@ export function App() {
     subjectCode?: string
     paperYear?: string
     isFullPaper?: boolean
+    shuffleQuestions?: boolean
+    shuffleOptions?: boolean
   }) {
     const subjectCode = opts.subjectCode ?? currentSubjectCode
     const now = Date.now()
     const runId = generateRunId()
+    const useShuffleQuestions =
+      opts.shuffleQuestions ?? Boolean(settingsRef.current.shuffleQuestions)
+    const useShuffleOptions = opts.shuffleOptions ?? Boolean(settingsRef.current.shuffleOptions)
+    const questionIds =
+      useShuffleQuestions && opts.questionIds.length > 1
+        ? shuffleWithSeed(opts.questionIds, `q:${runId}`)
+        : [...opts.questionIds]
+
     const newRun: ActiveRun = {
       id: runId,
       subjectCode,
@@ -757,8 +782,10 @@ export function App() {
       scopeKind: opts.scopeKind,
       ...(opts.paperYear ? { paperYear: opts.paperYear } : {}),
       ...(opts.isFullPaper !== undefined ? { isFullPaper: opts.isFullPaper } : {}),
+      ...(useShuffleQuestions ? { shuffleQuestions: true } : {}),
+      ...(useShuffleOptions ? { shuffleOptions: true } : {}),
       mode: settingsRef.current.defaultMode,
-      questionIds: opts.questionIds,
+      questionIds,
       currentIndex: 0,
       drafts: {},
       createdAt: now,
@@ -1002,6 +1029,8 @@ export function App() {
       scopeKind: active.scopeKind,
       ...(active.paperYear ? { paperYear: active.paperYear } : {}),
       ...(active.isFullPaper !== undefined ? { isFullPaper: active.isFullPaper } : {}),
+      ...(active.shuffleQuestions ? { shuffleQuestions: true } : {}),
+      ...(active.shuffleOptions ? { shuffleOptions: true } : {}),
       mode: active.mode,
       questionIds: items.map((it) => it.questionId),
       items,
@@ -1119,6 +1148,18 @@ export function App() {
     void commitSettings((prev) => ({ ...prev, defaultMode: mode }))
   }
 
+  function handleToggleShuffleQuestions() {
+    void commitSettings((prev) => ({ ...prev, shuffleQuestions: !prev.shuffleQuestions }))
+  }
+
+  function handleToggleShuffleOptions() {
+    void commitSettings((prev) => ({ ...prev, shuffleOptions: !prev.shuffleOptions }))
+  }
+
+  function handleToggleAutoAdvanceOnCorrect() {
+    void commitSettings((prev) => ({ ...prev, autoAdvanceOnCorrect: !prev.autoAdvanceOnCorrect }))
+  }
+
   function handleUpdatePromptTemplate(text: string) {
     const now = Date.now()
     commitProgress((prev) => ({
@@ -1137,7 +1178,20 @@ export function App() {
   }
 
   const syncConnected = hasValidSyncCredentials(syncCreds)
-  const showSyncPending = syncConnected && syncPending && !syncing && !syncError
+  const syncVisualState: SyncVisualState = !syncConnected
+    ? 'disconnected'
+    : syncing
+      ? 'syncing'
+      : !isOnline && syncPending
+        ? 'offline_dirty'
+        : !isOnline
+          ? 'offline'
+          : syncError
+            ? 'error'
+            : syncPending
+              ? 'pending'
+              : 'synced'
+  const syncMeta = getSyncVisualMeta(syncVisualState)
 
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {
@@ -1153,8 +1207,10 @@ export function App() {
             theme={theme}
             syncConnected={syncConnected}
             syncing={syncing}
-            syncPending={showSyncPending}
-            syncError={syncError}
+            syncVisualState={syncVisualState}
+            isOnline={isOnline}
+            autoAdvanceOnCorrect={Boolean(settings.autoAdvanceOnCorrect)}
+            onToggleAutoAdvance={handleToggleAutoAdvanceOnCorrect}
             onSyncNow={() => void runSync(false)}
             onToggleTheme={handleToggleTheme}
             onUpdateDraft={handleUpdateDraft}
@@ -1281,33 +1337,19 @@ export function App() {
 
             <button
               type="button"
-              className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncing ? ' syncing' : ''}${syncError ? ' error' : ''}${showSyncPending ? ' pending' : ''}`}
+              className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncMeta.modifierClass}`}
               disabled={syncing}
               onClick={() => void runSync(false)}
-              title={
-                syncing
-                  ? '正在加密同步云端进度…'
-                  : syncError
-                    ? '云端同步失败（点击重试）'
-                    : showSyncPending
-                      ? '有本地改动待同步（点击立即加密同步）'
-                      : syncConnected
-                        ? '云端已同步（点击立即同步）'
-                        : '云端同步未开启（点击去设置）'
-              }
-              aria-label={
-                syncing
-                  ? '正在加密同步云端进度'
-                  : syncError
-                    ? '云端同步失败，点击重试'
-                    : showSyncPending
-                      ? '有待同步改动，点击立即加密同步'
-                      : syncConnected
-                        ? '立即加密云同步'
-                        : '开启加密云同步'
-              }
+              title={syncMeta.title}
+              aria-label={syncMeta.ariaLabel}
             >
-              {syncing ? <RefreshIcon size={18} className="spin" /> : <CloudIcon size={18} />}
+              {syncVisualState === 'syncing' ? (
+                <RefreshIcon size={18} className="spin" />
+              ) : syncMeta.isOffline ? (
+                <CloudOffIcon size={18} />
+              ) : (
+                <CloudIcon size={18} />
+              )}
               {(syncConnected || syncError) && <span className="syncBadgeDot" aria-hidden="true" />}
             </button>
           </div>
@@ -1350,7 +1392,11 @@ export function App() {
           progress={progress}
           stats={currentStats}
           practiceMode={settings.defaultMode}
+          shuffleQuestions={Boolean(settings.shuffleQuestions)}
+          shuffleOptions={Boolean(settings.shuffleOptions)}
           onChangePracticeMode={handleChangePracticeMode}
+          onToggleShuffleQuestions={handleToggleShuffleQuestions}
+          onToggleShuffleOptions={handleToggleShuffleOptions}
           onStartRun={handleStartRun}
           onResumeRun={(runId) => setRoute({ view: 'practice', runId, settled: false })}
           onAbandonRun={handleAbandonRun}
@@ -1372,7 +1418,7 @@ export function App() {
           syncCredentials={syncCreds}
           progress={progress}
           syncing={syncing}
-          syncPending={showSyncPending}
+          syncVisualState={syncVisualState}
           swStatus={swStatus}
           onRetrySw={() => void handleRetrySw()}
           onUpdateSettings={commitSettings}

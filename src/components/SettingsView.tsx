@@ -3,9 +3,11 @@ import type {
   LocalSettings,
   PracticeMode,
   SyncCredentials,
+  SyncVisualState,
   SyncableProgress,
   ThemeMode,
 } from '../types'
+import { getSyncVisualMeta } from '../lib/autoSync'
 import {
   MIN_SYNC_PASSPHRASE_LENGTH,
   isValidSyncPassphrase,
@@ -35,6 +37,7 @@ interface Props {
   progress: SyncableProgress
   syncing: boolean
   syncPending?: boolean
+  syncVisualState?: SyncVisualState
   swStatus?: SwStatus
   onRetrySw?: () => void
   onUpdateSettings: (
@@ -78,6 +81,7 @@ export function SettingsView({
   progress,
   syncing,
   syncPending = false,
+  syncVisualState,
   swStatus = { state: 'idle' },
   onRetrySw,
   onUpdateSettings,
@@ -355,6 +359,45 @@ export function SettingsView({
             </button>
           </div>
         </div>
+
+        <div className="prefGroup">
+          <div className="prefLabel">出题与反馈微调</div>
+          <div className="prefToggleStack">
+            <label className="checkboxRow">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.shuffleQuestions)}
+                onChange={(e) => {
+                  const checked = (e.target as HTMLInputElement).checked
+                  void onUpdateSettings((prev) => ({ ...prev, shuffleQuestions: checked }))
+                }}
+              />
+              <span>乱序出题：每次开练随机打乱题目顺序，避免记住原卷题号</span>
+            </label>
+            <label className="checkboxRow">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.shuffleOptions)}
+                onChange={(e) => {
+                  const checked = (e.target as HTMLInputElement).checked
+                  void onUpdateSettings((prev) => ({ ...prev, shuffleOptions: checked }))
+                }}
+              />
+              <span>选项洗牌：每题确定性打乱选项顺序（揭晓答案后自动标注原卷字母）</span>
+            </label>
+            <label className="checkboxRow">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.autoAdvanceOnCorrect)}
+                onChange={(e) => {
+                  const checked = (e.target as HTMLInputElement).checked
+                  void onUpdateSettings((prev) => ({ ...prev, autoAdvanceOnCorrect: checked }))
+                }}
+              />
+              <span>逐题即看：答对后自动停留 0.9 秒跳转下一题（随时可点「留在本题」取消）</span>
+            </label>
+          </div>
+        </div>
       </section>
 
       {/* Section 2: End-to-End Encrypted Cloud Sync */}
@@ -468,7 +511,12 @@ export function SettingsView({
         <div className="syncMetaFooter">
           <span>
             最近同步：<b>{formatBeijingTime(settings.lastSyncedAt)}</b>
-            {syncUnlocked && syncPending ? ' · 有待同步改动' : ''}
+            {syncUnlocked &&
+              (syncVisualState
+                ? getSyncVisualMeta(syncVisualState).footerHint
+                : syncPending
+                  ? ' · 等待自动同步'
+                  : '')}
           </span>
           <div className="disclosureRow">
             <button

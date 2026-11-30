@@ -390,6 +390,16 @@ button:not(:disabled):active {
   color: var(--omission);
 }
 
+.syncIconBtn.offline {
+  color: var(--muted);
+}
+
+.syncIconBtn.offlineDirty {
+  color: var(--omission);
+  border-color: var(--omission-border);
+  background: var(--omission-bg);
+}
+
 .syncBadgeDot {
   position: absolute;
   top: 7px;
@@ -405,8 +415,13 @@ button:not(:disabled):active {
   background: var(--wrong);
 }
 
-.syncIconBtn.pending .syncBadgeDot {
+.syncIconBtn.pending .syncBadgeDot,
+.syncIconBtn.offlineDirty .syncBadgeDot {
   background: var(--omission);
+}
+
+.syncIconBtn.offline .syncBadgeDot {
+  background: var(--muted);
 }
 
 .syncIconBtn.syncing .syncBadgeDot {
@@ -1144,10 +1159,10 @@ button:not(:disabled):active {
   flex-shrink: 0;
 }
 
-/* Scope Segment Bar (历年真题 / 讲义章节 / 错题笔记) */
+/* Scope Segment Bar (历年真题 / 讲义章节 / 错题笔记 / 全库检索) */
 .scopeSegmentBar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   padding: 5px;
   border: 1px solid var(--line);
@@ -3447,6 +3462,24 @@ button:not(:disabled):active {
   }
 }
 
+@media (max-width: 520px) {
+  .scopeSegBtn {
+    flex-direction: column;
+    min-height: 52px;
+    padding: 6px 4px;
+    gap: 3px;
+    font-size: 11.5px;
+    position: relative;
+  }
+  .scopeSegBtn .tabCountBadge {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 10px;
+    padding: 0 5px;
+  }
+}
+
 @media (max-width: 420px) {
   .brandSub {
     display: none;
@@ -3457,19 +3490,6 @@ button:not(:disabled):active {
   .subjectSegTitle {
     font-size: 13.5px;
   }
-  .scopeSegBtn {
-    font-size: 12px;
-    padding: 0 4px;
-    gap: 4px;
-  }
-  .scopeSegBtn svg {
-    width: 14px;
-    height: 14px;
-  }
-  .tabCountBadge {
-    font-size: 10px;
-    padding: 1px 5px;
-  }
   .paperActionBar {
     gap: 6px;
   }
@@ -3477,6 +3497,195 @@ button:not(:disabled):active {
     padding: 0 10px;
     font-size: 12px;
   }
+}
+
+/* Feature 1 / 4 / 7 Enhancements */
+.heroShuffleRow {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shuffleToggleChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.shuffleToggleChip.active {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+
+.prefToggleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prefToggleStack .checkboxRow {
+  margin-top: 0;
+}
+
+.searchHotChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.searchHotLabel {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.searchFilterControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.searchHitMark {
+  background: var(--highlight-bg);
+  color: var(--highlight-ink);
+  padding: 0 2px;
+  border-radius: 4px;
+  font-weight: 660;
+}
+
+.searchMatchBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.searchFieldBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 620;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid var(--brand-border);
+}
+
+.searchSnippet {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.searchCardActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.searchExpandPanel {
+  margin-top: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.searchExpandOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.searchExpandOpt b {
+  color: var(--ink);
+  margin-right: 4px;
+}
+
+.searchExpandAns {
+  font-size: 13px;
+  color: var(--correct);
+  font-weight: 650;
+}
+
+.searchExpandExp {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.optOrigTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 620;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.origAnsHint {
+  margin-left: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.studyAutoAdvanceBar {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.resultBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.autoAdvanceNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--correct-border);
+  color: var(--correct);
+  font-size: 12px;
+  font-weight: 620;
 }
 
 @media (prefers-reduced-motion: reduce) {

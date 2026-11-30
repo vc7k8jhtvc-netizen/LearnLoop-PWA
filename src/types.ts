@@ -76,8 +76,16 @@ export interface PackManifest {
 
 export type PracticeMode = 'exam' | 'study'
 export type ThemeMode = 'light' | 'dark'
-export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'all'
+export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'search' | 'all'
 export type QuestionOutcome = 'correct' | 'omission' | 'wrong' | 'skipped'
+export type SyncVisualState =
+  | 'disconnected'
+  | 'syncing'
+  | 'offline_dirty'
+  | 'offline'
+  | 'error'
+  | 'pending'
+  | 'synced'
 
 export interface DraftItem {
   selected: string[]
@@ -96,6 +104,8 @@ export interface ActiveRun {
   scopeKind: RunScopeKind
   paperYear?: string
   isFullPaper?: boolean
+  shuffleQuestions?: boolean
+  shuffleOptions?: boolean
   mode: PracticeMode
   questionIds: number[]
   currentIndex: number
@@ -125,6 +135,8 @@ export interface SettledRun {
   scopeKind: RunScopeKind
   paperYear?: string
   isFullPaper?: boolean
+  shuffleQuestions?: boolean
+  shuffleOptions?: boolean
   mode: PracticeMode
   questionIds: number[]
   items: SettledItem[]
@@ -167,6 +179,9 @@ export interface LocalSettings {
   defaultMode: PracticeMode
   theme?: ThemeMode
   lastSyncedAt?: number
+  shuffleQuestions?: boolean
+  shuffleOptions?: boolean
+  autoAdvanceOnCorrect?: boolean
 }
 
 export interface SyncCredentials {

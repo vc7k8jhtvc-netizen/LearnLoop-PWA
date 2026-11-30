@@ -7,11 +7,19 @@ import type {
   SettledItem,
   SettledRun,
   SubjectPack,
+  SyncVisualState,
   SyncableProgress,
   ThemeMode,
 } from '../types'
 import { formatCorrectAnswer, normalizeOptionIds, scoreQuestion } from '../lib/scoring'
 import { buildReviewPrompt, copyTextToClipboard, type ReviewEntry } from '../lib/prompt'
+import { getSyncVisualMeta } from '../lib/autoSync'
+import {
+  buildDisplayedOptions,
+  formatDisplayedAnswerIds,
+  formatDisplayedCorrectAnswer,
+} from '../lib/shuffle'
+import { evaluateHorizontalSwipe } from '../lib/swipe'
 import { ImageLightbox } from './ImageLightbox'
 import { QuestionStem } from './QuestionStem'
 import {
@@ -24,7 +32,9 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CloudIcon,
+  CloudOffIcon,
   EditNoteIcon,
+  FastForwardIcon,
   GridIcon,
   MoonIcon,
   RefreshIcon,
@@ -45,8 +55,10 @@ interface Props {
   theme: ThemeMode
   syncConnected?: boolean
   syncing?: boolean
-  syncPending?: boolean
-  syncError?: boolean
+  syncVisualState?: SyncVisualState
+  isOnline?: boolean
+  autoAdvanceOnCorrect?: boolean
+  onToggleAutoAdvance?: () => void
   onSyncNow?: () => void
   onToggleTheme: () => void
   onUpdateDraft: (runId: string, questionId: number, patch: Partial<DraftItem>) => void
@@ -81,6 +93,19 @@ interface PendingNoteSave {
 }
 
 const NOTE_DEBOUNCE_MS = 350
+const AUTO_ADVANCE_DELAY_MS = 900
+
+function hasHorizontallyScrollableAncestor(el: EventTarget | null, boundary: HTMLElement): boolean {
+  let node = el instanceof HTMLElement ? el : null
+  while (node && node !== boundary) {
+    if (node.scrollWidth > node.clientWidth + 4) {
+      const overflowX = window.getComputedStyle(node).overflowX
+      if (overflowX === 'auto' || overflowX === 'scroll') return true
+    }
+    node = node.parentElement
+  }
+  return false
+}
 
 function formatScoreValue(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
@@ -95,8 +120,10 @@ export function PracticeView({
   theme,
   syncConnected = false,
   syncing = false,
-  syncPending = false,
-  syncError = false,
+  syncVisualState,
+  isOnline = true,
+  autoAdvanceOnCorrect = false,
+  onToggleAutoAdvance,
   onSyncNow,
   onToggleTheme,
   onUpdateDraft,
@@ -121,12 +148,28 @@ export function PracticeView({
     alt: string
     triggerEl: HTMLElement | null
   } | null>(null)
+  const [autoAdvancePending, setAutoAdvancePending] = useState(false)
 
+  const autoAdvanceTimerRef = useRef<number | null>(null)
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
+  const swipeStateRef = useRef<{
+    x: number
+    y: number
+    time: number
+    lock: 'horizontal' | 'vertical' | null
+  } | null>(null)
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
   const prevFocusRef = useRef<HTMLElement | null>(null)
+
+  const cancelAutoAdvance = useCallback(() => {
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current)
+      autoAdvanceTimerRef.current = null
+    }
+    setAutoAdvancePending(false)
+  }, [])
 
   const lastTapRef = useRef<{
     questionId: number
@@ -157,6 +200,17 @@ export function PracticeView({
   }, [settledRun])
 
   const currentQuestion = questions[currentIndex]
+
+  const displayedOptions = useMemo(
+    () =>
+      currentQuestion
+        ? buildDisplayedOptions(
+            currentQuestion.options,
+            run.shuffleOptions ? `${run.id}:${currentQuestion.id}` : undefined,
+          )
+        : [],
+    [currentQuestion, run.id, run.shuffleOptions],
+  )
 
   const currentDraft: DraftItem | undefined =
     !isSettled && activeRun && currentQuestion ? activeRun.drafts[currentQuestion.id] : undefined
@@ -237,8 +291,9 @@ export function PracticeView({
     setDrawerOpen(false)
   }, [run.id, isSettled])
 
-  // Reset expandable notice & scroll the active scroll container to top when changing question
+  // Reset expandable notice, cancel pending auto-advance, and scroll active container to top
   useEffect(() => {
+    cancelAutoAdvance()
     lastTapRef.current = null
     setNoticeOpen(false)
     setZoomOptImage(null)
@@ -251,7 +306,13 @@ export function PracticeView({
       }
     }
     window.scrollTo({ top: 0, behavior: 'auto' })
-  }, [currentQuestion?.id])
+  }, [currentQuestion?.id, cancelAutoAdvance])
+
+  useEffect(() => () => cancelAutoAdvance(), [cancelAutoAdvance])
+
+  useEffect(() => {
+    if (!autoAdvanceOnCorrect) cancelAutoAdvance()
+  }, [autoAdvanceOnCorrect, cancelAutoAdvance])
 
   // Detect iOS soft keyboard via visualViewport (ignoring pinch-zoom) so mobile dock steps out of the way
   useEffect(() => {
@@ -318,6 +379,7 @@ export function PracticeView({
   }, [drawerOpen])
 
   function goToIndex(idx: number) {
+    cancelAutoAdvance()
     flushNote()
     if (questions.length === 0) return
     const clamped = Math.max(0, Math.min(questions.length - 1, idx))
@@ -328,7 +390,97 @@ export function PracticeView({
     }
   }
 
+  const goToIndexRef = useRef(goToIndex)
+  goToIndexRef.current = goToIndex
+  const currentIndexRef = useRef(currentIndex)
+  currentIndexRef.current = currentIndex
+  const questionsLengthRef = useRef(questions.length)
+  questionsLengthRef.current = questions.length
+  const swipeBlockedRef = useRef(false)
+  swipeBlockedRef.current = drawerOpen || Boolean(zoomOptImage)
+
+  // Mobile horizontal swipe navigation (passive listeners preserve native scroll smoothness)
+  useEffect(() => {
+    const pane = readingPaneRef.current
+    if (!pane) return
+
+    const onTouchStart = (e: TouchEvent) => {
+      swipeStateRef.current = null
+      if (e.touches.length !== 1 || swipeBlockedRef.current) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          hasHorizontallyScrollableAncestor(target, pane))
+      ) {
+        return
+      }
+      const selectedText = window.getSelection?.()?.toString().trim()
+      if (selectedText) return
+      swipeStateRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+        time: Date.now(),
+        lock: null,
+      }
+    }
+
+    const onTouchMove = (e: TouchEvent) => {
+      const st = swipeStateRef.current
+      if (!st) return
+      if (e.touches.length !== 1) {
+        swipeStateRef.current = null
+        return
+      }
+      if (st.lock === null) {
+        const dx = e.touches[0].clientX - st.x
+        const dy = e.touches[0].clientY - st.y
+        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+          st.lock = Math.abs(dy) >= Math.abs(dx) * 0.75 ? 'vertical' : 'horizontal'
+        }
+      }
+    }
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const st = swipeStateRef.current
+      swipeStateRef.current = null
+      if (!st || st.lock === 'vertical' || swipeBlockedRef.current) return
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      const dir = evaluateHorizontalSwipe({
+        dx: touch.clientX - st.x,
+        dy: touch.clientY - st.y,
+        durationMs: Date.now() - st.time,
+      })
+      if (dir === 'next' && currentIndexRef.current < questionsLengthRef.current - 1) {
+        goToIndexRef.current(currentIndexRef.current + 1)
+      } else if (dir === 'prev' && currentIndexRef.current > 0) {
+        goToIndexRef.current(currentIndexRef.current - 1)
+      }
+    }
+
+    const onTouchCancel = () => {
+      swipeStateRef.current = null
+    }
+
+    pane.addEventListener('touchstart', onTouchStart, { passive: true })
+    pane.addEventListener('touchmove', onTouchMove, { passive: true })
+    pane.addEventListener('touchend', onTouchEnd, { passive: true })
+    pane.addEventListener('touchcancel', onTouchCancel, { passive: true })
+    return () => {
+      pane.removeEventListener('touchstart', onTouchStart)
+      pane.removeEventListener('touchmove', onTouchMove)
+      pane.removeEventListener('touchend', onTouchEnd)
+      pane.removeEventListener('touchcancel', onTouchCancel)
+    }
+  }, [currentQuestion?.id])
+
   function handleExitView() {
+    cancelAutoAdvance()
     flushNote()
     onExit()
   }
@@ -414,6 +566,7 @@ export function PracticeView({
 
   function handleNoteChange(value: string, immediate = false) {
     if (!currentQuestion) return
+    cancelAutoAdvance()
     setNoteDraft(value)
     pendingNoteRef.current = {
       runId: run.id,
@@ -442,11 +595,27 @@ export function PracticeView({
       return
     }
     flushNote()
+    const checkRes = scoreQuestion(currentQuestion, currentSelected)
     onUpdateDraft(activeRun.id, currentQuestion.id, { revealed: true })
+    cancelAutoAdvance()
+    if (
+      autoAdvanceOnCorrect &&
+      checkRes.outcome === 'correct' &&
+      currentIndex < questions.length - 1
+    ) {
+      const targetIdx = currentIndex + 1
+      setAutoAdvancePending(true)
+      autoAdvanceTimerRef.current = window.setTimeout(() => {
+        autoAdvanceTimerRef.current = null
+        setAutoAdvancePending(false)
+        goToIndex(targetIdx)
+      }, AUTO_ADVANCE_DELAY_MS)
+    }
   }
 
   function handleSubmitClick() {
     if (!activeRun) return
+    cancelAutoAdvance()
     flushNote()
     const unanswered = Math.max(0, questions.length - answeredCount)
     if (unanswered > 0) {
@@ -501,13 +670,13 @@ export function PracticeView({
       if (!isRevealed && currentQuestion) {
         const keyUpper = e.key.toUpperCase()
         const digitIdx = ['1', '2', '3', '4', '5'].indexOf(keyUpper)
-        const opt =
+        const match =
           digitIdx >= 0
-            ? currentQuestion.options[digitIdx]
-            : currentQuestion.options.find((o) => o.id === keyUpper)
-        if (opt) {
+            ? displayedOptions[digitIdx]
+            : displayedOptions.find((d) => d.displayLetter === keyUpper)
+        if (match) {
           e.preventDefault()
-          handleOptionClick(opt.id)
+          handleOptionClick(match.originalId)
         }
       }
     }
@@ -523,12 +692,14 @@ export function PracticeView({
     settledRun,
     isRevealed,
     currentQuestion,
+    displayedOptions,
     currentSelected,
     currentExcluded,
   ])
 
   async function copyReviewScope(scope: 'single' | 'wrong' | 'all') {
     if (!currentQuestion) return
+    cancelAutoAdvance()
     flushNote()
 
     let entries: ReviewEntry[] = []
@@ -716,6 +887,7 @@ export function PracticeView({
           id={`note-input-${idSuffix}`}
           className="noteTextarea"
           value={noteDraft}
+          onFocus={() => cancelAutoAdvance()}
           onInput={(e) => handleNoteChange((e.target as HTMLTextAreaElement).value)}
           onBlur={() => flushNote()}
           placeholder="记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…"
@@ -790,6 +962,9 @@ export function PracticeView({
   const sRingR = 38
   const sRingC = 2 * Math.PI * sRingR
   const sRingOffset = sRingC * (1 - Math.min(1, settledRatio))
+  const resolvedSyncState: SyncVisualState =
+    syncVisualState ?? (syncConnected ? (!isOnline ? 'offline' : 'synced') : 'disconnected')
+  const syncMeta = getSyncVisualMeta(resolvedSyncState)
 
   return (
     <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
@@ -807,6 +982,11 @@ export function PracticeView({
               {isSettled
                 ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分`
                 : `已答 ${answeredCount} / ${questions.length} · ${activeRun!.mode === 'study' ? '逐题即看' : '模考交卷'}`}
+              {resolvedSyncState === 'offline_dirty'
+                ? ' · 离线暂存'
+                : !isOnline
+                  ? ' · 离线'
+                  : ''}
             </span>
           </div>
 
@@ -814,32 +994,22 @@ export function PracticeView({
             {syncConnected && onSyncNow && (
               <button
                 type="button"
-                className={`iconToolBtn sm syncIconBtn connected${syncing ? ' syncing' : ''}${syncError ? ' error' : ''}${syncPending && !syncing && !syncError ? ' pending' : ''}`}
+                className={`iconToolBtn sm syncIconBtn connected${syncMeta.modifierClass}`}
                 disabled={syncing}
                 onClick={() => {
                   flushNote()
                   onSyncNow()
                 }}
-                title={
-                  syncing
-                    ? '正在加密同步云端进度…'
-                    : syncError
-                      ? '云端同步失败（点击重试）'
-                      : syncPending
-                        ? '有本地改动待同步（点击立即加密同步）'
-                        : '云端已同步（点击立即同步）'
-                }
-                aria-label={
-                  syncing
-                    ? '正在加密同步云端进度'
-                    : syncError
-                      ? '云端同步失败，点击重试'
-                      : syncPending
-                        ? '有待同步改动，点击立即加密同步'
-                        : '立即加密云同步'
-                }
+                title={syncMeta.title}
+                aria-label={syncMeta.ariaLabel}
               >
-                {syncing ? <RefreshIcon size={16} className="spin" /> : <CloudIcon size={16} />}
+                {resolvedSyncState === 'syncing' ? (
+                  <RefreshIcon size={16} className="spin" />
+                ) : syncMeta.isOffline ? (
+                  <CloudOffIcon size={16} />
+                ) : (
+                  <CloudIcon size={16} />
+                )}
                 <span className="syncBadgeDot" aria-hidden="true" />
               </button>
             )}
@@ -1012,9 +1182,11 @@ export function PracticeView({
 
             {/* Options */}
             <div className="optionsList" role="group" aria-label="题目选项">
-              {currentQuestion.options.map((opt) => {
-                const stateCls = getOptionStateClass(opt.id)
-                const isSelected = currentSelected.includes(opt.id)
+              {displayedOptions.map((item) => {
+                const opt = item.option
+                const stateCls = getOptionStateClass(item.originalId)
+                const isSelected = currentSelected.includes(item.originalId)
+                const showOriginalTag = Boolean(isRevealed && run.shuffleOptions)
                 const optionStatusLabel =
                   stateCls === 'excluded'
                     ? '已排除'
@@ -1027,38 +1199,45 @@ export function PracticeView({
                         : stateCls === 'wrongChoice'
                           ? '已选，错误'
                           : ''
+                const origHintLabel = showOriginalTag ? `原${item.originalId}` : ''
+                const ariaParts = [
+                  `选项 ${item.displayLetter}`,
+                  opt.text,
+                  origHintLabel,
+                  optionStatusLabel,
+                ].filter(Boolean)
+
                 const buttonEl = (
                   <button
-                    key={opt.id}
+                    key={item.originalId}
                     type="button"
                     className={`optBtn ${stateCls}`}
                     aria-pressed={isSelected}
-                    aria-label={
-                      optionStatusLabel
-                        ? `选项 ${opt.id} ${opt.text} ${optionStatusLabel}`
-                        : `选项 ${opt.id} ${opt.text}`
-                    }
+                    aria-label={ariaParts.join(' ')}
                     disabled={isRevealed}
-                    onClick={() => handleOptionButtonClick(opt.id)}
+                    onClick={() => handleOptionButtonClick(item.originalId)}
                     onContextMenu={(e) => {
                       if (!isRevealed) {
                         e.preventDefault()
-                        handleToggleExclude(opt.id)
+                        handleToggleExclude(item.originalId)
                       }
                     }}
                   >
-                    <span className="optLetter">{opt.id}</span>
+                    <span className="optLetter">{item.displayLetter}</span>
                     <span className="optContent">
                       <span className="optText">{opt.text}</span>
                       {opt.imagePath && (
                         <img
                           src={opt.imagePath}
-                          alt={`选项 ${opt.id} 配图`}
+                          alt={`选项 ${item.displayLetter} 配图`}
                           className="optImage"
                           loading="lazy"
                         />
                       )}
                     </span>
+                    {showOriginalTag && (
+                      <span className="optOrigTag">原{item.originalId}</span>
+                    )}
                     {renderOptionStatusMark(stateCls)}
                   </button>
                 )
@@ -1066,19 +1245,20 @@ export function PracticeView({
                 if (!opt.imagePath) return buttonEl
 
                 return (
-                  <div key={opt.id} className="optRow">
+                  <div key={item.originalId} className="optRow">
                     {buttonEl}
                     <button
                       type="button"
                       className="btn sm soft optZoomBtn"
-                      aria-label={`查看选项 ${opt.id} 配图大图`}
-                      onClick={(e) =>
+                      aria-label={`查看选项 ${item.displayLetter} 配图大图`}
+                      onClick={(e) => {
+                        cancelAutoAdvance()
                         setZoomOptImage({
                           src: opt.imagePath!,
-                          alt: `选项 ${opt.id} 配图`,
+                          alt: `选项 ${item.displayLetter} 配图`,
                           triggerEl: e.currentTarget,
                         })
-                      }
+                      }}
                     >
                       大图
                     </button>
@@ -1107,6 +1287,19 @@ export function PracticeView({
                   <CheckCircleIcon size={17} />
                   <span>核对本题答案</span>
                 </button>
+                {onToggleAutoAdvance && (
+                  <div className="studyAutoAdvanceBar">
+                    <button
+                      type="button"
+                      className={`shuffleToggleChip${autoAdvanceOnCorrect ? ' active' : ''}`}
+                      aria-pressed={autoAdvanceOnCorrect}
+                      onClick={onToggleAutoAdvance}
+                    >
+                      <FastForwardIcon size={13} />
+                      <span>答对自动跳题</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1172,29 +1365,68 @@ export function PracticeView({
                       <span>
                         参考答案
                         <b className="ansPill correct">
-                          {formatCorrectAnswer(
-                            currentQuestion.correctOptionIds,
-                            currentQuestion.acceptedAnswerSets,
-                          )}
+                          {run.shuffleOptions
+                            ? formatDisplayedCorrectAnswer(
+                                currentQuestion.correctOptionIds,
+                                currentQuestion.acceptedAnswerSets,
+                                displayedOptions,
+                              )
+                            : formatCorrectAnswer(
+                                currentQuestion.correctOptionIds,
+                                currentQuestion.acceptedAnswerSets,
+                              )}
                         </b>
+                        {run.shuffleOptions && (
+                          <small className="origAnsHint">
+                            （原卷{' '}
+                            {formatCorrectAnswer(
+                              currentQuestion.correctOptionIds,
+                              currentQuestion.acceptedAnswerSets,
+                            )}
+                            ）
+                          </small>
+                        )}
                       </span>
                       <span>
                         你的作答
                         <b className={`ansPill ${currentScore.outcome}`}>
-                          {normalizeOptionIds(currentSelected).join('') || '未作答'}
+                          {currentSelected.length > 0
+                            ? run.shuffleOptions
+                              ? formatDisplayedAnswerIds(currentSelected, displayedOptions)
+                              : normalizeOptionIds(currentSelected).join('')
+                            : '未作答'}
                         </b>
+                        {run.shuffleOptions && currentSelected.length > 0 && (
+                          <small className="origAnsHint">
+                            （原卷 {normalizeOptionIds(currentSelected).join('')}）
+                          </small>
+                        )}
                       </span>
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn sm ai"
-                  onClick={() => copyReviewScope('single')}
-                >
-                  <SparklesIcon size={14} />
-                  <span>AI 复盘本题</span>
-                </button>
+                <div className="resultBannerActions">
+                  {autoAdvancePending && (
+                    <div className="autoAdvanceNotice" role="status">
+                      <span>答对了，即将跳转下一题…</span>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        onClick={cancelAutoAdvance}
+                      >
+                        留在本题
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="btn sm ai"
+                    onClick={() => copyReviewScope('single')}
+                  >
+                    <SparklesIcon size={14} />
+                    <span>AI 复盘本题</span>
+                  </button>
+                </div>
               </div>
 
               <div className="explanationBody">
@@ -1320,7 +1552,10 @@ export function PracticeView({
             ref={drawerTriggerRef}
             type="button"
             className="btn dockGridBtn"
-            onClick={() => setDrawerOpen(true)}
+            onClick={() => {
+              cancelAutoAdvance()
+              setDrawerOpen(true)
+            }}
             aria-label={`打开答题卡 ${currentIndex + 1} / ${questions.length}`}
             aria-expanded={drawerOpen}
           >

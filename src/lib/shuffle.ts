@@ -1,0 +1,93 @@
+import type { QuestionOption } from '../types'
+
+export const DISPLAY_OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const
+
+export interface DisplayedOption {
+  option: QuestionOption
+  displayLetter: string
+  originalId: string
+}
+
+/** Computes deterministic 32-bit FNV-1a hash for a string seed. */
+export function hashSeed(seed: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return h >>> 0
+}
+
+/** Creates a deterministic Mulberry32 PRNG producing floats in [0, 1). */
+export function createSeededRng(seed: string): () => number {
+  let a = hashSeed(seed) || 0x6d2b79f5
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Returns a new deterministically Fisher-Yates shuffled copy of `items`. */
+export function shuffleWithSeed<T>(items: readonly T[], seed: string): T[] {
+  const copy = [...items]
+  if (copy.length <= 1) return copy
+  const rand = createSeededRng(seed)
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    const tmp = copy[i]
+    copy[i] = copy[j]
+    copy[j] = tmp
+  }
+  return copy
+}
+
+/**
+ * Builds the displayed option list for a question. When `shuffleSeed` is provided,
+ * deterministically shuffles options and reassigns sequential display letters (A, B, C, ...),
+ * preserving `originalId` for scoring and sync persistence.
+ */
+export function buildDisplayedOptions(
+  options: readonly QuestionOption[],
+  shuffleSeed?: string,
+): DisplayedOption[] {
+  if (!shuffleSeed || options.length <= 1) {
+    return options.map((option) => ({
+      option,
+      displayLetter: option.id,
+      originalId: option.id,
+    }))
+  }
+
+  const ordered = shuffleWithSeed(options, shuffleSeed)
+  return ordered.map((option, idx) => ({
+    option,
+    displayLetter: DISPLAY_OPTION_LETTERS[idx] ?? String(idx + 1),
+    originalId: option.id,
+  }))
+}
+
+/** Maps canonical original option IDs to sorted display letters for the rendered question. */
+export function formatDisplayedAnswerIds(
+  originalIds: readonly string[],
+  displayed: readonly DisplayedOption[],
+): string {
+  const byOriginal = new Map<string, string>(
+    displayed.map((d) => [d.originalId, d.displayLetter]),
+  )
+  return Array.from(new Set(originalIds.map((id) => byOriginal.get(id) ?? id)))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .join('')
+}
+
+/** Formats canonical correct answer sets using displayed letters. */
+export function formatDisplayedCorrectAnswer(
+  correctOptionIds: readonly string[],
+  acceptedAnswerSets: readonly (readonly string[])[] | undefined,
+  displayed: readonly DisplayedOption[],
+): string {
+  const sets =
+    acceptedAnswerSets && acceptedAnswerSets.length > 0 ? acceptedAnswerSets : [correctOptionIds]
+  return sets.map((set) => formatDisplayedAnswerIds(set, displayed)).join(' 或 ')
+}

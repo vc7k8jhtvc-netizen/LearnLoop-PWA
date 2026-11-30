@@ -759,4 +759,46 @@ describe('mergeProgress', () => {
     expect(report.droppedSettledRuns).toBe(7)
     expect(report.progress.settledRuns.valid_multi).toEqual(validSettled)
   })
+
+  it('preserves search scopeKind and shuffleQuestions/shuffleOptions flags commutatively', () => {
+    const runA = {
+      id: 'search_run_1',
+      subjectCode: 'fire_technical',
+      title: '检索「防火间距」',
+      subtitle: '技术实务 · 共 1 题',
+      scopeKind: 'search' as const,
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      mode: 'study' as const,
+      questionIds: [1],
+      currentIndex: 0,
+      drafts: {},
+      createdAt: 100,
+      updatedAt: 200,
+    }
+    const sanitized = sanitizeProgressWithReport({
+      schemaVersion: 1,
+      updatedAt: 200,
+      activeRuns: { search_run_1: runA },
+      settledRuns: {},
+      deletedRunIds: {},
+      questionNotes: {},
+    })
+    expect(sanitized.droppedActiveRuns).toBe(0)
+    expect(sanitized.progress.activeRuns.search_run_1?.scopeKind).toBe('search')
+    expect(sanitized.progress.activeRuns.search_run_1?.shuffleQuestions).toBe(true)
+    expect(sanitized.progress.activeRuns.search_run_1?.shuffleOptions).toBe(true)
+
+    const p1: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 200,
+      activeRuns: { search_run_1: runA },
+    }
+    const p2: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 200,
+      activeRuns: { search_run_1: { ...runA, shuffleOptions: false } },
+    }
+    expect(mergeProgress(p1, p2)).toEqual(mergeProgress(p2, p1))
+  })
 })

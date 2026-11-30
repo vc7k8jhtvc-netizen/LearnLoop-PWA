@@ -636,15 +636,176 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('.qOrdinalBadge')).toContainText('2')
     await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
 
-    // 5. Offline edit defers silently, then online reconnect flushes automatically
+    // 5. Offline edit defers silently with explicit offline-dirty indicator, then online reconnect flushes
     await context.setOffline(true)
+    await expect(page.locator('header.practiceBar .syncIconBtn.offline')).toBeVisible()
     await page.getByRole('button', { name: '跳到第 3 题' }).click()
     await page.locator('.optBtn').first().click()
+    await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toBeVisible()
+    await expect(page.locator('.practiceBarTitle span')).toContainText('离线暂存')
     await page.waitForTimeout(300)
     expect(putCount).toBe(2)
     await expect(page.locator('.toast.error')).toHaveCount(0)
 
     await context.setOffline(false)
     await expect.poll(() => putCount, { timeout: 10_000 }).toBe(3)
+    await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toHaveCount(0)
+  })
+
+  test('supports question/option shuffle, offline full-bank search drill, study auto-advance, and mobile swipe', async ({
+    page,
+  }) => {
+    const packRaw = await fs.readFile('public/data/fire_technical.json', 'utf-8')
+    const packData = JSON.parse(packRaw) as {
+      questions: Array<{
+        stem: string
+        correctOptionIds: string[]
+        options: Array<{ id: string; text: string }>
+      }>
+    }
+    const answerByStem = new Map<string, string[]>(
+      packData.questions.map((q) => [q.stem.trim(), q.correctOptionIds]),
+    )
+    const optionTextMapByStem = new Map<string, Map<string, string>>(
+      packData.questions.map((q) => [
+        q.stem.trim(),
+        new Map(q.options.map((o) => [o.id, o.text])),
+      ]),
+    )
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // 1. Enable shuffleQuestions + shuffleOptions and study mode, start paper & verify original tag mapping
+    await page.getByRole('button', { name: '乱序出题' }).click()
+    await page.getByRole('button', { name: '选项洗牌' }).click()
+    await page.getByRole('button', { name: '逐题看' }).click()
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+
+    await expect(page.locator('.optLetter')).toHaveText(['A', 'B', 'C', 'D'])
+    await page.locator('.optBtn').first().click()
+    await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
+    await expect(page.locator('.optOrigTag')).toHaveCount(4)
+    await expect(page.locator('.origAnsHint').first()).toContainText('原卷')
+    await expectNoSeriousAxeViolations(page)
+
+    // Exit back to home and disable shuffle toggles for predictable search drill assertions
+    await page.locator('button.practiceBackBtn').click()
+    await page.getByRole('button', { name: '乱序出题' }).click()
+    await page.getByRole('button', { name: '选项洗牌' }).click()
+
+    // 2. Switch to 全库检索 tab, search, expand answer, and launch a search drill
+    await page.locator('#home-scope-tab-search').click()
+    await expectNoSeriousAxeViolations(page)
+
+    const searchInput = page.getByRole('searchbox', { name: '全题库关键词检索' })
+    await searchInput.fill('防火间距')
+    await expect(page.locator('mark.searchHitMark').first()).toContainText('防火间距')
+
+    const firstExpandBtn = page.getByRole('button', { name: '查看答案与解析' }).first()
+    await firstExpandBtn.click()
+    await expect(page.locator('.searchExpandPanel').first()).toContainText('参考答案')
+
+    await page.getByRole('button', { name: /组卷刷全部/ }).click()
+    await expect(page.locator('.practiceBarTitle strong')).toContainText('检索「防火间距」')
+    await expectNoSeriousAxeViolations(page)
+
+    // 3. Enable study-mode auto-advance on correct: test cancel ("留在本题") then automatic advance
+    await page.getByRole('button', { name: '答对自动跳题' }).click()
+
+    const selectCorrectForCurrent = async () => {
+      const stem = (await page.locator('.stemText').innerText()).trim()
+      const correctIds = answerByStem.get(stem) ?? []
+      const textMap = optionTextMapByStem.get(stem) ?? new Map<string, string>()
+      expect(correctIds.length).toBeGreaterThan(0)
+      for (const id of correctIds) {
+        const byLetter = page
+          .locator('.optBtn')
+          .filter({ has: page.locator('.optLetter', { hasText: new RegExp(`^${id}$`) }) })
+        if ((await byLetter.count()) === 1) {
+          await byLetter.click()
+        } else {
+          const expectedText = textMap.get(id)
+          if (expectedText) {
+            await page.locator('.optBtn').filter({ hasText: expectedText }).first().click()
+          }
+        }
+      }
+    }
+
+    await selectCorrectForCurrent()
+    await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
+    const notice = page.locator('.autoAdvanceNotice')
+    await expect(notice).toBeVisible()
+    await notice.getByRole('button', { name: '留在本题' }).click()
+    await expect(notice).toBeHidden()
+    await page.waitForTimeout(1_050)
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('1')
+
+    await page.locator('.desktopCardNav').getByRole('button', { name: '下一题' }).click()
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('2')
+
+    await selectCorrectForCurrent()
+    await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('3', { timeout: 3_000 })
+
+    // 4. Mobile 412x915 horizontal touch swipe navigation & vertical-scroll immunity
+    await page.setViewportSize({ width: 412, height: 915 })
+    await expectNoSeriousAxeViolations(page)
+
+    const swipeOnReadingPane = async (dx: number, dy: number) => {
+      await page.evaluate(
+        ({ dx: deltaX, dy: deltaY }) => {
+          const pane = document.querySelector('main.readingPane')
+          if (!pane) throw new Error('Missing readingPane')
+          const startX = 240
+          const startY = 300
+          const mkTouch = (x: number, y: number) =>
+            new Touch({ identifier: 1, target: pane, clientX: x, clientY: y })
+
+          pane.dispatchEvent(
+            new TouchEvent('touchstart', {
+              bubbles: true,
+              cancelable: true,
+              touches: [mkTouch(startX, startY)],
+              changedTouches: [mkTouch(startX, startY)],
+            }),
+          )
+          pane.dispatchEvent(
+            new TouchEvent('touchmove', {
+              bubbles: true,
+              cancelable: true,
+              touches: [mkTouch(startX + deltaX / 2, startY + deltaY / 2)],
+              changedTouches: [mkTouch(startX + deltaX / 2, startY + deltaY / 2)],
+            }),
+          )
+          pane.dispatchEvent(
+            new TouchEvent('touchend', {
+              bubbles: true,
+              cancelable: true,
+              touches: [],
+              changedTouches: [mkTouch(startX + deltaX, startY + deltaY)],
+            }),
+          )
+        },
+        { dx, dy },
+      )
+    }
+
+    // Vertical scroll gesture must NOT switch questions
+    await swipeOnReadingPane(6, -150)
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('3')
+
+    // Swipe right -> previous question (2)
+    await swipeOnReadingPane(180, 10)
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('2')
+
+    // Swipe left -> next question (3)
+    await swipeOnReadingPane(-180, 10)
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('3')
+
+    // Verify mobile 4-tab bar passes axe at 412px
+    await page.locator('button.practiceBackBtn').click()
+    await expectNoSeriousAxeViolations(page)
   })
 })

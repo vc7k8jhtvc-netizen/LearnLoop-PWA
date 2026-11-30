@@ -305,6 +305,9 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
     ...(typeof obj.lastSyncedAt === 'number' && Number.isFinite(obj.lastSyncedAt)
       ? { lastSyncedAt: obj.lastSyncedAt }
       : {}),
+    ...(obj.shuffleQuestions === true ? { shuffleQuestions: true } : {}),
+    ...(obj.shuffleOptions === true ? { shuffleOptions: true } : {}),
+    ...(obj.autoAdvanceOnCorrect === true ? { autoAdvanceOnCorrect: true } : {}),
   }
 }
 

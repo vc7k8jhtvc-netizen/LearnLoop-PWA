@@ -46,7 +46,7 @@ function isPositiveIntArray(val: unknown): val is number[] {
 }
 
 const VALID_MODES = new Set<PracticeMode>(['exam', 'study'])
-const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'all'])
+const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'search', 'all'])
 const VALID_OUTCOMES = new Set<QuestionOutcome>(['correct', 'omission', 'wrong', 'skipped'])
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -148,6 +148,8 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       scopeKind: a.scopeKind,
       paperYear: a.paperYear ?? '',
       isFullPaper: a.isFullPaper ?? null,
+      shuffleQuestions: a.shuffleQuestions ?? null,
+      shuffleOptions: a.shuffleOptions ?? null,
       mode: a.mode,
       currentIndex: a.currentIndex,
       questionIds: a.questionIds,
@@ -160,6 +162,8 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       scopeKind: b.scopeKind,
       paperYear: b.paperYear ?? '',
       isFullPaper: b.isFullPaper ?? null,
+      shuffleQuestions: b.shuffleQuestions ?? null,
+      shuffleOptions: b.shuffleOptions ?? null,
       mode: b.mode,
       currentIndex: b.currentIndex,
       questionIds: b.questionIds,
@@ -376,6 +380,10 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
     scopeKind: raw.scopeKind as RunScopeKind,
     ...(typeof raw.paperYear === 'string' && raw.paperYear ? { paperYear: raw.paperYear } : {}),
     ...(typeof raw.isFullPaper === 'boolean' ? { isFullPaper: raw.isFullPaper } : {}),
+    ...(typeof raw.shuffleQuestions === 'boolean'
+      ? { shuffleQuestions: raw.shuffleQuestions }
+      : {}),
+    ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     currentIndex: raw.currentIndex,
@@ -542,6 +550,10 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     scopeKind: raw.scopeKind as RunScopeKind,
     ...(typeof raw.paperYear === 'string' && raw.paperYear ? { paperYear: raw.paperYear } : {}),
     ...(typeof raw.isFullPaper === 'boolean' ? { isFullPaper: raw.isFullPaper } : {}),
+    ...(typeof raw.shuffleQuestions === 'boolean'
+      ? { shuffleQuestions: raw.shuffleQuestions }
+      : {}),
+    ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     items,

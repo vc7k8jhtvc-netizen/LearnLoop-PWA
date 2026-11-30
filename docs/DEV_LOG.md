@@ -13,8 +13,8 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入与原卷附表补注）：<br>• `fire_technical`：600 题（597 可出题，3 题隔离：`902665`/`903008`/`903062`；含 2026 年真题 100 题 `903662`–`903761`、3 条原卷校订提示及 2021 Q47 `902702` GB 50084 表 5.0.1 附表提示；`sha: ec833f4278c1`），161 个讲义考点（含 6 个暂无真题关联考点）<br>• `fire_comprehensive`：600 题（600 可出题；含 2026 年真题 100 题 `903762`–`903861`；`sha: 4070108bd654`），97 个讲义考点（含 2 个暂无真题关联考点） |
-| 核心源码与配置 | [App.tsx](../src/App.tsx)、[main.tsx](../src/main.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[QuestionStem.tsx](../src/components/QuestionStem.tsx)、[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)、[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[autoSync.ts](../src/lib/autoSync.ts)、[crypto.ts](../src/lib/crypto.ts)、[download.ts](../src/lib/download.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[merge.ts](../src/lib/merge.ts)、[packLoader.ts](../src/lib/packLoader.ts)、[scoring.ts](../src/lib/scoring.ts)、[stats.ts](../src/lib/stats.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[swRegister.ts](../src/lib/swRegister.ts)、[app.css](../src/styles/app.css)、[sw.js](../public/sw.js)、[theme-init.js](../public/theme-init.js)、[.gitattributes](../.gitattributes) |
-| 自动化测试 | 单元测试（12 文件）：[scoring.test.ts](../src/__tests__/scoring.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[prompt.test.ts](../src/__tests__/prompt.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[data.test.ts](../src/__tests__/data.test.ts)、[packLoader.test.ts](../src/__tests__/packLoader.test.ts)、[sw.test.ts](../src/__tests__/sw.test.ts)、[swRegister.test.ts](../src/__tests__/swRegister.test.ts)、[githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[stats.test.ts](../src/__tests__/stats.test.ts)、[autoSync.test.ts](../src/__tests__/autoSync.test.ts)<br>浏览器 E2E 与无障碍门禁：[playwright.config.ts](../playwright.config.ts)、[app.spec.ts](../e2e/app.spec.ts) |
+| 核心源码与配置 | [App.tsx](../src/App.tsx)、[main.tsx](../src/main.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[QuestionStem.tsx](../src/components/QuestionStem.tsx)、[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)、[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx)、[HistoryView.tsx](../src/components/HistoryView.tsx)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)、[autoSync.ts](../src/lib/autoSync.ts)、[crypto.ts](../src/lib/crypto.ts)、[download.ts](../src/lib/download.ts)、[githubSync.ts](../src/lib/githubSync.ts)、[merge.ts](../src/lib/merge.ts)、[packLoader.ts](../src/lib/packLoader.ts)、[scoring.ts](../src/lib/scoring.ts)、[search.ts](../src/lib/search.ts)、[shuffle.ts](../src/lib/shuffle.ts)、[stats.ts](../src/lib/stats.ts)、[swipe.ts](../src/lib/swipe.ts)、[prompt.ts](../src/lib/prompt.ts)、[storage.ts](../src/lib/storage.ts)、[swRegister.ts](../src/lib/swRegister.ts)、[app.css](../src/styles/app.css)、[sw.js](../public/sw.js)、[theme-init.js](../public/theme-init.js)、[.gitattributes](../.gitattributes) |
+| 自动化测试 | 单元测试（15 文件）：[scoring.test.ts](../src/__tests__/scoring.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts)、[prompt.test.ts](../src/__tests__/prompt.test.ts)、[crypto.test.ts](../src/__tests__/crypto.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts)、[data.test.ts](../src/__tests__/data.test.ts)、[packLoader.test.ts](../src/__tests__/packLoader.test.ts)、[sw.test.ts](../src/__tests__/sw.test.ts)、[swRegister.test.ts](../src/__tests__/swRegister.test.ts)、[githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[stats.test.ts](../src/__tests__/stats.test.ts)、[autoSync.test.ts](../src/__tests__/autoSync.test.ts)、[shuffle.test.ts](../src/__tests__/shuffle.test.ts)、[search.test.ts](../src/__tests__/search.test.ts)、[swipe.test.ts](../src/__tests__/swipe.test.ts)<br>浏览器 E2E 与无障碍门禁：[playwright.config.ts](../playwright.config.ts)、[app.spec.ts](../e2e/app.spec.ts) |
 | 协作规则 | [AGENTS.md](../AGENTS.md)（约定每次迭代与提交推送前自动同步更新开发日志、题库摘要与构建测试校验） |
 
 ---
@@ -43,6 +43,24 @@
 ---
 
 ## 迭代记录
+
+### 2026-11-30 · 功能迭代（#1 题序/选项乱序、#4 全题库离线检索组卷、#7 移动端滑动/自动跳题与离线暂存状态）
+
+- **#1 确定性防记忆洗牌（[shuffle.ts](../src/lib/shuffle.ts)、[types.ts](../src/types.ts)、[merge.ts](../src/lib/merge.ts)、[App.tsx](../src/App.tsx)、[HomeView.tsx](../src/components/HomeView.tsx)、[PracticeView.tsx](../src/components/PracticeView.tsx)）**：
+  - 实现基于 FNV-1a + Mulberry32 PRNG 的纯函数确定性洗牌 `shuffleWithSeed` 与 `buildDisplayedOptions`；支持首页仪表盘与设置页独立开关「乱序出题」（开练时按 `q:${runId}` 重排 `questionIds`）和「选项洗牌」（按 `${run.id}:${question.id}` 重排选项并重新分配显示字母 `A–D`）。
+  - 底层答案作答、得分统计与 AI 复盘导出保持原始 `optionId` 不变，揭晓答案后在选项右侧标注 `原X`（满足 WCAG 2.5.3 `aria-label` 一致性）并在结果栏附注 `（原卷 …）` 对照官方解析；同步保留 `shuffleQuestions` / `shuffleOptions` 至 `ActiveRun`、`SettledRun` 与可交换合并规则。
+- **#4 全题库离线多词检索与一键组卷（[search.ts](../src/lib/search.ts)、[HomeView.tsx](../src/components/HomeView.tsx)、[app.css](../src/styles/app.css)）**：
+  - 首页新增第 4 标签页「全库检索」（移动端 `< 520px` 自适应垂直图标四栏导航），支持空格多词 AND 离线检索题干、选项、参考解析与个人笔记，提供常用消防规范热词快捷填充、字段范围筛选、单/多选题型与年份过滤、零 RegExp 安全关键词 `<mark>` 高亮、内联展开答案解析以及「组卷刷全部」「刷前 20 题」「单题开练」「复制 AI 横向复盘」。
+- **#7 移动端高频微交互与离线状态区分（[swipe.ts](../src/lib/swipe.ts)、[PracticeView.tsx](../src/components/PracticeView.tsx)、[autoSync.ts](../src/lib/autoSync.ts)、[SettingsView.tsx](../src/components/SettingsView.tsx)、[Icons.tsx](../src/components/Icons.tsx)）**：
+  - 练习页阅读区挂载 passive 原生触摸手势识别（水平位移 ≥ 64px、时长 ≤ 700ms、水平/垂直比 ≥ 1.5），自动规避垂直滚动、输入框、水平滚动元素与弹窗，支持左滑下一题 / 右滑上一题。
+  - 「逐题即看」模式支持可选「答对自动跳题」（默认关闭，可在练习页或设置页开启；答对后倒计时 900ms 跳转并在横幅提供「留在本题」即时取消）。
+  - 统一 `SyncVisualState` 与 `getSyncVisualMeta`，明确区分 `offline_dirty`（离线暂存中，琥珀色 `CloudOffIcon`）、`offline`（当前离线）、`pending`（在线等待自动同步）与 `synced` 状态，手点离线同步不再报错而是温和提示已暂存本机。
+- **自动化测试与验证记录**：
+  - 新增 [shuffle.test.ts](../src/__tests__/shuffle.test.ts)、[search.test.ts](../src/__tests__/search.test.ts)、[swipe.test.ts](../src/__tests__/swipe.test.ts)，并扩充 [storage.test.ts](../src/__tests__/storage.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts) 与 [e2e/app.spec.ts](../e2e/app.spec.ts)（离线暂存态验证 + 第 9 项乱序/全库检索组卷/自动跳题/412px 滑动切题与垂直免疫 E2E 用例）。
+  - `npm run typecheck`：零错误通过。
+  - `npm test`：Vitest **15 个测试文件 / 70 项用例**全部通过。
+  - `npm run build`：`tsc --noEmit && vite build` 零错误通过。
+  - `npm run test:e2e`：Playwright Chromium **9/9 E2E + axe 回归用例**全部通过（0 条 `critical`/`serious` 无障碍违规）。
 
 ### 2026-11-30 · 全场景自动加密云同步落地（未交卷草稿实时防抖同步、多端状态流转、ETag/SHA 缓存与退避保护）
 

@@ -608,5 +608,19 @@ describe('storage security and durability', () => {
       githubToken: 'github_pat_clean',
       syncPassphrase: 'abcdefgh',
     })
+
+    // Persists shuffleQuestions, shuffleOptions, and autoAdvanceOnCorrect flags cleanly
+    await saveSettings({
+      ...DEFAULT_LOCAL_SETTINGS,
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      autoAdvanceOnCorrect: true,
+    })
+    resetStorageStateForTests()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+    const prefsReloaded = await loadSettings()
+    expect(prefsReloaded.shuffleQuestions).toBe(true)
+    expect(prefsReloaded.shuffleOptions).toBe(true)
+    expect(prefsReloaded.autoAdvanceOnCorrect).toBe(true)
   })
 })

@@ -118,6 +118,37 @@ export function CloudIcon(p: IconProps) {
   )
 }
 
+export function CloudOffIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6" />
+      <path d="M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3" />
+      <path d="m1 1 22 22" />
+    </Svg>
+  )
+}
+
+export function ShuffleIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M16 3h5v5" />
+      <path d="M4 20 21 3" />
+      <path d="M21 16v5h-5" />
+      <path d="m15 15 6 6" />
+      <path d="M4 4l5 5" />
+    </Svg>
+  )
+}
+
+export function FastForwardIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <polygon points="13 19 22 12 13 5 13 19" />
+      <polygon points="2 19 11 12 2 5 2 19" />
+    </Svg>
+  )
+}
+
 export function RefreshIcon(p: IconProps) {
   return (
     <Svg {...p}>
