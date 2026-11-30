@@ -1,0 +1,321 @@
+export const AUTO_SYNC_EDIT_DEBOUNCE_MS = 6_000
+export const AUTO_SYNC_MIN_PUSH_INTERVAL_MS = 20_000
+export const AUTO_SYNC_EDIT_MAX_WAIT_MS = 30_000
+export const AUTO_SYNC_IMMEDIATE_DELAY_MS = 150
+export const AUTO_SYNC_FOREGROUND_COOLDOWN_MS = 45_000
+export const AUTO_SYNC_MIN_BACKOFF_MS = 15_000
+export const AUTO_SYNC_MAX_BACKOFF_MS = 300_000
+
+export type AutoSyncTrigger =
+  | 'startup'
+  | 'edit_debounced'
+  | 'edit_max_wait'
+  | 'submit'
+  | 'exit_practice'
+  | 'background_flush'
+  | 'foreground_resume'
+  | 'online_reconnect'
+
+export interface AutoSyncSchedulerOptions {
+  isEnabled: () => boolean
+  isOnline: () => boolean
+  onTrigger: (trigger: AutoSyncTrigger) => void
+  editDebounceMs?: number
+  minPushIntervalMs?: number
+  editMaxWaitMs?: number
+  immediateDelayMs?: number
+  foregroundCooldownMs?: number
+  minErrorBackoffMs?: number
+  maxErrorBackoffMs?: number
+  now?: () => number
+  setTimer?: (fn: () => void, ms: number) => number
+  clearTimer?: (id: number) => void
+}
+
+const defaultSetTimer = (fn: () => void, ms: number): number =>
+  globalThis.setTimeout(fn, ms) as unknown as number
+
+const defaultClearTimer = (id: number): void => {
+  globalThis.clearTimeout(id)
+}
+
+/**
+ * Framework-agnostic coordinator that schedules debounced background syncs for
+ * unfinished edits while preventing GitHub API secondary rate-limit bursts.
+ */
+export class AutoSyncScheduler {
+  private readonly isEnabled: () => boolean
+  private readonly isOnline: () => boolean
+  private readonly onTrigger: (trigger: AutoSyncTrigger) => void
+  private readonly editDebounceMs: number
+  private readonly minPushIntervalMs: number
+  private readonly editMaxWaitMs: number
+  private readonly immediateDelayMs: number
+  private readonly foregroundCooldownMs: number
+  private readonly minErrorBackoffMs: number
+  private readonly maxErrorBackoffMs: number
+  private readonly now: () => number
+  private readonly setTimer: (fn: () => void, ms: number) => number
+  private readonly clearTimer: (id: number) => void
+
+  private dirty = false
+  private firstDirtyAt: number | null = null
+  private lastSuccessAt = 0
+  private lastPushAt = 0
+  private consecutiveFailures = 0
+  private backoffUntil = 0
+  private debounceTimer: number | null = null
+  private maxWaitTimer: number | null = null
+  private immediateTimer: number | null = null
+  private backoffRetryTimer: number | null = null
+  private disposed = false
+
+  constructor(options: AutoSyncSchedulerOptions) {
+    this.isEnabled = options.isEnabled
+    this.isOnline = options.isOnline
+    this.onTrigger = options.onTrigger
+    this.editDebounceMs = options.editDebounceMs ?? AUTO_SYNC_EDIT_DEBOUNCE_MS
+    this.minPushIntervalMs = options.minPushIntervalMs ?? AUTO_SYNC_MIN_PUSH_INTERVAL_MS
+    this.editMaxWaitMs = options.editMaxWaitMs ?? AUTO_SYNC_EDIT_MAX_WAIT_MS
+    this.immediateDelayMs = options.immediateDelayMs ?? AUTO_SYNC_IMMEDIATE_DELAY_MS
+    this.foregroundCooldownMs = options.foregroundCooldownMs ?? AUTO_SYNC_FOREGROUND_COOLDOWN_MS
+    this.minErrorBackoffMs = options.minErrorBackoffMs ?? AUTO_SYNC_MIN_BACKOFF_MS
+    this.maxErrorBackoffMs = options.maxErrorBackoffMs ?? AUTO_SYNC_MAX_BACKOFF_MS
+    this.now = options.now ?? (() => Date.now())
+    this.setTimer = options.setTimer ?? defaultSetTimer
+    this.clearTimer = options.clearTimer ?? defaultClearTimer
+  }
+
+  private clearTimerField(
+    field: 'debounceTimer' | 'maxWaitTimer' | 'immediateTimer' | 'backoffRetryTimer',
+  ): void {
+    const id = this[field]
+    if (id !== null) {
+      this.clearTimer(id)
+      this[field] = null
+    }
+  }
+
+  private clearAllTimers(): void {
+    this.clearTimerField('debounceTimer')
+    this.clearTimerField('maxWaitTimer')
+    this.clearTimerField('immediateTimer')
+    this.clearTimerField('backoffRetryTimer')
+  }
+
+  private fireTrigger(trigger: AutoSyncTrigger): void {
+    if (this.disposed) return
+    if (!this.isEnabled() || !this.isOnline()) return
+    this.clearAllTimers()
+    this.onTrigger(trigger)
+  }
+
+  private scheduleImmediate(trigger: AutoSyncTrigger): void {
+    this.clearTimerField('immediateTimer')
+    this.immediateTimer = this.setTimer(() => {
+      this.immediateTimer = null
+      this.fireTrigger(trigger)
+    }, this.immediateDelayMs)
+  }
+
+  private ensureBackoffRetryTimer(t: number): void {
+    if (
+      this.backoffRetryTimer !== null ||
+      !this.dirty ||
+      !this.isEnabled() ||
+      !this.isOnline()
+    ) {
+      return
+    }
+    const delay = Math.max(0, this.backoffUntil - t)
+    this.backoffRetryTimer = this.setTimer(() => {
+      this.backoffRetryTimer = null
+      this.fireTrigger('edit_debounced')
+    }, delay)
+  }
+
+  private scheduleNonUrgentEdit(t: number): void {
+    this.clearTimerField('debounceTimer')
+    this.clearTimerField('backoffRetryTimer')
+
+    const earliestPushAt = this.lastPushAt > 0 ? this.lastPushAt + this.minPushIntervalMs : 0
+    const debounceTarget = Math.max(t + this.editDebounceMs, earliestPushAt, this.backoffUntil)
+
+    this.debounceTimer = this.setTimer(() => {
+      this.debounceTimer = null
+      this.fireTrigger('edit_debounced')
+    }, Math.max(0, debounceTarget - t))
+
+    if (this.maxWaitTimer === null) {
+      const origin = this.firstDirtyAt ?? t
+      const maxWaitTarget = Math.max(
+        origin + this.editMaxWaitMs,
+        earliestPushAt,
+        this.backoffUntil,
+      )
+      this.maxWaitTimer = this.setTimer(() => {
+        this.maxWaitTimer = null
+        this.fireTrigger('edit_max_wait')
+      }, Math.max(0, maxWaitTarget - t))
+    }
+  }
+
+  onStartup(): void {
+    if (this.disposed || !this.isEnabled() || !this.isOnline()) return
+    if (this.now() < this.backoffUntil) return
+    this.clearAllTimers()
+    this.scheduleImmediate('startup')
+  }
+
+  onLocalProgressChanged(opts?: { urgent?: boolean; reason?: 'submit' | 'exit_practice' }): void {
+    if (this.disposed) return
+    const t = this.now()
+    this.dirty = true
+    if (this.firstDirtyAt === null) {
+      this.firstDirtyAt = t
+    }
+
+    if (!this.isEnabled() || !this.isOnline()) {
+      this.clearAllTimers()
+      return
+    }
+
+    if (opts?.urgent) {
+      const reason = opts.reason ?? 'submit'
+      if (t < this.backoffUntil && reason !== 'submit') {
+        this.ensureBackoffRetryTimer(t)
+        return
+      }
+      this.clearAllTimers()
+      this.scheduleImmediate(reason)
+      return
+    }
+
+    this.scheduleNonUrgentEdit(t)
+  }
+
+  onExitPractice(): void {
+    if (this.disposed || !this.dirty || !this.isEnabled() || !this.isOnline()) return
+    const t = this.now()
+    if (t < this.backoffUntil) {
+      this.ensureBackoffRetryTimer(t)
+      return
+    }
+    this.clearAllTimers()
+    this.scheduleImmediate('exit_practice')
+  }
+
+  onVisibilityHidden(): void {
+    if (this.disposed || !this.dirty || !this.isEnabled() || !this.isOnline()) return
+    if (this.now() < this.backoffUntil) return
+    // Mobile browsers freeze timers as soon as the page hides, so dispatch synchronously
+    this.fireTrigger('background_flush')
+  }
+
+  onVisibilityVisible(): void {
+    if (this.disposed || !this.isEnabled() || !this.isOnline()) return
+    const t = this.now()
+    if (t < this.backoffUntil) {
+      if (this.dirty) {
+        this.ensureBackoffRetryTimer(t)
+      }
+      return
+    }
+    if (
+      this.dirty ||
+      this.lastSuccessAt === 0 ||
+      t - this.lastSuccessAt >= this.foregroundCooldownMs
+    ) {
+      this.clearAllTimers()
+      this.scheduleImmediate('foreground_resume')
+    }
+  }
+
+  onOnline(): void {
+    if (this.disposed) return
+    this.consecutiveFailures = 0
+    this.backoffUntil = 0
+    this.clearTimerField('backoffRetryTimer')
+    if (!this.isEnabled()) return
+    const t = this.now()
+    if (
+      this.dirty ||
+      this.lastSuccessAt === 0 ||
+      t - this.lastSuccessAt >= this.foregroundCooldownMs
+    ) {
+      this.clearAllTimers()
+      this.scheduleImmediate('online_reconnect')
+    }
+  }
+
+  onSyncStarted(): void {
+    if (this.disposed) return
+    this.clearAllTimers()
+  }
+
+  onSyncSucceeded(info: {
+    pushed: boolean
+    stillDirty: boolean
+    hasPendingResync: boolean
+  }): void {
+    if (this.disposed) return
+    const t = this.now()
+    this.lastSuccessAt = t
+    if (info.pushed) {
+      this.lastPushAt = t
+    }
+    this.consecutiveFailures = 0
+    this.backoffUntil = 0
+    this.dirty = info.stillDirty
+    this.firstDirtyAt = info.stillDirty ? t : null
+
+    if (info.stillDirty && !info.hasPendingResync && this.isEnabled() && this.isOnline()) {
+      this.scheduleNonUrgentEdit(t)
+    }
+  }
+
+  onSyncFailed(info: { retryable?: boolean } = {}): void {
+    if (this.disposed) return
+    const t = this.now()
+    this.consecutiveFailures += 1
+    const exp = Math.min(30, this.consecutiveFailures - 1)
+    const backoffDelay = Math.min(this.maxErrorBackoffMs, this.minErrorBackoffMs * 2 ** exp)
+    this.backoffUntil = t + backoffDelay
+    this.clearAllTimers()
+
+    const retryable = info.retryable ?? true
+    if (this.dirty && retryable && this.isEnabled() && this.isOnline()) {
+      this.backoffRetryTimer = this.setTimer(() => {
+        this.backoffRetryTimer = null
+        this.fireTrigger('edit_debounced')
+      }, backoffDelay)
+    }
+  }
+
+  onConfigChanged(): void {
+    if (this.disposed) return
+    this.consecutiveFailures = 0
+    this.backoffUntil = 0
+    this.clearTimerField('backoffRetryTimer')
+    if (!this.isEnabled()) {
+      this.clearAllTimers()
+      return
+    }
+    if (this.dirty && this.isOnline()) {
+      this.scheduleNonUrgentEdit(this.now())
+    }
+  }
+
+  isDirty(): boolean {
+    return this.dirty
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.clearAllTimers()
+  }
+}
+
+export function createAutoSyncScheduler(options: AutoSyncSchedulerOptions): AutoSyncScheduler {
+  return new AutoSyncScheduler(options)
+}

@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
-import { RemotePlaintextError, syncWithGitHub, testGitHubConnection } from '../lib/githubSync'
+import {
+  GitHubSyncError,
+  RemotePlaintextError,
+  clearGitHubSyncCache,
+  isRetryableSyncError,
+  syncWithGitHub,
+  testGitHubConnection,
+} from '../lib/githubSync'
 import { createEmptyProgress } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { SyncCredentials, SyncableProgress } from '../types'
@@ -33,6 +40,8 @@ const TEST_CREDS: SyncCredentials = {
 
 describe('githubSync integration', () => {
   afterEach(() => {
+    clearGitHubSyncCache()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -380,5 +389,184 @@ describe('githubSync integration', () => {
     expect(res.pushed).toBe(true)
     expect(res.progress.questionNotes['99']?.text).toBe('对端抢先创建')
     expect(res.progress.questionNotes['1']?.text).toBe('本地笔记')
+  })
+
+  it('uses If-None-Match ETag (304) and SHA fast-path to skip redundant PBKDF2 decrypts, while bypassing cache on 409 retry', async () => {
+    const remoteProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1000,
+      questionNotes: { '7': { canonicalId: 7, text: '缓存笔记', updatedAt: 1000 } },
+    }
+    const updatedRemote: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 2000,
+      questionNotes: { '8': { canonicalId: 8, text: '对端抢先更新', updatedAt: 2000 } },
+    }
+    const envV1 = JSON.stringify(
+      await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000),
+    )
+    const envV2 = JSON.stringify(
+      await encryptProgress(updatedRemote, TEST_CREDS.syncPassphrase, 10_000),
+    )
+
+    const decryptSpy = vi.spyOn(globalThis.crypto.subtle, 'decrypt')
+    let mode: 'initial' | '304' | 'same-sha' | '409-race' = 'initial'
+    let sawIfNoneMatch = false
+    let raceGet = 0
+    let racePut = 0
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers)
+        if (mode === 'initial') {
+          return new Response(
+            JSON.stringify({
+              sha: 'sha-v1',
+              encoding: 'base64',
+              content: encodeUtf8Base64(envV1),
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"etag-v1"' } },
+          )
+        }
+        if (mode === '304') {
+          if (headers.get('If-None-Match') === '"etag-v1"') {
+            sawIfNoneMatch = true
+            return new Response(null, { status: 304 })
+          }
+          throw new Error('Expected If-None-Match header')
+        }
+        if (mode === 'same-sha') {
+          return new Response(
+            JSON.stringify({
+              sha: 'sha-v1',
+              encoding: 'base64',
+              content: encodeUtf8Base64(envV1),
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"etag-v1b"' } },
+          )
+        }
+        // mode === '409-race'
+        if (!init?.method || init.method === 'GET') {
+          raceGet += 1
+          if (raceGet === 1) {
+            return new Response(null, { status: 304 })
+          }
+          return new Response(
+            JSON.stringify({
+              sha: 'sha-v2',
+              encoding: 'base64',
+              content: encodeUtf8Base64(envV2),
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"etag-v2"' } },
+          )
+        }
+        if (init.method === 'PUT') {
+          racePut += 1
+          if (racePut === 1) {
+            return jsonResponse({ message: 'Conflict' }, 409)
+          }
+          return jsonResponse({ content: { sha: 'sha-v3' } }, 200)
+        }
+        throw new Error('Unexpected fetch')
+      }),
+    )
+
+    // 1. Initial sync decrypts once and populates cache
+    const first = await syncWithGitHub(remoteProgress, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(first.pushed).toBe(false)
+    expect(decryptSpy).toHaveBeenCalledTimes(1)
+
+    // 2. 304 Not Modified skips decrypt completely
+    mode = '304'
+    const from304 = await syncWithGitHub(first.progress, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(sawIfNoneMatch).toBe(true)
+    expect(from304.pushed).toBe(false)
+    expect(decryptSpy).toHaveBeenCalledTimes(1)
+
+    // 3. Matching SHA on 200 skips decrypt completely
+    mode = 'same-sha'
+    const fromSha = await syncWithGitHub(first.progress, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(fromSha.pushed).toBe(false)
+    expect(decryptSpy).toHaveBeenCalledTimes(1)
+
+    // 4. Local edit triggers PUT; 409 conflict bypasses cache on retry to merge envV2
+    mode = '409-race'
+    const localEdit: SyncableProgress = {
+      ...first.progress,
+      updatedAt: 2500,
+      questionNotes: {
+        ...first.progress.questionNotes,
+        '9': { canonicalId: 9, text: '本地新笔记', updatedAt: 2500 },
+      },
+    }
+    const mergedAfterRace = await syncWithGitHub(localEdit, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(racePut).toBe(2)
+    expect(mergedAfterRace.pushed).toBe(true)
+    expect(mergedAfterRace.progress.questionNotes['8']?.text).toBe('对端抢先更新')
+    expect(mergedAfterRace.progress.questionNotes['9']?.text).toBe('本地新笔记')
+    expect(decryptSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('classifies rate limits, 5xx, and network errors as retryable while auth/plaintext are non-retryable', async () => {
+    // 429 Too Many Requests -> retryable
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ message: 'Too Many Requests' }, 429)))
+    let err429: unknown
+    try {
+      await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    } catch (err) {
+      err429 = err
+    }
+    expect(err429).toBeInstanceOf(GitHubSyncError)
+    expect(isRetryableSyncError(err429)).toBe(true)
+
+    // 403 with x-ratelimit-remaining: 0 -> retryable
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json', 'x-ratelimit-remaining': '0' },
+          }),
+      ),
+    )
+    let err403Rate: unknown
+    try {
+      await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    } catch (err) {
+      err403Rate = err
+    }
+    expect(err403Rate).toBeInstanceOf(GitHubSyncError)
+    expect(isRetryableSyncError(err403Rate)).toBe(true)
+
+    // 403 permission error -> non-retryable
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ message: 'Resource not accessible by personal access token' }, 403)),
+    )
+    let err403Perm: unknown
+    try {
+      await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    } catch (err) {
+      err403Perm = err
+    }
+    expect(err403Perm).toBeInstanceOf(GitHubSyncError)
+    expect(isRetryableSyncError(err403Perm)).toBe(false)
+
+    // 401 -> non-retryable
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ message: 'Bad credentials' }, 401)))
+    let err401: unknown
+    try {
+      await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    } catch (err) {
+      err401 = err
+    }
+    expect(err401).toBeInstanceOf(GitHubSyncError)
+    expect(isRetryableSyncError(err401)).toBe(false)
+
+    // Network TypeError -> retryable; RemotePlaintextError -> non-retryable
+    expect(isRetryableSyncError(new TypeError('Failed to fetch'))).toBe(true)
+    expect(isRetryableSyncError(new RemotePlaintextError())).toBe(false)
   })
 })

@@ -34,6 +34,7 @@ interface Props {
   syncCredentials: SyncCredentials
   progress: SyncableProgress
   syncing: boolean
+  syncPending?: boolean
   swStatus?: SwStatus
   onRetrySw?: () => void
   onUpdateSettings: (
@@ -76,6 +77,7 @@ export function SettingsView({
   syncCredentials,
   progress,
   syncing,
+  syncPending = false,
   swStatus = { state: 'idle' },
   onRetrySw,
   onUpdateSettings,
@@ -426,7 +428,9 @@ export function SettingsView({
               })
             }}
           />
-          <span>每次交卷后自动静默加密同步（断网不影响本地记录）</span>
+          <span>
+            开启全自动静默加密同步（答题草稿、笔记、交卷、启动与切回前台自动同步，断网不影响本地记录）
+          </span>
         </label>
 
         <div className="settingsActions">
@@ -464,6 +468,7 @@ export function SettingsView({
         <div className="syncMetaFooter">
           <span>
             最近同步：<b>{formatBeijingTime(settings.lastSyncedAt)}</b>
+            {syncUnlocked && syncPending ? ' · 有待同步改动' : ''}
           </span>
           <div className="disclosureRow">
             <button

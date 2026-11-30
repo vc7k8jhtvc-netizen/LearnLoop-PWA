@@ -508,4 +508,143 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('.learningHeroCard')).toBeVisible()
     expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBeNull()
   })
+
+  test('auto-syncs unfinished practice drafts, flushes on exit, restores on startup, and recovers after offline', async ({
+    page,
+    context,
+  }) => {
+    let remoteContent = ''
+    let remoteSha = ''
+    let remoteEtag = ''
+    let putCount = 0
+    let lastUploadedRaw = ''
+
+    await context.route('https://api.github.com/**', async (route) => {
+      const req = route.request()
+      const url = req.url()
+      const method = req.method()
+
+      if (method === 'GET' && url.includes('/git/ref/heads/')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ref: 'refs/heads/sync' }),
+        })
+        return
+      }
+
+      if (method === 'GET' && url.includes('/contents/')) {
+        if (!remoteContent) {
+          await route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({ message: 'Not Found' }),
+          })
+          return
+        }
+        if (remoteEtag && req.headers()['if-none-match'] === remoteEtag) {
+          await route.fulfill({ status: 304 })
+          return
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: remoteEtag ? { ETag: remoteEtag } : {},
+          body: JSON.stringify({
+            type: 'file',
+            sha: remoteSha,
+            encoding: 'base64',
+            content: Buffer.from(remoteContent, 'utf-8').toString('base64'),
+          }),
+        })
+        return
+      }
+
+      if (method === 'PUT' && url.includes('/contents/')) {
+        const body = JSON.parse(req.postData() ?? '{}') as { content?: string }
+        lastUploadedRaw = Buffer.from(body.content ?? '', 'base64').toString('utf-8')
+        remoteContent = lastUploadedRaw
+        putCount += 1
+        remoteSha = `e2e-sha-${putCount}`
+        remoteEtag = `"e2e-etag-${putCount}"`
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ content: { sha: remoteSha } }),
+        })
+        return
+      }
+
+      await route.fulfill({ status: 404, body: '{}' })
+    })
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // 1. Configure sync credentials in Settings (auto-sync checkbox defaults to checked)
+    await page.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await page.locator('#gh-token').fill('github_pat_e2e_autosync')
+    await page.locator('#sync-passphrase').fill('AutoSyncPass#2026')
+    await page.getByRole('button', { name: '保存配置' }).click()
+    await expect(page.locator('.statusPill').first()).toHaveText('已开启加密同步')
+
+    // 2. Start unfinished exam run, answer Q1 without submitting -> debounced auto-sync uploads encrypted envelope
+    await page.locator('nav.desktopNav').getByRole('button', { name: '学习' }).click()
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await page.locator('.optBtn').first().click()
+    await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('header.practiceBar .syncIconBtn')).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+
+    await expect.poll(() => putCount, { timeout: 12_000 }).toBe(1)
+    expect(lastUploadedRaw).not.toContain('2026 年真题卷')
+    const uploadedEnv = JSON.parse(lastUploadedRaw) as { format?: string }
+    expect(uploadedEnv.format).toBe('learnloop-encrypted-progress')
+
+    // 3. Move to Q2, select option, and exit -> exit_practice flushes immediately (no 20s wait)
+    await page.getByRole('button', { name: '跳到第 2 题' }).click()
+    await page.locator('.optBtn').first().click()
+    await page.locator('button.practiceBackBtn').click()
+    await expect.poll(() => putCount, { timeout: 10_000 }).toBe(2)
+
+    // 4. Clear local progress (preserving credentials) and reload -> startup auto-sync restores unfinished Q2
+    await page.evaluate(async () => {
+      localStorage.removeItem('learnloop:progress-v1')
+      await new Promise<void>((resolve) => {
+        const req = indexedDB.open('learnloop-pwa-db', 1)
+        req.onsuccess = () => {
+          const db = req.result
+          const tx = db.transaction('kv', 'readwrite')
+          tx.objectStore('kv').delete('progress-v1')
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onerror = () => {
+            db.close()
+            resolve()
+          }
+        }
+        req.onerror = () => resolve()
+      })
+    })
+    await page.reload()
+
+    const resumeBtn = page.getByRole('button', { name: /继续/ }).first()
+    await expect(resumeBtn).toBeVisible({ timeout: 10_000 })
+    await resumeBtn.click()
+    await expect(page.locator('.qOrdinalBadge')).toContainText('2')
+    await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
+
+    // 5. Offline edit defers silently, then online reconnect flushes automatically
+    await context.setOffline(true)
+    await page.getByRole('button', { name: '跳到第 3 题' }).click()
+    await page.locator('.optBtn').first().click()
+    await page.waitForTimeout(300)
+    expect(putCount).toBe(2)
+    await expect(page.locator('.toast.error')).toHaveCount(0)
+
+    await context.setOffline(false)
+    await expect.poll(() => putCount, { timeout: 10_000 }).toBe(3)
+  })
 })

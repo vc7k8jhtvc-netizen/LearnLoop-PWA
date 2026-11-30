@@ -23,9 +23,11 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CloudIcon,
   EditNoteIcon,
   GridIcon,
   MoonIcon,
+  RefreshIcon,
   RotateCcwIcon,
   SparklesIcon,
   SunIcon,
@@ -41,6 +43,11 @@ interface Props {
   progress: SyncableProgress
   stats: Map<number, CanonicalQuestionStat>
   theme: ThemeMode
+  syncConnected?: boolean
+  syncing?: boolean
+  syncPending?: boolean
+  syncError?: boolean
+  onSyncNow?: () => void
   onToggleTheme: () => void
   onUpdateDraft: (runId: string, questionId: number, patch: Partial<DraftItem>) => void
   onToggleOption: (
@@ -86,6 +93,11 @@ export function PracticeView({
   progress,
   stats,
   theme,
+  syncConnected = false,
+  syncing = false,
+  syncPending = false,
+  syncError = false,
+  onSyncNow,
   onToggleTheme,
   onUpdateDraft,
   onToggleOption,
@@ -203,17 +215,17 @@ export function PracticeView({
     }
   }, [noteContextKey, committedNote, noteDirty, noteDraft, flushNote])
 
-  // Flush pending note on unmount or when tab/app goes into background (iOS Safari)
+  // Flush pending note on unmount or when tab/app goes into background (capture phase runs before App flush)
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') flushNote()
     }
     const handlePageHide = () => flushNote()
-    document.addEventListener('visibilitychange', handleVisibility)
-    window.addEventListener('pagehide', handlePageHide)
+    document.addEventListener('visibilitychange', handleVisibility, true)
+    window.addEventListener('pagehide', handlePageHide, true)
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibility)
-      window.removeEventListener('pagehide', handlePageHide)
+      document.removeEventListener('visibilitychange', handleVisibility, true)
+      window.removeEventListener('pagehide', handlePageHide, true)
       flushNote()
     }
   }, [flushNote])
@@ -799,6 +811,39 @@ export function PracticeView({
           </div>
 
           <div className="practiceBarRight">
+            {syncConnected && onSyncNow && (
+              <button
+                type="button"
+                className={`iconToolBtn sm syncIconBtn connected${syncing ? ' syncing' : ''}${syncError ? ' error' : ''}${syncPending && !syncing && !syncError ? ' pending' : ''}`}
+                disabled={syncing}
+                onClick={() => {
+                  flushNote()
+                  onSyncNow()
+                }}
+                title={
+                  syncing
+                    ? '正在加密同步云端进度…'
+                    : syncError
+                      ? '云端同步失败（点击重试）'
+                      : syncPending
+                        ? '有本地改动待同步（点击立即加密同步）'
+                        : '云端已同步（点击立即同步）'
+                }
+                aria-label={
+                  syncing
+                    ? '正在加密同步云端进度'
+                    : syncError
+                      ? '云端同步失败，点击重试'
+                      : syncPending
+                        ? '有待同步改动，点击立即加密同步'
+                        : '立即加密云同步'
+                }
+              >
+                {syncing ? <RefreshIcon size={16} className="spin" /> : <CloudIcon size={16} />}
+                <span className="syncBadgeDot" aria-hidden="true" />
+              </button>
+            )}
+
             <button
               type="button"
               className="iconToolBtn sm"

@@ -386,6 +386,10 @@ button:not(:disabled):active {
   color: var(--wrong);
 }
 
+.syncIconBtn.pending {
+  color: var(--omission);
+}
+
 .syncBadgeDot {
   position: absolute;
   top: 7px;
@@ -399,6 +403,10 @@ button:not(:disabled):active {
 
 .syncIconBtn.error .syncBadgeDot {
   background: var(--wrong);
+}
+
+.syncIconBtn.pending .syncBadgeDot {
+  background: var(--omission);
 }
 
 .syncIconBtn.syncing .syncBadgeDot {

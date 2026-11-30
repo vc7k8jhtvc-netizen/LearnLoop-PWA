@@ -30,7 +30,13 @@ import {
 import { clearPackCache, loadManifest, loadSubjectPack } from './lib/packLoader'
 import { buildSubjectStats } from './lib/stats'
 import { normalizeOptionIds, scoreQuestion } from './lib/scoring'
-import { RemotePlaintextError, syncWithGitHub } from './lib/githubSync'
+import { AutoSyncScheduler } from './lib/autoSync'
+import {
+  RemotePlaintextError,
+  clearGitHubSyncCache,
+  isRetryableSyncError,
+  syncWithGitHub,
+} from './lib/githubSync'
 import {
   getSwStatus,
   registerAppServiceWorker,
@@ -89,6 +95,7 @@ export function App() {
 
   const [route, setRoute] = useState<AppRoute>({ view: 'home' })
   const [syncing, setSyncing] = useState(false)
+  const [syncPending, setSyncPending] = useState(false)
   const [syncError, setSyncError] = useState(false)
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'success' | 'error' } | null>(
     null,
@@ -99,6 +106,12 @@ export function App() {
   const pendingResyncRef = useRef<{ silent: boolean } | null>(null)
   const swTriggeredRef = useRef(false)
   const notifiedSwFailureRef = useRef<string | null>(null)
+  const lastSyncedFingerprintRef = useRef<string | null>(null)
+  const lastSilentErrorMsgRef = useRef<string | null>(null)
+  const startupSyncDoneRef = useRef(false)
+  const autoSyncRef = useRef<AutoSyncScheduler | null>(null)
+  const routeRef = useRef(route)
+  routeRef.current = route
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const packsRef = useRef(packs)
@@ -134,6 +147,8 @@ export function App() {
         const empty = createEmptyProgress()
         progressRef.current = empty
         setProgress(empty)
+        lastSyncedFingerprintRef.current = null
+        setSyncPending(false)
         setRoute((prev) => (prev.view === 'practice' ? { view: 'home' } : prev))
         return
       }
@@ -412,7 +427,10 @@ export function App() {
   }, [notify])
 
   const commitProgress = useCallback(
-    (updater: (prev: SyncableProgress) => SyncableProgress) => {
+    (
+      updater: (prev: SyncableProgress) => SyncableProgress,
+      opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' },
+    ) => {
       const next = updater(progressRef.current)
       if (next === progressRef.current) return
       progressRef.current = next
@@ -420,6 +438,14 @@ export function App() {
       void saveProgress(next).catch((err) => {
         notify(err instanceof Error ? err.message : '本地进度保存失败，请检查存储空间', 'error')
       })
+
+      const fp = canonicalProgressFingerprint(next)
+      if (lastSyncedFingerprintRef.current === null || fp !== lastSyncedFingerprintRef.current) {
+        setSyncPending(true)
+        autoSyncRef.current?.onLocalProgressChanged(
+          opts?.urgentSync ? { urgent: true, reason: opts.reason } : undefined,
+        )
+      }
     },
     [notify],
   )
@@ -432,6 +458,19 @@ export function App() {
       setSettings(next)
       try {
         await saveSettings(next)
+        const targetChanged =
+          prev.githubOwner.trim() !== next.githubOwner.trim() ||
+          prev.githubRepo.trim() !== next.githubRepo.trim() ||
+          prev.githubBranch.trim() !== next.githubBranch.trim() ||
+          prev.githubPath.trim() !== next.githubPath.trim()
+        if (targetChanged) {
+          clearGitHubSyncCache()
+          lastSyncedFingerprintRef.current = null
+          lastSilentErrorMsgRef.current = null
+        }
+        if (targetChanged || prev.autoSyncOnSubmit !== next.autoSyncOnSubmit) {
+          autoSyncRef.current?.onConfigChanged()
+        }
         return true
       } catch (err) {
         settingsRef.current = prev
@@ -453,6 +492,10 @@ export function App() {
         await saveSyncCredentials(clean)
         syncCredsRef.current = clean
         setSyncCreds(clean)
+        clearGitHubSyncCache()
+        lastSyncedFingerprintRef.current = null
+        lastSilentErrorMsgRef.current = null
+        autoSyncRef.current?.onConfigChanged()
         return true
       } catch (err) {
         notify(err instanceof Error ? err.message : '同步密钥保存失败', 'error')
@@ -479,12 +522,19 @@ export function App() {
         }
         return
       }
+      if (silent && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return
+      }
       if (syncingRef.current) {
         pendingResyncRef.current = {
           silent: pendingResyncRef.current ? pendingResyncRef.current.silent && silent : silent,
         }
         return
       }
+      if (!silent) {
+        lastSilentErrorMsgRef.current = null
+      }
+      autoSyncRef.current?.onSyncStarted()
       syncingRef.current = true
       setSyncing(true)
       setSyncError(false)
@@ -501,14 +551,42 @@ export function App() {
         await saveProgress(mergedLatest)
         syncSucceeded = true
 
-        // If local edits happened while sync was in flight and aren't on remote yet, queue a follow-up push
+        // If an active practice run was settled on another device, transition cleanly to its report
+        const currentRoute = routeRef.current
         if (
-          canonicalProgressFingerprint(mergedLatest) !==
-            canonicalProgressFingerprint(result.progress) &&
-          chainDepth === 0
+          currentRoute.view === 'practice' &&
+          !currentRoute.settled &&
+          !mergedLatest.activeRuns[currentRoute.runId] &&
+          mergedLatest.settledRuns[currentRoute.runId]
         ) {
+          setRoute((prev) =>
+            prev.view === 'practice' &&
+            !prev.settled &&
+            !mergedLatest.activeRuns[prev.runId] &&
+            mergedLatest.settledRuns[prev.runId]
+              ? { view: 'practice', runId: prev.runId, settled: true }
+              : prev,
+          )
+          notify('该练习已在其他设备交卷，已自动切换为成绩报告', 'info')
+        }
+
+        const remoteFp = canonicalProgressFingerprint(result.progress)
+        const latestFp = canonicalProgressFingerprint(mergedLatest)
+        lastSyncedFingerprintRef.current = remoteFp
+        lastSilentErrorMsgRef.current = null
+
+        const stillDirty = latestFp !== remoteFp
+        // If local edits happened while sync was in flight and aren't on remote yet, queue a follow-up push
+        if (stillDirty && chainDepth === 0) {
           pendingResyncRef.current = pendingResyncRef.current ?? { silent: true }
         }
+        const willChainResync = Boolean(pendingResyncRef.current) && syncSucceeded && chainDepth < 1
+        autoSyncRef.current?.onSyncSucceeded({
+          pushed: result.pushed,
+          stillDirty,
+          hasPendingResync: willChainResync,
+        })
+        setSyncPending(autoSyncRef.current?.isDirty() ?? stillDirty)
 
         const syncedAt = result.syncedAt
         void commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
@@ -524,9 +602,19 @@ export function App() {
         }
         if (!shouldRetryWithPlaintext) {
           pendingResyncRef.current = null
+          autoSyncRef.current?.onSyncFailed({ retryable: isRetryableSyncError(err) })
+          setSyncPending(autoSyncRef.current?.isDirty() ?? false)
           setSyncError(true)
           const msg = err instanceof Error ? err.message : '同步失败'
-          notify(silent ? `自动同步未完成（本地已保存）：${msg}` : msg, 'error')
+          if (silent) {
+            if (lastSilentErrorMsgRef.current !== msg) {
+              lastSilentErrorMsgRef.current = msg
+              notify(`自动同步未完成（本地已保存）：${msg}`, 'error')
+            }
+          } else {
+            lastSilentErrorMsgRef.current = null
+            notify(msg, 'error')
+          }
         }
       } finally {
         syncingRef.current = false
@@ -546,6 +634,57 @@ export function App() {
     },
     [commitSettings, notify],
   )
+
+  const runSyncRef = useRef<(silent?: boolean) => Promise<void>>(async () => {})
+  runSyncRef.current = runSync
+
+  // Full background auto-sync lifecycle: startup pull/push, foreground resume, background flush & online recovery
+  useEffect(() => {
+    const scheduler = new AutoSyncScheduler({
+      isEnabled: () =>
+        settingsRef.current.autoSyncOnSubmit && hasValidSyncCredentials(syncCredsRef.current),
+      isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
+      onTrigger: () => {
+        void runSyncRef.current(true)
+      },
+    })
+    autoSyncRef.current = scheduler
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        scheduler.onVisibilityHidden()
+      } else if (document.visibilityState === 'visible') {
+        scheduler.onVisibilityVisible()
+      }
+    }
+    const onPageHide = () => {
+      scheduler.onVisibilityHidden()
+    }
+    const onOnline = () => {
+      scheduler.onOnline()
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('online', onOnline)
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('online', onOnline)
+      scheduler.dispose()
+      if (autoSyncRef.current === scheduler) {
+        autoSyncRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (hydrated && !startupSyncDoneRef.current) {
+      startupSyncDoneRef.current = true
+      autoSyncRef.current?.onStartup()
+    }
+  }, [hydrated])
 
   const currentPack = packs[currentSubjectCode] ?? null
 
@@ -877,25 +1016,22 @@ export function App() {
       updatedAt: now,
     }
 
-    commitProgress((prev) => {
-      const nextActive = { ...prev.activeRuns }
-      delete nextActive[runId]
-      return {
-        ...prev,
-        updatedAt: now,
-        activeRuns: nextActive,
-        settledRuns: { ...prev.settledRuns, [runId]: settled },
-      }
-    })
+    commitProgress(
+      (prev) => {
+        const nextActive = { ...prev.activeRuns }
+        delete nextActive[runId]
+        return {
+          ...prev,
+          updatedAt: now,
+          activeRuns: nextActive,
+          settledRuns: { ...prev.settledRuns, [runId]: settled },
+        }
+      },
+      { urgentSync: true, reason: 'submit' },
+    )
 
     setRoute({ view: 'practice', runId, settled: true })
     notify(`交卷完成：${totalScore} / ${maxScore} 分`, 'success')
-
-    if (settingsRef.current.autoSyncOnSubmit && hasValidSyncCredentials(syncCredsRef.current)) {
-      window.setTimeout(() => {
-        void runSync(true)
-      }, 150)
-    }
   }
 
   function handleUpdateSettledNote(
@@ -1000,6 +1136,9 @@ export function App() {
     notify('已合并导入本地进度备份', 'success')
   }
 
+  const syncConnected = hasValidSyncCredentials(syncCreds)
+  const showSyncPending = syncConnected && syncPending && !syncing && !syncError
+
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {
     if ((practiceActiveRun || practiceSettledRun) && practicePack) {
@@ -1012,6 +1151,11 @@ export function App() {
             progress={progress}
             stats={practiceStats}
             theme={theme}
+            syncConnected={syncConnected}
+            syncing={syncing}
+            syncPending={showSyncPending}
+            syncError={syncError}
+            onSyncNow={() => void runSync(false)}
             onToggleTheme={handleToggleTheme}
             onUpdateDraft={handleUpdateDraft}
             onToggleOption={handleToggleOption}
@@ -1020,7 +1164,10 @@ export function App() {
             onSubmitRun={handleSubmitRun}
             onUpdateSettledNote={handleUpdateSettledNote}
             onRetestWrongFromRun={handleRetestWrongFromRun}
-            onExit={() => setRoute({ view: 'home' })}
+            onExit={() => {
+              setRoute({ view: 'home' })
+              autoSyncRef.current?.onExitPractice()
+            }}
             onNotify={notify}
           />
           {toast && (
@@ -1069,8 +1216,6 @@ export function App() {
       </main>
     )
   }
-
-  const syncConnected = hasValidSyncCredentials(syncCreds)
 
   return (
     <div className="appShell">
@@ -1136,17 +1281,31 @@ export function App() {
 
             <button
               type="button"
-              className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncing ? ' syncing' : ''}${syncError ? ' error' : ''}`}
+              className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncing ? ' syncing' : ''}${syncError ? ' error' : ''}${showSyncPending ? ' pending' : ''}`}
               disabled={syncing}
               onClick={() => void runSync(false)}
               title={
                 syncing
                   ? '正在加密同步云端进度…'
-                  : syncConnected
-                    ? '点击立即加密云同步'
-                    : '云端同步未开启（点击去设置）'
+                  : syncError
+                    ? '云端同步失败（点击重试）'
+                    : showSyncPending
+                      ? '有本地改动待同步（点击立即加密同步）'
+                      : syncConnected
+                        ? '云端已同步（点击立即同步）'
+                        : '云端同步未开启（点击去设置）'
               }
-              aria-label={syncConnected ? '立即加密云同步' : '开启加密云同步'}
+              aria-label={
+                syncing
+                  ? '正在加密同步云端进度'
+                  : syncError
+                    ? '云端同步失败，点击重试'
+                    : showSyncPending
+                      ? '有待同步改动，点击立即加密同步'
+                      : syncConnected
+                        ? '立即加密云同步'
+                        : '开启加密云同步'
+              }
             >
               {syncing ? <RefreshIcon size={18} className="spin" /> : <CloudIcon size={18} />}
               {(syncConnected || syncError) && <span className="syncBadgeDot" aria-hidden="true" />}
@@ -1213,6 +1372,7 @@ export function App() {
           syncCredentials={syncCreds}
           progress={progress}
           syncing={syncing}
+          syncPending={showSyncPending}
           swStatus={swStatus}
           onRetrySw={() => void handleRetrySw()}
           onUpdateSettings={commitSettings}
