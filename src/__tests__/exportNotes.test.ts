@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest'
+import { buildNotesMarkdownHandbook } from '../lib/exportNotes'
+import { createEmptyProgress } from '../lib/merge'
+import type { ManifestSubject, SubjectPack } from '../types'
+
+describe('buildNotesMarkdownHandbook', () => {
+  const subjects: ManifestSubject[] = [
+    {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: 'abcdef123456',
+      questionCount: 2,
+      eligibleCount: 2,
+      kpCount: 1,
+      years: ['2026'],
+    },
+  ]
+
+  const pack: SubjectPack = {
+    schemaVersion: 1,
+    exportedAt: '2026-11-30',
+    baseline: 'test',
+    subject: {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+    },
+    years: ['2026'],
+    knowledgePoints: [
+      {
+        id: 1,
+        code: 'kp1',
+        title: '第12讲 防火分区与分隔',
+        kind: 'section',
+        group: '2026教材精讲班',
+        sourceTitle: '精讲',
+        pageStart: 42,
+        pageEnd: 48,
+      },
+    ],
+    questions: [
+      {
+        id: 101,
+        canonicalId: 101,
+        sourceKey: 'ft|2026|1',
+        year: '2026',
+        questionNo: 1,
+        sourceLabel: '2026年真题 第1题',
+        type: 'single_choice',
+        stem: '关于防火墙耐火极限的说法，正确的是（ ）。',
+        options: [
+          { id: 'A', text: '不应低于 3.00h' },
+          { id: 'B', text: '不应低于 2.00h' },
+        ],
+        correctOptionIds: ['A'],
+        explanation: '甲乙类厂房及一般防火墙耐火极限不低于 3.00h。',
+        kpIds: [1],
+      },
+      {
+        id: 102,
+        canonicalId: 102,
+        sourceKey: 'ft|2026|2',
+        year: '2026',
+        questionNo: 2,
+        sourceLabel: '2026年真题 第2题',
+        type: 'single_choice',
+        stem: '无笔记的错题测试（ ）。',
+        options: [
+          { id: 'A', text: '选项A' },
+          { id: 'B', text: '选项B' },
+        ],
+        correctOptionIds: ['A'],
+        explanation: '解析正文',
+        kpIds: [1],
+      },
+    ],
+  }
+
+  it('exports notes-only and wrong+notes Markdown handbooks grouped by lecture hierarchy', () => {
+    const progress = createEmptyProgress()
+    progress.questionNotes['101'] = {
+      canonicalId: 101,
+      text: '甲乙类厂房和仓库防火墙为 4.00h，其余一般为 3.00h。',
+      updatedAt: 1000,
+    }
+    progress.starredQuestions = {
+      '101': { canonicalId: 101, starred: true, updatedAt: 1000 },
+    }
+    progress.settledRuns = {
+      r1: {
+        id: 'r1',
+        subjectCode: 'fire_technical',
+        title: '测试',
+        subtitle: '技术实务',
+        scopeKind: 'annual',
+        mode: 'exam',
+        questionIds: [102],
+        items: [
+          {
+            questionId: 102,
+            canonicalId: 102,
+            selected: ['B'],
+            correctOptionIds: ['A'],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+          },
+        ],
+        totalScore: 0,
+        maxScore: 1,
+        correctCount: 0,
+        omissionCount: 0,
+        wrongCount: 1,
+        skippedCount: 0,
+        startedAt: 900,
+        settledAt: 1000,
+        updatedAt: 1000,
+      },
+    }
+
+    const notesOnly = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress,
+      scope: 'notes',
+    })
+    expect(notesOnly.questionCount).toBe(1)
+    expect(notesOnly.noteCount).toBe(1)
+    expect(notesOnly.markdown).toContain('## 消防安全技术实务')
+    expect(notesOnly.markdown).toContain('### 2026教材精讲班')
+    expect(notesOnly.markdown).toContain('#### 第12讲 防火分区与分隔（P42–P48）')
+    expect(notesOnly.markdown).toContain('★ 已收藏')
+    expect(notesOnly.markdown).not.toContain('2026年真题 第2题')
+
+    const combined = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress,
+      scope: 'wrong_and_notes',
+    })
+    expect(combined.questionCount).toBe(2)
+    expect(combined.markdown).toContain('2026年真题 第2题')
+    expect(combined.markdown).toContain('错选待修')
+  })
+})

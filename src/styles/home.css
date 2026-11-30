@@ -769,6 +769,127 @@
   color: var(--omission);
 }
 
+
+/* Mock Exam Card, KP Sort, Cross-Subject Search & Batch Actions */
+.mockExamCard {
+  margin-bottom: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(135deg, var(--brand-soft) 0%, var(--surface) 75%);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.mockExamInfo {
+  flex: 1;
+  min-width: 220px;
+}
+
+.mockExamEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 720;
+  color: var(--brand);
+  margin-bottom: 4px;
+}
+
+.mockExamTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 760;
+  color: var(--ink);
+}
+
+.mockExamDesc {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.mockExamControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kpSortRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kpSortLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 660;
+  color: var(--muted);
+}
+
+.bankSubjectTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  color: var(--teal);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bankCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bankReviewStatusTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--omission-bg);
+  border: 1px solid var(--omission-border);
+  color: var(--omission);
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.bankReviewStatusTag.mastered {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+  color: var(--correct);
+}
+
+.batchCopyRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.loadMoreWrap {
+  margin-top: 12px;
+  display: flex;
+  justify-content: center;
+}
+
+
 /* ══════════════════════════════════════════════════════════════
  * PRACTICE WORKSPACE (IMMERSIVE STUDY MODE)
  * ══════════════════════════════════════════════════════════════ */

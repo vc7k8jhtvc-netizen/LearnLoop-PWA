@@ -370,3 +370,61 @@ export function TargetIcon(p: IconProps) {
     </Svg>
   )
 }
+
+export function FlagIcon({
+  filled = false,
+  ...p
+}: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...p}>
+      <path
+        d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+      <line x1="4" y1="22" x2="4" y2="15" />
+    </Svg>
+  )
+}
+
+export function StarIcon({
+  filled = false,
+  ...p
+}: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...p}>
+      <polygon
+        points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </Svg>
+  )
+}
+
+export function ClockIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="9.5" />
+      <polyline points="12 7 12 12 15.5 14" />
+    </Svg>
+  )
+}
+
+export function TrendingUpIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <polyline points="22 7 13.5 15.5 8.5 10.5 2 17" />
+      <polyline points="16 7 22 7 22 13" />
+    </Svg>
+  )
+}
+
+export function ArrowUpDownIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="m21 16-4 4-4-4" />
+      <path d="M17 20V4" />
+      <path d="m3 8 4-4 4 4" />
+      <path d="M7 4v16" />
+    </Svg>
+  )
+}

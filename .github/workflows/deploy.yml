@@ -39,6 +39,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Validate question banks
+        run: npm run data:check
+
       - name: Run unit tests
         run: npm test
 

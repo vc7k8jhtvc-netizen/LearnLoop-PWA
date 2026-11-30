@@ -56,6 +56,8 @@ function createMockSwHarness(
           bucket.set(resolveKey(u), res.clone())
         }
       },
+      keys: async () => Array.from(bucket.keys()).map((u) => new Request(u)),
+      delete: async (reqOrUrl: string | Request) => bucket.delete(resolveKey(reqOrUrl)),
     }
   }
 
@@ -333,5 +335,72 @@ describe('service worker and CSP security configuration', () => {
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+  })
+
+  it('caches /data/images/ assets in MEDIA_CACHE_NAME independently across data upgrades and supports reload & offline 503', async () => {
+    let imageBody = 'webp-v1'
+    let failNetwork = false
+    let fetchCount = 0
+    const sharedStore = new Map<string, Map<string, Response>>()
+
+    const fetcher = async (req: Request) => {
+      if (req.url.includes('/data/images/')) {
+        fetchCount += 1
+        if (failNetwork) throw new Error('Offline')
+        return new Response(imageBody, { status: 200 })
+      }
+      if (req.url.endsWith('/data/manifest.json') || req.url.endsWith('/data/fire_technical.json')) {
+        return new Response('{}', { status: 200 })
+      }
+      return new Response('shell', { status: 200 })
+    }
+
+    const v1 = createMockSwHarness(fetcher, {
+      buildStamp: 'b1',
+      dataStamp: 'd1',
+      sharedCacheStore: sharedStore,
+    })
+    await v1.dispatchLifecycle('install')
+    await v1.dispatchLifecycle('activate')
+
+    const imgUrl = `${v1.baseHref}data/images/fire_technical/q1.webp`
+    const missImgUrl = `${v1.baseHref}data/images/fire_technical/missing.webp`
+
+    // First fetch populates MEDIA_CACHE_NAME
+    const res1 = await v1.dispatchFetch({ url: imgUrl })
+    expect(await res1?.text()).toBe('webp-v1')
+    expect(fetchCount).toBe(1)
+    expect(sharedStore.get('learnloop-pwa-media-v1')?.has(imgUrl)).toBe(true)
+
+    // Second fetch hits cache without network request
+    imageBody = 'webp-v2'
+    const res2 = await v1.dispatchFetch({ url: imgUrl })
+    expect(await res2?.text()).toBe('webp-v1')
+    expect(fetchCount).toBe(1)
+
+    // Data-only upgrade cleans old DATA_CACHE_NAME but preserves MEDIA_CACHE_NAME
+    const v2 = createMockSwHarness(fetcher, {
+      buildStamp: 'b1',
+      dataStamp: 'd2',
+      sharedCacheStore: sharedStore,
+    })
+    await v2.dispatchLifecycle('install')
+    await v2.dispatchLifecycle('activate')
+    expect(sharedStore.has('learnloop-pwa-data-d1')).toBe(false)
+    expect(sharedStore.get('learnloop-pwa-media-v1')?.has(imgUrl)).toBe(true)
+
+    // cache: 'reload' refreshes cached image
+    const resReload = await v2.dispatchFetch({ url: imgUrl, cache: 'reload' })
+    expect(await resReload?.text()).toBe('webp-v2')
+    expect(fetchCount).toBe(2)
+
+    // Offline hit returns cached image; offline miss returns 503
+    failNetwork = true
+    const offlineHit = await v2.dispatchFetch({ url: imgUrl })
+    expect(offlineHit?.status).toBe(200)
+    expect(await offlineHit?.text()).toBe('webp-v2')
+
+    const offlineMiss = await v2.dispatchFetch({ url: missImgUrl })
+    expect(offlineMiss?.status).toBe(503)
   })
 })

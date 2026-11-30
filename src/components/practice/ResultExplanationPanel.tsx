@@ -1,0 +1,285 @@
+import { useEffect, useMemo, useState } from 'preact/hooks'
+import { formatCorrectAnswer, normalizeOptionIds } from '../../lib/scoring'
+import {
+  formatDisplayedAnswerIds,
+  formatDisplayedCorrectAnswer,
+  type DisplayedOption,
+} from '../../lib/shuffle'
+import type {
+  CanonicalQuestionStat,
+  KnowledgePoint,
+  Question,
+  QuestionOutcome,
+  SettledItem,
+  SubjectPack,
+} from '../../types'
+import { ExplanationText } from '../ExplanationText'
+import {
+  AlertTriangleIcon,
+  BookmarkIcon,
+  CheckCircleIcon,
+  PlayIcon,
+  SparklesIcon,
+  XCircleIcon,
+} from '../Icons'
+
+interface Props {
+  pack: SubjectPack
+  stats: Map<number, CanonicalQuestionStat>
+  currentQuestion: Question
+  currentSettledItem?: SettledItem
+  isSettled: boolean
+  shuffleOptions: boolean
+  displayedOptions: DisplayedOption[]
+  effectiveCorrectOptionIds: string[]
+  effectiveAcceptedAnswerSets?: string[][]
+  currentSelected: string[]
+  currentScore: {
+    outcome: QuestionOutcome
+    earnedScore: number
+    maxScore: number
+    label: string
+  }
+  linkedKps: KnowledgePoint[]
+  autoAdvancePending: boolean
+  onCancelAutoAdvance: () => void
+  onCopySingleReview: () => void
+  onStartKpPractice?: (kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') => void
+}
+
+export function ResultExplanationPanel({
+  pack,
+  stats,
+  currentQuestion,
+  currentSettledItem,
+  isSettled,
+  shuffleOptions,
+  displayedOptions,
+  effectiveCorrectOptionIds,
+  effectiveAcceptedAnswerSets,
+  currentSelected,
+  currentScore,
+  linkedKps,
+  autoAdvancePending,
+  onCancelAutoAdvance,
+  onCopySingleReview,
+  onStartKpPractice,
+}: Props) {
+  const [selectedKpId, setSelectedKpId] = useState<number | null>(null)
+
+  useEffect(() => {
+    setSelectedKpId(null)
+  }, [currentQuestion.id])
+
+  const selectedKp = useMemo(
+    () => linkedKps.find((kp) => kp.id === selectedKpId) ?? null,
+    [linkedKps, selectedKpId],
+  )
+
+  const selectedKpSummary = useMemo(() => {
+    if (!selectedKp) return null
+    let totalCount = 0
+    let unseenCount = 0
+    let wrongCount = 0
+    for (const q of pack.questions) {
+      if (q.isolated || !q.kpIds.includes(selectedKp.id)) continue
+      totalCount += 1
+      const st = stats.get(q.canonicalId)
+      if (!st || st.attemptCount === 0) {
+        unseenCount += 1
+      } else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') {
+        wrongCount += 1
+      }
+    }
+    return { totalCount, unseenCount, wrongCount }
+  }, [pack.questions, selectedKp, stats])
+
+  const settledCorrectLabel = formatCorrectAnswer(
+    effectiveCorrectOptionIds,
+    effectiveAcceptedAnswerSets,
+  )
+  const packCorrectLabel = formatCorrectAnswer(
+    currentQuestion.correctOptionIds,
+    currentQuestion.acceptedAnswerSets,
+  )
+  const hasErrataDiff = Boolean(
+    isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel,
+  )
+
+  return (
+    <section className="resultPanel" aria-label="解析与关联讲义">
+      <div className={`resultBanner ${currentScore.outcome}`}>
+        <div className="resultVerdict">
+          <span className="resultVerdictIcon">
+            {currentScore.outcome === 'correct' ? (
+              <CheckCircleIcon size={20} />
+            ) : currentScore.outcome === 'wrong' ? (
+              <XCircleIcon size={20} />
+            ) : (
+              <AlertTriangleIcon size={20} />
+            )}
+          </span>
+          <div>
+            <strong>{currentScore.label}</strong>
+            <div className="answerCompareRow">
+              <span>
+                参考答案
+                <b className="ansPill correct">
+                  {shuffleOptions
+                    ? formatDisplayedCorrectAnswer(
+                        effectiveCorrectOptionIds,
+                        effectiveAcceptedAnswerSets,
+                        displayedOptions,
+                      )
+                    : settledCorrectLabel}
+                </b>
+                {shuffleOptions && (
+                  <small className="origAnsHint">（原卷 {settledCorrectLabel}）</small>
+                )}
+                {hasErrataDiff && (
+                  <small className="origAnsHint">
+                    （题库勘误：
+                    {shuffleOptions
+                      ? `${formatDisplayedCorrectAnswer(
+                          currentQuestion.correctOptionIds,
+                          currentQuestion.acceptedAnswerSets,
+                          displayedOptions,
+                        )} / 原卷 ${packCorrectLabel}`
+                      : packCorrectLabel}
+                    ）
+                  </small>
+                )}
+              </span>
+              <span>
+                你的作答
+                <b className={`ansPill ${currentScore.outcome}`}>
+                  {currentSelected.length > 0
+                    ? shuffleOptions
+                      ? formatDisplayedAnswerIds(currentSelected, displayedOptions)
+                      : normalizeOptionIds(currentSelected).join('')
+                    : '未作答'}
+                </b>
+                {shuffleOptions && currentSelected.length > 0 && (
+                  <small className="origAnsHint">
+                    （原卷 {normalizeOptionIds(currentSelected).join('')}）
+                  </small>
+                )}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="resultBannerActions">
+          {autoAdvancePending && (
+            <div className="autoAdvanceNotice" role="status">
+              <span>答对了，即将跳转下一题…</span>
+              <button
+                type="button"
+                className="btn sm ghost"
+                onClick={onCancelAutoAdvance}
+              >
+                留在本题
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="btn sm ai"
+            onClick={onCopySingleReview}
+          >
+            <SparklesIcon size={14} />
+            <span>AI 复盘本题</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="explanationBody">
+        <div className="explanationHeading">参考解析</div>
+        <ExplanationText
+          text={
+            currentQuestion.explanation.trim() ||
+            '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'
+          }
+        />
+
+        {linkedKps.length > 0 && (
+          <>
+            <div className="kpChipsBlock" aria-label="关联讲义考点">
+              {linkedKps.map((kp) => {
+                const pages =
+                  kp.pageStart !== null
+                    ? kp.pageEnd && kp.pageEnd !== kp.pageStart
+                      ? `P${kp.pageStart}–P${kp.pageEnd}`
+                      : `P${kp.pageStart}`
+                    : ''
+                const active = selectedKpId === kp.id
+                if (!onStartKpPractice) {
+                  return (
+                    <span key={kp.id} className="kpTagChip">
+                      <BookmarkIcon size={12} />
+                      <span>{kp.title}</span>
+                      {pages && <em>{pages}</em>}
+                    </span>
+                  )
+                }
+                return (
+                  <button
+                    key={kp.id}
+                    type="button"
+                    className={`kpTagChip interactive${active ? ' active' : ''}`}
+                    aria-expanded={active}
+                    onClick={() => setSelectedKpId((prev) => (prev === kp.id ? null : kp.id))}
+                  >
+                    <BookmarkIcon size={12} />
+                    <span>{kp.title}</span>
+                    {pages && <em>{pages}</em>}
+                  </button>
+                )
+              })}
+            </div>
+
+            {selectedKp && selectedKpSummary && onStartKpPractice && (
+              <div className="kpQuickPanel">
+                <div className="kpQuickPanelHead">
+                  <span className="kpQuickPanelTitle">{selectedKp.title}</span>
+                  <span className="kpQuickPanelMeta">
+                    共 {selectedKpSummary.totalCount} 题 · 未做 {selectedKpSummary.unseenCount} 题
+                    {selectedKpSummary.wrongCount > 0 ? ` · 错题 ${selectedKpSummary.wrongCount} 题` : ''}
+                  </span>
+                </div>
+                <div className="kpQuickPanelActions">
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    disabled={selectedKpSummary.totalCount === 0}
+                    onClick={() => onStartKpPractice(selectedKp, 'all')}
+                  >
+                    <PlayIcon size={12} />
+                    <span>刷本讲全部 ({selectedKpSummary.totalCount})</span>
+                  </button>
+                  {selectedKpSummary.unseenCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn sm soft"
+                      onClick={() => onStartKpPractice(selectedKp, 'unseen')}
+                    >
+                      仅刷未做 ({selectedKpSummary.unseenCount})
+                    </button>
+                  )}
+                  {selectedKpSummary.wrongCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn sm soft"
+                      onClick={() => onStartKpPractice(selectedKp, 'wrong')}
+                    >
+                      仅刷错题 ({selectedKpSummary.wrongCount})
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  )
+}

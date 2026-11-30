@@ -1,4 +1,9 @@
-import type { KnowledgePoint, Question, QuestionOutcome } from '../types'
+import type {
+  CanonicalQuestionStat,
+  KnowledgePoint,
+  Question,
+  QuestionOutcome,
+} from '../types'
 import { formatCorrectAnswer, normalizeOptionIds } from './scoring'
 import type { DisplayedOption } from './shuffle'
 
@@ -8,6 +13,49 @@ export const DEFAULT_PROMPT_TEMPLATE = `请作为一级注册消防工程师备�
 3. 如果某题有「题源/争议提示」，请优先核实原规范条文，明确提醒我不要被有瑕疵的解析误导。
 4. 最后给我 2–3 条最关键的记忆抓手，并用 1 道口头追问检验我是否真的理解。`
 
+export interface PromptPreset {
+  id: 'default' | 'compare_table' | 'cross_subject' | 'mnemonics'
+  label: string
+  description: string
+  text: string
+}
+
+export const PROMPT_PRESETS: readonly PromptPreset[] = [
+  {
+    id: 'default',
+    label: '错题深度拆解',
+    description: '逐题核查作答理由、规范条文与追问检验',
+    text: DEFAULT_PROMPT_TEMPLATE,
+  },
+  {
+    id: 'compare_table',
+    label: '规范数值对比表',
+    description: '横向整理同类场所的间距、耐火与参数差异',
+    text: `请作为一级注册消防工程师备考导师，将以下真题按「核心规范与考点」做横向对比分析：
+1. 先用一张 Markdown 对比表列出各题涉及的建筑分类、参数数值、规范条款及适用边界。
+2. 指出题目之间最容易混淆的干扰条件（如甲乙类、高层/单多层、设置自喷折减等）。
+3. 核查我已写的作答和笔记是否有误解，并总结 2–3 条考场一眼辨析的判断口诀。`,
+  },
+  {
+    id: 'cross_subject',
+    label: '实务+综合联动',
+    description: '打通设计参数（实务）与现场检查验收（综合）',
+    text: `请作为一级注册消防工程师三科联合导师帮我做「实务设计 + 综合检查 + 案例应用」联动复盘：
+1. 指出每道题在《技术实务》（设计要求）与《综合能力》（安装验收、周期检查、维保判定）中分别怎么考。
+2. 如果选项存在现行规范更新或施工现场常见违章陷阱，请逐项点明。
+3. 最后结合《案例分析》主观题采分点，给我 1–2 个可能出现的小问演练思路。`,
+  },
+  {
+    id: 'mnemonics',
+    label: '考前口诀速记',
+    description: '提炼高频数字口诀与易混选项排除抓手',
+    text: `请帮我用极简应试节奏快速消化以下消防真题：
+1. 每题只用 2–3 句话点透「题眼」和「错项为什么错」（重点标注否定词和偷换概念）。
+2. 把需要死记硬背的规范数字提炼成朗朗上口的顺口溜或对比锚点。
+3. 给出多选题「宁可少选稳拿 0.5 分、绝不盲目错选丢 2 分」的保底排除策略。`,
+  },
+] as const
+
 export interface ReviewEntry {
   index: number
   question: Question
@@ -16,7 +64,41 @@ export interface ReviewEntry {
   earnedScore: number
   maxScore: number
   note: string
+  flagged?: boolean
+  historyStat?: CanonicalQuestionStat
   displayedOptions?: DisplayedOption[]
+}
+
+export function sliceReviewBatch<T>(
+  items: readonly T[],
+  batchIndex: number,
+  batchSize = 30,
+): {
+  batch: T[]
+  start: number
+  end: number
+  total: number
+  totalBatches: number
+  scopeLabel: string
+} {
+  const total = items.length
+  const safeSize = Math.max(1, batchSize)
+  const totalBatches = Math.max(1, Math.ceil(total / safeSize))
+  const clampedIndex = Math.max(0, Math.min(totalBatches - 1, batchIndex))
+  const startIdx = clampedIndex * safeSize
+  const batch = items.slice(startIdx, startIdx + safeSize)
+  const start = total === 0 ? 0 : startIdx + 1
+  const end = startIdx + batch.length
+  const scopeLabel =
+    totalBatches > 1 ? `第 ${start}–${end} 题（共 ${total} 题）` : `全部 ${total} 题`
+  return {
+    batch,
+    start,
+    end,
+    total,
+    totalBatches,
+    scopeLabel,
+  }
 }
 
 function outcomeText(outcome: QuestionOutcome, earnedScore: number, maxScore: number): string {
@@ -47,7 +129,18 @@ export function formatSingleQuestionBlock(
   entry: ReviewEntry,
   kpById: Map<number, KnowledgePoint>,
 ): string {
-  const { question, selected, outcome, earnedScore, maxScore, note, index, displayedOptions } = entry
+  const {
+    question,
+    selected,
+    outcome,
+    earnedScore,
+    maxScore,
+    note,
+    index,
+    flagged,
+    historyStat,
+    displayedOptions,
+  } = entry
   const typeLabel = question.type === 'multiple_choice' ? '多选题' : '单选题'
   const userAns = normalizeOptionIds(selected).join('') || '未选'
   const correctAns = formatCorrectAnswer(question.correctOptionIds, question.acceptedAnswerSets)
@@ -62,6 +155,18 @@ export function formatSingleQuestionBlock(
     `- **我的作答**：${userAns}（${outcomeText(outcome, earnedScore, maxScore)}）`,
     `- **参考答案**：${correctAns}`,
   ]
+
+  if (flagged) {
+    lines.push('- **🚩 本题标记**：存疑待复查')
+  }
+
+  if (historyStat && historyStat.attemptCount > 0) {
+    const omissionPart =
+      historyStat.omissionCount > 0 ? ` · 少选 ${historyStat.omissionCount} 次` : ''
+    lines.push(
+      `- **历史战绩**：累计作答 ${historyStat.attemptCount} 次（全对 ${historyStat.correctCount} 次${omissionPart} · 错选 ${historyStat.wrongCount} 次）`,
+    )
+  }
 
   const isShuffled =
     displayedOptions &&

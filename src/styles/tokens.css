@@ -88,7 +88,16 @@
   --radius-lg: 18px;
   --radius-xl: 24px;
 
+  --reading-scale: 1;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+:root[data-font-scale="large"] {
+  --reading-scale: 1.1;
+}
+
+:root[data-font-scale="xlarge"] {
+  --reading-scale: 1.22;
 }
 
 :root[data-theme="dark"] {

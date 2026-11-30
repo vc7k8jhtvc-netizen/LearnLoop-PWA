@@ -1,0 +1,158 @@
+import { formatDurationHuman } from '../../lib/stats'
+import type { SettledRun } from '../../types'
+import { AwardIcon, ClockIcon, FlagIcon, RotateCcwIcon, SparklesIcon, TargetIcon } from '../Icons'
+
+export function formatScoreValue(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}
+
+interface Props {
+  settledRun: SettledRun
+  settledMixedCount: number
+  wrongOrSkipCount: number
+  flaggedCount: number
+  wrongAndFlaggedCount: number
+  onCopyReviewScope: (scope: 'wrong' | 'wrong_or_flagged' | 'all') => void
+  onRetestWrongFromRun: (run: SettledRun) => void
+}
+
+export function SettledOverviewCard({
+  settledRun,
+  settledMixedCount,
+  wrongOrSkipCount,
+  flaggedCount,
+  wrongAndFlaggedCount,
+  onCopyReviewScope,
+  onRetestWrongFromRun,
+}: Props) {
+  // Settled overview ring & 60% passing-line feedback (72/120 official exam vs scoped reference line)
+  const settledRatio = settledRun.maxScore > 0 ? settledRun.totalScore / settledRun.maxScore : 0
+  const settledPct = Math.round(settledRatio * 100)
+  const settledPassed = settledRatio >= 0.6
+  const isStandardFullExam = settledRun.maxScore === 120
+  const passLineScore = Math.ceil(settledRun.maxScore * 0.6 * 10) / 10
+  const gapToPass = Math.max(0, Math.round((passLineScore - settledRun.totalScore) * 10) / 10)
+  const passLineLabel = isStandardFullExam
+    ? '官方及格线 72 分'
+    : `本轮 60% 参考线（${formatScoreValue(passLineScore)}分）`
+  const passHeadline =
+    settledPct >= 80
+      ? `表现出色！远超${passLineLabel}`
+      : settledPassed
+        ? `已达${passLineLabel}，稳步推进`
+        : `距${passLineLabel}差 ${formatScoreValue(gapToPass)} 分`
+
+  const sRingR = 38
+  const sRingC = 2 * Math.PI * sRingR
+  const sRingOffset = sRingC * (1 - Math.min(1, settledRatio))
+  const hasElapsed = typeof settledRun.elapsedMs === 'number' && settledRun.elapsedMs > 0
+  const avgSec =
+    hasElapsed && settledRun.items.length > 0
+      ? Math.round((settledRun.elapsedMs! / 1000 / settledRun.items.length) * 10) / 10
+      : 0
+
+  return (
+    <section
+      className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`}
+      aria-label="本轮成绩报告"
+    >
+      <div className="settledTopRow">
+        <div className="settledRingWrap">
+          <svg width="92" height="92" viewBox="0 0 92 92" className="progressRingSvg" aria-hidden="true">
+            <circle cx="46" cy="46" r={sRingR} className="progressRingBg" />
+            <circle
+              cx="46"
+              cy="46"
+              r={sRingR}
+              className={`settledRingFill ${settledPassed ? 'pass' : 'warn'}`}
+              stroke-dasharray={sRingC}
+              stroke-dashoffset={sRingOffset}
+            />
+          </svg>
+          <div className="progressRingCenter">
+            <strong>{settledPct}%</strong>
+            <span>得分率</span>
+          </div>
+        </div>
+
+        <div className="settledSummaryMain">
+          <div className={`passStatusHeadline ${settledPassed ? 'pass' : 'warn'}`}>
+            {settledPassed ? <AwardIcon size={17} /> : <TargetIcon size={17} />}
+            <span>{passHeadline}</span>
+          </div>
+
+          <div className="settledScoreLine">
+            <strong>{formatScoreValue(settledRun.totalScore)}</strong>
+            <span>/ {formatScoreValue(settledRun.maxScore)} 分</span>
+          </div>
+
+          <div className="settledMiniStats">
+            <span className="chip correct">正确 {settledRun.correctCount}</span>
+            <span className="chip omission">少选 {settledRun.omissionCount}</span>
+            <span className="chip wrong">错误 {settledRun.wrongCount}</span>
+            {settledMixedCount > 0 && (
+              <span className="chip wrong">其中错漏混合 {settledMixedCount}</span>
+            )}
+            {settledRun.skippedCount > 0 && (
+              <span className="chip">未答 {settledRun.skippedCount}</span>
+            )}
+          </div>
+
+          {(hasElapsed || flaggedCount > 0) && (
+            <div className="settledTimeMeta">
+              {hasElapsed && (
+                <>
+                  <ClockIcon size={13} />
+                  <span>
+                    净用时 {formatDurationHuman(settledRun.elapsedMs!)} · 题均 {avgSec} 秒
+                  </span>
+                </>
+              )}
+              {flaggedCount > 0 && <span>{hasElapsed ? '· ' : ''}标疑 {flaggedCount} 题</span>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="settledActionRow">
+        {wrongOrSkipCount > 0 && (
+          <button
+            type="button"
+            className="btn sm primary"
+            onClick={() => onCopyReviewScope('wrong')}
+          >
+            <SparklesIcon size={14} />
+            <span>复制错题 AI 复盘 ({wrongOrSkipCount})</span>
+          </button>
+        )}
+        {wrongAndFlaggedCount > wrongOrSkipCount && (
+          <button
+            type="button"
+            className="btn sm soft"
+            onClick={() => onCopyReviewScope('wrong_or_flagged')}
+          >
+            <FlagIcon size={13} />
+            <span>错题+存疑复盘 ({wrongAndFlaggedCount})</span>
+          </button>
+        )}
+        {wrongOrSkipCount > 0 && (
+          <button
+            type="button"
+            className="btn sm soft"
+            onClick={() => onRetestWrongFromRun(settledRun)}
+          >
+            <RotateCcwIcon size={13} />
+            <span>重练错题</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn sm ghost"
+          onClick={() => onCopyReviewScope('all')}
+        >
+          复制整轮 ({settledRun.items.length})
+        </button>
+      </div>
+    </section>
+  )
+}

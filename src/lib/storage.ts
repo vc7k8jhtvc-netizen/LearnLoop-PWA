@@ -1,4 +1,4 @@
-import type { LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
+import type { FontScale, LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
 import { normalizeSyncPassphrase } from './crypto'
 import { createEmptyProgress, sanitizeProgressWithReport } from './merge'
 
@@ -361,6 +361,8 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const theme: ThemeMode = obj.theme === 'dark' ? 'dark' : 'light'
   const defaultMode = obj.defaultMode === 'study' ? 'study' : 'exam'
+  const fontScale: FontScale | undefined =
+    obj.fontScale === 'large' || obj.fontScale === 'xlarge' ? obj.fontScale : undefined
   return {
     githubOwner:
       typeof obj.githubOwner === 'string' && obj.githubOwner.trim()
@@ -384,6 +386,7 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
         : DEFAULT_LOCAL_SETTINGS.autoSyncOnSubmit,
     defaultMode,
     theme,
+    ...(fontScale ? { fontScale } : {}),
     ...(typeof obj.lastSyncedAt === 'number' && Number.isFinite(obj.lastSyncedAt)
       ? { lastSyncedAt: obj.lastSyncedAt }
       : {}),

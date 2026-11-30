@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildReviewPrompt } from '../lib/prompt'
-import type { KnowledgePoint, Question } from '../types'
+import { PROMPT_PRESETS, buildReviewPrompt, sliceReviewBatch } from '../lib/prompt'
+import type { CanonicalQuestionStat, KnowledgePoint, Question } from '../types'
 
 describe('buildReviewPrompt', () => {
   it('formats question, user reasoning, official explanation, notice, and lecture KPs cleanly', () => {
@@ -66,5 +66,69 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('不确定 E 是否属于强制条款')
     expect(prompt).toContain('第80讲 应急预案编制与演练（P320–P325）')
     expect(prompt).toContain('待核实')
+  })
+
+  it('includes flagged marker, historical stat summary, prompt presets, and review batch slicing', () => {
+    expect(PROMPT_PRESETS.length).toBeGreaterThanOrEqual(4)
+    const q: Question = {
+      id: 1,
+      canonicalId: 1,
+      sourceKey: 'k1',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 第1题',
+      type: 'single_choice',
+      stem: '测试题干',
+      options: [
+        { id: 'A', text: '选项A' },
+        { id: 'B', text: '选项B' },
+      ],
+      correctOptionIds: ['A'],
+      explanation: '解析正文',
+      kpIds: [],
+    }
+    const stat: CanonicalQuestionStat = {
+      canonicalId: 1,
+      attemptCount: 4,
+      correctCount: 1,
+      omissionCount: 1,
+      wrongCount: 2,
+      consecutiveCorrect: 0,
+      reviewStage: 'wrong',
+      isDueForReview: true,
+      hasWrong: true,
+      hasOmission: true,
+    }
+    const prompt = buildReviewPrompt({
+      subjectName: '技术实务',
+      runTitle: '模考',
+      template: PROMPT_PRESETS[1].text,
+      kpById: new Map(),
+      entries: [
+        {
+          index: 0,
+          question: q,
+          selected: ['B'],
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 1,
+          note: '',
+          flagged: true,
+          historyStat: stat,
+        },
+      ],
+    })
+    expect(prompt).toContain('存疑待复查')
+    expect(prompt).toContain('累计作答 4 次')
+    expect(prompt).toContain('横向对比')
+
+    const items = Array.from({ length: 45 }, (_, i) => i + 1)
+    const b1 = sliceReviewBatch(items, 0, 30)
+    const b2 = sliceReviewBatch(items, 1, 30)
+    expect(b1.batch).toHaveLength(30)
+    expect(b1.scopeLabel).toBe('第 1–30 题（共 45 题）')
+    expect(b2.batch).toHaveLength(15)
+    expect(b2.totalBatches).toBe(2)
+    expect(b2.scopeLabel).toBe('第 31–45 题（共 45 题）')
   })
 })

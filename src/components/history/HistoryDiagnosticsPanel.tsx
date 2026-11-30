@@ -1,0 +1,297 @@
+import { useState } from 'preact/hooks'
+import type { HistoryDiagnostics, WeakKpEntry } from '../../lib/stats'
+import { formatDurationHuman } from '../../lib/stats'
+import { ClockIcon, TargetIcon, TrendingUpIcon } from '../Icons'
+
+interface Props {
+  diagnostics: HistoryDiagnostics
+  showSubjectPrefix: boolean
+  onStartWeakKpDrill?: (entry: WeakKpEntry) => void
+}
+
+function formatShortDate(ts: number): string {
+  const d = new Date(ts)
+  return `${d.getMonth() + 1}/${d.getDate()}`
+}
+
+export function HistoryDiagnosticsPanel({
+  diagnostics,
+  showSubjectPrefix,
+  onStartWeakKpDrill,
+}: Props) {
+  const [showAllWeakKps, setShowAllWeakKps] = useState(false)
+  const {
+    trendPoints,
+    hasFullExamTrend,
+    typeBreakdown,
+    weakKps,
+    timedRunCount,
+    avgElapsedMs,
+    avgSecPerQuestion,
+  } = diagnostics
+
+  const hasTypeData = typeBreakdown.singleTotal + typeBreakdown.multiTotal > 0
+  if (trendPoints.length === 0 && !hasTypeData && weakKps.length === 0) {
+    return null
+  }
+
+  // SVG chart geometry
+  const svgW = 360
+  const svgH = 156
+  const padL = 34
+  const padR = 16
+  const padT = 16
+  const padB = 26
+  const plotW = svgW - padL - padR
+  const plotH = svgH - padT - padB
+  const yAtPct = (pct: number) => padT + ((100 - Math.max(0, Math.min(100, pct))) / 100) * plotH
+  const passY = yAtPct(60)
+
+  const coords = trendPoints.map((pt, idx) => {
+    const x =
+      trendPoints.length === 1
+        ? padL + plotW / 2
+        : padL + (idx / (trendPoints.length - 1)) * plotW
+    const y = yAtPct(pt.pct)
+    return { pt, x, y }
+  })
+
+  const pathD = coords
+    .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+    .join(' ')
+
+  const singleWrongPct = Math.max(0, 100 - typeBreakdown.singlePct)
+  const visibleWeakKps = showAllWeakKps ? weakKps : weakKps.slice(0, 6)
+
+  const trendAria =
+    trendPoints.length > 0
+      ? `得分率走势图，共${trendPoints.length}次记录，最新${trendPoints[trendPoints.length - 1].pct}%`
+      : '暂无走势数据'
+
+  return (
+    <div className="diagGrid" aria-label="做题诊断看板">
+      <section className="diagCard">
+        <div className="diagCardHead">
+          <h3 className="diagCardTitle">
+            <TrendingUpIcon size={16} />
+            {hasFullExamTrend ? '整卷得分率走势' : '近期练习得分率走势'}
+          </h3>
+          <span className="diagCardSub">
+            {trendPoints.length > 0
+              ? `近 ${trendPoints.length} 次 · 虚线为 60%`
+              : '完成 ≥20 分练习或整卷模考后生成走势'}
+          </span>
+        </div>
+
+        {trendPoints.length === 0 ? (
+          <p className="diagCardSub">暂未满足走势统计条件，完成整卷真题或随机模考即可查看趋势。</p>
+        ) : (
+          <div className="trendChartWrap">
+            <svg
+              className="trendChartSvg"
+              viewBox={`0 0 ${svgW} ${svgH}`}
+              role="img"
+              aria-label={trendAria}
+            >
+              <line
+                x1={padL}
+                y1={yAtPct(100)}
+                x2={svgW - padR}
+                y2={yAtPct(100)}
+                stroke="var(--line)"
+                strokeWidth="1"
+              />
+              <line x1={padL} y1={passY} x2={svgW - padR} y2={passY} className="trendPassLine" />
+              <line
+                x1={padL}
+                y1={yAtPct(0)}
+                x2={svgW - padR}
+                y2={yAtPct(0)}
+                stroke="var(--line)"
+                strokeWidth="1"
+              />
+
+              <text x={padL - 5} y={yAtPct(100) + 3} textAnchor="end" className="trendAxisText">
+                100%
+              </text>
+              <text x={padL - 5} y={passY + 3} textAnchor="end" className="trendAxisText">
+                60%
+              </text>
+              <text x={padL - 5} y={yAtPct(0) + 3} textAnchor="end" className="trendAxisText">
+                0%
+              </text>
+
+              {coords.length >= 2 && <path d={pathD} className="trendPathLine" />}
+
+              {coords.map(({ pt, x, y }, idx) => {
+                const showLabel =
+                  coords.length <= 6 || idx === 0 || idx === coords.length - 1 || idx === Math.floor(coords.length / 2)
+                return (
+                  <g key={pt.runId}>
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={coords.length === 1 ? 5.5 : 4}
+                      className={`trendPointDot${pt.pct >= 60 ? ' pass' : ''}`}
+                    >
+                      <title>
+                        {pt.title}：{pt.score}/{pt.maxScore} 分 ({pt.pct}%)
+                      </title>
+                    </circle>
+                    <text x={x} y={Math.max(padT + 8, y - 7)} textAnchor="middle" className="trendAxisText">
+                      {pt.pct}%
+                    </text>
+                    {showLabel && (
+                      <text x={x} y={svgH - 6} textAnchor="middle" className="trendAxisText">
+                        {formatShortDate(pt.settledAt)}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </svg>
+          </div>
+        )}
+      </section>
+
+      <section className="diagCard">
+        <div className="diagCardHead">
+          <h3 className="diagCardTitle">题型正确率与用时</h3>
+          {timedRunCount > 0 && avgElapsedMs !== null && (
+            <span className="diagCardSub">
+              <ClockIcon size={12} /> 平均用时 {formatDurationHuman(avgElapsedMs)}
+              {avgSecPerQuestion !== null ? ` · ${avgSecPerQuestion}s/题` : ''}
+            </span>
+          )}
+        </div>
+
+        {!hasTypeData ? (
+          <p className="diagCardSub">暂无题型答题明细。</p>
+        ) : (
+          <div className="breakdownStackList">
+            <div>
+              <div className="breakdownRowHead">
+                <span>单选题（共 {typeBreakdown.singleTotal} 题）</span>
+                <strong>正确率 {typeBreakdown.singlePct}%</strong>
+              </div>
+              <div
+                className="stackedBar"
+                role="img"
+                aria-label={`单选题正确率 ${typeBreakdown.singlePct}%`}
+              >
+                {typeBreakdown.singlePct > 0 && (
+                  <span className="stackedSeg correct" style={{ width: `${typeBreakdown.singlePct}%` }} />
+                )}
+                {singleWrongPct > 0 && (
+                  <span className="stackedSeg wrong" style={{ width: `${singleWrongPct}%` }} />
+                )}
+              </div>
+              <div className="breakdownLegend">
+                <span>
+                  <i className="legendDot correct" />
+                  正确 {typeBreakdown.singleCorrect}
+                </span>
+                <span>
+                  <i className="legendDot wrong" />
+                  错选/跳过 {Math.max(0, typeBreakdown.singleTotal - typeBreakdown.singleCorrect)}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <div className="breakdownRowHead">
+                <span>多选题（共 {typeBreakdown.multiTotal} 题）</span>
+                <strong>
+                  全对 {typeBreakdown.multiCorrectPct}% · 少选 {typeBreakdown.multiOmissionPct}%
+                </strong>
+              </div>
+              <div
+                className="stackedBar"
+                role="img"
+                aria-label={`多选题全对 ${typeBreakdown.multiCorrectPct}%，少选 ${typeBreakdown.multiOmissionPct}%`}
+              >
+                {typeBreakdown.multiCorrectPct > 0 && (
+                  <span
+                    className="stackedSeg correct"
+                    style={{ width: `${typeBreakdown.multiCorrectPct}%` }}
+                  />
+                )}
+                {typeBreakdown.multiOmissionPct > 0 && (
+                  <span
+                    className="stackedSeg omission"
+                    style={{ width: `${typeBreakdown.multiOmissionPct}%` }}
+                  />
+                )}
+                {typeBreakdown.multiWrongPct > 0 && (
+                  <span className="stackedSeg wrong" style={{ width: `${typeBreakdown.multiWrongPct}%` }} />
+                )}
+              </div>
+              <div className="breakdownLegend">
+                <span>
+                  <i className="legendDot correct" />
+                  全对 {typeBreakdown.multiCorrect}
+                </span>
+                <span>
+                  <i className="legendDot omission" />
+                  少选 {typeBreakdown.multiOmission}
+                </span>
+                <span>
+                  <i className="legendDot wrong" />
+                  错选/跳过 {typeBreakdown.multiWrongOrSkipped}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {weakKps.length > 0 && (
+        <section className="diagCard fullSpan">
+          <div className="diagCardHead">
+            <h3 className="diagCardTitle">
+              <TargetIcon size={16} />
+              高频薄弱考点（当前剩余错题 TOP {Math.min(weakKps.length, showAllWeakKps ? 10 : 6)}）
+            </h3>
+            {weakKps.length > 6 && (
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => setShowAllWeakKps((v) => !v)}
+              >
+                {showAllWeakKps ? '收起到前 6 项' : `展开全部 ${weakKps.length} 项`}
+              </button>
+            )}
+          </div>
+
+          <div className="weakKpList">
+            {visibleWeakKps.map((entry) => (
+              <div key={`${entry.subjectCode}:${entry.kp.id}`} className="weakKpRow">
+                <div className="weakKpInfo">
+                  <div className="weakKpTitle">
+                    {showSubjectPrefix && (
+                      <span className="bankSubjectTag">{entry.subjectShortName}</span>
+                    )}{' '}
+                    {entry.kp.title}
+                  </div>
+                  <div className="weakKpMeta">
+                    错 {entry.wrongCount} 题 · 已练 {entry.attemptCount}/{entry.totalCount} 题 · 掌握率{' '}
+                    {entry.masteryPct}%
+                  </div>
+                </div>
+                {onStartWeakKpDrill && (
+                  <button
+                    type="button"
+                    className="btn soft sm"
+                    onClick={() => onStartWeakKpDrill(entry)}
+                  >
+                    1键重练错题 ({entry.wrongQuestionIds.length})
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}

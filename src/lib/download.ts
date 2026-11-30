@@ -1,14 +1,18 @@
 /**
- * Triggers a JSON file download with Safari/iOS-safe DOM attachment
+ * Triggers a text or JSON file download with Safari/iOS-safe DOM attachment
  * and deferred Blob URL revocation so asynchronous reads are never aborted.
  */
-export function downloadJsonFile(filename: string, content: string): void {
+export function downloadTextFile(
+  filename: string,
+  content: string,
+  mimeType = 'text/plain;charset=utf-8',
+): void {
   const safeName =
     filename
       .trim()
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
-      .replace(/^\.+/, '') || 'learnloop-export.json'
-  const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
+      .replace(/^\.+/, '') || 'learnloop-export.txt'
+  const blob = new Blob([content], { type: mimeType })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -22,4 +26,8 @@ export function downloadJsonFile(filename: string, content: string): void {
     a.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
   }
+}
+
+export function downloadJsonFile(filename: string, content: string): void {
+  downloadTextFile(filename, content, 'application/json;charset=utf-8')
 }

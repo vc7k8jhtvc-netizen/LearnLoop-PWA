@@ -76,7 +76,9 @@ export interface PackManifest {
 
 export type PracticeMode = 'exam' | 'study'
 export type ThemeMode = 'light' | 'dark'
-export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'search' | 'all'
+export type FontScale = 'normal' | 'large' | 'xlarge'
+export type ReviewStage = 'unseen' | 'wrong' | 'consolidating' | 'mastered'
+export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'search' | 'mock' | 'all'
 export type QuestionOutcome = 'correct' | 'omission' | 'wrong' | 'skipped'
 export type SyncVisualState =
   | 'disconnected'
@@ -93,6 +95,7 @@ export interface DraftItem {
   note: string
   noteUpdatedAt?: number
   revealed?: boolean
+  flagged?: boolean
   updatedAt: number
 }
 
@@ -106,6 +109,8 @@ export interface ActiveRun {
   isFullPaper?: boolean
   shuffleQuestions?: boolean
   shuffleOptions?: boolean
+  elapsedMs?: number
+  timerLimitSec?: number
   mode: PracticeMode
   questionIds: number[]
   currentIndex: number
@@ -125,6 +130,7 @@ export interface SettledItem {
   maxScore: number
   note: string
   noteUpdatedAt: number
+  flagged?: boolean
 }
 
 export interface SettledRun {
@@ -137,6 +143,8 @@ export interface SettledRun {
   isFullPaper?: boolean
   shuffleQuestions?: boolean
   shuffleOptions?: boolean
+  elapsedMs?: number
+  timerLimitSec?: number
   mode: PracticeMode
   questionIds: number[]
   items: SettledItem[]
@@ -157,6 +165,12 @@ export interface QuestionNoteRecord {
   updatedAt: number
 }
 
+export interface StarredQuestionRecord {
+  canonicalId: number
+  starred: boolean
+  updatedAt: number
+}
+
 export interface SyncableProgress {
   schemaVersion: 1
   updatedAt: number
@@ -164,6 +178,7 @@ export interface SyncableProgress {
   settledRuns: Record<string, SettledRun>
   deletedRunIds: Record<string, number>
   questionNotes: Record<string, QuestionNoteRecord>
+  starredQuestions?: Record<string, StarredQuestionRecord>
   promptTemplate?: {
     text: string
     updatedAt: number
@@ -178,6 +193,7 @@ export interface LocalSettings {
   autoSyncOnSubmit: boolean
   defaultMode: PracticeMode
   theme?: ThemeMode
+  fontScale?: FontScale
   lastSyncedAt?: number
   shuffleQuestions?: boolean
   shuffleOptions?: boolean
@@ -195,6 +211,10 @@ export interface CanonicalQuestionStat {
   correctCount: number
   omissionCount: number
   wrongCount: number
+  consecutiveCorrect: number
+  reviewStage: ReviewStage
+  nextReviewAt?: number
+  isDueForReview: boolean
   latestOutcome?: QuestionOutcome
   latestSettledAt?: number
   hasWrong: boolean

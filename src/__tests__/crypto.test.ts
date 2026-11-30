@@ -93,4 +93,79 @@ describe('client-side progress encryption', () => {
     const envelopeFromPadded = await encryptProgress(progress, '  abcdefgh  ', 10_000)
     await expect(decryptProgress(envelopeFromPadded, 'abcdefgh')).resolves.toEqual(progress)
   })
+
+  it('compresses large payloads into v2 gzip envelopes, rejects compression header tampering, and stays backward-compatible with v1', async () => {
+    const large = createEmptyProgress()
+    large.updatedAt = 1700000999000
+    for (let i = 1; i <= 25; i++) {
+      const runId = `run_${i}`
+      large.settledRuns[runId] = {
+        id: runId,
+        subjectCode: 'fire_technical',
+        title: `2026年真题卷 第${i}轮模拟`,
+        subtitle: '技术实务 · 共 2 题',
+        scopeKind: 'annual',
+        mode: 'exam',
+        questionIds: [903662, 903663],
+        items: [
+          {
+            questionId: 903662,
+            canonicalId: 903662,
+            selected: ['A'],
+            correctOptionIds: ['A'],
+            outcome: 'correct',
+            earnedScore: 1,
+            maxScore: 1,
+            note: '甲类厂房泄压设施应采用轻质屋面板、轻质墙体和易于泄压的门窗。',
+            noteUpdatedAt: 1700000999000,
+          },
+          {
+            questionId: 903663,
+            canonicalId: 903663,
+            selected: ['B'],
+            correctOptionIds: ['A', 'B'],
+            outcome: 'omission',
+            earnedScore: 0.5,
+            maxScore: 2,
+            note: '多选题需要留意防烟分区与挡烟垂壁高度要求。',
+            noteUpdatedAt: 1700000999000,
+          },
+        ],
+        totalScore: 1.5,
+        maxScore: 3,
+        correctCount: 1,
+        omissionCount: 1,
+        wrongCount: 0,
+        skippedCount: 0,
+        startedAt: 1700000900000,
+        settledAt: 1700000990000,
+        updatedAt: 1700000999000,
+      }
+    }
+
+    const v2Gzip = await encryptProgress(large, 'MySecretPass#2026', 10_000)
+    const v1Plain = await encryptProgress(large, 'MySecretPass#2026', 10_000, {
+      compression: 'none',
+    })
+
+    expect(isEncryptedEnvelope(v2Gzip)).toBe(true)
+    expect(v2Gzip.version).toBe(2)
+    expect(v2Gzip.compression).toBe('gzip')
+    expect(v1Plain.version).toBe(1)
+    expect(v1Plain.compression).toBeUndefined()
+    expect(v2Gzip.ciphertext.length).toBeLessThan(v1Plain.ciphertext.length * 0.5)
+
+    // Both v2 compressed and v1 legacy envelopes decrypt to the exact snapshot
+    await expect(decryptProgress(v2Gzip, 'MySecretPass#2026')).resolves.toEqual(large)
+    await expect(decryptProgress(v1Plain, 'MySecretPass#2026')).resolves.toEqual(large)
+
+    // Tampering v2 compression header fails AES-GCM AAD check
+    await expect(
+      decryptProgress({ ...v2Gzip, compression: 'none' }, 'MySecretPass#2026'),
+    ).rejects.toThrow(/口令错误|损坏/)
+
+    // Invalid version/compression combination rejected by isEncryptedEnvelope
+    expect(isEncryptedEnvelope({ ...v1Plain, compression: 'gzip' })).toBe(false)
+    expect(isEncryptedEnvelope({ ...v2Gzip, compression: undefined })).toBe(false)
+  })
 })

@@ -3,18 +3,24 @@ import { sanitizeImportedProgress } from './merge'
 
 export const MIN_SYNC_PASSPHRASE_LENGTH = 8
 export const ENCRYPTED_PROGRESS_FORMAT = 'learnloop-encrypted-progress'
-export const ENCRYPTED_PROGRESS_VERSION = 1
+export const ENCRYPTED_PROGRESS_VERSION = 2
+const LEGACY_ENCRYPTED_PROGRESS_VERSION = 1
 export const DEFAULT_PBKDF2_ITERATIONS = 600_000
 
 const MIN_ITERATIONS = 10_000
 const MAX_ITERATIONS = 5_000_000
 const SALT_BYTES = 16
 const IV_BYTES = 12
+const AUTO_COMPRESS_MIN_BYTES = 512
+const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024
 const CACHE_KEY_SALT = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
+export type PayloadCompression = 'none' | 'gzip'
 
 export interface EncryptedProgressEnvelope {
   format: typeof ENCRYPTED_PROGRESS_FORMAT
-  version: typeof ENCRYPTED_PROGRESS_VERSION
+  version: 1 | 2
+  compression?: PayloadCompression
   kdf: 'PBKDF2-SHA256'
   iterations: number
   cipher: 'AES-256-GCM'
@@ -22,6 +28,10 @@ export interface EncryptedProgressEnvelope {
   iv: string
   ciphertext: string
   updatedAt: number
+}
+
+export interface EncryptProgressOptions {
+  compression?: 'auto' | PayloadCompression
 }
 
 function requireWebCrypto(): Crypto {
@@ -120,19 +130,119 @@ async function deriveAesKeyFromRawPassphrase(
   )
 }
 
-function buildAad(version: number): Uint8Array<ArrayBuffer> {
-  const encoded = new TextEncoder().encode(`${ENCRYPTED_PROGRESS_FORMAT}:v${version}`)
+function buildAad(version: 1 | 2, compression?: PayloadCompression): Uint8Array<ArrayBuffer> {
+  const aadText =
+    version === LEGACY_ENCRYPTED_PROGRESS_VERSION
+      ? `${ENCRYPTED_PROGRESS_FORMAT}:v1`
+      : `${ENCRYPTED_PROGRESS_FORMAT}:v2:${compression ?? 'none'}`
+  const encoded = new TextEncoder().encode(aadText)
   const buf = new ArrayBuffer(encoded.byteLength)
   new Uint8Array(buf).set(encoded)
   return new Uint8Array(buf)
 }
 
+function supportsGzipStreams(): boolean {
+  return typeof CompressionStream === 'function' && typeof DecompressionStream === 'function'
+}
+
+function concatChunks(chunks: Uint8Array[], totalBytes: number): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(new ArrayBuffer(totalBytes))
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
+async function gzipBytes(input: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const stream = new CompressionStream('gzip')
+  const writer = stream.writable.getWriter()
+  const reader = stream.readable.getReader()
+
+  const writePromise = (async () => {
+    await writer.write(input)
+    await writer.close()
+  })()
+
+  const chunks: Uint8Array[] = []
+  let totalBytes = 0
+  const readPromise = (async () => {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (value) {
+        chunks.push(value)
+        totalBytes += value.byteLength
+      }
+    }
+  })()
+
+  const results = await Promise.allSettled([readPromise, writePromise])
+  if (results[0].status === 'rejected') throw results[0].reason
+  if (results[1].status === 'rejected') throw results[1].reason
+  return concatChunks(chunks, totalBytes)
+}
+
+async function gunzipBytesWithLimit(
+  input: Uint8Array<ArrayBuffer>,
+  maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('当前浏览器不支持 Gzip 解压，无法读取压缩同步数据，请升级浏览器')
+  }
+  const stream = new DecompressionStream('gzip')
+  const writer = stream.writable.getWriter()
+  const reader = stream.readable.getReader()
+
+  const writePromise = (async () => {
+    await writer.write(input)
+    await writer.close()
+  })()
+
+  const chunks: Uint8Array[] = []
+  let totalBytes = 0
+  const readPromise = (async () => {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      if (value) {
+        totalBytes += value.byteLength
+        if (totalBytes > maxBytes) {
+          await reader.cancel('Decompressed payload exceeds size limit').catch(() => {})
+          await writer.abort('Decompressed payload exceeds size limit').catch(() => {})
+          throw new Error('远端同步数据解压后体积超出安全限制')
+        }
+        chunks.push(value)
+      }
+    }
+  })()
+
+  const results = await Promise.allSettled([readPromise, writePromise])
+  if (results[0].status === 'rejected') {
+    throw results[0].reason instanceof Error
+      ? results[0].reason
+      : new Error('远端压缩数据损坏，无法解压')
+  }
+  if (results[1].status === 'rejected') {
+    throw results[1].reason instanceof Error
+      ? results[1].reason
+      : new Error('远端压缩数据损坏，无法解压')
+  }
+  return concatChunks(chunks, totalBytes)
+}
+
 export function isEncryptedEnvelope(raw: unknown): raw is EncryptedProgressEnvelope {
   if (!raw || typeof raw !== 'object') return false
   const obj = raw as Record<string, unknown>
+  const versionValid =
+    (obj.version === LEGACY_ENCRYPTED_PROGRESS_VERSION && obj.compression === undefined) ||
+    (obj.version === ENCRYPTED_PROGRESS_VERSION &&
+      (obj.compression === 'gzip' || obj.compression === 'none'))
+
   return (
     obj.format === ENCRYPTED_PROGRESS_FORMAT &&
-    obj.version === ENCRYPTED_PROGRESS_VERSION &&
+    versionValid &&
     obj.kdf === 'PBKDF2-SHA256' &&
     obj.cipher === 'AES-256-GCM' &&
     typeof obj.iterations === 'number' &&
@@ -150,12 +260,13 @@ export function isEncryptedEnvelope(raw: unknown): raw is EncryptedProgressEnvel
 
 /**
  * Encrypts a SyncableProgress snapshot with PBKDF2-SHA256 + AES-256-GCM
- * before leaving the browser for GitHub sync.
+ * (with automatic gzip payload compression on v2 envelopes) before leaving the browser.
  */
 export async function encryptProgress(
   progress: SyncableProgress,
   passphrase: string,
   iterations = DEFAULT_PBKDF2_ITERATIONS,
+  options?: EncryptProgressOptions,
 ): Promise<EncryptedProgressEnvelope> {
   const normalizedPassphrase = assertValidPassphrase(passphrase)
   if (!Number.isInteger(iterations) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
@@ -168,13 +279,41 @@ export async function encryptProgress(
   cryptoObj.getRandomValues(salt)
   cryptoObj.getRandomValues(iv)
 
+  const encoded = new TextEncoder().encode(JSON.stringify(progress))
+  const rawBytes = new Uint8Array(new ArrayBuffer(encoded.byteLength))
+  rawBytes.set(encoded)
+
+  const compressionMode = options?.compression ?? 'auto'
+  let version: 1 | 2 = LEGACY_ENCRYPTED_PROGRESS_VERSION
+  let compression: PayloadCompression | undefined
+  let plaintext: Uint8Array<ArrayBuffer> = rawBytes
+
+  if (compressionMode === 'gzip') {
+    if (!supportsGzipStreams()) {
+      throw new Error('当前环境不支持 Gzip 压缩')
+    }
+    plaintext = await gzipBytes(rawBytes)
+    version = ENCRYPTED_PROGRESS_VERSION
+    compression = 'gzip'
+  } else if (
+    compressionMode === 'auto' &&
+    supportsGzipStreams() &&
+    rawBytes.byteLength >= AUTO_COMPRESS_MIN_BYTES
+  ) {
+    const compressed = await gzipBytes(rawBytes)
+    if (compressed.byteLength < rawBytes.byteLength) {
+      plaintext = compressed
+      version = ENCRYPTED_PROGRESS_VERSION
+      compression = 'gzip'
+    }
+  }
+
   const key = await deriveAesKeyFromRawPassphrase(normalizedPassphrase, salt, iterations, 'encrypt')
-  const plaintext = new TextEncoder().encode(JSON.stringify(progress))
   const encryptedBuf = await cryptoObj.subtle.encrypt(
     {
       name: 'AES-GCM',
       iv,
-      additionalData: buildAad(ENCRYPTED_PROGRESS_VERSION),
+      additionalData: buildAad(version, compression),
     },
     key,
     plaintext,
@@ -182,7 +321,8 @@ export async function encryptProgress(
 
   return {
     format: ENCRYPTED_PROGRESS_FORMAT,
-    version: ENCRYPTED_PROGRESS_VERSION,
+    version,
+    ...(version === ENCRYPTED_PROGRESS_VERSION ? { compression } : {}),
     kdf: 'PBKDF2-SHA256',
     iterations,
     cipher: 'AES-256-GCM',
@@ -194,7 +334,7 @@ export async function encryptProgress(
 }
 
 /**
- * Decrypts a remote EncryptedProgressEnvelope and validates the resulting snapshot.
+ * Decrypts a remote EncryptedProgressEnvelope (v1 plain or v2 compressed) and validates the snapshot.
  */
 export async function decryptProgress(
   envelope: EncryptedProgressEnvelope,
@@ -229,7 +369,7 @@ export async function decryptProgress(
       {
         name: 'AES-GCM',
         iv,
-        additionalData: buildAad(envelope.version),
+        additionalData: buildAad(envelope.version, envelope.compression),
       },
       key,
       ciphertext,
@@ -253,9 +393,20 @@ export async function decryptProgress(
   }
 
   try {
-    const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(decryptedBuf)
+    const decryptedBytes = new Uint8Array(decryptedBuf)
+    const plainBytes =
+      envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
+        ? await gunzipBytesWithLimit(decryptedBytes, MAX_DECOMPRESSED_BYTES)
+        : decryptedBytes
+    const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(plainBytes)
     return sanitizeImportedProgress(JSON.parse(jsonText))
-  } catch {
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('安全限制') || err.message.includes('不支持 Gzip'))
+    ) {
+      throw err
+    }
     throw new Error('同步解密成功但数据格式损坏')
   }
 }

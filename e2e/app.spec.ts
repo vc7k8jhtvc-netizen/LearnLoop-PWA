@@ -476,6 +476,9 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('.optBtn').first().click()
     await page.waitForFunction(() => Boolean(localStorage.getItem('learnloop:progress-v1')))
     await page.locator('button.practiceBackBtn').click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+    // Ensure exit timer flush finishes before taking the pre-crash baseline snapshot
+    await page.waitForTimeout(200)
 
     const savedBeforeCrash = await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))
     expect(savedBeforeCrash).toBeTruthy()
@@ -875,6 +878,124 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     await page.getByRole('button', { name: '记录' }).first().click()
     await page.waitForSelector('.pageWrap')
+    await expectNoSeriousAxeViolations(page)
+  })
+
+  test('11. v1.3 + v1.4 workflows: mock exam timer, flag/star, KP drill, diagnostics, cross-subject search, presets, font scale, and hash back', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/')
+
+    // 1. Launch 120-pt random mock exam, verify timer, Flag via F key, and Star toggle
+    const mockCard = page.locator('.mockExamCard')
+    await expect(mockCard).toBeVisible()
+    await mockCard.getByRole('button', { name: '薄弱/未做优先' }).click()
+    await mockCard.getByRole('button', { name: '开始仿真模考' }).click()
+
+    await expect(page.locator('.practiceTimerBtn')).toBeVisible()
+    expect(new URL(page.url()).hash).toMatch(/^#\/practice\//)
+    expect(new URL(page.url()).pathname).toBe('/')
+
+    await page.locator('.optBtn').first().click()
+    await page.keyboard.press('f')
+    const flagBtn = page.locator('button.qActionBtn', { hasText: '已标疑' })
+    await expect(flagBtn).toHaveAttribute('aria-pressed', 'true')
+
+    const starBtn = page.locator('button.qActionBtn[title="加入收藏夹"]')
+    await starBtn.click()
+    await expect(page.locator('button.qActionBtn.starred')).toHaveAttribute('aria-pressed', 'true')
+
+    await clickPracticeNext(page)
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('2')
+
+    // 2. Grid flagged filter works on both desktop split pane and mobile drawer
+    const desktopGrid = page.locator('.sidePaneGridBox')
+    if (await desktopGrid.isVisible()) {
+      await desktopGrid.getByRole('button', { name: '疑', exact: true }).click()
+      await expect(desktopGrid.locator('button.qGridBtn.flagged')).toHaveCount(1)
+      await desktopGrid.getByRole('button', { name: '全', exact: true }).click()
+    } else {
+      await page.locator('footer.mobileDock .dockGridBtn').click()
+      const drawer = page.getByRole('dialog')
+      await drawer.getByRole('button', { name: '存疑', exact: true }).click()
+      await expect(drawer.locator('button.qGridBtn.flagged')).toHaveCount(1)
+      await drawer.getByRole('button', { name: '全部', exact: true }).click()
+      await drawer.getByRole('button', { name: '关闭答题卡' }).click()
+    }
+
+    // 3. Submit summary modal: verify 4 stats & flagged filter, then submit
+    await page.locator('header.practiceBar').getByRole('button', { name: '交卷', exact: true }).click()
+    const summaryDialog = page.getByRole('dialog')
+    await expect(summaryDialog.locator('.summaryStat')).toHaveCount(4)
+    await summaryDialog.getByRole('button', { name: '仅存疑 (1)' }).click()
+    await expect(summaryDialog.locator('.summaryItem')).toHaveCount(1)
+    await summaryDialog.getByRole('button', { name: '确认交卷' }).click()
+
+    // 4. Settled overview: check flagged meta, interactive KP chip panel, axe, and Browser Back
+    await expect(page.locator('[aria-label="本轮成绩报告"]')).toBeVisible()
+    await expect(page.locator('.settledTimeMeta')).toContainText('标疑 1 题')
+    await expectNoSeriousAxeViolations(page)
+
+    let foundKpChip = false
+    for (let step = 0; step < 5; step++) {
+      const kpChip = page.locator('.kpTagChip.interactive').first()
+      if ((await kpChip.count()) > 0) {
+        await kpChip.click()
+        await expect(page.locator('.kpQuickPanel')).toBeVisible()
+        foundKpChip = true
+        break
+      }
+      await clickPracticeNext(page)
+    }
+    expect(foundKpChip).toBe(true)
+
+    await page.goBack()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe('/')
+    expect(new URL(page.url()).hash).toBe('#/home')
+
+    // 5. Home tabs: KP sort mode, WrongBank starred filter, Cross-subject search
+    await page.locator('#home-scope-tab-kp').click()
+    const sortWrongBtn = page
+      .locator('[aria-label="讲义考点排序方式"]')
+      .getByRole('button', { name: '错题最多' })
+    await sortWrongBtn.click()
+    await expect(sortWrongBtn).toHaveAttribute('aria-pressed', 'true')
+
+    await page.locator('#home-scope-tab-bank').click()
+    const starredTab = page
+      .locator('[aria-label="错题与笔记筛选"]')
+      .getByRole('button', { name: /收藏夹 \(1\)/ })
+    await starredTab.click()
+    await expect(starredTab).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.bankItem')).toHaveCount(1)
+
+    await page.locator('#home-scope-tab-search').click()
+    const crossBtn = page.getByRole('button', { name: /两科联查/ })
+    await expect(crossBtn).toBeVisible({ timeout: 10_000 })
+    await crossBtn.click()
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('防火间距')
+    await expect(page.locator('.bankSubjectTag').first()).toBeVisible()
+
+    // 6. History diagnostics SVG + axe
+    await clickMainNavigation(page, '记录')
+    await expect(page.locator('[aria-label="做题诊断看板"]')).toBeVisible()
+    await expect(page.locator('svg.trendChartSvg')).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+
+    // 7. Settings: font scale, AI presets, Markdown export buttons + axe
+    await clickMainNavigation(page, '设置')
+    await page.locator('[aria-label="阅读字号"]').getByRole('button', { name: /较大/ }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'large')
+
+    await page
+      .locator('[aria-label="AI 复盘模板预设"]')
+      .getByRole('button', { name: '规范数值对比表' })
+      .click()
+    await expect(page.getByRole('textbox', { name: 'AI 复盘提示词模板' })).toHaveValue(/横向对比分析/)
+    await expect(page.getByRole('button', { name: '导出复习手册 (.md)' })).toBeVisible()
     await expectNoSeriousAxeViolations(page)
   })
 })

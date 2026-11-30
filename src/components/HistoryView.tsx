@@ -1,15 +1,28 @@
 import { useMemo, useState } from 'preact/hooks'
-import type { ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
+import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { buildReviewPrompt, copyTextToClipboard } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
-import { AwardIcon, BookOpenIcon, RotateCcwIcon, SparklesIcon, TrashIcon } from './Icons'
+import { buildHistoryDiagnostics, formatDurationHuman, type WeakKpEntry } from '../lib/stats'
+import type { StartRunOptions } from '../hooks/useProgressActions'
+import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
+import {
+  AwardIcon,
+  BookOpenIcon,
+  ClockIcon,
+  FlagIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  TrashIcon,
+} from './Icons'
 
 interface Props {
   subjects: ManifestSubject[]
   packs: Record<string, SubjectPack>
   progress: SyncableProgress
+  statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>
   onOpenSettledRun: (runId: string) => void
   onRetestWrongFromRun: (run: SettledRun) => void
+  onStartRun?: (opts: StartRunOptions) => void
   onDeleteRun: (runId: string) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -24,8 +37,10 @@ export function HistoryView({
   subjects,
   packs,
   progress,
+  statsBySubject,
   onOpenSettledRun,
   onRetestWrongFromRun,
+  onStartRun,
   onDeleteRun,
   onNotify,
 }: Props) {
@@ -52,6 +67,21 @@ export function HistoryView({
     return { count: runs.length, totalAnswered, passedCount, avgPct }
   }, [runs])
 
+  const diagnostics = useMemo(
+    () => buildHistoryDiagnostics(runs, packs, filterSubject),
+    [runs, packs, filterSubject],
+  )
+
+  function handleStartWeakKpDrill(entry: WeakKpEntry) {
+    onStartRun?.({
+      subjectCode: entry.subjectCode,
+      title: `薄弱考点 · ${entry.kp.title}`,
+      subtitle: `${entry.subjectShortName} · 诊断定位 ${entry.wrongQuestionIds.length} 题`,
+      scopeKind: 'kp',
+      questionIds: entry.wrongQuestionIds,
+    })
+  }
+
   async function handleCopyWrong(run: SettledRun) {
     const pack = packs[run.subjectCode]
     if (!pack) {
@@ -69,6 +99,7 @@ export function HistoryView({
       return
     }
 
+    const subjectStats = statsBySubject?.[run.subjectCode]
     const entries = targetItems
       .map(({ item, idx }) => {
         const question = qById.get(item.questionId)
@@ -81,6 +112,8 @@ export function HistoryView({
           earnedScore: item.earnedScore,
           maxScore: item.maxScore,
           note: item.note,
+          flagged: Boolean(item.flagged),
+          historyStat: subjectStats?.get(question.canonicalId),
           ...(run.shuffleOptions
             ? { displayedOptions: buildDisplayedOptions(question.options, `${run.id}:${question.id}`) }
             : {}),
@@ -173,12 +206,19 @@ export function HistoryView({
         </div>
       </div>
 
+      <HistoryDiagnosticsPanel
+        diagnostics={diagnostics}
+        showSubjectPrefix={filterSubject === 'all'}
+        onStartWeakKpDrill={onStartRun ? handleStartWeakKpDrill : undefined}
+      />
+
       {runs.length === 0 ? (
         <div className="emptyState">还没有已结算的练习记录。完成一轮刷题后会显示在这里。</div>
       ) : (
         <div className="historyList">
           {runs.map((run) => {
             const wrongOrSkip = run.wrongCount + run.omissionCount + run.skippedCount
+            const flaggedCount = run.items.filter((it) => it.flagged).length
             const ratio = run.maxScore > 0 ? run.totalScore / run.maxScore : 0
             const pct = Math.round(ratio * 100)
             const passed = ratio >= 0.6
@@ -189,6 +229,12 @@ export function HistoryView({
                     <div className="historyTitle">{run.title}</div>
                     <div className="historyMeta">
                       {run.subtitle} · {formatBeijingDateTime(run.settledAt)}
+                      {typeof run.elapsedMs === 'number' && run.elapsedMs > 0 && (
+                        <>
+                          {' · '}
+                          <ClockIcon size={11} /> 用时 {formatDurationHuman(run.elapsedMs)}
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className={`historyScoreBadge ${passed ? 'pass' : 'warn'}`}>
@@ -210,6 +256,11 @@ export function HistoryView({
                   )}
                   {run.wrongCount > 0 && <span className="chip wrong">错选 {run.wrongCount}</span>}
                   {run.skippedCount > 0 && <span className="chip">跳过 {run.skippedCount}</span>}
+                  {flaggedCount > 0 && (
+                    <span className="chip">
+                      <FlagIcon size={11} filled /> 存疑 {flaggedCount}
+                    </span>
+                  )}
                 </div>
 
                 <div className="historyFooterRow">

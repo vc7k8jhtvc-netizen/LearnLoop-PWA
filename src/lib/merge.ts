@@ -7,6 +7,7 @@ import type {
   RunScopeKind,
   SettledItem,
   SettledRun,
+  StarredQuestionRecord,
   SyncableProgress,
 } from '../types'
 
@@ -46,7 +47,7 @@ function isPositiveIntArray(val: unknown): val is number[] {
 }
 
 const VALID_MODES = new Set<PracticeMode>(['exam', 'study'])
-const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'search', 'all'])
+const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'search', 'mock', 'all'])
 const VALID_OUTCOMES = new Set<QuestionOutcome>(['correct', 'omission', 'wrong', 'skipped'])
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -117,6 +118,12 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     const note = getOwn(progress.questionNotes, key)
     if (note) questionNotes[key] = { ...note }
   }
+  const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  for (const key of Object.keys(progress.starredQuestions || {})) {
+    const star = getOwn(progress.starredQuestions, key)
+    if (star) starredQuestions[key] = { ...star }
+  }
+  const hasStarred = Object.keys(starredQuestions).length > 0
   return {
     schemaVersion: 1,
     updatedAt: progress.updatedAt,
@@ -124,17 +131,21 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     settledRuns,
     deletedRunIds,
     questionNotes,
+    ...(hasStarred ? { starredQuestions } : {}),
     ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
   }
 }
 
 export function canonicalProgressFingerprint(progress: SyncableProgress): string {
+  const starred = progress.starredQuestions
+  const hasStarred = starred && Object.keys(starred).length > 0
   return stableJson({
     schemaVersion: progress.schemaVersion,
     activeRuns: progress.activeRuns,
     settledRuns: progress.settledRuns,
     deletedRunIds: progress.deletedRunIds,
     questionNotes: progress.questionNotes,
+    ...(hasStarred ? { starredQuestions: starred } : {}),
     ...(progress.promptTemplate ? { promptTemplate: progress.promptTemplate } : {}),
   })
 }
@@ -145,6 +156,7 @@ export interface SanitizeReport {
   droppedSettledRuns: number
   droppedNotes: number
   droppedDeletedIds: number
+  droppedStarred: number
 }
 
 export function createEmptyProgress(): SyncableProgress {
@@ -176,8 +188,8 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
     secondary = primary === b ? a : b
   } else {
     const cmp = compareStrings(
-      stableJson({ selected: b.selected, excluded: b.excluded }),
-      stableJson({ selected: a.selected, excluded: a.excluded }),
+      stableJson({ selected: b.selected, excluded: b.excluded, flagged: Boolean(b.flagged) }),
+      stableJson({ selected: a.selected, excluded: a.excluded, flagged: Boolean(a.flagged) }),
     )
     primary = cmp >= 0 ? b : a
     secondary = primary === b ? a : b
@@ -197,6 +209,7 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
   }
 
   const revealed = Boolean(primary.revealed || secondary.revealed)
+  const flagged = Boolean(primary.flagged)
   return {
     selected: [...primary.selected],
     excluded: [...primary.excluded],
@@ -205,6 +218,7 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
       ? { noteUpdatedAt: winningNoteTs }
       : {}),
     ...(revealed ? { revealed: true } : {}),
+    ...(flagged ? { flagged: true } : {}),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   }
 }
@@ -224,6 +238,7 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       isFullPaper: a.isFullPaper ?? null,
       shuffleQuestions: a.shuffleQuestions ?? null,
       shuffleOptions: a.shuffleOptions ?? null,
+      timerLimitSec: a.timerLimitSec ?? null,
       mode: a.mode,
       currentIndex: a.currentIndex,
       questionIds: a.questionIds,
@@ -238,6 +253,7 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       isFullPaper: b.isFullPaper ?? null,
       shuffleQuestions: b.shuffleQuestions ?? null,
       shuffleOptions: b.shuffleOptions ?? null,
+      timerLimitSec: b.timerLimitSec ?? null,
       mode: b.mode,
       currentIndex: b.currentIndex,
       questionIds: b.questionIds,
@@ -258,8 +274,10 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     const db = Object.prototype.hasOwnProperty.call(b.drafts, qid) ? b.drafts[qid] : undefined
     drafts[qid] = mergeDraftItem(da, db)
   }
+  const mergedElapsed = Math.max(a.elapsedMs ?? 0, b.elapsedMs ?? 0)
   return {
     ...newer,
+    ...(mergedElapsed > 0 ? { elapsedMs: mergedElapsed } : {}),
     questionIds: [...newer.questionIds],
     drafts,
     createdAt: Math.min(a.createdAt, b.createdAt),
@@ -278,6 +296,8 @@ function settledRunImmutableKey(run: SettledRun): string {
     isFullPaper: run.isFullPaper ?? null,
     shuffleQuestions: run.shuffleQuestions ?? null,
     shuffleOptions: run.shuffleOptions ?? null,
+    elapsedMs: run.elapsedMs ?? null,
+    timerLimitSec: run.timerLimitSec ?? null,
     mode: run.mode,
     questionIds: run.questionIds,
     totalScore: run.totalScore,
@@ -297,6 +317,7 @@ function settledRunImmutableKey(run: SettledRun): string {
       outcome: it.outcome,
       earnedScore: it.earnedScore,
       maxScore: it.maxScore,
+      flagged: Boolean(it.flagged),
     })),
   })
 }
@@ -337,6 +358,18 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
     items: mergedItems,
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   }
+}
+
+function mergeStarredQuestion(
+  a: StarredQuestionRecord | undefined,
+  b: StarredQuestionRecord | undefined,
+): StarredQuestionRecord {
+  if (!a) return { ...b! }
+  if (!b) return { ...a }
+  if (b.updatedAt !== a.updatedAt) {
+    return b.updatedAt > a.updatedAt ? { ...b } : { ...a }
+  }
+  return b.starred ? { ...b } : { ...a }
 }
 
 function mergeQuestionNote(
@@ -433,6 +466,22 @@ export function mergeProgress(
     questionNotes[key] = mergeQuestionNote(a, b)
   }
 
+  const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  const starredKeys = Array.from(
+    new Set([
+      ...Object.keys(local.starredQuestions || {}),
+      ...Object.keys(remote.starredQuestions || {}),
+    ]),
+  )
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
+  for (const key of starredKeys) {
+    const a = getOwn(local.starredQuestions, key)
+    const b = getOwn(remote.starredQuestions, key)
+    if (!a && !b) continue
+    starredQuestions[key] = mergeStarredQuestion(a, b)
+  }
+
   let promptTemplate: SyncableProgress['promptTemplate']
   const aTpl = local.promptTemplate
   const bTpl = remote.promptTemplate
@@ -454,6 +503,7 @@ export function mergeProgress(
     settledRuns,
     deletedRunIds,
     questionNotes,
+    ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
     ...(promptTemplate ? { promptTemplate } : {}),
   }
 }
@@ -464,6 +514,7 @@ function validateDraftItem(raw: unknown): DraftItem | null {
   if (typeof raw.note !== 'string' || !isFiniteNum(raw.updatedAt)) return null
   if (raw.noteUpdatedAt !== undefined && !isFiniteNum(raw.noteUpdatedAt)) return null
   if (raw.revealed !== undefined && typeof raw.revealed !== 'boolean') return null
+  if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
   return {
     selected: [...raw.selected],
@@ -471,6 +522,7 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     note: raw.note,
     ...(raw.noteUpdatedAt !== undefined ? { noteUpdatedAt: raw.noteUpdatedAt } : {}),
     ...(raw.revealed !== undefined ? { revealed: raw.revealed } : {}),
+    ...(raw.flagged === true ? { flagged: true } : {}),
     updatedAt: raw.updatedAt,
   }
 }
@@ -494,6 +546,10 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
     return null
   }
   if (!isFiniteNum(raw.createdAt) || !isFiniteNum(raw.updatedAt)) return null
+  if (raw.elapsedMs !== undefined && (!isFiniteNum(raw.elapsedMs) || raw.elapsedMs < 0)) return null
+  if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) {
+    return null
+  }
   if (!isPlainObject(raw.drafts)) return null
 
   const drafts: Record<number, DraftItem> = {}
@@ -519,6 +575,10 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
       ? { shuffleQuestions: raw.shuffleQuestions }
       : {}),
     ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
+    ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs >= 0 ? { elapsedMs: raw.elapsedMs } : {}),
+    ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0
+      ? { timerLimitSec: raw.timerLimitSec }
+      : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     currentIndex: raw.currentIndex,
@@ -577,6 +637,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     return null
   }
   if (typeof raw.note !== 'string') return null
+  if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
   let acceptedAnswerSets: string[][] | undefined
   if (raw.acceptedAnswerSets !== undefined) {
@@ -597,6 +658,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     maxScore: raw.maxScore,
     note: raw.note,
     noteUpdatedAt: raw.noteUpdatedAt,
+    ...(raw.flagged === true ? { flagged: true } : {}),
   }
 }
 
@@ -632,6 +694,10 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     !isFiniteNum(raw.settledAt) ||
     !isFiniteNum(raw.updatedAt)
   ) {
+    return null
+  }
+  if (raw.elapsedMs !== undefined && (!isFiniteNum(raw.elapsedMs) || raw.elapsedMs < 0)) return null
+  if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) {
     return null
   }
 
@@ -689,6 +755,10 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
       ? { shuffleQuestions: raw.shuffleQuestions }
       : {}),
     ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
+    ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs >= 0 ? { elapsedMs: raw.elapsedMs } : {}),
+    ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0
+      ? { timerLimitSec: raw.timerLimitSec }
+      : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     items,
@@ -720,6 +790,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   let droppedSettledRuns = 0
   let droppedNotes = 0
   let droppedDeletedIds = 0
+  let droppedStarred = 0
 
   const activeRuns: Record<string, ActiveRun> = {}
   if (isPlainObject(raw.activeRuns)) {
@@ -781,6 +852,31 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedNotes += 1
   }
 
+  const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  if (isPlainObject(raw.starredQuestions)) {
+    for (const [key, val] of Object.entries(raw.starredQuestions)) {
+      if (
+        isSafeObjectKey(key) &&
+        isPlainObject(val) &&
+        Number.isInteger(val.canonicalId) &&
+        (val.canonicalId as number) > 0 &&
+        key === String(val.canonicalId) &&
+        typeof val.starred === 'boolean' &&
+        isFiniteNum(val.updatedAt)
+      ) {
+        starredQuestions[key] = {
+          canonicalId: val.canonicalId as number,
+          starred: val.starred,
+          updatedAt: val.updatedAt,
+        }
+      } else {
+        droppedStarred += 1
+      }
+    }
+  } else if (raw.starredQuestions !== undefined) {
+    droppedStarred += 1
+  }
+
   let promptTemplate: SyncableProgress['promptTemplate']
   if (isPlainObject(raw.promptTemplate) && typeof raw.promptTemplate.text === 'string') {
     promptTemplate = {
@@ -797,12 +893,14 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
       settledRuns,
       deletedRunIds,
       questionNotes,
+      ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
       ...(promptTemplate ? { promptTemplate } : {}),
     },
     droppedActiveRuns,
     droppedSettledRuns,
     droppedNotes,
     droppedDeletedIds,
+    droppedStarred,
   }
 }
 

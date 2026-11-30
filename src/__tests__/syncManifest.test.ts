@@ -1,0 +1,252 @@
+import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { SubjectPack } from '../types'
+
+const ROOT_DIR = path.resolve(__dirname, '../..')
+const SCRIPT_PATH = path.join(ROOT_DIR, 'scripts/sync-manifest.mjs')
+const tempDirs: string[] = []
+
+function makeTempDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-sync-manifest-'))
+  tempDirs.push(dir)
+  return dir
+}
+
+function runScript(args: string[]): { ok: boolean; stdout: string; stderr: string } {
+  try {
+    const stdout = execFileSync(process.execPath, [SCRIPT_PATH, ...args], {
+      cwd: ROOT_DIR,
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    return { ok: true, stdout, stderr: '' }
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string }
+    return { ok: false, stdout: e.stdout ?? '', stderr: e.stderr ?? '' }
+  }
+}
+
+function makeSamplePack(overrides?: Partial<SubjectPack>): SubjectPack {
+  return {
+    schemaVersion: 1,
+    exportedAt: '2026-11-30',
+    baseline: 'test',
+    subject: {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+    },
+    years: ['2026', '2025'],
+    knowledgePoints: [
+      {
+        id: 1,
+        code: 'kp.1',
+        title: '考点一',
+        kind: 'section',
+        group: '2026教材精讲班',
+        sourceTitle: '测试讲义',
+        pageStart: 1,
+        pageEnd: 2,
+      },
+    ],
+    questions: [
+      {
+        id: 101,
+        canonicalId: 101,
+        sourceKey: 'ft|2026|1',
+        year: '2026',
+        questionNo: 1,
+        sourceLabel: '2026年真题 第1题',
+        type: 'single_choice',
+        stem: '关于消防设定的说法，正确的是（ ）。',
+        options: [
+          { id: 'A', text: '选项A' },
+          { id: 'B', text: '选项B' },
+        ],
+        correctOptionIds: ['A'],
+        explanation: '参考解析正文',
+        kpIds: [1],
+      },
+      {
+        id: 102,
+        canonicalId: 102,
+        sourceKey: 'ft|2025|1',
+        year: '2025',
+        questionNo: 1,
+        sourceLabel: '2025年真题 第1题',
+        type: 'multiple_choice',
+        stem: '下列做法正确的有（ ）。',
+        options: [
+          { id: 'A', text: '选项A' },
+          { id: 'B', text: '选项B' },
+          { id: 'C', text: '选项C' },
+        ],
+        correctOptionIds: ['A', 'B'],
+        explanation: '参考解析正文',
+        kpIds: [1],
+      },
+    ],
+    ...overrides,
+  }
+}
+
+describe('scripts/sync-manifest.mjs', () => {
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('passes --check against repository public/data', () => {
+    const res = runScript(['--check'])
+    expect(res.ok, res.stderr).toBe(true)
+    expect(res.stdout).toContain('[fire_technical]')
+    expect(res.stdout).toContain('[fire_comprehensive]')
+  })
+
+  it('detects CRLF & drifted manifest in --check, fixes with --write, and stays idempotent on repeat --write', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+
+    const packLf = JSON.stringify(makeSamplePack(), null, 2) + '\n'
+    const packCrlf = packLf.replace(/\n/g, '\r\n')
+    const packPath = path.join(dataDir, 'fire_technical.json')
+    fs.writeFileSync(packPath, packCrlf, 'utf-8')
+
+    const manifestPath = path.join(dataDir, 'manifest.json')
+    const staleManifest =
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          updatedAt: '2020-01-01',
+          subjects: [
+            {
+              code: 'fire_technical',
+              name: '消防安全技术实务',
+              shortName: '技术实务',
+              exam: '一级注册消防工程师',
+              file: 'data/fire_technical.json',
+              sha: '000000000000',
+              questionCount: 999,
+              eligibleCount: 999,
+              kpCount: 999,
+              years: ['2025'],
+            },
+          ],
+        },
+        null,
+        2,
+      ) + '\n'
+    fs.writeFileSync(manifestPath, staleManifest.replace(/\n/g, '\r\n'), 'utf-8')
+
+    const initialCheck = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(initialCheck.ok).toBe(false)
+
+    const writeRes = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(writeRes.ok, writeRes.stderr).toBe(true)
+
+    const fixedPackBytes = fs.readFileSync(packPath)
+    expect(fixedPackBytes.includes(0x0d)).toBe(false)
+    const expectedSha = crypto
+      .createHash('sha256')
+      .update(fixedPackBytes)
+      .digest('hex')
+      .slice(0, 12)
+
+    const fixedManifestBytes = fs.readFileSync(manifestPath)
+    expect(fixedManifestBytes.includes(0x0d)).toBe(false)
+    const fixedManifest = JSON.parse(fixedManifestBytes.toString('utf-8'))
+    expect(fixedManifest.subjects[0]).toMatchObject({
+      sha: expectedSha,
+      questionCount: 2,
+      eligibleCount: 2,
+      kpCount: 1,
+      years: ['2026', '2025'],
+    })
+
+    const secondCheck = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(secondCheck.ok, secondCheck.stderr).toBe(true)
+
+    const repeatWrite = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(repeatWrite.ok, repeatWrite.stderr).toBe(true)
+    expect(repeatWrite.stdout).toContain('无文件变更')
+    expect(fs.readFileSync(manifestPath).equals(fixedManifestBytes)).toBe(true)
+  })
+
+  it('rejects missing image files, non-isolated substantive issues, and duplicate canonicalId', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+
+    const basePack = makeSamplePack()
+    const manifestObj = {
+      schemaVersion: 1,
+      updatedAt: '2026-11-30',
+      subjects: [
+        {
+          code: 'fire_technical',
+          name: '消防安全技术实务',
+          shortName: '技术实务',
+          exam: '一级注册消防工程师',
+          file: 'data/fire_technical.json',
+          sha: '000000000000',
+          questionCount: 2,
+          eligibleCount: 2,
+          kpCount: 1,
+          years: ['2026', '2025'],
+        },
+      ],
+    }
+
+    // 1) Missing image file
+    const missingImgPack = makeSamplePack()
+    missingImgPack.questions[0] = {
+      ...missingImgPack.questions[0],
+      imagePaths: ['./data/images/missing.webp'],
+    }
+    fs.writeFileSync(
+      path.join(dataDir, 'fire_technical.json'),
+      JSON.stringify(missingImgPack, null, 2) + '\n',
+    )
+    fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(manifestObj, null, 2) + '\n')
+    const missingImgRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(missingImgRes.ok).toBe(false)
+    expect(missingImgRes.stderr).toContain('题图文件不存在')
+
+    // 2) substantive_issue without isolated: true
+    const unisolatedPack = makeSamplePack()
+    unisolatedPack.questions[0] = {
+      ...unisolatedPack.questions[0],
+      notice: { level: 'substantive_issue', label: '原题争议', detail: '缺条件' },
+    }
+    fs.writeFileSync(
+      path.join(dataDir, 'fire_technical.json'),
+      JSON.stringify(unisolatedPack, null, 2) + '\n',
+    )
+    const unisolatedRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(unisolatedRes.ok).toBe(false)
+    expect(unisolatedRes.stderr).toContain('isolated: true')
+
+    // 3) Duplicate canonicalId
+    const dupCanonicalPack = makeSamplePack({
+      questions: [
+        basePack.questions[0],
+        { ...basePack.questions[1], canonicalId: 101 },
+      ],
+    })
+    fs.writeFileSync(
+      path.join(dataDir, 'fire_technical.json'),
+      JSON.stringify(dupCanonicalPack, null, 2) + '\n',
+    )
+    const dupRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(dupRes.ok).toBe(false)
+    expect(dupRes.stderr).toContain('canonicalId')
+  })
+})

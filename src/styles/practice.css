@@ -166,7 +166,7 @@
 /* Question Stem with Highlighter Pen Emphasis */
 .stemText {
   margin: 0;
-  font-size: 17.5px;
+  font-size: calc(17.5px * var(--reading-scale, 1));
   font-weight: 500;
   line-height: 1.85;
   letter-spacing: 0.01em;
@@ -280,7 +280,7 @@
 
 .optText {
   min-width: 0;
-  font-size: 15.5px;
+  font-size: calc(15.5px * var(--reading-scale, 1));
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -519,7 +519,7 @@
 
 .explanationText {
   margin: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--reading-scale, 1));
   line-height: 1.82;
   color: var(--ink-secondary);
   white-space: pre-wrap;
@@ -814,8 +814,14 @@
 
 .summaryStats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .summaryStats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .summaryStat {
@@ -1115,6 +1121,183 @@
   height: 5px;
   border-radius: 50%;
   background: var(--note-dot);
+}
+
+.qGridBtn.flagged::before {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--wrong);
+}
+
+/* Practice Timer Pill, Flag/Star Actions, and Interactive KP Drill */
+.practiceTimerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.practiceTimerBtn:hover {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.practiceTimerBtn.warning {
+  border-color: var(--omission-border);
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
+.qActionGroup {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qActionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 640;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.qActionBtn:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+}
+
+.qActionBtn.flagged {
+  border-color: var(--omission-border);
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
+.qActionBtn.starred {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.qFlagStaticBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--omission-bg);
+  border: 1px solid var(--omission-border);
+  color: var(--omission);
+  font-size: 11.5px;
+  font-weight: 680;
+}
+
+.kpTagChip.interactive {
+  border: 1px solid var(--brand-border);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+}
+
+.kpTagChip.interactive:hover,
+.kpTagChip.interactive.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+}
+
+.kpQuickPanel {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--brand-border);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.kpQuickPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kpQuickPanelTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.kpQuickPanelMeta {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpQuickPanelActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.summaryFilterRow {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.summaryFlagBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--omission-bg);
+  border: 1px solid var(--omission-border);
+  color: var(--omission);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.settledTimeMeta {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Desktop Split-Screen Study Workspace (>= 960px) ── */

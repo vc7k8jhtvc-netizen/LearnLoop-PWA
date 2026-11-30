@@ -176,4 +176,28 @@ describe('packLoader validation and integrity recovery', () => {
     expect(a.subject.code).toBe('fire_technical')
     expect(b).toBe(a)
   })
+
+  it('validates relative question/option image paths and rejects unsafe URLs or traversal paths', () => {
+    const safePack = makeValidPack()
+    safePack.questions[0].imagePaths = ['./data/images/fire_technical/1.webp']
+    safePack.questions[0].options[0].imagePath = 'data/images/fire_technical/opt_a.webp'
+    expect(validateSubjectPack(safePack).questions[0].imagePaths).toEqual([
+      './data/images/fire_technical/1.webp',
+    ])
+
+    for (const badPath of [
+      'https://evil.example/img.png',
+      '../secret/img.png',
+      '/abs/img.png',
+      '//cdn.example/img.png',
+    ]) {
+      const badStemPack = makeValidPack()
+      badStemPack.questions[0].imagePaths = [badPath]
+      expect(() => validateSubjectPack(badStemPack)).toThrow(/格式错误/)
+
+      const badOptPack = makeValidPack()
+      badOptPack.questions[0].options[0].imagePath = badPath
+      expect(() => validateSubjectPack(badOptPack)).toThrow(/格式错误/)
+    }
+  })
 })

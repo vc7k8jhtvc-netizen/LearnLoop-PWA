@@ -1,19 +1,26 @@
 import type {
   CanonicalQuestionStat,
+  KnowledgePoint,
   Question,
+  ReviewStage,
   SettledRun,
   SubjectPack,
   SyncableProgress,
 } from '../types'
 import { scoreQuestion } from './scoring'
+import { shuffleWithSeed } from './shuffle'
+
+export const CONSOLIDATION_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000
 
 /**
  * Computes canonical question history across all settled runs for a subject,
- * re-evaluating historical selections against the current authoritative answer key.
+ * re-evaluating historical selections against the current authoritative answer key
+ * and deriving spaced-repetition consolidation state.
  */
 export function buildSubjectStats(
   pack: SubjectPack,
   progress: SyncableProgress,
+  nowMs = Date.now(),
 ): Map<number, CanonicalQuestionStat> {
   const qById = new Map<number, Question>()
   const qByCanonical = new Map<number, Question>()
@@ -47,6 +54,9 @@ export function buildSubjectStats(
           correctCount: 0,
           omissionCount: 0,
           wrongCount: 0,
+          consecutiveCorrect: 0,
+          reviewStage: 'unseen',
+          isDueForReview: false,
           hasWrong: false,
           hasOmission: false,
         }
@@ -56,12 +66,15 @@ export function buildSubjectStats(
       stat.attemptCount += 1
       if (evaluated === 'correct') {
         stat.correctCount += 1
+        stat.consecutiveCorrect += 1
       } else if (evaluated === 'omission') {
         stat.omissionCount += 1
         stat.hasOmission = true
+        stat.consecutiveCorrect = 0
       } else if (evaluated === 'wrong') {
         stat.wrongCount += 1
         stat.hasWrong = true
+        stat.consecutiveCorrect = 0
       }
 
       if (stat.latestSettledAt === undefined || run.settledAt >= stat.latestSettledAt) {
@@ -71,7 +84,148 @@ export function buildSubjectStats(
     }
   }
 
+  for (const stat of stats.values()) {
+    if (stat.latestOutcome === 'wrong' || stat.latestOutcome === 'omission') {
+      stat.reviewStage = 'wrong'
+      stat.isDueForReview = true
+    } else if ((stat.hasWrong || stat.hasOmission) && stat.consecutiveCorrect < 2) {
+      stat.reviewStage = 'consolidating'
+      const nextAt = (stat.latestSettledAt ?? 0) + CONSOLIDATION_INTERVAL_MS
+      stat.nextReviewAt = nextAt
+      stat.isDueForReview = nowMs >= nextAt
+    } else if (stat.attemptCount > 0) {
+      stat.reviewStage = 'mastered'
+      stat.isDueForReview = false
+    }
+  }
+
   return stats
+}
+
+export interface SmartReviewSelection {
+  questions: Question[]
+  wrongCount: number
+  dueConsolidatingCount: number
+  futureConsolidatingCount: number
+}
+
+/**
+ * Selects high-priority questions for spaced error elimination:
+ * 1) Current wrong/omission items weighted by error frequency & recency
+ * 2) Previously wrong items due for 3-day 2nd-confirmation review
+ * 3) Falls back to upcoming consolidating items when (1) and (2) are empty
+ */
+export function selectSmartReviewQuestions(
+  eligibleQuestions: readonly Question[],
+  stats: Map<number, CanonicalQuestionStat>,
+  opts?: { limit?: number },
+): SmartReviewSelection {
+  const limit = opts?.limit ?? 15
+  const wrongQs: Question[] = []
+  const dueConsolidatingQs: Question[] = []
+  const futureConsolidatingQs: Question[] = []
+
+  for (const q of eligibleQuestions) {
+    const st = stats.get(q.canonicalId)
+    if (!st) continue
+    if (st.reviewStage === 'wrong') {
+      wrongQs.push(q)
+    } else if (st.reviewStage === 'consolidating') {
+      if (st.isDueForReview) dueConsolidatingQs.push(q)
+      else futureConsolidatingQs.push(q)
+    }
+  }
+
+  wrongQs.sort((a, b) => {
+    const sa = stats.get(a.canonicalId)!
+    const sb = stats.get(b.canonicalId)!
+    const errDiff = sb.wrongCount + sb.omissionCount - (sa.wrongCount + sa.omissionCount)
+    if (errDiff !== 0) return errDiff
+    const tsDiff = (sb.latestSettledAt ?? 0) - (sa.latestSettledAt ?? 0)
+    if (tsDiff !== 0) return tsDiff
+    return a.id - b.id
+  })
+
+  dueConsolidatingQs.sort((a, b) => {
+    const sa = stats.get(a.canonicalId)!
+    const sb = stats.get(b.canonicalId)!
+    const dueDiff = (sa.nextReviewAt ?? 0) - (sb.nextReviewAt ?? 0)
+    if (dueDiff !== 0) return dueDiff
+    const errDiff = sb.wrongCount + sb.omissionCount - (sa.wrongCount + sa.omissionCount)
+    if (errDiff !== 0) return errDiff
+    return a.id - b.id
+  })
+
+  futureConsolidatingQs.sort((a, b) => {
+    const sa = stats.get(a.canonicalId)!
+    const sb = stats.get(b.canonicalId)!
+    const dueDiff = (sa.nextReviewAt ?? 0) - (sb.nextReviewAt ?? 0)
+    if (dueDiff !== 0) return dueDiff
+    return a.id - b.id
+  })
+
+  const prioritized = [...wrongQs, ...dueConsolidatingQs]
+  const pool = prioritized.length > 0 ? prioritized : futureConsolidatingQs
+
+  return {
+    questions: pool.slice(0, Math.max(0, limit)),
+    wrongCount: wrongQs.length,
+    dueConsolidatingCount: dueConsolidatingQs.length,
+    futureConsolidatingCount: futureConsolidatingQs.length,
+  }
+}
+
+function getWeakBucketIndex(stage: ReviewStage | undefined, isDue: boolean): number {
+  if (stage === 'wrong') return 0
+  if (stage === 'consolidating' && isDue) return 1
+  if (!stage || stage === 'unseen') return 2
+  if (stage === 'consolidating') return 3
+  return 4
+}
+
+/**
+ * Generates an official-format 120-point simulated exam (80 single + 20 multiple choice)
+ * across all eligible questions in a subject.
+ */
+export function buildMockExamQuestions(
+  eligibleQuestions: readonly Question[],
+  stats: Map<number, CanonicalQuestionStat>,
+  opts: {
+    strategy: 'balanced' | 'weak_first'
+    seed: string
+    singleCount?: number
+    multiCount?: number
+  },
+): Question[] {
+  const singleTarget = opts.singleCount ?? 80
+  const multiTarget = opts.multiCount ?? 20
+  const singles = eligibleQuestions.filter((q) => q.type === 'single_choice')
+  const multis = eligibleQuestions.filter((q) => q.type === 'multiple_choice')
+
+  const pickByType = (pool: Question[], count: number, typeSeed: string): Question[] => {
+    if (count <= 0 || pool.length === 0) return []
+    if (opts.strategy === 'balanced') {
+      return shuffleWithSeed(pool, typeSeed).slice(0, count)
+    }
+    const buckets: Question[][] = [[], [], [], [], []]
+    for (const q of pool) {
+      const st = stats.get(q.canonicalId)
+      const idx = getWeakBucketIndex(st?.reviewStage, Boolean(st?.isDueForReview))
+      buckets[idx].push(q)
+    }
+    const ordered: Question[] = []
+    for (let i = 0; i < buckets.length; i++) {
+      if (buckets[i].length > 0) {
+        ordered.push(...shuffleWithSeed(buckets[i], `${typeSeed}:b${i}`))
+      }
+    }
+    return ordered.slice(0, count)
+  }
+
+  return [
+    ...pickByType(singles, singleTarget, `${opts.seed}:single`),
+    ...pickByType(multis, multiTarget, `${opts.seed}:multi`),
+  ]
 }
 
 export interface YearSummary {
@@ -217,4 +371,235 @@ export function buildKpSummaries(
     }
   }
   return map
+}
+
+export interface TrendPoint {
+  runId: string
+  title: string
+  subjectCode: string
+  settledAt: number
+  score: number
+  maxScore: number
+  pct: number
+  isFullExam: boolean
+}
+
+export interface TypeBreakdown {
+  singleTotal: number
+  singleCorrect: number
+  singlePct: number
+  multiTotal: number
+  multiCorrect: number
+  multiOmission: number
+  multiWrongOrSkipped: number
+  multiCorrectPct: number
+  multiOmissionPct: number
+  multiWrongPct: number
+}
+
+export interface WeakKpEntry {
+  subjectCode: string
+  subjectShortName: string
+  kp: KnowledgePoint
+  wrongCount: number
+  attemptCount: number
+  totalCount: number
+  masteryPct: number
+  wrongQuestionIds: number[]
+}
+
+export interface HistoryDiagnostics {
+  trendPoints: TrendPoint[]
+  hasFullExamTrend: boolean
+  typeBreakdown: TypeBreakdown
+  weakKps: WeakKpEntry[]
+  timedRunCount: number
+  avgElapsedMs: number | null
+  avgSecPerQuestion: number | null
+}
+
+/**
+ * Computes score trend, single-vs-multiple choice breakdown, timing averages,
+ * and top weak knowledge points for the History diagnostics panel.
+ */
+export function buildHistoryDiagnostics(
+  runs: readonly SettledRun[],
+  packs: Record<string, SubjectPack>,
+  filterSubject: string,
+): HistoryDiagnostics {
+  const scopedRuns = runs
+    .filter((r) => filterSubject === 'all' || r.subjectCode === filterSubject)
+    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+
+  const fullCandidates = scopedRuns.filter(
+    (r) => r.isFullPaper === true || r.scopeKind === 'mock' || r.maxScore === 120,
+  )
+  const hasFullExamTrend = fullCandidates.length > 0
+  const trendSource = hasFullExamTrend
+    ? fullCandidates.slice(-12)
+    : scopedRuns.filter((r) => r.maxScore >= 20).slice(-12)
+
+  const trendPoints: TrendPoint[] = trendSource.map((r) => ({
+    runId: r.id,
+    title: r.title,
+    subjectCode: r.subjectCode,
+    settledAt: r.settledAt,
+    score: r.totalScore,
+    maxScore: r.maxScore,
+    pct: r.maxScore > 0 ? Math.round((r.totalScore / r.maxScore) * 100) : 0,
+    isFullExam: r.isFullPaper === true || r.scopeKind === 'mock' || r.maxScore === 120,
+  }))
+
+  const qTypeBySubject = new Map<string, Map<number, Question['type']>>()
+  for (const [code, pack] of Object.entries(packs)) {
+    qTypeBySubject.set(code, new Map(pack.questions.map((q) => [q.id, q.type])))
+  }
+
+  let singleTotal = 0
+  let singleCorrect = 0
+  let multiTotal = 0
+  let multiCorrect = 0
+  let multiOmission = 0
+  let multiWrongOrSkipped = 0
+
+  let timedRunCount = 0
+  let sumElapsedMs = 0
+  let sumTimedQuestions = 0
+
+  for (const run of scopedRuns) {
+    if (typeof run.elapsedMs === 'number' && run.elapsedMs > 0 && run.items.length > 0) {
+      timedRunCount += 1
+      sumElapsedMs += run.elapsedMs
+      sumTimedQuestions += run.items.length
+    }
+
+    const qTypes = qTypeBySubject.get(run.subjectCode)
+    for (const item of run.items) {
+      if (item.selected.length === 0) continue
+      const qType = qTypes?.get(item.questionId) ?? (item.maxScore >= 2 ? 'multiple_choice' : 'single_choice')
+      if (qType === 'multiple_choice') {
+        multiTotal += 1
+        if (item.outcome === 'correct') multiCorrect += 1
+        else if (item.outcome === 'omission') multiOmission += 1
+        else multiWrongOrSkipped += 1
+      } else {
+        singleTotal += 1
+        if (item.outcome === 'correct') singleCorrect += 1
+      }
+    }
+  }
+
+  const singlePct = singleTotal > 0 ? Math.round((singleCorrect / singleTotal) * 100) : 0
+  const multiCorrectPct = multiTotal > 0 ? Math.round((multiCorrect / multiTotal) * 100) : 0
+  const multiOmissionPct = multiTotal > 0 ? Math.round((multiOmission / multiTotal) * 100) : 0
+  const multiWrongPct = multiTotal > 0 ? Math.max(0, 100 - multiCorrectPct - multiOmissionPct) : 0
+
+  const syntheticProgress: SyncableProgress = {
+    schemaVersion: 1,
+    updatedAt: 0,
+    activeRuns: {},
+    settledRuns: Object.fromEntries(scopedRuns.map((r) => [r.id, r])),
+    deletedRunIds: {},
+    questionNotes: {},
+  }
+
+  const weakKps: WeakKpEntry[] = []
+  const targetPacks =
+    filterSubject === 'all'
+      ? Object.values(packs)
+      : packs[filterSubject]
+        ? [packs[filterSubject]]
+        : []
+
+  for (const pack of targetPacks) {
+    const stats = buildSubjectStats(pack, syntheticProgress)
+    const kpMap = new Map<number, { totalCount: number; attemptCount: number; correctCount: number; wrongIds: number[] }>()
+    for (const kp of pack.knowledgePoints) {
+      kpMap.set(kp.id, { totalCount: 0, attemptCount: 0, correctCount: 0, wrongIds: [] })
+    }
+    for (const q of pack.questions) {
+      if (q.isolated) continue
+      const st = stats.get(q.canonicalId)
+      for (const kpId of new Set(q.kpIds)) {
+        const entry = kpMap.get(kpId)
+        if (!entry) continue
+        entry.totalCount += 1
+        if (st && st.attemptCount > 0) {
+          entry.attemptCount += 1
+          if (st.latestOutcome === 'correct') entry.correctCount += 1
+          else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') {
+            entry.wrongIds.push(q.id)
+          }
+        }
+      }
+    }
+    for (const kp of pack.knowledgePoints) {
+      const entry = kpMap.get(kp.id)
+      if (!entry || entry.wrongIds.length === 0) continue
+      const masteryPct =
+        entry.attemptCount > 0 ? Math.round((entry.correctCount / entry.attemptCount) * 100) : 0
+      weakKps.push({
+        subjectCode: pack.subject.code,
+        subjectShortName: pack.subject.shortName,
+        kp,
+        wrongCount: entry.wrongIds.length,
+        attemptCount: entry.attemptCount,
+        totalCount: entry.totalCount,
+        masteryPct,
+        wrongQuestionIds: entry.wrongIds,
+      })
+    }
+  }
+
+  weakKps.sort(
+    (a, b) =>
+      b.wrongCount - a.wrongCount ||
+      a.masteryPct - b.masteryPct ||
+      b.totalCount - a.totalCount ||
+      a.kp.id - b.kp.id,
+  )
+
+  return {
+    trendPoints,
+    hasFullExamTrend,
+    typeBreakdown: {
+      singleTotal,
+      singleCorrect,
+      singlePct,
+      multiTotal,
+      multiCorrect,
+      multiOmission,
+      multiWrongOrSkipped,
+      multiCorrectPct,
+      multiOmissionPct,
+      multiWrongPct,
+    },
+    weakKps: weakKps.slice(0, 10),
+    timedRunCount,
+    avgElapsedMs: timedRunCount > 0 ? Math.round(sumElapsedMs / timedRunCount) : null,
+    avgSecPerQuestion:
+      timedRunCount > 0 && sumTimedQuestions > 0
+        ? Math.round((sumElapsedMs / 1000 / sumTimedQuestions) * 10) / 10
+        : null,
+  }
+}
+
+export function formatDurationClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000))
+  const hours = Math.floor(totalSec / 3600)
+  const mins = Math.floor((totalSec % 3600) / 60)
+  const secs = totalSec % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return hours > 0 ? `${hours}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`
+}
+
+export function formatDurationHuman(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000))
+  const hours = Math.floor(totalSec / 3600)
+  const mins = Math.floor((totalSec % 3600) / 60)
+  const secs = totalSec % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  if (hours > 0) return `${hours}小时${pad(mins)}分`
+  if (mins > 0) return `${mins}分${pad(secs)}秒`
+  return `${secs}秒`
 }

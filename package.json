@@ -1,7 +1,7 @@
 {
   "name": "learnloop-pwa",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "data:check": "node scripts/sync-manifest.mjs --check",
+    "data:sync": "node scripts/sync-manifest.mjs --write"
   },
   "dependencies": {
     "preact": "^10.25.4"

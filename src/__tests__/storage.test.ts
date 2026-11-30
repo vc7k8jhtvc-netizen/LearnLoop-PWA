@@ -610,12 +610,13 @@ describe('storage security and durability', () => {
       syncPassphrase: 'abcdefgh',
     })
 
-    // Persists shuffleQuestions, shuffleOptions, and autoAdvanceOnCorrect flags cleanly
+    // Persists shuffleQuestions, shuffleOptions, autoAdvanceOnCorrect, and fontScale cleanly
     await saveSettings({
       ...DEFAULT_LOCAL_SETTINGS,
       shuffleQuestions: true,
       shuffleOptions: true,
       autoAdvanceOnCorrect: true,
+      fontScale: 'xlarge',
     })
     resetStorageStateForTests()
     vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
@@ -623,6 +624,7 @@ describe('storage security and durability', () => {
     expect(prefsReloaded.shuffleQuestions).toBe(true)
     expect(prefsReloaded.shuffleOptions).toBe(true)
     expect(prefsReloaded.autoAdvanceOnCorrect).toBe(true)
+    expect(prefsReloaded.fontScale).toBe('xlarge')
   })
 
   it('does not interpret localStorage quota purge of learnloop:progress-v1 as reset, and uses PROGRESS_RESET_SIGNAL_KEY for cross-tab resets', async () => {

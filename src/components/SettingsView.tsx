@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type {
+  FontScale,
   LocalSettings,
+  ManifestSubject,
   PracticeMode,
+  SubjectPack,
   SyncCredentials,
   SyncVisualState,
   SyncableProgress,
@@ -13,8 +16,9 @@ import {
   isValidSyncPassphrase,
   normalizeSyncPassphrase,
 } from '../lib/crypto'
-import { downloadJsonFile } from '../lib/download'
-import { DEFAULT_PROMPT_TEMPLATE } from '../lib/prompt'
+import { downloadJsonFile, downloadTextFile } from '../lib/download'
+import { buildNotesMarkdownHandbook, type HandbookScope } from '../lib/exportNotes'
+import { DEFAULT_PROMPT_TEMPLATE, PROMPT_PRESETS } from '../lib/prompt'
 import { testGitHubConnection } from '../lib/githubSync'
 import { sanitizeProgressWithReport } from '../lib/merge'
 import type { SwStatus } from '../lib/swRegister'
@@ -35,6 +39,8 @@ interface Props {
   settings: LocalSettings
   syncCredentials: SyncCredentials
   progress: SyncableProgress
+  subjects: ManifestSubject[]
+  packs: Record<string, SubjectPack>
   syncing: boolean
   syncPending?: boolean
   syncVisualState?: SyncVisualState
@@ -50,6 +56,12 @@ interface Props {
   onImportProgress: (imported: SyncableProgress) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
+
+const FONT_SCALE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; hint: string }> = [
+  { value: 'normal', label: '标准', hint: '100%' },
+  { value: 'large', label: '较大', hint: '112%' },
+  { value: 'xlarge', label: '超大', hint: '124%' },
+]
 
 interface SyncConfigForm {
   githubOwner: string
@@ -80,6 +92,8 @@ export function SettingsView({
   settings,
   syncCredentials,
   progress,
+  subjects,
+  packs,
   syncing,
   syncPending = false,
   syncVisualState,
@@ -237,12 +251,36 @@ export function SettingsView({
     }
   }
 
+  function getBeijingStamp(): string {
+    const now = new Date(Date.now() + 8 * 3600 * 1000)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}`
+  }
+
   function handleExportBackup() {
     const payload = JSON.stringify(progress, null, 2) + '\n'
-    const now = new Date(Date.now() + 8 * 3600 * 1000)
-    const stamp = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}-${String(now.getUTCHours()).padStart(2, '0')}${String(now.getUTCMinutes()).padStart(2, '0')}`
-    downloadJsonFile(`learnloop-progress-${stamp}.json`, payload)
+    downloadJsonFile(`learnloop-progress-${getBeijingStamp()}.json`, payload)
     onNotify('已导出本地进度备份（不含 Token 与加密口令）', 'success')
+  }
+
+  function handleExportHandbook(scope: HandbookScope) {
+    const result = buildNotesMarkdownHandbook({
+      subjects,
+      packs,
+      progress,
+      scope,
+    })
+    if (result.questionCount === 0) {
+      onNotify('当前暂无可导出的笔记或错题', 'info')
+      return
+    }
+    const prefix = scope === 'notes' ? 'learnloop-notes' : 'learnloop-handbook'
+    downloadTextFile(
+      `${prefix}-${getBeijingStamp()}.md`,
+      result.markdown,
+      'text/markdown;charset=utf-8',
+    )
+    onNotify(`已导出 Markdown 手册（共 ${result.questionCount} 题）`, 'success')
   }
 
   async function handleFileChange(e: Event) {
@@ -257,7 +295,8 @@ export function SettingsView({
         report.droppedActiveRuns +
         report.droppedSettledRuns +
         report.droppedNotes +
-        report.droppedDeletedIds
+        report.droppedDeletedIds +
+        report.droppedStarred
       if (droppedTotal > 0) {
         onNotify(
           `已合并导入有效记录，另有 ${droppedTotal} 条格式异常条目被自动隔离跳过`,
@@ -274,6 +313,7 @@ export function SettingsView({
   const settledCount = Object.keys(progress.settledRuns).length
   const activeCount = Object.keys(progress.activeRuns).length
   const noteCount = Object.values(progress.questionNotes).filter((n) => n.text.trim()).length
+  const starredCount = Object.values(progress.starredQuestions ?? {}).filter((s) => s.starred).length
 
   return (
     <main className="pageWrap">
@@ -401,6 +441,29 @@ export function SettingsView({
               />
               <span>逐题即看：答对后自动停留 0.9 秒跳转下一题（随时可点「留在本题」取消）</span>
             </label>
+          </div>
+        </div>
+
+        <div className="prefGroup">
+          <div className="prefLabel">阅读字号</div>
+          <div className="fontScaleGroup" role="group" aria-label="阅读字号">
+            {FONT_SCALE_OPTIONS.map((opt) => {
+              const active = (settings.fontScale ?? 'normal') === opt.value
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`fontScaleCard${active ? ' active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    void onUpdateSettings((prev) => ({ ...prev, fontScale: opt.value }))
+                  }}
+                >
+                  <strong>{opt.label}</strong>
+                  <span>{opt.hint}</span>
+                </button>
+              )
+            })}
           </div>
         </div>
       </section>
@@ -633,6 +696,24 @@ export function SettingsView({
         <p className="sectionSub">
           点击「AI 复盘」时自动附在错题、个人笔记与关联讲义之前，加密同步时也会随进度一并同步。
         </p>
+        <div className="presetPills" role="group" aria-label="AI 复盘模板预设">
+          {PROMPT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className={`pillTab${promptDraft.trim() === preset.text.trim() ? ' active' : ''}`}
+              title={preset.description}
+              onClick={() => {
+                setPromptDraft(preset.text)
+                setPromptDirty(false)
+                onUpdatePromptTemplate(preset.text)
+                onNotify(`已切换为「${preset.label}」复盘模板`, 'success')
+              }}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
         <div className="fieldGroup">
           <textarea
             aria-label="AI 复盘提示词模板"
@@ -730,12 +811,32 @@ export function SettingsView({
             <strong>{noteCount}</strong>
             <span>题目笔记</span>
           </div>
+          <div className="dataStatChip">
+            <strong>{starredCount}</strong>
+            <span>收藏题目</span>
+          </div>
         </div>
 
         <div className="settingsActions">
           <button type="button" className="btn soft" onClick={handleExportBackup}>
             <DownloadIcon size={15} />
             <span>导出进度备份</span>
+          </button>
+          <button
+            type="button"
+            className="btn soft"
+            onClick={() => handleExportHandbook('wrong_and_notes')}
+          >
+            <FileTextIcon size={15} />
+            <span>导出复习手册 (.md)</span>
+          </button>
+          <button
+            type="button"
+            className="btn soft"
+            onClick={() => handleExportHandbook('notes')}
+          >
+            <FileTextIcon size={15} />
+            <span>仅导出笔记 (.md)</span>
           </button>
           <button
             type="button"

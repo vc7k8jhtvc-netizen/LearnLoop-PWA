@@ -684,3 +684,247 @@
   font-size: 13.5px;
   line-height: 1.65;
 }
+
+
+/* History Diagnostics Dashboard */
+.diagGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+@media (min-width: 768px) {
+  .diagGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .diagCard.fullSpan {
+    grid-column: 1 / -1;
+  }
+}
+
+.diagCard {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diagCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.diagCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 740;
+  color: var(--ink);
+}
+
+.diagCardSub {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.trendChartWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.trendChartSvg {
+  display: block;
+  width: 100%;
+  min-width: 260px;
+  height: auto;
+}
+
+.trendPassLine {
+  stroke: var(--omission);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 3;
+}
+
+.trendPathLine {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trendPointDot {
+  fill: var(--brand);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.trendPointDot.pass {
+  fill: var(--correct);
+}
+
+.trendAxisText {
+  font-size: 10px;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.breakdownStackList {
+  display: grid;
+  gap: 12px;
+}
+
+.breakdownRowHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stackedBar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-soft);
+}
+
+.stackedSeg.correct {
+  background: var(--correct);
+}
+
+.stackedSeg.omission {
+  background: var(--omission);
+}
+
+.stackedSeg.wrong {
+  background: var(--wrong);
+}
+
+.breakdownLegend {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.legendDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.legendDot.correct {
+  background: var(--correct);
+}
+
+.legendDot.omission {
+  background: var(--omission);
+}
+
+.legendDot.wrong {
+  background: var(--wrong);
+}
+
+.weakKpList {
+  display: grid;
+  gap: 8px;
+}
+
+.weakKpRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-soft);
+  flex-wrap: wrap;
+}
+
+.weakKpInfo {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.weakKpTitle {
+  font-size: 13px;
+  font-weight: 680;
+  color: var(--ink);
+}
+
+.weakKpMeta {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.presetPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.fontScaleGroup {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fontScaleCard {
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.fontScaleCard.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.fontScaleCard strong {
+  font-size: 13.5px;
+  font-weight: 720;
+}
+
+.fontScaleCard span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.fontScaleCard.active span {
+  color: var(--brand);
+}

@@ -3,6 +3,7 @@ import type {
   ActiveRun,
   CanonicalQuestionStat,
   DraftItem,
+  KnowledgePoint,
   Question,
   SettledItem,
   SettledRun,
@@ -14,44 +15,41 @@ import type {
 import {
   classifyAnswer,
   formatAnswerMatchLabel,
-  formatCorrectAnswer,
-  normalizeOptionIds,
   scoreQuestion,
 } from '../lib/scoring'
 import { buildReviewPrompt, copyTextToClipboard, type ReviewEntry } from '../lib/prompt'
 import { getSyncVisualMeta } from '../lib/autoSync'
-import {
-  buildDisplayedOptions,
-  formatDisplayedAnswerIds,
-  formatDisplayedCorrectAnswer,
-} from '../lib/shuffle'
+import { buildDisplayedOptions } from '../lib/shuffle'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
+import { usePracticeTimer } from '../hooks/usePracticeTimer'
+import type { StartRunOptions } from '../hooks/useProgressActions'
 import { ImageLightbox } from './ImageLightbox'
-import { ExplanationText } from './ExplanationText'
 import { QuestionStem } from './QuestionStem'
+import { QuestionGridPanel, type GridFilter } from './practice/QuestionGridPanel'
+import { ResultExplanationPanel } from './practice/ResultExplanationPanel'
+import { SettledOverviewCard, formatScoreValue } from './practice/SettledOverviewCard'
+import { SubmitSummaryModal } from './practice/SubmitSummaryModal'
 import {
   AlertTriangleIcon,
-  AwardIcon,
-  BookmarkIcon,
   CheckCircleIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ClockIcon,
   CloudIcon,
   CloudOffIcon,
   EditNoteIcon,
   FastForwardIcon,
+  FlagIcon,
   GridIcon,
   MoonIcon,
   RefreshIcon,
-  RotateCcwIcon,
   SparklesIcon,
+  StarIcon,
   SunIcon,
-  TargetIcon,
-  XCircleIcon,
   XIcon,
 } from './Icons'
 
@@ -83,21 +81,19 @@ interface Props {
     optionId: string,
     override?: { restoreSelected: string[]; targetExcluded: boolean },
   ) => void
+  onToggleFlag?: (runId: string, questionId: number) => void
+  onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
+  onToggleStar?: (canonicalId: number) => void
   onChangeIndex: (runId: string, index: number) => void
-  onSubmitRun: (runId: string) => void
+  onSubmitRun: (runId: string, finalElapsedMs?: number) => void
   onUpdateSettledNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
   onRetestWrongFromRun: (run: SettledRun) => void
+  onStartRun?: (opts: StartRunOptions) => void
   onExit: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
-type GridFilter = 'all' | 'wrong' | 'notes'
-
 const AUTO_ADVANCE_DELAY_MS = 900
-
-function formatScoreValue(n: number): string {
-  return Number.isInteger(n) ? String(n) : n.toFixed(1)
-}
 
 export function PracticeView({
   pack,
@@ -117,10 +113,14 @@ export function PracticeView({
   onUpdateDraft,
   onToggleOption,
   onToggleExclude,
+  onToggleFlag,
+  onUpdateRunTimer,
+  onToggleStar,
   onChangeIndex,
   onSubmitRun,
   onUpdateSettledNote,
   onRetestWrongFromRun,
+  onStartRun,
   onExit,
   onNotify,
 }: Props) {
@@ -144,8 +144,6 @@ export function PracticeView({
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
-  const summarySheetRef = useRef<HTMLDivElement | null>(null)
-  const summaryCloseBtnRef = useRef<HTMLButtonElement | null>(null)
   const summaryTriggerRef = useRef<HTMLElement | null>(null)
   const summaryEditTimerRef = useRef<number | null>(null)
 
@@ -164,6 +162,15 @@ export function PracticeView({
     prevSelected: string[]
     wasExcluded: boolean
   } | null>(null)
+
+  const timer = usePracticeTimer({
+    runId: run.id,
+    initialElapsedMs: activeRun?.elapsedMs ?? settledRun?.elapsedMs ?? 0,
+    timerLimitSec: run.timerLimitSec,
+    isSettled,
+    onPersistElapsed: (rId, ms) => onUpdateRunTimer?.(rId, { elapsedMs: ms }),
+    onNotify,
+  })
 
   const qById = useMemo(() => new Map(pack.questions.map((q) => [q.id, q])), [pack])
   const kpById = useMemo(() => new Map(pack.knowledgePoints.map((k) => [k.id, k])), [pack])
@@ -207,6 +214,12 @@ export function PracticeView({
     ? currentSettledItem?.selected ?? []
     : currentDraft?.selected ?? []
   const currentExcluded = isSettled ? [] : currentDraft?.excluded ?? []
+  const currentFlagged = Boolean(
+    isSettled ? currentSettledItem?.flagged : currentDraft?.flagged,
+  )
+  const currentStarred = Boolean(
+    currentQuestion && progress.starredQuestions?.[String(currentQuestion.canonicalId)]?.starred,
+  )
   const committedNote = isSettled ? currentSettledItem?.note ?? '' : currentDraft?.note ?? ''
 
   const { noteDraft, noteDirty, handleNoteInput: commitDebouncedNoteInput, flushNote } = useDebouncedNote({
@@ -226,7 +239,7 @@ export function PracticeView({
     setGridFilter('all')
     setDrawerOpen(false)
     setSummaryOpen(false)
-  }, [run.id, isSettled])
+  }, [run.id, isSettled, cancelAutoAdvance])
 
   // Reset expandable notice, cancel pending auto-advance, and scroll active container to top
   useEffect(() => {
@@ -283,15 +296,6 @@ export function PracticeView({
     onEscape: () => setDrawerOpen(false),
   })
 
-  useFocusTrap({
-    active: summaryOpen && Boolean(activeRun) && !isSettled,
-    containerRef: summarySheetRef,
-    initialFocusRef: summaryCloseBtnRef,
-    triggerEl: summaryTriggerRef.current,
-    fallbackRestoreRef: summaryTriggerRef,
-    onEscape: () => setSummaryOpen(false),
-  })
-
   function goToIndex(idx: number) {
     cancelAutoAdvance()
     flushNote()
@@ -329,6 +333,10 @@ export function PracticeView({
   function handleExitView() {
     cancelAutoAdvance()
     flushNote()
+    if (!isSettled && activeRun) {
+      const latestMs = timer.getLatestElapsedMs()
+      onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
+    }
     onExit()
   }
 
@@ -372,9 +380,10 @@ export function PracticeView({
         outcome: currentSettledItem.outcome,
         earnedScore: currentSettledItem.earnedScore,
         maxScore: currentSettledItem.maxScore,
-        label: currentMatchType === 'omission_only'
-          ? `漏选（+${currentSettledItem.earnedScore}分）`
-          : formatAnswerMatchLabel(currentMatchType ?? 'skipped', currentQuestion.type),
+        label:
+          currentMatchType === 'omission_only'
+            ? `漏选（+${currentSettledItem.earnedScore}分）`
+            : formatAnswerMatchLabel(currentMatchType ?? 'skipped', currentQuestion.type),
       }
     }
     const score = scoreQuestion(currentQuestion, currentSelected)
@@ -395,34 +404,13 @@ export function PracticeView({
     return questions.filter((q) => (activeRun.drafts[q.id]?.selected.length ?? 0) > 0).length
   }, [activeRun, settledRun, questions])
 
-  const summaryEntries = useMemo(() => {
-    if (!summaryOpen || !activeRun || isSettled) return []
-    return questions.map((question, index) => {
-      const draft = activeRun.drafts[question.id]
-      const selected = draft?.selected ?? []
-      const note = question.id === currentQuestion?.id ? noteDraft : draft?.note ?? ''
-      const displayed = buildDisplayedOptions(
-        question.options,
-        run.shuffleOptions ? `${run.id}:${question.id}` : undefined,
-      )
-      return {
-        index,
-        question,
-        selected,
-        note,
-        answerLabel: selected.length > 0 ? formatDisplayedAnswerIds(selected, displayed) : '',
-      }
-    })
-  }, [
-    summaryOpen,
-    activeRun,
-    isSettled,
-    questions,
-    currentQuestion?.id,
-    noteDraft,
-    run.shuffleOptions,
-    run.id,
-  ])
+  const flaggedCount = useMemo(() => {
+    if (settledRun) {
+      return settledRun.items.filter((it) => Boolean(it.flagged)).length
+    }
+    if (!activeRun) return 0
+    return questions.filter((q) => Boolean(activeRun.drafts[q.id]?.flagged)).length
+  }, [activeRun, settledRun, questions])
 
   const noteCount = useMemo(() => {
     if (settledRun) return settledRun.items.filter((item) => item.note.trim().length > 0).length
@@ -450,6 +438,11 @@ export function PracticeView({
         : count
     }, 0)
   }, [settledRun, qById])
+
+  const wrongAndFlaggedCount = useMemo(() => {
+    if (!settledRun) return 0
+    return settledRun.items.filter((it) => it.outcome !== 'correct' || Boolean(it.flagged)).length
+  }, [settledRun])
 
   const prevSavedNote = useMemo(() => {
     if (!currentQuestion) return ''
@@ -533,6 +526,8 @@ export function PracticeView({
     if (!activeRun) return
     cancelAutoAdvance()
     flushNote()
+    const latestMs = timer.getLatestElapsedMs()
+    onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
     summaryTriggerRef.current = document.activeElement as HTMLElement | null
     setDrawerOpen(false)
     setSummaryOpen(true)
@@ -542,8 +537,9 @@ export function PracticeView({
     if (!activeRun) return
     cancelAutoAdvance()
     flushNote()
+    const finalMs = timer.getLatestElapsedMs()
     setSummaryOpen(false)
-    onSubmitRun(activeRun.id)
+    onSubmitRun(activeRun.id, finalMs)
     setSettledIdx(0)
   }
 
@@ -565,6 +561,35 @@ export function PracticeView({
       }
       window.scrollTo({ top: 0, behavior: 'auto' })
     }, 0)
+  }
+
+  function handleStartKpPractice(kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') {
+    if (!onStartRun) return
+    cancelAutoAdvance()
+    flushNote()
+    if (!isSettled && activeRun) {
+      onUpdateRunTimer?.(activeRun.id, { elapsedMs: timer.getLatestElapsedMs() })
+    }
+    const qs = pack.questions.filter((q) => {
+      if (q.isolated || !q.kpIds.includes(kp.id)) return false
+      const st = stats.get(q.canonicalId)
+      if (mode === 'unseen') return !st || st.attemptCount === 0
+      if (mode === 'wrong')
+        return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
+      return true
+    })
+    if (qs.length === 0) {
+      onNotify('当前筛选条件下该知识点没有题目', 'error')
+      return
+    }
+    const suffix = mode === 'unseen' ? '（未做）' : mode === 'wrong' ? '（错题）' : ''
+    onStartRun({
+      subjectCode: pack.subject.code,
+      title: `${kp.title}${suffix}`,
+      subtitle: `${pack.subject.shortName} · 讲义专项 · ${qs.length} 题`,
+      scopeKind: 'kp',
+      questionIds: qs.map((q) => q.id),
+    })
   }
 
   // Desktop keyboard shortcuts (ignored inside inputs/textareas or modal dialogs)
@@ -591,6 +616,11 @@ export function PracticeView({
       if (e.key === 'ArrowRight') {
         e.preventDefault()
         goToIndex(currentIndex + 1)
+        return
+      }
+      if (e.key.toUpperCase() === 'F' && !isSettled && activeRun && currentQuestion) {
+        e.preventDefault()
+        onToggleFlag?.(activeRun.id, currentQuestion.id)
         return
       }
       if (e.key === 'Enter' && !isSettled && activeRun) {
@@ -636,9 +666,10 @@ export function PracticeView({
     currentSelected,
     currentExcluded,
     autoAdvanceOnCorrect,
+    onToggleFlag,
   ])
 
-  async function copyReviewScope(scope: 'single' | 'wrong' | 'all') {
+  async function copyReviewScope(scope: 'single' | 'wrong' | 'wrong_or_flagged' | 'all') {
     if (!currentQuestion) return
     cancelAutoAdvance()
     flushNote()
@@ -657,13 +688,15 @@ export function PracticeView({
           earnedScore: score.earnedScore,
           maxScore: score.maxScore,
           note: noteDraft,
+          flagged: currentFlagged,
+          historyStat: stats.get(currentQuestion.canonicalId),
           ...(run.shuffleOptions ? { displayedOptions } : {}),
         },
       ]
       scopeLabel = `第 ${currentIndex + 1} 题单题复盘`
     } else if (settledRun) {
       const raw = settledRun.items
-        .map((item, idx) => {
+        .map((item, idx): ReviewEntry | null => {
           const q = qById.get(item.questionId)
           if (!q) return null
           return {
@@ -674,6 +707,8 @@ export function PracticeView({
             earnedScore: item.earnedScore,
             maxScore: item.maxScore,
             note: item.questionId === currentQuestion.id ? noteDraft : item.note,
+            flagged: Boolean(item.flagged),
+            historyStat: stats.get(q.canonicalId),
             ...(settledRun.shuffleOptions
               ? { displayedOptions: buildDisplayedOptions(q.options, `${settledRun.id}:${q.id}`) }
               : {}),
@@ -681,8 +716,16 @@ export function PracticeView({
         })
         .filter((x): x is ReviewEntry => Boolean(x))
 
-      entries = scope === 'wrong' ? raw.filter((e) => e.outcome !== 'correct') : raw
-      scopeLabel = scope === 'wrong' ? '错题与未全对题' : '本轮全部题目'
+      if (scope === 'wrong') {
+        entries = raw.filter((e) => e.outcome !== 'correct')
+        scopeLabel = '错题与未全对题'
+      } else if (scope === 'wrong_or_flagged') {
+        entries = raw.filter((e) => e.outcome !== 'correct' || Boolean(e.flagged))
+        scopeLabel = '错题与存疑题'
+      } else {
+        entries = raw
+        scopeLabel = '本轮全部题目'
+      }
     }
 
     if (entries.length === 0) {
@@ -764,57 +807,6 @@ export function PracticeView({
     return null
   }
 
-  function renderQuestionGrid(onPick?: () => void) {
-    const buttons = questions
-      .map((q, idx) => {
-          const settledItem = settledByQid.get(q.id)
-          const draft = activeRun?.drafts[q.id]
-          const noteText =
-            q.id === currentQuestion?.id ? noteDraft : settledItem?.note ?? draft?.note ?? ''
-          const hasNote = Boolean(noteText.trim())
-
-          if (gridFilter === 'wrong') {
-            const out =
-              settledItem?.outcome ??
-              (draft?.revealed ? scoreQuestion(q, draft.selected).outcome : undefined)
-            if (!out || out === 'correct') return null
-          }
-          if (gridFilter === 'notes' && !hasNote) return null
-
-          let stateClass = ''
-          if (settledItem) {
-            stateClass = settledItem.outcome === 'skipped' ? '' : settledItem.outcome
-          } else if (draft?.revealed && activeRun?.mode === 'study') {
-            const res = scoreQuestion(q, draft.selected)
-            stateClass = res.outcome === 'skipped' ? '' : res.outcome
-          } else if (draft && draft.selected.length > 0) {
-            stateClass = 'answered'
-          }
-
-          return (
-            <button
-              key={q.id}
-              type="button"
-              className={`qGridBtn ${stateClass}${idx === currentIndex ? ' current' : ''}${hasNote ? ' hasNote' : ''}`}
-              aria-current={idx === currentIndex ? 'step' : undefined}
-              aria-label={`跳到第 ${idx + 1} 题`}
-              onClick={() => {
-                goToIndex(idx)
-                onPick?.()
-              }}
-            >
-              {idx + 1}
-            </button>
-          )
-        })
-      .filter(Boolean)
-
-    if (buttons.length === 0) {
-      return <div className="emptyState">当前筛选条件下暂无题目</div>
-    }
-    return <div className="qGrid">{buttons}</div>
-  }
-
   function renderNoteEditor(idSuffix: string) {
     const statusText = noteDirty
       ? '正在保存…'
@@ -887,29 +879,6 @@ export function PracticeView({
     ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount
     : 0
 
-  // Settled overview ring & 60% passing-line feedback (72/120 official exam vs scoped reference line)
-  const settledRatio =
-    settledRun && settledRun.maxScore > 0 ? settledRun.totalScore / settledRun.maxScore : 0
-  const settledPct = Math.round(settledRatio * 100)
-  const settledPassed = settledRatio >= 0.6
-  const isStandardFullExam = Boolean(settledRun && settledRun.maxScore === 120)
-  const passLineScore = settledRun ? Math.ceil(settledRun.maxScore * 0.6 * 10) / 10 : 0
-  const gapToPass = settledRun
-    ? Math.max(0, Math.round((passLineScore - settledRun.totalScore) * 10) / 10)
-    : 0
-  const passLineLabel = isStandardFullExam
-    ? '官方及格线 72 分'
-    : `本轮 60% 参考线（${formatScoreValue(passLineScore)}分）`
-  const passHeadline =
-    settledPct >= 80
-      ? `表现出色！远超${passLineLabel}`
-      : settledPassed
-        ? `已达${passLineLabel}，稳步推进`
-        : `距${passLineLabel}差 ${formatScoreValue(gapToPass)} 分`
-
-  const sRingR = 38
-  const sRingC = 2 * Math.PI * sRingR
-  const sRingOffset = sRingC * (1 - Math.min(1, settledRatio))
   const resolvedSyncState: SyncVisualState =
     syncVisualState ?? (syncConnected ? (!isOnline ? 'offline' : 'synced') : 'disconnected')
   const syncMeta = getSyncVisualMeta(resolvedSyncState)
@@ -919,7 +888,12 @@ export function PracticeView({
       {/* Sticky Top Focus Bar */}
       <header className="practiceBar">
         <div className="practiceBarInner">
-          <button type="button" className="practiceBackBtn" onClick={handleExitView}>
+          <button
+            type="button"
+            className="practiceBackBtn"
+            aria-label="返回"
+            onClick={handleExitView}
+          >
             <ChevronLeftIcon size={18} />
             <span>返回</span>
           </button>
@@ -929,7 +903,7 @@ export function PracticeView({
             <span>
               {isSettled
                 ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分`
-                : `已答 ${answeredCount} / ${questions.length} · 留空 ${unansweredCount} · 笔记 ${noteCount} · ${activeRun!.mode === 'study' ? '逐题即看' : '模考交卷'}`}
+                : `已答 ${answeredCount} / ${questions.length} · 留空 ${unansweredCount}${flaggedCount > 0 ? ` · 存疑 ${flaggedCount}` : ''} · 笔记 ${noteCount} · ${activeRun!.mode === 'study' ? '逐题即看' : '模考交卷'}`}
               {resolvedSyncState === 'offline_dirty'
                 ? ' · 离线暂存'
                 : !isOnline
@@ -939,6 +913,19 @@ export function PracticeView({
           </div>
 
           <div className="practiceBarRight">
+            {!isSettled && (
+              <button
+                type="button"
+                className={`practiceTimerBtn${timer.isWarning ? ' warning' : ''}`}
+                onClick={timer.toggleDisplayMode}
+                title="点击切换倒计时/正计时/隐藏（切后台自动暂停）"
+                aria-label={`计时器：${timer.displayText}，点击切换显示模式`}
+              >
+                <ClockIcon size={13} />
+                <span>{timer.displayText}</span>
+              </button>
+            )}
+
             {syncConnected && onSyncNow && (
               <button
                 type="button"
@@ -1007,86 +994,16 @@ export function PracticeView({
       <div className="practiceWorkspace">
         {/* LEFT PANE: Reading Card, Options, Explanation */}
         <main ref={readingPaneRef} className="readingPane">
-          {/* Settled Report Card */}
           {settledRun && (
-            <section
-              className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`}
-              aria-label="本轮成绩报告"
-            >
-              <div className="settledTopRow">
-                <div className="settledRingWrap">
-                  <svg width="92" height="92" viewBox="0 0 92 92" className="progressRingSvg" aria-hidden="true">
-                    <circle cx="46" cy="46" r={sRingR} className="progressRingBg" />
-                    <circle
-                      cx="46"
-                      cy="46"
-                      r={sRingR}
-                      className={`settledRingFill ${settledPassed ? 'pass' : 'warn'}`}
-                      stroke-dasharray={sRingC}
-                      stroke-dashoffset={sRingOffset}
-                    />
-                  </svg>
-                  <div className="progressRingCenter">
-                    <strong>{settledPct}%</strong>
-                    <span>得分率</span>
-                  </div>
-                </div>
-
-                <div className="settledSummaryMain">
-                  <div className={`passStatusHeadline ${settledPassed ? 'pass' : 'warn'}`}>
-                    {settledPassed ? <AwardIcon size={17} /> : <TargetIcon size={17} />}
-                    <span>{passHeadline}</span>
-                  </div>
-
-                  <div className="settledScoreLine">
-                    <strong>{formatScoreValue(settledRun.totalScore)}</strong>
-                    <span>/ {formatScoreValue(settledRun.maxScore)} 分</span>
-                  </div>
-
-                  <div className="settledMiniStats">
-                    <span className="chip correct">正确 {settledRun.correctCount}</span>
-                    <span className="chip omission">少选 {settledRun.omissionCount}</span>
-                    <span className="chip wrong">错误 {settledRun.wrongCount}</span>
-                    {settledMixedCount > 0 && (
-                      <span className="chip wrong">其中错漏混合 {settledMixedCount}</span>
-                    )}
-                    {settledRun.skippedCount > 0 && (
-                      <span className="chip">未答 {settledRun.skippedCount}</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="settledActionRow">
-                {wrongOrSkipCount > 0 && (
-                  <button
-                    type="button"
-                    className="btn sm primary"
-                    onClick={() => copyReviewScope('wrong')}
-                  >
-                    <SparklesIcon size={14} />
-                    <span>复制错题 AI 复盘 ({wrongOrSkipCount})</span>
-                  </button>
-                )}
-                {wrongOrSkipCount > 0 && (
-                  <button
-                    type="button"
-                    className="btn sm soft"
-                    onClick={() => onRetestWrongFromRun(settledRun)}
-                  >
-                    <RotateCcwIcon size={13} />
-                    <span>重练错题</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn sm ghost"
-                  onClick={() => copyReviewScope('all')}
-                >
-                  复制整轮 ({settledRun.items.length})
-                </button>
-              </div>
-            </section>
+            <SettledOverviewCard
+              settledRun={settledRun}
+              settledMixedCount={settledMixedCount}
+              wrongOrSkipCount={wrongOrSkipCount}
+              flaggedCount={flaggedCount}
+              wrongAndFlaggedCount={wrongAndFlaggedCount}
+              onCopyReviewScope={copyReviewScope}
+              onRetestWrongFromRun={onRetestWrongFromRun}
+            />
           )}
 
           {/* Paper-like Question Reading Card */}
@@ -1130,6 +1047,39 @@ export function PracticeView({
                   <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
                 </button>
               )}
+
+              <div className="qActionGroup">
+                {!isSettled && activeRun && onToggleFlag && (
+                  <button
+                    type="button"
+                    className={`qActionBtn${currentFlagged ? ' flagged' : ''}`}
+                    aria-pressed={currentFlagged}
+                    title="标记存疑以便交卷前复查（快捷键 F）"
+                    onClick={() => onToggleFlag(activeRun.id, currentQuestion.id)}
+                  >
+                    <FlagIcon size={13} filled={currentFlagged} />
+                    <span>{currentFlagged ? '已标疑' : '存疑'}</span>
+                  </button>
+                )}
+                {isSettled && currentFlagged && (
+                  <span className="qFlagStaticBadge">
+                    <FlagIcon size={12} filled />
+                    <span>曾标疑</span>
+                  </span>
+                )}
+                {onToggleStar && (
+                  <button
+                    type="button"
+                    className={`qActionBtn${currentStarred ? ' starred' : ''}`}
+                    aria-pressed={currentStarred}
+                    title={currentStarred ? '取消收藏' : '加入收藏夹'}
+                    onClick={() => onToggleStar(currentQuestion.canonicalId)}
+                  >
+                    <StarIcon size={13} filled={currentStarred} />
+                    <span>{currentStarred ? '已收藏' : '收藏'}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {currentQuestion.notice && noticeOpen && (
@@ -1292,137 +1242,26 @@ export function PracticeView({
             </div>
           </article>
 
-          {/* Revealed Result, Explanation & Linked Lecture KPs */}
-          {isRevealed && currentScore && (() => {
-            const settledCorrectLabel = formatCorrectAnswer(
-              effectiveCorrectOptionIds,
-              effectiveAcceptedAnswerSets,
-            )
-            const packCorrectLabel = formatCorrectAnswer(
-              currentQuestion.correctOptionIds,
-              currentQuestion.acceptedAnswerSets,
-            )
-            const hasErrataDiff = Boolean(
-              isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel,
-            )
-            return (
-            <section className="resultPanel" aria-label="解析与关联讲义">
-              <div className={`resultBanner ${currentScore.outcome}`}>
-                <div className="resultVerdict">
-                  <span className="resultVerdictIcon">
-                    {currentScore.outcome === 'correct' ? (
-                      <CheckCircleIcon size={20} />
-                    ) : currentScore.outcome === 'wrong' ? (
-                      <XCircleIcon size={20} />
-                    ) : (
-                      <AlertTriangleIcon size={20} />
-                    )}
-                  </span>
-                  <div>
-                    <strong>{currentScore.label}</strong>
-                    <div className="answerCompareRow">
-                      <span>
-                        参考答案
-                        <b className="ansPill correct">
-                          {run.shuffleOptions
-                            ? formatDisplayedCorrectAnswer(
-                                effectiveCorrectOptionIds,
-                                effectiveAcceptedAnswerSets,
-                                displayedOptions,
-                              )
-                            : settledCorrectLabel}
-                        </b>
-                        {run.shuffleOptions && (
-                          <small className="origAnsHint">（原卷 {settledCorrectLabel}）</small>
-                        )}
-                        {hasErrataDiff && (
-                          <small className="origAnsHint">
-                            （题库勘误：
-                            {run.shuffleOptions
-                              ? `${formatDisplayedCorrectAnswer(
-                                  currentQuestion.correctOptionIds,
-                                  currentQuestion.acceptedAnswerSets,
-                                  displayedOptions,
-                                )} / 原卷 ${packCorrectLabel}`
-                              : packCorrectLabel}
-                            ）
-                          </small>
-                        )}
-                      </span>
-                      <span>
-                        你的作答
-                        <b className={`ansPill ${currentScore.outcome}`}>
-                          {currentSelected.length > 0
-                            ? run.shuffleOptions
-                              ? formatDisplayedAnswerIds(currentSelected, displayedOptions)
-                              : normalizeOptionIds(currentSelected).join('')
-                            : '未作答'}
-                        </b>
-                        {run.shuffleOptions && currentSelected.length > 0 && (
-                          <small className="origAnsHint">
-                            （原卷 {normalizeOptionIds(currentSelected).join('')}）
-                          </small>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <div className="resultBannerActions">
-                  {autoAdvancePending && (
-                    <div className="autoAdvanceNotice" role="status">
-                      <span>答对了，即将跳转下一题…</span>
-                      <button
-                        type="button"
-                        className="btn sm ghost"
-                        onClick={cancelAutoAdvance}
-                      >
-                        留在本题
-                      </button>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    className="btn sm ai"
-                    onClick={() => copyReviewScope('single')}
-                  >
-                    <SparklesIcon size={14} />
-                    <span>AI 复盘本题</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="explanationBody">
-                <div className="explanationHeading">参考解析</div>
-                <ExplanationText
-                  text={
-                    currentQuestion.explanation.trim() ||
-                    '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'
-                  }
-                />
-
-                {linkedKps.length > 0 && (
-                  <div className="kpChipsBlock" aria-label="关联讲义考点">
-                    {linkedKps.map((kp) => {
-                      const pages =
-                        kp.pageStart !== null
-                          ? kp.pageEnd && kp.pageEnd !== kp.pageStart
-                            ? `P${kp.pageStart}–P${kp.pageEnd}`
-                            : `P${kp.pageStart}`
-                          : ''
-                      return (
-                        <span key={kp.id} className="kpTagChip">
-                          <BookmarkIcon size={12} />
-                          <span>{kp.title}</span>
-                          {pages && <em>{pages}</em>}
-                        </span>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            </section>
-            )
-          })()}
+          {isRevealed && currentScore && (
+            <ResultExplanationPanel
+              pack={pack}
+              stats={stats}
+              currentQuestion={currentQuestion}
+              currentSettledItem={currentSettledItem}
+              isSettled={isSettled}
+              shuffleOptions={Boolean(run.shuffleOptions)}
+              displayedOptions={displayedOptions}
+              effectiveCorrectOptionIds={effectiveCorrectOptionIds}
+              effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
+              currentSelected={currentSelected}
+              currentScore={currentScore}
+              linkedKps={linkedKps}
+              autoAdvancePending={autoAdvancePending}
+              onCancelAutoAdvance={cancelAutoAdvance}
+              onCopySingleReview={() => copyReviewScope('single')}
+              onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
+            />
+          )}
 
           {/* Mobile Inline Reasoning / Note Editor */}
           <section className="mobileNoteSection" aria-label="思路与笔记">
@@ -1445,6 +1284,7 @@ export function PracticeView({
                   [
                     ['all', '全'],
                     ['wrong', '错'],
+                    ['flagged', '疑'],
                     ['notes', '记'],
                   ] as const
                 ).map(([k, lbl]) => (
@@ -1460,7 +1300,18 @@ export function PracticeView({
                 ))}
               </div>
             </div>
-            <div className="sidePaneGridScroll">{renderQuestionGrid()}</div>
+            <div className="sidePaneGridScroll">
+              <QuestionGridPanel
+                questions={questions}
+                currentIndex={currentIndex}
+                currentQuestionId={currentQuestion.id}
+                noteDraft={noteDraft}
+                gridFilter={gridFilter}
+                activeRun={activeRun}
+                settledByQid={settledByQid}
+                onSelectIndex={goToIndex}
+              />
+            </div>
           </div>
 
           <div className="sideCard sidePaneNoteBox">{renderNoteEditor('desktop')}</div>
@@ -1495,7 +1346,7 @@ export function PracticeView({
               </button>
             )}
 
-            <div className="shortcutHint">快捷键：A–E 选项 · 双击 / 右键排除 · ← / → 切题</div>
+            <div className="shortcutHint">快捷键：A–E 选项 · F 标疑 · 双击 / 右键排除 · ← / → 切题</div>
           </div>
         </aside>
       </div>
@@ -1599,8 +1450,9 @@ export function PracticeView({
               {(
                 [
                   ['all', '全部'],
-                  ['wrong', '错题 / 少选'],
-                  ['notes', '有笔记'],
+                  ['wrong', '错题'],
+                  ['flagged', '存疑'],
+                  ['notes', '笔记'],
                 ] as const
               ).map(([k, lbl]) => (
                 <button
@@ -1614,118 +1466,42 @@ export function PracticeView({
                 </button>
               ))}
             </div>
-            <div className="drawerBody">{renderQuestionGrid(() => setDrawerOpen(false))}</div>
+            <div className="drawerBody">
+              <QuestionGridPanel
+                questions={questions}
+                currentIndex={currentIndex}
+                currentQuestionId={currentQuestion.id}
+                noteDraft={noteDraft}
+                gridFilter={gridFilter}
+                activeRun={activeRun}
+                settledByQid={settledByQid}
+                onSelectIndex={(idx) => {
+                  goToIndex(idx)
+                  setDrawerOpen(false)
+                }}
+              />
+            </div>
           </div>
         </div>
       )}
 
-      {/* Pre-submit summary: edit answers before final scoring */}
-      {summaryOpen && activeRun && !isSettled && (
-        <div
-          className="summaryBackdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setSummaryOpen(false)
-          }}
-        >
-          <section
-            ref={summarySheetRef}
-            className="summarySheet"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="practice-summary-title"
-            aria-describedby="practice-summary-description"
-          >
-            <header className="summaryHead">
-              <div className="summaryHeadTop">
-                <div>
-                  <span className="summaryEyebrow">交卷前核对</span>
-                  <h2 id="practice-summary-title">确认本轮作答</h2>
-                </div>
-                <button
-                  ref={summaryCloseBtnRef}
-                  type="button"
-                  className="iconToolBtn sm"
-                  aria-label="关闭交卷摘要"
-                  onClick={() => setSummaryOpen(false)}
-                >
-                  <XIcon size={16} />
-                </button>
-              </div>
-
-              <p id="practice-summary-description" className="summaryIntro">
-                {unansweredCount > 0
-                  ? `还有 ${unansweredCount} 题留空，交卷后将按跳过计分。请先核对题号和笔记。`
-                  : '全部题目均已作答。交卷后将固定本轮成绩与作答（交卷后仍可继续补充笔记）。'}
-              </p>
-
-              <div className="summaryStats" aria-label="本轮作答统计">
-                <div className="summaryStat">
-                  <strong>{answeredCount}</strong>
-                  <span>已答 / {questions.length}</span>
-                </div>
-                <div className={`summaryStat${unansweredCount > 0 ? ' warn' : ''}`}>
-                  <strong>{unansweredCount}</strong>
-                  <span>留空</span>
-                </div>
-                <div className="summaryStat notes">
-                  <strong>{noteCount}</strong>
-                  <span>有笔记</span>
-                </div>
-              </div>
-            </header>
-
-            <div className="summaryBody">
-              {summaryEntries.map((entry) => {
-                const compactStem = entry.question.stem.replace(/\s+/g, ' ').trim()
-                return (
-                  <button
-                    key={entry.question.id}
-                    type="button"
-                    className={`summaryItem${entry.answerLabel ? '' : ' unanswered'}`}
-                    onClick={() => handleSummaryEdit(entry.index)}
-                  >
-                    <span className="summaryItemNo">{entry.index + 1}</span>
-                    <span className="summaryItemMain">
-                      <span className="summaryItemTop">
-                        <span className="summaryType">
-                          {entry.question.type === 'multiple_choice' ? '多选' : '单选'}
-                        </span>
-                        <span className={`summaryStatus${entry.answerLabel ? ' answered' : ''}`}>
-                          {entry.answerLabel ? '已答' : '留空'}
-                        </span>
-                      </span>
-                      <span className="summaryStem">
-                        {compactStem.slice(0, 120)}
-                        {compactStem.length > 120 ? '…' : ''}
-                      </span>
-                      <span className="summaryAnswer">
-                        作答 <b>{entry.answerLabel || '未作答'}</b>
-                      </span>
-                      {entry.note.trim() && (
-                        <span className="summaryNote">笔记：{entry.note}</span>
-                      )}
-                    </span>
-                    <span className="summaryEditText">修改</span>
-                  </button>
-                )
-              })}
-            </div>
-
-            <footer className="summaryFooter">
-              <button
-                type="button"
-                className="btn soft summaryBackEdit"
-                onClick={() => setSummaryOpen(false)}
-              >
-                返回修改
-              </button>
-              <button type="button" className="btn primary summarySubmit" onClick={handleFinalSubmit}>
-                确认交卷
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
+      <SubmitSummaryModal
+        open={summaryOpen}
+        activeRun={activeRun}
+        isSettled={isSettled}
+        questions={questions}
+        currentQuestionId={currentQuestion.id}
+        noteDraft={noteDraft}
+        answeredCount={answeredCount}
+        unansweredCount={unansweredCount}
+        flaggedCount={flaggedCount}
+        noteCount={noteCount}
+        triggerEl={summaryTriggerRef.current}
+        fallbackRestoreRef={summaryTriggerRef}
+        onClose={() => setSummaryOpen(false)}
+        onEditQuestion={handleSummaryEdit}
+        onConfirmSubmit={handleFinalSubmit}
+      />
     </div>
   )
 }

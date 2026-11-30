@@ -801,4 +801,92 @@ describe('mergeProgress', () => {
     }
     expect(mergeProgress(p1, p2)).toEqual(mergeProgress(p2, p1))
   })
+
+  it('merges flagged drafts, active elapsedMs, and starredQuestions commutatively & associatively and quarantines bad starred records', () => {
+    const baseRun = {
+      id: 'run_flag_timer',
+      subjectCode: 'fire_technical',
+      title: '模拟',
+      subtitle: '技术实务',
+      scopeKind: 'mock' as const,
+      mode: 'exam' as const,
+      timerLimitSec: 9000,
+      questionIds: [1],
+      currentIndex: 0,
+      createdAt: 100,
+      updatedAt: 200,
+    }
+
+    const devA: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 200,
+      activeRuns: {
+        [baseRun.id]: {
+          ...baseRun,
+          elapsedMs: 120_000,
+          drafts: {
+            1: { selected: ['A'], excluded: [], note: '', flagged: true, updatedAt: 200 },
+          },
+        },
+      },
+      starredQuestions: {
+        '1': { canonicalId: 1, starred: true, updatedAt: 200 },
+      },
+    }
+
+    const devB: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 300,
+      activeRuns: {
+        [baseRun.id]: {
+          ...baseRun,
+          elapsedMs: 250_000,
+          updatedAt: 300,
+          drafts: {
+            1: { selected: ['A'], excluded: [], note: '', flagged: false, updatedAt: 300 },
+          },
+        },
+      },
+      starredQuestions: {
+        '1': { canonicalId: 1, starred: false, updatedAt: 300 },
+        '2': { canonicalId: 2, starred: true, updatedAt: 250 },
+      },
+    }
+
+    const devC: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 280,
+      starredQuestions: {
+        '2': { canonicalId: 2, starred: false, updatedAt: 220 },
+      },
+    }
+
+    const ab = mergeProgress(devA, devB)
+    const ba = mergeProgress(devB, devA)
+    expect(ab).toEqual(ba)
+    expect(ab.activeRuns[baseRun.id]?.elapsedMs).toBe(250_000)
+    expect(ab.activeRuns[baseRun.id]?.drafts[1]?.flagged).toBeUndefined()
+    expect(ab.starredQuestions?.['1']?.starred).toBe(false)
+    expect(ab.starredQuestions?.['2']?.starred).toBe(true)
+
+    const ab_c = mergeProgress(ab, devC)
+    const a_bc = mergeProgress(devA, mergeProgress(devB, devC))
+    expect(ab_c).toEqual(a_bc)
+
+    const sanitized = sanitizeProgressWithReport({
+      schemaVersion: 1,
+      updatedAt: 300,
+      activeRuns: {},
+      settledRuns: {},
+      deletedRunIds: {},
+      questionNotes: {},
+      starredQuestions: {
+        '10': { canonicalId: 10, starred: true, updatedAt: 100 },
+        '99': { canonicalId: 10, starred: true, updatedAt: 100 }, // mismatched key
+        bad: { canonicalId: -1, starred: 'yes', updatedAt: 100 },
+      },
+    })
+    expect(sanitized.droppedStarred).toBe(2)
+    expect(Object.keys(sanitized.progress.starredQuestions ?? {})).toEqual(['10'])
+  })
 })

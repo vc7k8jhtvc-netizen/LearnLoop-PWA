@@ -1,6 +1,8 @@
 const CACHE_PREFIX = 'learnloop-pwa-'
 const CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__'
 const DATA_CACHE_NAME = 'learnloop-pwa-data-__DATA_STAMP__'
+const MEDIA_CACHE_NAME = 'learnloop-pwa-media-v1'
+const MAX_MEDIA_CACHE_ENTRIES = 200
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -33,6 +35,18 @@ function offlineResponse(isNavigate = false) {
   })
 }
 
+function isDataMediaPath(pathname) {
+  try {
+    if (self.registration && self.registration.scope) {
+      const mediaPrefix = new URL('./data/images/', self.registration.scope).pathname
+      return pathname.startsWith(mediaPrefix)
+    }
+  } catch {
+    // Fall back to substring check when scope is unavailable in tests
+  }
+  return pathname.includes('/data/images/')
+}
+
 function isDataPath(pathname) {
   try {
     if (self.registration && self.registration.scope) {
@@ -43,6 +57,13 @@ function isDataPath(pathname) {
     // Fall back to substring check when scope is unavailable in tests
   }
   return pathname.includes('/data/')
+}
+
+async function trimMediaCache(cache, maxEntries = MAX_MEDIA_CACHE_ENTRIES) {
+  const keys = await cache.keys()
+  if (keys.length <= maxEntries) return
+  const excess = keys.length - maxEntries
+  await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)))
 }
 
 async function precacheDataPacks() {
@@ -88,7 +109,7 @@ self.addEventListener('activate', (event) => {
         Promise.all(
           keys
             .filter(
-              (k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME,
+              (k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME && k !== MEDIA_CACHE_NAME,
             )
             .map((k) => caches.delete(k)),
         ),
@@ -129,6 +150,33 @@ self.addEventListener('fetch', (event) => {
             )
             .then((r) => r || offlineResponse(true)),
         ),
+    )
+    return
+  }
+
+  // Question/option image assets: runtime cache-first in MEDIA_CACHE_NAME so text errata updates
+  // never wipe cached images and cold-start install stays fast.
+  if (isDataMediaPath(url.pathname)) {
+    const forceReload = request.cache === 'reload' || request.cache === 'no-store'
+    event.respondWith(
+      caches.open(MEDIA_CACHE_NAME).then((cache) =>
+        cache.match(request, { ignoreVary: true }).then((cached) => {
+          if (cached && !forceReload) {
+            return cached
+          }
+          return fetch(request)
+            .then((res) => {
+              if (res.ok && !res.redirected) {
+                const clone = res.clone()
+                event.waitUntil(
+                  cache.put(request, clone).then(() => trimMediaCache(cache)),
+                )
+              }
+              return res
+            })
+            .catch(() => (forceReload ? offlineResponse() : cached || offlineResponse()))
+        }),
+      ),
     )
     return
   }
