@@ -1,4 +1,5 @@
 import type { LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
+import { normalizeSyncPassphrase } from './crypto'
 import { createEmptyProgress, sanitizeProgressWithReport } from './merge'
 
 const DB_NAME = 'learnloop-pwa-db'
@@ -10,6 +11,7 @@ const SYNC_CREDS_KEY = 'sync-creds-v1'
 
 export const THEME_LOCAL_KEY = 'learnloop:theme'
 export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
+export const SETTINGS_PREFS_LOCAL_KEY = 'learnloop:prefs-v1'
 const PROGRESS_LOCAL_KEY = `learnloop:${PROGRESS_KEY}`
 const DELETE_SENTINEL = Symbol('delete')
 const PROGRESS_CHANNEL_NAME = 'learnloop-progress-sync'
@@ -310,7 +312,7 @@ function sanitizeCredentials(raw: unknown): SyncCredentials {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
     githubToken: typeof obj.githubToken === 'string' ? obj.githubToken.trim() : '',
-    syncPassphrase: typeof obj.syncPassphrase === 'string' ? obj.syncPassphrase : '',
+    syncPassphrase: normalizeSyncPassphrase(obj.syncPassphrase),
   }
 }
 
@@ -402,23 +404,27 @@ async function flushWriteQueue(): Promise<void> {
           }
           localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
         } else if (key === SETTINGS_KEY && !isDelete) {
+          // Strict allowlist: sanitizeSettingsForStorage strips any token/passphrase before writing prefs
           const settings = sanitizeSettingsForStorage(latest.value)
           persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')
-          // Never mirror settings objects to localStorage; allow graceful fallback when IDB is unavailable/blocked
-          if (idbUnavailable) {
-            localSaved = true
+          const envelope: StorageEnvelope<LocalSettings> = {
+            __v: 1,
+            revision,
+            savedAt: Date.now(),
+            data: settings,
           }
+          localSaved = writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, envelope)
         }
         // SYNC_CREDS_KEY is strictly IndexedDB-only and NEVER written to localStorage
 
         const succeeded =
-          key === PROGRESS_KEY
+          key === PROGRESS_KEY || key === SETTINGS_KEY
             ? idbSaved || localSaved
             : key === SYNC_CREDS_KEY
               ? isDelete
                 ? idbSaved || idbUnavailable
                 : idbSaved
-              : idbSaved || idbUnavailable
+              : idbSaved
 
         if (!succeeded) {
           const detail =
@@ -564,16 +570,17 @@ export async function loadSettings(): Promise<LocalSettings> {
     }
   }
 
-  let settings = {
-    ...DEFAULT_LOCAL_SETTINGS,
-    ...(migratedTheme ? { theme: migratedTheme } : {}),
-  }
+  const candidates: Array<{
+    data: LocalSettings
+    revision: number
+    updatedAt: number
+    savedAt: number
+  }> = []
 
   try {
     const idbRaw = await idbGetRaw(SETTINGS_KEY)
     const unwrapped = unwrapEnvelope<Record<string, unknown>>(idbRaw)
     if (unwrapped) {
-      currentRevision = Math.max(currentRevision, unwrapped.revision)
       const rawObj = unwrapped.data
       const legacyToken =
         rawObj && typeof rawObj.githubToken === 'string' ? rawObj.githubToken.trim() : ''
@@ -592,14 +599,55 @@ export async function loadSettings(): Promise<LocalSettings> {
         }
       }
 
-      settings = sanitizeSettingsForStorage(rawObj)
+      const cleanIdb = sanitizeSettingsForStorage(rawObj)
+      candidates.push({
+        data: cleanIdb,
+        revision: unwrapped.revision,
+        updatedAt: 0,
+        savedAt: unwrapped.savedAt,
+      })
       if (hasLegacySecrets || !unwrapped.wrapped) {
         // Scrub legacy githubToken from settings-v1 after migration
-        await enqueueWrite(SETTINGS_KEY, settings).catch(() => {})
+        await enqueueWrite(SETTINGS_KEY, cleanIdb).catch(() => {})
       }
     }
   } catch {
-    // Ignore IDB read failure and use safe defaults + migrated theme
+    // Fall back to localStorage non-secret settings mirror below
+  }
+
+  const prefsLocalRaw = readLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY)
+  const prefsUnwrapped = unwrapEnvelope<Record<string, unknown>>(prefsLocalRaw)
+  if (prefsUnwrapped) {
+    const rawObj = prefsUnwrapped.data
+    const cleanLocal = sanitizeSettingsForStorage(rawObj)
+    if (
+      rawObj &&
+      typeof rawObj === 'object' &&
+      ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
+    ) {
+      writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
+        __v: 1,
+        revision: prefsUnwrapped.revision,
+        savedAt: prefsUnwrapped.savedAt,
+        data: cleanLocal,
+      })
+    }
+    candidates.push({
+      data: cleanLocal,
+      revision: prefsUnwrapped.revision,
+      updatedAt: 0,
+      savedAt: prefsUnwrapped.savedAt,
+    })
+  }
+
+  let settings: LocalSettings = {
+    ...DEFAULT_LOCAL_SETTINGS,
+    ...(migratedTheme ? { theme: migratedTheme } : {}),
+  }
+  const winner = pickNewerCandidate(candidates)
+  if (winner) {
+    currentRevision = Math.max(currentRevision, winner.revision)
+    settings = winner.data
   }
 
   persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')

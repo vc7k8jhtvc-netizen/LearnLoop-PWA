@@ -3,6 +3,7 @@ import { createEmptyProgress } from '../lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   LEGACY_SETTINGS_LOCAL_KEY,
+  SETTINGS_PREFS_LOCAL_KEY,
   THEME_LOCAL_KEY,
   clearSyncCredentials,
   exportRawStorageSnapshot,
@@ -525,5 +526,87 @@ describe('storage security and durability', () => {
     await expect(
       saveSyncCredentials({ githubToken: 'github_pat_blocked', syncPassphrase: 'Password#2026' }),
     ).rejects.toThrow(/IndexedDB/)
+  })
+
+  it('persists non-secret LocalSettings to localStorage when IndexedDB is unavailable or throws SecurityError, never leaking secrets, and throws if both fail', async () => {
+    const securityErr = Object.assign(new Error('Access denied'), { name: 'SecurityError' })
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const req = {
+          result: null,
+          error: securityErr,
+          onupgradeneeded: null as (() => void) | null,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+        }
+        queueMicrotask(() => req.onerror?.())
+        return req
+      },
+    } as unknown as IDBFactory)
+
+    const customSettings = {
+      ...DEFAULT_LOCAL_SETTINGS,
+      githubOwner: 'custom-owner',
+      githubRepo: 'custom-repo',
+      githubBranch: 'private-sync',
+      githubPath: 'backup/data.json',
+      autoSyncOnSubmit: false,
+      defaultMode: 'study' as const,
+      theme: 'dark' as const,
+      githubToken: 'github_pat_MUST_NOT_LEAK',
+      syncPassphrase: 'SecretPassMUST_NOT_LEAK',
+    }
+
+    await expect(saveSettings(customSettings)).resolves.toBeUndefined()
+
+    const lsDump = JSON.stringify(mockLs._dump())
+    expect(lsDump).not.toContain('github_pat_MUST_NOT_LEAK')
+    expect(lsDump).not.toContain('SecretPassMUST_NOT_LEAK')
+    expect(mockLs.getItem(SETTINGS_PREFS_LOCAL_KEY)).not.toBeNull()
+
+    // Simulate reload with IDB still blocked: non-secret settings must persist accurately
+    resetStorageStateForTests()
+    const reloaded = await loadSettings()
+    expect(reloaded).toEqual({
+      githubOwner: 'custom-owner',
+      githubRepo: 'custom-repo',
+      githubBranch: 'private-sync',
+      githubPath: 'backup/data.json',
+      autoSyncOnSubmit: false,
+      defaultMode: 'study',
+      theme: 'dark',
+    })
+
+    // Also test indexedDB === undefined and normalizes passphrase trimming when IDB is available
+    vi.stubGlobal('indexedDB', undefined)
+    await expect(
+      saveSyncCredentials({ githubToken: 'github_pat_no_idb', syncPassphrase: 'Password#2026' }),
+    ).rejects.toThrow(/IndexedDB/)
+    expect(JSON.stringify(mockLs._dump())).not.toContain('github_pat_no_idb')
+
+    // If BOTH IDB and localStorage fail, saveSettings must reject instead of returning fake success
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => {},
+    })
+    await expect(saveSettings(DEFAULT_LOCAL_SETTINGS)).rejects.toThrow(/无法将学习数据保存/)
+
+    // Normalizes whitespace on passphrase when saving to IndexedDB
+    resetStorageStateForTests()
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+    await saveSyncCredentials({
+      githubToken: '  github_pat_clean  ',
+      syncPassphrase: '  abcdefgh  ',
+    })
+    const creds = await loadSyncCredentials()
+    expect(creds).toEqual({
+      githubToken: 'github_pat_clean',
+      syncPassphrase: 'abcdefgh',
+    })
   })
 })

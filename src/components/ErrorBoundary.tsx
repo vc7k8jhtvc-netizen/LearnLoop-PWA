@@ -4,12 +4,21 @@ import { exportRawStorageSnapshot, resetProgressStorage } from '../lib/storage'
 
 interface Props {
   children: ComponentChildren
+  exportSnapshot?: () => Promise<string>
+  downloadFile?: (filename: string, content: string) => void
+  resetStorage?: () => Promise<void>
+  reloadPage?: () => void
 }
 
 interface State {
   error: Error | null
   busy: boolean
   statusMessage: string | null
+  statusTone: 'info' | 'success' | 'error'
+  backupExported: boolean
+  backupFilename: string | null
+  backupConfirmed: boolean
+  confirmingReset: boolean
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -17,6 +26,11 @@ export class ErrorBoundary extends Component<Props, State> {
     error: null,
     busy: false,
     statusMessage: null,
+    statusTone: 'info',
+    backupExported: false,
+    backupFilename: null,
+    backupConfirmed: false,
+    confirmingReset: false,
   }
 
   static getDerivedStateFromError(error: Error): Partial<State> {
@@ -28,49 +42,73 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleExportRaw = async () => {
-    this.setState({ busy: true, statusMessage: null })
+    this.setState({ busy: true, statusMessage: null, statusTone: 'info' })
     try {
-      const rawJson = await exportRawStorageSnapshot()
-      downloadJsonFile(`learnloop-recovery-backup-${Date.now()}.json`, rawJson)
-      this.setState({ busy: false, statusMessage: '已导出原始本地数据备份（不含 Token 与口令）。' })
-    } catch (err) {
+      const exportFn = this.props.exportSnapshot ?? exportRawStorageSnapshot
+      const downloadFn = this.props.downloadFile ?? downloadJsonFile
+      const rawJson = await exportFn()
+      const filename = `learnloop-recovery-backup-${Date.now()}.json`
+      downloadFn(filename, rawJson)
       this.setState({
         busy: false,
-        statusMessage: err instanceof Error ? err.message : '导出备份失败',
+        backupExported: true,
+        backupFilename: filename,
+        backupConfirmed: false,
+        confirmingReset: false,
+        statusTone: 'success',
+        statusMessage: `已触发原始数据备份下载（${filename}，不含 Token 与口令）。请先确认文件已妥善保存，再勾选下方确认项。`,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '导出备份失败'
+      this.setState({
+        busy: false,
+        backupExported: false,
+        backupFilename: null,
+        backupConfirmed: false,
+        confirmingReset: false,
+        statusTone: 'error',
+        statusMessage: `备份导出失败：${msg}。已中止重置，本地学习进度未被清除。`,
       })
     }
   }
 
-  private handleBackupAndReset = async () => {
-    if (
-      !window.confirm(
-        '将先导出原始数据备份文件，随后重置本地学习进度并刷新页面（保留主题与仓库设置）。确定继续吗？',
-      )
-    ) {
-      return
-    }
-    this.setState({ busy: true, statusMessage: '正在导出原始备份并重置本地进度…' })
-    let exported = false
+  private handleRequestReset = () => {
+    if (!this.state.backupExported || !this.state.backupConfirmed || this.state.busy) return
+    this.setState({ confirmingReset: true, statusMessage: null })
+  }
+
+  private handleCancelReset = () => {
+    this.setState({
+      confirmingReset: false,
+      statusTone: 'info',
+      statusMessage: '已取消重置，本地学习进度保持不变。',
+    })
+  }
+
+  private handleConfirmReset = async () => {
+    if (!this.state.backupExported || !this.state.backupConfirmed || this.state.busy) return
+    this.setState({
+      busy: true,
+      statusTone: 'info',
+      statusMessage: '正在重置本地学习进度并刷新页面…',
+    })
     try {
-      const rawJson = await exportRawStorageSnapshot()
-      downloadJsonFile(`learnloop-recovery-backup-${Date.now()}.json`, rawJson)
-      exported = true
-    } catch {
-      // Proceed with reset only after attempting raw export
-    }
-    try {
-      await resetProgressStorage()
-      // Give browsers (especially Safari/iOS) a brief grace period so the triggered download is not aborted by reload
-      if (exported) {
-        await new Promise((resolve) => window.setTimeout(resolve, 800))
-      }
-      window.location.reload()
+      const resetFn = this.props.resetStorage ?? resetProgressStorage
+      const reloadFn = this.props.reloadPage ?? (() => window.location.reload())
+      await resetFn()
+      reloadFn()
     } catch (err) {
       this.setState({
         busy: false,
+        statusTone: 'error',
         statusMessage: err instanceof Error ? err.message : '重置失败，请手动清除站点数据',
       })
     }
+  }
+
+  private handleReload = () => {
+    const reloadFn = this.props.reloadPage ?? (() => window.location.reload())
+    reloadFn()
   }
 
   render() {
@@ -78,39 +116,110 @@ export class ErrorBoundary extends Component<Props, State> {
       return this.props.children
     }
 
+    const {
+      error,
+      busy,
+      statusMessage,
+      statusTone,
+      backupExported,
+      backupFilename,
+      backupConfirmed,
+      confirmingReset,
+    } = this.state
+
     return (
-      <main className="pageWrap errorBoundaryPage" role="alert">
-        <section className="sectionCard errorStateCard">
-          <h1 className="errorStateTitle">页面渲染遇到意外异常</h1>
+      <main className="pageWrap errorBoundaryPage">
+        <section className="sectionCard errorStateCard" aria-labelledby="error-boundary-heading">
+          <h1 id="error-boundary-heading" className="errorStateTitle">
+            页面渲染遇到意外异常
+          </h1>
           <p className="errorStateDetail">
-            可能是本地缓存或导入的进度数据格式异常所致。你可以先导出原始备份文件，再安全重置进度以恢复使用。
+            可能是本地缓存或导入的进度数据格式异常所致。为防止数据丢失，请按以下两步先导出备份，确认文件保存后再重置本地进度。
           </p>
-          <pre className="errorBoundaryTrace">{this.state.error.message || 'Unknown error'}</pre>
-          {this.state.statusMessage && (
-            <p className="errorStateDetail">{this.state.statusMessage}</p>
+          <pre className="errorBoundaryTrace" role="alert">
+            {error.message || 'Unknown error'}
+          </pre>
+
+          {statusMessage && (
+            <p
+              className={`errorBoundaryStatus ${statusTone}`}
+              role={statusTone === 'error' ? 'alert' : 'status'}
+            >
+              {statusMessage}
+            </p>
           )}
+
+          <div className="errorBoundarySteps">
+            <label className={`checkboxRow errorBoundaryConfirm${!backupExported ? ' isLocked' : ''}`}>
+              <input
+                id="recovery-backup-confirmed"
+                type="checkbox"
+                checked={backupConfirmed}
+                disabled={!backupExported || busy}
+                onChange={(e) => {
+                  const checked = (e.target as HTMLInputElement).checked
+                  this.setState({
+                    backupConfirmed: checked,
+                    confirmingReset: checked ? this.state.confirmingReset : false,
+                  })
+                }}
+              />
+              <span>我已确认原始备份文件已成功下载并保存</span>
+            </label>
+          </div>
+
+          {confirmingReset && backupExported && backupConfirmed && (
+            <div
+              className="securityCallout errorBoundaryWarn"
+              role="region"
+              aria-label="重置影响范围确认"
+            >
+              <strong>重置影响范围确认：</strong>
+              确认后将永久清空本机已结算轮次、进行中草稿、错题统计、题目笔记与 AI 复盘提示词模板，并刷新页面；外观主题、同步仓库配置与 IndexedDB 中的同步密钥将被保留。请再次确认已保存备份文件{' '}
+              {backupFilename && <code>{backupFilename}</code>}。
+              <div className="errorStateActions">
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={busy}
+                  onClick={this.handleCancelReset}
+                >
+                  取消重置
+                </button>
+                <button
+                  type="button"
+                  className="btn danger"
+                  disabled={busy}
+                  onClick={this.handleConfirmReset}
+                >
+                  确认清空进度并刷新
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="errorStateActions">
             <button
               type="button"
               className="btn primary"
-              disabled={this.state.busy}
+              disabled={busy}
               onClick={this.handleExportRaw}
             >
-              导出原始数据备份
+              {backupExported ? '重新导出原始数据备份' : '1. 导出原始数据备份'}
             </button>
             <button
               type="button"
               className="btn soft"
-              disabled={this.state.busy}
-              onClick={this.handleBackupAndReset}
+              disabled={!backupExported || !backupConfirmed || busy}
+              onClick={this.handleRequestReset}
             >
-              保留备份并重置进度
+              2. 重置本地进度
             </button>
             <button
               type="button"
               className="btn ghost"
-              disabled={this.state.busy}
-              onClick={() => window.location.reload()}
+              disabled={busy}
+              onClick={this.handleReload}
             >
               刷新重试
             </button>

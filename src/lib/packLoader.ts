@@ -1,19 +1,55 @@
 import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 
+const DATA_CACHE_PREFIX = 'learnloop-pwa-data-'
 const packCache = new Map<string, SubjectPack>()
+const inFlightPacks = new Map<string, Promise<SubjectPack>>()
 let manifestCache: PackManifest | null = null
+let manifestDataStamp: string | null = null
+let inFlightManifest: Promise<PackManifest> | null = null
 
 function assertCondition(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message)
 }
 
-async function computeShortSha256(bytes: ArrayBuffer): Promise<string | null> {
+export function normalizeLineEndingsToLfBytes(
+  bytes: Uint8Array | ArrayBuffer,
+): Uint8Array<ArrayBuffer> {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  let crlfCount = 0
+  for (let i = 0; i < view.length - 1; i++) {
+    if (view[i] === 0x0d && view[i + 1] === 0x0a) {
+      crlfCount += 1
+    }
+  }
+  const out = new Uint8Array(new ArrayBuffer(view.length - crlfCount))
+  if (crlfCount === 0) {
+    out.set(view)
+    return out
+  }
+  let writeIdx = 0
+  for (let i = 0; i < view.length; i++) {
+    if (view[i] === 0x0d && i + 1 < view.length && view[i + 1] === 0x0a) {
+      continue
+    }
+    out[writeIdx++] = view[i]
+  }
+  return out
+}
+
+export async function computeShortSha256(
+  bytes: ArrayBuffer | Uint8Array,
+): Promise<string | null> {
   if (!globalThis.crypto?.subtle) return null
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+  const normalized = normalizeLineEndingsToLfBytes(bytes)
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', normalized)
   const hex = Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('')
   return hex.slice(0, 12)
+}
+
+export function getManifestDataStamp(): string | null {
+  return manifestDataStamp
 }
 
 function isSafeRelativePackPath(file: string): boolean {
@@ -135,21 +171,84 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
 
 export async function loadManifest(): Promise<PackManifest> {
   if (manifestCache) return manifestCache
-  const res = await fetch('./data/manifest.json')
-  if (!res.ok) {
-    throw new Error(`无法加载题库索引（HTTP ${res.status}）`)
-  }
-  const raw: unknown = await res.json()
-  manifestCache = validateManifest(raw)
-  return manifestCache
+  if (inFlightManifest) return inFlightManifest
+
+  inFlightManifest = (async () => {
+    const res = await fetch('./data/manifest.json')
+    if (!res.ok) {
+      throw new Error(`无法加载题库索引（HTTP ${res.status}）`)
+    }
+    const buf = await res.arrayBuffer()
+    manifestDataStamp = await computeShortSha256(buf)
+    const rawText = new TextDecoder('utf-8').decode(buf)
+    const raw: unknown = JSON.parse(rawText)
+    manifestCache = validateManifest(raw)
+    return manifestCache
+  })().finally(() => {
+    inFlightManifest = null
+  })
+
+  return inFlightManifest
 }
 
-async function fetchPackBuffer(url: string, file: string, cacheMode?: RequestCache): Promise<ArrayBuffer> {
+async function fetchPackBuffer(
+  url: string,
+  file: string,
+  cacheMode?: RequestCache,
+): Promise<ArrayBuffer> {
   const res = await fetch(url, cacheMode ? { cache: cacheMode } : undefined)
   if (!res.ok) {
     throw new Error(`无法加载题库包 ${file}（HTTP ${res.status}）`)
   }
   return res.arrayBuffer()
+}
+
+async function readFromDataCache(url: string): Promise<ArrayBuffer | null> {
+  if (!manifestDataStamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
+    return null
+  }
+  if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
+    return null
+  }
+  const baseUrl = globalThis.document?.baseURI ?? globalThis.location?.href
+  if (!baseUrl) return null
+  try {
+    const fullUrl = new URL(url, baseUrl).href
+    const cache = await caches.open(`${DATA_CACHE_PREFIX}${manifestDataStamp}`)
+    const hit = await cache.match(fullUrl, { ignoreVary: true })
+    return hit ? await hit.arrayBuffer() : null
+  } catch {
+    return null
+  }
+}
+
+async function seedDataCache(
+  url: string,
+  buffer: ArrayBuffer,
+  forceOverwrite: boolean,
+): Promise<void> {
+  if (!manifestDataStamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
+    return
+  }
+  const baseUrl = globalThis.document?.baseURI ?? globalThis.location?.href
+  if (!baseUrl) return
+  try {
+    const fullUrl = new URL(url, baseUrl).href
+    const cache = await caches.open(`${DATA_CACHE_PREFIX}${manifestDataStamp}`)
+    if (!forceOverwrite) {
+      const existing = await cache.match(fullUrl)
+      if (existing) return
+    }
+    await cache.put(
+      fullUrl,
+      new Response(buffer, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      }),
+    )
+  } catch {
+    // Best-effort SW data cache seeding; never block or fail pack loading
+  }
 }
 
 export async function loadSubjectPack(
@@ -160,40 +259,62 @@ export async function loadSubjectPack(
   const cached = packCache.get(file)
   if (cached) return cached
 
-  const url = file.startsWith('./') ? file : `./${file}`
-  let buffer = await fetchPackBuffer(url, file)
-  if (expected?.sha) {
-    let actualSha = await computeShortSha256(buffer)
-    if (actualSha && actualSha !== expected.sha) {
-      // Retry once bypassing stale HTTP/proxy cache before surfacing an integrity error
-      try {
-        const freshBuffer = await fetchPackBuffer(url, file, 'reload')
-        const freshSha = await computeShortSha256(freshBuffer)
-        if (!freshSha || freshSha === expected.sha) {
-          buffer = freshBuffer
-          actualSha = freshSha
-        } else {
-          actualSha = freshSha
+  const pending = inFlightPacks.get(file)
+  if (pending) return pending
+
+  const promise = (async () => {
+    const url = file.startsWith('./') ? file : `./${file}`
+    const cachedBuf = await readFromDataCache(url)
+    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file))
+    let reloadedFromNetwork = false
+    if (expected?.sha) {
+      let actualSha = await computeShortSha256(buffer)
+      if (actualSha && actualSha !== expected.sha) {
+        // Retry once bypassing stale HTTP/proxy cache before surfacing an integrity error
+        try {
+          const freshBuffer = await fetchPackBuffer(url, file, 'reload')
+          const freshSha = await computeShortSha256(freshBuffer)
+          if (!freshSha || freshSha === expected.sha) {
+            buffer = freshBuffer
+            actualSha = freshSha
+            reloadedFromNetwork = true
+          } else {
+            actualSha = freshSha
+          }
+        } catch {
+          // Keep original SHA mismatch error when offline or reload fails
         }
-      } catch {
-        // Keep original SHA mismatch error when offline or reload fails
+      }
+      if (actualSha && actualSha !== expected.sha) {
+        throw new Error(
+          `题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
+        )
       }
     }
-    if (actualSha && actualSha !== expected.sha) {
-      throw new Error(
-        `题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
-      )
-    }
-  }
 
-  const rawText = new TextDecoder('utf-8').decode(buffer)
-  const parsed: unknown = JSON.parse(rawText)
-  const pack = validateSubjectPack(parsed, expected)
-  packCache.set(file, pack)
-  return pack
+    const rawText = new TextDecoder('utf-8').decode(buffer)
+    const parsed: unknown = JSON.parse(rawText)
+    const pack = validateSubjectPack(parsed, expected)
+    await seedDataCache(url, buffer, reloadedFromNetwork)
+    packCache.set(file, pack)
+    return pack
+  })().finally(() => {
+    inFlightPacks.delete(file)
+  })
+
+  inFlightPacks.set(file, promise)
+  return promise
 }
 
-export function clearPackCache(): void {
+export function clearPackCache(file?: string): void {
+  if (file) {
+    packCache.delete(file)
+    inFlightPacks.delete(file)
+    return
+  }
   manifestCache = null
+  manifestDataStamp = null
+  inFlightManifest = null
   packCache.clear()
+  inFlightPacks.clear()
 }

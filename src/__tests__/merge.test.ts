@@ -327,10 +327,24 @@ describe('mergeProgress', () => {
           scopeKind: 'annual',
           mode: 'exam',
           questionIds: [1, 2],
-          currentIndex: 99,
+          currentIndex: 1,
           drafts: {
             '1': { selected: ['A'], excluded: [], note: '合法笔记', updatedAt: 900 },
-            '2': 'corrupt-draft',
+          },
+          createdAt: 800,
+          updatedAt: 900,
+        },
+        corruptActiveDraft: {
+          id: 'corruptActiveDraft',
+          subjectCode: 'fire_technical',
+          title: '草稿结构损坏',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1, 2],
+          currentIndex: 0,
+          drafts: {
+            '1': 'corrupt-draft',
           },
           createdAt: 800,
           updatedAt: 900,
@@ -424,13 +438,13 @@ describe('mergeProgress', () => {
     }
 
     const report = sanitizeProgressWithReport(raw)
-    expect(report.droppedActiveRuns).toBe(1)
+    expect(report.droppedActiveRuns).toBe(2)
     expect(report.droppedSettledRuns).toBe(1)
     expect(report.droppedDeletedIds).toBe(1)
     expect(report.droppedNotes).toBe(1)
     expect(Object.keys(report.progress.activeRuns)).toEqual(['validActive'])
     expect(report.progress.activeRuns.validActive.currentIndex).toBe(1)
-    expect(report.progress.activeRuns.validActive.drafts[2]).toBeUndefined()
+    expect(report.progress.activeRuns.validActive.drafts[1]?.note).toBe('合法笔记')
     expect(Object.keys(report.progress.settledRuns)).toEqual(['validSettled'])
     expect(report.progress.questionNotes['1']?.text).toBe('正常笔记')
   })
@@ -567,5 +581,182 @@ describe('mergeProgress', () => {
     expect(report.droppedSettledRuns).toBe(2)
     expect(report.droppedNotes).toBe(1)
     expect(Object.keys(report.progress.questionNotes)).toEqual(['903662'])
+  })
+
+  it('quarantines settled and active runs with internal consistency mismatches while keeping valid historical backups lossless', () => {
+    const validSettled = {
+      id: 'valid_multi',
+      subjectCode: 'fire_technical',
+      title: '2026年真题',
+      subtitle: '技术实务',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [1, 2, 3, 4],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct' as const,
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 2,
+          canonicalId: 2,
+          selected: ['A'],
+          correctOptionIds: ['A', 'B'],
+          outcome: 'omission' as const,
+          earnedScore: 0.5,
+          maxScore: 2,
+          note: '少选',
+          noteUpdatedAt: 100,
+        },
+        {
+          questionId: 3,
+          canonicalId: 3,
+          selected: ['C'],
+          correctOptionIds: ['A'],
+          outcome: 'wrong' as const,
+          earnedScore: 0,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 4,
+          canonicalId: 4,
+          selected: [],
+          correctOptionIds: ['B'],
+          outcome: 'skipped' as const,
+          earnedScore: 0,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1.5,
+      maxScore: 5,
+      correctCount: 1,
+      omissionCount: 1,
+      wrongCount: 1,
+      skippedCount: 1,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 200,
+    }
+
+    const baseActive = {
+      id: 'valid_active',
+      subjectCode: 'fire_technical',
+      title: '进行中',
+      subtitle: '技术实务',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [10, 20],
+      currentIndex: 1,
+      drafts: {
+        '10': { selected: ['A'], excluded: [], note: '', updatedAt: 100 },
+      },
+      createdAt: 100,
+      updatedAt: 150,
+    }
+
+    const report = sanitizeProgressWithReport({
+      schemaVersion: 1,
+      updatedAt: 1000,
+      activeRuns: {
+        valid_active: baseActive,
+        oob_index: { ...baseActive, id: 'oob_index', currentIndex: 2 },
+        float_index: { ...baseActive, id: 'float_index', currentIndex: 0.5 },
+        dup_qids: { ...baseActive, id: 'dup_qids', questionIds: [10, 10], currentIndex: 0 },
+        stray_draft: {
+          ...baseActive,
+          id: 'stray_draft',
+          drafts: { '999': { selected: ['A'], excluded: [], note: '', updatedAt: 100 } },
+        },
+      },
+      settledRuns: {
+        valid_multi: validSettled,
+        extra_item: {
+          ...validSettled,
+          id: 'extra_item',
+          questionIds: [1],
+          items: [validSettled.items[0], validSettled.items[1]],
+        },
+        dup_items: {
+          ...validSettled,
+          id: 'dup_items',
+          questionIds: [1, 2],
+          items: [validSettled.items[0], validSettled.items[0]],
+          totalScore: 2,
+          maxScore: 2,
+          correctCount: 2,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+        },
+        inflated_totals: {
+          ...validSettled,
+          id: 'inflated_totals',
+          totalScore: 999,
+          maxScore: 5,
+          correctCount: 999,
+        },
+        swapped_counts: {
+          ...validSettled,
+          id: 'swapped_counts',
+          correctCount: 2,
+          omissionCount: 0,
+        },
+        item_over_max: {
+          ...validSettled,
+          id: 'item_over_max',
+          questionIds: [1],
+          items: [{ ...validSettled.items[0], earnedScore: 5, maxScore: 1 }],
+          totalScore: 5,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+        },
+        outcome_mismatch: {
+          ...validSettled,
+          id: 'outcome_mismatch',
+          questionIds: [1],
+          items: [{ ...validSettled.items[0], outcome: 'wrong' }],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 1,
+          skippedCount: 0,
+        },
+        skipped_with_selection: {
+          ...validSettled,
+          id: 'skipped_with_selection',
+          questionIds: [4],
+          items: [{ ...validSettled.items[3], selected: ['B'], outcome: 'skipped', earnedScore: 0 }],
+          totalScore: 0,
+          maxScore: 1,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 1,
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {},
+    })
+
+    expect(Object.keys(report.progress.activeRuns)).toEqual(['valid_active'])
+    expect(report.droppedActiveRuns).toBe(4)
+    expect(Object.keys(report.progress.settledRuns)).toEqual(['valid_multi'])
+    expect(report.droppedSettledRuns).toBe(7)
+    expect(report.progress.settledRuns.valid_multi).toEqual(validSettled)
   })
 })

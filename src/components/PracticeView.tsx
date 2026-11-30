@@ -818,6 +818,7 @@ export function PracticeView({
               <button
                 type="button"
                 className="btn sm ai"
+                title="错题复盘"
                 onClick={() => copyReviewScope('wrong')}
               >
                 <SparklesIcon size={14} />
@@ -969,7 +970,18 @@ export function PracticeView({
               {currentQuestion.options.map((opt) => {
                 const stateCls = getOptionStateClass(opt.id)
                 const isSelected = currentSelected.includes(opt.id)
-                const isExcluded = !isRevealed && currentExcluded.includes(opt.id)
+                const optionStatusLabel =
+                  stateCls === 'excluded'
+                    ? '已排除'
+                    : stateCls === 'missedCorrect'
+                      ? currentQuestion.type === 'multiple_choice'
+                        ? '漏选'
+                        : '正解'
+                      : stateCls === 'correctChoice'
+                        ? '已选，正确'
+                        : stateCls === 'wrongChoice'
+                          ? '已选，错误'
+                          : ''
                 const buttonEl = (
                   <button
                     key={opt.id}
@@ -977,9 +989,9 @@ export function PracticeView({
                     className={`optBtn ${stateCls}`}
                     aria-pressed={isSelected}
                     aria-label={
-                      isExcluded
-                        ? `选项 ${opt.id}：${opt.text}（已排除）`
-                        : `选项 ${opt.id}：${opt.text}`
+                      optionStatusLabel
+                        ? `选项 ${opt.id} ${opt.text} ${optionStatusLabel}`
+                        : `选项 ${opt.id} ${opt.text}`
                     }
                     disabled={isRevealed}
                     onClick={() => handleOptionButtonClick(opt.id)}
@@ -1014,7 +1026,7 @@ export function PracticeView({
                     <button
                       type="button"
                       className="btn sm soft optZoomBtn"
-                      aria-label={`放大查看选项 ${opt.id} 配图`}
+                      aria-label={`查看选项 ${opt.id} 配图大图`}
                       onClick={(e) =>
                         setZoomOptImage({
                           src: opt.imagePath!,
@@ -1264,7 +1276,7 @@ export function PracticeView({
             type="button"
             className="btn dockGridBtn"
             onClick={() => setDrawerOpen(true)}
-            aria-label="打开答题卡"
+            aria-label={`打开答题卡 ${currentIndex + 1} / ${questions.length}`}
             aria-expanded={drawerOpen}
           >
             <GridIcon size={15} />

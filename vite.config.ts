@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite'
 import preact from '@preact/preset-vite'
 import fs from 'node:fs'
@@ -61,8 +62,14 @@ function stampServiceWorker(): Plugin {
 
       const buildStamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
       const dataAssets = collectManifestDataAssets(distDir)
-      const manifestRaw = fs.readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
-      const dataStamp = crypto.createHash('sha256').update(manifestRaw).digest('hex').slice(0, 12)
+      const manifestRaw = fs
+        .readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
+        .replace(/\r\n/g, '\n')
+      const dataStamp = crypto
+        .createHash('sha256')
+        .update(manifestRaw, 'utf-8')
+        .digest('hex')
+        .slice(0, 12)
       const buildAssets = collectDistAssets(distDir)
       const hasJs = buildAssets.some((f) => f.endsWith('.js'))
       const hasCss = buildAssets.some((f) => f.endsWith('.css'))
@@ -95,6 +102,9 @@ function stampServiceWorker(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [preact(), stampServiceWorker()],
+  test: {
+    include: ['src/**/*.test.ts'],
+  },
   build: {
     target: 'es2022',
     sourcemap: false,

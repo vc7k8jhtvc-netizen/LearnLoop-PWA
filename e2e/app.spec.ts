@@ -1,0 +1,511 @@
+import fs from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+
+async function expectNoSeriousAxeViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+  const violations = results.violations.filter(
+    (v) => v.impact === 'critical' || v.impact === 'serious',
+  )
+  expect(
+    violations,
+    violations
+      .map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html).join(' | ')}`)
+      .join('\n'),
+  ).toEqual([])
+}
+
+async function waitForSwAndAllPacksCached(page: Page) {
+  await page.waitForFunction(async () => {
+    if (!('serviceWorker' in navigator) || !('caches' in window)) return false
+    await navigator.serviceWorker.ready
+    if (!navigator.serviceWorker.controller) return false
+    const keys = await caches.keys()
+    const dataKey = keys.find((k) => k.startsWith('learnloop-pwa-data-'))
+    if (!dataKey) return false
+    const cache = await caches.open(dataKey)
+    const cachedReqs = await cache.keys()
+    const urls = cachedReqs.map((r) => r.url)
+    return (
+      urls.some((u) => u.endsWith('/data/fire_technical.json')) &&
+      urls.some((u) => u.endsWith('/data/fire_comprehensive.json'))
+    )
+  })
+}
+
+test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
+  test('home loading, single-subject failure isolation, aria-controls stability, and keyboard tabs', async ({
+    page,
+    context,
+  }) => {
+    let releaseTechnical!: () => void
+    const technicalGate = new Promise<void>((resolve) => {
+      releaseTechnical = resolve
+    })
+    let failComprehensive = true
+
+    await context.route('**/data/fire_technical.json', async (route) => {
+      await technicalGate
+      await route.continue()
+    })
+    await context.route('**/data/fire_comprehensive.json', async (route) => {
+      if (failComprehensive) {
+        await route.fulfill({ status: 500, body: 'Internal Server Error' })
+        return
+      }
+      await route.continue()
+    })
+
+    await page.goto('/')
+
+    const scopePanel = page.locator('#home-scope-panel')
+    await expect(scopePanel).toHaveCount(1)
+    await expect(scopePanel).toContainText('正在加载本地离线题库')
+    await expectNoSeriousAxeViolations(page)
+
+    releaseTechnical()
+
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+
+    // Keyboard ArrowRight / ArrowLeft / Home tab switching
+    const annualTab = page.locator('#home-scope-tab-annual')
+    const kpTab = page.locator('#home-scope-tab-kp')
+    const bankTab = page.locator('#home-scope-tab-bank')
+    await annualTab.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(kpTab).toBeFocused()
+    await expect(kpTab).toHaveAttribute('aria-selected', 'true')
+    await expect(kpTab).toHaveAttribute('tabindex', '0')
+    await expect(annualTab).toHaveAttribute('tabindex', '-1')
+
+    await page.keyboard.press('ArrowRight')
+    await expect(bankTab).toBeFocused()
+    await expect(bankTab).toHaveAttribute('aria-selected', 'true')
+
+    await page.keyboard.press('ArrowLeft')
+    await expect(kpTab).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(annualTab).toBeFocused()
+
+    // Switch to comprehensive subject (currently mocked 500) -> isolated error state inside panel
+    await page.locator('#subject-tab-fire_comprehensive').click()
+    await expect(scopePanel.locator('.errorStateCard')).toBeVisible()
+    await expect(scopePanel).toContainText('本地离线题库加载失败')
+    await expectNoSeriousAxeViolations(page)
+
+    // Recover failed subject independently
+    failComprehensive = false
+    await scopePanel.getByRole('button', { name: '重新加载题库' }).click()
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+  })
+
+  test('cold start downloads each question pack at most once and stays quiet on SW success', async ({
+    page,
+    context,
+  }) => {
+    const packResponses: Array<{ pathname: string; fromServiceWorker: boolean }> = []
+    context.on('response', (res) => {
+      const pathname = new URL(res.url()).pathname
+      if (pathname.endsWith('/fire_technical.json') || pathname.endsWith('/fire_comprehensive.json')) {
+        packResponses.push({ pathname, fromServiceWorker: res.fromServiceWorker() })
+      }
+    })
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await waitForSwAndAllPacksCached(page)
+
+    // Switching to comprehensive subject should use cache/preloaded pack without duplicate network fetch
+    await page.locator('#subject-tab-fire_comprehensive').click()
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    const techNetwork = packResponses.filter(
+      (r) => r.pathname.endsWith('/fire_technical.json') && !r.fromServiceWorker,
+    )
+    const compNetwork = packResponses.filter(
+      (r) => r.pathname.endsWith('/fire_comprehensive.json') && !r.fromServiceWorker,
+    )
+    const compSwHits = packResponses.filter(
+      (r) => r.pathname.endsWith('/fire_comprehensive.json') && r.fromServiceWorker,
+    )
+    expect(techNetwork).toHaveLength(1)
+    expect(compNetwork).toHaveLength(1)
+    expect(compSwHits.length).toBeGreaterThanOrEqual(1)
+    await expect(page.getByText('离线缓存不可用')).toHaveCount(0)
+  })
+
+  test('mobile 412x915 practice active, drawer focus restore, settled, and study revealed pass axe', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Enter 2026 exam run
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+
+    const dockGridBtn = page.locator('button.dockGridBtn')
+    await expect(dockGridBtn).toBeVisible()
+    await expect(dockGridBtn).toHaveAccessibleName(/打开答题卡.*1 \/ 100/)
+
+    const firstOption = page.locator('.optBtn').first()
+    await firstOption.click()
+    await expect(firstOption).toHaveAttribute('aria-pressed', 'true')
+    await expectNoSeriousAxeViolations(page)
+
+    // Open mobile question grid drawer and verify focus trap & restoration
+    await dockGridBtn.click()
+    const drawerDialog = page.getByRole('dialog')
+    await expect(drawerDialog).toBeVisible()
+    await expect(page.getByRole('button', { name: '关闭答题卡' })).toBeFocused()
+    await expectNoSeriousAxeViolations(page)
+
+    await page.keyboard.press('Escape')
+    await expect(drawerDialog).toBeHidden()
+    await expect(dockGridBtn).toBeFocused()
+
+    // Submit exam run (accept unanswered confirmation dialog)
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
+
+    await expect(page.locator('.settledOverview')).toBeVisible()
+    // Mobile topbar "错题复盘" button must retain accessible name even when visually hidden
+    const topReviewBtn = page.locator('header.practiceBar button.btn.ai')
+    await expect(topReviewBtn).toHaveAccessibleName('错题复盘')
+
+    // Move to question 2 (unanswered/skipped -> missedCorrect pill visible with 正解/漏选)
+    await page.locator('footer.mobileDock').getByRole('button', { name: '下一题' }).click()
+    const missedOption = page.locator('.optBtn.missedCorrect').first()
+    await expect(missedOption).toBeVisible()
+    await expect(missedOption).toHaveAccessibleName(/正解|漏选/)
+    await expectNoSeriousAxeViolations(page)
+
+    // Return home, switch to study mode, reveal answer & run axe
+    await page.locator('button.practiceBackBtn').click()
+    await page.getByRole('button', { name: '逐题看' }).click()
+    await page.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
+
+    await page.locator('.optBtn').first().click()
+    await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
+    await expect(page.locator('.resultPanel')).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+  })
+
+  test('settings backup export/import quarantines inconsistent runs and falls back cleanly without IndexedDB', async ({
+    browser,
+    page,
+  }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Navigate to settings
+    await page.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+
+    // Export backup and validate payload
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: '导出进度备份' }).click(),
+    ])
+    const downloadPath = await download.path()
+    expect(downloadPath).toBeTruthy()
+    const exportedJson = JSON.parse(await fs.readFile(downloadPath!, 'utf-8')) as {
+      schemaVersion: number
+    }
+    expect(exportedJson.schemaVersion).toBe(1)
+
+    // Import backup containing 1 valid settled run + 1 inconsistent settled run
+    const syntheticBackup = {
+      schemaVersion: 1,
+      updatedAt: 2000,
+      activeRuns: {},
+      settledRuns: {
+        e2e_valid_run: {
+          id: 'e2e_valid_run',
+          subjectCode: 'fire_technical',
+          title: 'E2E 合法历史记录',
+          subtitle: '技术实务',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [903662],
+          items: [
+            {
+              questionId: 903662,
+              canonicalId: 903662,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 1000,
+          settledAt: 1500,
+          updatedAt: 1500,
+        },
+        e2e_corrupt_run: {
+          id: 'e2e_corrupt_run',
+          subjectCode: 'fire_technical',
+          title: 'E2E 畸形作弊记录',
+          subtitle: '技术实务',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [903662],
+          items: [
+            {
+              questionId: 903662,
+              canonicalId: 903662,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+            {
+              questionId: 903663,
+              canonicalId: 903663,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 999,
+          maxScore: 1,
+          correctCount: 999,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 1000,
+          settledAt: 1600,
+          updatedAt: 1600,
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {},
+    }
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'synthetic-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(syntheticBackup), 'utf-8'),
+    })
+    await expect(page.locator('.toast')).toContainText('1 条格式异常条目被自动隔离跳过')
+
+    await page.locator('nav.desktopNav').getByRole('button', { name: '记录' }).click()
+    await expect(page.getByText('E2E 合法历史记录')).toBeVisible()
+    await expect(page.getByText('E2E 畸形作弊记录')).toHaveCount(0)
+
+    // Fresh context simulating private browsing where IndexedDB throws SecurityError
+    const noIdbContext = await browser.newContext()
+    await noIdbContext.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', {
+        configurable: true,
+        get: () => ({
+          open: () => {
+            const req = {
+              result: null,
+              error: new DOMException('Access denied', 'SecurityError'),
+              onupgradeneeded: null as (() => void) | null,
+              onsuccess: null as (() => void) | null,
+              onerror: null as (() => void) | null,
+              onblocked: null as (() => void) | null,
+            }
+            queueMicrotask(() => req.onerror?.())
+            return req
+          },
+        }),
+      })
+    })
+
+    const noIdbPage = await noIdbContext.newPage()
+    await noIdbPage.goto('/')
+    await noIdbPage.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+
+    await noIdbPage.getByRole('button', { name: /逐题即看/ }).click()
+    await noIdbPage.getByRole('button', { name: '自定义同步仓库' }).click()
+    await noIdbPage.locator('#gh-branch').fill('private-sync')
+    await noIdbPage.getByRole('button', { name: '保存配置' }).click()
+    await expect(noIdbPage.locator('.toast')).toContainText('仓库配置已保存到本机')
+
+    // Reload with IDB still blocked: non-secret preferences & repo settings persist
+    await noIdbPage.reload()
+    await noIdbPage.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await expect(noIdbPage.getByRole('button', { name: /逐题即看/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await noIdbPage.getByRole('button', { name: '自定义同步仓库' }).click()
+    await expect(noIdbPage.locator('#gh-branch')).toHaveValue('private-sync')
+
+    // Attempt to save secret credentials when IDB is blocked -> explicit error, never stored in localStorage
+    await noIdbPage.locator('#gh-token').fill('github_pat_e2e_secret')
+    await noIdbPage.locator('#sync-passphrase').fill('SecretPass#2026')
+    await noIdbPage.getByRole('button', { name: '保存配置' }).click()
+    await expect(noIdbPage.locator('.toast')).toContainText('IndexedDB')
+    await expect(noIdbPage.locator('.statusPill').first()).toHaveText('仅本地存储')
+
+    const lsDump = await noIdbPage.evaluate(() => JSON.stringify(localStorage))
+    expect(lsDump).not.toContain('github_pat_e2e_secret')
+    expect(lsDump).not.toContain('SecretPass#2026')
+
+    await noIdbContext.close()
+  })
+
+  test('supports offline cold reload after Service Worker precache completes', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await waitForSwAndAllPacksCached(page)
+
+    await context.setOffline(true)
+    await page.reload()
+
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await page.locator('#subject-tab-fire_comprehensive').click()
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+  })
+
+  test('surfaces visible warning when Service Worker registration is rejected while preserving online study', async ({
+    browser,
+  }) => {
+    const blockedSwContext = await browser.newContext()
+    await blockedSwContext.addInitScript(() => {
+      if ('serviceWorker' in navigator) {
+        Object.defineProperty(navigator.serviceWorker, 'register', {
+          configurable: true,
+          value: () => Promise.reject(new Error('Blocked by policy')),
+        })
+      }
+    })
+
+    const page = await blockedSwContext.newPage()
+    await page.goto('/')
+
+    await expect(page.locator('.toast')).toContainText('离线缓存不可用')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Online practice continues to work normally
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+    await page.locator('button.practiceBackBtn').click()
+
+    // Settings page also surfaces the offline-unavailable explanation
+    await page.locator('nav.desktopNav').getByRole('button', { name: '设置' }).click()
+    await expect(page.getByText('离线缓存不可用：Blocked by policy')).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+
+    await blockedSwContext.close()
+  })
+
+  test('ErrorBoundary two-step recovery handles export failure, cancel, and confirmed reset', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Seed genuine user progress in localStorage
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await page.locator('.optBtn').first().click()
+    await page.waitForFunction(() => Boolean(localStorage.getItem('learnloop:progress-v1')))
+    await page.locator('button.practiceBackBtn').click()
+
+    const savedBeforeCrash = await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))
+    expect(savedBeforeCrash).toBeTruthy()
+
+    // Arm a one-shot render exception inside HomeView, restoring Math.round immediately so ErrorBoundary renders
+    await page.evaluate(() => {
+      const origRound = Math.round
+      let armed = true
+      Math.round = (x: number) => {
+        if (armed) {
+          armed = false
+          Math.round = origRound
+          throw new Error('E2E_SIMULATED_RENDER_CRASH')
+        }
+        return origRound(x)
+      }
+    })
+    await page.locator('#subject-tab-fire_comprehensive').click()
+
+    await expect(page.getByRole('heading', { name: '页面渲染遇到意外异常' })).toBeVisible()
+    await expect(page.getByText('E2E_SIMULATED_RENDER_CRASH')).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+
+    const confirmCheckbox = page.locator('#recovery-backup-confirmed')
+    const resetBtn = page.getByRole('button', { name: /重置本地进度/ })
+    await expect(confirmCheckbox).toBeDisabled()
+    await expect(resetBtn).toBeDisabled()
+
+    // Failure path: backup export fails -> reset aborted & local progress preserved
+    await page.evaluate(() => {
+      const w = window as unknown as { __origCreateObjectURL?: typeof URL.createObjectURL }
+      w.__origCreateObjectURL = URL.createObjectURL.bind(URL)
+      URL.createObjectURL = () => {
+        throw new Error('Disk full')
+      }
+    })
+    await page.getByRole('button', { name: /导出原始数据备份/ }).click()
+    await expect(page.locator('.errorBoundaryStatus.error')).toContainText('Disk full')
+    await expect(confirmCheckbox).toBeDisabled()
+    await expect(resetBtn).toBeDisabled()
+    expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBe(
+      savedBeforeCrash,
+    )
+
+    // Restore download + test export without confirmation, then cancel path
+    await page.evaluate(() => {
+      const w = window as unknown as { __origCreateObjectURL?: typeof URL.createObjectURL }
+      if (w.__origCreateObjectURL) {
+        URL.createObjectURL = w.__origCreateObjectURL
+      }
+    })
+
+    const [backupDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /导出原始数据备份/ }).click(),
+    ])
+    expect(backupDownload.suggestedFilename()).toContain('learnloop-recovery-backup-')
+
+    // Reset button remains disabled until user explicitly confirms download
+    await expect(confirmCheckbox).toBeEnabled()
+    await expect(resetBtn).toBeDisabled()
+
+    await confirmCheckbox.check()
+    await expect(resetBtn).toBeEnabled()
+    await resetBtn.click()
+
+    const warnRegion = page.getByRole('region', { name: '重置影响范围确认' })
+    await expect(warnRegion).toBeVisible()
+    await warnRegion.getByRole('button', { name: '取消重置' }).click()
+    await expect(warnRegion).toBeHidden()
+    expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBe(
+      savedBeforeCrash,
+    )
+
+    // Success path: confirm reset -> clears local progress and reloads cleanly
+    await resetBtn.click()
+    await warnRegion.getByRole('button', { name: '确认清空进度并刷新' }).click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBeNull()
+  })
+})

@@ -344,16 +344,28 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
   if (!VALID_SCOPES.has(raw.scopeKind as RunScopeKind)) return null
   if (!VALID_MODES.has(raw.mode as PracticeMode)) return null
   if (!isPositiveIntArray(raw.questionIds) || raw.questionIds.length === 0) return null
-  if (!isFiniteNum(raw.currentIndex) || raw.currentIndex < 0) return null
+  const questionIdSet = new Set(raw.questionIds)
+  if (questionIdSet.size !== raw.questionIds.length) return null
+  if (
+    typeof raw.currentIndex !== 'number' ||
+    !Number.isInteger(raw.currentIndex) ||
+    raw.currentIndex < 0 ||
+    raw.currentIndex >= raw.questionIds.length
+  ) {
+    return null
+  }
   if (!isFiniteNum(raw.createdAt) || !isFiniteNum(raw.updatedAt)) return null
   if (!isPlainObject(raw.drafts)) return null
 
   const drafts: Record<number, DraftItem> = {}
   for (const [k, v] of Object.entries(raw.drafts)) {
     const qid = Number(k)
-    if (!Number.isInteger(qid) || qid <= 0) continue
+    if (!Number.isInteger(qid) || qid <= 0 || String(qid) !== k || !questionIdSet.has(qid)) {
+      return null
+    }
     const cleanDraft = validateDraftItem(v)
-    if (cleanDraft) drafts[qid] = cleanDraft
+    if (!cleanDraft) return null
+    drafts[qid] = cleanDraft
   }
 
   return {
@@ -366,10 +378,30 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
     ...(typeof raw.isFullPaper === 'boolean' ? { isFullPaper: raw.isFullPaper } : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
-    currentIndex: Math.min(Math.floor(raw.currentIndex), raw.questionIds.length - 1),
+    currentIndex: raw.currentIndex,
     drafts,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+  }
+}
+
+const SCORE_EPSILON = 1e-6
+
+function isOutcomeConsistentWithScore(
+  outcome: QuestionOutcome,
+  selectedCount: number,
+  earnedScore: number,
+  maxScore: number,
+): boolean {
+  switch (outcome) {
+    case 'correct':
+      return selectedCount > 0 && Math.abs(earnedScore - maxScore) <= SCORE_EPSILON
+    case 'omission':
+      return selectedCount > 0 && earnedScore > 0 && earnedScore < maxScore - SCORE_EPSILON
+    case 'wrong':
+      return selectedCount > 0 && Math.abs(earnedScore) <= SCORE_EPSILON
+    case 'skipped':
+      return selectedCount === 0 && Math.abs(earnedScore) <= SCORE_EPSILON
   }
 }
 
@@ -378,14 +410,26 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   if (!Number.isInteger(raw.questionId) || (raw.questionId as number) <= 0) return null
   if (!Number.isInteger(raw.canonicalId) || (raw.canonicalId as number) <= 0) return null
   if (!isStringArray(raw.selected) || !isStringArray(raw.correctOptionIds)) return null
+  if (raw.correctOptionIds.length === 0) return null
   if (!VALID_OUTCOMES.has(raw.outcome as QuestionOutcome)) return null
   if (
     !isFiniteNum(raw.earnedScore) ||
     raw.earnedScore < 0 ||
     !isFiniteNum(raw.maxScore) ||
     raw.maxScore <= 0 ||
+    raw.earnedScore > raw.maxScore + SCORE_EPSILON ||
     !isFiniteNum(raw.noteUpdatedAt) ||
     raw.noteUpdatedAt < 0
+  ) {
+    return null
+  }
+  if (
+    !isOutcomeConsistentWithScore(
+      raw.outcome as QuestionOutcome,
+      raw.selected.length,
+      raw.earnedScore,
+      raw.maxScore,
+    )
   ) {
     return null
   }
@@ -421,19 +465,25 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
   if (!VALID_SCOPES.has(raw.scopeKind as RunScopeKind)) return null
   if (!VALID_MODES.has(raw.mode as PracticeMode)) return null
   if (!isPositiveIntArray(raw.questionIds) || raw.questionIds.length === 0) return null
-  if (!Array.isArray(raw.items)) return null
+  const questionIdSet = new Set(raw.questionIds)
+  if (questionIdSet.size !== raw.questionIds.length) return null
+  if (!Array.isArray(raw.items) || raw.items.length !== raw.questionIds.length) return null
   if (
     !isFiniteNum(raw.totalScore) ||
     raw.totalScore < 0 ||
     !isFiniteNum(raw.maxScore) ||
     raw.maxScore < 0 ||
-    !isFiniteNum(raw.correctCount) ||
+    typeof raw.correctCount !== 'number' ||
+    !Number.isInteger(raw.correctCount) ||
     raw.correctCount < 0 ||
-    !isFiniteNum(raw.omissionCount) ||
+    typeof raw.omissionCount !== 'number' ||
+    !Number.isInteger(raw.omissionCount) ||
     raw.omissionCount < 0 ||
-    !isFiniteNum(raw.wrongCount) ||
+    typeof raw.wrongCount !== 'number' ||
+    !Number.isInteger(raw.wrongCount) ||
     raw.wrongCount < 0 ||
-    !isFiniteNum(raw.skippedCount) ||
+    typeof raw.skippedCount !== 'number' ||
+    !Number.isInteger(raw.skippedCount) ||
     raw.skippedCount < 0 ||
     !isFiniteNum(raw.startedAt) ||
     !isFiniteNum(raw.settledAt) ||
@@ -443,10 +493,45 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
   }
 
   const items: SettledItem[] = []
+  const seenItemQids = new Set<number>()
+  let sumEarned = 0
+  let sumMax = 0
+  let actualCorrect = 0
+  let actualOmission = 0
+  let actualWrong = 0
+  let actualSkipped = 0
+
   for (const rawItem of raw.items) {
     const clean = validateSettledItem(rawItem)
     if (!clean) return null
+    if (!questionIdSet.has(clean.questionId) || seenItemQids.has(clean.questionId)) {
+      return null
+    }
+    seenItemQids.add(clean.questionId)
+    sumEarned += clean.earnedScore
+    sumMax += clean.maxScore
+    if (clean.outcome === 'correct') actualCorrect += 1
+    else if (clean.outcome === 'omission') actualOmission += 1
+    else if (clean.outcome === 'wrong') actualWrong += 1
+    else actualSkipped += 1
     items.push(clean)
+  }
+
+  if (seenItemQids.size !== questionIdSet.size) return null
+  if (
+    raw.correctCount !== actualCorrect ||
+    raw.omissionCount !== actualOmission ||
+    raw.wrongCount !== actualWrong ||
+    raw.skippedCount !== actualSkipped
+  ) {
+    return null
+  }
+  if (
+    Math.abs(raw.totalScore - sumEarned) > SCORE_EPSILON ||
+    Math.abs(raw.maxScore - sumMax) > SCORE_EPSILON ||
+    raw.totalScore > raw.maxScore + SCORE_EPSILON
+  ) {
+    return null
   }
 
   return {

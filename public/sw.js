@@ -29,7 +29,7 @@ async function precacheDataPacks() {
   const dataCache = await caches.open(DATA_CACHE_NAME)
   await Promise.all(
     DATA_ASSETS.map(async (asset) => {
-      const existing = await dataCache.match(asset)
+      const existing = await dataCache.match(asset, { ignoreVary: true })
       if (!existing) {
         await dataCache.add(asset)
       }
@@ -87,7 +87,11 @@ self.addEventListener('fetch', (event) => {
         .catch(() =>
           caches
             .open(CACHE_NAME)
-            .then((cache) => cache.match('./index.html').then((r) => r || cache.match('./')))
+            .then((cache) =>
+              cache
+                .match('./index.html', { ignoreVary: true })
+                .then((r) => r || cache.match('./', { ignoreVary: true })),
+            )
             .then((r) => r || offlineResponse()),
         ),
     )
@@ -101,7 +105,7 @@ self.addEventListener('fetch', (event) => {
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
     event.respondWith(
       caches.open(targetCacheName).then((cache) =>
-        cache.match(request).then((cached) => {
+        cache.match(request, { ignoreVary: true }).then((cached) => {
           if (cached && !forceReload) {
             return cached
           }
@@ -123,7 +127,7 @@ self.addEventListener('fetch', (event) => {
   // Build assets & icons: cache-first scoped to CACHE_NAME, populate cache on miss
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.match(request).then((cached) => {
+      cache.match(request, { ignoreVary: true }).then((cached) => {
         if (cached) return cached
         return fetch(request)
           .then((res) => {

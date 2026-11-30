@@ -6,11 +6,16 @@ import type {
   SyncableProgress,
   ThemeMode,
 } from '../types'
-import { MIN_SYNC_PASSPHRASE_LENGTH, isValidSyncPassphrase } from '../lib/crypto'
+import {
+  MIN_SYNC_PASSPHRASE_LENGTH,
+  isValidSyncPassphrase,
+  normalizeSyncPassphrase,
+} from '../lib/crypto'
 import { downloadJsonFile } from '../lib/download'
 import { DEFAULT_PROMPT_TEMPLATE } from '../lib/prompt'
 import { testGitHubConnection } from '../lib/githubSync'
 import { sanitizeProgressWithReport } from '../lib/merge'
+import type { SwStatus } from '../lib/swRegister'
 import {
   ChevronDownIcon,
   CloudIcon,
@@ -29,8 +34,12 @@ interface Props {
   syncCredentials: SyncCredentials
   progress: SyncableProgress
   syncing: boolean
-  onUpdateSettings: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => void
-  onUpdateCredentials: (next: SyncCredentials) => void
+  swStatus?: SwStatus
+  onRetrySw?: () => void
+  onUpdateSettings: (
+    updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
+  ) => Promise<boolean>
+  onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
   onUpdatePromptTemplate: (text: string) => void
   onImportProgress: (imported: SyncableProgress) => void
@@ -67,6 +76,8 @@ export function SettingsView({
   syncCredentials,
   progress,
   syncing,
+  swStatus = { state: 'idle' },
+  onRetrySw,
   onUpdateSettings,
   onUpdateCredentials,
   onSyncNow,
@@ -113,12 +124,17 @@ export function SettingsView({
   const draftPassphraseValid = isValidSyncPassphrase(credForm.syncPassphrase)
 
   function handleSelectTheme(theme: ThemeMode) {
-    onUpdateSettings((prev) => ({ ...prev, theme }))
+    void onUpdateSettings((prev) => ({ ...prev, theme }))
   }
 
-  function handleSelectDefaultMode(mode: PracticeMode) {
-    onUpdateSettings((prev) => ({ ...prev, defaultMode: mode }))
-    onNotify(mode === 'study' ? '默认已切换为「逐题即看」模式' : '默认已切换为「模考交卷」模式', 'info')
+  async function handleSelectDefaultMode(mode: PracticeMode) {
+    const ok = await onUpdateSettings((prev) => ({ ...prev, defaultMode: mode }))
+    if (ok) {
+      onNotify(
+        mode === 'study' ? '默认已切换为「逐题即看」模式' : '默认已切换为「模考交卷」模式',
+        'info',
+      )
+    }
   }
 
   function buildNormalizedSyncPatch(): SyncConfigForm {
@@ -131,14 +147,9 @@ export function SettingsView({
     }
   }
 
-  function handleSaveSyncSettings() {
+  async function handleSaveSyncSettings() {
     const patch = buildNormalizedSyncPatch()
-    const cleanCreds: SyncCredentials = {
-      githubToken: credForm.githubToken.trim(),
-      syncPassphrase: credForm.syncPassphrase,
-    }
-
-    if (cleanCreds.syncPassphrase.length > 0 && !draftPassphraseValid) {
+    if (credForm.syncPassphrase.length > 0 && !draftPassphraseValid) {
       onNotify(
         `同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`,
         'error',
@@ -146,12 +157,28 @@ export function SettingsView({
       return
     }
 
-    onUpdateSettings((prev) => ({ ...prev, ...patch }))
-    onUpdateCredentials(cleanCreds)
-    setSyncForm(patch)
-    setCredForm(cleanCreds)
-    setSyncDirty(false)
-    setCredDirty(false)
+    const cleanCreds: SyncCredentials = {
+      githubToken: credForm.githubToken.trim(),
+      syncPassphrase: normalizeSyncPassphrase(credForm.syncPassphrase),
+    }
+
+    const [settingsOk, credsOk] = await Promise.all([
+      onUpdateSettings((prev) => ({ ...prev, ...patch })),
+      onUpdateCredentials(cleanCreds),
+    ])
+
+    if (settingsOk) {
+      setSyncForm(patch)
+      setSyncDirty(false)
+    }
+    if (credsOk) {
+      setCredForm(cleanCreds)
+      setCredDirty(false)
+    }
+
+    if (!settingsOk || !credsOk) {
+      return
+    }
 
     if (cleanCreds.githubToken && cleanCreds.syncPassphrase) {
       onNotify('配置与加密密钥已保存到本机 IndexedDB，后续无需重复输入', 'success')
@@ -170,12 +197,14 @@ export function SettingsView({
     onSyncNow()
   }
 
-  function handleClearSavedCredentials() {
+  async function handleClearSavedCredentials() {
     const empty: SyncCredentials = { githubToken: '', syncPassphrase: '' }
-    setCredForm(empty)
-    setCredDirty(false)
-    onUpdateCredentials(empty)
-    onNotify('已从本机清除 GitHub Token 与加密口令', 'info')
+    const ok = await onUpdateCredentials(empty)
+    if (ok) {
+      setCredForm(empty)
+      setCredDirty(false)
+      onNotify('已从本机清除 GitHub Token 与加密口令', 'info')
+    }
   }
 
   async function handleTestConnection() {
@@ -183,7 +212,7 @@ export function SettingsView({
     const candidateSettings: LocalSettings = { ...settings, ...patch }
     const candidateCreds: SyncCredentials = {
       githubToken: credForm.githubToken.trim(),
-      syncPassphrase: credForm.syncPassphrase,
+      syncPassphrase: normalizeSyncPassphrase(credForm.syncPassphrase),
     }
 
     setTesting(true)
@@ -368,7 +397,7 @@ export function SettingsView({
 
           <div className="fieldGroup">
             <label htmlFor="sync-passphrase">
-              客户端加密口令（至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位，双端一致）
+              客户端加密口令（至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位，自动忽略首尾空白）
             </label>
             <input
               id="sync-passphrase"
@@ -380,7 +409,7 @@ export function SettingsView({
                 setCredDirty(true)
                 setCredForm({ ...credForm, syncPassphrase: (e.target as HTMLInputElement).value })
               }}
-              placeholder="双端需一致，丢失将无法解密远端密文"
+              placeholder="双端需一致（首尾空格自动忽略），丢失将无法解密"
             />
           </div>
         </div>
@@ -471,7 +500,7 @@ export function SettingsView({
             3. Permissions → Repository permissions → <code>Contents</code> 设为{' '}
             <code>Read and write</code>（建议设置较短有效期）。
             <br />
-            4. 粘贴 PAT 并设置至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位的加密口令（双端保持一致），点击「保存配置」即可长期使用。
+            4. 粘贴 PAT 并设置至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位的加密口令（双端保持一致，自动忽略首尾空白），点击「保存配置」即可长期使用。
           </div>
         )}
 
@@ -584,10 +613,33 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* Section 4: Local Backup */}
+      {/* Section 4: Local Backup & Offline Cache */}
       <section className="sectionCard">
-        <h2 className="sectionTitle">本地数据备份</h2>
+        <div className="sectionHeadRow">
+          <h2 className="sectionTitle">本地数据备份与离线缓存</h2>
+          {swStatus.state === 'registered' && (
+            <span className="statusPill connected">离线缓存已就绪</span>
+          )}
+          {(swStatus.state === 'failed' || swStatus.state === 'unsupported') && (
+            <span className="statusPill">离线缓存不可用</span>
+          )}
+        </div>
         <p className="sectionSub">所有做题记录默认保存在浏览器离线数据库中，随时可导出或无损合并。</p>
+
+        {(swStatus.state === 'failed' || swStatus.state === 'unsupported') && (
+          <div className="securityCallout" role="status">
+            <strong>离线缓存不可用：</strong>
+            {swStatus.reason}。你仍可正常在线刷题和同步记录，但断网后无法离线加载题库。
+            {swStatus.state === 'failed' && onRetrySw && (
+              <div className="settingsActions" style={{ marginTop: 10 }}>
+                <button type="button" className="btn sm soft" onClick={onRetrySw}>
+                  <RefreshIcon size={14} />
+                  <span>重新检测离线缓存</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="dataStatsRow">
           <div className="dataStatChip">

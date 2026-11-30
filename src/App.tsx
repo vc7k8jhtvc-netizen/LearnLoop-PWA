@@ -14,7 +14,7 @@ import type {
   SyncableProgress,
   ThemeMode,
 } from './types'
-import { isValidSyncPassphrase } from './lib/crypto'
+import { isValidSyncPassphrase, normalizeSyncPassphrase } from './lib/crypto'
 import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
@@ -31,6 +31,12 @@ import { clearPackCache, loadManifest, loadSubjectPack } from './lib/packLoader'
 import { buildSubjectStats } from './lib/stats'
 import { normalizeOptionIds, scoreQuestion } from './lib/scoring'
 import { RemotePlaintextError, syncWithGitHub } from './lib/githubSync'
+import {
+  getSwStatus,
+  registerAppServiceWorker,
+  subscribeSwStatus,
+  type SwStatus,
+} from './lib/swRegister'
 import { HomeView } from './components/HomeView'
 import { PracticeView } from './components/PracticeView'
 import { HistoryView } from './components/HistoryView'
@@ -65,11 +71,12 @@ export function App() {
   const [subjects, setSubjects] = useState<ManifestSubject[]>([])
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
   const [packs, setPacks] = useState<Record<string, SubjectPack>>({})
-  const [loadingPack, setLoadingPack] = useState<boolean>(true)
+  const [loadingManifest, setLoadingManifest] = useState<boolean>(true)
+  const [loadingSubjects, setLoadingSubjects] = useState<Record<string, boolean>>({})
   const [initError, setInitError] = useState<string | null>(null)
-  const [packError, setPackError] = useState<string | null>(null)
   const [packErrors, setPackErrors] = useState<Record<string, string>>({})
   const [retryNonce, setRetryNonce] = useState(0)
+  const [swStatus, setSwStatus] = useState<SwStatus>(() => getSwStatus())
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
   const [settings, setSettings] = useState<LocalSettings>(DEFAULT_LOCAL_SETTINGS)
@@ -90,6 +97,14 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null)
   const syncingRef = useRef(false)
   const pendingResyncRef = useRef<{ silent: boolean } | null>(null)
+  const swTriggeredRef = useRef(false)
+  const notifiedSwFailureRef = useRef<string | null>(null)
+  const currentSubjectCodeRef = useRef(currentSubjectCode)
+  currentSubjectCodeRef.current = currentSubjectCode
+  const packsRef = useRef(packs)
+  packsRef.current = packs
+  const loadingSubjectsRef = useRef(loadingSubjects)
+  loadingSubjectsRef.current = loadingSubjects
   const progressRef = useRef(progress)
   progressRef.current = progress
   const settingsRef = useRef(settings)
@@ -132,11 +147,30 @@ export function App() {
     })
   }, [])
 
-  const notify = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
-    setToast({ msg, tone })
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600)
-  }, [])
+  const notify = useCallback(
+    (msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
+      setToast({ msg, tone })
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    return subscribeSwStatus((next) => {
+      setSwStatus(next)
+      if (next.state === 'failed' && notifiedSwFailureRef.current !== next.reason) {
+        notifiedSwFailureRef.current = next.reason
+        notify(
+          '离线缓存不可用：当前仍可在线刷题，但断网后无法离线使用（详情见设置）',
+          'error',
+          6000,
+        )
+      } else if (next.state === 'registered') {
+        notifiedSwFailureRef.current = null
+      }
+    })
+  }, [notify])
 
   // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
   useEffect(() => {
@@ -171,78 +205,211 @@ export function App() {
     }
   }, [notify])
 
-  // Step 2: Load offline question manifest & packs independently so retries never overwrite local state
+  const loadSingleSubject = useCallback(
+    async (
+      subject: ManifestSubject,
+      opts?: { silentError?: boolean; isMounted?: () => boolean },
+    ): Promise<SubjectPack | null> => {
+      const existing = packsRef.current[subject.code]
+      if (existing) return existing
+      if (loadingSubjectsRef.current[subject.code]) return null
+
+      loadingSubjectsRef.current = { ...loadingSubjectsRef.current, [subject.code]: true }
+      setLoadingSubjects(loadingSubjectsRef.current)
+      setPackErrors((prev) => {
+        if (!(subject.code in prev)) return prev
+        const next = { ...prev }
+        delete next[subject.code]
+        return next
+      })
+
+      try {
+        const pack = await loadSubjectPack(subject.file, subject)
+        if (opts?.isMounted && !opts.isMounted()) return null
+        packsRef.current = { ...packsRef.current, [subject.code]: pack }
+        setPacks((prev) => ({ ...prev, [subject.code]: pack }))
+        return pack
+      } catch (err) {
+        if (opts?.isMounted && !opts.isMounted()) return null
+        const msg =
+          err instanceof Error ? err.message : `离线题库（${subject.shortName}）加载失败`
+        setPackErrors((prev) => ({ ...prev, [subject.code]: msg }))
+        if (!opts?.silentError && currentSubjectCodeRef.current === subject.code) {
+          notify(msg, 'error')
+        }
+        return null
+      } finally {
+        if (!opts?.isMounted || opts.isMounted()) {
+          const next = { ...loadingSubjectsRef.current }
+          delete next[subject.code]
+          loadingSubjectsRef.current = next
+          setLoadingSubjects(next)
+        }
+      }
+    },
+    [notify],
+  )
+
+  // Step 2: Load manifest & active subject first, coordinate SW precache, then idle-load remaining packs
   useEffect(() => {
     let cancelled = false
+    let idleKind: 'idle' | 'timeout' | null = null
+    let idleId: number | null = null
+
+    const waitForSwReadyOrFail = async (): Promise<void> => {
+      if (!import.meta.env.PROD) return
+      if (!swTriggeredRef.current) {
+        swTriggeredRef.current = true
+        await registerAppServiceWorker()
+      }
+      const status = getSwStatus()
+      if (status.state !== 'registered') return
+      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+      if (navigator.serviceWorker.controller) return
+      await new Promise<void>((resolve) => {
+        let done = false
+        const sw = navigator.serviceWorker
+        const finish = () => {
+          if (done) return
+          done = true
+          window.clearTimeout(timer)
+          sw.removeEventListener('controllerchange', onControllerChange)
+          unsub()
+          resolve()
+        }
+        const onControllerChange = () => {
+          if (sw.controller) finish()
+        }
+        const timer = window.setTimeout(finish, 4000)
+        const unsub = subscribeSwStatus((s) => {
+          if (s.state === 'failed' || s.state === 'unsupported') finish()
+        })
+        sw.addEventListener('controllerchange', onControllerChange)
+        sw.ready.then(() => {
+          if (sw.controller) finish()
+        }, finish)
+      })
+    }
+
+    const scheduleIdle = (task: () => void) => {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      }
+      if (typeof win.requestIdleCallback === 'function') {
+        idleKind = 'idle'
+        idleId = win.requestIdleCallback(task, { timeout: 2500 })
+      } else {
+        idleKind = 'timeout'
+        idleId = window.setTimeout(task, 1200)
+      }
+    }
 
     async function loadPacks() {
-      let manifest: PackManifest
+      let manifest: PackManifest | null = null
+      let primarySubject: ManifestSubject | undefined
+
       try {
         setInitError(null)
-        setPackError(null)
         setPackErrors({})
-        setLoadingPack(true)
+        setLoadingManifest(true)
         manifest = await loadManifest()
         if (cancelled) return
         setSubjects(manifest.subjects)
+        const activeCode = currentSubjectCodeRef.current
         const firstCode = manifest.subjects[0]?.code ?? 'fire_technical'
-        setCurrentSubjectCode((prev) =>
-          manifest.subjects.some((s) => s.code === prev) ? prev : firstCode,
-        )
+        const resolvedCode = manifest.subjects.some((s) => s.code === activeCode)
+          ? activeCode
+          : firstCode
+        currentSubjectCodeRef.current = resolvedCode
+        setCurrentSubjectCode(resolvedCode)
+        primarySubject =
+          manifest.subjects.find((s) => s.code === resolvedCode) ?? manifest.subjects[0]
       } catch (err) {
         if (!cancelled) {
           const msg = err instanceof Error ? err.message : '题库索引加载失败'
           setInitError(msg)
-          setPackError(msg)
-          setLoadingPack(false)
+          setLoadingManifest(false)
           notify(msg, 'error')
         }
+        await waitForSwReadyOrFail()
         return
       }
 
-      const settled = await Promise.allSettled(
-        manifest.subjects.map(async (s) => [s.code, await loadSubjectPack(s.file, s)] as const),
-      )
+      if (primarySubject) {
+        const primaryPromise = loadSingleSubject(primarySubject, { isMounted: () => !cancelled })
+        setLoadingManifest(false)
+        await primaryPromise
+      } else {
+        setLoadingManifest(false)
+      }
+
       if (cancelled) return
 
-      const nextPacks: Record<string, SubjectPack> = {}
-      const nextErrors: Record<string, string> = {}
-      settled.forEach((entry, idx) => {
-        const sub = manifest.subjects[idx]
-        if (entry.status === 'fulfilled') {
-          const [code, pack] = entry.value
-          nextPacks[code] = pack
-        } else {
-          const reason = entry.reason
-          nextErrors[sub.code] =
-            reason instanceof Error ? reason.message : `离线题库（${sub.shortName}）加载失败`
-        }
-      })
+      // Wait until SW finishes precaching remaining subjects before idle page fetch avoids duplicate download
+      await waitForSwReadyOrFail()
+      if (cancelled || !manifest) return
 
-      setPacks(nextPacks)
-      setPackErrors(nextErrors)
-      const firstErr = Object.values(nextErrors)[0] ?? null
-      setPackError(firstErr)
-      setLoadingPack(false)
-      if (firstErr) {
-        notify(firstErr, 'error')
-      }
+      const remaining = manifest.subjects.filter((s) => s.code !== primarySubject?.code)
+      if (remaining.length === 0) return
+
+      scheduleIdle(() => {
+        if (cancelled) return
+        void Promise.all(
+          remaining.map((s) =>
+            loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled }),
+          ),
+        )
+      })
     }
 
     void loadPacks()
     return () => {
       cancelled = true
+      if (idleId !== null) {
+        const win = window as Window & { cancelIdleCallback?: (id: number) => void }
+        if (idleKind === 'idle' && typeof win.cancelIdleCallback === 'function') {
+          win.cancelIdleCallback(idleId)
+        } else {
+          window.clearTimeout(idleId)
+        }
+      }
     }
-  }, [retryNonce, notify])
+  }, [retryNonce, notify, loadSingleSubject])
 
   const handleRetryBootstrap = useCallback(() => {
     clearPackCache()
+    packsRef.current = {}
+    setPacks({})
     setInitError(null)
-    setPackError(null)
     setPackErrors({})
-    setLoadingPack(true)
+    setLoadingManifest(true)
     setRetryNonce((n) => n + 1)
   }, [])
+
+  const handleRetrySubject = useCallback(
+    (subjectCode: string) => {
+      const sub = subjects.find((s) => s.code === subjectCode)
+      if (!sub) {
+        handleRetryBootstrap()
+        return
+      }
+      clearPackCache(sub.file)
+      void loadSingleSubject(sub)
+    },
+    [subjects, handleRetryBootstrap, loadSingleSubject],
+  )
+
+  const handleRetrySw = useCallback(async () => {
+    if (!import.meta.env.PROD) {
+      notify('开发模式下不启用 Service Worker 离线缓存', 'info')
+      return
+    }
+    const status = await registerAppServiceWorker({ force: true })
+    setSwStatus(status)
+    if (status.state === 'registered') {
+      notify('离线缓存已重新启用', 'success')
+    }
+  }, [notify])
 
   const commitProgress = useCallback(
     (updater: (prev: SyncableProgress) => SyncableProgress) => {
@@ -258,30 +425,45 @@ export function App() {
   )
 
   const commitSettings = useCallback(
-    (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => {
-      const next = typeof updater === 'function' ? updater(settingsRef.current) : updater
+    async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)): Promise<boolean> => {
+      const prev = settingsRef.current
+      const next = typeof updater === 'function' ? updater(prev) : updater
       settingsRef.current = next
       setSettings(next)
-      void saveSettings(next).catch((err) => {
+      try {
+        await saveSettings(next)
+        return true
+      } catch (err) {
+        settingsRef.current = prev
+        setSettings(prev)
         notify(err instanceof Error ? err.message : '本地设置保存失败', 'error')
-      })
+        return false
+      }
     },
     [notify],
   )
 
   const updateSyncCreds = useCallback(
-    (next: SyncCredentials) => {
-      syncCredsRef.current = next
-      setSyncCreds(next)
-      void saveSyncCredentials(next).catch((err) => {
+    async (next: SyncCredentials): Promise<boolean> => {
+      const clean: SyncCredentials = {
+        githubToken: next.githubToken.trim(),
+        syncPassphrase: normalizeSyncPassphrase(next.syncPassphrase),
+      }
+      try {
+        await saveSyncCredentials(clean)
+        syncCredsRef.current = clean
+        setSyncCreds(clean)
+        return true
+      } catch (err) {
         notify(err instanceof Error ? err.message : '同步密钥保存失败', 'error')
-      })
+        return false
+      }
     },
     [notify],
   )
 
   const handleToggleTheme = useCallback(() => {
-    commitSettings((prev) => ({
+    void commitSettings((prev) => ({
       ...prev,
       theme: prev.theme === 'dark' ? 'light' : 'dark',
     }))
@@ -329,7 +511,7 @@ export function App() {
         }
 
         const syncedAt = result.syncedAt
-        commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
+        void commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
 
         if (!silent || result.upgradedFromPlaintext) {
           notify(result.summary, result.upgradedFromPlaintext ? 'info' : 'success')
@@ -383,6 +565,38 @@ export function App() {
     () => (practicePack ? buildSubjectStats(practicePack, progress) : new Map()),
     [practicePack, progress],
   )
+
+  // On-demand load when user switches subject or enters Practice/History before idle preload finishes
+  useEffect(() => {
+    if (loadingManifest || initError || subjects.length === 0) return
+    const neededCodes = new Set<string>([currentSubjectCode])
+    if (route.view === 'practice') {
+      neededCodes.add(practiceSubjectCode)
+    } else if (route.view === 'history') {
+      for (const run of Object.values(progress.settledRuns)) {
+        neededCodes.add(run.subjectCode)
+      }
+    }
+    for (const code of neededCodes) {
+      if (packs[code] || loadingSubjects[code] || packErrors[code]) continue
+      const target = subjects.find((s) => s.code === code)
+      if (target) {
+        void loadSingleSubject(target)
+      }
+    }
+  }, [
+    loadingManifest,
+    initError,
+    subjects,
+    currentSubjectCode,
+    practiceSubjectCode,
+    route.view,
+    progress.settledRuns,
+    packs,
+    loadingSubjects,
+    packErrors,
+    loadSingleSubject,
+  ])
 
   function handleStartRun(opts: {
     title: string
@@ -636,6 +850,11 @@ export function App() {
       })
     }
 
+    if (items.length === 0) {
+      notify('未找到有效题目数据，无法交卷', 'error')
+      return
+    }
+
     const settled: SettledRun = {
       id: active.id,
       subjectCode: active.subjectCode,
@@ -645,7 +864,7 @@ export function App() {
       ...(active.paperYear ? { paperYear: active.paperYear } : {}),
       ...(active.isFullPaper !== undefined ? { isFullPaper: active.isFullPaper } : {}),
       mode: active.mode,
-      questionIds: [...active.questionIds],
+      questionIds: items.map((it) => it.questionId),
       items,
       totalScore,
       maxScore,
@@ -761,7 +980,7 @@ export function App() {
   }
 
   function handleChangePracticeMode(mode: PracticeMode) {
-    commitSettings((prev) => ({ ...prev, defaultMode: mode }))
+    void commitSettings((prev) => ({ ...prev, defaultMode: mode }))
   }
 
   function handleUpdatePromptTemplate(text: string) {
@@ -814,21 +1033,26 @@ export function App() {
     }
 
     const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
-    const missingPackMsg = packErrors[practiceSubjectCode] ?? packError
+    const missingPackMsg = packErrors[practiceSubjectCode] ?? null
+    const loadingPracticePack = loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
 
     return (
       <main className="pageWrap">
         <div className="emptyState">
           <p>
-            {loadingPack
+            {loadingPracticePack
               ? '正在加载题库数据…'
               : hasRun && !practicePack
                 ? missingPackMsg || '该练习所属科目题库未能加载，请重试加载题库。'
                 : '该练习记录已失效或已被同步删除。'}
           </p>
           <div className="errorStateActions">
-            {hasRun && !practicePack && !loadingPack && (
-              <button type="button" className="btn soft" onClick={handleRetryBootstrap}>
+            {hasRun && !practicePack && !loadingPracticePack && (
+              <button
+                type="button"
+                className="btn soft"
+                onClick={() => handleRetrySubject(practiceSubjectCode)}
+              >
                 <RefreshIcon size={15} />
                 <span>重新加载题库</span>
               </button>
@@ -961,9 +1185,9 @@ export function App() {
           currentSubjectCode={currentSubjectCode}
           onSelectSubject={setCurrentSubjectCode}
           pack={currentPack}
-          loadingPack={loadingPack}
-          packError={packErrors[currentSubjectCode] ?? packError}
-          onRetryLoadPacks={handleRetryBootstrap}
+          loadingPack={loadingManifest || Boolean(loadingSubjects[currentSubjectCode])}
+          packError={packErrors[currentSubjectCode] ?? null}
+          onRetryLoadPacks={() => handleRetrySubject(currentSubjectCode)}
           progress={progress}
           stats={currentStats}
           practiceMode={settings.defaultMode}
@@ -989,6 +1213,8 @@ export function App() {
           syncCredentials={syncCreds}
           progress={progress}
           syncing={syncing}
+          swStatus={swStatus}
+          onRetrySw={() => void handleRetrySw()}
           onUpdateSettings={commitSettings}
           onUpdateCredentials={updateSyncCreds}
           onSyncNow={() => void runSync(false)}

@@ -5,6 +5,7 @@ import {
   decryptProgress,
   encryptProgress,
   isEncryptedEnvelope,
+  normalizeSyncPassphrase,
 } from '../lib/crypto'
 import { createEmptyProgress } from '../lib/merge'
 import type { SyncableProgress } from '../types'
@@ -71,5 +72,25 @@ describe('client-side progress encryption', () => {
     await expect(
       decryptProgress({ ...envelope, salt: btoa('short') }, 'CorrectPass123'),
     ).rejects.toThrow(/长度异常|损坏/)
+  })
+
+  it('trims leading/trailing whitespace consistently across encryptProgress and decryptProgress', async () => {
+    const progress = createEmptyProgress()
+    progress.questionNotes['903662'] = {
+      canonicalId: 903662,
+      text: '修剪首尾空白回归测试',
+      updatedAt: 100,
+    }
+
+    expect(normalizeSyncPassphrase('  abcdefgh  ')).toBe('abcdefgh')
+    const envelope = await encryptProgress(progress, 'abcdefgh ', 10_000)
+    const decryptedTrimmed = await decryptProgress(envelope, 'abcdefgh')
+    const decryptedPadded = await decryptProgress(envelope, '  abcdefgh\t')
+
+    expect(decryptedTrimmed).toEqual(progress)
+    expect(decryptedPadded).toEqual(progress)
+
+    const envelopeFromPadded = await encryptProgress(progress, '  abcdefgh  ', 10_000)
+    await expect(decryptProgress(envelopeFromPadded, 'abcdefgh')).resolves.toEqual(progress)
   })
 })

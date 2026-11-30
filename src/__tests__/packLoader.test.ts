@@ -146,4 +146,34 @@ describe('packLoader validation and integrity recovery', () => {
       /完整性校验失败/,
     )
   })
+
+  it('normalizes CRLF to LF before SHA-256 check and deduplicates concurrent fetches', async () => {
+    const lfText = JSON.stringify(makeValidPack(), null, 2) + '\n'
+    const crlfText = lfText.replace(/\n/g, '\r\n')
+    const expectedSha = await shortSha256(lfText)
+    const expectedSubject: ManifestSubject = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: expectedSha,
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+
+    const fetchMock = vi.fn(async () => new Response(crlfText, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const [a, b] = await Promise.all([
+      loadSubjectPack(expectedSubject.file, expectedSubject),
+      loadSubjectPack(expectedSubject.file, expectedSubject),
+    ])
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(a.subject.code).toBe('fire_technical')
+    expect(b).toBe(a)
+  })
 })

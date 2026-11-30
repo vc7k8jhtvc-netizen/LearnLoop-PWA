@@ -2,14 +2,20 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { validateManifest, validateSubjectPack } from '../lib/packLoader'
+import {
+  normalizeLineEndingsToLfBytes,
+  validateManifest,
+  validateSubjectPack,
+} from '../lib/packLoader'
 
 const DATA_DIR = path.resolve(__dirname, '../../public/data')
 
 describe('question bank and manifest integrity', () => {
-  it('matches SHA-256, counts, years, schema, and answer invariants across all packs', () => {
+  it('matches SHA-256, LF line endings, counts, years, schema, and answer invariants across all packs', () => {
     const manifestPath = path.join(DATA_DIR, 'manifest.json')
-    const manifest = validateManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))
+    const manifestBytes = fs.readFileSync(manifestPath)
+    expect(manifestBytes.includes(0x0d), 'manifest.json must use LF line endings').toBe(false)
+    const manifest = validateManifest(JSON.parse(manifestBytes.toString('utf-8')))
 
     const orphanSummary: Record<string, number> = {}
 
@@ -17,7 +23,11 @@ describe('question bank and manifest integrity', () => {
       const packRel = subject.file.replace(/^data\//, '')
       const packPath = path.join(DATA_DIR, packRel)
       const rawBytes = fs.readFileSync(packPath)
-      const actualSha = crypto.createHash('sha256').update(rawBytes).digest('hex').slice(0, 12)
+      expect(rawBytes.includes(0x0d), `${subject.code} must use LF line endings on disk`).toBe(
+        false,
+      )
+      const normalizedBytes = normalizeLineEndingsToLfBytes(rawBytes)
+      const actualSha = crypto.createHash('sha256').update(normalizedBytes).digest('hex').slice(0, 12)
       expect(actualSha, `${subject.code} SHA mismatch`).toBe(subject.sha)
 
       const pack = validateSubjectPack(JSON.parse(rawBytes.toString('utf-8')), subject)

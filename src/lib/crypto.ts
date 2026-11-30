@@ -51,14 +51,20 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-export function isValidSyncPassphrase(passphrase: unknown): passphrase is string {
-  return typeof passphrase === 'string' && passphrase.trim().length >= MIN_SYNC_PASSPHRASE_LENGTH
+export function normalizeSyncPassphrase(passphrase: unknown): string {
+  return typeof passphrase === 'string' ? passphrase.trim() : ''
 }
 
-function assertValidPassphrase(passphrase: string): void {
-  if (!isValidSyncPassphrase(passphrase)) {
+export function isValidSyncPassphrase(passphrase: unknown): passphrase is string {
+  return normalizeSyncPassphrase(passphrase).length >= MIN_SYNC_PASSPHRASE_LENGTH
+}
+
+function assertValidPassphrase(passphrase: string): string {
+  const normalized = normalizeSyncPassphrase(passphrase)
+  if (normalized.length < MIN_SYNC_PASSPHRASE_LENGTH) {
     throw new Error(`同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`)
   }
+  return normalized
 }
 
 async function deriveAesKey(
@@ -67,10 +73,11 @@ async function deriveAesKey(
   iterations: number,
   usage: KeyUsage,
 ): Promise<CryptoKey> {
+  const normalizedPassphrase = normalizeSyncPassphrase(passphrase)
   const cryptoObj = requireWebCrypto()
   const keyMaterial = await cryptoObj.subtle.importKey(
     'raw',
-    new TextEncoder().encode(passphrase),
+    new TextEncoder().encode(normalizedPassphrase),
     { name: 'PBKDF2' },
     false,
     ['deriveKey'],
@@ -124,7 +131,7 @@ export async function encryptProgress(
   passphrase: string,
   iterations = DEFAULT_PBKDF2_ITERATIONS,
 ): Promise<EncryptedProgressEnvelope> {
-  assertValidPassphrase(passphrase)
+  const normalizedPassphrase = assertValidPassphrase(passphrase)
   if (!Number.isInteger(iterations) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
     throw new Error('无效的密钥派生迭代次数')
   }
@@ -135,7 +142,7 @@ export async function encryptProgress(
   cryptoObj.getRandomValues(salt)
   cryptoObj.getRandomValues(iv)
 
-  const key = await deriveAesKey(passphrase, salt, iterations, 'encrypt')
+  const key = await deriveAesKey(normalizedPassphrase, salt, iterations, 'encrypt')
   const plaintext = new TextEncoder().encode(JSON.stringify(progress))
   const encryptedBuf = await cryptoObj.subtle.encrypt(
     {
@@ -167,7 +174,7 @@ export async function decryptProgress(
   envelope: EncryptedProgressEnvelope,
   passphrase: string,
 ): Promise<SyncableProgress> {
-  assertValidPassphrase(passphrase)
+  const normalizedPassphrase = assertValidPassphrase(passphrase)
   if (!isEncryptedEnvelope(envelope)) {
     throw new Error('远端加密数据格式无效')
   }
@@ -190,7 +197,7 @@ export async function decryptProgress(
     throw new Error('远端加密数据参数长度异常或密文已损坏')
   }
 
-  const key = await deriveAesKey(passphrase, salt, envelope.iterations, 'decrypt')
+  const key = await deriveAesKey(normalizedPassphrase, salt, envelope.iterations, 'decrypt')
   let decryptedBuf: ArrayBuffer
   try {
     decryptedBuf = await cryptoObj.subtle.decrypt(

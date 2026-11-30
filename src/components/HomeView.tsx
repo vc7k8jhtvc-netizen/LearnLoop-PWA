@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks'
+import { useMemo, useRef, useState } from 'preact/hooks'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
@@ -32,6 +32,7 @@ import {
 type HomeTab = 'annual' | 'kp' | 'bank'
 type KpFilterMode = 'all' | 'unseen' | 'wrong'
 type BankFilterMode = 'current_wrong' | 'all_wrong' | 'wrong_only' | 'omission_only' | 'with_notes'
+const SCOPE_TABS: readonly HomeTab[] = ['annual', 'kp', 'bank']
 
 interface Props {
   subjects: ManifestSubject[]
@@ -81,6 +82,8 @@ export function HomeView({
   const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
   const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
+  const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const scopeTabRefs = useRef<Partial<Record<HomeTab, HTMLButtonElement | null>>>({})
 
   const activeRuns = useMemo(() => {
     return Object.values(progress.activeRuns)
@@ -217,6 +220,33 @@ export function HomeView({
     setKpSearch('')
     setKpGroup('全部')
     onSelectSubject(code)
+  }
+
+  function handleSubjectTabKeyDown(e: KeyboardEvent, idx: number) {
+    if (subjects.length <= 1) return
+    let nextIdx: number | null = null
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % subjects.length
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + subjects.length) % subjects.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = subjects.length - 1
+    if (nextIdx === null) return
+    e.preventDefault()
+    const nextCode = subjects[nextIdx].code
+    handleSubjectSwitch(nextCode)
+    subjectTabRefs.current[nextCode]?.focus()
+  }
+
+  function handleScopeTabKeyDown(e: KeyboardEvent, idx: number) {
+    let nextIdx: number | null = null
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % SCOPE_TABS.length
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + SCOPE_TABS.length) % SCOPE_TABS.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = SCOPE_TABS.length - 1
+    if (nextIdx === null) return
+    e.preventDefault()
+    const nextTab = SCOPE_TABS[nextIdx]
+    setTab(nextTab)
+    scopeTabRefs.current[nextTab]?.focus()
   }
 
   function startAnnualPaper(year: string, mode: 'all' | 'multi' | 'unseen' | 'wrong' = 'all') {
@@ -453,18 +483,23 @@ export function HomeView({
       {/* Subject Segmented Switcher */}
       {subjects.length > 0 && (
         <div className="subjectSegment" role="tablist" aria-label="选择科目">
-          {subjects.map((sub) => {
+          {subjects.map((sub, idx) => {
             const active = sub.code === currentSubjectCode
             return (
               <button
                 key={sub.code}
+                ref={(el) => {
+                  subjectTabRefs.current[sub.code] = el
+                }}
                 id={`subject-tab-${sub.code}`}
                 type="button"
                 role="tab"
+                tabIndex={active ? 0 : -1}
                 aria-selected={active}
                 aria-controls="subject-dashboard-panel"
                 className={`subjectSegBtn${active ? ' active' : ''}`}
                 onClick={() => handleSubjectSwitch(sub.code)}
+                onKeyDown={(e) => handleSubjectTabKeyDown(e, idx)}
               >
                 <span className="subjectSegTitle">{sub.name}</span>
                 <span className="subjectSegMeta">
@@ -478,7 +513,7 @@ export function HomeView({
 
       <div
         id="subject-dashboard-panel"
-        role="tabpanel"
+        role={subjects.length > 0 ? 'tabpanel' : undefined}
         aria-labelledby={currentSubject ? `subject-tab-${currentSubject.code}` : undefined}
       >
         {/* Learning Dashboard Hero Card */}
@@ -619,37 +654,52 @@ export function HomeView({
         {/* Study Scope Tabs */}
         <div className="scopeSegmentBar" role="tablist" aria-label="学习方式">
           <button
+            ref={(el) => {
+              scopeTabRefs.current.annual = el
+            }}
             id="home-scope-tab-annual"
             type="button"
             role="tab"
+            tabIndex={tab === 'annual' ? 0 : -1}
             aria-selected={tab === 'annual'}
             aria-controls="home-scope-panel"
             className={`scopeSegBtn${tab === 'annual' ? ' active' : ''}`}
             onClick={() => setTab('annual')}
+            onKeyDown={(e) => handleScopeTabKeyDown(e, 0)}
           >
             <BookOpenIcon size={16} />
             <span>历年真题</span>
           </button>
           <button
+            ref={(el) => {
+              scopeTabRefs.current.kp = el
+            }}
             id="home-scope-tab-kp"
             type="button"
             role="tab"
+            tabIndex={tab === 'kp' ? 0 : -1}
             aria-selected={tab === 'kp'}
             aria-controls="home-scope-panel"
             className={`scopeSegBtn${tab === 'kp' ? ' active' : ''}`}
             onClick={() => setTab('kp')}
+            onKeyDown={(e) => handleScopeTabKeyDown(e, 1)}
           >
             <LayersIcon size={16} />
             <span>讲义章节</span>
           </button>
           <button
+            ref={(el) => {
+              scopeTabRefs.current.bank = el
+            }}
             id="home-scope-tab-bank"
             type="button"
             role="tab"
+            tabIndex={tab === 'bank' ? 0 : -1}
             aria-selected={tab === 'bank'}
             aria-controls="home-scope-panel"
             className={`scopeSegBtn${tab === 'bank' ? ' active' : ''}`}
             onClick={() => setTab('bank')}
+            onKeyDown={(e) => handleScopeTabKeyDown(e, 2)}
           >
             <EditNoteIcon size={16} />
             <span>错题笔记</span>
@@ -657,28 +707,26 @@ export function HomeView({
           </button>
         </div>
 
-        {!pack && packError ? (
-          <div className="emptyState errorStateCard" role="alert">
-            <p className="errorStateTitle">本地离线题库加载失败</p>
-            <p className="errorStateDetail">{packError}</p>
-            {onRetryLoadPacks && (
-              <div className="errorStateActions">
-                <button type="button" className="btn primary" onClick={onRetryLoadPacks}>
-                  <RefreshIcon size={15} />
-                  <span>重新加载题库</span>
-                </button>
-              </div>
-            )}
-          </div>
-        ) : loadingPack || !pack ? (
-          <div className="emptyState">正在加载本地离线题库…</div>
-        ) : tab === 'annual' ? (
-          <section
-            id="home-scope-panel"
-            role="tabpanel"
-            aria-labelledby="home-scope-tab-annual"
-            className="paperGrid"
-          >
+        <div id="home-scope-panel" role="tabpanel" aria-labelledby={`home-scope-tab-${tab}`}>
+          {!pack && packError ? (
+            <div className="emptyState errorStateCard" role="alert">
+              <p className="errorStateTitle">本地离线题库加载失败</p>
+              <p className="errorStateDetail">{packError}</p>
+              {onRetryLoadPacks && (
+                <div className="errorStateActions">
+                  <button type="button" className="btn primary" onClick={onRetryLoadPacks}>
+                    <RefreshIcon size={15} />
+                    <span>重新加载题库</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : loadingPack || !pack ? (
+            <div className="emptyState" role="status" aria-live="polite">
+              正在加载本地离线题库…
+            </div>
+          ) : tab === 'annual' ? (
+            <section className="paperGrid">
             {yearSummaries.map((ys) => {
               const pct =
                 ys.eligibleCount > 0 ? Math.round((ys.answeredCount / ys.eligibleCount) * 100) : 0
@@ -772,7 +820,7 @@ export function HomeView({
             })}
           </section>
         ) : tab === 'kp' ? (
-          <section id="home-scope-panel" role="tabpanel" aria-labelledby="home-scope-tab-kp">
+          <section>
             <div className="kpToolbar">
               <div className="searchField">
                 <SearchIcon size={16} className="searchFieldIcon" />
@@ -920,7 +968,7 @@ export function HomeView({
             )}
           </section>
         ) : (
-          <section id="home-scope-panel" role="tabpanel" aria-labelledby="home-scope-tab-bank">
+          <section>
             <div className="sectionCard bankHeaderCard">
               <div className="pillTabs" role="group" aria-label="错题与笔记筛选">
                 {(
@@ -1030,6 +1078,7 @@ export function HomeView({
             )}
           </section>
         )}
+        </div>
       </div>
     </main>
   )

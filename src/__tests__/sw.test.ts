@@ -134,6 +134,7 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toContain('k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME')
     expect(swText).toContain('__DATA_STAMP__')
     expect(swText).toContain('res.ok && !res.redirected')
+    expect(swText).toContain('ignoreVary: true')
     expect(swText).toContain('offlineResponse()')
     expect(swText).toContain('./theme-init.js')
     expect(swText).toContain('./icons/icon-192.png')
