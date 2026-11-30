@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { formatCorrectAnswer, scoreAnswer, splitStemDirections } from '../lib/scoring'
+import {
+  classifyAnswer,
+  formatAnswerMatchLabel,
+  formatCorrectAnswer,
+  scoreAnswer,
+  splitStemDirections,
+} from '../lib/scoring'
 
 describe('scoreAnswer', () => {
   it('scores single choice correctly including acceptedAnswerSets', () => {
@@ -69,5 +75,26 @@ describe('scoreAnswer', () => {
     const res = scoreAnswer('single_choice', ['B'], ['B'], [[]])
     expect(res.outcome).toBe('correct')
     expect(res.earnedScore).toBe(1)
+  })
+})
+
+describe('classifyAnswer', () => {
+  it('distinguishes omission-only, wrong-selection-only, mixed, and skipped answers', () => {
+    expect(classifyAnswer('multiple_choice', [], ['A', 'C', 'E'])).toBe('skipped')
+    expect(classifyAnswer('multiple_choice', ['A', 'C'], ['A', 'C', 'E'])).toBe('omission_only')
+    expect(classifyAnswer('multiple_choice', ['A', 'B', 'C', 'E'], ['A', 'C', 'E'])).toBe(
+      'wrong_selection_only',
+    )
+    expect(classifyAnswer('multiple_choice', ['A', 'B'], ['A', 'C', 'E'])).toBe('mixed')
+    expect(classifyAnswer('single_choice', ['B'], ['A'])).toBe('wrong_selection_only')
+    expect(classifyAnswer('single_choice', ['D'], ['A'], [['A'], ['D']])).toBe('correct')
+  })
+
+  it('formats precise result labels without changing the coarse outcome', () => {
+    expect(formatAnswerMatchLabel('correct', 'multiple_choice')).toBe('全对')
+    expect(formatAnswerMatchLabel('omission_only', 'multiple_choice')).toBe('漏选')
+    expect(formatAnswerMatchLabel('wrong_selection_only', 'multiple_choice')).toBe('错选')
+    expect(formatAnswerMatchLabel('mixed', 'multiple_choice')).toBe('错选 + 漏选')
+    expect(formatAnswerMatchLabel('skipped', 'single_choice')).toBe('未作答')
   })
 })

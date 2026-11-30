@@ -35,6 +35,7 @@
    - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`），全站常规与悬浮 Toast 语义色均满足 WCAG AA（≥ 4.5:1）。
    - 主导航断点 `768px`：`< 768px` 为原生底部毛玻璃 `TabBar`；`>= 768px` 为居中胶囊式顶栏 + 右侧会话同步与主题切换按钮（均满足触控尺寸与对比度）。
    - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 模态题卡抽屉 + 切题 `window.scrollTo` 回顶；`>= 960px` 为左右分栏（切题重置 `.readingPane.scrollTop`）。
+   - 交卷前核对：未结算练习的所有交卷入口先进入可逐题返回修改的摘要对话框，展示已答、留空和笔记统计；摘要不额外揭晓答案；原有「逐题看」核对流程不受影响。顶部进度条按已答题数计算，结算页标题区分错选、漏选及错漏混合，但持久化判分仍保持原有四态口径。
 6. **确定性可交换合并、深度一致性校验、两步安全恢复与分桶离线冷启动**：
    - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker（含 `paperYear`/`isFullPaper`）保证 `merge(A, B) === merge(B, A)`，统一 `settledRuns` 墓碑判定为 `>=`，提供键序无关的 `canonicalProgressFingerprint` 供同步变更检测；`sanitizeProgressWithReport` 逐层深度校验并检查 `SettledRun` 题号集合/去重/计数与分值汇总、`SettledItem` 得分与 `outcome`/`selected` 一致性、`ActiveRun` 整数未越界索引与草稿键归属、拦截 `__proto__`/`constructor`/`prototype` 危险键并隔离损坏记录；顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 配合 [download.ts](../src/lib/download.ts) 提供严格两步安全恢复流程（导出失败立即中止重置并保持进度不变；导出后需用户勾选确认并二次确认影响范围方可执行清空）。
    - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包、计算 LF 归一化 `manifest.json` 哈希生成 `__DATA_STAMP__` 并扫描 `dist/assets/` 的 JS/CSS 产物一并注入 [sw.js](../public/sw.js)；SW 将 App Shell（`CACHE_NAME`）与题库包（`DATA_CACHE_NAME`）分桶并以**版本化原子 Cache-First** 提供服务（全路径 `cache.match` 启用 `{ ignoreVary: true }` 规避 `crossorigin` 模块资源因 `Vary` 导致的离线 503，支持 `cache: 'reload'` 强制绕过缓存），避免发版重下题库或 `manifest` 与题库包版本撕裂；导航与静态资源缓存过滤 `res.redirected`、限定匹配范围至 `CACHE_NAME`，离线未命中统一返回 `503`，且仅清理自身 `learnloop-pwa-` 前缀缓存；[swRegister.ts](../src/lib/swRegister.ts) 跟踪 SW 注册/安装状态并在失败时于 Toast 与 [SettingsView.tsx](../src/components/SettingsView.tsx) 明示「离线缓存不可用」。
@@ -43,6 +44,23 @@
 ---
 
 ## 迭代记录
+
+### 2026-11-30 11:09（UTC+8） · 交卷前摘要、真实已答进度与多选结果细分
+
+- **交卷前核对摘要（[PracticeView.tsx](../src/components/PracticeView.tsx)）**：
+  - 所有未结算交卷入口统一先打开可滚动摘要对话框，显示已答/留空/笔记统计，并逐题展示选择、题干摘要和笔记原文；点击任一道题可返回原题继续修改，只有摘要底部「确认交卷」才正式判分。
+  - 摘要支持关闭按钮、点击遮罩、Escape 关闭与焦点陷阱/焦点恢复；摘要本身不展示正确答案，原有「逐题看」核对流程不受影响。
+  - 顶部进度条从「当前题号/总题数」改为「已答题数/总题数」，并补充留空题数、笔记数及可访问 `progressbar` 语义。
+  - 结算页多选结果按 `correct / omission_only / wrong_selection_only / mixed / skipped` 细分，结果横幅显示「错选 + 漏选」，总览补充「其中错漏混合」数量，原判分与历史统计口径不变。
+- **判分展示工具（[scoring.ts](../src/lib/scoring.ts)）**：新增纯展示层 `classifyAnswer()` 与 `formatAnswerMatchLabel()`，不修改 `QuestionOutcome`、得分、同步数据结构或历史记录。
+- **回归覆盖**：
+  - [scoring.test.ts](../src/__tests__/scoring.test.ts) 新增纯漏选、纯错选、错漏混合、跳过和单选多解分类用例。
+  - [app.spec.ts](../e2e/app.spec.ts) 更新移动端交卷路径，校验真实作答进度、摘要对话框焦点、100 题摘要完整渲染及 axe 无障碍结果。
+- **验证记录**：
+  - `npm run typecheck` 通过。
+  - `npm test`：16 个测试文件、81 项用例全部通过。
+  - `npm run build` 通过。
+  - `npm run test:e2e`：Chromium 桌面与 360px 移动项目共 20 项全部通过，含交卷摘要与 axe 回归。
 
 ### 2026-11-30 10:37（UTC+8） · CI 热修复与移动端 E2E/无障碍回归修复
 

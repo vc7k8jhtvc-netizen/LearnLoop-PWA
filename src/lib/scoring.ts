@@ -86,6 +86,65 @@ export function scoreQuestion(question: Question, selectedRaw: readonly string[]
   )
 }
 
+export type AnswerMatchType =
+  | 'correct'
+  | 'omission_only'
+  | 'wrong_selection_only'
+  | 'mixed'
+  | 'skipped'
+
+/**
+ * Classifies an answer beyond the coarse scoring outcome. This is presentation
+ * metadata only: scoring and persisted outcomes remain unchanged and backwards
+ * compatible.
+ */
+export function classifyAnswer(
+  type: QuestionType,
+  selectedRaw: readonly string[],
+  correctRaw: readonly string[],
+  acceptedAnswerSets?: readonly (readonly string[])[],
+): AnswerMatchType {
+  const selected = normalizeOptionIds(selectedRaw)
+  if (selected.length === 0) return 'skipped'
+
+  const normalizedAccepted =
+    acceptedAnswerSets && acceptedAnswerSets.length > 0
+      ? acceptedAnswerSets.map((set) => normalizeOptionIds(set)).filter((set) => set.length > 0)
+      : []
+  const candidateSets: string[][] =
+    normalizedAccepted.length > 0 ? normalizedAccepted : [normalizeOptionIds(correctRaw)]
+
+  if (type === 'single_choice') {
+    return candidateSets.some((set) => arraysEqual(selected, set))
+      ? 'correct'
+      : 'wrong_selection_only'
+  }
+
+  if (candidateSets.some((set) => arraysEqual(selected, set))) return 'correct'
+
+  const primaryCorrect = normalizeOptionIds(correctRaw)
+  const hasWrongSelection = selected.some((id) => !primaryCorrect.includes(id))
+  const hasMissedCorrect = primaryCorrect.some((id) => !selected.includes(id))
+
+  if (hasWrongSelection && hasMissedCorrect) return 'mixed'
+  if (hasWrongSelection) return 'wrong_selection_only'
+  if (hasMissedCorrect) return 'omission_only'
+  return 'wrong_selection_only'
+}
+
+export function formatAnswerMatchLabel(
+  matchType: AnswerMatchType,
+  questionType: QuestionType,
+): string {
+  if (matchType === 'correct') {
+    return questionType === 'multiple_choice' ? '全对' : '回答正确'
+  }
+  if (matchType === 'omission_only') return '漏选'
+  if (matchType === 'wrong_selection_only') return '错选'
+  if (matchType === 'mixed') return '错选 + 漏选'
+  return '未作答'
+}
+
 export function formatCorrectAnswer(
   correctOptionIds: readonly string[],
   acceptedAnswerSets?: readonly (readonly string[])[],

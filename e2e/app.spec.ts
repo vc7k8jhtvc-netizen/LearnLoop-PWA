@@ -184,6 +184,10 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const firstOption = page.locator('.optBtn').first()
     await firstOption.click()
     await expect(firstOption).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('progressbar', { name: '本轮作答进度' })).toHaveAttribute(
+      'aria-valuenow',
+      '1',
+    )
     await expectNoSeriousAxeViolations(page)
 
     // Open mobile question grid drawer and verify focus trap & restoration
@@ -197,10 +201,24 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(drawerDialog).toBeHidden()
     await expect(dockGridBtn).toBeFocused()
 
-    // Submit exam run (accept unanswered confirmation dialog)
-    page.once('dialog', (dialog) => dialog.accept())
+    // Submit through the editable pre-submit summary
     await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
 
+    const summary = page.getByRole('dialog', { name: '确认本轮作答' })
+    await expect(summary).toBeVisible()
+    await expect(page.getByRole('button', { name: '关闭交卷摘要' })).toBeFocused()
+    await expect(summary.locator('.summaryItem')).toHaveCount(100)
+    await expectNoSeriousAxeViolations(page)
+
+    // A summary row returns to the exact question and preserves the work.
+    await summary.locator('.summaryItem').nth(1).click()
+    await expect(summary).toBeHidden()
+    await expect(dockGridBtn).toHaveAccessibleName(/2 \/ 100/)
+
+    await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
+    const reopenedSummary = page.getByRole('dialog', { name: '确认本轮作答' })
+    await expect(reopenedSummary).toBeVisible()
+    await reopenedSummary.getByRole('button', { name: '确认交卷' }).click()
     await expect(page.locator('.settledOverview')).toBeVisible()
     // Mobile topbar "错题复盘" button must retain accessible name even when visually hidden
     const topReviewBtn = page.locator('header.practiceBar button.btn.ai')
