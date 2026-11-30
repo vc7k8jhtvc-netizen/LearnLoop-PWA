@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { buildReviewPrompt, copyTextToClipboard } from '../lib/prompt'
+import { buildDisplayedOptions } from '../lib/shuffle'
 import { AwardIcon, BookOpenIcon, RotateCcwIcon, SparklesIcon, TrashIcon } from './Icons'
 
 interface Props {
@@ -80,6 +81,9 @@ export function HistoryView({
           earnedScore: item.earnedScore,
           maxScore: item.maxScore,
           note: item.note,
+          ...(run.shuffleOptions
+            ? { displayedOptions: buildDisplayedOptions(question.options, `${run.id}:${question.id}`) }
+            : {}),
         }
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))

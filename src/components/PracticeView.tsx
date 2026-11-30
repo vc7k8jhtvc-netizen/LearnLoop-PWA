@@ -147,6 +147,7 @@ export function PracticeView({
   const summarySheetRef = useRef<HTMLDivElement | null>(null)
   const summaryCloseBtnRef = useRef<HTMLButtonElement | null>(null)
   const summaryTriggerRef = useRef<HTMLElement | null>(null)
+  const summaryEditTimerRef = useRef<number | null>(null)
 
   const cancelAutoAdvance = useCallback(() => {
     if (autoAdvanceTimerRef.current !== null) {
@@ -244,7 +245,15 @@ export function PracticeView({
     window.scrollTo({ top: 0, behavior: 'auto' })
   }, [currentQuestion?.id, cancelAutoAdvance])
 
-  useEffect(() => () => cancelAutoAdvance(), [cancelAutoAdvance])
+  useEffect(() => {
+    return () => {
+      cancelAutoAdvance()
+      if (summaryEditTimerRef.current !== null) {
+        window.clearTimeout(summaryEditTimerRef.current)
+        summaryEditTimerRef.current = null
+      }
+    }
+  }, [cancelAutoAdvance])
 
   useEffect(() => {
     if (!autoAdvanceOnCorrect) cancelAutoAdvance()
@@ -325,21 +334,36 @@ export function PracticeView({
 
   const isRevealed = isSettled || Boolean(activeRun?.mode === 'study' && currentDraft?.revealed)
 
+  const effectiveCorrectOptionIds = useMemo(
+    () =>
+      isSettled && currentSettledItem
+        ? currentSettledItem.correctOptionIds
+        : (currentQuestion?.correctOptionIds ?? []),
+    [isSettled, currentSettledItem, currentQuestion],
+  )
+  const effectiveAcceptedAnswerSets = useMemo(
+    () =>
+      isSettled && currentSettledItem
+        ? currentSettledItem.acceptedAnswerSets
+        : currentQuestion?.acceptedAnswerSets,
+    [isSettled, currentSettledItem, currentQuestion],
+  )
+
   const currentMatchType = useMemo(() => {
     if (!currentQuestion || !isRevealed) return null
-    const correctOptionIds = isSettled && currentSettledItem
-      ? currentSettledItem.correctOptionIds
-      : currentQuestion.correctOptionIds
-    const acceptedAnswerSets = isSettled && currentSettledItem
-      ? currentSettledItem.acceptedAnswerSets
-      : currentQuestion.acceptedAnswerSets
     return classifyAnswer(
       currentQuestion.type,
       currentSelected,
-      correctOptionIds,
-      acceptedAnswerSets,
+      effectiveCorrectOptionIds,
+      effectiveAcceptedAnswerSets,
     )
-  }, [currentQuestion, isRevealed, isSettled, currentSettledItem, currentSelected])
+  }, [
+    currentQuestion,
+    isRevealed,
+    currentSelected,
+    effectiveCorrectOptionIds,
+    effectiveAcceptedAnswerSets,
+  ])
 
   const currentScore = useMemo(() => {
     if (!currentQuestion || !isRevealed) return null
@@ -372,7 +396,7 @@ export function PracticeView({
   }, [activeRun, settledRun, questions])
 
   const summaryEntries = useMemo(() => {
-    if (!activeRun || isSettled) return []
+    if (!summaryOpen || !activeRun || isSettled) return []
     return questions.map((question, index) => {
       const draft = activeRun.drafts[question.id]
       const selected = draft?.selected ?? []
@@ -390,6 +414,7 @@ export function PracticeView({
       }
     })
   }, [
+    summaryOpen,
     activeRun,
     isSettled,
     questions,
@@ -401,8 +426,12 @@ export function PracticeView({
 
   const noteCount = useMemo(() => {
     if (settledRun) return settledRun.items.filter((item) => item.note.trim().length > 0).length
-    return summaryEntries.filter((entry) => entry.note.trim().length > 0).length
-  }, [settledRun, summaryEntries])
+    if (!activeRun) return 0
+    return questions.reduce((count, q) => {
+      const note = q.id === currentQuestion?.id ? noteDraft : activeRun.drafts[q.id]?.note ?? ''
+      return note.trim().length > 0 ? count + 1 : count
+    }, 0)
+  }, [settledRun, activeRun, questions, currentQuestion?.id, noteDraft])
 
   const unansweredCount = Math.max(0, questions.length - answeredCount)
 
@@ -520,8 +549,12 @@ export function PracticeView({
 
   function handleSummaryEdit(index: number) {
     setSummaryOpen(false)
-    window.setTimeout(() => {
-      goToIndex(index)
+    if (summaryEditTimerRef.current !== null) {
+      window.clearTimeout(summaryEditTimerRef.current)
+    }
+    summaryEditTimerRef.current = window.setTimeout(() => {
+      summaryEditTimerRef.current = null
+      goToIndexRef.current(index)
       const pane = readingPaneRef.current
       if (pane) {
         const overflowY = window.getComputedStyle(pane).overflowY
@@ -624,6 +657,7 @@ export function PracticeView({
           earnedScore: score.earnedScore,
           maxScore: score.maxScore,
           note: noteDraft,
+          ...(run.shuffleOptions ? { displayedOptions } : {}),
         },
       ]
       scopeLabel = `第 ${currentIndex + 1} 题单题复盘`
@@ -682,9 +716,9 @@ export function PracticeView({
     }
 
     const acceptedSets =
-      currentQuestion?.acceptedAnswerSets && currentQuestion.acceptedAnswerSets.length > 0
-        ? currentQuestion.acceptedAnswerSets
-        : [currentQuestion?.correctOptionIds ?? []]
+      effectiveAcceptedAnswerSets && effectiveAcceptedAnswerSets.length > 0
+        ? effectiveAcceptedAnswerSets
+        : [effectiveCorrectOptionIds]
     const inAnyCorrect = acceptedSets.some((set) => set.includes(optId))
 
     if (isChosen && inAnyCorrect) return 'correctChoice'
@@ -1259,7 +1293,19 @@ export function PracticeView({
           </article>
 
           {/* Revealed Result, Explanation & Linked Lecture KPs */}
-          {isRevealed && currentScore && (
+          {isRevealed && currentScore && (() => {
+            const settledCorrectLabel = formatCorrectAnswer(
+              effectiveCorrectOptionIds,
+              effectiveAcceptedAnswerSets,
+            )
+            const packCorrectLabel = formatCorrectAnswer(
+              currentQuestion.correctOptionIds,
+              currentQuestion.acceptedAnswerSets,
+            )
+            const hasErrataDiff = Boolean(
+              isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel,
+            )
+            return (
             <section className="resultPanel" aria-label="解析与关联讲义">
               <div className={`resultBanner ${currentScore.outcome}`}>
                 <div className="resultVerdict">
@@ -1280,22 +1326,25 @@ export function PracticeView({
                         <b className="ansPill correct">
                           {run.shuffleOptions
                             ? formatDisplayedCorrectAnswer(
-                                currentQuestion.correctOptionIds,
-                                currentQuestion.acceptedAnswerSets,
+                                effectiveCorrectOptionIds,
+                                effectiveAcceptedAnswerSets,
                                 displayedOptions,
                               )
-                            : formatCorrectAnswer(
-                                currentQuestion.correctOptionIds,
-                                currentQuestion.acceptedAnswerSets,
-                              )}
+                            : settledCorrectLabel}
                         </b>
                         {run.shuffleOptions && (
+                          <small className="origAnsHint">（原卷 {settledCorrectLabel}）</small>
+                        )}
+                        {hasErrataDiff && (
                           <small className="origAnsHint">
-                            （原卷{' '}
-                            {formatCorrectAnswer(
-                              currentQuestion.correctOptionIds,
-                              currentQuestion.acceptedAnswerSets,
-                            )}
+                            （题库勘误：
+                            {run.shuffleOptions
+                              ? `${formatDisplayedCorrectAnswer(
+                                  currentQuestion.correctOptionIds,
+                                  currentQuestion.acceptedAnswerSets,
+                                  displayedOptions,
+                                )} / 原卷 ${packCorrectLabel}`
+                              : packCorrectLabel}
                             ）
                           </small>
                         )}
@@ -1372,7 +1421,8 @@ export function PracticeView({
                 )}
               </div>
             </section>
-          )}
+            )
+          })()}
 
           {/* Mobile Inline Reasoning / Note Editor */}
           <section className="mobileNoteSection" aria-label="思路与笔记">
@@ -1605,7 +1655,7 @@ export function PracticeView({
               <p id="practice-summary-description" className="summaryIntro">
                 {unansweredCount > 0
                   ? `还有 ${unansweredCount} 题留空，交卷后将按跳过计分。请先核对题号和笔记。`
-                  : '全部题目均已作答。交卷后将固定本轮成绩，作答与笔记不可再修改。'}
+                  : '全部题目均已作答。交卷后将固定本轮成绩与作答（交卷后仍可继续补充笔记）。'}
               </p>
 
               <div className="summaryStats" aria-label="本轮作答统计">

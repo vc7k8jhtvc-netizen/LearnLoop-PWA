@@ -88,6 +88,25 @@ describe('classifyAnswer', () => {
     expect(classifyAnswer('multiple_choice', ['A', 'B'], ['A', 'C', 'E'])).toBe('mixed')
     expect(classifyAnswer('single_choice', ['B'], ['A'])).toBe('wrong_selection_only')
     expect(classifyAnswer('single_choice', ['D'], ['A'], [['A'], ['D']])).toBe('correct')
+    // Multiple-choice acceptedAnswerSets support
+    expect(
+      classifyAnswer('multiple_choice', ['B', 'C'], ['A', 'B'], [
+        ['A', 'B'],
+        ['B', 'C', 'D'],
+      ]),
+    ).toBe('omission_only')
+    expect(
+      classifyAnswer('multiple_choice', ['A', 'B', 'C', 'D'], ['A', 'B'], [
+        ['A', 'B'],
+        ['B', 'C', 'D'],
+      ]),
+    ).toBe('wrong_selection_only')
+    expect(
+      classifyAnswer('multiple_choice', ['A', 'E'], ['A', 'B'], [
+        ['A', 'B'],
+        ['B', 'C', 'D'],
+      ]),
+    ).toBe('mixed')
   })
 
   it('formats precise result labels without changing the coarse outcome', () => {

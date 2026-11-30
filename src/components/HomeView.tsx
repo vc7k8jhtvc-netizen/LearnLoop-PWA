@@ -814,7 +814,7 @@ export function HomeView({
                         <h3 className="paperTitle">{ys.year} 年真题卷</h3>
                         <div className="paperSubMeta">
                           已做 {ys.answeredCount}/{ys.eligibleCount} 题
-                          {ys.isolatedCount > 0 ? ` · ${ys.isolatedCount} 题待补图` : ''}
+                          {ys.isolatedCount > 0 ? ` · ${ys.isolatedCount} 题已隔离` : ''}
                         </div>
                         {subsetInfo && (
                           <div className="paperSubsetMeta">

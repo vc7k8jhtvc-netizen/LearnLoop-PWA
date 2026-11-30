@@ -84,6 +84,7 @@
   --input-border: #94a3b8;
 
   /* Radii */
+  --radius-md: 12px;
   --radius-lg: 18px;
   --radius-xl: 24px;
 

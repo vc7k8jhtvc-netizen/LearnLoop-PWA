@@ -3,6 +3,7 @@ import { createEmptyProgress } from '../lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   LEGACY_SETTINGS_LOCAL_KEY,
+  PROGRESS_RESET_SIGNAL_KEY,
   SETTINGS_PREFS_LOCAL_KEY,
   THEME_LOCAL_KEY,
   clearSyncCredentials,
@@ -622,5 +623,40 @@ describe('storage security and durability', () => {
     expect(prefsReloaded.shuffleQuestions).toBe(true)
     expect(prefsReloaded.shuffleOptions).toBe(true)
     expect(prefsReloaded.autoAdvanceOnCorrect).toBe(true)
+  })
+
+  it('does not interpret localStorage quota purge of learnloop:progress-v1 as reset, and uses PROGRESS_RESET_SIGNAL_KEY for cross-tab resets', async () => {
+    const storageListeners = new Set<(e: StorageEvent) => void>()
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, fn: (e: StorageEvent) => void) => {
+        if (type === 'storage') storageListeners.add(fn)
+      },
+      removeEventListener: (type: string, fn: (e: StorageEvent) => void) => {
+        if (type === 'storage') storageListeners.delete(fn)
+      },
+    })
+
+    const received: string[] = []
+    const unsubscribe = subscribeProgressChanges((kind) => received.push(kind))
+    try {
+      // Simulate sibling tab removing learnloop:progress-v1 due to localStorage quota overflow
+      for (const fn of storageListeners) {
+        fn({ key: 'learnloop:progress-v1', newValue: null } as unknown as StorageEvent)
+      }
+      expect(received).toEqual(['update'])
+
+      // Explicit resetProgressStorage writes the dedicated reset signal key
+      await resetProgressStorage()
+      const signalVal = mockLs.getItem(PROGRESS_RESET_SIGNAL_KEY)
+      expect(signalVal).toBeTruthy()
+
+      // Simulate sibling tab receiving StorageEvent for PROGRESS_RESET_SIGNAL_KEY
+      for (const fn of storageListeners) {
+        fn({ key: PROGRESS_RESET_SIGNAL_KEY, newValue: signalVal } as unknown as StorageEvent)
+      }
+      expect(received).toEqual(['update', 'reset'])
+    } finally {
+      unsubscribe()
+    }
   })
 })

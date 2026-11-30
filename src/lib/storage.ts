@@ -13,6 +13,7 @@ export const THEME_LOCAL_KEY = 'learnloop:theme'
 export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
 export const SETTINGS_PREFS_LOCAL_KEY = 'learnloop:prefs-v1'
 const PROGRESS_LOCAL_KEY = `learnloop:${PROGRESS_KEY}`
+export const PROGRESS_RESET_SIGNAL_KEY = 'learnloop:progress-reset-at'
 const DELETE_SENTINEL = Symbol('delete')
 const PROGRESS_CHANNEL_NAME = 'learnloop-progress-sync'
 
@@ -140,22 +141,27 @@ export function subscribeProgressChanges(
   }
   if (typeof window !== 'undefined') {
     const onStorage = (e: StorageEvent) => {
+      if (e.key === PROGRESS_RESET_SIGNAL_KEY && e.newValue) {
+        cancelPendingProgressWrites()
+        onExternalChange('reset')
+        return
+      }
       if (e.key === PROGRESS_LOCAL_KEY) {
         if (e.newValue === null) {
-          cancelPendingProgressWrites()
-          onExternalChange('reset')
-        } else {
-          try {
-            const parsed = JSON.parse(e.newValue) as unknown
-            const unwrapped = unwrapEnvelope<unknown>(parsed)
-            if (unwrapped) {
-              observeRevision(PROGRESS_KEY, unwrapped.revision)
-            }
-          } catch {
-            // Ignore malformed mirror payload
-          }
+          // Do not treat localStorage quota purge of the fallback mirror as a progress reset
           onExternalChange('update')
+          return
         }
+        try {
+          const parsed = JSON.parse(e.newValue) as unknown
+          const unwrapped = unwrapEnvelope<unknown>(parsed)
+          if (unwrapped) {
+            observeRevision(PROGRESS_KEY, unwrapped.revision)
+          }
+        } catch {
+          // Ignore malformed mirror payload
+        }
+        onExternalChange('update')
       }
     }
     window.addEventListener('storage', onStorage)
@@ -810,6 +816,11 @@ export async function resetProgressStorage(): Promise<void> {
   if (typeof localStorage !== 'undefined') {
     try {
       localStorage.removeItem(PROGRESS_LOCAL_KEY)
+    } catch {
+      // Ignore restricted storage
+    }
+    try {
+      localStorage.setItem(PROGRESS_RESET_SIGNAL_KEY, `${Date.now()}:${TAB_INSTANCE_ID}`)
     } catch {
       // Ignore restricted storage
     }

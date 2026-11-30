@@ -199,6 +199,7 @@ export async function loadManifest(): Promise<PackManifest> {
     const raw: unknown = JSON.parse(rawText)
     const validated = validateManifest(raw)
     if (startEpoch === cacheEpoch) {
+      await seedDataCache('./data/manifest.json', buf, false, stamp)
       manifestDataStamp = stamp
       manifestCache = validated
     }

@@ -1,3 +1,5 @@
+import { splitHighlightSegments } from '../lib/search'
+
 interface TableBlock {
   kind: 'table'
   headers: string[]
@@ -66,10 +68,35 @@ export function parseExplanationBlocks(text: string): ExplanationBlock[] {
   return blocks.length > 0 ? blocks : [{ kind: 'text', text }]
 }
 
-export function ExplanationText({ text }: { text: string }) {
+function renderHighlightedContent(value: string, highlightTokens?: readonly string[]) {
+  if (!highlightTokens || highlightTokens.length === 0 || !value) {
+    return value
+  }
+  return splitHighlightSegments(value, highlightTokens).map((seg, idx) =>
+    seg.hit ? (
+      <mark key={idx} className="searchHitMark">
+        {seg.text}
+      </mark>
+    ) : (
+      <span key={idx}>{seg.text}</span>
+    ),
+  )
+}
+
+export function ExplanationText({
+  text,
+  highlightTokens,
+}: {
+  text: string
+  highlightTokens?: readonly string[]
+}) {
   const blocks = parseExplanationBlocks(text)
   if (blocks.length === 1 && blocks[0].kind === 'text') {
-    return <p className="explanationText">{blocks[0].text}</p>
+    return (
+      <p className="explanationText">
+        {renderHighlightedContent(blocks[0].text, highlightTokens)}
+      </p>
+    )
   }
 
   return (
@@ -77,7 +104,7 @@ export function ExplanationText({ text }: { text: string }) {
       {blocks.map((block, idx) =>
         block.kind === 'text' ? (
           <p key={`t-${idx}`} className="explanationText">
-            {block.text}
+            {renderHighlightedContent(block.text, highlightTokens)}
           </p>
         ) : (
           <div key={`tbl-${idx}`} className="explanationTableWrap">
@@ -86,7 +113,7 @@ export function ExplanationText({ text }: { text: string }) {
                 <tr>
                   {block.headers.map((h, hIdx) => (
                     <th key={hIdx} scope="col">
-                      {h || '—'}
+                      {h ? renderHighlightedContent(h, highlightTokens) : '—'}
                     </th>
                   ))}
                 </tr>
@@ -95,7 +122,7 @@ export function ExplanationText({ text }: { text: string }) {
                 {block.rows.map((row, rIdx) => (
                   <tr key={rIdx}>
                     {row.map((cell, cIdx) => (
-                      <td key={cIdx}>{cell}</td>
+                      <td key={cIdx}>{renderHighlightedContent(cell, highlightTokens)}</td>
                     ))}
                   </tr>
                 ))}

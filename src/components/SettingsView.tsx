@@ -40,6 +40,7 @@ interface Props {
   syncVisualState?: SyncVisualState
   swStatus?: SwStatus
   onRetrySw?: () => void
+  onApplySwUpdate?: () => void
   onUpdateSettings: (
     updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
   ) => Promise<boolean>
@@ -84,6 +85,7 @@ export function SettingsView({
   syncVisualState,
   swStatus = { state: 'idle' },
   onRetrySw,
+  onApplySwUpdate,
   onUpdateSettings,
   onUpdateCredentials,
   onSyncNow,
@@ -676,11 +678,29 @@ export function SettingsView({
           {swStatus.state === 'registered' && (
             <span className="statusPill connected">离线缓存已就绪</span>
           )}
+          {swStatus.state === 'update_available' && (
+            <span className="statusPill connected">发现新版本</span>
+          )}
           {(swStatus.state === 'failed' || swStatus.state === 'unsupported') && (
             <span className="statusPill">离线缓存不可用</span>
           )}
         </div>
         <p className="sectionSub">所有做题记录默认保存在浏览器离线数据库中，随时可导出或无损合并。</p>
+
+        {swStatus.state === 'update_available' && (
+          <div className="securityCallout updateCallout" role="status">
+            <strong>发现新版本离线缓存：</strong>
+            后台已准备好最新应用与题库缓存，点击下方按钮即可平滑切换至新版本。
+            {onApplySwUpdate && (
+              <div className="settingsActions" style={{ marginTop: 10 }}>
+                <button type="button" className="btn sm primary" onClick={onApplySwUpdate}>
+                  <RefreshIcon size={14} />
+                  <span>立即更新并刷新</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {(swStatus.state === 'failed' || swStatus.state === 'unsupported') && (
           <div className="securityCallout" role="status">

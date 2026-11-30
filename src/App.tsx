@@ -20,6 +20,7 @@ import {
   loadSettings,
   loadSyncCredentials,
   requestPersistentStorage,
+  sanitizeSettingsForStorage,
   saveProgress,
   saveSettings,
   saveSyncCredentials,
@@ -38,6 +39,7 @@ import {
   syncWithGitHub,
 } from './lib/githubSync'
 import {
+  applyServiceWorkerUpdate,
   getSwStatus,
   registerAppServiceWorker,
   subscribeSwStatus,
@@ -77,6 +79,7 @@ function hasValidSyncCredentials(creds: SyncCredentials): boolean {
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
   const [swStatus, setSwStatus] = useState<SwStatus>(() => getSwStatus())
+  const [swUpdateDismissed, setSwUpdateDismissed] = useState(false)
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
   const [settings, setSettings] = useState<LocalSettings>(DEFAULT_LOCAL_SETTINGS)
@@ -202,7 +205,9 @@ export function App() {
   useEffect(() => {
     return subscribeSwStatus((next) => {
       setSwStatus(next)
-      if (next.state === 'failed' && notifiedSwFailureRef.current !== next.reason) {
+      if (next.state === 'update_available') {
+        setSwUpdateDismissed(false)
+      } else if (next.state === 'failed' && notifiedSwFailureRef.current !== next.reason) {
         notifiedSwFailureRef.current = next.reason
         notify(
           '离线缓存不可用：当前仍可在线刷题，但断网后无法离线使用（详情见设置）',
@@ -277,6 +282,14 @@ export function App() {
     }
   }, [notify])
 
+  const handleApplySwUpdate = useCallback(() => {
+    if (applyServiceWorkerUpdate()) {
+      notify('正在切换至新版本并刷新…', 'info')
+    } else {
+      window.location.reload()
+    }
+  }, [notify])
+
   const commitProgress = useCallback(
     (
       updater: (prev: SyncableProgress) => SyncableProgress,
@@ -305,7 +318,8 @@ export function App() {
     async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)): Promise<boolean> => {
       if (!hydratedRef.current) return false
       const prev = settingsRef.current
-      const next = typeof updater === 'function' ? updater(prev) : updater
+      const rawNext = typeof updater === 'function' ? updater(prev) : updater
+      const next = sanitizeSettingsForStorage(rawNext)
       settingsRef.current = next
       setSettings(next)
       try {
@@ -413,14 +427,15 @@ export function App() {
 
         const remoteFp = canonicalProgressFingerprint(result.progress)
         const latestFp = canonicalProgressFingerprint(mergedLatest)
-        if (syncConfigEpochRef.current === syncEpoch) {
+        const configUnchanged = syncConfigEpochRef.current === syncEpoch
+        if (configUnchanged) {
           lastSyncedFingerprintRef.current = remoteFp
         }
         lastSilentErrorMsgRef.current = null
 
-        const stillDirty = latestFp !== remoteFp
+        const stillDirty = !configUnchanged || latestFp !== remoteFp
         // If local edits happened while sync was in flight and aren't on remote yet, queue a follow-up push
-        if (stillDirty && chainDepth === 0) {
+        if (configUnchanged && stillDirty && chainDepth === 0) {
           pendingResyncRef.current = pendingResyncRef.current ?? { silent: true }
         }
         const willChainResync = Boolean(pendingResyncRef.current) && syncSucceeded && chainDepth < 1
@@ -431,8 +446,10 @@ export function App() {
         })
         setSyncPending(autoSyncRef.current?.isDirty() ?? stillDirty)
 
-        const syncedAt = result.syncedAt
-        void commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
+        if (configUnchanged) {
+          const syncedAt = result.syncedAt
+          void commitSettings((prev) => ({ ...prev, lastSyncedAt: syncedAt }))
+        }
 
         if (!silent || result.upgradedFromPlaintext) {
           notify(result.summary, result.upgradedFromPlaintext ? 'info' : 'success')
@@ -478,7 +495,7 @@ export function App() {
         pendingResyncRef.current = null
       }
     },
-    [commitSettings, notify],
+    [commitSettings, notify, reconcileActiveRouteAfterMerge],
   )
 
   const runSyncRef = useRef<(silent?: boolean) => Promise<void>>(async () => {})
@@ -1058,6 +1075,11 @@ export function App() {
               ? 'pending'
               : 'synced'
   const syncMeta = getSyncVisualMeta(syncVisualState)
+  const toastNode = toast ? (
+    <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
+      {toast.msg}
+    </div>
+  ) : null
 
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {
@@ -1092,11 +1114,7 @@ export function App() {
             }}
             onNotify={notify}
           />
-          {toast && (
-            <div className={`toast ${toast.tone}`} role="status">
-              {toast.msg}
-            </div>
-          )}
+          {toastNode}
         </>
       )
     }
@@ -1106,36 +1124,39 @@ export function App() {
     const loadingPracticePack = loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
 
     return (
-      <main className="pageWrap">
-        <div className="emptyState">
-          <p>
-            {loadingPracticePack
-              ? '正在加载题库数据…'
-              : hasRun && !practicePack
-                ? missingPackMsg || '该练习所属科目题库未能加载，请重试加载题库。'
-                : '该练习记录已失效或已被同步删除。'}
-          </p>
-          <div className="errorStateActions">
-            {hasRun && !practicePack && !loadingPracticePack && (
+      <>
+        <main className="pageWrap">
+          <div className="emptyState">
+            <p>
+              {loadingPracticePack
+                ? '正在加载题库数据…'
+                : hasRun && !practicePack
+                  ? missingPackMsg || '该练习所属科目题库未能加载，请重试加载题库。'
+                  : '该练习记录已失效或已被同步删除。'}
+            </p>
+            <div className="errorStateActions">
+              {hasRun && !practicePack && !loadingPracticePack && (
+                <button
+                  type="button"
+                  className="btn soft"
+                  onClick={() => handleRetrySubject(practiceSubjectCode)}
+                >
+                  <RefreshIcon size={15} />
+                  <span>重新加载题库</span>
+                </button>
+              )}
               <button
                 type="button"
-                className="btn soft"
-                onClick={() => handleRetrySubject(practiceSubjectCode)}
+                className="btn primary"
+                onClick={() => setRoute({ view: 'home' })}
               >
-                <RefreshIcon size={15} />
-                <span>重新加载题库</span>
+                返回学习主页
               </button>
-            )}
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => setRoute({ view: 'home' })}
-            >
-              返回学习主页
-            </button>
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+        {toastNode}
+      </>
     )
   }
 
@@ -1223,6 +1244,29 @@ export function App() {
         </div>
       </header>
 
+      {swStatus.state === 'update_available' && !swUpdateDismissed && (
+        <div className="updateBannerWrap">
+          <div className="updateBanner" role="status">
+            <div className="updateBannerText">
+              <strong>发现新版本</strong>
+              <span>已下载最新离线缓存，刷新即可生效</span>
+            </div>
+            <div className="updateBannerActions">
+              <button type="button" className="btn sm primary" onClick={handleApplySwUpdate}>
+                立即更新并刷新
+              </button>
+              <button
+                type="button"
+                className="btn sm ghost"
+                onClick={() => setSwUpdateDismissed(true)}
+              >
+                稍后
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {!hydrated ? (
         <main className="pageWrap">
           <div className="emptyState">正在打开你的学习空间…</div>
@@ -1288,6 +1332,7 @@ export function App() {
           syncVisualState={syncVisualState}
           swStatus={swStatus}
           onRetrySw={() => void handleRetrySw()}
+          onApplySwUpdate={handleApplySwUpdate}
           onUpdateSettings={commitSettings}
           onUpdateCredentials={updateSyncCreds}
           onSyncNow={() => void runSync(false)}
@@ -1334,11 +1379,7 @@ export function App() {
         </button>
       </nav>
 
-      {toast && (
-        <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
-          {toast.msg}
-        </div>
-      )}
+      {toastNode}
     </div>
   )
 }

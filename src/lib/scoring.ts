@@ -122,14 +122,19 @@ export function classifyAnswer(
 
   if (candidateSets.some((set) => arraysEqual(selected, set))) return 'correct'
 
-  const primaryCorrect = normalizeOptionIds(correctRaw)
-  const hasWrongSelection = selected.some((id) => !primaryCorrect.includes(id))
-  const hasMissedCorrect = primaryCorrect.some((id) => !selected.includes(id))
+  if (
+    candidateSets.some(
+      (set) => selected.length < set.length && selected.every((id) => set.includes(id)),
+    )
+  ) {
+    return 'omission_only'
+  }
 
-  if (hasWrongSelection && hasMissedCorrect) return 'mixed'
-  if (hasWrongSelection) return 'wrong_selection_only'
-  if (hasMissedCorrect) return 'omission_only'
-  return 'wrong_selection_only'
+  if (candidateSets.some((set) => set.every((id) => selected.includes(id)))) {
+    return 'wrong_selection_only'
+  }
+
+  return 'mixed'
 }
 
 export function formatAnswerMatchLabel(

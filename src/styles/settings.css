@@ -378,6 +378,84 @@
   color: var(--omission);
 }
 
+.securityCallout.updateCallout {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+}
+
+.securityCallout.updateCallout strong {
+  color: var(--brand);
+}
+
+.updateBannerWrap {
+  width: 100%;
+  max-width: 1020px;
+  margin: 14px auto 0;
+  padding: 0 max(16px, var(--safe-right)) 0 max(16px, var(--safe-left));
+}
+
+@media (min-width: 768px) {
+  .updateBannerWrap {
+    padding: 0 24px;
+  }
+}
+
+.updateBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid var(--brand-border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.updateBannerText {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.updateBannerText strong {
+  color: var(--brand);
+  font-weight: 720;
+}
+
+.updateBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.searchExpandPanel .searchNoticePanel {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+}
+
+.searchExpandPanel .searchNoticePanel svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--omission);
+}
+
+.searchExpandPanel .stemImages {
+  margin-top: 0;
+}
+
+.searchExpandOpt .optImage {
+  margin-top: 6px;
+}
+
 .promptTextarea {
   min-height: 140px;
 }

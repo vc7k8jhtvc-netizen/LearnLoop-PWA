@@ -23,6 +23,7 @@ export interface SwContainerLike {
   register: (scriptURL: string) => Promise<SwRegistrationLike>
   controller?: unknown
   addEventListener?: (type: string, listener: () => void) => void
+  removeEventListener?: (type: string, listener: () => void) => void
 }
 
 export interface RegisterSwOptions {
@@ -31,9 +32,16 @@ export interface RegisterSwOptions {
   force?: boolean
 }
 
+export interface ApplySwUpdateOptions {
+  container?: SwContainerLike | null
+  onReload?: () => void
+}
+
 let currentStatus: SwStatus = { state: 'idle' }
 let inFlightPromise: Promise<SwStatus> | null = null
 let activeRegistration: SwRegistrationLike | null = null
+let observedRegistrations = new WeakSet<object>()
+let observedWorkers = new WeakSet<object>()
 const listeners = new Set<(status: SwStatus) => void>()
 
 function isSameStatus(a: SwStatus, b: SwStatus): boolean {
@@ -71,11 +79,56 @@ export function activateWaitingServiceWorker(): boolean {
   return false
 }
 
+/**
+ * Triggers activation of a waiting Service Worker and reloads once on controllerchange.
+ */
+export function applyServiceWorkerUpdate(opts?: ApplySwUpdateOptions): boolean {
+  const container: SwContainerLike | null =
+    opts && 'container' in opts
+      ? (opts.container ?? null)
+      : typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+        ? (navigator.serviceWorker as unknown as SwContainerLike)
+        : null
+
+  const onReload =
+    opts?.onReload ??
+    (() => {
+      if (typeof window !== 'undefined') {
+        window.location.reload()
+      }
+    })
+
+  let reloaded = false
+  const handleControllerChange = () => {
+    if (reloaded) return
+    reloaded = true
+    if (container && typeof container.removeEventListener === 'function') {
+      container.removeEventListener('controllerchange', handleControllerChange)
+    }
+    onReload()
+  }
+
+  if (container && typeof container.addEventListener === 'function') {
+    container.addEventListener('controllerchange', handleControllerChange)
+  }
+
+  const activated = activateWaitingServiceWorker()
+  if (!activated) {
+    if (container && typeof container.removeEventListener === 'function') {
+      container.removeEventListener('controllerchange', handleControllerChange)
+    }
+    return false
+  }
+  return true
+}
+
 function attachInstallingListener(
   worker: SwWorkerLike,
   reg: SwRegistrationLike,
   container: SwContainerLike,
 ): void {
+  if (observedWorkers.has(worker)) return
+  observedWorkers.add(worker)
   const handleStateChange = () => {
     if (worker.state === 'redundant') {
       if (!reg.active && !container.controller) {
@@ -139,7 +192,8 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
     try {
       const reg = await container.register(swUrl)
       activeRegistration = reg
-      if (typeof reg?.addEventListener === 'function') {
+      if (reg && typeof reg.addEventListener === 'function' && !observedRegistrations.has(reg)) {
+        observedRegistrations.add(reg)
         reg.addEventListener('updatefound', () => {
           if (reg.installing) {
             attachInstallingListener(reg.installing, reg, container)
@@ -147,6 +201,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
         })
       }
       if (reg?.waiting && container.controller) {
+        attachInstallingListener(reg.waiting, reg, container)
         return updateStatus({ state: 'update_available' })
       }
       const installing = reg?.installing ?? null
@@ -181,5 +236,7 @@ export function resetSwStatusForTests(): void {
   currentStatus = { state: 'idle' }
   inFlightPromise = null
   activeRegistration = null
+  observedRegistrations = new WeakSet<object>()
+  observedWorkers = new WeakSet<object>()
   listeners.clear()
 }

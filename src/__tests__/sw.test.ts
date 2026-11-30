@@ -3,19 +3,28 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { collectManifestDataAssets } from '../../vite.config'
+import { collectManifestDataAssets, computeAppShellBuildStamp } from '../../vite.config'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
 
-function createMockSwHarness(fetchImpl: (req: Request) => Promise<Response>) {
+function createMockSwHarness(
+  fetchImpl: (req: Request) => Promise<Response>,
+  opts?: {
+    buildStamp?: string
+    dataStamp?: string
+    sharedCacheStore?: Map<string, Map<string, Response>>
+  },
+) {
+  const buildStamp = opts?.buildStamp ?? '20261129000000'
+  const dataStamp = opts?.dataStamp ?? 'abc123456789'
   const swSource = fs
     .readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
-    .replace(/__BUILD_STAMP__/g, '20261129000000')
-    .replace(/__DATA_STAMP__/g, 'abc123456789')
+    .replace(/__BUILD_STAMP__/g, buildStamp)
+    .replace(/__DATA_STAMP__/g, dataStamp)
     .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./data/fire_technical.json']))
     .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./assets/index.js']))
 
-  const cacheStore = new Map<string, Map<string, Response>>()
+  const cacheStore = opts?.sharedCacheStore ?? new Map<string, Map<string, Response>>()
   const origin = 'https://example.github.io'
   const baseHref = `${origin}/LearnLoop-PWA/`
 
@@ -185,6 +194,16 @@ describe('service worker and CSP security configuration', () => {
     expect(harness.cacheStore.has('other-app-cache')).toBe(true)
     expect(harness.cacheStore.has('learnloop-pwa-20261129000000')).toBe(true)
     expect(harness.cacheStore.has('learnloop-pwa-data-abc123456789')).toBe(true)
+    expect(
+      harness.cacheStore
+        .get('learnloop-pwa-20261129000000')
+        ?.has(`${harness.baseHref}data/manifest.json`),
+    ).toBe(false)
+    expect(
+      harness.cacheStore
+        .get('learnloop-pwa-data-abc123456789')
+        ?.has(`${harness.baseHref}data/manifest.json`),
+    ).toBe(true)
 
     // Normal data fetch must serve atomically from cache without triggering background SWR desync
     const callsAfterInstall = networkCalls
@@ -258,5 +277,61 @@ describe('service worker and CSP security configuration', () => {
     expect(html).toContain('name="referrer" content="no-referrer"')
     expect(html).toContain('<script src="./theme-init.js"></script>')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)
+  })
+
+  it('prevents data-only SW install from overwriting active manifest.json and includes static shell files in buildStamp', async () => {
+    let version = 'v1'
+    const sharedStore = new Map<string, Map<string, Response>>()
+    const fetcher = async (req: Request) => {
+      if (req.url.endsWith('/data/manifest.json') || req.url.endsWith('/data/fire_technical.json')) {
+        return new Response(JSON.stringify({ version }), { status: 200 })
+      }
+      return new Response(`asset-${version}`, { status: 200 })
+    }
+
+    const v1Harness = createMockSwHarness(fetcher, {
+      buildStamp: 'same_build',
+      dataStamp: 'data_v1',
+      sharedCacheStore: sharedStore,
+    })
+    await v1Harness.dispatchLifecycle('install')
+    await v1Harness.dispatchLifecycle('activate')
+
+    version = 'v2'
+    const v2Harness = createMockSwHarness(fetcher, {
+      buildStamp: 'same_build',
+      dataStamp: 'data_v2',
+      sharedCacheStore: sharedStore,
+    })
+    await v2Harness.dispatchLifecycle('install')
+
+    const oldManifest = sharedStore
+      .get('learnloop-pwa-data-data_v1')
+      ?.get(`${v1Harness.baseHref}data/manifest.json`)
+    const newManifest = sharedStore
+      .get('learnloop-pwa-data-data_v2')
+      ?.get(`${v2Harness.baseHref}data/manifest.json`)
+    expect(await oldManifest?.clone().text()).toContain('v1')
+    expect(await newManifest?.clone().text()).toContain('v2')
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-stamp-test-'))
+    try {
+      fs.mkdirSync(path.join(tmpRoot, 'icons'), { recursive: true })
+      fs.writeFileSync(path.join(tmpRoot, 'index.html'), '<html>v1</html>')
+      fs.writeFileSync(path.join(tmpRoot, 'theme-init.js'), 'console.log(1);')
+      fs.writeFileSync(path.join(tmpRoot, 'manifest.webmanifest'), '{"name":"LearnLoop"}')
+      fs.writeFileSync(path.join(tmpRoot, 'icons/icon.svg'), '<svg></svg>')
+      const baseStamp = computeAppShellBuildStamp(tmpRoot, ['./assets/index.js', './assets/index.css'])
+
+      fs.writeFileSync(path.join(tmpRoot, 'theme-init.js'), 'console.log(2);')
+      const afterThemeEdit = computeAppShellBuildStamp(tmpRoot, ['./assets/index.js', './assets/index.css'])
+      expect(afterThemeEdit).not.toBe(baseStamp)
+
+      fs.writeFileSync(path.join(tmpRoot, 'manifest.webmanifest'), '{"name":"LearnLoop 2"}')
+      const afterManifestEdit = computeAppShellBuildStamp(tmpRoot, ['./assets/index.js', './assets/index.css'])
+      expect(afterManifestEdit).not.toBe(afterThemeEdit)
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
   })
 })

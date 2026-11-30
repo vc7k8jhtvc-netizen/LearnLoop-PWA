@@ -188,9 +188,8 @@ describe('full audit regression suite', () => {
     expect(out).toContain('[2026教材精讲班] 防火分区（P12–P15）')
     expect(out).toContain('> 我以为选 B')
     expect(out).toContain('> ---')
-    if (displayed.some((d) => d.displayLetter !== d.originalId)) {
-      expect(out).toContain('选项洗牌对照')
-    }
+    expect(displayed.some((d) => d.displayLetter !== d.originalId)).toBe(true)
+    expect(out).toContain('选项洗牌对照')
   })
 
   it('avoids option letter prefix pollution in offline search and deduplicates kpIds in buildKpSummaries', () => {

@@ -10,7 +10,6 @@ const CORE_ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
-  './data/manifest.json',
 ]
 const DATA_ASSETS = /*__DATA_ASSETS__*/ []
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
@@ -47,10 +46,10 @@ function isDataPath(pathname) {
 }
 
 async function precacheDataPacks() {
-  if (DATA_ASSETS.length === 0) return
+  const targets = Array.from(new Set(['./data/manifest.json', ...DATA_ASSETS]))
   const dataCache = await caches.open(DATA_CACHE_NAME)
   await Promise.all(
-    DATA_ASSETS.map(async (asset) => {
+    targets.map(async (asset) => {
       // Static same-origin public assets only; ignoreVary prevents Vary: Accept-Encoding misses
       const existing = await dataCache.match(asset, { ignoreVary: true })
       if (!existing) {
@@ -134,13 +133,12 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Static manifest & question packs: atomic cache-first within versioned buckets so manifest
+  // Static manifest & question packs: atomic cache-first within DATA_CACHE_NAME so manifest
   // and packs never desynchronize across releases; explicit reload requests bypass cache.
   if (isDataPath(url.pathname)) {
-    const targetCacheName = url.pathname.endsWith('/manifest.json') ? CACHE_NAME : DATA_CACHE_NAME
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
     event.respondWith(
-      caches.open(targetCacheName).then((cache) =>
+      caches.open(DATA_CACHE_NAME).then((cache) =>
         cache.match(request, { ignoreVary: true }).then((cached) => {
           if (cached && !forceReload) {
             return cached

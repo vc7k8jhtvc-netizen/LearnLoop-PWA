@@ -16,7 +16,9 @@ import type {
   RunScopeKind,
   SubjectPack,
 } from '../../types'
+import { ExplanationText } from '../ExplanationText'
 import {
+  AlertTriangleIcon,
   ChevronDownIcon,
   EditNoteIcon,
   PlayIcon,
@@ -98,7 +100,8 @@ export function FullTextSearchTab({
       )
       if (!ok) return
     }
-    const label = searchQuery.trim().slice(0, 18)
+    const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
+    const label = activeQuery.slice(0, 18)
     onStartRun({
       title: `检索「${label}」${limit && searchMatches.length > limit ? `（前 ${limit} 题）` : ''}`,
       subtitle: `${pack.subject.shortName} · 共 ${chosen.length} 题`,
@@ -109,9 +112,10 @@ export function FullTextSearchTab({
 
   async function handleCopySearchReview() {
     const qs = searchMatches.map((m) => m.question)
+    const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
     await onCopyQuestionsForReview(
       qs,
-      `关键词检索「${searchQuery.trim()}」`,
+      `关键词检索「${activeQuery}」`,
       qs.length > 30 ? `前 30 / ${qs.length} 题` : '全部命中题',
     )
   }
@@ -369,10 +373,42 @@ export function FullTextSearchTab({
 
                 {expanded && (
                   <div className="searchExpandPanel">
+                    {q.notice && (
+                      <div className="noticePanel searchNoticePanel">
+                        <AlertTriangleIcon size={13} />
+                        <span>
+                          <strong>{q.notice.label}：</strong>
+                          {q.notice.detail}
+                        </span>
+                      </div>
+                    )}
+                    {q.imagePaths && q.imagePaths.length > 0 && (
+                      <div className="stemImages">
+                        {q.imagePaths.map((src, idx) => (
+                          <img
+                            key={idx}
+                            src={src}
+                            alt={`题图 ${idx + 1}`}
+                            className="stemImage"
+                            loading="lazy"
+                          />
+                        ))}
+                      </div>
+                    )}
                     <div className="searchExpandOptions">
                       {q.options.map((opt) => (
                         <div key={opt.id} className="searchExpandOpt">
-                          <b>{opt.id}.</b> {renderHighlighted(opt.text)}
+                          <div>
+                            <b>{opt.id}.</b> {renderHighlighted(opt.text)}
+                          </div>
+                          {opt.imagePath && (
+                            <img
+                              src={opt.imagePath}
+                              alt={`选项 ${opt.id} 配图`}
+                              className="optImage"
+                              loading="lazy"
+                            />
+                          )}
                         </div>
                       ))}
                     </div>
@@ -381,7 +417,12 @@ export function FullTextSearchTab({
                       <b>{formatCorrectAnswer(q.correctOptionIds, q.acceptedAnswerSets)}</b>
                     </div>
                     {q.explanation.trim() && (
-                      <p className="searchExpandExp">{renderHighlighted(q.explanation.trim())}</p>
+                      <div className="searchExpandExp">
+                        <ExplanationText
+                          text={q.explanation.trim()}
+                          highlightTokens={searchTokens}
+                        />
+                      </div>
                     )}
                     {match.noteText && (
                       <div className="bankNotePreview">

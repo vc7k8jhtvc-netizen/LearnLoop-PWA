@@ -59,6 +59,36 @@ function collectDistAssets(distDir: string): string[] {
   return collected.sort()
 }
 
+const APP_SHELL_STATIC_FILES = [
+  'index.html',
+  'manifest.webmanifest',
+  'theme-init.js',
+  'icons/icon.svg',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/apple-touch-icon.png',
+] as const
+
+const TEXT_APP_SHELL_EXTS = new Set(['.html', '.js', '.webmanifest', '.svg'])
+
+export function computeAppShellBuildStamp(distDir: string, buildAssets: string[]): string {
+  const hash = crypto.createHash('sha256')
+  hash.update(buildAssets.join('\n'), 'utf-8')
+  for (const rel of APP_SHELL_STATIC_FILES) {
+    const filePath = path.join(distDir, rel)
+    if (!fs.existsSync(filePath)) continue
+    hash.update(`\n--file:${rel}\n`, 'utf-8')
+    const ext = path.extname(rel).toLowerCase()
+    if (TEXT_APP_SHELL_EXTS.has(ext)) {
+      const normalized = fs.readFileSync(filePath, 'utf-8').replace(/\r\n/g, '\n')
+      hash.update(normalized, 'utf-8')
+    } else {
+      hash.update(fs.readFileSync(filePath))
+    }
+  }
+  return hash.digest('hex').slice(0, 12)
+}
+
 function stampServiceWorker(): Plugin {
   return {
     name: 'stamp-service-worker',
@@ -85,15 +115,8 @@ function stampServiceWorker(): Plugin {
         )
       }
 
-      // Deterministic build stamp derived from bundled asset list & index.html
-      const indexHtmlRaw = fs.existsSync(path.join(distDir, 'index.html'))
-        ? fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8').replace(/\r\n/g, '\n')
-        : ''
-      const buildStamp = crypto
-        .createHash('sha256')
-        .update(`${buildAssets.join('\n')}\n${indexHtmlRaw}`, 'utf-8')
-        .digest('hex')
-        .slice(0, 12)
+      // Deterministic build stamp derived from bundled asset list & all static app-shell files
+      const buildStamp = computeAppShellBuildStamp(distDir, buildAssets)
 
       let content = fs.readFileSync(swPath, 'utf-8')
       if (

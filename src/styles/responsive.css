@@ -491,14 +491,26 @@
 
 @media print {
   .topbar,
-  .mobileBottomNav,
+  .bottomTabBar,
+  .practiceBar,
+  .sidePane,
+  .desktopCardNav,
   .mobileDock,
   .toast,
   .drawerBackdrop,
+  .summaryBackdrop,
   .lightbox,
-  .practiceActions,
-  .searchBarRow {
+  .stickySelectionBar,
+  .updateBannerWrap {
     display: none !important;
+  }
+
+  .practiceShell,
+  .practiceWorkspace,
+  .readingPane {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
   }
 
   html,
