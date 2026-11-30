@@ -10,6 +10,7 @@ const MIN_ITERATIONS = 10_000
 const MAX_ITERATIONS = 5_000_000
 const SALT_BYTES = 16
 const IV_BYTES = 12
+const CACHE_KEY_SALT = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
 export interface EncryptedProgressEnvelope {
   format: typeof ENCRYPTED_PROGRESS_FORMAT
@@ -31,7 +32,7 @@ function requireWebCrypto(): Crypto {
   return cryptoObj
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
   const chunk = 0x8000
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -40,7 +41,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+export function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const cleaned = b64.replace(/\s+/g, '')
   const binary = atob(cleaned)
   const buf = new ArrayBuffer(binary.length)
@@ -52,7 +53,9 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 }
 
 export function normalizeSyncPassphrase(passphrase: unknown): string {
-  return typeof passphrase === 'string' ? passphrase.trim() : ''
+  if (typeof passphrase !== 'string') return ''
+  const trimmed = passphrase.trim()
+  return typeof trimmed.normalize === 'function' ? trimmed.normalize('NFC') : trimmed
 }
 
 export function isValidSyncPassphrase(passphrase: unknown): passphrase is string {
@@ -67,17 +70,38 @@ function assertValidPassphrase(passphrase: string): string {
   return normalized
 }
 
-async function deriveAesKey(
-  passphrase: string,
+/**
+ * Produces a salted in-memory digest of the passphrase so sync caches never retain
+ * plaintext passphrases on the JS heap.
+ */
+export async function hashPassphraseForCache(passphrase: string): Promise<string> {
+  const normalized = normalizeSyncPassphrase(passphrase)
+  const payload = `${CACHE_KEY_SALT}:${normalized}`
+  const cryptoObj = globalThis.crypto
+  if (cryptoObj?.subtle) {
+    const digest = await cryptoObj.subtle.digest('SHA-256', new TextEncoder().encode(payload))
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+  }
+  let h = 0x811c9dc5
+  for (let i = 0; i < payload.length; i++) {
+    h ^= payload.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return `fnv-${(h >>> 0).toString(16)}`
+}
+
+async function deriveAesKeyFromRawPassphrase(
+  rawPassphrase: string,
   salt: Uint8Array<ArrayBuffer>,
   iterations: number,
   usage: KeyUsage,
 ): Promise<CryptoKey> {
-  const normalizedPassphrase = normalizeSyncPassphrase(passphrase)
   const cryptoObj = requireWebCrypto()
   const keyMaterial = await cryptoObj.subtle.importKey(
     'raw',
-    new TextEncoder().encode(normalizedPassphrase),
+    new TextEncoder().encode(rawPassphrase),
     { name: 'PBKDF2' },
     false,
     ['deriveKey'],
@@ -118,7 +142,9 @@ export function isEncryptedEnvelope(raw: unknown): raw is EncryptedProgressEnvel
     typeof obj.iv === 'string' &&
     obj.iv.length > 0 &&
     typeof obj.ciphertext === 'string' &&
-    obj.ciphertext.length > 0
+    obj.ciphertext.length > 0 &&
+    typeof obj.updatedAt === 'number' &&
+    Number.isFinite(obj.updatedAt)
   )
 }
 
@@ -142,7 +168,7 @@ export async function encryptProgress(
   cryptoObj.getRandomValues(salt)
   cryptoObj.getRandomValues(iv)
 
-  const key = await deriveAesKey(normalizedPassphrase, salt, iterations, 'encrypt')
+  const key = await deriveAesKeyFromRawPassphrase(normalizedPassphrase, salt, iterations, 'encrypt')
   const plaintext = new TextEncoder().encode(JSON.stringify(progress))
   const encryptedBuf = await cryptoObj.subtle.encrypt(
     {
@@ -197,10 +223,9 @@ export async function decryptProgress(
     throw new Error('远端加密数据参数长度异常或密文已损坏')
   }
 
-  const key = await deriveAesKey(normalizedPassphrase, salt, envelope.iterations, 'decrypt')
-  let decryptedBuf: ArrayBuffer
-  try {
-    decryptedBuf = await cryptoObj.subtle.decrypt(
+  const tryDecrypt = async (candidate: string): Promise<ArrayBuffer> => {
+    const key = await deriveAesKeyFromRawPassphrase(candidate, salt, envelope.iterations, 'decrypt')
+    return cryptoObj.subtle.decrypt(
       {
         name: 'AES-GCM',
         iv,
@@ -209,12 +234,26 @@ export async function decryptProgress(
       key,
       ciphertext,
     )
+  }
+
+  let decryptedBuf: ArrayBuffer
+  try {
+    decryptedBuf = await tryDecrypt(normalizedPassphrase)
   } catch {
-    throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
+    const legacyTrimmed = typeof passphrase === 'string' ? passphrase.trim() : ''
+    if (legacyTrimmed && legacyTrimmed !== normalizedPassphrase) {
+      try {
+        decryptedBuf = await tryDecrypt(legacyTrimmed)
+      } catch {
+        throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
+      }
+    } else {
+      throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
+    }
   }
 
   try {
-    const jsonText = new TextDecoder('utf-8').decode(decryptedBuf)
+    const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(decryptedBuf)
     return sanitizeImportedProgress(JSON.parse(jsonText))
   } catch {
     throw new Error('同步解密成功但数据格式损坏')

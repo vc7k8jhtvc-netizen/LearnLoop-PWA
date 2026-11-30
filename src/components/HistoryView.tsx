@@ -84,6 +84,11 @@ export function HistoryView({
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
 
+    if (entries.length === 0) {
+      onNotify('当前题库中未找到对应题目，无法生成复盘', 'error')
+      return
+    }
+
     const text = buildReviewPrompt({
       subjectName: pack.subject.name,
       runTitle: run.title,

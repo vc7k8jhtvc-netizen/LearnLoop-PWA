@@ -3,9 +3,12 @@ import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/app.css'
 
-render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>,
-  document.getElementById('app')!,
-)
+const rootEl = document.getElementById('app')
+if (rootEl) {
+  render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>,
+    rootEl,
+  )
+}

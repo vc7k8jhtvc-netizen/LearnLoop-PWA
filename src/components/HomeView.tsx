@@ -11,21 +11,12 @@ import type {
 } from '../types'
 import { buildKpSummaries, buildYearSummaries } from '../lib/stats'
 import { buildReviewPrompt, copyTextToClipboard } from '../lib/prompt'
-import { formatCorrectAnswer, scoreQuestion } from '../lib/scoring'
-import {
-  HOT_FIRE_SEARCH_KEYWORDS,
-  searchQuestions,
-  splitHighlightSegments,
-  tokenizeSearchQuery,
-  type SearchFieldScope,
-  type SearchMatchedField,
-  type SearchTypeFilter,
-} from '../lib/search'
+import { scoreQuestion } from '../lib/scoring'
+import { FullTextSearchTab } from './home/FullTextSearchTab'
 import {
   BookmarkIcon,
   BookOpenIcon,
   CheckIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   EditNoteIcon,
   EyeIcon,
@@ -44,13 +35,6 @@ type HomeTab = 'annual' | 'kp' | 'bank' | 'search'
 type KpFilterMode = 'all' | 'unseen' | 'wrong'
 type BankFilterMode = 'current_wrong' | 'all_wrong' | 'wrong_only' | 'omission_only' | 'with_notes'
 const SCOPE_TABS: readonly HomeTab[] = ['annual', 'kp', 'bank', 'search']
-
-const MATCH_FIELD_LABELS: Record<SearchMatchedField, string> = {
-  stem: '题干',
-  options: '选项',
-  explanation: '解析',
-  note: '笔记',
-}
 
 interface Props {
   subjects: ManifestSubject[]
@@ -108,11 +92,6 @@ export function HomeView({
   const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
   const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchScope, setSearchScope] = useState<SearchFieldScope>('all')
-  const [searchType, setSearchType] = useState<SearchTypeFilter>('all')
-  const [searchYear, setSearchYear] = useState<string>('all')
-  const [searchExpandedIds, setSearchExpandedIds] = useState<Record<number, boolean>>({})
   const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const scopeTabRefs = useRef<Partial<Record<HomeTab, HTMLButtonElement | null>>>({})
 
@@ -246,26 +225,10 @@ export function HomeView({
     })
   }, [pack, eligibleQuestions, stats, progress.questionNotes, bankFilter])
 
-  const searchTokens = useMemo(() => tokenizeSearchQuery(searchQuery), [searchQuery])
-
-  const searchMatches = useMemo(() => {
-    if (!pack || searchTokens.length === 0) return []
-    return searchQuestions({
-      questions: pack.questions,
-      questionNotes: progress.questionNotes,
-      query: searchQuery,
-      scope: searchScope,
-      typeFilter: searchType,
-      yearFilter: searchYear,
-    })
-  }, [pack, progress.questionNotes, searchQuery, searchScope, searchType, searchYear, searchTokens.length])
-
   function handleSubjectSwitch(code: string) {
     setSelectedKpIds([])
     setKpSearch('')
     setKpGroup('全部')
-    setSearchYear('all')
-    setSearchExpandedIds({})
     onSelectSubject(code)
   }
 
@@ -479,40 +442,6 @@ export function HomeView({
     )
   }
 
-  function startSearchPractice(limit?: number) {
-    if (!pack || searchMatches.length === 0) return
-    const chosen = limit ? searchMatches.slice(0, limit) : searchMatches
-    const label = searchQuery.trim().slice(0, 18)
-    onStartRun({
-      title: `检索「${label}」${limit && searchMatches.length > limit ? `（前 ${limit} 题）` : ''}`,
-      subtitle: `${pack.subject.shortName} · 共 ${chosen.length} 题`,
-      scopeKind: 'search',
-      questionIds: chosen.map((m) => m.question.id),
-    })
-  }
-
-  async function handleCopySearchReview() {
-    const qs = searchMatches.map((m) => m.question)
-    await copyQuestionsForReview(
-      qs,
-      `关键词检索「${searchQuery.trim()}」`,
-      qs.length > 30 ? `前 30 / ${qs.length} 题` : '全部命中题',
-    )
-  }
-
-  function renderHighlighted(text: string) {
-    const segments = splitHighlightSegments(text, searchTokens)
-    return segments.map((seg, i) =>
-      seg.hit ? (
-        <mark key={i} className="searchHitMark">
-          {seg.text}
-        </mark>
-      ) : (
-        <span key={i}>{seg.text}</span>
-      ),
-    )
-  }
-
   function renderResumeBanner(run: ActiveRun, primary = false) {
     const answeredCount = Object.values(run.drafts).filter((d) => d.selected.length > 0).length
     const pct =
@@ -615,7 +544,7 @@ export function HomeView({
         <section className="learningHeroCard" aria-label="学习进度概览">
           <div className="heroMainRow">
             <div className="progressRingWrap" aria-label={`本科目已刷 ${subjectOverview.pct}%`}>
-              <svg width="98" height="98" viewBox="0 0 98 98" className="progressRingSvg">
+              <svg width="98" height="98" viewBox="0 0 98 98" className="progressRingSvg" aria-hidden="true">
                 <defs>
                   <linearGradient id="learnloopRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stop-color="var(--brand)" />
@@ -1213,263 +1142,14 @@ export function HomeView({
             )}
           </section>
         ) : (
-          <section>
-            <div className="sectionCard bankHeaderCard">
-              <div className="searchField">
-                <SearchIcon size={16} className="searchFieldIcon" />
-                <input
-                  type="search"
-                  className="searchInput"
-                  aria-label="全题库关键词检索"
-                  value={searchQuery}
-                  onInput={(e) => {
-                    setSearchQuery((e.target as HTMLInputElement).value)
-                    setSearchExpandedIds({})
-                  }}
-                  placeholder="搜题干、选项、解析或笔记，支持空格多词如：防火间距 厂房…"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    className="searchClearBtn"
-                    aria-label="清空检索关键词"
-                    onClick={() => {
-                      setSearchQuery('')
-                      setSearchExpandedIds({})
-                    }}
-                  >
-                    <XIcon size={14} />
-                  </button>
-                )}
-              </div>
-
-              <div className="searchHotChips" aria-label="常用规范关键词">
-                <span className="searchHotLabel">高频规范：</span>
-                {HOT_FIRE_SEARCH_KEYWORDS.map((kw) => (
-                  <button
-                    key={kw}
-                    type="button"
-                    className={`pillTab${searchQuery.trim() === kw ? ' active' : ''}`}
-                    onClick={() => {
-                      setSearchQuery(kw)
-                      setSearchExpandedIds({})
-                    }}
-                  >
-                    {kw}
-                  </button>
-                ))}
-              </div>
-
-              <div className="searchFilterControls">
-                <div className="scrollPills" role="group" aria-label="检索范围">
-                  {(
-                    [
-                      ['all', '全部字段'],
-                      ['stem_options', '题干与选项'],
-                      ['explanation', '仅解析'],
-                      ['notes', '仅笔记'],
-                    ] as const
-                  ).map(([scopeKey, label]) => (
-                    <button
-                      key={scopeKey}
-                      type="button"
-                      aria-pressed={searchScope === scopeKey}
-                      className={`pillTab${searchScope === scopeKey ? ' active' : ''}`}
-                      onClick={() => setSearchScope(scopeKey)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="modeSegment compact" role="group" aria-label="按题型筛选">
-                  {(
-                    [
-                      ['all', '全题型'],
-                      ['single_choice', '单选'],
-                      ['multiple_choice', '多选'],
-                    ] as const
-                  ).map(([tKey, label]) => (
-                    <button
-                      key={tKey}
-                      type="button"
-                      aria-pressed={searchType === tKey}
-                      className={searchType === tKey ? 'active' : ''}
-                      onClick={() => setSearchType(tKey)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="scrollPills" role="group" aria-label="按年份筛选">
-                <button
-                  type="button"
-                  aria-pressed={searchYear === 'all'}
-                  className={`pillTab${searchYear === 'all' ? ' active' : ''}`}
-                  onClick={() => setSearchYear('all')}
-                >
-                  全部年份
-                </button>
-                {pack.years.map((yr) => (
-                  <button
-                    key={yr}
-                    type="button"
-                    aria-pressed={searchYear === yr}
-                    className={`pillTab${searchYear === yr ? ' active' : ''}`}
-                    onClick={() => setSearchYear(yr)}
-                  >
-                    {yr}
-                  </button>
-                ))}
-              </div>
-
-              {searchTokens.length > 0 && (
-                <div className="settingsActions">
-                  <button
-                    type="button"
-                    className="btn sm primary"
-                    disabled={searchMatches.length === 0}
-                    onClick={() => startSearchPractice()}
-                  >
-                    <PlayIcon size={13} />
-                    <span>组卷刷全部（{searchMatches.length} 题）</span>
-                  </button>
-                  {searchMatches.length > 20 && (
-                    <button
-                      type="button"
-                      className="btn sm soft"
-                      onClick={() => startSearchPractice(20)}
-                    >
-                      刷前 20 题
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn sm ai"
-                    disabled={searchMatches.length === 0}
-                    onClick={handleCopySearchReview}
-                  >
-                    <SparklesIcon size={14} />
-                    <span>复制 AI 横向复盘</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {searchTokens.length === 0 ? (
-              <div className="emptyState" style={{ marginTop: 14 }}>
-                输入规范数字或考点词（如「防火间距」「高位消防水箱」「200mm」），可跨年份离线检索全科真题并一键组卷对比。
-              </div>
-            ) : searchMatches.length === 0 ? (
-              <div className="emptyState" style={{ marginTop: 14 }}>
-                当前筛选条件下未检索到匹配题目，可尝试减少关键词或切换「全部字段」。
-              </div>
-            ) : (
-              <div className="bankList">
-                {searchMatches.slice(0, 60).map((match) => {
-                  const q = match.question
-                  const st = stats.get(q.canonicalId)
-                  const expanded = Boolean(searchExpandedIds[q.id])
-                  return (
-                    <article key={q.id} className="bankItem">
-                      <div className="bankItemHead">
-                        <div className="bankHeadLeft">
-                          <span
-                            className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}
-                          >
-                            {q.type === 'multiple_choice' ? '多选' : '单选'}
-                          </span>
-                          <span className="bankSource">{q.sourceLabel}</span>
-                          <span className="searchMatchBadges">
-                            {match.matchedFields.map((field) => (
-                              <span key={field} className="searchFieldBadge">
-                                命中{MATCH_FIELD_LABELS[field]}
-                              </span>
-                            ))}
-                          </span>
-                        </div>
-                        {st && st.attemptCount > 0 && (
-                          <span className="bankStatText">
-                            作答 {st.attemptCount} 次 · 错 {st.wrongCount}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="bankStem">{renderHighlighted(q.stem)}</div>
-
-                      {match.snippet && match.snippetField && (
-                        <div className="searchSnippet">
-                          <strong>{MATCH_FIELD_LABELS[match.snippetField]}：</strong>
-                          {renderHighlighted(match.snippet)}
-                        </div>
-                      )}
-
-                      <div className="searchCardActions">
-                        <button
-                          type="button"
-                          className="btn sm soft"
-                          aria-expanded={expanded}
-                          onClick={() =>
-                            setSearchExpandedIds((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
-                          }
-                        >
-                          <span>{expanded ? '收起解析' : '查看答案与解析'}</span>
-                          <ChevronDownIcon size={14} className={expanded ? 'rotated' : undefined} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn sm ghost"
-                          onClick={() =>
-                            onStartRun({
-                              title: `检索单题 · ${q.sourceLabel}`,
-                              subtitle: `${pack.subject.shortName} · 1 题`,
-                              scopeKind: 'search',
-                              questionIds: [q.id],
-                            })
-                          }
-                        >
-                          <PlayIcon size={12} />
-                          <span>单题开练</span>
-                        </button>
-                      </div>
-
-                      {expanded && (
-                        <div className="searchExpandPanel">
-                          <div className="searchExpandOptions">
-                            {q.options.map((opt) => (
-                              <div key={opt.id} className="searchExpandOpt">
-                                <b>{opt.id}.</b> {renderHighlighted(opt.text)}
-                              </div>
-                            ))}
-                          </div>
-                          <div className="searchExpandAns">
-                            参考答案：
-                            <b>{formatCorrectAnswer(q.correctOptionIds, q.acceptedAnswerSets)}</b>
-                          </div>
-                          {q.explanation.trim() && (
-                            <p className="searchExpandExp">{renderHighlighted(q.explanation.trim())}</p>
-                          )}
-                          {match.noteText && (
-                            <div className="bankNotePreview">
-                              <EditNoteIcon size={13} className="bankNoteIcon" />
-                              <span>{renderHighlighted(match.noteText)}</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </article>
-                  )
-                })}
-                {searchMatches.length > 60 && (
-                  <div className="emptyState">
-                    仅预览前 60 题，点击上方「组卷刷全部」可练习全部 {searchMatches.length} 题。
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
+          <FullTextSearchTab
+            key={currentSubjectCode}
+            pack={pack}
+            questionNotes={progress.questionNotes}
+            stats={stats}
+            onStartRun={onStartRun}
+            onCopyQuestionsForReview={copyQuestionsForReview}
+          />
         )}
         </div>
       </div>

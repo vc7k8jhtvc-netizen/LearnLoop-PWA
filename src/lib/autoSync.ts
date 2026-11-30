@@ -61,6 +61,8 @@ export class AutoSyncScheduler {
   private readonly clearTimer: (id: number) => void
 
   private dirty = false
+  private inFlight = false
+  private permanentError = false
   private firstDirtyAt: number | null = null
   private lastSuccessAt = 0
   private lastPushAt = 0
@@ -106,7 +108,7 @@ export class AutoSyncScheduler {
   }
 
   private fireTrigger(trigger: AutoSyncTrigger): void {
-    if (this.disposed) return
+    if (this.disposed || this.permanentError) return
     if (!this.isEnabled() || !this.isOnline()) return
     this.clearAllTimers()
     this.onTrigger(trigger)
@@ -123,6 +125,7 @@ export class AutoSyncScheduler {
   private ensureBackoffRetryTimer(t: number): void {
     if (
       this.backoffRetryTimer !== null ||
+      this.permanentError ||
       !this.dirty ||
       !this.isEnabled() ||
       !this.isOnline()
@@ -137,6 +140,7 @@ export class AutoSyncScheduler {
   }
 
   private scheduleNonUrgentEdit(t: number): void {
+    if (this.permanentError) return
     this.clearTimerField('debounceTimer')
     this.clearTimerField('backoffRetryTimer')
 
@@ -163,7 +167,7 @@ export class AutoSyncScheduler {
   }
 
   onStartup(): void {
-    if (this.disposed || !this.isEnabled() || !this.isOnline()) return
+    if (this.disposed || this.permanentError || !this.isEnabled() || !this.isOnline()) return
     if (this.now() < this.backoffUntil) return
     this.clearAllTimers()
     this.scheduleImmediate('startup')
@@ -177,7 +181,7 @@ export class AutoSyncScheduler {
       this.firstDirtyAt = t
     }
 
-    if (!this.isEnabled() || !this.isOnline()) {
+    if (this.permanentError || !this.isEnabled() || !this.isOnline()) {
       this.clearAllTimers()
       return
     }
@@ -197,7 +201,15 @@ export class AutoSyncScheduler {
   }
 
   onExitPractice(): void {
-    if (this.disposed || !this.dirty || !this.isEnabled() || !this.isOnline()) return
+    if (
+      this.disposed ||
+      this.permanentError ||
+      !this.dirty ||
+      !this.isEnabled() ||
+      !this.isOnline()
+    ) {
+      return
+    }
     const t = this.now()
     if (t < this.backoffUntil) {
       this.ensureBackoffRetryTimer(t)
@@ -208,14 +220,24 @@ export class AutoSyncScheduler {
   }
 
   onVisibilityHidden(): void {
-    if (this.disposed || !this.dirty || !this.isEnabled() || !this.isOnline()) return
-    if (this.now() < this.backoffUntil) return
+    if (
+      this.disposed ||
+      this.permanentError ||
+      this.inFlight ||
+      !this.dirty ||
+      !this.isEnabled() ||
+      !this.isOnline()
+    ) {
+      return
+    }
+    const t = this.now()
+    if (t < this.backoffUntil) return
     // Mobile browsers freeze timers as soon as the page hides, so dispatch synchronously
     this.fireTrigger('background_flush')
   }
 
   onVisibilityVisible(): void {
-    if (this.disposed || !this.isEnabled() || !this.isOnline()) return
+    if (this.disposed || this.permanentError || !this.isEnabled() || !this.isOnline()) return
     const t = this.now()
     if (t < this.backoffUntil) {
       if (this.dirty) {
@@ -234,7 +256,7 @@ export class AutoSyncScheduler {
   }
 
   onOnline(): void {
-    if (this.disposed) return
+    if (this.disposed || this.permanentError) return
     this.consecutiveFailures = 0
     this.backoffUntil = 0
     this.clearTimerField('backoffRetryTimer')
@@ -252,6 +274,7 @@ export class AutoSyncScheduler {
 
   onSyncStarted(): void {
     if (this.disposed) return
+    this.inFlight = true
     this.clearAllTimers()
   }
 
@@ -261,6 +284,9 @@ export class AutoSyncScheduler {
     hasPendingResync: boolean
   }): void {
     if (this.disposed) return
+    this.inFlight = false
+    this.permanentError = false
+    this.clearAllTimers()
     const t = this.now()
     this.lastSuccessAt = t
     if (info.pushed) {
@@ -276,17 +302,26 @@ export class AutoSyncScheduler {
     }
   }
 
-  onSyncFailed(info: { retryable?: boolean } = {}): void {
+  onSyncFailed(info: { retryable?: boolean; retryAfterMs?: number } = {}): void {
     if (this.disposed) return
+    this.inFlight = false
     const t = this.now()
     this.consecutiveFailures += 1
     const exp = Math.min(30, this.consecutiveFailures - 1)
-    const backoffDelay = Math.min(this.maxErrorBackoffMs, this.minErrorBackoffMs * 2 ** exp)
+    const expDelay = Math.min(this.maxErrorBackoffMs, this.minErrorBackoffMs * 2 ** exp)
+    const backoffDelay =
+      typeof info.retryAfterMs === 'number' && Number.isFinite(info.retryAfterMs)
+        ? Math.min(this.maxErrorBackoffMs, Math.max(expDelay, info.retryAfterMs))
+        : expDelay
     this.backoffUntil = t + backoffDelay
     this.clearAllTimers()
 
     const retryable = info.retryable ?? true
-    if (this.dirty && retryable && this.isEnabled() && this.isOnline()) {
+    if (!retryable) {
+      this.permanentError = true
+      return
+    }
+    if (this.dirty && this.isEnabled() && this.isOnline()) {
       this.backoffRetryTimer = this.setTimer(() => {
         this.backoffRetryTimer = null
         this.fireTrigger('edit_debounced')
@@ -296,6 +331,7 @@ export class AutoSyncScheduler {
 
   onConfigChanged(): void {
     if (this.disposed) return
+    this.permanentError = false
     this.consecutiveFailures = 0
     this.backoffUntil = 0
     this.clearTimerField('backoffRetryTimer')
@@ -306,6 +342,13 @@ export class AutoSyncScheduler {
     if (this.dirty && this.isOnline()) {
       this.scheduleNonUrgentEdit(this.now())
     }
+  }
+
+  resetDirty(): void {
+    if (this.disposed) return
+    this.dirty = false
+    this.firstDirtyAt = null
+    this.clearAllTimers()
   }
 
   isDirty(): boolean {

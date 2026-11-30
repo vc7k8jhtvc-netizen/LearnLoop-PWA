@@ -1,0 +1,322 @@
+import { describe, expect, it } from 'vitest'
+import { parseExplanationBlocks } from '../components/ExplanationText'
+import { createAutoSyncScheduler, getSyncVisualMeta, type AutoSyncTrigger } from '../lib/autoSync'
+import {
+  isEncryptedEnvelope,
+  isValidSyncPassphrase,
+  normalizeSyncPassphrase,
+} from '../lib/crypto'
+import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
+import { buildReviewPrompt } from '../lib/prompt'
+import { formatCorrectAnswer, scoreAnswer } from '../lib/scoring'
+import { searchQuestions } from '../lib/search'
+import { buildDisplayedOptions } from '../lib/shuffle'
+import { buildKpSummaries, buildSubjectStats } from '../lib/stats'
+import type { KnowledgePoint, Question, SettledRun, SubjectPack, SyncableProgress } from '../types'
+
+describe('full audit regression suite', () => {
+  it('guards mergeProgress against Object.prototype keys like toString without throwing or producing NaN', () => {
+    const a = createEmptyProgress()
+    const b: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 2000,
+      deletedRunIds: { toString: 1500, valueOf: 1800 },
+      activeRuns: {
+        ['hasOwnProperty']: {
+          id: 'hasOwnProperty',
+          subjectCode: 'fire_technical',
+          title: 'test',
+          subtitle: 'sub',
+          scopeKind: 'annual' as const,
+          mode: 'exam' as const,
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 1000,
+          updatedAt: 2000,
+        },
+      },
+    }
+
+    const merged = mergeProgress(a, b)
+    expect(merged.deletedRunIds.toString).toBe(1500)
+    expect(Number.isNaN(merged.deletedRunIds.toString)).toBe(false)
+    expect(merged.activeRuns['hasOwnProperty']?.id).toBe('hasOwnProperty')
+  })
+
+  it('preserves associativity across 3-way merge of settled run, deletion tombstone, and stale active run', () => {
+    const runId = 'run-shared-1'
+    const settled: SettledRun = {
+      id: runId,
+      subjectCode: 'fire_technical',
+      title: '2026真题',
+      subtitle: 'sub',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [101],
+      items: [
+        {
+          questionId: 101,
+          canonicalId: 101,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 200,
+    }
+
+    const devA: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 250,
+      deletedRunIds: { [runId]: 250 },
+    }
+    const devB: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 200,
+      settledRuns: { [runId]: settled },
+    }
+    const devC: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 300,
+      activeRuns: {
+        [runId]: {
+          id: runId,
+          subjectCode: 'fire_technical',
+          title: '2026真题',
+          subtitle: 'sub',
+          scopeKind: 'annual' as const,
+          mode: 'exam' as const,
+          questionIds: [101],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 100,
+          updatedAt: 300,
+        },
+      },
+    }
+
+    const ab_c = mergeProgress(mergeProgress(devA, devB), devC)
+    const a_bc = mergeProgress(devA, mergeProgress(devB, devC))
+    expect(canonicalProgressFingerprint(ab_c)).toBe(canonicalProgressFingerprint(a_bc))
+    expect(a_bc.settledRuns[runId]).toBeUndefined()
+    expect(a_bc.activeRuns[runId]).toBeUndefined()
+  })
+
+  it('parses Markdown pipe tables inside question explanations into structured table blocks', () => {
+    const raw = `前置说明文字。\n\n| 参数 | 最小净距 |\n| --- | --- |\n| 热水管下方 | 200mm |\n| 蒸汽管下方 | 500mm |\n\n结语。`
+    const blocks = parseExplanationBlocks(raw)
+    expect(blocks).toHaveLength(3)
+    expect(blocks[0]).toEqual({ kind: 'text', text: '前置说明文字。' })
+    expect(blocks[1]).toEqual({
+      kind: 'table',
+      headers: ['参数', '最小净距'],
+      rows: [
+        ['热水管下方', '200mm'],
+        ['蒸汽管下方', '500mm'],
+      ],
+    })
+    expect(blocks[2]).toEqual({ kind: 'text', text: '结语。' })
+  })
+
+  it('includes shuffle letter mapping, kp sourceTitle, and blockquote note in AI review prompt', () => {
+    const q: Question = {
+      id: 1,
+      canonicalId: 1,
+      sourceKey: 'k1',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 第1题',
+      type: 'single_choice',
+      stem: '测试题干',
+      options: [
+        { id: 'A', text: '选项一' },
+        { id: 'B', text: '选项二' },
+        { id: 'C', text: '选项三' },
+        { id: 'D', text: '选项四' },
+      ],
+      correctOptionIds: ['A'],
+      explanation: '测试解析',
+      kpIds: [10],
+    }
+    const kpById = new Map<number, KnowledgePoint>([
+      [
+        10,
+        {
+          id: 10,
+          code: 'KP-10',
+          title: '防火分区',
+          kind: 'section',
+          group: '第二篇',
+          sourceTitle: '2026教材精讲班',
+          pageStart: 12,
+          pageEnd: 15,
+        },
+      ],
+    ])
+    const displayed = buildDisplayedOptions(q.options, 'seed-shuffle-check-1')
+    const out = buildReviewPrompt({
+      subjectName: '技术实务',
+      runTitle: '测试卷',
+      kpById,
+      entries: [
+        {
+          index: 0,
+          question: q,
+          selected: ['B'],
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 1,
+          note: '我以为选 B\n---',
+          displayedOptions: displayed,
+        },
+      ],
+    })
+
+    expect(out).toContain('[2026教材精讲班] 防火分区（P12–P15）')
+    expect(out).toContain('> 我以为选 B')
+    expect(out).toContain('> ---')
+    if (displayed.some((d) => d.displayLetter !== d.originalId)) {
+      expect(out).toContain('选项洗牌对照')
+    }
+  })
+
+  it('avoids option letter prefix pollution in offline search and deduplicates kpIds in buildKpSummaries', () => {
+    const q: Question = {
+      id: 10,
+      canonicalId: 10,
+      sourceKey: 'k10',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 第1题',
+      type: 'single_choice',
+      stem: '关于消火栓系统的说法',
+      options: [
+        { id: 'A', text: '水泵接合器应设止回阀' },
+        { id: 'B', text: '稳压泵启停次数不大于15次/h' },
+      ],
+      correctOptionIds: ['A'],
+      explanation: '解析正文',
+      kpIds: [1, 1],
+    }
+
+    const matches = searchQuestions({
+      questions: [q],
+      questionNotes: {},
+      query: 'A',
+      scope: 'stem_options',
+    })
+    expect(matches).toHaveLength(0)
+
+    const pack: SubjectPack = {
+      schemaVersion: 1,
+      exportedAt: '2026-11-30',
+      baseline: 'test',
+      subject: { code: 'fire_technical', name: '技术实务', shortName: '技术实务', exam: '一消' },
+      years: ['2026'],
+      knowledgePoints: [
+        {
+          id: 1,
+          code: 'K1',
+          title: '消火栓',
+          kind: 'section',
+          group: '第三篇',
+          sourceTitle: '精讲',
+          pageStart: 1,
+          pageEnd: 2,
+        },
+      ],
+      questions: [q],
+    }
+    const stats = buildSubjectStats(pack, createEmptyProgress())
+    const kpMap = buildKpSummaries(pack, stats)
+    expect(kpMap.get(1)?.totalCount).toBe(1)
+  })
+
+  it('keeps formatCorrectAnswer aligned with single acceptedAnswerSet and caps omission below maxScore', () => {
+    expect(formatCorrectAnswer(['A'], [['B']])).toBe('B')
+    const score = scoreAnswer('multiple_choice', ['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D', 'E'])
+    expect(score.outcome).toBe('omission')
+    expect(score.earnedScore).toBe(1.5)
+  })
+
+  it('validates crypto passphrase NFC normalization and envelope updatedAt requirement', () => {
+    const nfd = 'cafe\u03011234'
+    const nfc = 'caf\u00e91234'
+    expect(normalizeSyncPassphrase(`  ${nfd}  `)).toBe(nfc)
+    expect(isValidSyncPassphrase('   1234567   ')).toBe(false)
+    expect(isValidSyncPassphrase('   12345678   ')).toBe(true)
+    expect(
+      isEncryptedEnvelope({
+        format: 'learnloop-encrypted-progress',
+        version: 1,
+        kdf: 'PBKDF2-SHA256',
+        iterations: 600000,
+        cipher: 'AES-256-GCM',
+        salt: 'abc',
+        iv: 'def',
+        ciphertext: 'ghi',
+      }),
+    ).toBe(false)
+  })
+
+  it('trips circuit breaker on permanent sync error, deduplicates background flush while in-flight, and supports resetDirty', () => {
+    let clock = 1_000
+    let nextId = 1
+    const timers = new Map<number, { at: number; fn: () => void }>()
+    const triggers: AutoSyncTrigger[] = []
+
+    const scheduler = createAutoSyncScheduler({
+      isEnabled: () => true,
+      isOnline: () => true,
+      onTrigger: (t) => triggers.push(t),
+      now: () => clock,
+      setTimer: (fn, ms) => {
+        const id = nextId++
+        timers.set(id, { at: clock + ms, fn })
+        return id
+      },
+      clearTimer: (id) => {
+        timers.delete(id)
+      },
+    })
+
+    // In-flight deduplication on double visibility/pagehide
+    scheduler.onLocalProgressChanged()
+    scheduler.onSyncStarted()
+    scheduler.onVisibilityHidden()
+    expect(triggers).toEqual([])
+
+    // Permanent failure trips breaker even across onOnline and subsequent edits
+    scheduler.onSyncFailed({ retryable: false })
+    scheduler.onOnline()
+    scheduler.onLocalProgressChanged()
+    expect(timers.size).toBe(0)
+    expect(triggers).toEqual([])
+
+    // Config change clears breaker and re-schedules dirty work
+    scheduler.onConfigChanged()
+    expect(timers.size).toBeGreaterThan(0)
+
+    // resetDirty clears dirty flag & timers
+    scheduler.resetDirty()
+    expect(scheduler.isDirty()).toBe(false)
+    expect(timers.size).toBe(0)
+
+    // Visual meta helper covers offline_dirty
+    expect(getSyncVisualMeta('offline_dirty').isOffline).toBe(true)
+    scheduler.dispose()
+  })
+})

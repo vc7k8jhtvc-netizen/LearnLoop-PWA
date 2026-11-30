@@ -1,16 +1,22 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { splitStemDirections } from '../lib/scoring'
 import { ImageLightbox } from './ImageLightbox'
 
 interface Props {
   stem: string
   imagePaths?: string[]
+  onOpenImage?: () => void
 }
 
-export function QuestionStem({ stem, imagePaths }: Props) {
+export function QuestionStem({ stem, imagePaths, onOpenImage }: Props) {
   const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
     null,
   )
+
+  useEffect(() => {
+    setZoom(null)
+  }, [stem, imagePaths])
+
   const segments = splitStemDirections(stem)
 
   return (
@@ -34,13 +40,14 @@ export function QuestionStem({ stem, imagePaths }: Props) {
               type="button"
               className="stemImageBtn"
               aria-label={`放大查看题图 ${idx + 1}`}
-              onClick={(e) =>
+              onClick={(e) => {
+                onOpenImage?.()
                 setZoom({
                   src,
                   alt: `题图 ${idx + 1}`,
                   triggerEl: e.currentTarget,
                 })
-              }
+              }}
             >
               <img src={src} alt={`题图 ${idx + 1}`} className="stemImage" loading="lazy" />
             </button>

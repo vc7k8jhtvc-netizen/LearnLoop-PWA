@@ -1,0 +1,517 @@
+/* ── Desktop Hover Micro-interactions ── */
+@media (hover: hover) {
+  .iconToolBtn:hover,
+  .practiceBackBtn:hover {
+    background: var(--surface-soft);
+    color: var(--ink);
+  }
+  .btn:not(:disabled):not(.primary):not(.ai):not(.danger):not(.dangerGhost):not(.paperSubBtn):hover {
+    border-color: var(--brand-border);
+    background: var(--surface-soft);
+  }
+  .btn.danger:not(:disabled):hover {
+    border-color: var(--wrong-solid);
+    background: var(--wrong-solid);
+    color: var(--solid-ink);
+    filter: brightness(1.08);
+  }
+  .btn.primary:not(:disabled):hover {
+    border-color: transparent;
+    background: var(--brand-grad);
+    color: var(--brand-ink);
+    filter: brightness(1.06);
+    box-shadow: 0 8px 22px rgba(79, 70, 229, 0.32);
+  }
+  .btn.ai:not(:disabled):hover {
+    border-color: var(--brand-border);
+    background: var(--ai-bg);
+    color: var(--ai-ink);
+  }
+  .btn.dangerGhost:not(:disabled):hover {
+    border-color: var(--wrong-border);
+    background: var(--wrong-bg);
+    color: var(--wrong);
+  }
+  .btn.soft:not(:disabled):hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+  .btn.ghost:not(:disabled):hover {
+    background: var(--surface-soft);
+    color: var(--ink);
+  }
+  .paperCard:hover {
+    border-color: var(--brand-border);
+    box-shadow: 0 10px 28px rgba(79, 70, 229, 0.08);
+  }
+  .paperSubBtn.multi:hover {
+    background: var(--teal-solid);
+    color: var(--solid-ink);
+  }
+  .paperSubBtn.wrong:hover {
+    background: var(--wrong-solid);
+    color: var(--solid-ink);
+  }
+  .kpRow:hover {
+    border-color: var(--brand-border);
+  }
+  .optBtn:not(:disabled):hover {
+    border-color: var(--brand-border);
+    background: var(--surface-soft);
+  }
+  .optBtn.selected:not(:disabled):hover {
+    border-color: var(--selected-border);
+    background: var(--selected-hover);
+  }
+  .qGridBtn:hover {
+    border-color: var(--brand);
+    color: var(--brand);
+  }
+}
+
+/* ── Mobile Narrow Refinements ── */
+@media (max-width: 600px) {
+  .heroMainRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .progressRingWrap {
+    margin: 0 auto;
+  }
+  .heroQuickStart {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .heroQuickStart .btn {
+    width: 100%;
+  }
+  .resumeCard {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 11px;
+  }
+  .resumeProgressWrap .miniTrack {
+    max-width: none;
+  }
+  .resumeActions {
+    justify-content: flex-end;
+  }
+  .settledTopRow {
+    flex-direction: column;
+    text-align: center;
+  }
+  .passStatusHeadline,
+  .settledScoreLine,
+  .settledMiniStats {
+    justify-content: center;
+  }
+  .themeCardGrid,
+  .fieldGrid2 {
+    grid-template-columns: 1fr;
+  }
+  .stemText {
+    font-size: 16.5px;
+  }
+  .questionCard {
+    padding: 18px 16px;
+  }
+  .hideOnTiny {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .scopeSegBtn {
+    flex-direction: column;
+    min-height: 52px;
+    padding: 6px 4px;
+    gap: 3px;
+    font-size: 11.5px;
+    position: relative;
+  }
+  .scopeSegBtn .tabCountBadge {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 10px;
+    padding: 0 5px;
+  }
+}
+
+@media (max-width: 420px) {
+  .brandSub {
+    display: none;
+  }
+  .subjectSegBtn {
+    padding: 10px 11px;
+  }
+  .subjectSegTitle {
+    font-size: 13.5px;
+  }
+  .paperActionBar {
+    gap: 6px;
+  }
+  .paperSubBtn {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
+/* Feature 1 / 4 / 7 Enhancements */
+.heroShuffleRow {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shuffleToggleChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.shuffleToggleChip.active {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+
+.prefToggleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prefToggleStack .checkboxRow {
+  margin-top: 0;
+}
+
+.searchHotChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.searchHotLabel {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.searchFilterControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.searchHitMark {
+  background: var(--highlight-bg);
+  color: var(--highlight-ink);
+  padding: 0 2px;
+  border-radius: 4px;
+  font-weight: 660;
+}
+
+.searchMatchBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.searchFieldBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 620;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid var(--brand-border);
+}
+
+.searchSnippet {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+
+.searchCardActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.searchExpandPanel {
+  margin-top: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.searchExpandOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.searchExpandOpt b {
+  color: var(--ink);
+  margin-right: 4px;
+}
+
+.searchExpandAns {
+  font-size: 13px;
+  color: var(--correct);
+  font-weight: 650;
+}
+
+.searchExpandExp {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.optOrigTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 620;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.origAnsHint {
+  margin-left: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.studyAutoAdvanceBar {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.resultBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.autoAdvanceNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--correct-border);
+  color: var(--correct);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   Audit Enhancements: Explanation Tables, Safe Areas, <=360px, High Contrast & Print
+   ========================================================================== */
+
+.explanationRich {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.explanationTableWrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.explanationTable {
+  width: 100%;
+  min-width: 360px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.explanationTable th,
+.explanationTable td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  vertical-align: top;
+  color: var(--ink);
+}
+
+.explanationTable th:last-child,
+.explanationTable td:last-child {
+  border-right: none;
+}
+
+.explanationTable thead th {
+  background: var(--surface-soft);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.explanationTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.drawerSheet {
+  padding-left: max(18px, var(--safe-left));
+  padding-right: max(18px, var(--safe-right));
+}
+
+.lightbox {
+  padding-left: max(16px, var(--safe-left));
+  padding-right: max(16px, var(--safe-right));
+  padding-top: max(16px, var(--safe-top));
+  padding-bottom: max(16px, var(--safe-bottom));
+}
+
+@media (max-width: 360px) {
+  .mobileDock {
+    padding-left: max(10px, var(--safe-left));
+    padding-right: max(10px, var(--safe-right));
+  }
+
+  .mobileDockMain {
+    gap: 6px;
+  }
+
+  .dockGridBtn {
+    min-width: 82px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .mobileDockMain .btn {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .scopeSegBar {
+    gap: 3px;
+  }
+
+  .scopeSegBtn {
+    padding: 8px 2px;
+    font-size: 11.5px;
+  }
+
+  .tabCountBadge {
+    font-size: 10px;
+    padding: 0 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  button:not(:disabled):active {
+    transform: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --line: rgba(15, 23, 42, 0.28);
+    --line-strong: rgba(15, 23, 42, 0.45);
+    --input-border: #475569;
+  }
+
+  :root[data-theme='dark'] {
+    --line: rgba(226, 232, 240, 0.28);
+    --line-strong: rgba(226, 232, 240, 0.48);
+    --input-border: #94a3b8;
+  }
+}
+
+@media print {
+  .topbar,
+  .mobileBottomNav,
+  .mobileDock,
+  .toast,
+  .drawerBackdrop,
+  .lightbox,
+  .practiceActions,
+  .searchBarRow {
+    display: none !important;
+  }
+
+  html,
+  body,
+  .appShell,
+  .questionCard {
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+  }
+
+  .questionCard {
+    break-inside: avoid;
+    border: 1px solid #cbd5e1 !important;
+  }
+}

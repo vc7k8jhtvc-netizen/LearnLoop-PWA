@@ -16,13 +16,20 @@ export function collectManifestDataAssets(rootDir: string): string[] {
   if (!Array.isArray(manifest.subjects) || manifest.subjects.length === 0) {
     throw new Error('data/manifest.json contains no subjects')
   }
+  const resolvedRoot = path.resolve(rootDir)
   const files = new Set<string>()
   for (const subject of manifest.subjects) {
     if (!subject?.file || typeof subject.file !== 'string') {
       throw new Error('Invalid subject file entry in data/manifest.json')
     }
     const cleanRel = subject.file.replace(/^\.\//, '').replace(/\\/g, '/')
-    const resolved = path.resolve(rootDir, cleanRel)
+    if (cleanRel.startsWith('/') || cleanRel.split('/').includes('..')) {
+      throw new Error(`Unsafe manifest data pack path: ${subject.file}`)
+    }
+    const resolved = path.resolve(resolvedRoot, cleanRel)
+    if (!resolved.startsWith(resolvedRoot + path.sep)) {
+      throw new Error(`Manifest data pack escapes root directory: ${subject.file}`)
+    }
     if (!fs.existsSync(resolved)) {
       throw new Error(`Manifest referenced data pack missing: ${resolved}`)
     }
@@ -60,7 +67,6 @@ function stampServiceWorker(): Plugin {
       const swPath = path.join(distDir, 'sw.js')
       if (!fs.existsSync(swPath)) return
 
-      const buildStamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)
       const dataAssets = collectManifestDataAssets(distDir)
       const manifestRaw = fs
         .readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
@@ -78,6 +84,16 @@ function stampServiceWorker(): Plugin {
           `Service Worker precache injection failed: expected JS and CSS in dist/assets, got [${buildAssets.join(', ')}]`,
         )
       }
+
+      // Deterministic build stamp derived from bundled asset list & index.html
+      const indexHtmlRaw = fs.existsSync(path.join(distDir, 'index.html'))
+        ? fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8').replace(/\r\n/g, '\n')
+        : ''
+      const buildStamp = crypto
+        .createHash('sha256')
+        .update(`${buildAssets.join('\n')}\n${indexHtmlRaw}`, 'utf-8')
+        .digest('hex')
+        .slice(0, 12)
 
       let content = fs.readFileSync(swPath, 'utf-8')
       if (

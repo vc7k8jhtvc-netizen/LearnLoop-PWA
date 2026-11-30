@@ -18,9 +18,12 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.1",
     "@preact/preset-vite": "^2.9.3",
-    "@types/node": "^26.6.11",
+    "@types/node": "^22.10.0",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
     "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22 <23"
   }
 }

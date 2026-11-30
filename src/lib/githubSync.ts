@@ -1,14 +1,17 @@
 import type { LocalSettings, SyncCredentials, SyncableProgress } from '../types'
 import {
   MIN_SYNC_PASSPHRASE_LENGTH,
+  base64ToBytes,
+  bytesToBase64,
   decryptProgress,
   encryptProgress,
+  hashPassphraseForCache,
   isEncryptedEnvelope,
   isValidSyncPassphrase,
-  normalizeSyncPassphrase,
 } from './crypto'
 import {
   canonicalProgressFingerprint,
+  cloneProgress,
   createEmptyProgress,
   mergeProgress,
   sanitizeImportedProgress,
@@ -41,12 +44,17 @@ export class RemotePlaintextError extends Error {
 export class GitHubSyncError extends Error {
   readonly status?: number
   readonly retryable: boolean
+  readonly retryAfterMs?: number
 
-  constructor(message: string, opts: { status?: number; retryable: boolean }) {
+  constructor(
+    message: string,
+    opts: { status?: number; retryable: boolean; retryAfterMs?: number },
+  ) {
     super(message)
     this.name = 'GitHubSyncError'
     this.status = opts.status
     this.retryable = opts.retryable
+    this.retryAfterMs = opts.retryAfterMs
   }
 }
 
@@ -61,12 +69,19 @@ export function isRetryableSyncError(err: unknown): boolean {
   return false
 }
 
+export function getSyncRetryAfterMs(err: unknown): number | undefined {
+  if (err instanceof GitHubSyncError && typeof err.retryAfterMs === 'number') {
+    return err.retryAfterMs
+  }
+  return undefined
+}
+
 interface RemoteSyncCacheEntry {
   owner: string
   repo: string
   branch: string
   path: string
-  passphrase: string
+  passphraseHash: string
   sha: string
   etag?: string
   progress: SyncableProgress
@@ -85,7 +100,7 @@ function getMatchingRemoteCache(target: {
   repo: string
   branch: string
   path: string
-  passphrase: string
+  passphraseHash: string
 }): RemoteSyncCacheEntry | null {
   if (!remoteCache) return null
   if (
@@ -93,7 +108,7 @@ function getMatchingRemoteCache(target: {
     remoteCache.repo === target.repo &&
     remoteCache.branch === target.branch &&
     remoteCache.path === target.path &&
-    remoteCache.passphrase === target.passphrase
+    remoteCache.passphraseHash === target.passphraseHash
   ) {
     return remoteCache
   }
@@ -130,26 +145,38 @@ function encodeBranchRefPath(rawBranch: string): string {
 }
 
 const API_BASE = 'https://api.github.com'
+const FETCH_TIMEOUT_MS = 20_000
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, init)
+  }
+  const controller = new AbortController()
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new GitHubSyncError('GitHub 同步请求超时，请检查网络后重试', { retryable: true })
+    }
+    throw err
+  } finally {
+    globalThis.clearTimeout(timer)
+  }
+}
 
 function encodeUtf8Base64(text: string): string {
-  const bytes = new TextEncoder().encode(text)
-  let binary = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(binary)
+  return bytesToBase64(new TextEncoder().encode(text))
 }
 
 function decodeUtf8Base64(b64: string): string {
   try {
-    const cleaned = b64.replace(/\s+/g, '')
-    const binary = atob(cleaned)
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i)
-    }
-    return new TextDecoder('utf-8').decode(bytes)
+    const bytes = base64ToBytes(b64)
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
     throw new GitHubSyncError('远端同步文件编码异常，无法解码 Base64 内容', { retryable: false })
   }
@@ -193,10 +220,35 @@ function validateSyncConfig(
   }
 }
 
+function parseRetryAfterMs(headers?: Headers | null): number | undefined {
+  if (!headers || typeof headers.get !== 'function') return undefined
+  const retryAfter = headers.get('retry-after')
+  if (retryAfter) {
+    const secs = Number(retryAfter.trim())
+    if (Number.isFinite(secs) && secs >= 0) {
+      return Math.min(300_000, Math.round(secs * 1000))
+    }
+    const targetMs = Date.parse(retryAfter)
+    if (Number.isFinite(targetMs)) {
+      return Math.min(300_000, Math.max(0, targetMs - Date.now()))
+    }
+  }
+  const reset = headers.get('x-ratelimit-reset')
+  if (reset) {
+    const resetSec = Number(reset.trim())
+    if (Number.isFinite(resetSec) && resetSec > 0) {
+      const delta = resetSec * 1000 - Date.now()
+      if (delta > 0) return Math.min(300_000, delta)
+    }
+  }
+  return undefined
+}
+
 function createGitHubHttpError(
   status: number,
   detail?: string,
   rateLimitRemaining?: string | null,
+  retryAfterMs?: number,
 ): GitHubSyncError {
   if (status === 401) {
     return new GitHubSyncError('Token 无效或已过期，请检查 GitHub Fine-grained PAT（HTTP 401）', {
@@ -206,11 +258,14 @@ function createGitHubHttpError(
   }
   if (status === 403) {
     const isRateLimit =
-      rateLimitRemaining === '0' || Boolean(detail && /rate\s*limit/i.test(detail))
+      rateLimitRemaining === '0' ||
+      typeof retryAfterMs === 'number' ||
+      Boolean(detail && /rate\s*limit|abuse\s*detection/i.test(detail))
     if (isRateLimit) {
       return new GitHubSyncError('GitHub API 触发频率限制，稍后将自动重试（HTTP 403）', {
         status,
         retryable: true,
+        retryAfterMs,
       })
     }
     return new GitHubSyncError(
@@ -234,6 +289,7 @@ function createGitHubHttpError(
     return new GitHubSyncError('GitHub API 请求过于频繁，稍后将自动重试（HTTP 429）', {
       status,
       retryable: true,
+      retryAfterMs,
     })
   }
   return new GitHubSyncError(
@@ -241,6 +297,7 @@ function createGitHubHttpError(
     {
       status,
       retryable: status >= 500,
+      retryAfterMs,
     },
   )
 }
@@ -263,8 +320,14 @@ async function fetchRemoteProgress(
   const branchQuery = encodeURIComponent(rawBranch)
   const branchRefPath = encodeBranchRefPath(settings.githubBranch)
   const filePath = normalizeGitHubPath(settings.githubPath)
-  const passphrase = normalizeSyncPassphrase(credentials.syncPassphrase)
-  const cacheKey = { owner: rawOwner, repo: rawRepo, branch: rawBranch, path: filePath, passphrase }
+  const passphraseHash = await hashPassphraseForCache(credentials.syncPassphrase)
+  const cacheKey = {
+    owner: rawOwner,
+    repo: rawRepo,
+    branch: rawBranch,
+    path: filePath,
+    passphraseHash,
+  }
 
   const cached = !options?.bypassCache ? getMatchingRemoteCache(cacheKey) : null
   const headers = authHeaders(credentials.githubToken)
@@ -273,7 +336,7 @@ async function fetchRemoteProgress(
   }
 
   const url = `${API_BASE}/repos/${owner}/${repo}/contents/${filePath}?ref=${branchQuery}`
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: 'GET',
     headers,
     cache: 'no-store',
@@ -281,7 +344,7 @@ async function fetchRemoteProgress(
 
   if (res.status === 304 && cached) {
     return {
-      progress: cached.progress,
+      progress: cloneProgress(cached.progress),
       sha: cached.sha,
       rawCanonical: cached.rawCanonical,
       wasPlaintext: false,
@@ -292,11 +355,14 @@ async function fetchRemoteProgress(
     if (getMatchingRemoteCache(cacheKey)) {
       remoteCache = null
     }
-    const refRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`, {
-      method: 'GET',
-      headers: authHeaders(credentials.githubToken),
-      cache: 'no-store',
-    })
+    const refRes = await fetchWithTimeout(
+      `${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`,
+      {
+        method: 'GET',
+        headers: authHeaders(credentials.githubToken),
+        cache: 'no-store',
+      },
+    )
     if (refRes.status === 404) {
       throw new GitHubSyncError(
         `远端仓库不存在分支 "${rawBranch}"，请先创建该分支或检查分支名`,
@@ -309,6 +375,7 @@ async function fetchRemoteProgress(
         refRes.status,
         refErrText.slice(0, 200),
         refRes.headers?.get?.('x-ratelimit-remaining'),
+        parseRetryAfterMs(refRes.headers),
       )
     }
     return { progress: createEmptyProgress(), sha: undefined, wasPlaintext: false }
@@ -320,6 +387,7 @@ async function fetchRemoteProgress(
       res.status,
       errText.slice(0, 200),
       res.headers?.get?.('x-ratelimit-remaining'),
+      parseRetryAfterMs(res.headers),
     )
   }
 
@@ -347,7 +415,7 @@ async function fetchRemoteProgress(
       etag: responseEtag ?? cached.etag,
     }
     return {
-      progress: cached.progress,
+      progress: cloneProgress(cached.progress),
       sha: cached.sha,
       rawCanonical: cached.rawCanonical,
       wasPlaintext: false,
@@ -358,17 +426,21 @@ async function fetchRemoteProgress(
   if (typeof data.content === 'string' && data.encoding === 'base64') {
     rawText = decodeUtf8Base64(data.content)
   } else if (data.sha) {
-    const blobRes = await fetch(`${API_BASE}/repos/${owner}/${repo}/git/blobs/${data.sha}`, {
-      method: 'GET',
-      headers: authHeaders(credentials.githubToken),
-      cache: 'no-store',
-    })
+    const blobRes = await fetchWithTimeout(
+      `${API_BASE}/repos/${owner}/${repo}/git/blobs/${data.sha}`,
+      {
+        method: 'GET',
+        headers: authHeaders(credentials.githubToken),
+        cache: 'no-store',
+      },
+    )
     if (!blobRes.ok) {
       const blobErrText = await blobRes.text().catch(() => '')
       throw createGitHubHttpError(
         blobRes.status,
         blobErrText.slice(0, 200),
         blobRes.headers?.get?.('x-ratelimit-remaining'),
+        parseRetryAfterMs(blobRes.headers),
       )
     }
     const blob = (await blobRes.json()) as { content?: string }
@@ -406,7 +478,7 @@ async function fetchRemoteProgress(
         ...cacheKey,
         sha: data.sha,
         etag: responseEtag,
-        progress: decrypted,
+        progress: cloneProgress(decrypted),
         rawCanonical,
       }
     }
@@ -447,6 +519,7 @@ async function putRemoteProgress(
   sha?: string
   errorText?: string
   rateLimitRemaining?: string | null
+  retryAfterMs?: number
 }> {
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
@@ -462,7 +535,7 @@ async function putRemoteProgress(
   }
   if (sha) body.sha = sha
 
-  const res = await fetch(`${API_BASE}/repos/${owner}/${repo}/contents/${filePath}`, {
+  const res = await fetchWithTimeout(`${API_BASE}/repos/${owner}/${repo}/contents/${filePath}`, {
     method: 'PUT',
     headers: {
       ...authHeaders(credentials.githubToken),
@@ -478,7 +551,8 @@ async function putRemoteProgress(
   }
   const errorText = await res.text().catch(() => '')
   const rateLimitRemaining = res.headers?.get?.('x-ratelimit-remaining') ?? null
-  return { status: res.status, errorText, rateLimitRemaining }
+  const retryAfterMs = parseRetryAfterMs(res.headers)
+  return { status: res.status, errorText, rateLimitRemaining, retryAfterMs }
 }
 
 export async function syncWithGitHub(
@@ -524,15 +598,16 @@ export async function syncWithGitHub(
     const put = await putRemoteProgress(settings, credentials, toPush, remoteState.sha, now)
     if (put.status >= 200 && put.status < 300) {
       if (put.sha) {
+        const passphraseHash = await hashPassphraseForCache(credentials.syncPassphrase)
         remoteCache = {
           owner: settings.githubOwner.trim(),
           repo: settings.githubRepo.trim(),
           branch: settings.githubBranch.trim(),
           path: normalizeGitHubPath(settings.githubPath),
-          passphrase: normalizeSyncPassphrase(credentials.syncPassphrase),
+          passphraseHash,
           sha: put.sha,
           etag: undefined,
-          progress: toPush,
+          progress: cloneProgress(toPush),
           rawCanonical: canonicalProgressFingerprint(toPush),
         }
       } else {
@@ -554,13 +629,21 @@ export async function syncWithGitHub(
       }
     }
 
-    const putError = createGitHubHttpError(
+    const isRetryableConflict = put.status === 409 || (put.status === 422 && !remoteState.sha)
+    const basePutError = createGitHubHttpError(
       put.status,
       put.errorText?.slice(0, 200),
       put.rateLimitRemaining,
+      put.retryAfterMs,
     )
-    // Retry on 409 conflict, or 422 when racing another client on initial file creation (missing sha)
-    const isRetryableConflict = put.status === 409 || (put.status === 422 && !remoteState.sha)
+    const putError =
+      isRetryableConflict && !basePutError.retryable
+        ? new GitHubSyncError(basePutError.message, {
+            status: basePutError.status,
+            retryable: true,
+            retryAfterMs: basePutError.retryAfterMs,
+          })
+        : basePutError
     if (isRetryableConflict && attempt < maxAttempts - 1) {
       lastError = putError
       continue
@@ -581,7 +664,7 @@ export async function testGitHubConnection(
   const repo = encodeURIComponent(settings.githubRepo.trim())
   const branchRefPath = encodeBranchRefPath(settings.githubBranch)
 
-  const repoRes = await fetch(`${API_BASE}/repos/${owner}/${repo}`, {
+  const repoRes = await fetchWithTimeout(`${API_BASE}/repos/${owner}/${repo}`, {
     headers: authHeaders(credentials.githubToken),
     cache: 'no-store',
   })
@@ -591,6 +674,7 @@ export async function testGitHubConnection(
       repoRes.status,
       errText.slice(0, 200),
       repoRes.headers?.get?.('x-ratelimit-remaining'),
+      parseRetryAfterMs(repoRes.headers),
     )
   }
   const repoJson = (await repoRes.json()) as { private?: boolean; permissions?: { push?: boolean } }
@@ -601,7 +685,7 @@ export async function testGitHubConnection(
     })
   }
 
-  const branchRes = await fetch(
+  const branchRes = await fetchWithTimeout(
     `${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`,
     {
       headers: authHeaders(credentials.githubToken),
@@ -620,6 +704,7 @@ export async function testGitHubConnection(
       branchRes.status,
       errText.slice(0, 200),
       branchRes.headers?.get?.('x-ratelimit-remaining'),
+      parseRetryAfterMs(branchRes.headers),
     )
   }
 

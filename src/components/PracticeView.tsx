@@ -19,8 +19,11 @@ import {
   formatDisplayedAnswerIds,
   formatDisplayedCorrectAnswer,
 } from '../lib/shuffle'
-import { evaluateHorizontalSwipe } from '../lib/swipe'
+import { useDebouncedNote } from '../hooks/useDebouncedNote'
+import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
 import { ImageLightbox } from './ImageLightbox'
+import { ExplanationText } from './ExplanationText'
 import { QuestionStem } from './QuestionStem'
 import {
   AlertTriangleIcon,
@@ -84,28 +87,7 @@ interface Props {
 
 type GridFilter = 'all' | 'wrong' | 'notes'
 
-interface PendingNoteSave {
-  runId: string
-  questionId: number
-  canonicalId: number
-  isSettled: boolean
-  value: string
-}
-
-const NOTE_DEBOUNCE_MS = 350
 const AUTO_ADVANCE_DELAY_MS = 900
-
-function hasHorizontallyScrollableAncestor(el: EventTarget | null, boundary: HTMLElement): boolean {
-  let node = el instanceof HTMLElement ? el : null
-  while (node && node !== boundary) {
-    if (node.scrollWidth > node.clientWidth + 4) {
-      const overflowX = window.getComputedStyle(node).overflowX
-      if (overflowX === 'auto' || overflowX === 'scroll') return true
-    }
-    node = node.parentElement
-  }
-  return false
-}
 
 function formatScoreValue(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
@@ -152,16 +134,9 @@ export function PracticeView({
 
   const autoAdvanceTimerRef = useRef<number | null>(null)
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
-  const swipeStateRef = useRef<{
-    x: number
-    y: number
-    time: number
-    lock: 'horizontal' | 'vertical' | null
-  } | null>(null)
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
-  const prevFocusRef = useRef<HTMLElement | null>(null)
 
   const cancelAutoAdvance = useCallback(() => {
     if (autoAdvanceTimerRef.current !== null) {
@@ -223,69 +198,19 @@ export function PracticeView({
   const currentExcluded = isSettled ? [] : currentDraft?.excluded ?? []
   const committedNote = isSettled ? currentSettledItem?.note ?? '' : currentDraft?.note ?? ''
 
-  // Debounced local note editor state so typing never blocks on IDB/JSON serialization
-  const [noteDraft, setNoteDraft] = useState(committedNote)
-  const [noteDirty, setNoteDirty] = useState(false)
-  const noteTimerRef = useRef<number | null>(null)
-  const pendingNoteRef = useRef<PendingNoteSave | null>(null)
-  const noteContextKeyRef = useRef<string>('')
-
-  const onUpdateDraftRef = useRef(onUpdateDraft)
-  onUpdateDraftRef.current = onUpdateDraft
-  const onUpdateSettledNoteRef = useRef(onUpdateSettledNote)
-  onUpdateSettledNoteRef.current = onUpdateSettledNote
-
-  const flushNote = useCallback(() => {
-    if (noteTimerRef.current !== null) {
-      window.clearTimeout(noteTimerRef.current)
-      noteTimerRef.current = null
-    }
-    const pending = pendingNoteRef.current
-    if (!pending) return
-    pendingNoteRef.current = null
-    setNoteDirty(false)
-    if (pending.isSettled) {
-      onUpdateSettledNoteRef.current(
-        pending.runId,
-        pending.questionId,
-        pending.canonicalId,
-        pending.value,
-      )
-    } else {
-      onUpdateDraftRef.current(pending.runId, pending.questionId, { note: pending.value })
-    }
-  }, [])
-
-  const noteContextKey = `${run.id}:${isSettled ? 'settled' : 'active'}:${currentQuestion?.id ?? 'none'}`
-
-  useEffect(() => {
-    if (noteContextKeyRef.current !== noteContextKey) {
-      flushNote()
-      noteContextKeyRef.current = noteContextKey
-      setNoteDraft(committedNote)
-      setNoteDirty(false)
-    } else if (!noteDirty && noteDraft !== committedNote) {
-      setNoteDraft(committedNote)
-    }
-  }, [noteContextKey, committedNote, noteDirty, noteDraft, flushNote])
-
-  // Flush pending note on unmount or when tab/app goes into background (capture phase runs before App flush)
-  useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') flushNote()
-    }
-    const handlePageHide = () => flushNote()
-    document.addEventListener('visibilitychange', handleVisibility, true)
-    window.addEventListener('pagehide', handlePageHide, true)
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility, true)
-      window.removeEventListener('pagehide', handlePageHide, true)
-      flushNote()
-    }
-  }, [flushNote])
+  const { noteDraft, noteDirty, handleNoteInput: commitDebouncedNoteInput, flushNote } = useDebouncedNote({
+    runId: run.id,
+    questionId: currentQuestion?.id,
+    canonicalId: currentQuestion?.canonicalId,
+    isSettled,
+    committedNote,
+    onCommitActiveNote: (rId, qId, note) => onUpdateDraft(rId, qId, { note }),
+    onCommitSettledNote: onUpdateSettledNote,
+  })
 
   // Reset transient per-run UI state when switching runs or transitioning active -> settled
   useEffect(() => {
+    cancelAutoAdvance()
     setSettledIdx(0)
     setGridFilter('all')
     setDrawerOpen(false)
@@ -330,53 +255,13 @@ export function PracticeView({
     return () => vv.removeEventListener('resize', check)
   }, [])
 
-  // Accessible focus management, body scroll lock & Escape handling for mobile drawer
-  useEffect(() => {
-    if (!drawerOpen) return
-    prevFocusRef.current = document.activeElement as HTMLElement | null
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    drawerCloseBtnRef.current?.focus()
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        setDrawerOpen(false)
-        return
-      }
-      if (e.key === 'Tab' && drawerSheetRef.current) {
-        const focusable = Array.from(
-          drawerSheetRef.current.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          ),
-        )
-        if (focusable.length === 0) {
-          e.preventDefault()
-          return
-        }
-        const first = focusable[0]
-        const last = focusable[focusable.length - 1]
-        const inside = drawerSheetRef.current.contains(document.activeElement)
-        if (e.shiftKey) {
-          if (!inside || document.activeElement === first) {
-            e.preventDefault()
-            last.focus()
-          }
-        } else if (!inside || document.activeElement === last) {
-          e.preventDefault()
-          first.focus()
-        }
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = prevOverflow
-      const restoreTarget = prevFocusRef.current ?? drawerTriggerRef.current
-      restoreTarget?.focus()
-    }
-  }, [drawerOpen])
+  useFocusTrap({
+    active: drawerOpen,
+    containerRef: drawerSheetRef,
+    initialFocusRef: drawerCloseBtnRef,
+    fallbackRestoreRef: drawerTriggerRef,
+    onEscape: () => setDrawerOpen(false),
+  })
 
   function goToIndex(idx: number) {
     cancelAutoAdvance()
@@ -396,88 +281,21 @@ export function PracticeView({
   currentIndexRef.current = currentIndex
   const questionsLengthRef = useRef(questions.length)
   questionsLengthRef.current = questions.length
-  const swipeBlockedRef = useRef(false)
-  swipeBlockedRef.current = drawerOpen || Boolean(zoomOptImage)
-
-  // Mobile horizontal swipe navigation (passive listeners preserve native scroll smoothness)
-  useEffect(() => {
-    const pane = readingPaneRef.current
-    if (!pane) return
-
-    const onTouchStart = (e: TouchEvent) => {
-      swipeStateRef.current = null
-      if (e.touches.length !== 1 || swipeBlockedRef.current) return
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      const target = e.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'TEXTAREA' ||
-          target.tagName === 'INPUT' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          hasHorizontallyScrollableAncestor(target, pane))
-      ) {
-        return
-      }
-      const selectedText = window.getSelection?.()?.toString().trim()
-      if (selectedText) return
-      swipeStateRef.current = {
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY,
-        time: Date.now(),
-        lock: null,
-      }
-    }
-
-    const onTouchMove = (e: TouchEvent) => {
-      const st = swipeStateRef.current
-      if (!st) return
-      if (e.touches.length !== 1) {
-        swipeStateRef.current = null
-        return
-      }
-      if (st.lock === null) {
-        const dx = e.touches[0].clientX - st.x
-        const dy = e.touches[0].clientY - st.y
-        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
-          st.lock = Math.abs(dy) >= Math.abs(dx) * 0.75 ? 'vertical' : 'horizontal'
-        }
-      }
-    }
-
-    const onTouchEnd = (e: TouchEvent) => {
-      const st = swipeStateRef.current
-      swipeStateRef.current = null
-      if (!st || st.lock === 'vertical' || swipeBlockedRef.current) return
-      const touch = e.changedTouches[0]
-      if (!touch) return
-      const dir = evaluateHorizontalSwipe({
-        dx: touch.clientX - st.x,
-        dy: touch.clientY - st.y,
-        durationMs: Date.now() - st.time,
-      })
-      if (dir === 'next' && currentIndexRef.current < questionsLengthRef.current - 1) {
+  useHorizontalSwipe({
+    targetRef: readingPaneRef,
+    enabled: Boolean(currentQuestion),
+    blocked: drawerOpen || Boolean(zoomOptImage),
+    onSwipeNext: () => {
+      if (currentIndexRef.current < questionsLengthRef.current - 1) {
         goToIndexRef.current(currentIndexRef.current + 1)
-      } else if (dir === 'prev' && currentIndexRef.current > 0) {
+      }
+    },
+    onSwipePrev: () => {
+      if (currentIndexRef.current > 0) {
         goToIndexRef.current(currentIndexRef.current - 1)
       }
-    }
-
-    const onTouchCancel = () => {
-      swipeStateRef.current = null
-    }
-
-    pane.addEventListener('touchstart', onTouchStart, { passive: true })
-    pane.addEventListener('touchmove', onTouchMove, { passive: true })
-    pane.addEventListener('touchend', onTouchEnd, { passive: true })
-    pane.addEventListener('touchcancel', onTouchCancel, { passive: true })
-    return () => {
-      pane.removeEventListener('touchstart', onTouchStart)
-      pane.removeEventListener('touchmove', onTouchMove)
-      pane.removeEventListener('touchend', onTouchEnd)
-      pane.removeEventListener('touchcancel', onTouchCancel)
-    }
-  }, [currentQuestion?.id])
+    },
+  })
 
   function handleExitView() {
     cancelAutoAdvance()
@@ -567,25 +385,7 @@ export function PracticeView({
   function handleNoteChange(value: string, immediate = false) {
     if (!currentQuestion) return
     cancelAutoAdvance()
-    setNoteDraft(value)
-    pendingNoteRef.current = {
-      runId: run.id,
-      questionId: currentQuestion.id,
-      canonicalId: currentQuestion.canonicalId,
-      isSettled,
-      value,
-    }
-    if (immediate) {
-      flushNote()
-      return
-    }
-    setNoteDirty(true)
-    if (noteTimerRef.current !== null) {
-      window.clearTimeout(noteTimerRef.current)
-    }
-    noteTimerRef.current = window.setTimeout(() => {
-      flushNote()
-    }, NOTE_DEBOUNCE_MS)
+    commitDebouncedNoteInput(value, immediate)
   }
 
   function handleCheckCurrentInStudyMode() {
@@ -608,7 +408,7 @@ export function PracticeView({
       autoAdvanceTimerRef.current = window.setTimeout(() => {
         autoAdvanceTimerRef.current = null
         setAutoAdvancePending(false)
-        goToIndex(targetIdx)
+        goToIndexRef.current(targetIdx)
       }, AUTO_ADVANCE_DELAY_MS)
     }
   }
@@ -695,6 +495,7 @@ export function PracticeView({
     displayedOptions,
     currentSelected,
     currentExcluded,
+    autoAdvanceOnCorrect,
   ])
 
   async function copyReviewScope(scope: 'single' | 'wrong' | 'all') {
@@ -732,6 +533,9 @@ export function PracticeView({
             earnedScore: item.earnedScore,
             maxScore: item.maxScore,
             note: item.questionId === currentQuestion.id ? noteDraft : item.note,
+            ...(settledRun.shuffleOptions
+              ? { displayedOptions: buildDisplayedOptions(q.options, `${settledRun.id}:${q.id}`) }
+              : {}),
           }
         })
         .filter((x): x is ReviewEntry => Boolean(x))
@@ -1059,7 +863,7 @@ export function PracticeView({
             >
               <div className="settledTopRow">
                 <div className="settledRingWrap">
-                  <svg width="92" height="92" viewBox="0 0 92 92" className="progressRingSvg">
+                  <svg width="92" height="92" viewBox="0 0 92 92" className="progressRingSvg" aria-hidden="true">
                     <circle cx="46" cy="46" r={sRingR} className="progressRingBg" />
                     <circle
                       cx="46"
@@ -1161,7 +965,10 @@ export function PracticeView({
                   type="button"
                   className="chip warn interactive"
                   aria-expanded={noticeOpen}
-                  onClick={() => setNoticeOpen((v) => !v)}
+                  onClick={() => {
+                    cancelAutoAdvance()
+                    setNoticeOpen((v) => !v)
+                  }}
                 >
                   <AlertTriangleIcon size={12} />
                   <span>{currentQuestion.notice.label}</span>
@@ -1178,7 +985,12 @@ export function PracticeView({
             )}
 
             {/* Question Stem */}
-            <QuestionStem stem={currentQuestion.stem} imagePaths={currentQuestion.imagePaths} />
+            <QuestionStem
+              key={currentQuestion.id}
+              stem={currentQuestion.stem}
+              imagePaths={currentQuestion.imagePaths}
+              onOpenImage={cancelAutoAdvance}
+            />
 
             {/* Options */}
             <div className="optionsList" role="group" aria-label="题目选项">
@@ -1431,10 +1243,12 @@ export function PracticeView({
 
               <div className="explanationBody">
                 <div className="explanationHeading">参考解析</div>
-                <p className="explanationText">
-                  {currentQuestion.explanation.trim() ||
-                    '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
-                </p>
+                <ExplanationText
+                  text={
+                    currentQuestion.explanation.trim() ||
+                    '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'
+                  }
+                />
 
                 {linkedKps.length > 0 && (
                   <div className="kpChipsBlock" aria-label="关联讲义考点">

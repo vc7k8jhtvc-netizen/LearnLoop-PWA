@@ -204,6 +204,9 @@ export function SettingsView({
   }
 
   async function handleClearSavedCredentials() {
+    if (!window.confirm('确认从本机清除已保存的 GitHub Token 与同步加密口令吗？清除后需重新填写才能同步。')) {
+      return
+    }
     const empty: SyncCredentials = { githubToken: '', syncPassphrase: '' }
     const ok = await onUpdateCredentials(empty)
     if (ok) {

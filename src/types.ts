@@ -7,7 +7,7 @@ export interface QuestionOption {
 }
 
 export interface QuestionNotice {
-  level: 'substantive_issue' | 'source_pending' | 'verification_pending' | string
+  level: 'substantive_issue' | 'source_pending' | 'verification_pending' | (string & {})
   label: string
   detail: string
 }
@@ -16,7 +16,7 @@ export interface KnowledgePoint {
   id: number
   code: string
   title: string
-  kind: 'section' | 'topic' | string
+  kind: 'section' | 'topic' | (string & {})
   group: string
   sourceTitle: string
   pageStart: number | null

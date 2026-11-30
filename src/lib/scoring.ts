@@ -64,7 +64,8 @@ export function scoreAnswer(
     (set) => selected.length < set.length && selected.every((opt) => set.includes(opt)),
   )
   if (isOmission) {
-    const earned = Math.min(maxScore, selected.length * 0.5)
+    const cap = maxScore > 0.5 ? maxScore - 0.5 : maxScore
+    const earned = Math.min(cap, selected.length * 0.5)
     return {
       outcome: 'omission',
       earnedScore: earned,
@@ -89,8 +90,12 @@ export function formatCorrectAnswer(
   correctOptionIds: readonly string[],
   acceptedAnswerSets?: readonly (readonly string[])[],
 ): string {
-  if (acceptedAnswerSets && acceptedAnswerSets.length > 1) {
-    return acceptedAnswerSets.map((set) => normalizeOptionIds(set).join('')).join(' 或 ')
+  const normalizedAccepted =
+    acceptedAnswerSets && acceptedAnswerSets.length > 0
+      ? acceptedAnswerSets.map((set) => normalizeOptionIds(set)).filter((set) => set.length > 0)
+      : []
+  if (normalizedAccepted.length > 0) {
+    return normalizedAccepted.map((set) => set.join('')).join(' 或 ')
   }
   return normalizeOptionIds(correctOptionIds).join('')
 }
@@ -100,7 +105,7 @@ export function formatCorrectAnswer(
  * so the learner never misreads reverse questions.
  */
 const NEGATIVE_DIRECTION_RE =
-  /(错误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不满足|不具备|不具有|不适用|不要求|不应|不得|不能|不宜|无须|无需|可不|可以排除|可排除|未达到|未按|存在.{0,4}隐患|做法中.{0,3}错误)/g
+  /(错误|有误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不妥当|不妥|不合规|不合法|不满足|不具备|不具有|不适用|不要求|可不|可以排除|可排除|存在.{0,4}隐患|做法中.{0,3}错误)/g
 
 export interface StemSegment {
   text: string

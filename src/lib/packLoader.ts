@@ -6,6 +6,7 @@ const inFlightPacks = new Map<string, Promise<SubjectPack>>()
 let manifestCache: PackManifest | null = null
 let manifestDataStamp: string | null = null
 let inFlightManifest: Promise<PackManifest> | null = null
+let cacheEpoch = 0
 
 function assertCondition(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message)
@@ -83,7 +84,8 @@ export function validateManifest(raw: unknown): PackManifest {
         typeof sub.questionCount === 'number' &&
         typeof sub.eligibleCount === 'number' &&
         typeof sub.kpCount === 'number' &&
-        Array.isArray(sub.years),
+        Array.isArray(sub.years) &&
+        sub.years.every((y) => typeof y === 'string'),
       '题库索引存在字段缺失或路径非法的科目项',
     )
   }
@@ -99,7 +101,10 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
     pack.subject && typeof pack.subject.code === 'string' && typeof pack.subject.name === 'string',
     '题库包缺少科目元信息',
   )
-  assertCondition(Array.isArray(pack.years) && pack.years.length > 0, '题库包缺少有效年份列表')
+  assertCondition(
+    Array.isArray(pack.years) && pack.years.length > 0 && pack.years.every((y) => typeof y === 'string'),
+    '题库包缺少有效年份列表',
+  )
   assertCondition(Array.isArray(pack.knowledgePoints), '题库包缺少考点数据')
   assertCondition(Array.isArray(pack.questions) && pack.questions.length > 0, '题库包题目为空')
 
@@ -122,10 +127,20 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
           opt.id.trim().length > 0 &&
           typeof opt.text === 'string',
       )
+    const optionIds = validOptions
+      ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase()))
+      : null
+    const validCorrectIds =
+      Array.isArray(q?.correctOptionIds) &&
+      q.correctOptionIds.length > 0 &&
+      q.correctOptionIds.every(
+        (cid) => typeof cid === 'string' && Boolean(optionIds?.has(cid.trim().toUpperCase())),
+      )
     assertCondition(
       q &&
         typeof q.id === 'number' &&
         typeof q.canonicalId === 'number' &&
+        typeof q.questionNo === 'number' &&
         typeof q.year === 'string' &&
         typeof q.sourceLabel === 'string' &&
         (q.type === 'single_choice' || q.type === 'multiple_choice') &&
@@ -133,8 +148,7 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         q.stem.trim().length > 0 &&
         typeof q.explanation === 'string' &&
         validOptions &&
-        Array.isArray(q.correctOptionIds) &&
-        q.correctOptionIds.length > 0 &&
+        validCorrectIds &&
         Array.isArray(q.kpIds),
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
     )
@@ -173,17 +187,22 @@ export async function loadManifest(): Promise<PackManifest> {
   if (manifestCache) return manifestCache
   if (inFlightManifest) return inFlightManifest
 
+  const startEpoch = cacheEpoch
   inFlightManifest = (async () => {
     const res = await fetch('./data/manifest.json')
     if (!res.ok) {
       throw new Error(`无法加载题库索引（HTTP ${res.status}）`)
     }
     const buf = await res.arrayBuffer()
-    manifestDataStamp = await computeShortSha256(buf)
+    const stamp = await computeShortSha256(buf)
     const rawText = new TextDecoder('utf-8').decode(buf)
     const raw: unknown = JSON.parse(rawText)
-    manifestCache = validateManifest(raw)
-    return manifestCache
+    const validated = validateManifest(raw)
+    if (startEpoch === cacheEpoch) {
+      manifestDataStamp = stamp
+      manifestCache = validated
+    }
+    return validated
   })().finally(() => {
     inFlightManifest = null
   })
@@ -203,8 +222,8 @@ async function fetchPackBuffer(
   return res.arrayBuffer()
 }
 
-async function readFromDataCache(url: string): Promise<ArrayBuffer | null> {
-  if (!manifestDataStamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
+async function readFromDataCache(url: string, stamp: string | null): Promise<ArrayBuffer | null> {
+  if (!stamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
     return null
   }
   if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
@@ -214,7 +233,7 @@ async function readFromDataCache(url: string): Promise<ArrayBuffer | null> {
   if (!baseUrl) return null
   try {
     const fullUrl = new URL(url, baseUrl).href
-    const cache = await caches.open(`${DATA_CACHE_PREFIX}${manifestDataStamp}`)
+    const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
     const hit = await cache.match(fullUrl, { ignoreVary: true })
     return hit ? await hit.arrayBuffer() : null
   } catch {
@@ -222,21 +241,37 @@ async function readFromDataCache(url: string): Promise<ArrayBuffer | null> {
   }
 }
 
-async function seedDataCache(
-  url: string,
-  buffer: ArrayBuffer,
-  forceOverwrite: boolean,
-): Promise<void> {
-  if (!manifestDataStamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
+async function deleteFromDataCache(url: string, stamp: string | null): Promise<void> {
+  if (!stamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
     return
   }
   const baseUrl = globalThis.document?.baseURI ?? globalThis.location?.href
   if (!baseUrl) return
   try {
     const fullUrl = new URL(url, baseUrl).href
-    const cache = await caches.open(`${DATA_CACHE_PREFIX}${manifestDataStamp}`)
+    const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
+    await cache.delete(fullUrl, { ignoreVary: true })
+  } catch {
+    // Best-effort eviction
+  }
+}
+
+async function seedDataCache(
+  url: string,
+  buffer: ArrayBuffer,
+  forceOverwrite: boolean,
+  stamp: string | null,
+): Promise<void> {
+  if (!stamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
+    return
+  }
+  const baseUrl = globalThis.document?.baseURI ?? globalThis.location?.href
+  if (!baseUrl) return
+  try {
+    const fullUrl = new URL(url, baseUrl).href
+    const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
     if (!forceOverwrite) {
-      const existing = await cache.match(fullUrl)
+      const existing = await cache.match(fullUrl, { ignoreVary: true })
       if (existing) return
     }
     await cache.put(
@@ -262,9 +297,11 @@ export async function loadSubjectPack(
   const pending = inFlightPacks.get(file)
   if (pending) return pending
 
+  const startEpoch = cacheEpoch
+  const capturedStamp = manifestDataStamp
   const promise = (async () => {
     const url = file.startsWith('./') ? file : `./${file}`
-    const cachedBuf = await readFromDataCache(url)
+    const cachedBuf = await readFromDataCache(url, capturedStamp)
     let buffer = cachedBuf ?? (await fetchPackBuffer(url, file))
     let reloadedFromNetwork = false
     if (expected?.sha) {
@@ -286,6 +323,9 @@ export async function loadSubjectPack(
         }
       }
       if (actualSha && actualSha !== expected.sha) {
+        if (cachedBuf) {
+          await deleteFromDataCache(url, capturedStamp)
+        }
         throw new Error(
           `题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
         )
@@ -295,11 +335,15 @@ export async function loadSubjectPack(
     const rawText = new TextDecoder('utf-8').decode(buffer)
     const parsed: unknown = JSON.parse(rawText)
     const pack = validateSubjectPack(parsed, expected)
-    await seedDataCache(url, buffer, reloadedFromNetwork)
-    packCache.set(file, pack)
+    if (startEpoch === cacheEpoch) {
+      await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
+      packCache.set(file, pack)
+    }
     return pack
   })().finally(() => {
-    inFlightPacks.delete(file)
+    if (inFlightPacks.get(file) === promise) {
+      inFlightPacks.delete(file)
+    }
   })
 
   inFlightPacks.set(file, promise)
@@ -312,6 +356,7 @@ export function clearPackCache(file?: string): void {
     inFlightPacks.delete(file)
     return
   }
+  cacheEpoch += 1
   manifestCache = null
   manifestDataStamp = null
   inFlightManifest = null

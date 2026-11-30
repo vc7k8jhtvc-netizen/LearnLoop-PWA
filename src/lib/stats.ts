@@ -26,7 +26,7 @@ export function buildSubjectStats(
 
   const runs = Object.values(progress.settledRuns)
     .filter((r) => r.subjectCode === pack.subject.code)
-    .sort((a, b) => a.settledAt - b.settledAt)
+    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
 
   const stats = new Map<number, CanonicalQuestionStat>()
 
@@ -64,7 +64,7 @@ export function buildSubjectStats(
         stat.hasWrong = true
       }
 
-      if (!stat.latestSettledAt || run.settledAt >= stat.latestSettledAt) {
+      if (stat.latestSettledAt === undefined || run.settledAt >= stat.latestSettledAt) {
         stat.latestSettledAt = run.settledAt
         stat.latestOutcome = evaluated
       }
@@ -126,7 +126,7 @@ export function buildYearSummaries(
         r.subjectCode === pack.subject.code &&
         (r.scopeKind === 'annual' || r.scopeKind === 'wrong'),
     )
-    .sort((a, b) => b.settledAt - a.settledAt)
+    .sort((a, b) => b.settledAt - a.settledAt || b.id.localeCompare(a.id))
 
   return pack.years.map((year) => {
     const qs = pack.questions.filter((q) => q.year === year)
@@ -204,7 +204,7 @@ export function buildKpSummaries(
   for (const q of pack.questions) {
     if (q.isolated) continue
     const st = stats.get(q.canonicalId)
-    for (const kpId of q.kpIds) {
+    for (const kpId of new Set(q.kpIds)) {
       const entry = map.get(kpId)
       if (!entry) continue
       entry.totalCount += 1

@@ -85,4 +85,47 @@ describe('question bank and manifest integrity', () => {
       fire_comprehensive: 2,
     })
   })
+
+  it('enforces strict content integrity: cross-subject unique keys, answer counts, isolated substantive issues, and no missing-table/truncated defects', () => {
+    const manifestPath = path.resolve(process.cwd(), 'public/data/manifest.json')
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))
+    const seenCanonical = new Set<number>()
+    const seenSourceKeys = new Set<string>()
+
+    for (const sub of manifest.subjects) {
+      const packPath = path.resolve(process.cwd(), 'public', sub.file)
+      const pack = validateSubjectPack(JSON.parse(fs.readFileSync(packPath, 'utf-8')), sub)
+      const kpIds = new Set(pack.knowledgePoints.map((kp) => kp.id))
+
+      for (const q of pack.questions) {
+        expect(seenCanonical.has(q.canonicalId), `duplicate canonicalId ${q.canonicalId}`).toBe(false)
+        seenCanonical.add(q.canonicalId)
+        expect(seenSourceKeys.has(q.sourceKey), `duplicate sourceKey ${q.sourceKey}`).toBe(false)
+        seenSourceKeys.add(q.sourceKey)
+
+        if (q.type === 'single_choice') {
+          expect(q.correctOptionIds.length, `single_choice ${q.id} answer count`).toBe(1)
+        } else {
+          expect(q.correctOptionIds.length, `multiple_choice ${q.id} answer count`).toBeGreaterThanOrEqual(2)
+          expect(q.correctOptionIds.length).toBeLessThanOrEqual(q.options.length)
+        }
+
+        for (const kpId of q.kpIds) {
+          expect(kpIds.has(kpId), `orphan kpId ${kpId} in question ${q.id}`).toBe(true)
+        }
+
+        if (q.notice?.level === 'substantive_issue') {
+          expect(q.isolated, `substantive_issue question ${q.id} must be isolated`).toBe(true)
+        }
+
+        const mentionsMissingTable = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/.test(q.explanation)
+        if (mentionsMissingTable && !q.explanation.includes('| --- |')) {
+          const hasFallback = Boolean(q.notice || (q.imagePaths && q.imagePaths.length > 0))
+          expect(hasFallback, `question ${q.id} references table without table/image/notice`).toBe(true)
+        }
+
+        expect(q.stem.trim().endsWith('('), `question ${q.id} stem truncated at '('`).toBe(false)
+      }
+    }
+  })
 })

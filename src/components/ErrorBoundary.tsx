@@ -37,8 +37,8 @@ export class ErrorBoundary extends Component<Props, State> {
     return { error }
   }
 
-  componentDidCatch(error: Error): void {
-    console.error('LearnLoop unhandled render error:', error)
+  componentDidCatch(error: Error, errorInfo?: { componentStack?: string }): void {
+    console.error('LearnLoop unhandled render error:', error, errorInfo?.componentStack ?? '')
   }
 
   private handleExportRaw = async () => {

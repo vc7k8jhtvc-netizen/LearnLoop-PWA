@@ -20,7 +20,7 @@ export function hashSeed(seed: string): number {
 
 /** Creates a deterministic Mulberry32 PRNG producing floats in [0, 1). */
 export function createSeededRng(seed: string): () => number {
-  let a = hashSeed(seed) || 0x6d2b79f5
+  let a = hashSeed(seed)
   return () => {
     a = (a + 0x6d2b79f5) | 0
     let t = Math.imul(a ^ (a >>> 15), 1 | a)
@@ -74,9 +74,16 @@ export function formatDisplayedAnswerIds(
   displayed: readonly DisplayedOption[],
 ): string {
   const byOriginal = new Map<string, string>(
-    displayed.map((d) => [d.originalId, d.displayLetter]),
+    displayed.map((d) => [d.originalId.trim().toUpperCase(), d.displayLetter]),
   )
-  return Array.from(new Set(originalIds.map((id) => byOriginal.get(id) ?? id)))
+  return Array.from(
+    new Set(
+      originalIds.map((id) => {
+        const norm = id.trim().toUpperCase()
+        return byOriginal.get(norm) ?? norm
+      }),
+    ),
+  )
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .join('')
 }

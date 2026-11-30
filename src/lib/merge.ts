@@ -54,6 +54,80 @@ function isSafeObjectKey(key: string): boolean {
   return Boolean(key) && !FORBIDDEN_OBJECT_KEYS.has(key)
 }
 
+function getOwn<T>(rec: Record<string, T> | undefined | null, key: string): T | undefined {
+  if (!rec || !isSafeObjectKey(key)) return undefined
+  return Object.prototype.hasOwnProperty.call(rec, key) ? rec[key] : undefined
+}
+
+function cloneDraftItem(item: DraftItem): DraftItem {
+  return {
+    ...item,
+    selected: [...item.selected],
+    excluded: [...item.excluded],
+  }
+}
+
+function cloneActiveRun(run: ActiveRun): ActiveRun {
+  const drafts: Record<number, DraftItem> = {}
+  for (const key of Object.keys(run.drafts)) {
+    const qid = Number(key)
+    const item = Object.prototype.hasOwnProperty.call(run.drafts, key) ? run.drafts[qid] : undefined
+    if (item) drafts[qid] = cloneDraftItem(item)
+  }
+  return {
+    ...run,
+    questionIds: [...run.questionIds],
+    drafts,
+  }
+}
+
+function cloneSettledRun(run: SettledRun): SettledRun {
+  return {
+    ...run,
+    questionIds: [...run.questionIds],
+    items: run.items.map((item) => ({
+      ...item,
+      selected: [...item.selected],
+      correctOptionIds: [...item.correctOptionIds],
+      ...(item.acceptedAnswerSets
+        ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) }
+        : {}),
+    })),
+  }
+}
+
+export function cloneProgress(progress: SyncableProgress): SyncableProgress {
+  const activeRuns: Record<string, ActiveRun> = {}
+  for (const key of Object.keys(progress.activeRuns || {})) {
+    const run = getOwn(progress.activeRuns, key)
+    if (run) activeRuns[key] = cloneActiveRun(run)
+  }
+  const settledRuns: Record<string, SettledRun> = {}
+  for (const key of Object.keys(progress.settledRuns || {})) {
+    const run = getOwn(progress.settledRuns, key)
+    if (run) settledRuns[key] = cloneSettledRun(run)
+  }
+  const deletedRunIds: Record<string, number> = {}
+  for (const key of Object.keys(progress.deletedRunIds || {})) {
+    const ts = getOwn(progress.deletedRunIds, key)
+    if (typeof ts === 'number') deletedRunIds[key] = ts
+  }
+  const questionNotes: Record<string, QuestionNoteRecord> = {}
+  for (const key of Object.keys(progress.questionNotes || {})) {
+    const note = getOwn(progress.questionNotes, key)
+    if (note) questionNotes[key] = { ...note }
+  }
+  return {
+    schemaVersion: 1,
+    updatedAt: progress.updatedAt,
+    activeRuns,
+    settledRuns,
+    deletedRunIds,
+    questionNotes,
+    ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
+  }
+}
+
 export function canonicalProgressFingerprint(progress: SyncableProgress): string {
   return stableJson({
     schemaVersion: progress.schemaVersion,
@@ -92,8 +166,8 @@ function resolveNoteTimestamp(item: DraftItem): number {
 }
 
 function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): DraftItem {
-  if (!a) return { ...b!, selected: [...b!.selected], excluded: [...b!.excluded] }
-  if (!b) return { ...a, selected: [...a.selected], excluded: [...a.excluded] }
+  if (!a) return cloneDraftItem(b!)
+  if (!b) return cloneDraftItem(a)
 
   let primary: DraftItem
   let secondary: DraftItem
@@ -180,14 +254,51 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
 
   const drafts: Record<number, DraftItem> = {}
   for (const qid of allDraftKeys) {
-    drafts[qid] = mergeDraftItem(a.drafts[qid], b.drafts[qid])
+    const da = Object.prototype.hasOwnProperty.call(a.drafts, qid) ? a.drafts[qid] : undefined
+    const db = Object.prototype.hasOwnProperty.call(b.drafts, qid) ? b.drafts[qid] : undefined
+    drafts[qid] = mergeDraftItem(da, db)
   }
   return {
     ...newer,
+    questionIds: [...newer.questionIds],
     drafts,
     createdAt: Math.min(a.createdAt, b.createdAt),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   }
+}
+
+function settledRunImmutableKey(run: SettledRun): string {
+  return stableJson({
+    id: run.id,
+    subjectCode: run.subjectCode,
+    title: run.title,
+    subtitle: run.subtitle,
+    scopeKind: run.scopeKind,
+    paperYear: run.paperYear ?? '',
+    isFullPaper: run.isFullPaper ?? null,
+    shuffleQuestions: run.shuffleQuestions ?? null,
+    shuffleOptions: run.shuffleOptions ?? null,
+    mode: run.mode,
+    questionIds: run.questionIds,
+    totalScore: run.totalScore,
+    maxScore: run.maxScore,
+    correctCount: run.correctCount,
+    omissionCount: run.omissionCount,
+    wrongCount: run.wrongCount,
+    skippedCount: run.skippedCount,
+    startedAt: run.startedAt,
+    settledAt: run.settledAt,
+    items: run.items.map((it) => ({
+      questionId: it.questionId,
+      canonicalId: it.canonicalId,
+      selected: it.selected,
+      correctOptionIds: it.correctOptionIds,
+      acceptedAnswerSets: it.acceptedAnswerSets ?? null,
+      outcome: it.outcome,
+      earnedScore: it.earnedScore,
+      maxScore: it.maxScore,
+    })),
+  })
 }
 
 function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
@@ -196,23 +307,33 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
   if (a.settledAt !== b.settledAt) {
     base = a.settledAt < b.settledAt ? a : b
   } else {
-    base = compareStrings(stableJson(a), stableJson(b)) <= 0 ? a : b
+    base =
+      compareStrings(settledRunImmutableKey(a), settledRunImmutableKey(b)) <= 0 ? a : b
   }
   const other = base === a ? b : a
   const otherByQid = new Map<number, SettledItem>(other.items.map((it) => [it.questionId, it]))
   const mergedItems: SettledItem[] = base.items.map((item) => {
+    const clonedItem: SettledItem = {
+      ...item,
+      selected: [...item.selected],
+      correctOptionIds: [...item.correctOptionIds],
+      ...(item.acceptedAnswerSets
+        ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) }
+        : {}),
+    }
     const peer = otherByQid.get(item.questionId)
-    if (!peer) return { ...item }
+    if (!peer) return clonedItem
     if (peer.noteUpdatedAt > item.noteUpdatedAt) {
-      return { ...item, note: peer.note, noteUpdatedAt: peer.noteUpdatedAt }
+      return { ...clonedItem, note: peer.note, noteUpdatedAt: peer.noteUpdatedAt }
     }
     if (peer.noteUpdatedAt === item.noteUpdatedAt && compareStrings(peer.note, item.note) > 0) {
-      return { ...item, note: peer.note, noteUpdatedAt: peer.noteUpdatedAt }
+      return { ...clonedItem, note: peer.note, noteUpdatedAt: peer.noteUpdatedAt }
     }
-    return { ...item }
+    return clonedItem
   })
   return {
     ...base,
+    questionIds: [...base.questionIds],
     items: mergedItems,
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   }
@@ -232,8 +353,7 @@ function mergeQuestionNote(
 
 /**
  * Deterministically merges two SyncableProgress snapshots without losing runs or notes.
- * Commutative & idempotent: merge(A, B) produces the exact same state as merge(B, A),
- * even under identical timestamps with differing contents.
+ * Commutative, associative & idempotent across multi-device merges.
  */
 export function mergeProgress(
   local: SyncableProgress,
@@ -244,13 +364,16 @@ export function mergeProgress(
       ...Object.keys(local.deletedRunIds || {}),
       ...Object.keys(remote.deletedRunIds || {}),
     ]),
-  ).sort(compareStrings)
+  )
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
   const deletedRunIds: Record<string, number> = {}
   for (const runId of deletedKeys) {
-    deletedRunIds[runId] = Math.max(
-      local.deletedRunIds?.[runId] ?? 0,
-      remote.deletedRunIds?.[runId] ?? 0,
-    )
+    const localTs = getOwn(local.deletedRunIds, runId)
+    const remoteTs = getOwn(remote.deletedRunIds, runId)
+    const a = typeof localTs === 'number' && Number.isFinite(localTs) ? localTs : 0
+    const b = typeof remoteTs === 'number' && Number.isFinite(remoteTs) ? remoteTs : 0
+    deletedRunIds[runId] = Math.max(a, b)
   }
 
   const settledRuns: Record<string, SettledRun> = {}
@@ -259,13 +382,17 @@ export function mergeProgress(
       ...Object.keys(local.settledRuns || {}),
       ...Object.keys(remote.settledRuns || {}),
     ]),
-  ).sort(compareStrings)
+  )
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
+  const everSettledIds = new Set<string>(settledIds)
   for (const runId of settledIds) {
-    const a = local.settledRuns?.[runId]
-    const b = remote.settledRuns?.[runId]
-    const merged = a && b ? mergeSettledRun(a, b) : { ...(a ?? b)! }
-    const deletedAt = deletedRunIds[runId] ?? 0
-    if (deletedAt >= merged.updatedAt) continue
+    const a = getOwn(local.settledRuns, runId)
+    const b = getOwn(remote.settledRuns, runId)
+    if (!a && !b) continue
+    const merged = a && b ? mergeSettledRun(a, b) : cloneSettledRun((a ?? b)!)
+    const deletedAt = getOwn(deletedRunIds, runId) ?? 0
+    if (deletedAt > 0) continue
     settledRuns[runId] = merged
   }
 
@@ -275,15 +402,18 @@ export function mergeProgress(
       ...Object.keys(local.activeRuns || {}),
       ...Object.keys(remote.activeRuns || {}),
     ]),
-  ).sort(compareStrings)
+  )
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
   for (const runId of activeIds) {
-    // Settled always wins over active for the same run ID
-    if (settledRuns[runId]) continue
-    const a = local.activeRuns?.[runId]
-    const b = remote.activeRuns?.[runId]
-    const merged = a && b ? mergeActiveRun(a, b) : { ...(a ?? b)! }
-    const deletedAt = deletedRunIds[runId] ?? 0
-    if (deletedAt >= merged.updatedAt) continue
+    // Settled (even if subsequently tombstoned) always wins over active for the same run ID
+    if (everSettledIds.has(runId)) continue
+    const a = getOwn(local.activeRuns, runId)
+    const b = getOwn(remote.activeRuns, runId)
+    if (!a && !b) continue
+    const merged = a && b ? mergeActiveRun(a, b) : cloneActiveRun((a ?? b)!)
+    const deletedAt = getOwn(deletedRunIds, runId) ?? 0
+    if (deletedAt > 0) continue
     activeRuns[runId] = merged
   }
 
@@ -293,9 +423,14 @@ export function mergeProgress(
       ...Object.keys(local.questionNotes || {}),
       ...Object.keys(remote.questionNotes || {}),
     ]),
-  ).sort(compareStrings)
+  )
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
   for (const key of noteKeys) {
-    questionNotes[key] = mergeQuestionNote(local.questionNotes?.[key], remote.questionNotes?.[key])
+    const a = getOwn(local.questionNotes, key)
+    const b = getOwn(remote.questionNotes, key)
+    if (!a && !b) continue
+    questionNotes[key] = mergeQuestionNote(a, b)
   }
 
   let promptTemplate: SyncableProgress['promptTemplate']

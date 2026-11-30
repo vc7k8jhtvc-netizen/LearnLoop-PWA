@@ -1,5 +1,6 @@
 import type { KnowledgePoint, Question, QuestionOutcome } from '../types'
 import { formatCorrectAnswer, normalizeOptionIds } from './scoring'
+import type { DisplayedOption } from './shuffle'
 
 export const DEFAULT_PROMPT_TEMPLATE = `请作为一级注册消防工程师备考导师帮我复盘以下客观题：
 1. 先逐题核查我的作答和「我的理由」，指出哪里判断对了、哪里存在概念混淆、规范数值记错或漏看否定词。
@@ -15,6 +16,7 @@ export interface ReviewEntry {
   earnedScore: number
   maxScore: number
   note: string
+  displayedOptions?: DisplayedOption[]
 }
 
 function outcomeText(outcome: QuestionOutcome, earnedScore: number, maxScore: number): string {
@@ -37,14 +39,15 @@ function formatKpLine(kp: KnowledgePoint): string {
         ? `（P${kp.pageStart}–P${kp.pageEnd}）`
         : `（P${kp.pageStart}）`
       : ''
-  return `${kp.title}${pages}`
+  const source = kp.sourceTitle?.trim() ? `[${kp.sourceTitle.trim()}] ` : ''
+  return `${source}${kp.title}${pages}`
 }
 
 export function formatSingleQuestionBlock(
   entry: ReviewEntry,
   kpById: Map<number, KnowledgePoint>,
 ): string {
-  const { question, selected, outcome, earnedScore, maxScore, note, index } = entry
+  const { question, selected, outcome, earnedScore, maxScore, note, index, displayedOptions } = entry
   const typeLabel = question.type === 'multiple_choice' ? '多选题' : '单选题'
   const userAns = normalizeOptionIds(selected).join('') || '未选'
   const correctAns = formatCorrectAnswer(question.correctOptionIds, question.acceptedAnswerSets)
@@ -60,9 +63,25 @@ export function formatSingleQuestionBlock(
     `- **参考答案**：${correctAns}`,
   ]
 
+  const isShuffled =
+    displayedOptions &&
+    displayedOptions.some((d) => d.displayLetter !== d.originalId)
+  if (isShuffled) {
+    const mapText = displayedOptions
+      .map((d) => `${d.displayLetter}=原${d.originalId}`)
+      .join('、')
+    lines.push(
+      `- **选项洗牌对照**：作答时界面显示 ${mapText}（上方选项与作答已还原为原卷字母，下方笔记中的字母可能对应界面显示序号）`,
+    )
+  }
+
   const trimmedNote = note.trim()
   if (trimmedNote) {
-    lines.push(`- **我的理由 / 笔记**：\n${trimmedNote}`)
+    const quotedNote = trimmedNote
+      .split(/\r?\n/)
+      .map((line) => `> ${line}`)
+      .join('\n')
+    lines.push(`- **我的理由 / 笔记**：\n${quotedNote}`)
   } else {
     lines.push(`- **我的理由 / 笔记**：（未填写）`)
   }
@@ -71,7 +90,7 @@ export function formatSingleQuestionBlock(
     lines.push(`- **⚠️ ${question.notice.label}**：${question.notice.detail}`)
   }
 
-  const kpNames = question.kpIds
+  const kpNames = Array.from(new Set(question.kpIds))
     .map((id) => kpById.get(id))
     .filter((k): k is KnowledgePoint => Boolean(k))
     .map(formatKpLine)
@@ -115,8 +134,9 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     // Fall through to legacy execCommand fallback for iOS Safari edge cases
   }
 
+  let textarea: HTMLTextAreaElement | null = null
   try {
-    const textarea = document.createElement('textarea')
+    textarea = document.createElement('textarea')
     textarea.value = text
     textarea.setAttribute('readonly', '')
     textarea.style.position = 'fixed'
@@ -124,13 +144,13 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     textarea.style.left = '-9999px'
     textarea.style.opacity = '0'
     document.body.appendChild(textarea)
-    textarea.focus()
+    textarea.focus({ preventScroll: true })
     textarea.select()
     textarea.setSelectionRange(0, text.length)
-    const ok = document.execCommand('copy')
-    document.body.removeChild(textarea)
-    return ok
+    return document.execCommand('copy')
   } catch {
     return false
+  } finally {
+    textarea?.remove()
   }
 }

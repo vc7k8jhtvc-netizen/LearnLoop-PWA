@@ -1,4 +1,6 @@
 {
+  "id": "./",
+  "lang": "zh-CN",
   "name": "LearnLoop · 一消备考助手",
   "short_name": "LearnLoop",
   "description": "清爽专注的离线刷题与 AI 复盘学习 App",

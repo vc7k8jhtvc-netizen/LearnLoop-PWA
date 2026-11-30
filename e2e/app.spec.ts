@@ -808,4 +808,20 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('button.practiceBackBtn').click()
     await expectNoSeriousAxeViolations(page)
   })
+
+  test('10. Dark theme persists across reload via theme-init.js and passes axe on HistoryView', async ({ page }) => {
+    await page.goto('./')
+    await page.waitForSelector('.learningHeroCard')
+
+    await page.getByRole('button', { name: '切换为护眼暗夜模式' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+
+    await page.reload()
+    await page.waitForSelector('.learningHeroCard')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+
+    await page.getByRole('button', { name: '记录' }).first().click()
+    await page.waitForSelector('.pageWrap')
+    await expectNoSeriousAxeViolations(page)
+  })
 })

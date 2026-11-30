@@ -40,9 +40,21 @@ export interface SaveProgressResult {
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null
-let currentRevision = 0
+const revisionsByKey = new Map<string, number>()
 let progressResetEpoch = 0
+let sharedBroadcastChannel: BroadcastChannel | null = null
 const TAB_INSTANCE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+function bumpRevision(key: string): number {
+  const next = (revisionsByKey.get(key) ?? 0) + 1
+  revisionsByKey.set(key, next)
+  return next
+}
+
+function observeRevision(key: string, revision: number): void {
+  if (typeof revision !== 'number' || !Number.isFinite(revision)) return
+  revisionsByKey.set(key, Math.max(revisionsByKey.get(key) ?? 0, revision))
+}
 
 interface PendingWrite {
   value: unknown
@@ -53,14 +65,29 @@ interface PendingWrite {
 
 export type ProgressChangeKind = 'update' | 'reset'
 
-function postProgressChannelMessage(payload: Record<string, unknown>): void {
-  if (typeof BroadcastChannel === 'undefined') return
+function getSharedBroadcastChannel(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null
+  if (sharedBroadcastChannel) return sharedBroadcastChannel
   try {
-    const ch = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
-    ch.postMessage({ ...payload, senderId: TAB_INSTANCE_ID })
-    ch.close()
+    sharedBroadcastChannel = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
+    return sharedBroadcastChannel
   } catch {
-    // Ignore restricted BroadcastChannel environments
+    return null
+  }
+}
+
+function postProgressChannelMessage(payload: Record<string, unknown>): void {
+  const ch = getSharedBroadcastChannel()
+  if (!ch) return
+  try {
+    ch.postMessage({ ...payload, senderId: TAB_INSTANCE_ID })
+  } catch {
+    try {
+      ch.close()
+    } catch {
+      // Ignore close failure
+    }
+    sharedBroadcastChannel = null
   }
 }
 
@@ -70,6 +97,20 @@ function broadcastProgressUpdated(revision: number): void {
 
 function broadcastProgressReset(): void {
   postProgressChannelMessage({ type: 'progress-reset' })
+}
+
+const pendingWrites = new Map<string, PendingWrite[]>()
+let writeLoopRunning = false
+
+function cancelPendingProgressWrites(): void {
+  progressResetEpoch += 1
+  revisionsByKey.delete(PROGRESS_KEY)
+  const queuedProgress = pendingWrites.get(PROGRESS_KEY)
+  if (queuedProgress) {
+    pendingWrites.delete(PROGRESS_KEY)
+    const cancelErr = new Error('本地进度已重置，已取消待写入任务')
+    for (const item of queuedProgress) item.reject(cancelErr)
+  }
 }
 
 export function subscribeProgressChanges(
@@ -84,11 +125,11 @@ export function subscribeProgressChanges(
         if (!msg || msg.senderId === TAB_INSTANCE_ID) return
         if (msg.type === 'progress-updated') {
           if (typeof msg.revision === 'number') {
-            currentRevision = Math.max(currentRevision, msg.revision)
+            observeRevision(PROGRESS_KEY, msg.revision)
           }
           onExternalChange('update')
         } else if (msg.type === 'progress-reset') {
-          currentRevision = 0
+          cancelPendingProgressWrites()
           onExternalChange('reset')
         }
       }
@@ -101,9 +142,18 @@ export function subscribeProgressChanges(
     const onStorage = (e: StorageEvent) => {
       if (e.key === PROGRESS_LOCAL_KEY) {
         if (e.newValue === null) {
-          currentRevision = 0
+          cancelPendingProgressWrites()
           onExternalChange('reset')
         } else {
+          try {
+            const parsed = JSON.parse(e.newValue) as unknown
+            const unwrapped = unwrapEnvelope<unknown>(parsed)
+            if (unwrapped) {
+              observeRevision(PROGRESS_KEY, unwrapped.revision)
+            }
+          } catch {
+            // Ignore malformed mirror payload
+          }
           onExternalChange('update')
         }
       }
@@ -115,9 +165,6 @@ export function subscribeProgressChanges(
     for (const fn of cleanups) fn()
   }
 }
-
-const pendingWrites = new Map<string, PendingWrite[]>()
-let writeLoopRunning = false
 
 function isEnvelope<T>(raw: unknown): raw is StorageEnvelope<T> {
   if (!raw || typeof raw !== 'object') return false
@@ -199,43 +246,72 @@ function openDb(): Promise<IDBDatabase> {
   return dbPromise
 }
 
+function isStaleConnectionError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  return err.name === 'InvalidStateError' || err.name === 'AbortError'
+}
+
+async function withDbRetry<T>(op: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  let lastErr: unknown
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const db = await openDb()
+      return await op(db)
+    } catch (err) {
+      lastErr = err
+      if (attempt === 0 && isStaleConnectionError(err)) {
+        dbPromise = null
+        continue
+      }
+      throw err
+    }
+  }
+  throw lastErr
+}
+
 async function idbGetRaw(key: string): Promise<unknown> {
   if (!hasIndexedDb()) return undefined
-  const db = await openDb()
-  return new Promise<unknown>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly')
-    const req = tx.objectStore(STORE_NAME).get(key)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error ?? new Error('IndexedDB read failed'))
-  })
+  return withDbRetry(
+    (db) =>
+      new Promise<unknown>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly')
+        const req = tx.objectStore(STORE_NAME).get(key)
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error ?? new Error('IndexedDB read failed'))
+      }),
+  )
 }
 
 async function idbPutRaw(key: string, value: unknown): Promise<void> {
   if (!hasIndexedDb()) {
     throw new Error('IndexedDB unavailable')
   }
-  const db = await openDb()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    tx.objectStore(STORE_NAME).put(value, key)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'))
-    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'))
-  })
+  await withDbRetry(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.objectStore(STORE_NAME).put(value, key)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'))
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'))
+      }),
+  )
 }
 
 async function idbDeleteRaw(key: string): Promise<void> {
   if (!hasIndexedDb()) {
     throw new Error('IndexedDB unavailable')
   }
-  const db = await openDb()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    tx.objectStore(STORE_NAME).delete(key)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'))
-    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB delete aborted'))
-  })
+  await withDbRetry(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.objectStore(STORE_NAME).delete(key)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'))
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB delete aborted'))
+      }),
+  )
 }
 
 function readLocalStorageRaw(storageKey: string): unknown {
@@ -345,14 +421,13 @@ async function flushWriteQueue(): Promise<void> {
       pendingWrites.clear()
       for (const [key, batch] of entries) {
         const latest = batch[batch.length - 1]
-        if (key === PROGRESS_KEY && latest.epoch !== progressResetEpoch) {
+        const isDelete = latest.value === DELETE_SENTINEL
+        if (key === PROGRESS_KEY && !isDelete && latest.epoch !== progressResetEpoch) {
           const err = new Error('本地进度已重置，已取消旧的待写入任务')
           for (const item of batch) item.reject(err)
           continue
         }
-        currentRevision += 1
-        const revision = currentRevision
-        const isDelete = latest.value === DELETE_SENTINEL
+        const revision = isDelete && key === PROGRESS_KEY ? 0 : bumpRevision(key)
 
         let idbSaved = false
         let localSaved = false
@@ -376,8 +451,8 @@ async function flushWriteQueue(): Promise<void> {
         }
 
         // Re-check reset epoch after awaiting IDB so an in-flight write cannot resurrect cleared progress
-        if (key === PROGRESS_KEY && latest.epoch !== progressResetEpoch) {
-          if (idbSaved && !isDelete) {
+        if (key === PROGRESS_KEY && !isDelete && latest.epoch !== progressResetEpoch) {
+          if (idbSaved) {
             try {
               await idbDeleteRaw(PROGRESS_KEY)
             } catch {
@@ -398,14 +473,33 @@ async function flushWriteQueue(): Promise<void> {
               idbError.message === 'IndexedDB open failed' ||
               idbError.message === 'IndexedDB open blocked'))
 
-        if (key === PROGRESS_KEY && !isDelete) {
-          const envelope: StorageEnvelope<unknown> = {
-            __v: 1,
-            revision,
-            savedAt: Date.now(),
-            data: latest.value,
+        if (key === PROGRESS_KEY) {
+          if (isDelete) {
+            if (typeof localStorage !== 'undefined') {
+              try {
+                localStorage.removeItem(PROGRESS_LOCAL_KEY)
+                localSaved = true
+              } catch {
+                // Ignore restricted storage
+              }
+            }
+          } else {
+            const envelope: StorageEnvelope<unknown> = {
+              __v: 1,
+              revision,
+              savedAt: Date.now(),
+              data: latest.value,
+            }
+            localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
+            // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
+            if (idbSaved && !localSaved && typeof localStorage !== 'undefined') {
+              try {
+                localStorage.removeItem(PROGRESS_LOCAL_KEY)
+              } catch {
+                // Ignore restricted storage
+              }
+            }
           }
-          localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
         } else if (key === SETTINGS_KEY && !isDelete) {
           // Strict allowlist: sanitizeSettingsForStorage strips any token/passphrase before writing prefs
           const settings = sanitizeSettingsForStorage(latest.value)
@@ -421,13 +515,17 @@ async function flushWriteQueue(): Promise<void> {
         // SYNC_CREDS_KEY is strictly IndexedDB-only and NEVER written to localStorage
 
         const succeeded =
-          key === PROGRESS_KEY || key === SETTINGS_KEY
-            ? idbSaved || localSaved
-            : key === SYNC_CREDS_KEY
-              ? isDelete
-                ? idbSaved || idbUnavailable
+          key === PROGRESS_KEY
+            ? isDelete
+              ? true
+              : idbSaved || localSaved
+            : key === SETTINGS_KEY
+              ? idbSaved || localSaved
+              : key === SYNC_CREDS_KEY
+                ? isDelete
+                  ? idbSaved || idbUnavailable
+                  : idbSaved
                 : idbSaved
-              : idbSaved
 
         if (!succeeded) {
           const detail =
@@ -441,8 +539,12 @@ async function flushWriteQueue(): Promise<void> {
           )
           for (const item of batch) item.reject(err)
         } else {
-          if (key === PROGRESS_KEY && !isDelete) {
-            broadcastProgressUpdated(revision)
+          if (key === PROGRESS_KEY) {
+            if (isDelete) {
+              broadcastProgressReset()
+            } else {
+              broadcastProgressUpdated(revision)
+            }
           }
           const result: SaveProgressResult = { idbSaved, localSaved, revision }
           for (const item of batch) item.resolve(result)
@@ -509,7 +611,7 @@ export async function loadProgress(): Promise<SyncableProgress> {
 
   const winner = pickNewerCandidate(candidates)
   if (winner) {
-    currentRevision = Math.max(currentRevision, winner.revision)
+    observeRevision(PROGRESS_KEY, winner.revision)
     return winner.data
   }
   return createEmptyProgress()
@@ -524,7 +626,7 @@ export async function loadSyncCredentials(): Promise<SyncCredentials> {
     const idbRaw = await idbGetRaw(SYNC_CREDS_KEY)
     const unwrapped = unwrapEnvelope<unknown>(idbRaw)
     if (unwrapped) {
-      currentRevision = Math.max(currentRevision, unwrapped.revision)
+      observeRevision(SYNC_CREDS_KEY, unwrapped.revision)
       return sanitizeCredentials(unwrapped.data)
     }
   } catch {
@@ -592,13 +694,18 @@ export async function loadSettings(): Promise<LocalSettings> {
         typeof rawObj === 'object' &&
         ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
 
+      let migratedOk = true
       if (legacyToken) {
         const existingCreds = await loadSyncCredentials()
         if (!existingCreds.githubToken) {
-          await saveSyncCredentials({
-            githubToken: legacyToken,
-            syncPassphrase: existingCreds.syncPassphrase,
-          }).catch(() => {})
+          try {
+            await saveSyncCredentials({
+              githubToken: legacyToken,
+              syncPassphrase: existingCreds.syncPassphrase,
+            })
+          } catch {
+            migratedOk = false
+          }
         }
       }
 
@@ -609,8 +716,8 @@ export async function loadSettings(): Promise<LocalSettings> {
         updatedAt: 0,
         savedAt: unwrapped.savedAt,
       })
-      if (hasLegacySecrets || !unwrapped.wrapped) {
-        // Scrub legacy githubToken from settings-v1 after migration
+      if ((hasLegacySecrets || !unwrapped.wrapped) && migratedOk) {
+        // Scrub legacy githubToken from settings-v1 only after migration succeeds
         await enqueueWrite(SETTINGS_KEY, cleanIdb).catch(() => {})
       }
     }
@@ -649,7 +756,7 @@ export async function loadSettings(): Promise<LocalSettings> {
   }
   const winner = pickNewerCandidate(candidates)
   if (winner) {
-    currentRevision = Math.max(currentRevision, winner.revision)
+    observeRevision(SETTINGS_KEY, winner.revision)
     settings = winner.data
   }
 
@@ -699,14 +806,7 @@ export async function exportRawStorageSnapshot(): Promise<string> {
 }
 
 export async function resetProgressStorage(): Promise<void> {
-  progressResetEpoch += 1
-  const queuedProgress = pendingWrites.get(PROGRESS_KEY)
-  if (queuedProgress) {
-    pendingWrites.delete(PROGRESS_KEY)
-    const cancelErr = new Error('本地进度已重置，已取消待写入任务')
-    for (const item of queuedProgress) item.reject(cancelErr)
-  }
-  currentRevision = 0
+  cancelPendingProgressWrites()
   if (typeof localStorage !== 'undefined') {
     try {
       localStorage.removeItem(PROGRESS_LOCAL_KEY)
@@ -726,8 +826,16 @@ export async function resetProgressStorage(): Promise<void> {
 
 export function resetStorageStateForTests(): void {
   dbPromise = null
-  currentRevision = 0
+  revisionsByKey.clear()
   progressResetEpoch = 0
   pendingWrites.clear()
   writeLoopRunning = false
+  if (sharedBroadcastChannel) {
+    try {
+      sharedBroadcastChannel.close()
+    } catch {
+      // Ignore close error
+    }
+    sharedBroadcastChannel = null
+  }
 }

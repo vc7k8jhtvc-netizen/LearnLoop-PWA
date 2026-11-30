@@ -29,6 +29,32 @@ export interface HighlightSegment {
   hit: boolean
 }
 
+interface IndexedQuestionText {
+  stemLower: string
+  optionsLower: string
+  optionLowers: string[]
+  explanationLower: string
+}
+
+const searchIndexCache = new WeakMap<readonly Question[], Map<number, IndexedQuestionText>>()
+
+function getQuestionIndex(questions: readonly Question[]): Map<number, IndexedQuestionText> {
+  const cached = searchIndexCache.get(questions)
+  if (cached) return cached
+  const map = new Map<number, IndexedQuestionText>()
+  for (const q of questions) {
+    const optionLowers = q.options.map((o) => o.text.toLowerCase())
+    map.set(q.id, {
+      stemLower: q.stem.toLowerCase(),
+      optionsLower: optionLowers.join(' '),
+      optionLowers,
+      explanationLower: q.explanation.toLowerCase(),
+    })
+  }
+  searchIndexCache.set(questions, map)
+  return map
+}
+
 /** Splits query into deduplicated lowercase tokens for multi-term AND matching. */
 export function tokenizeSearchQuery(query: string): string[] {
   const seen = new Set<string>()
@@ -82,6 +108,7 @@ export function searchQuestions(opts: {
   const includeNotes = opts.scope === 'all' || opts.scope === 'notes'
   const typeFilter = opts.typeFilter ?? 'all'
   const yearFilter = opts.yearFilter ?? 'all'
+  const indexMap = getQuestionIndex(opts.questions)
 
   const results: QuestionSearchMatch[] = []
 
@@ -90,13 +117,15 @@ export function searchQuestions(opts: {
     if (typeFilter !== 'all' && q.type !== typeFilter) continue
     if (yearFilter !== 'all' && q.year !== yearFilter) continue
 
+    const indexed = indexMap.get(q.id)
     const noteText = opts.questionNotes[String(q.canonicalId)]?.text?.trim() ?? ''
-    const stemLower = includeStemOptions ? q.stem.toLowerCase() : ''
-    const optionsJoined = includeStemOptions
-      ? q.options.map((o) => `${o.id}. ${o.text}`).join(' ')
+    const stemLower = includeStemOptions ? (indexed?.stemLower ?? q.stem.toLowerCase()) : ''
+    const optionsLower = includeStemOptions
+      ? (indexed?.optionsLower ?? q.options.map((o) => o.text.toLowerCase()).join(' '))
       : ''
-    const optionsLower = optionsJoined.toLowerCase()
-    const explanationLower = includeExplanation ? q.explanation.toLowerCase() : ''
+    const explanationLower = includeExplanation
+      ? (indexed?.explanationLower ?? q.explanation.toLowerCase())
+      : ''
     const noteLower = includeNotes ? noteText.toLowerCase() : ''
 
     const combined = `${stemLower}\n${optionsLower}\n${explanationLower}\n${noteLower}`
@@ -137,14 +166,16 @@ export function searchQuestions(opts: {
     let snippet = ''
     let snippetField: Exclude<SearchMatchedField, 'stem'> | undefined
     if (optionsHit) {
+      const optionLowers = indexed?.optionLowers
       const matchingOpts = q.options
-        .filter((o) => {
-          const optLower = `${o.id}. ${o.text}`.toLowerCase()
+        .filter((o, idx) => {
+          const optLower = optionLowers ? optionLowers[idx] : o.text.toLowerCase()
           return tokens.some((tok) => optLower.includes(tok))
         })
         .map((o) => `${o.id}. ${o.text}`)
         .join('  ')
-      snippet = buildSnippetAround(matchingOpts || optionsJoined, tokens)
+      const fallbackOpts = q.options.map((o) => `${o.id}. ${o.text}`).join(' ')
+      snippet = buildSnippetAround(matchingOpts || fallbackOpts, tokens)
       snippetField = 'options'
     } else if (noteHit) {
       snippet = buildSnippetAround(noteText, tokens)
@@ -174,6 +205,8 @@ export function searchQuestions(opts: {
   return results
 }
 
+const MAX_HIGHLIGHT_TOKENS = 16
+
 /**
  * Splits `text` into plain and highlighted segments without RegExp or HTML injection.
  * Uses longest-first matching so multi-character terms take precedence over prefixes.
@@ -185,21 +218,29 @@ export function splitHighlightSegments(
   if (!text) return []
   const ordered = Array.from(
     new Set(tokens.map((t) => t.trim().toLowerCase()).filter(Boolean)),
-  ).sort((a, b) => b.length - a.length)
+  )
+    .sort((a, b) => b.length - a.length)
+    .slice(0, MAX_HIGHLIGHT_TOKENS)
 
   if (ordered.length === 0) return [{ text, hit: false }]
 
   const lower = text.toLowerCase()
+  const nextPos = ordered.map((tok) => lower.indexOf(tok, 0))
   const spans: Array<{ start: number; end: number }> = []
 
   let pos = 0
   while (pos < lower.length) {
     let bestStart = -1
     let bestEnd = -1
-    for (const tok of ordered) {
-      const idx = lower.indexOf(tok, pos)
+    for (let i = 0; i < ordered.length; i++) {
+      let idx = nextPos[i]
       if (idx === -1) continue
-      const end = idx + tok.length
+      if (idx < pos) {
+        idx = lower.indexOf(ordered[i], pos)
+        nextPos[i] = idx
+        if (idx === -1) continue
+      }
+      const end = idx + ordered[i].length
       if (
         bestStart === -1 ||
         idx < bestStart ||

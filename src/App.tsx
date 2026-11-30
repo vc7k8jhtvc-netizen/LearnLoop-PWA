@@ -3,13 +3,10 @@ import type {
   ActiveRun,
   DraftItem,
   LocalSettings,
-  ManifestSubject,
-  PackManifest,
   PracticeMode,
   RunScopeKind,
   SettledItem,
   SettledRun,
-  SubjectPack,
   SyncCredentials,
   SyncVisualState,
   SyncableProgress,
@@ -28,7 +25,7 @@ import {
   saveSyncCredentials,
   subscribeProgressChanges,
 } from './lib/storage'
-import { clearPackCache, loadManifest, loadSubjectPack } from './lib/packLoader'
+import { useSubjectPacks } from './hooks/useSubjectPacks'
 import { buildSubjectStats } from './lib/stats'
 import { normalizeOptionIds, scoreQuestion } from './lib/scoring'
 import { shuffleWithSeed } from './lib/shuffle'
@@ -36,6 +33,7 @@ import { AutoSyncScheduler, getSyncVisualMeta } from './lib/autoSync'
 import {
   RemotePlaintextError,
   clearGitHubSyncCache,
+  getSyncRetryAfterMs,
   isRetryableSyncError,
   syncWithGitHub,
 } from './lib/githubSync'
@@ -77,14 +75,7 @@ function hasValidSyncCredentials(creds: SyncCredentials): boolean {
 }
 
 export function App() {
-  const [subjects, setSubjects] = useState<ManifestSubject[]>([])
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
-  const [packs, setPacks] = useState<Record<string, SubjectPack>>({})
-  const [loadingManifest, setLoadingManifest] = useState<boolean>(true)
-  const [loadingSubjects, setLoadingSubjects] = useState<Record<string, boolean>>({})
-  const [initError, setInitError] = useState<string | null>(null)
-  const [packErrors, setPackErrors] = useState<Record<string, string>>({})
-  const [retryNonce, setRetryNonce] = useState(0)
   const [swStatus, setSwStatus] = useState<SwStatus>(() => getSwStatus())
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
@@ -109,8 +100,10 @@ export function App() {
 
   const toastTimerRef = useRef<number | null>(null)
   const syncingRef = useRef(false)
+  const syncConfigEpochRef = useRef(0)
+  const hydratedRef = useRef(hydrated)
+  hydratedRef.current = hydrated
   const pendingResyncRef = useRef<{ silent: boolean } | null>(null)
-  const swTriggeredRef = useRef(false)
   const notifiedSwFailureRef = useRef<string | null>(null)
   const lastSyncedFingerprintRef = useRef<string | null>(null)
   const lastSilentErrorMsgRef = useRef<string | null>(null)
@@ -120,10 +113,6 @@ export function App() {
   routeRef.current = route
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
-  const packsRef = useRef(packs)
-  packsRef.current = packs
-  const loadingSubjectsRef = useRef(loadingSubjects)
-  loadingSubjectsRef.current = loadingSubjects
   const progressRef = useRef(progress)
   progressRef.current = progress
   const settingsRef = useRef(settings)
@@ -146,6 +135,46 @@ export function App() {
     }
   }, [theme])
 
+  const notify = useCallback(
+    (msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
+      setToast({ msg, tone })
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
+
+  const reconcileActiveRouteAfterMerge = useCallback(
+    (mergedLatest: SyncableProgress, sourceLabel: string) => {
+      const currentRoute = routeRef.current
+      if (
+        currentRoute.view === 'practice' &&
+        !currentRoute.settled &&
+        !mergedLatest.activeRuns[currentRoute.runId] &&
+        mergedLatest.settledRuns[currentRoute.runId]
+      ) {
+        setRoute((prev) =>
+          prev.view === 'practice' &&
+          !prev.settled &&
+          !mergedLatest.activeRuns[prev.runId] &&
+          mergedLatest.settledRuns[prev.runId]
+            ? { view: 'practice', runId: prev.runId, settled: true }
+            : prev,
+        )
+        notify(`该练习已在${sourceLabel}交卷，已自动切换为成绩报告`, 'info')
+      }
+    },
+    [notify],
+  )
+
   // Sync external progress updates or resets saved by other tabs in the same browser
   useEffect(() => {
     return subscribeProgressChanges((kind) => {
@@ -154,6 +183,7 @@ export function App() {
         progressRef.current = empty
         setProgress(empty)
         lastSyncedFingerprintRef.current = null
+        autoSyncRef.current?.resetDirty()
         setSyncPending(false)
         setRoute((prev) => (prev.view === 'practice' ? { view: 'home' } : prev))
         return
@@ -163,19 +193,11 @@ export function App() {
           const merged = mergeProgress(progressRef.current, external)
           progressRef.current = merged
           setProgress(merged)
+          reconcileActiveRouteAfterMerge(merged, '其他标签页')
         })
         .catch(() => {})
     })
-  }, [])
-
-  const notify = useCallback(
-    (msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
-      setToast({ msg, tone })
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-      toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs)
-    },
-    [],
-  )
+  }, [reconcileActiveRouteAfterMerge])
 
   useEffect(() => {
     return subscribeSwStatus((next) => {
@@ -226,199 +248,22 @@ export function App() {
     }
   }, [notify])
 
-  const loadSingleSubject = useCallback(
-    async (
-      subject: ManifestSubject,
-      opts?: { silentError?: boolean; isMounted?: () => boolean },
-    ): Promise<SubjectPack | null> => {
-      const existing = packsRef.current[subject.code]
-      if (existing) return existing
-      if (loadingSubjectsRef.current[subject.code]) return null
-
-      loadingSubjectsRef.current = { ...loadingSubjectsRef.current, [subject.code]: true }
-      setLoadingSubjects(loadingSubjectsRef.current)
-      setPackErrors((prev) => {
-        if (!(subject.code in prev)) return prev
-        const next = { ...prev }
-        delete next[subject.code]
-        return next
-      })
-
-      try {
-        const pack = await loadSubjectPack(subject.file, subject)
-        if (opts?.isMounted && !opts.isMounted()) return null
-        packsRef.current = { ...packsRef.current, [subject.code]: pack }
-        setPacks((prev) => ({ ...prev, [subject.code]: pack }))
-        return pack
-      } catch (err) {
-        if (opts?.isMounted && !opts.isMounted()) return null
-        const msg =
-          err instanceof Error ? err.message : `离线题库（${subject.shortName}）加载失败`
-        setPackErrors((prev) => ({ ...prev, [subject.code]: msg }))
-        if (!opts?.silentError && currentSubjectCodeRef.current === subject.code) {
-          notify(msg, 'error')
-        }
-        return null
-      } finally {
-        if (!opts?.isMounted || opts.isMounted()) {
-          const next = { ...loadingSubjectsRef.current }
-          delete next[subject.code]
-          loadingSubjectsRef.current = next
-          setLoadingSubjects(next)
-        }
-      }
-    },
-    [notify],
-  )
-
-  // Step 2: Load manifest & active subject first, coordinate SW precache, then idle-load remaining packs
-  useEffect(() => {
-    let cancelled = false
-    let idleKind: 'idle' | 'timeout' | null = null
-    let idleId: number | null = null
-
-    const waitForSwReadyOrFail = async (): Promise<void> => {
-      if (!import.meta.env.PROD) return
-      if (!swTriggeredRef.current) {
-        swTriggeredRef.current = true
-        await registerAppServiceWorker()
-      }
-      const status = getSwStatus()
-      if (status.state !== 'registered') return
-      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
-      if (navigator.serviceWorker.controller) return
-      await new Promise<void>((resolve) => {
-        let done = false
-        const sw = navigator.serviceWorker
-        const finish = () => {
-          if (done) return
-          done = true
-          window.clearTimeout(timer)
-          sw.removeEventListener('controllerchange', onControllerChange)
-          unsub()
-          resolve()
-        }
-        const onControllerChange = () => {
-          if (sw.controller) finish()
-        }
-        const timer = window.setTimeout(finish, 4000)
-        const unsub = subscribeSwStatus((s) => {
-          if (s.state === 'failed' || s.state === 'unsupported') finish()
-        })
-        sw.addEventListener('controllerchange', onControllerChange)
-        sw.ready.then(() => {
-          if (sw.controller) finish()
-        }, finish)
-      })
-    }
-
-    const scheduleIdle = (task: () => void) => {
-      const win = window as Window & {
-        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-      }
-      if (typeof win.requestIdleCallback === 'function') {
-        idleKind = 'idle'
-        idleId = win.requestIdleCallback(task, { timeout: 2500 })
-      } else {
-        idleKind = 'timeout'
-        idleId = window.setTimeout(task, 1200)
-      }
-    }
-
-    async function loadPacks() {
-      let manifest: PackManifest | null = null
-      let primarySubject: ManifestSubject | undefined
-
-      try {
-        setInitError(null)
-        setPackErrors({})
-        setLoadingManifest(true)
-        manifest = await loadManifest()
-        if (cancelled) return
-        setSubjects(manifest.subjects)
-        const activeCode = currentSubjectCodeRef.current
-        const firstCode = manifest.subjects[0]?.code ?? 'fire_technical'
-        const resolvedCode = manifest.subjects.some((s) => s.code === activeCode)
-          ? activeCode
-          : firstCode
-        currentSubjectCodeRef.current = resolvedCode
-        setCurrentSubjectCode(resolvedCode)
-        primarySubject =
-          manifest.subjects.find((s) => s.code === resolvedCode) ?? manifest.subjects[0]
-      } catch (err) {
-        if (!cancelled) {
-          const msg = err instanceof Error ? err.message : '题库索引加载失败'
-          setInitError(msg)
-          setLoadingManifest(false)
-          notify(msg, 'error')
-        }
-        await waitForSwReadyOrFail()
-        return
-      }
-
-      if (primarySubject) {
-        const primaryPromise = loadSingleSubject(primarySubject, { isMounted: () => !cancelled })
-        setLoadingManifest(false)
-        await primaryPromise
-      } else {
-        setLoadingManifest(false)
-      }
-
-      if (cancelled) return
-
-      // Wait until SW finishes precaching remaining subjects before idle page fetch avoids duplicate download
-      await waitForSwReadyOrFail()
-      if (cancelled || !manifest) return
-
-      const remaining = manifest.subjects.filter((s) => s.code !== primarySubject?.code)
-      if (remaining.length === 0) return
-
-      scheduleIdle(() => {
-        if (cancelled) return
-        void Promise.all(
-          remaining.map((s) =>
-            loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled }),
-          ),
-        )
-      })
-    }
-
-    void loadPacks()
-    return () => {
-      cancelled = true
-      if (idleId !== null) {
-        const win = window as Window & { cancelIdleCallback?: (id: number) => void }
-        if (idleKind === 'idle' && typeof win.cancelIdleCallback === 'function') {
-          win.cancelIdleCallback(idleId)
-        } else {
-          window.clearTimeout(idleId)
-        }
-      }
-    }
-  }, [retryNonce, notify, loadSingleSubject])
-
-  const handleRetryBootstrap = useCallback(() => {
-    clearPackCache()
-    packsRef.current = {}
-    setPacks({})
-    setInitError(null)
-    setPackErrors({})
-    setLoadingManifest(true)
-    setRetryNonce((n) => n + 1)
-  }, [])
-
-  const handleRetrySubject = useCallback(
-    (subjectCode: string) => {
-      const sub = subjects.find((s) => s.code === subjectCode)
-      if (!sub) {
-        handleRetryBootstrap()
-        return
-      }
-      clearPackCache(sub.file)
-      void loadSingleSubject(sub)
-    },
-    [subjects, handleRetryBootstrap, loadSingleSubject],
-  )
+  const {
+    subjects,
+    packs,
+    packsRef,
+    loadingManifest,
+    loadingSubjects,
+    initError,
+    packErrors,
+    loadSingleSubject,
+    handleRetryBootstrap,
+    handleRetrySubject,
+  } = useSubjectPacks({
+    currentSubjectCodeRef,
+    setCurrentSubjectCode,
+    notify,
+  })
 
   const handleRetrySw = useCallback(async () => {
     if (!import.meta.env.PROD) {
@@ -458,6 +303,7 @@ export function App() {
 
   const commitSettings = useCallback(
     async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)): Promise<boolean> => {
+      if (!hydratedRef.current) return false
       const prev = settingsRef.current
       const next = typeof updater === 'function' ? updater(prev) : updater
       settingsRef.current = next
@@ -470,6 +316,7 @@ export function App() {
           prev.githubBranch.trim() !== next.githubBranch.trim() ||
           prev.githubPath.trim() !== next.githubPath.trim()
         if (targetChanged) {
+          syncConfigEpochRef.current += 1
           clearGitHubSyncCache()
           lastSyncedFingerprintRef.current = null
           lastSilentErrorMsgRef.current = null
@@ -498,6 +345,7 @@ export function App() {
         await saveSyncCredentials(clean)
         syncCredsRef.current = clean
         setSyncCreds(clean)
+        syncConfigEpochRef.current += 1
         clearGitHubSyncCache()
         lastSyncedFingerprintRef.current = null
         lastSilentErrorMsgRef.current = null
@@ -544,6 +392,7 @@ export function App() {
         lastSilentErrorMsgRef.current = null
       }
       autoSyncRef.current?.onSyncStarted()
+      const syncEpoch = syncConfigEpochRef.current
       syncingRef.current = true
       setSyncing(true)
       setSyncError(false)
@@ -560,28 +409,13 @@ export function App() {
         await saveProgress(mergedLatest)
         syncSucceeded = true
 
-        // If an active practice run was settled on another device, transition cleanly to its report
-        const currentRoute = routeRef.current
-        if (
-          currentRoute.view === 'practice' &&
-          !currentRoute.settled &&
-          !mergedLatest.activeRuns[currentRoute.runId] &&
-          mergedLatest.settledRuns[currentRoute.runId]
-        ) {
-          setRoute((prev) =>
-            prev.view === 'practice' &&
-            !prev.settled &&
-            !mergedLatest.activeRuns[prev.runId] &&
-            mergedLatest.settledRuns[prev.runId]
-              ? { view: 'practice', runId: prev.runId, settled: true }
-              : prev,
-          )
-          notify('该练习已在其他设备交卷，已自动切换为成绩报告', 'info')
-        }
+        reconcileActiveRouteAfterMerge(mergedLatest, '其他设备')
 
         const remoteFp = canonicalProgressFingerprint(result.progress)
         const latestFp = canonicalProgressFingerprint(mergedLatest)
-        lastSyncedFingerprintRef.current = remoteFp
+        if (syncConfigEpochRef.current === syncEpoch) {
+          lastSyncedFingerprintRef.current = remoteFp
+        }
         lastSilentErrorMsgRef.current = null
 
         const stillDirty = latestFp !== remoteFp
@@ -611,7 +445,10 @@ export function App() {
         }
         if (!shouldRetryWithPlaintext) {
           pendingResyncRef.current = null
-          autoSyncRef.current?.onSyncFailed({ retryable: isRetryableSyncError(err) })
+          autoSyncRef.current?.onSyncFailed({
+            retryable: isRetryableSyncError(err),
+            retryAfterMs: getSyncRetryAfterMs(err),
+          })
           setSyncPending(autoSyncRef.current?.isDirty() ?? false)
           setSyncError(true)
           const msg = err instanceof Error ? err.message : '同步失败'
@@ -804,7 +641,36 @@ export function App() {
     const now = Date.now()
     commitProgress((prev) => {
       const existingRun = prev.activeRuns[runId]
-      if (!existingRun) return prev
+      if (!existingRun) {
+        // Preserve debounced note edits if the run was just settled remotely during editing
+        const settledTarget = prev.settledRuns[runId]
+        if (settledTarget && patch.note !== undefined) {
+          const pack = packsRef.current[settledTarget.subjectCode]
+          const q = pack?.questions.find((item) => item.id === questionId)
+          const cid = q?.canonicalId ?? questionId
+          return {
+            ...prev,
+            updatedAt: now,
+            questionNotes: {
+              ...prev.questionNotes,
+              [String(cid)]: { canonicalId: cid, text: patch.note, updatedAt: now },
+            },
+            settledRuns: {
+              ...prev.settledRuns,
+              [runId]: {
+                ...settledTarget,
+                updatedAt: now,
+                items: settledTarget.items.map((it) =>
+                  it.questionId === questionId
+                    ? { ...it, note: patch.note!, noteUpdatedAt: now }
+                    : it,
+                ),
+              },
+            },
+          }
+        }
+        return prev
+      }
       const oldDraft = existingRun.drafts[questionId] ?? {
         selected: [],
         excluded: [],
@@ -819,7 +685,7 @@ export function App() {
       }
       const nextNotes = { ...prev.questionNotes }
       if (patch.note !== undefined) {
-        const pack = packs[existingRun.subjectCode]
+        const pack = packsRef.current[existingRun.subjectCode]
         const q = pack?.questions.find((item) => item.id === questionId)
         const cid = q?.canonicalId ?? questionId
         nextNotes[String(cid)] = { canonicalId: cid, text: patch.note, updatedAt: now }
@@ -973,7 +839,7 @@ export function App() {
   function handleSubmitRun(runId: string) {
     const active = progressRef.current.activeRuns[runId]
     if (!active) return
-    const pack = packs[active.subjectCode]
+    const pack = packsRef.current[active.subjectCode]
     if (!pack) return
     const qById = new Map(pack.questions.map((q) => [q.id, q]))
     const now = Date.now()
@@ -1130,7 +996,7 @@ export function App() {
       notify('本轮已全部答对', 'info')
       return
     }
-    const pack = packs[run.subjectCode]
+    const pack = packsRef.current[run.subjectCode]
     if (!pack) {
       notify('该科目题库尚未加载，请先返回学习页重试加载后再重练', 'error')
       return
@@ -1328,6 +1194,7 @@ export function App() {
             <button
               type="button"
               className="iconToolBtn"
+              disabled={!hydrated}
               onClick={handleToggleTheme}
               title={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
               aria-label={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
@@ -1338,7 +1205,7 @@ export function App() {
             <button
               type="button"
               className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncMeta.modifierClass}`}
-              disabled={syncing}
+              disabled={!hydrated || syncing}
               onClick={() => void runSync(false)}
               title={syncMeta.title}
               aria-label={syncMeta.ariaLabel}
@@ -1468,7 +1335,7 @@ export function App() {
       </nav>
 
       {toast && (
-        <div className={`toast ${toast.tone}`} role="status">
+        <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
           {toast.msg}
         </div>
       )}

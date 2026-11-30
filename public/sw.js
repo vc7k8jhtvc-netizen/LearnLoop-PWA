@@ -16,7 +16,17 @@ const DATA_ASSETS = /*__DATA_ASSETS__*/ []
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 
-function offlineResponse() {
+function offlineResponse(isNavigate = false) {
+  if (isNavigate) {
+    return new Response(
+      '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LearnLoop 离线提示</title></head><body style="font-family:system-ui,sans-serif;padding:32px;line-height:1.6"><h1>当前处于离线状态</h1><p>离线缓存尚未就绪，请在恢复网络连接后刷新页面。</p></body></html>',
+      {
+        status: 503,
+        statusText: 'Service Unavailable',
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      },
+    )
+  }
   return new Response('Offline', {
     status: 503,
     statusText: 'Service Unavailable',
@@ -24,11 +34,24 @@ function offlineResponse() {
   })
 }
 
+function isDataPath(pathname) {
+  try {
+    if (self.registration && self.registration.scope) {
+      const dataPrefix = new URL('./data/', self.registration.scope).pathname
+      return pathname.startsWith(dataPrefix)
+    }
+  } catch {
+    // Fall back to substring check when scope is unavailable in tests
+  }
+  return pathname.includes('/data/')
+}
+
 async function precacheDataPacks() {
   if (DATA_ASSETS.length === 0) return
   const dataCache = await caches.open(DATA_CACHE_NAME)
   await Promise.all(
     DATA_ASSETS.map(async (asset) => {
+      // Static same-origin public assets only; ignoreVary prevents Vary: Accept-Encoding misses
       const existing = await dataCache.match(asset, { ignoreVary: true })
       if (!existing) {
         await dataCache.add(asset)
@@ -37,12 +60,24 @@ async function precacheDataPacks() {
   )
 }
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
+})
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     Promise.all([
       caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_ASSETS)),
       precacheDataPacks(),
-    ]).then(() => self.skipWaiting()),
+    ]).then(() => {
+      // Only skip waiting automatically on first install (no active controller) to prevent
+      // tearing manifest/pack versions for already-open tabs during release upgrades.
+      if (!self.registration || !self.registration.active) {
+        return self.skipWaiting()
+      }
+    }),
   )
 })
 
@@ -76,7 +111,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((res) => {
-          if (res.ok && !res.redirected) {
+          const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || ''
+          if (res.ok && !res.redirected && (!ct || ct.toLowerCase().includes('text/html'))) {
             const clone = res.clone()
             event.waitUntil(
               caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone)),
@@ -92,7 +128,7 @@ self.addEventListener('fetch', (event) => {
                 .match('./index.html', { ignoreVary: true })
                 .then((r) => r || cache.match('./', { ignoreVary: true })),
             )
-            .then((r) => r || offlineResponse()),
+            .then((r) => r || offlineResponse(true)),
         ),
     )
     return
@@ -100,7 +136,7 @@ self.addEventListener('fetch', (event) => {
 
   // Static manifest & question packs: atomic cache-first within versioned buckets so manifest
   // and packs never desynchronize across releases; explicit reload requests bypass cache.
-  if (url.pathname.includes('/data/')) {
+  if (isDataPath(url.pathname)) {
     const targetCacheName = url.pathname.endsWith('/manifest.json') ? CACHE_NAME : DATA_CACHE_NAME
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
     event.respondWith(
@@ -117,7 +153,7 @@ self.addEventListener('fetch', (event) => {
               }
               return res
             })
-            .catch(() => cached || offlineResponse())
+            .catch(() => (forceReload ? offlineResponse() : cached || offlineResponse()))
         }),
       ),
     )
