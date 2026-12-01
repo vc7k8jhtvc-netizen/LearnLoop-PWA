@@ -220,6 +220,20 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(missingImgRes.ok).toBe(false)
     expect(missingImgRes.stderr).toContain('题图文件不存在')
 
+    // 1b) Missing explanation image file
+    const missingExpImgPack = makeSamplePack()
+    missingExpImgPack.questions[0] = {
+      ...missingExpImgPack.questions[0],
+      explanationImagePaths: ['data/images/missing_exp.jpg'],
+    }
+    fs.writeFileSync(
+      path.join(dataDir, 'fire_technical.json'),
+      JSON.stringify(missingExpImgPack, null, 2) + '\n',
+    )
+    const missingExpImgRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(missingExpImgRes.ok).toBe(false)
+    expect(missingExpImgRes.stderr).toContain('解析配图文件不存在')
+
     // 2) substantive_issue without isolated: true
     const unisolatedPack = makeSamplePack()
     unisolatedPack.questions[0] = {

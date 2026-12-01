@@ -453,6 +453,10 @@
   margin-top: 0;
 }
 
+.searchExpandExp .explanationImages {
+  margin-top: 8px;
+}
+
 .searchExpandOpt .optImage {
   margin-top: 6px;
 }

@@ -1,6 +1,7 @@
 import { memo } from 'preact/compat'
-import { useMemo } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { splitHighlightSegments } from '../lib/search'
+import { ImageLightbox } from './ImageLightbox'
 
 interface TableBlock {
   kind: 'table'
@@ -88,12 +89,24 @@ function renderHighlightedContent(value: string, highlightTokens?: readonly stri
 export const ExplanationText = memo(function ExplanationText({
   text,
   highlightTokens,
+  imagePaths,
 }: {
   text: string
   highlightTokens?: readonly string[]
+  imagePaths?: string[]
 }) {
+  const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
+    null,
+  )
+
+  useEffect(() => {
+    setZoom(null)
+  }, [text, imagePaths])
+
   const blocks = useMemo(() => parseExplanationBlocks(text), [text])
-  if (blocks.length === 1 && blocks[0].kind === 'text') {
+  const hasImages = Boolean(imagePaths && imagePaths.length > 0)
+
+  if (blocks.length === 1 && blocks[0].kind === 'text' && !hasImages) {
     return (
       <p className="explanationText">
         {renderHighlightedContent(blocks[0].text, highlightTokens)}
@@ -138,6 +151,40 @@ export const ExplanationText = memo(function ExplanationText({
             </table>
           </div>
         ),
+      )}
+      {imagePaths && imagePaths.length > 0 && (
+        <div className="explanationImages">
+          {imagePaths.map((src, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className="explanationImageBtn"
+              aria-label={`放大查看解析配图 ${idx + 1}`}
+              onClick={(e) => {
+                setZoom({
+                  src,
+                  alt: `解析配图 ${idx + 1}`,
+                  triggerEl: e.currentTarget,
+                })
+              }}
+            >
+              <img
+                src={src}
+                alt={`解析配图 ${idx + 1}`}
+                className="explanationImage"
+                loading="lazy"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+      {zoom && (
+        <ImageLightbox
+          src={zoom.src}
+          alt={zoom.alt}
+          triggerEl={zoom.triggerEl}
+          onClose={() => setZoom(null)}
+        />
       )}
     </div>
   )

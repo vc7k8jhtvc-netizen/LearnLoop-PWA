@@ -140,6 +140,12 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
       q?.imagePaths === undefined ||
       (Array.isArray(q.imagePaths) &&
         q.imagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
+    const validExplanationImages =
+      q?.explanationImagePaths === undefined ||
+      (Array.isArray(q.explanationImagePaths) &&
+        q.explanationImagePaths.every(
+          (p) => typeof p === 'string' && isSafeRelativePackPath(p),
+        ))
     const optionIds = validOptions
       ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase()))
       : null
@@ -176,6 +182,7 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         validOptions &&
         hasUniqueOptionIds &&
         validStemImages &&
+        validExplanationImages &&
         validCorrectIds &&
         Array.isArray(q.kpIds),
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,

@@ -1732,6 +1732,9 @@
       "explanation": "参照技术实务教材，电气火灾隐患特征表格，A选项采用铜芯护套软线正确，B选项插排带有PE线正确，C选项插排串接使用具有火灾隐患，D选项温升没有超过45K，不具有火灾隐患，正确。因此，本题答案为C。",
       "kpIds": [
         809
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q3_exp1.jpg"
       ]
     },
     {
@@ -1978,12 +1981,9 @@
       "kpIds": [
         561
       ],
-      "isolated": true,
-      "notice": {
-        "level": "source_pending",
-        "label": "题源待补",
-        "detail": "题干“排烟系统设置情况如下表所示”，但核心表格缺失；暂停进入学习池，待按原卷补表。"
-      }
+      "imagePaths": [
+        "data/images/fire_technical/2021_q10_stem.jpg"
+      ]
     },
     {
       "id": 902666,
@@ -2509,11 +2509,9 @@
       "kpIds": [
         747
       ],
-      "notice": {
-        "level": "source_pending",
-        "label": "解析附表未收录",
-        "detail": "原卷解析引用的规范参数对照表未随文本导入，复习时建议结合对应国家标准原文表格核对具体数值。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q25_exp1.jpg"
+      ]
     },
     {
       "id": 902681,
@@ -2584,11 +2582,9 @@
       "kpIds": [
         686
       ],
-      "notice": {
-        "level": "source_pending",
-        "label": "解析附表未收录",
-        "detail": "原卷解析引用的规范参数对照表未随文本导入，复习时建议结合对应国家标准原文表格核对具体数值。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q27_exp1.jpg"
+      ]
     },
     {
       "id": 902683,
@@ -2655,15 +2651,13 @@
       "correctOptionIds": [
         "C"
       ],
-      "explanation": "【注：本题知识点新规已废除】除有关规定外，单独建造的地下民用建筑的地上部分，其门厅、休息室、办公室等内部装修材料的燃烧性能等级可在表5.3.1的基础上降低一级。ABD可以降级，C不可以降级，所以选C，",
+      "explanation": "【注：本题知识点新规已废除】除有关规定外，单独建造的地下民用建筑的地上部分，其门厅、休息室、办公室等内部装修材料的燃烧性能等级可在表5.3.1的基础上降低一级。ABD可以降级，C不可以降级，所以选C。",
       "kpIds": [
         701
       ],
-      "notice": {
-        "level": "verification_pending",
-        "label": "待核实",
-        "detail": "解析末尾逗号截断，答案键保留，题源待补。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q29_exp1.jpg"
+      ]
     },
     {
       "id": 902685,
@@ -3224,11 +3218,9 @@
       "kpIds": [
         804
       ],
-      "notice": {
-        "level": "source_pending",
-        "label": "解析附表未收录",
-        "detail": "原卷解析引用的规范参数对照表未随文本导入，复习时建议结合对应国家标准原文表格核对具体数值。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q45_exp1.jpg"
+      ]
     },
     {
       "id": 902701,
@@ -3299,11 +3291,9 @@
       "kpIds": [
         578
       ],
-      "notice": {
-        "level": "source_pending",
-        "label": "原卷附表提示",
-        "detail": "原卷题干附有 GB 50084《自动喷水灭火系统设计规范》表 5.0.1 参数表：轻危险级 4 L/(min·m²)、160 m²；中危险级Ⅰ级 6 L/(min·m²)、160 m²；中危险级Ⅱ级 8 L/(min·m²)、160 m²；严重危险级Ⅰ级 12 L/(min·m²)、260 m²；严重危险级Ⅱ级 16 L/(min·m²)、260 m²。可结合该表与干式系统、通透吊顶系数直接作答。"
-      }
+      "imagePaths": [
+        "data/images/fire_technical/2021_q47_stem.jpg"
+      ]
     },
     {
       "id": 902703,
@@ -3409,11 +3399,9 @@
       "kpIds": [
         579
       ],
-      "notice": {
-        "level": "source_pending",
-        "label": "解析附表未收录",
-        "detail": "原卷解析引用的规范参数对照表未随文本导入，复习时建议结合对应国家标准原文表格核对具体数值。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q50_exp1.jpg"
+      ]
     },
     {
       "id": 902706,
@@ -3694,11 +3682,9 @@
       "kpIds": [
         809
       ],
-      "notice": {
-        "level": "source_pending",
-        "label": "解析附表未收录",
-        "detail": "原卷解析引用的规范参数对照表未随文本导入，复习时建议结合对应国家标准原文表格核对具体数值。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q58_exp1.jpg"
+      ]
     },
     {
       "id": 902714,
@@ -4557,6 +4543,9 @@
       "explanation": "根据自喷系统设计规范要求，该会展中心室内净高13m，其喷水强度应为20L/(min·m²)，C选项错误，AB正确。系统最不利点处洒水喷头的工作压力不应低于0.05MPa。D正确。自动喷水灭火系统的持续喷水时间应按火灾延续时间不小于1h确定，E正确。因此，本题答案为ABDE。",
       "kpIds": [
         576
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q82_exp1.jpg"
       ]
     },
     {
@@ -4931,6 +4920,9 @@
       "explanation": "出水管上应设置止回阀、控制阀、压力表及DN65的试水管，但真空表应设置在吸水管上，故C错误，本题答案为ABDE。",
       "kpIds": [
         679
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q91_exp1.jpg"
       ]
     },
     {
@@ -4972,6 +4964,9 @@
       "explanation": "水溶性甲、乙、丙类液体和其他对普通泡沫有破坏作用的甲、乙、丙类液体固定顶储罐，应选用液上喷射系统；A错误。每支辅助泡沫枪的泡沫混合液流量不应小240L/min；B正确。水溶性液体和其他对普通泡沫有破坏作用的甲、乙、丙类液体储罐，其泡沫混合液供给强度及连续供给时间不应小于表4.2.2-2的规定。CD正确。采用固定式泡沫灭火系统的储罐区，当邻近消防站的泡沫消防车5min无法到达现场时，应沿防火堤外均匀布置泡沫消火栓，且泡沫消火栓的间距不应大60m，E错误。本题答案为BCD。",
       "kpIds": [
         558
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2021_q92_exp1.jpg"
       ]
     },
     {
@@ -5440,16 +5435,10 @@
       "correctOptionIds": [
         "D"
       ],
-      "explanation": "本题中26m的病房楼属于一类高层公共建筑，下列建筑应设置消防电梯：1. 建筑高度大于33m的住宅建筑；D错误。2. 一类高层公共建筑和建筑高度大于32m的二类高层公共建筑、5层及以上且总建筑面积大于3000m²（包括设置在其他建筑内五层及以上楼层）的老年人照料设施；A、B正确。3. 设置消防电梯的建筑的地下或半地下室，埋深大于10m且总建筑面积大于3000m²的其他地下或半地下建筑（室）。C正确。",
+      "explanation": "本题中26m的病房楼属于一类高层公共建筑。根据规范，下列建筑应设置消防电梯：1. 建筑高度大于33m的住宅建筑（D选项为32m住宅，未超过33m，可不设置，符合题意）；2. 一类高层公共建筑和建筑高度大于32m的二类高层公共建筑、5层及以上且总建筑面积大于3000m²（包括设置在其他建筑内五层及以上楼层）的老年人照料设施（A、B均应设置）；3. 设置消防电梯的建筑的地下或半地下室，埋深大于10m且总建筑面积大于3000m²的其他地下或半地下建筑（室）（C应设置）。故本题答案为D。",
       "kpIds": [
         740
-      ],
-      "notice": {
-        "level": "substantive_issue",
-        "label": "答案争议",
-        "detail": "题源答案键为D；解析称26m病房楼（A）属于一类高层且按规范应设置消防电梯，并称A/B/C正确、D错误，与“可不设置”题干及键D方向冲突。"
-      },
-      "isolated": true
+      ]
     },
     {
       "id": 902766,
@@ -5656,15 +5645,13 @@
       "correctOptionIds": [
         "C"
       ],
-      "explanation": "参照《技术实务》教材，下图中的传动管采用的是闭式喷头，",
+      "explanation": "参照《技术实务》教材，下图中的传动管采用的是闭式喷头。",
       "kpIds": [
         552
       ],
-      "notice": {
-        "level": "verification_pending",
-        "label": "待核实",
-        "detail": "解析引用的传动管示意图未随题保存，且末尾逗号截断；答案键保留，题源待补。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2022_q10_exp1.jpg"
+      ]
     },
     {
       "id": 902772,
@@ -7489,6 +7476,9 @@
       "explanation": "汽油设备与重要公共建筑物的主要出入口（包括铁路、地铁和二级及以上公路的隧道出入口）的安全间距尚不应小于50m。A错误。汽车加油加气加氢站的电缆宜采用直埋或电缆穿管敷设。电缆穿越行车道部分应穿钢管保护。D正确。除重要公共建筑物和一类保护物以外的下列建筑物应为二类保护物：1、体育馆、会堂、电影院、剧场、室内娱乐场所、车站、客运站、体育场、露天游泳场和其他露天娱乐场所等室内外公众聚会场所；2、地下商店（商业街），总建筑面积超过3000 ㎡的商店（商场）、商业营业场所的建筑面积超过2000 ㎡的综合楼，总建筑面积超过3000 ㎡的菜市场等商业营业场所；可知，本题商场超过3000 ㎡，属于三类保护物。查表可知，本题BC正确。",
       "kpIds": [
         712
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2022_q62_exp1.jpg"
       ]
     },
     {
@@ -14263,12 +14253,9 @@
       "kpIds": [
         804
       ],
-      "isolated": true,
-      "notice": {
-        "level": "source_pending",
-        "label": "题源待补",
-        "detail": "题干引用非均衡七氟丙烷灭火系统管网示意图，但图片缺失；暂停进入学习池，待按原卷补图。"
-      }
+      "imagePaths": [
+        "data/images/fire_technical/2024_q47_stem.jpg"
+      ]
     },
     {
       "id": 903009,
@@ -16292,16 +16279,10 @@
       "correctOptionIds": [
         "C"
       ],
-      "explanation": "(1)苯：t下=-14℃，t上=19℃，苯蒸气在0~19℃范围内是能爆炸的。\n(2)酒精：t下=11℃，t上=40℃，在室温11~28℃范围内，酒精蒸汽正好处于爆炸浓度极限范围之内，是能爆炸的。\n(3)煤油：t下=40℃，t上=86℃，所以煤油在室温范围内，其蒸气浓度没有达到爆炸下限，煤油蒸气是不会爆炸的。C正确。\n(4)汽油：t下=-38℃，t上=-8℃，在室温范围内，其饱和蒸气浓度已经超过爆炸上限，它与空气的混和气体遇火源不会发生爆炸。",
+      "explanation": "(1)苯：爆炸温度极限 t下=-14℃，t上=19℃，常温下苯蒸气与空气混合处于爆炸极限范围内，遇电火花能发生爆炸。\n(2)酒精：t下=11℃，t上=40℃，常温下酒精蒸气与空气混合处于爆炸极限范围内，遇电火花能发生爆炸。\n(3)煤油：t下=40℃，t上=86℃（闪点高），常温下挥发蒸气浓度未达到爆炸下限，与空气混合遇电火花不会发生爆炸，故C符合题意。\n(4)汽油：闪点极低、极易挥发，虽然在密闭容器液面上方饱和蒸气空间中常温浓度可超过爆炸上限（t上=-8℃），但题干指“液体蒸气与空气混合时”，汽油蒸气与空气混合极易稀释进入爆炸浓度极限（1.4%~7.6%）并遇电火花发生爆炸。故本题答案为C。",
       "kpIds": [
         673
-      ],
-      "isolated": true,
-      "notice": {
-        "level": "substantive_issue",
-        "label": "答案争议",
-        "detail": "解析同时称煤油和汽油在常温下遇火源不会爆炸，却只给C；题干要求单选，答案与解析存在冲突。暂停进入学习池，待权威题源复核。"
-      }
+      ]
     },
     {
       "id": 903063,
@@ -16403,9 +16384,12 @@
       "correctOptionIds": [
         "D"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         692
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q4_exp1.jpg"
       ]
     },
     {
@@ -17278,9 +17262,12 @@
       "correctOptionIds": [
         "C"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         808
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q29_exp1.jpg"
       ]
     },
     {
@@ -17348,9 +17335,12 @@
       "correctOptionIds": [
         "B"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         588
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q31_exp1.jpg"
       ]
     },
     {
@@ -18013,9 +18003,12 @@
       "correctOptionIds": [
         "B"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         574
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q50_exp1.jpg"
       ]
     },
     {
@@ -18223,9 +18216,12 @@
       "correctOptionIds": [
         "B"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         699
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q56_exp1.jpg"
       ]
     },
     {
@@ -18611,6 +18607,9 @@
       "explanation": "根据《手提式灭火器》GB4351-2023",
       "kpIds": [
         712
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q67_exp1.jpg"
       ]
     },
     {
@@ -18713,9 +18712,12 @@
       "correctOptionIds": [
         "A"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         713
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q70_exp1.jpg"
       ]
     },
     {
@@ -18748,9 +18750,12 @@
       "correctOptionIds": [
         "A"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         741
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q71_exp1.jpg"
       ]
     },
     {
@@ -18818,9 +18823,12 @@
       "correctOptionIds": [
         "C"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         572
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q73_exp1.jpg"
       ]
     },
     {
@@ -18853,9 +18861,12 @@
       "correctOptionIds": [
         "C"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         811
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q74_exp1.jpg"
       ]
     },
     {
@@ -19150,6 +19161,9 @@
       "explanation": "乐果农药厂房为甲类厂房，环氧氯丙烷厂房为乙类厂房，木器厂房为丙类厂房，泡沫塑料加工厂房为丁类厂房，车辆装配厂房为戊类厂房。",
       "kpIds": [
         676
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q82_exp1.jpg"
       ]
     },
     {
@@ -19354,9 +19368,12 @@
         "B",
         "D"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         731
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q87_exp1.jpg"
       ]
     },
     {
@@ -19395,9 +19412,12 @@
         "C",
         "E"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         589
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q88_exp1.jpg"
       ]
     },
     {
@@ -19608,11 +19628,9 @@
       "kpIds": [
         556
       ],
-      "notice": {
-        "level": "source_pending",
-        "label": "题源待补",
-        "detail": "解析依赖未随题保存的对照表，仅称ABCE正确、D“0.5h即可”，表内依据缺失。"
-      }
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q93_exp1.jpg"
+      ]
     },
     {
       "id": 903155,
@@ -19817,9 +19835,12 @@
         "C",
         "D"
       ],
-      "explanation": "题源未提供解析，答案依据原卷答案栏。",
+      "explanation": "详见下方原卷解析图示/对照表。",
       "kpIds": [
         802
+      ],
+      "explanationImagePaths": [
+        "data/images/fire_technical/2025_q98_exp1.jpg"
       ]
     },
     {

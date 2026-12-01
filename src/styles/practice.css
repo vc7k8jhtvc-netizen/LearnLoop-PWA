@@ -526,6 +526,32 @@
   overflow-wrap: anywhere;
 }
 
+.explanationImages {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.explanationImageBtn {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.explanationImage {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--solid-ink);
+  object-fit: contain;
+}
+
 .kpChipsBlock {
   margin-top: 16px;
   padding-top: 14px;

@@ -204,6 +204,22 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
       }
     }
 
+    if (q.explanationImagePaths !== undefined) {
+      if (!Array.isArray(q.explanationImagePaths)) {
+        throw new Error(`${sub.code}: 题目 ${q.id} explanationImagePaths 必须为数组`)
+      }
+      for (const imgPath of q.explanationImagePaths) {
+        const resolvedImg = resolveInsidePublicDir(
+          publicDir,
+          imgPath,
+          `${sub.code} 题目 ${q.id} 解析配图`,
+        )
+        if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
+          throw new Error(`${sub.code}: 题目 ${q.id} 解析配图文件不存在 (${imgPath})`)
+        }
+      }
+    }
+
     if (!Array.isArray(q.correctOptionIds) || q.correctOptionIds.length === 0) {
       throw new Error(`${sub.code}: 题目 ${q.id} 缺少正确答案`)
     }
@@ -256,7 +272,11 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     }
 
     if (MISSING_TABLE_RE.test(q.explanation) && !q.explanation.includes('| --- |')) {
-      const hasFallback = Boolean(q.notice || (Array.isArray(q.imagePaths) && q.imagePaths.length > 0))
+      const hasFallback = Boolean(
+        q.notice ||
+          (Array.isArray(q.imagePaths) && q.imagePaths.length > 0) ||
+          (Array.isArray(q.explanationImagePaths) && q.explanationImagePaths.length > 0),
+      )
       if (!hasFallback) {
         throw new Error(`${sub.code}: 题目 ${q.id} 解析引用表格但缺少表格、题图或 notice 提示`)
       }

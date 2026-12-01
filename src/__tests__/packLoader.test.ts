@@ -269,12 +269,17 @@ describe('packLoader validation and integrity recovery', () => {
     expect(b).toBe(a)
   })
 
-  it('validates relative question/option image paths and rejects unsafe URLs or traversal paths', () => {
+  it('validates relative question/explanation/option image paths and rejects unsafe URLs or traversal paths', () => {
     const safePack = makeValidPack()
     safePack.questions[0].imagePaths = ['./data/images/fire_technical/1.webp']
+    safePack.questions[0].explanationImagePaths = ['data/images/fire_technical/1_exp.webp']
     safePack.questions[0].options[0].imagePath = 'data/images/fire_technical/opt_a.webp'
-    expect(validateSubjectPack(safePack).questions[0].imagePaths).toEqual([
+    const validated = validateSubjectPack(safePack)
+    expect(validated.questions[0].imagePaths).toEqual([
       './data/images/fire_technical/1.webp',
+    ])
+    expect(validated.questions[0].explanationImagePaths).toEqual([
+      'data/images/fire_technical/1_exp.webp',
     ])
 
     for (const badPath of [
@@ -286,6 +291,10 @@ describe('packLoader validation and integrity recovery', () => {
       const badStemPack = makeValidPack()
       badStemPack.questions[0].imagePaths = [badPath]
       expect(() => validateSubjectPack(badStemPack)).toThrow(/格式错误/)
+
+      const badExpPack = makeValidPack()
+      badExpPack.questions[0].explanationImagePaths = [badPath]
+      expect(() => validateSubjectPack(badExpPack)).toThrow(/格式错误/)
 
       const badOptPack = makeValidPack()
       badOptPack.questions[0].options[0].imagePath = badPath

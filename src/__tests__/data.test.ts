@@ -9,6 +9,7 @@ import {
 } from '../lib/packLoader'
 
 const DATA_DIR = path.resolve(__dirname, '../../public/data')
+const PUBLIC_DIR = path.resolve(__dirname, '../../public')
 
 describe('question bank and manifest integrity', () => {
   it('matches SHA-256, LF line endings, counts, years, schema, and answer invariants across all packs', () => {
@@ -69,6 +70,24 @@ describe('question bank and manifest integrity', () => {
           expect(kpMap.has(kpId), `missing kpId ${kpId} in question ${q.id}`).toBe(true)
           usedKpIds.add(kpId)
         }
+
+        const assetPaths = [
+          ...(q.imagePaths ?? []),
+          ...(q.explanationImagePaths ?? []),
+          ...q.options.map((opt) => opt.imagePath).filter((p): p is string => Boolean(p)),
+        ]
+        for (const relPath of assetPaths) {
+          const cleanRel = relPath.replace(/^\.\//, '')
+          const absImg = path.resolve(PUBLIC_DIR, cleanRel)
+          expect(
+            absImg.startsWith(PUBLIC_DIR + path.sep),
+            `image path ${relPath} escapes public dir in question ${q.id}`,
+          ).toBe(true)
+          expect(
+            fs.existsSync(absImg) && fs.statSync(absImg).isFile(),
+            `missing image file ${relPath} in question ${q.id}`,
+          ).toBe(true)
+        }
       }
 
       for (const y of subject.years) {
@@ -120,7 +139,11 @@ describe('question bank and manifest integrity', () => {
 
         const mentionsMissingTable = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/.test(q.explanation)
         if (mentionsMissingTable && !q.explanation.includes('| --- |')) {
-          const hasFallback = Boolean(q.notice || (q.imagePaths && q.imagePaths.length > 0))
+          const hasFallback = Boolean(
+            q.notice ||
+              (q.imagePaths && q.imagePaths.length > 0) ||
+              (q.explanationImagePaths && q.explanationImagePaths.length > 0),
+          )
           expect(hasFallback, `question ${q.id} references table without table/image/notice`).toBe(true)
         }
 

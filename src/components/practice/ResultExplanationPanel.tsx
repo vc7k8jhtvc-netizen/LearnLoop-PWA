@@ -199,6 +199,7 @@ export function ResultExplanationPanel({
             currentQuestion.explanation.trim() ||
             '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'
           }
+          imagePaths={currentQuestion.explanationImagePaths}
         />
 
         {linkedKps.length > 0 && (

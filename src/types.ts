@@ -38,6 +38,7 @@ export interface Question {
   explanation: string
   kpIds: number[]
   imagePaths?: string[]
+  explanationImagePaths?: string[]
   isolated?: boolean
   notice?: QuestionNotice
 }

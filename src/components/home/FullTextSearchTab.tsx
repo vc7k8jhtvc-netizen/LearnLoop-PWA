@@ -653,11 +653,12 @@ export function FullTextSearchTab({
                         参考答案：
                         <b>{formatCorrectAnswer(q.correctOptionIds, q.acceptedAnswerSets)}</b>
                       </div>
-                      {q.explanation.trim() && (
+                      {(q.explanation.trim() || (q.explanationImagePaths && q.explanationImagePaths.length > 0)) && (
                         <div className="searchExpandExp">
                           <ExplanationText
                             text={q.explanation.trim()}
                             highlightTokens={searchTokens}
+                            imagePaths={q.explanationImagePaths}
                           />
                         </div>
                       )}
