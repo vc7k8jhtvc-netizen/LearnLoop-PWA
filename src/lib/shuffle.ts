@@ -78,10 +78,12 @@ export function formatDisplayedAnswerIds(
   )
   return Array.from(
     new Set(
-      originalIds.map((id) => {
-        const norm = id.trim().toUpperCase()
-        return byOriginal.get(norm) ?? norm
-      }),
+      originalIds
+        .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        .map((id) => {
+          const norm = id.trim().toUpperCase()
+          return byOriginal.get(norm) ?? norm
+        }),
     ),
   )
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
@@ -94,7 +96,15 @@ export function formatDisplayedCorrectAnswer(
   acceptedAnswerSets: readonly (readonly string[])[] | undefined,
   displayed: readonly DisplayedOption[],
 ): string {
-  const sets =
-    acceptedAnswerSets && acceptedAnswerSets.length > 0 ? acceptedAnswerSets : [correctOptionIds]
-  return sets.map((set) => formatDisplayedAnswerIds(set, displayed)).join(' 或 ')
+  const nonEmptyAccepted =
+    acceptedAnswerSets && acceptedAnswerSets.length > 0
+      ? acceptedAnswerSets.filter((set) =>
+          set.some((id) => typeof id === 'string' && id.trim().length > 0),
+        )
+      : []
+  const sets = nonEmptyAccepted.length > 0 ? nonEmptyAccepted : [correctOptionIds]
+  return sets
+    .map((set) => formatDisplayedAnswerIds(set, displayed))
+    .filter((text) => text.length > 0)
+    .join(' 或 ')
 }

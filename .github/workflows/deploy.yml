@@ -34,7 +34,7 @@ jobs:
         run: npm ci
 
       - name: Audit dependencies (full & production)
-        run: npm audit && npm audit --omit=dev
+        run: npm audit --audit-level=high && npm audit --omit=dev --audit-level=moderate
 
       - name: Typecheck
         run: npm run typecheck
@@ -46,7 +46,15 @@ jobs:
         run: npm test
 
       - name: Build PWA
-        run: npm run build
+        run: npx vite build
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   applyServiceWorkerUpdate,
+  checkForServiceWorkerUpdate,
   getSwStatus,
   registerAppServiceWorker,
   resetSwStatusForTests,
@@ -129,5 +130,114 @@ describe('swRegister status and failure reporting', () => {
     waitingWorker.state = 'activated'
     waitingListeners.get('statechange')?.()
     expect(getSwStatus()).toEqual({ state: 'registered' })
+  })
+
+  it('reloads background tab on global controllerchange only when an existing controller was present at registration', async () => {
+    const firstInstallListeners = new Set<() => void>()
+    const firstInstallReload = vi.fn()
+    await registerAppServiceWorker({
+      onReload: firstInstallReload,
+      container: {
+        controller: null,
+        register: vi.fn(async () => ({ active: {} })),
+        addEventListener: (type, fn) => {
+          if (type === 'controllerchange') firstInstallListeners.add(fn)
+        },
+        removeEventListener: (type, fn) => {
+          if (type === 'controllerchange') firstInstallListeners.delete(fn)
+        },
+      },
+    })
+    for (const fn of Array.from(firstInstallListeners)) fn()
+    expect(firstInstallReload).not.toHaveBeenCalled()
+
+    resetSwStatusForTests()
+
+    const upgradeListeners = new Set<() => void>()
+    const upgradeReload = vi.fn()
+    await registerAppServiceWorker({
+      onReload: upgradeReload,
+      container: {
+        controller: {},
+        register: vi.fn(async () => ({ active: {} })),
+        addEventListener: (type, fn) => {
+          if (type === 'controllerchange') upgradeListeners.add(fn)
+        },
+        removeEventListener: (type, fn) => {
+          if (type === 'controllerchange') upgradeListeners.delete(fn)
+        },
+      },
+    })
+    for (const fn of Array.from(upgradeListeners)) fn()
+    for (const fn of Array.from(upgradeListeners)) fn()
+    expect(upgradeReload).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to onReload after 2500ms if controllerchange never fires and cleans up listener', async () => {
+    vi.useFakeTimers()
+    try {
+      const controllerListeners = new Set<() => void>()
+      const removeSpy = vi.fn((type: string, fn: () => void) => {
+        if (type === 'controllerchange') controllerListeners.delete(fn)
+      })
+      const container = {
+        controller: {},
+        register: vi.fn(async () => ({
+          active: {},
+          waiting: { state: 'installed', postMessage: vi.fn() },
+        })),
+        addEventListener: (type: string, fn: () => void) => {
+          if (type === 'controllerchange') controllerListeners.add(fn)
+        },
+        removeEventListener: removeSpy,
+      }
+
+      await registerAppServiceWorker({ container, onReload: vi.fn() })
+      const onReload = vi.fn()
+      expect(applyServiceWorkerUpdate({ container, onReload })).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(2499)
+      expect(onReload).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(onReload).toHaveBeenCalledTimes(1)
+      expect(removeSpy).toHaveBeenCalledWith('controllerchange', expect.any(Function))
+
+      // Late controllerchange after timeout must not trigger a second reload
+      for (const fn of Array.from(controllerListeners)) fn()
+      expect(onReload).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('throttles and safely catches errors in checkForServiceWorkerUpdate()', async () => {
+    vi.useFakeTimers()
+    try {
+      const updateMock = vi.fn(async () => {})
+      await registerAppServiceWorker({
+        container: {
+          register: vi.fn(async () => ({ active: {}, update: updateMock })),
+        },
+      })
+
+      expect(await checkForServiceWorkerUpdate({ minIntervalMs: 10_000 })).toBe(true)
+      expect(updateMock).toHaveBeenCalledTimes(1)
+
+      // Throttled within window
+      expect(await checkForServiceWorkerUpdate({ minIntervalMs: 10_000 })).toBe(false)
+      expect(updateMock).toHaveBeenCalledTimes(1)
+
+      // Allowed after throttle interval
+      await vi.advanceTimersByTimeAsync(10_001)
+      expect(await checkForServiceWorkerUpdate({ minIntervalMs: 10_000 })).toBe(true)
+      expect(updateMock).toHaveBeenCalledTimes(2)
+
+      // Safely catches update() rejection
+      updateMock.mockRejectedValueOnce(new Error('Network offline'))
+      expect(await checkForServiceWorkerUpdate({ force: true })).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

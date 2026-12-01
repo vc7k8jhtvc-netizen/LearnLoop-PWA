@@ -33,5 +33,8 @@ export function formatMistakeAnnotation(annotation: MistakeAnnotation): string {
 }
 
 export function hasMistakeAnnotationContent(annotation: MistakeAnnotation | undefined): boolean {
-  return Boolean(annotation && (annotation.reasons.length > 0 || annotation.note.trim()))
+  return Boolean(
+    annotation &&
+      (annotation.reasons.some((reason) => isMistakeReason(reason)) || annotation.note.trim()),
+  )
 }

@@ -2,13 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { collectManifestDataAssets, computeAppShellBuildStamp } from '../../vite.config'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
 
 function createMockSwHarness(
-  fetchImpl: (req: Request) => Promise<Response>,
+  fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>,
   opts?: {
     buildStamp?: string
     dataStamp?: string
@@ -84,14 +84,38 @@ function createMockSwHarness(
     clients: { claim: async () => {} },
   }
 
+  // Wrap Request so relative URLs and `cache` init option work reliably across Node versions
+  class SandboxRequest extends Request {
+    private readonly _cacheMode: RequestCache
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      const resolvedInput = typeof input === 'string' ? resolveKey(input) : input
+      const { cache, ...rest } = init ?? {}
+      super(resolvedInput, rest)
+      this._cacheMode = cache ?? 'default'
+    }
+    override get cache(): RequestCache {
+      return this._cacheMode
+    }
+  }
+
   const sandbox = {
     self: selfMock,
     caches: cachesMock,
-    fetch: (reqOrUrl: string | Request) =>
-      fetchImpl(typeof reqOrUrl === 'string' ? new Request(resolveKey(reqOrUrl)) : reqOrUrl),
+    fetch: async (reqOrUrl: string | Request, init?: RequestInit) => {
+      const req =
+        typeof reqOrUrl === 'string' ? new SandboxRequest(resolveKey(reqOrUrl)) : reqOrUrl
+      const res = await fetchImpl(req, init)
+      if (res && res.type === 'default') {
+        Object.defineProperty(res, 'type', { value: 'basic', configurable: true })
+      }
+      return res
+    },
     URL,
     Response,
-    Request,
+    Request: SandboxRequest,
+    AbortController,
+    setTimeout: (fn: (...args: unknown[]) => void, ms?: number) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (id: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id),
     Promise,
     Set,
     Array,
@@ -106,6 +130,12 @@ function createMockSwHarness(
       const waits: Promise<unknown>[] = []
       const handler = listeners.get(type)!
       handler({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
+      await Promise.all(waits)
+    },
+    async dispatchMessage(data: unknown) {
+      const waits: Promise<unknown>[] = []
+      const handler = listeners.get('message')!
+      handler({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) })
       await Promise.all(waits)
     },
     async dispatchFetch(request: {
@@ -142,9 +172,13 @@ describe('service worker and CSP security configuration', () => {
   it('scopes cache cleanup strictly to learnloop-pwa- prefix and avoids hardcoded pack filenames', () => {
     const swText = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
     expect(swText).toContain("const CACHE_PREFIX = 'learnloop-pwa-'")
-    expect(swText).toContain('k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME')
+    expect(swText).toContain('k.startsWith(CACHE_PREFIX)')
+    expect(swText).toContain('k !== CACHE_NAME')
+    expect(swText).toContain('k !== DATA_CACHE_NAME')
     expect(swText).toContain('__DATA_STAMP__')
-    expect(swText).toContain('res.ok && !res.redirected')
+    expect(swText).toContain("res.status === 200 && res.type === 'basic' && !res.redirected")
+    expect(swText).toContain("cache: 'reload'")
+    expect(swText).toContain('EVICT_DATA_CACHE')
     expect(swText).toContain('ignoreVary: true')
     expect(swText).toContain('offlineResponse()')
     expect(swText).toContain('./theme-init.js')
@@ -163,9 +197,11 @@ describe('service worker and CSP security configuration', () => {
     let packVersion = 'v1'
     let failNetwork = false
     let simulateRedirect = false
+    const precacheModes: Array<{ url: string; cache: RequestCache }> = []
 
     const harness = createMockSwHarness(async (req) => {
       networkCalls += 1
+      precacheModes.push({ url: req.url, cache: req.cache })
       if (failNetwork) {
         throw new Error('Offline network error')
       }
@@ -191,6 +227,10 @@ describe('service worker and CSP security configuration', () => {
 
     await harness.dispatchLifecycle('install')
     await harness.dispatchLifecycle('activate')
+
+    // All install precache requests must bypass HTTP cache with cache: 'reload'
+    expect(precacheModes.length).toBeGreaterThan(0)
+    expect(precacheModes.every((entry) => entry.cache === 'reload')).toBe(true)
 
     expect(harness.cacheStore.has('learnloop-pwa-oldbuild')).toBe(false)
     expect(harness.cacheStore.has('other-app-cache')).toBe(true)
@@ -240,6 +280,106 @@ describe('service worker and CSP security configuration', () => {
     expect(offlineMiss?.status).toBe(503)
   })
 
+  it('reuses already-seeded DATA_CACHE_NAME entries during install without duplicate downloads', async () => {
+    const sharedStore = new Map<string, Map<string, Response>>()
+    const fetchedUrls: string[] = []
+    const baseHref = 'https://example.github.io/LearnLoop-PWA/'
+    sharedStore.set(
+      'learnloop-pwa-data-seeded123',
+      new Map([[`${baseHref}data/fire_technical.json`, new Response('{"preseeded":true}', { status: 200 })]]),
+    )
+
+    const harness = createMockSwHarness(
+      async (req) => {
+        fetchedUrls.push(req.url)
+        return new Response('ok', { status: 200 })
+      },
+      { dataStamp: 'seeded123', sharedCacheStore: sharedStore },
+    )
+
+    await harness.dispatchLifecycle('install')
+    expect(fetchedUrls).not.toContain(`${baseHref}data/fire_technical.json`)
+    expect(fetchedUrls).toContain(`${baseHref}data/manifest.json`)
+  })
+
+  it('falls back to cached index.html on navigate 5xx errors and 3500ms AbortController timeout', async () => {
+    let navBehavior: 'ok' | '502' | 'hang' = 'ok'
+    const harness = createMockSwHarness(async (req, init) => {
+      if (req.url === 'https://example.github.io/LearnLoop-PWA/' || req.url.endsWith('/index.html')) {
+        if (navBehavior === '502') {
+          return new Response('Bad Gateway', { status: 502 })
+        }
+        if (navBehavior === 'hang') {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new Error('Aborted'))
+            })
+          })
+        }
+        return new Response('<html>cached-shell</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        })
+      }
+      return new Response('{}', { status: 200 })
+    })
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    // 5xx response should fall back to cached index.html
+    navBehavior = '502'
+    const res502 = await harness.dispatchFetch({ url: `${harness.baseHref}`, mode: 'navigate' })
+    expect(res502?.status).toBe(200)
+    expect(await res502?.text()).toContain('cached-shell')
+
+    // Hanging navigation request should abort after 3500ms and fall back to cached index.html
+    vi.useFakeTimers()
+    try {
+      navBehavior = 'hang'
+      const navPromise = harness.dispatchFetch({ url: `${harness.baseHref}`, mode: 'navigate' })
+      await vi.advanceTimersByTimeAsync(3600)
+      const resTimeout = await navPromise
+      expect(resTimeout?.status).toBe(200)
+      expect(await resTimeout?.text()).toContain('cached-shell')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not cache 206 partial or opaque responses and supports EVICT_DATA_CACHE messages', async () => {
+    const harness = createMockSwHarness(async (req) => {
+      if (req.url.includes('/data/images/partial.webp')) {
+        return new Response('partial', { status: 206 })
+      }
+      if (req.url.includes('/assets/opaque.js')) {
+        const res = new Response('opaque', { status: 200 })
+        Object.defineProperty(res, 'type', { value: 'opaque', configurable: true })
+        return res
+      }
+      return new Response('{}', { status: 200 })
+    })
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    const partialUrl = `${harness.baseHref}data/images/partial.webp`
+    const partialRes = await harness.dispatchFetch({ url: partialUrl })
+    expect(partialRes?.status).toBe(206)
+    expect(harness.cacheStore.get('learnloop-pwa-media-v1')?.has(partialUrl)).toBe(false)
+
+    const opaqueUrl = `${harness.baseHref}assets/opaque.js`
+    const opaqueRes = await harness.dispatchFetch({ url: opaqueUrl })
+    expect(opaqueRes?.status).toBe(200)
+    expect(harness.cacheStore.get('learnloop-pwa-20261129000000')?.has(opaqueUrl)).toBe(false)
+
+    // EVICT_DATA_CACHE deletes target entry from DATA_CACHE_NAME
+    const packUrl = `${harness.baseHref}data/fire_technical.json`
+    expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(true)
+    await harness.dispatchMessage({ type: 'EVICT_DATA_CACHE', url: packUrl })
+    expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(false)
+  })
+
   it('collects data packs dynamically from manifest.json including newly added subjects', () => {
     const realPacks = collectManifestDataAssets(path.join(ROOT_DIR, 'public'))
     expect(realPacks).toEqual(['./data/fire_comprehensive.json', './data/fire_technical.json'])
@@ -270,13 +410,17 @@ describe('service worker and CSP security configuration', () => {
     }
   })
 
-  it('enforces strict CSP without inline scripts in index.html', () => {
+  it('enforces strict CSP without inline scripts and configures light/dark theme-color in index.html', () => {
     const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf-8')
     expect(html).toContain('http-equiv="Content-Security-Policy"')
     expect(html).toContain("default-src 'self'")
     expect(html).toContain("script-src 'self'")
     expect(html).toContain("connect-src 'self' https://api.github.com")
     expect(html).toContain('name="referrer" content="no-referrer"')
+    expect(html).toContain('<meta name="theme-color" content="#f5f7fb" />')
+    expect(html).toContain(
+      '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A" />',
+    )
     expect(html).toContain('<script src="./theme-init.js"></script>')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)
   })

@@ -171,7 +171,7 @@
   height: 12px;
   width: 100%;
   border-radius: 4px;
-  background: #ffffff;
+  background: var(--solid-ink);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
@@ -329,6 +329,7 @@
 .disclosureRow {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 14px;
 }
 
@@ -569,9 +570,15 @@
 
 .dataStatsRow {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 14px;
+}
+
+@media (min-width: 680px) {
+  .dataStatsRow {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .dataStatChip {
@@ -600,7 +607,7 @@
 .lightbox {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--z-lightbox);
   background: rgba(15, 23, 42, 0.88);
   backdrop-filter: blur(6px);
   display: grid;
@@ -620,14 +627,14 @@
   place-items: center;
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+  color: var(--solid-ink);
 }
 
 .lightbox img {
   max-width: 96vw;
   max-height: 92vh;
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--solid-ink);
   cursor: default;
 }
 
@@ -637,7 +644,7 @@
   left: 50%;
   top: calc(10px + var(--safe-top));
   transform: translateX(-50%);
-  z-index: 90;
+  z-index: var(--z-toast);
   max-width: min(92vw, 440px);
   padding: 9px 18px;
   border: 1px solid var(--line-strong);

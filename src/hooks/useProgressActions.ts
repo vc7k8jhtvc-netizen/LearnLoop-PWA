@@ -47,6 +47,11 @@ function generateRunId(): string {
   return `run_${Date.now().toString(36)}_${rand}`
 }
 
+function getOwnRecord<T>(rec: Record<string, T> | undefined | null, key: string): T | undefined {
+  if (!rec) return undefined
+  return Object.prototype.hasOwnProperty.call(rec, key) ? rec[key] : undefined
+}
+
 /**
  * Encapsulates all user practice/progress mutation handlers (starting runs, drafts,
  * option selection/exclusion, submission, notes, deletions, and backup imports).
@@ -117,10 +122,10 @@ export function useProgressActions({
     (runId: string, questionId: number, patch: Partial<DraftItem>) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existingRun = prev.activeRuns[runId]
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
         if (!existingRun) {
           // Preserve debounced note edits if the run was just settled remotely during editing
-          const settledTarget = prev.settledRuns[runId]
+          const settledTarget = getOwnRecord(prev.settledRuns, runId)
           if (settledTarget && patch.note !== undefined) {
             const pack = packsRef.current[settledTarget.subjectCode]
             const q = pack?.questions.find((item) => item.id === questionId)
@@ -201,7 +206,7 @@ export function useProgressActions({
     ) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existingRun = prev.activeRuns[runId]
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
         if (!existingRun) return prev
         const oldDraft = existingRun.drafts[questionId] ?? {
           selected: [],
@@ -253,7 +258,7 @@ export function useProgressActions({
     ) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existingRun = prev.activeRuns[runId]
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
         if (!existingRun) return prev
         const oldDraft = existingRun.drafts[questionId] ?? {
           selected: [],
@@ -313,7 +318,7 @@ export function useProgressActions({
     (runId: string, index: number) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existingRun = prev.activeRuns[runId]
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
         if (!existingRun || existingRun.currentIndex === index) return prev
         return {
           ...prev,
@@ -332,7 +337,7 @@ export function useProgressActions({
     (runId: string, questionId: number) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existingRun = prev.activeRuns[runId]
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
         if (!existingRun) return prev
         const oldDraft = existingRun.drafts[questionId] ?? {
           selected: [],
@@ -376,7 +381,7 @@ export function useProgressActions({
     (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existingRun = prev.activeRuns[runId]
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
         if (!existingRun) return prev
         const nextElapsed =
           patch.elapsedMs !== undefined && Number.isFinite(patch.elapsedMs) && patch.elapsedMs >= 0
@@ -386,18 +391,21 @@ export function useProgressActions({
           patch.timerLimitSec !== undefined &&
           Number.isFinite(patch.timerLimitSec) &&
           patch.timerLimitSec >= 0
-            ? patch.timerLimitSec
+            ? patch.timerLimitSec > 0
+              ? patch.timerLimitSec
+              : undefined
             : existingRun.timerLimitSec
         if (nextElapsed === existingRun.elapsedMs && nextLimit === existingRun.timerLimitSec) {
           return prev
         }
+        const { timerLimitSec: _oldTimerLimitSec, ...restRun } = existingRun
         return {
           ...prev,
           updatedAt: now,
           activeRuns: {
             ...prev.activeRuns,
             [runId]: {
-              ...existingRun,
+              ...restRun,
               ...(nextElapsed !== undefined && nextElapsed > 0 ? { elapsedMs: nextElapsed } : {}),
               ...(nextLimit !== undefined && nextLimit > 0 ? { timerLimitSec: nextLimit } : {}),
               updatedAt: now,
@@ -415,7 +423,7 @@ export function useProgressActions({
       let nextStarred = true
       commitProgress((prev) => {
         const key = String(canonicalId)
-        const current = prev.starredQuestions?.[key]?.starred ?? false
+        const current = getOwnRecord(prev.starredQuestions, key)?.starred ?? false
         nextStarred = !current
         return {
           ...prev,
@@ -433,7 +441,7 @@ export function useProgressActions({
 
   const handleSubmitRun = useCallback(
     (runId: string, finalElapsedMs?: number) => {
-      const active = progressRef.current.activeRuns[runId]
+      const active = getOwnRecord(progressRef.current.activeRuns, runId)
       if (!active) return
       const pack = packsRef.current[active.subjectCode]
       if (!pack) return
@@ -541,7 +549,7 @@ export function useProgressActions({
     (runId: string, questionId: number, canonicalId: number, note: string) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existing = prev.settledRuns[runId]
+        const existing = getOwnRecord(prev.settledRuns, runId)
         if (!existing) return prev
         return {
           ...prev,
@@ -572,7 +580,7 @@ export function useProgressActions({
     (runId: string, questionId: number, reasons: MistakeReason[], note: string) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existing = prev.settledRuns[runId]
+        const existing = getOwnRecord(prev.settledRuns, runId)
         if (!existing) return prev
         const uniqueReasons = Array.from(new Set(reasons)).sort()
         const trimmedNote = note.trim()

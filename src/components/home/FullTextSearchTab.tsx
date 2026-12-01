@@ -295,7 +295,7 @@ export function FullTextSearchTab({
           )}
         </div>
 
-        <div className="searchHotChips" aria-label="常用规范关键词">
+        <div className="searchHotChips" role="group" aria-label="常用规范关键词">
           <span className="searchHotLabel">高频规范：</span>
           {HOT_FIRE_SEARCH_KEYWORDS.map((kw) => (
             <button
@@ -492,7 +492,7 @@ export function FullTextSearchTab({
             </div>
 
             {totalBatches > 1 && (
-              <div className="batchCopyRow" aria-label="分批复制检索结果">
+              <div className="batchCopyRow" role="group" aria-label="分批复制检索结果">
                 {Array.from({ length: totalBatches }, (_, idx) => {
                   const info = sliceReviewBatch(searchMatches, idx, 30)
                   return (

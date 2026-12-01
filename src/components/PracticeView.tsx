@@ -24,10 +24,10 @@ import { buildDisplayedOptions } from '../lib/shuffle'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
-import { usePracticeTimer } from '../hooks/usePracticeTimer'
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import { ImageLightbox } from './ImageLightbox'
 import { QuestionStem } from './QuestionStem'
+import { PracticeTimerButton, type PracticeTimerHandle } from './practice/PracticeTimerButton'
 import { QuestionGridPanel, type GridFilter } from './practice/QuestionGridPanel'
 import { ResultExplanationPanel } from './practice/ResultExplanationPanel'
 import { SettledOverviewCard, formatScoreValue } from './practice/SettledOverviewCard'
@@ -40,7 +40,6 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ClockIcon,
   CloudIcon,
   CloudOffIcon,
   EditNoteIcon,
@@ -103,6 +102,30 @@ interface Props {
 
 const AUTO_ADVANCE_DELAY_MS = 900
 
+function useIsDesktop(query = '(min-width: 960px)'): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false
+    }
+    return window.matchMedia(query).matches
+  })
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia(query)
+    const update = () => setIsDesktop(mq.matches)
+    update()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', update)
+      return () => mq.removeEventListener('change', update)
+    }
+    mq.addListener(update)
+    return () => mq.removeListener(update)
+  }, [query])
+
+  return isDesktop
+}
+
 export function PracticeView({
   pack,
   activeRun,
@@ -147,6 +170,7 @@ export function PracticeView({
     triggerEl: HTMLElement | null
   } | null>(null)
   const [autoAdvancePending, setAutoAdvancePending] = useState(false)
+  const isDesktop = useIsDesktop()
 
   const autoAdvanceTimerRef = useRef<number | null>(null)
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
@@ -172,14 +196,7 @@ export function PracticeView({
     wasExcluded: boolean
   } | null>(null)
 
-  const timer = usePracticeTimer({
-    runId: run.id,
-    initialElapsedMs: activeRun?.elapsedMs ?? settledRun?.elapsedMs ?? 0,
-    timerLimitSec: run.timerLimitSec,
-    isSettled,
-    onPersistElapsed: (rId, ms) => onUpdateRunTimer?.(rId, { elapsedMs: ms }),
-    onNotify,
-  })
+  const timerRef = useRef<PracticeTimerHandle | null>(null)
 
   const qById = useMemo(() => new Map(pack.questions.map((q) => [q.id, q])), [pack])
   const kpById = useMemo(() => new Map(pack.knowledgePoints.map((k) => [k.id, k])), [pack])
@@ -346,8 +363,10 @@ export function PracticeView({
     cancelAutoAdvance()
     flushNote()
     if (!isSettled && activeRun) {
-      const latestMs = timer.getLatestElapsedMs()
-      onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
+      const latestMs = timerRef.current?.flush()
+      if (latestMs !== undefined) {
+        onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
+      }
     }
     onExit()
   }
@@ -538,8 +557,10 @@ export function PracticeView({
     if (!activeRun) return
     cancelAutoAdvance()
     flushNote()
-    const latestMs = timer.getLatestElapsedMs()
-    onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
+    const latestMs = timerRef.current?.flush()
+    if (latestMs !== undefined) {
+      onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
+    }
     summaryTriggerRef.current = document.activeElement as HTMLElement | null
     setDrawerOpen(false)
     setSummaryOpen(true)
@@ -549,7 +570,7 @@ export function PracticeView({
     if (!activeRun) return
     cancelAutoAdvance()
     flushNote()
-    const finalMs = timer.getLatestElapsedMs()
+    const finalMs = timerRef.current?.flush()
     setSummaryOpen(false)
     onSubmitRun(activeRun.id, finalMs)
     setSettledIdx(0)
@@ -580,7 +601,10 @@ export function PracticeView({
     cancelAutoAdvance()
     flushNote()
     if (!isSettled && activeRun) {
-      onUpdateRunTimer?.(activeRun.id, { elapsedMs: timer.getLatestElapsedMs() })
+      const latestMs = timerRef.current?.flush()
+      if (latestMs !== undefined) {
+        onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
+      }
     }
     const qs = pack.questions.filter((q) => {
       if (q.isolated || !q.kpIds.includes(kp.id)) return false
@@ -607,6 +631,7 @@ export function PracticeView({
   // Desktop keyboard shortcuts (ignored inside inputs/textareas or modal dialogs)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return
       if (drawerOpen || summaryOpen) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const target = e.target as HTMLElement | null
@@ -614,6 +639,7 @@ export function PracticeView({
         target &&
         (target.tagName === 'TEXTAREA' ||
           target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return
@@ -636,7 +662,14 @@ export function PracticeView({
         return
       }
       if (e.key === 'Enter' && !isSettled && activeRun) {
-        if (target && (target.tagName === 'BUTTON' || target.tagName === 'A' || target.closest('button, a'))) {
+        if (
+          target &&
+          (target.tagName === 'BUTTON' ||
+            target.tagName === 'A' ||
+            target.tagName === 'SUMMARY' ||
+            target.getAttribute('role') === 'button' ||
+            target.closest('button, a, summary, [role="button"]'))
+        ) {
           return
         }
         e.preventDefault()
@@ -671,12 +704,10 @@ export function PracticeView({
     questions.length,
     isSettled,
     activeRun,
-    settledRun,
     isRevealed,
     currentQuestion,
     displayedOptions,
     currentSelected,
-    currentExcluded,
     autoAdvanceOnCorrect,
     onToggleFlag,
   ])
@@ -894,6 +925,7 @@ ${prevSavedNote}` : prevSavedNote,
           currentSettledItem &&
           currentSettledItem.outcome !== 'correct' && (
             <MistakeAnnotationPanel
+              key={`${run.id}:${currentQuestion.id}`}
               annotation={currentSettledItem.mistakeAnnotation}
               idSuffix={idSuffix}
               onSave={(reasons, annotationNote) =>
@@ -970,16 +1002,15 @@ ${prevSavedNote}` : prevSavedNote,
 
           <div className="practiceBarRight">
             {!isSettled && (
-              <button
-                type="button"
-                className={`practiceTimerBtn${timer.isWarning ? ' warning' : ''}`}
-                onClick={timer.toggleDisplayMode}
-                title="点击切换倒计时/正计时/隐藏（切后台自动暂停）"
-                aria-label={`计时器：${timer.displayText}，点击切换显示模式`}
-              >
-                <ClockIcon size={13} />
-                <span>{timer.displayText}</span>
-              </button>
+              <PracticeTimerButton
+                ref={timerRef}
+                runId={run.id}
+                initialElapsedMs={activeRun?.elapsedMs ?? 0}
+                timerLimitSec={run.timerLimitSec}
+                isSettled={isSettled}
+                onPersistElapsed={(rId, ms) => onUpdateRunTimer?.(rId, { elapsedMs: ms })}
+                onNotify={onNotify}
+              />
             )}
 
             {syncConnected && onSyncNow && (
@@ -1320,12 +1351,15 @@ ${prevSavedNote}` : prevSavedNote,
           )}
 
           {/* Mobile Inline Reasoning / Note Editor */}
-          <section className="mobileNoteSection" aria-label="思路、笔记与错因复盘">
-            {renderNoteEditor('mobile')}
-          </section>
+          {!isDesktop && (
+            <section className="mobileNoteSection" aria-label="思路、笔记与错因复盘">
+              {renderNoteEditor('mobile')}
+            </section>
+          )}
         </main>
 
         {/* RIGHT PANE (Desktop Split-Screen Study Companion >= 960px) */}
+        {isDesktop && (
         <aside className="sidePane" aria-label="题卡与笔记栏">
           <div className="sideCard sidePaneGridBox">
             <div className="sideCardHead">
@@ -1402,9 +1436,10 @@ ${prevSavedNote}` : prevSavedNote,
               </button>
             )}
 
-            <div className="shortcutHint">快捷键：A–E 选项 · F 标疑 · 双击 / 右键排除 · ← / → 切题</div>
+            <div className="shortcutHint">快捷键：A–E / 1–5 选项 · Enter 核对/下题 · F 标疑 · 双击 / 右键排除 · ← / → 切题</div>
           </div>
         </aside>
+        )}
       </div>
 
       {/* Mobile Bottom Dock (< 960px) */}

@@ -7,6 +7,7 @@ let manifestCache: PackManifest | null = null
 let manifestDataStamp: string | null = null
 let inFlightManifest: Promise<PackManifest> | null = null
 let cacheEpoch = 0
+let warnedNoSubtleCrypto = false
 
 function assertCondition(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message)
@@ -40,7 +41,13 @@ export function normalizeLineEndingsToLfBytes(
 export async function computeShortSha256(
   bytes: ArrayBuffer | Uint8Array,
 ): Promise<string | null> {
-  if (!globalThis.crypto?.subtle) return null
+  if (!globalThis.crypto?.subtle) {
+    if (!warnedNoSubtleCrypto) {
+      warnedNoSubtleCrypto = true
+      console.warn('[packLoader] crypto.subtle 不可用，已跳过题库 SHA-256 完整性校验')
+    }
+    return null
+  }
   const normalized = normalizeLineEndingsToLfBytes(bytes)
   const digest = await globalThis.crypto.subtle.digest('SHA-256', normalized)
   const hex = Array.from(new Uint8Array(digest))
@@ -136,12 +143,25 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
     const optionIds = validOptions
       ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase()))
       : null
-    const validCorrectIds =
+    const hasUniqueOptionIds = Boolean(optionIds && optionIds.size === q.options.length)
+    const normalizedCorrectIds =
       Array.isArray(q?.correctOptionIds) &&
-      q.correctOptionIds.length > 0 &&
       q.correctOptionIds.every(
         (cid) => typeof cid === 'string' && Boolean(optionIds?.has(cid.trim().toUpperCase())),
       )
+        ? q.correctOptionIds.map((cid) => cid.trim().toUpperCase())
+        : null
+    const uniqueCorrectIds = normalizedCorrectIds ? new Set(normalizedCorrectIds) : null
+    const validCorrectIds = Boolean(
+      normalizedCorrectIds &&
+        uniqueCorrectIds &&
+        normalizedCorrectIds.length > 0 &&
+        uniqueCorrectIds.size === normalizedCorrectIds.length &&
+        ((q?.type === 'single_choice' && normalizedCorrectIds.length === 1) ||
+          (q?.type === 'multiple_choice' &&
+            normalizedCorrectIds.length >= 2 &&
+            normalizedCorrectIds.length <= (q?.options?.length ?? 0))),
+    )
     assertCondition(
       q &&
         typeof q.id === 'number' &&
@@ -154,6 +174,7 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         q.stem.trim().length > 0 &&
         typeof q.explanation === 'string' &&
         validOptions &&
+        hasUniqueOptionIds &&
         validStemImages &&
         validCorrectIds &&
         Array.isArray(q.kpIds),
@@ -250,17 +271,26 @@ async function readFromDataCache(url: string, stamp: string | null): Promise<Arr
 }
 
 async function deleteFromDataCache(url: string, stamp: string | null): Promise<void> {
-  if (!stamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
-    return
-  }
   const baseUrl = globalThis.document?.baseURI ?? globalThis.location?.href
-  if (!baseUrl) return
+  const fullUrl = baseUrl ? new URL(url, baseUrl).href : url
+
+  if (stamp && typeof caches !== 'undefined' && typeof caches.open === 'function' && baseUrl) {
+    try {
+      const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
+      await cache.delete(fullUrl, { ignoreVary: true })
+    } catch {
+      // Best-effort eviction
+    }
+  }
+
   try {
-    const fullUrl = new URL(url, baseUrl).href
-    const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
-    await cache.delete(fullUrl, { ignoreVary: true })
+    const controller =
+      typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : undefined
+    if (controller && typeof controller.postMessage === 'function') {
+      controller.postMessage({ type: 'EVICT_DATA_CACHE', url: fullUrl })
+    }
   } catch {
-    // Best-effort eviction
+    // Best-effort SW eviction notification
   }
 }
 
@@ -331,9 +361,7 @@ export async function loadSubjectPack(
         }
       }
       if (actualSha && actualSha !== expected.sha) {
-        if (cachedBuf) {
-          await deleteFromDataCache(url, capturedStamp)
-        }
+        await deleteFromDataCache(url, capturedStamp)
         throw new Error(
           `题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
         )
@@ -368,6 +396,7 @@ export function clearPackCache(file?: string): void {
   manifestCache = null
   manifestDataStamp = null
   inFlightManifest = null
+  warnedNoSubtleCrypto = false
   packCache.clear()
   inFlightPacks.clear()
 }

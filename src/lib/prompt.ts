@@ -86,9 +86,10 @@ export function sliceReviewBatch<T>(
   scopeLabel: string
 } {
   const total = items.length
-  const safeSize = Math.max(1, batchSize)
+  const safeSize = Number.isFinite(batchSize) ? Math.max(1, Math.floor(batchSize)) : 30
   const totalBatches = Math.max(1, Math.ceil(total / safeSize))
-  const clampedIndex = Math.max(0, Math.min(totalBatches - 1, batchIndex))
+  const safeIndex = Number.isFinite(batchIndex) ? Math.floor(batchIndex) : 0
+  const clampedIndex = Math.max(0, Math.min(totalBatches - 1, safeIndex))
   const startIdx = clampedIndex * safeSize
   const batch = items.slice(startIdx, startIdx + safeSize)
   const start = total === 0 ? 0 : startIdx + 1
@@ -190,7 +191,7 @@ export function formatSingleQuestionBlock(
   if (trimmedNote) {
     const quotedNote = trimmedNote
       .split(/\r?\n/)
-      .map((line) => `> ${line}`)
+      .map((line) => `  > ${line}`)
       .join('\n')
     lines.push(`- **首次提交笔记（只读）**：\n${quotedNote}`)
   } else {
@@ -201,14 +202,20 @@ export function formatSingleQuestionBlock(
   if (trimmedReviewNote) {
     const quotedReviewNote = trimmedReviewNote
       .split(/\r?\n/)
-      .map((line) => `> ${line}`)
+      .map((line) => `  > ${line}`)
       .join('\n')
     lines.push(`- **复盘补记**：\n${quotedReviewNote}`)
   }
 
   if (mistakeAnnotation) {
     const annotationText = formatMistakeAnnotation(mistakeAnnotation).trim()
-    if (annotationText) lines.push(`- **错因标注**：${annotationText}`)
+    if (annotationText) {
+      const indentedAnnotation = annotationText
+        .split(/\r?\n/)
+        .map((line, idx) => (idx === 0 ? line : `  ${line}`))
+        .join('\n')
+      lines.push(`- **错因标注**：${indentedAnnotation}`)
+    }
   }
 
   if (question.notice) {
@@ -240,7 +247,15 @@ export function buildReviewPrompt(options: {
   scopeLabel?: string
 }): string {
   const header = (options.template?.trim() || DEFAULT_PROMPT_TEMPLATE).trim()
-  const scopeNote = options.scopeLabel ? `（${options.scopeLabel}，共 ${options.entries.length} 题）` : `（共 ${options.entries.length} 题）`
+  const trimmedScope = options.scopeLabel?.trim()
+  let scopeNote: string
+  if (!trimmedScope) {
+    scopeNote = `（共 ${options.entries.length} 题）`
+  } else if (/（共\s*\d+\s*题）/.test(trimmedScope) || /^全部\s*\d+\s*题$/.test(trimmedScope)) {
+    scopeNote = `｜${trimmedScope}`
+  } else {
+    scopeNote = `（${trimmedScope}，共 ${options.entries.length} 题）`
+  }
   const meta = `> 科目：${options.subjectName}｜来源：${options.runTitle}${scopeNote}`
   const body = options.entries
     .map((entry) => formatSingleQuestionBlock(entry, options.kpById))

@@ -20,6 +20,10 @@
   - 所有进度、收藏、笔记与复盘模板在离开浏览器前强制通过 **PBKDF2-SHA256 + AES-256-GCM**（大载荷自动启用 `v2` Gzip 压缩）客户端加密后再写入 GitHub `sync` 分支（或自定义私有仓库）。
   - GitHub PAT 与加密口令**仅保存于本机 IndexedDB**（一次设置长期免重输），绝不写入 `localStorage`、也不会随备份导出；页面启用严格 CSP 与 `no-referrer` 策略，同时支持本地 JSON 备份导入导出。
 
+## 浏览器支持
+
+- 构建目标为 `ES2022`，最低浏览器支持基线为 **Chrome / Edge 94+**、**Safari / iOS 15.4+**（需在 HTTPS 或 `localhost` 环境下启用 Service Worker 离线缓存与 Web Crypto 加密同步）。
+
 ## 本地开发
 
 ```bash

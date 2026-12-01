@@ -872,7 +872,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expectNoSeriousAxeViolations(page)
   })
 
-  test('10. Dark theme persists across reload via theme-init.js and passes axe on HistoryView', async ({ page }) => {
+  test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at 360px xlarge', async ({ page }) => {
     await page.goto('./')
     await page.waitForSelector('.learningHeroCard')
 
@@ -882,10 +882,41 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.reload()
     await page.waitForSelector('.learningHeroCard')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expectNoSeriousAxeViolations(page)
 
-    await page.getByRole('button', { name: '记录' }).first().click()
+    // Dark theme PracticeView axe scan
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+    await page.locator('.optBtn').first().click()
+    await expectNoSeriousAxeViolations(page)
+    await page.locator('button.practiceBackBtn').click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+
+    // Dark theme HistoryView axe scan
+    await clickMainNavigation(page, '记录')
     await page.waitForSelector('.pageWrap')
     await expectNoSeriousAxeViolations(page)
+
+    // Dark theme SettingsView axe scan
+    await clickMainNavigation(page, '设置')
+    await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+
+    // 360px mobile viewport + xlarge font scale must actually enlarge .stemText (16.5px * 1.24 = 20.46px)
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.locator('[aria-label="阅读字号"]').getByRole('button', { name: /超大/ }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'xlarge')
+
+    await clickMainNavigation(page, '学习')
+    await expect(page.locator('.paperCard').first()).toBeVisible()
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await expect(page.locator('.stemText')).toBeVisible()
+
+    const stemFontSize = await page
+      .locator('.stemText')
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    expect(stemFontSize).toBeGreaterThan(19)
+    expect(stemFontSize).toBeCloseTo(16.5 * 1.24, 1)
   })
 
   test('11. v1.3 + v1.4 workflows: mock exam timer, flag/star, KP drill, diagnostics, cross-subject search, presets, font scale, and hash back', async ({

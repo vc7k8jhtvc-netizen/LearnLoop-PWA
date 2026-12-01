@@ -8,7 +8,7 @@ import type {
   ThemeMode,
 } from './types'
 import { normalizeSyncPassphrase } from './lib/crypto'
-import { createEmptyProgress, mergeProgress } from './lib/merge'
+import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   loadProgress,
@@ -27,6 +27,7 @@ import { useSubjectPacks } from './hooks/useSubjectPacks'
 import { buildSubjectStats } from './lib/stats'
 import {
   applyServiceWorkerUpdate,
+  checkForServiceWorkerUpdate,
   getSwStatus,
   registerAppServiceWorker,
   subscribeSwStatus,
@@ -113,6 +114,9 @@ export function App() {
   const notifiedSwFailureRef = useRef<string | null>(null)
   const routeRef = useRef(route)
   routeRef.current = route
+  const prevRouteRef = useRef(route)
+  const externalSyncSeqRef = useRef(0)
+  const lastHashRef = useRef(typeof window !== 'undefined' ? window.location.hash : '')
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
@@ -127,10 +131,10 @@ export function App() {
   // Apply theme & reading font scale to document root (and PWA status bar)
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    const metaTheme = document.querySelector('meta[name="theme-color"]')
-    if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#0F141F' : '#F6F7FB')
-    }
+    const themeColor = theme === 'dark' ? '#0F141F' : '#f5f7fb'
+    document.querySelectorAll('meta[name="theme-color"]').forEach((metaTheme) => {
+      metaTheme.setAttribute('content', themeColor)
+    })
     const appleStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
     if (appleStatus) {
       appleStatus.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default')
@@ -145,6 +149,7 @@ export function App() {
     setRoute(next)
     if (typeof window === 'undefined') return
     const nextHash = routeToHash(next)
+    lastHashRef.current = nextHash
     if (window.location.hash !== nextHash) {
       if (opts?.replace) {
         window.history.replaceState(null, '', nextHash)
@@ -253,6 +258,7 @@ export function App() {
   useEffect(() => {
     return subscribeProgressChanges((kind) => {
       if (kind === 'reset') {
+        externalSyncSeqRef.current += 1
         const empty = createEmptyProgress()
         progressRef.current = empty
         setProgress(empty)
@@ -262,30 +268,38 @@ export function App() {
         }
         return
       }
+      const seq = ++externalSyncSeqRef.current
       void loadProgress()
         .then((external) => {
+          if (externalSyncSeqRef.current !== seq) return
           const merged = mergeProgress(progressRef.current, external)
           progressRef.current = merged
           setProgress(merged)
           reconcileActiveRouteAfterMerge(merged, '其他标签页')
+          if (canonicalProgressFingerprint(merged) !== canonicalProgressFingerprint(external)) {
+            void saveProgress(merged).catch(() => {})
+            onLocalProgressMutated(merged)
+          }
         })
         .catch(() => {})
     })
-  }, [navigateRoute, onExternalProgressReset, reconcileActiveRouteAfterMerge])
+  }, [navigateRoute, onExternalProgressReset, onLocalProgressMutated, reconcileActiveRouteAfterMerge])
 
   // Sync Hash routes (#/home, #/history, #/settings, #/practice/<runId>) with browser back/forward
   useEffect(() => {
     if (typeof window === 'undefined') return
     if (!window.location.hash) {
-      window.history.replaceState(null, '', routeToHash(routeRef.current))
+      const initialHash = routeToHash(routeRef.current)
+      lastHashRef.current = initialHash
+      window.history.replaceState(null, '', initialHash)
+    } else {
+      lastHashRef.current = window.location.hash
     }
     const syncFromHash = () => {
-      const next = parseHashToRoute(window.location.hash)
-      const prev = routeRef.current
-      if (prev.view === 'practice' && !prev.settled && next.view !== 'practice') {
-        onExitPractice()
-      }
-      setRoute(next)
+      const currentHash = window.location.hash
+      if (currentHash === lastHashRef.current) return
+      lastHashRef.current = currentHash
+      setRoute(parseHashToRoute(currentHash))
     }
     window.addEventListener('popstate', syncFromHash)
     window.addEventListener('hashchange', syncFromHash)
@@ -293,7 +307,28 @@ export function App() {
       window.removeEventListener('popstate', syncFromHash)
       window.removeEventListener('hashchange', syncFromHash)
     }
-  }, [onExitPractice])
+  }, [])
+
+  // Trigger exit-practice sync AFTER PracticeView unmounts and flushes debounced note & timer
+  useEffect(() => {
+    const prev = prevRouteRef.current
+    prevRouteRef.current = route
+    if (prev.view === 'practice' && !prev.settled && route.view !== 'practice') {
+      onExitPractice()
+    }
+  }, [route, onExitPractice])
+
+  // Periodically check for Service Worker updates when returning to foreground (e.g. iOS Standalone PWA)
+  useEffect(() => {
+    if (!import.meta.env.PROD || typeof document === 'undefined') return
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkForServiceWorkerUpdate()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => document.removeEventListener('visibilitychange', handleVisibility)
+  }, [])
 
   useEffect(() => {
     return subscribeSwStatus((next) => {
@@ -483,19 +518,28 @@ export function App() {
 
   const statsBySubject = useMemo(() => {
     const result: Record<string, Map<number, CanonicalQuestionStat>> = {}
+    const settledSnapshot = { ...progressRef.current, settledRuns: progress.settledRuns }
     for (const [code, pack] of Object.entries(packs)) {
-      result[code] = buildSubjectStats(pack, progress)
+      result[code] = buildSubjectStats(pack, settledSnapshot)
     }
     return result
-  }, [packs, progress])
+  }, [packs, progress.settledRuns])
 
   const currentPack = packs[currentSubjectCode] ?? null
   const currentStats = statsBySubject[currentSubjectCode] ?? EMPTY_STATS
 
   const practiceActiveRun =
-    route.view === 'practice' && !route.settled ? progress.activeRuns[route.runId] : undefined
+    route.view === 'practice' &&
+    !route.settled &&
+    Object.prototype.hasOwnProperty.call(progress.activeRuns, route.runId)
+      ? progress.activeRuns[route.runId]
+      : undefined
   const practiceSettledRun =
-    route.view === 'practice' && route.settled ? progress.settledRuns[route.runId] : undefined
+    route.view === 'practice' &&
+    route.settled &&
+    Object.prototype.hasOwnProperty.call(progress.settledRuns, route.runId)
+      ? progress.settledRuns[route.runId]
+      : undefined
   const practiceSubjectCode =
     practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? currentSubjectCode
   const practicePack = packs[practiceSubjectCode] ?? null
@@ -526,7 +570,6 @@ export function App() {
     currentSubjectCode,
     practiceSubjectCode,
     route.view,
-    progress.settledRuns,
     packs,
     loadingSubjects,
     packErrors,
@@ -589,7 +632,6 @@ export function App() {
             onStartRun={handleStartRun}
             onExit={() => {
               navigateRoute({ view: 'home' })
-              onExitPractice()
             }}
             onNotify={notify}
           />

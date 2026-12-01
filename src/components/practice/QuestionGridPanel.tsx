@@ -1,3 +1,4 @@
+import { memo } from 'preact/compat'
 import { scoreQuestion } from '../../lib/scoring'
 import type { ActiveRun, Question, SettledItem } from '../../types'
 
@@ -14,7 +15,7 @@ interface Props {
   onSelectIndex: (idx: number) => void
 }
 
-export function QuestionGridPanel({
+export const QuestionGridPanel = memo(function QuestionGridPanel({
   questions,
   currentIndex,
   currentQuestionId,
@@ -71,4 +72,4 @@ export function QuestionGridPanel({
     return <div className="emptyState">当前筛选条件下暂无题目</div>
   }
   return <div className="qGrid">{buttons}</div>
-}
+})

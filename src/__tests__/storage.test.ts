@@ -82,47 +82,51 @@ function createMockIndexedDb() {
         onerror: null,
         onabort: null,
         error: null,
-        objectStore: () => ({
-          get: (key: string) => {
-            const req = {
-              result: store.get(key),
-              error: null,
-              onsuccess: null as (() => void) | null,
-              onerror: null as (() => void) | null,
-            }
-            queueMicrotask(() => {
-              req.onsuccess?.()
+        objectStore: () => {
+          let pendingOps = 0
+          const finishOp = (cb: (() => void) | null) => {
+            cb?.()
+            pendingOps -= 1
+            if (pendingOps === 0) {
               tx.oncomplete?.()
-            })
-            return req
-          },
-          put: (val: unknown, key: string) => {
-            store.set(key, val)
-            const req = {
-              error: null,
-              onsuccess: null as (() => void) | null,
-              onerror: null as (() => void) | null,
             }
-            queueMicrotask(() => {
-              req.onsuccess?.()
-              tx.oncomplete?.()
-            })
-            return req
-          },
-          delete: (key: string) => {
-            store.delete(key)
-            const req = {
-              error: null,
-              onsuccess: null as (() => void) | null,
-              onerror: null as (() => void) | null,
-            }
-            queueMicrotask(() => {
-              req.onsuccess?.()
-              tx.oncomplete?.()
-            })
-            return req
-          },
-        }),
+          }
+          return {
+            get: (key: string) => {
+              pendingOps += 1
+              const req = {
+                result: store.get(key),
+                error: null,
+                onsuccess: null as (() => void) | null,
+                onerror: null as (() => void) | null,
+              }
+              queueMicrotask(() => finishOp(req.onsuccess))
+              return req
+            },
+            put: (val: unknown, key: string) => {
+              pendingOps += 1
+              store.set(key, val)
+              const req = {
+                error: null,
+                onsuccess: null as (() => void) | null,
+                onerror: null as (() => void) | null,
+              }
+              queueMicrotask(() => finishOp(req.onsuccess))
+              return req
+            },
+            delete: (key: string) => {
+              pendingOps += 1
+              store.delete(key)
+              const req = {
+                error: null,
+                onsuccess: null as (() => void) | null,
+                onerror: null as (() => void) | null,
+              }
+              queueMicrotask(() => finishOp(req.onsuccess))
+              return req
+            },
+          }
+        },
       }
       return tx
     },
@@ -660,5 +664,206 @@ describe('storage security and durability', () => {
     } finally {
       unsubscribe()
     }
+  })
+
+  it('performs transactional read-merge-write in IDB when another tab already wrote a higher or equal revision (P0-1)', async () => {
+    const mockIdb = createMockIndexedDb()
+    // Simulate another tab having written revision 10 with note 200
+    mockIdb._rawStore.set('progress-v1', {
+      __v: 1,
+      revision: 10,
+      savedAt: 5000,
+      data: {
+        ...createEmptyProgress(),
+        updatedAt: 5000,
+        questionNotes: {
+          '200': { canonicalId: 200, text: '其他标签页并发笔记', updatedAt: 5000 },
+        },
+      },
+    })
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    // Current tab has localRev = 1 (< 10) and writes note 100
+    const res = await saveProgress({
+      ...createEmptyProgress(),
+      updatedAt: 5100,
+      questionNotes: {
+        '100': { canonicalId: 100, text: '当前标签页笔记', updatedAt: 5100 },
+      },
+    })
+
+    expect(res.revision).toBe(11)
+    const reloaded = await loadProgress()
+    expect(reloaded.questionNotes['100']?.text).toBe('当前标签页笔记')
+    expect(reloaded.questionNotes['200']?.text).toBe('其他标签页并发笔记')
+  })
+
+  it('orders resetProgressStorage as IDB delete -> reset signal -> remove local mirror -> broadcast, and rethrows non-unavailable IDB errors (P0-2/P2-5)', async () => {
+    const events: string[] = []
+    const mockIdb = createMockIndexedDb()
+    const origOpen = mockIdb.open.bind(mockIdb)
+    mockIdb.open = () => {
+      const req = origOpen()
+      let handler: (() => void) | null = null
+      Object.defineProperty(req, 'onsuccess', {
+        get: () => handler,
+        set: (fn: (() => void) | null) => {
+          handler = () => {
+            const db = req.result
+            const origTx = db.transaction.bind(db)
+            db.transaction = () => {
+              const tx = origTx()
+              const origStore = tx.objectStore.bind(tx)
+              tx.objectStore = () => {
+                const os = origStore()
+                const origDel = os.delete.bind(os)
+                os.delete = (key: string) => {
+                  events.push(`idb:delete:${key}`)
+                  return origDel(key)
+                }
+                return os
+              }
+              return tx
+            }
+            fn?.()
+          }
+        },
+        configurable: true,
+      })
+      return req
+    }
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const trackedLs = {
+      ...mockLs,
+      setItem: (k: string, v: string) => {
+        events.push(`ls:set:${k}`)
+        mockLs.setItem(k, v)
+      },
+      removeItem: (k: string) => {
+        events.push(`ls:remove:${k}`)
+        mockLs.removeItem(k)
+      },
+    }
+    vi.stubGlobal('localStorage', trackedLs)
+
+    class TrackingBroadcastChannel {
+      name: string
+      constructor(name: string) {
+        this.name = name
+      }
+      postMessage(data: { type?: string }) {
+        events.push(`bc:${data.type}`)
+      }
+      close() {}
+    }
+    vi.stubGlobal('BroadcastChannel', TrackingBroadcastChannel)
+
+    await resetProgressStorage()
+    expect(events).toEqual([
+      'idb:delete:progress-v1',
+      `ls:set:${PROGRESS_RESET_SIGNAL_KEY}`,
+      'ls:remove:learnloop:progress-v1',
+      'bc:progress-reset',
+    ])
+
+    // Non-unavailable IDB delete error must propagate upward
+    resetStorageStateForTests()
+    const ioErr = new Error('Disk I/O failure')
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const db = {
+          objectStoreNames: { contains: () => true },
+          close: () => {},
+          onclose: null,
+          onversionchange: null,
+          transaction: () => {
+            const tx: {
+              oncomplete: (() => void) | null
+              onerror: (() => void) | null
+              onabort: (() => void) | null
+              error: Error | null
+              objectStore: () => { delete: () => unknown }
+            } = {
+              oncomplete: null,
+              onerror: null,
+              onabort: null,
+              error: ioErr,
+              objectStore: () => ({
+                delete: () => {
+                  queueMicrotask(() => tx.onerror?.())
+                  return {}
+                },
+              }),
+            }
+            return tx
+          },
+        }
+        const req = {
+          result: db,
+          error: null,
+          onupgradeneeded: null as (() => void) | null,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+        }
+        queueMicrotask(() => req.onsuccess?.())
+        return req
+      },
+    } as unknown as IDBFactory)
+
+    await expect(resetProgressStorage()).rejects.toThrow('Disk I/O failure')
+  })
+
+  it('picks newer localStorage settings over stale legacy IDB settings before scrubbing secrets (P1-03)', async () => {
+    const mockIdb = createMockIndexedDb()
+    // Stale unwrapped IDB settings (revision 0) with legacy token and old theme 'dark'
+    mockIdb._rawStore.set('settings-v1', {
+      ...DEFAULT_LOCAL_SETTINGS,
+      githubToken: 'github_pat_stale_legacy',
+      theme: 'dark',
+      defaultMode: 'exam',
+    })
+    // Newer localStorage mirror (revision 5) with theme 'light' and defaultMode 'study'
+    mockLs.setItem(
+      SETTINGS_PREFS_LOCAL_KEY,
+      JSON.stringify({
+        __v: 1,
+        revision: 5,
+        savedAt: 9999,
+        data: {
+          ...DEFAULT_LOCAL_SETTINGS,
+          theme: 'light',
+          defaultMode: 'study',
+        },
+      }),
+    )
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const loaded = await loadSettings()
+    expect(loaded.theme).toBe('light')
+    expect(loaded.defaultMode).toBe('study')
+    // Legacy token was migrated & scrubbed from IDB without clobbering the newer settings
+    const idbAfter = mockIdb._rawStore.get('settings-v1') as {
+      revision: number
+      data: { theme: string; defaultMode: string }
+    }
+    expect(JSON.stringify(idbAfter)).not.toContain('github_pat_stale_legacy')
+    expect(idbAfter.data.theme).toBe('light')
+    expect(idbAfter.data.defaultMode).toBe('study')
+    expect(idbAfter.revision).toBeGreaterThan(5)
+  })
+
+  it('safely serializes BigInt and circular references in exportRawStorageSnapshot (P2-5)', async () => {
+    const mockIdb = createMockIndexedDb()
+    const circular: Record<string, unknown> = { big: BigInt(1234567890123456789n) }
+    circular.self = circular
+    mockIdb._rawStore.set('progress-v1', circular)
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const json = await exportRawStorageSnapshot()
+    const parsed = JSON.parse(json) as { idbProgress: { big: string; self: string } }
+    expect(parsed.idbProgress.big).toBe('1234567890123456789')
+    expect(parsed.idbProgress.self).toBe('[Circular]')
   })
 })

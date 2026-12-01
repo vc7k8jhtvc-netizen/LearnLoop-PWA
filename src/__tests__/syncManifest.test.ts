@@ -180,7 +180,7 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(fs.readFileSync(manifestPath).equals(fixedManifestBytes)).toBe(true)
   })
 
-  it('rejects missing image files, non-isolated substantive issues, and duplicate canonicalId', () => {
+  it('rejects missing image files, non-isolated substantive issues, duplicate canonicalId, and duplicate correctOptionIds', () => {
     const tmp = makeTempDir()
     const dataDir = path.join(tmp, 'data')
     fs.mkdirSync(dataDir, { recursive: true })
@@ -248,5 +248,88 @@ describe('scripts/sync-manifest.mjs', () => {
     const dupRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(dupRes.ok).toBe(false)
     expect(dupRes.stderr).toContain('canonicalId')
+
+    // 4) Duplicate correctOptionIds
+    const dupCorrectPack = makeSamplePack()
+    dupCorrectPack.questions[1] = {
+      ...dupCorrectPack.questions[1],
+      correctOptionIds: ['A', 'a'],
+    }
+    fs.writeFileSync(
+      path.join(dataDir, 'fire_technical.json'),
+      JSON.stringify(dupCorrectPack, null, 2) + '\n',
+    )
+    const dupCorrectRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(dupCorrectRes.ok).toBe(false)
+    expect(dupCorrectRes.stderr).toContain('重复答案')
+  })
+
+  it('outputs non-blocking quality warnings for fullwidth truncation, placeholder explanations, and orphan KPs', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+
+    const warnPack = makeSamplePack({
+      knowledgePoints: [
+        {
+          id: 1,
+          code: 'kp.1',
+          title: '考点一',
+          kind: 'section',
+          group: '2026教材精讲班',
+          sourceTitle: '测试讲义',
+          pageStart: 1,
+          pageEnd: 2,
+        },
+        {
+          id: 2,
+          code: 'kp.2',
+          title: '孤立考点',
+          kind: 'section',
+          group: '2026教材精讲班',
+          sourceTitle: '测试讲义',
+          pageStart: 3,
+          pageEnd: 4,
+        },
+      ],
+    })
+    warnPack.questions[0].stem = '某建筑耐火等级判定如下（'
+    warnPack.questions[1].explanation = '暂无解析'
+
+    const packText = JSON.stringify(warnPack, null, 2) + '\n'
+    const packSha = crypto.createHash('sha256').update(packText).digest('hex').slice(0, 12)
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), packText)
+    fs.writeFileSync(
+      path.join(dataDir, 'manifest.json'),
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          updatedAt: '2026-11-30',
+          subjects: [
+            {
+              code: 'fire_technical',
+              name: '消防安全技术实务',
+              shortName: '技术实务',
+              exam: '一级注册消防工程师',
+              file: 'data/fire_technical.json',
+              sha: packSha,
+              questionCount: 2,
+              eligibleCount: 2,
+              kpCount: 2,
+              years: ['2026', '2025'],
+            },
+          ],
+        },
+        null,
+        2,
+      ) + '\n',
+    )
+
+    const res = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(res.ok, res.stderr).toBe(true)
+    expect(res.stdout).toContain('[WARN]')
+    expect(res.stdout).toContain('中文全角截断=1')
+    expect(res.stdout).toContain('占位解析=1')
+    expect(res.stdout).toContain('孤立考点=1')
   })
 })

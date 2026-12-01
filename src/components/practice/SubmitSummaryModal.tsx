@@ -127,7 +127,7 @@ export function SubmitSummaryModal({
               : '全部题目均已作答。交卷后将固定本轮成绩与作答（交卷后仍可继续补充笔记）。'}
           </p>
 
-          <div className="summaryStats" aria-label="本轮作答统计">
+          <div className="summaryStats" role="group" aria-label="本轮作答统计">
             <div className="summaryStat">
               <strong>{answeredCount}</strong>
               <span>已答 / {questions.length}</span>

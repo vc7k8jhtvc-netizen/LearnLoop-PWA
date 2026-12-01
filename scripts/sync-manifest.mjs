@@ -4,6 +4,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/
+const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
+const PLACEHOLDER_EXPLANATION_RE = /^(暂无解析|无解析|待补充|待完善|略|参考答案|见教材|见规范|解析略)[。．.!！]*$/
 
 function getBeijingDateString(nowMs = Date.now()) {
   const d = new Date(nowMs + 8 * 3600 * 1000)
@@ -107,6 +109,8 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
   const usedKpIds = new Set()
   const yearSet = new Set()
   let eligibleCount = 0
+  let fullwidthTruncatedCount = 0
+  let placeholderExplanationCount = 0
 
   for (const q of pack.questions) {
     if (
@@ -140,14 +144,22 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     }
     seenSourceKeys.add(q.sourceKey)
 
-    if (!q.stem.trim()) {
+    const trimmedStem = q.stem.trim()
+    if (!trimmedStem) {
       throw new Error(`${sub.code}: 题目 ${q.id} 题干为空`)
     }
-    if (q.stem.trim().endsWith('(')) {
+    if (trimmedStem.endsWith('(')) {
       throw new Error(`${sub.code}: 题目 ${q.id} 题干在 '(' 处截断`)
     }
-    if (!q.explanation.trim()) {
+    if (FULLWIDTH_TRUNCATED_RE.test(trimmedStem)) {
+      fullwidthTruncatedCount += 1
+    }
+    const trimmedExplanation = q.explanation.trim()
+    if (!trimmedExplanation) {
       throw new Error(`${sub.code}: 题目 ${q.id} 解析为空`)
+    }
+    if (PLACEHOLDER_EXPLANATION_RE.test(trimmedExplanation)) {
+      placeholderExplanationCount += 1
     }
 
     if (!Array.isArray(q.options) || q.options.length === 0) {
@@ -195,10 +207,16 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     if (!Array.isArray(q.correctOptionIds) || q.correctOptionIds.length === 0) {
       throw new Error(`${sub.code}: 题目 ${q.id} 缺少正确答案`)
     }
+    const seenCorrectIds = new Set()
     for (const ansId of q.correctOptionIds) {
       if (typeof ansId !== 'string' || !optIds.has(ansId.trim().toUpperCase())) {
         throw new Error(`${sub.code}: 题目 ${q.id} 存在无效答案 ${String(ansId)}`)
       }
+      const normAnsId = ansId.trim().toUpperCase()
+      if (seenCorrectIds.has(normAnsId)) {
+        throw new Error(`${sub.code}: 题目 ${q.id} 存在重复答案 ${ansId}`)
+      }
+      seenCorrectIds.add(normAnsId)
     }
     if (q.type === 'single_choice' && q.correctOptionIds.length !== 1) {
       throw new Error(`${sub.code}: 单选题 ${q.id} 答案数量必须为 1`)
@@ -265,6 +283,8 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     eligibleCount,
     kpCount: pack.knowledgePoints.length,
     orphanKpCount,
+    fullwidthTruncatedCount,
+    placeholderExplanationCount,
     years: computedYears,
   }
 }
@@ -373,6 +393,8 @@ export function runSyncManifest(options = {}) {
       eligibleCount: stats.eligibleCount,
       kpCount: stats.kpCount,
       orphanKpCount: stats.orphanKpCount,
+      fullwidthTruncatedCount: stats.fullwidthTruncatedCount,
+      placeholderExplanationCount: stats.placeholderExplanationCount,
       years: stats.years,
       sha,
       packFileUpdated,
@@ -456,6 +478,19 @@ if (isCliEntry) {
       console.log(
         `[${item.code}] 总题数=${item.questionCount} 可出题=${item.eligibleCount} 考点=${item.kpCount} 孤立考点=${item.orphanKpCount} 年份=${item.years.join(',')} sha=${item.sha}${statusTags ? ` (${statusTags})` : ''}`,
       )
+      const warnings = []
+      if (item.fullwidthTruncatedCount > 0) {
+        warnings.push(`中文全角截断=${item.fullwidthTruncatedCount}`)
+      }
+      if (item.placeholderExplanationCount > 0) {
+        warnings.push(`占位解析=${item.placeholderExplanationCount}`)
+      }
+      if (item.orphanKpCount > 0) {
+        warnings.push(`孤立考点=${item.orphanKpCount}`)
+      }
+      if (warnings.length > 0) {
+        console.log(`[WARN] [${item.code}] 质量统计告警: ${warnings.join('，')}`)
+      }
     }
     if (result.mode === 'write') {
       console.log(

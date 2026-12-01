@@ -206,7 +206,7 @@
   max-height: 360px;
   border-radius: 14px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--solid-ink);
   object-fit: contain;
 }
 
@@ -291,7 +291,7 @@
   max-height: 220px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--solid-ink);
   object-fit: contain;
 }
 
@@ -727,7 +727,7 @@
 .mistakeReasonBtn.active {
   border-color: var(--brand);
   background: var(--brand-soft);
-  color: var(--brand-solid);
+  color: var(--brand);
 }
 
 .mistakeAnnotationNoteLabel {
@@ -795,7 +795,7 @@
   position: fixed;
   left: 50%;
   bottom: 0;
-  z-index: 35;
+  z-index: var(--z-sticky);
   width: min(100%, 780px);
   transform: translateX(-50%);
   padding: 10px max(14px, var(--safe-right)) calc(10px + var(--safe-bottom)) max(14px, var(--safe-left));
@@ -854,7 +854,7 @@
 .drawerBackdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-drawer);
   background: rgba(15, 23, 42, 0.45);
   backdrop-filter: blur(4px);
   display: flex;
@@ -899,7 +899,7 @@
 .summaryBackdrop {
   position: fixed;
   inset: 0;
-  z-index: 80;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1381,9 +1381,9 @@
 
 .kpTagChip.interactive:hover,
 .kpTagChip.interactive.active {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: var(--brand-ink);
+  background: var(--brand-solid);
+  border-color: var(--brand-solid);
+  color: var(--solid-ink);
 }
 
 .kpQuickPanel {
@@ -1465,7 +1465,7 @@
 
   .practiceWorkspace {
     max-width: 1360px;
-    height: calc(100dvh - 61px);
+    height: calc(100dvh - 61px - var(--safe-top));
     padding: 0 20px;
     display: grid;
     grid-template-columns: minmax(0, 1.68fr) minmax(340px, 1fr);

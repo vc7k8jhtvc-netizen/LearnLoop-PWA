@@ -1,6 +1,6 @@
 import type { FontScale, LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
 import { normalizeSyncPassphrase } from './crypto'
-import { createEmptyProgress, sanitizeProgressWithReport } from './merge'
+import { createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from './merge'
 
 const DB_NAME = 'learnloop-pwa-db'
 const DB_VERSION = 1
@@ -288,6 +288,18 @@ async function idbGetRaw(key: string): Promise<unknown> {
   )
 }
 
+function isIdbUnavailableError(err: unknown): boolean {
+  if (!hasIndexedDb()) return true
+  return (
+    err instanceof Error &&
+    (err.name === 'SecurityError' ||
+      err.name === 'InvalidStateError' ||
+      err.message === 'IndexedDB unavailable' ||
+      err.message === 'IndexedDB open failed' ||
+      err.message === 'IndexedDB open blocked')
+  )
+}
+
 async function idbPutRaw(key: string, value: unknown): Promise<void> {
   if (!hasIndexedDb()) {
     throw new Error('IndexedDB unavailable')
@@ -301,6 +313,90 @@ async function idbPutRaw(key: string, value: unknown): Promise<void> {
         tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'))
         tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'))
       }),
+  )
+}
+
+async function idbPutProgressMerged(
+  progress: SyncableProgress,
+  localRev: number,
+): Promise<{ data: SyncableProgress; revision: number; savedAt: number }> {
+  if (!hasIndexedDb()) {
+    throw new Error('IndexedDB unavailable')
+  }
+  return withDbRetry(
+    (db) =>
+      new Promise<{ data: SyncableProgress; revision: number; savedAt: number }>(
+        (resolve, reject) => {
+          let settled = false
+          let putSucceeded = false
+          let txCompleted = false
+          let resolvedPayload: {
+            data: SyncableProgress
+            revision: number
+            savedAt: number
+          } | null = null
+
+          const fail = (err: Error) => {
+            if (settled) return
+            settled = true
+            reject(err)
+          }
+
+          const maybeFinish = () => {
+            if (settled || !putSucceeded || !txCompleted || !resolvedPayload) return
+            settled = true
+            resolve(resolvedPayload)
+          }
+
+          const tx = db.transaction(STORE_NAME, 'readwrite')
+          const store = tx.objectStore(STORE_NAME)
+
+          tx.oncomplete = () => {
+            txCompleted = true
+            maybeFinish()
+          }
+          tx.onerror = () => fail(tx.error ?? new Error('IndexedDB write failed'))
+          tx.onabort = () => fail(tx.error ?? new Error('IndexedDB write aborted'))
+
+          const getReq = store.get(PROGRESS_KEY)
+          getReq.onerror = () => fail(getReq.error ?? new Error('IndexedDB read failed'))
+          getReq.onsuccess = () => {
+            try {
+              const existingUnwrapped = unwrapEnvelope<unknown>(getReq.result)
+              let finalData = progress
+              let finalRevision = localRev
+              if (existingUnwrapped && existingUnwrapped.revision >= localRev) {
+                const existingProgress = sanitizeProgressSnapshot(existingUnwrapped.data)
+                if (existingProgress) {
+                  finalData = mergeProgress(existingProgress, progress)
+                }
+                finalRevision = Math.max(existingUnwrapped.revision, localRev) + 1
+              }
+              const savedAt = Date.now()
+              const envelope: StorageEnvelope<SyncableProgress> = {
+                __v: 1,
+                revision: finalRevision,
+                savedAt,
+                data: finalData,
+              }
+              resolvedPayload = { data: finalData, revision: finalRevision, savedAt }
+              const putReq = store.put(envelope, PROGRESS_KEY)
+              putReq.onsuccess = () => {
+                putSucceeded = true
+                maybeFinish()
+              }
+              putReq.onerror = () => fail(putReq.error ?? new Error('IndexedDB write failed'))
+            } catch (err) {
+              try {
+                tx.abort()
+              } catch {
+                // Ignore abort failure
+              }
+              fail(err instanceof Error ? err : new Error('IndexedDB merge write failed'))
+            }
+          }
+        },
+      ),
   )
 }
 
@@ -436,7 +532,9 @@ async function flushWriteQueue(): Promise<void> {
           for (const item of batch) item.reject(err)
           continue
         }
-        const revision = isDelete && key === PROGRESS_KEY ? 0 : bumpRevision(key)
+        let revision = isDelete && key === PROGRESS_KEY ? 0 : bumpRevision(key)
+        let effectiveValue = latest.value
+        let effectiveSavedAt = Date.now()
 
         let idbSaved = false
         let localSaved = false
@@ -445,11 +543,17 @@ async function flushWriteQueue(): Promise<void> {
         try {
           if (isDelete) {
             await idbDeleteRaw(key)
+          } else if (key === PROGRESS_KEY) {
+            const merged = await idbPutProgressMerged(latest.value as SyncableProgress, revision)
+            effectiveValue = merged.data
+            revision = merged.revision
+            effectiveSavedAt = merged.savedAt
+            observeRevision(PROGRESS_KEY, revision)
           } else {
             const envelope: StorageEnvelope<unknown> = {
               __v: 1,
               revision,
-              savedAt: Date.now(),
+              savedAt: effectiveSavedAt,
               data: latest.value,
             }
             await idbPutRaw(key, envelope)
@@ -473,14 +577,7 @@ async function flushWriteQueue(): Promise<void> {
           continue
         }
 
-        const idbUnavailable =
-          !hasIndexedDb() ||
-          (idbError instanceof Error &&
-            (idbError.name === 'SecurityError' ||
-              idbError.name === 'InvalidStateError' ||
-              idbError.message === 'IndexedDB unavailable' ||
-              idbError.message === 'IndexedDB open failed' ||
-              idbError.message === 'IndexedDB open blocked'))
+        const idbUnavailable = isIdbUnavailableError(idbError)
 
         if (key === PROGRESS_KEY) {
           if (isDelete) {
@@ -496,8 +593,8 @@ async function flushWriteQueue(): Promise<void> {
             const envelope: StorageEnvelope<unknown> = {
               __v: 1,
               revision,
-              savedAt: Date.now(),
-              data: latest.value,
+              savedAt: effectiveSavedAt,
+              data: effectiveValue,
             }
             localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
             // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
@@ -691,6 +788,9 @@ export async function loadSettings(): Promise<LocalSettings> {
     savedAt: number
   }> = []
 
+  let idbNeedsScrub = false
+  let localNeedsScrub = false
+
   try {
     const idbRaw = await idbGetRaw(SETTINGS_KEY)
     const unwrapped = unwrapEnvelope<Record<string, unknown>>(idbRaw)
@@ -726,8 +826,7 @@ export async function loadSettings(): Promise<LocalSettings> {
         savedAt: unwrapped.savedAt,
       })
       if ((hasLegacySecrets || !unwrapped.wrapped) && migratedOk) {
-        // Scrub legacy githubToken from settings-v1 only after migration succeeds
-        await enqueueWrite(SETTINGS_KEY, cleanIdb).catch(() => {})
+        idbNeedsScrub = true
       }
     }
   } catch {
@@ -744,12 +843,7 @@ export async function loadSettings(): Promise<LocalSettings> {
       typeof rawObj === 'object' &&
       ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
     ) {
-      writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
-        __v: 1,
-        revision: prefsUnwrapped.revision,
-        savedAt: prefsUnwrapped.savedAt,
-        data: cleanLocal,
-      })
+      localNeedsScrub = true
     }
     candidates.push({
       data: cleanLocal,
@@ -769,6 +863,18 @@ export async function loadSettings(): Promise<LocalSettings> {
     settings = winner.data
   }
 
+  // Scrub legacy secret fields only after picking the newest candidate across IDB & localStorage
+  if (idbNeedsScrub) {
+    await enqueueWrite(SETTINGS_KEY, settings).catch(() => {})
+  } else if (localNeedsScrub && prefsUnwrapped) {
+    writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
+      __v: 1,
+      revision: winner ? winner.revision : prefsUnwrapped.revision,
+      savedAt: Date.now(),
+      data: settings,
+    })
+  }
+
   persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')
   return settings
 }
@@ -781,6 +887,26 @@ export async function saveSettings(settings: LocalSettings): Promise<void> {
 export function requestPersistentStorage(): void {
   if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
     void navigator.storage.persist().catch(() => {})
+  }
+}
+
+function createSafeJsonReplacer(): (this: unknown, key: string, value: unknown) => unknown {
+  const ancestors: object[] = []
+  return function (this: unknown, _key: string, value: unknown) {
+    if (typeof value === 'bigint') {
+      return value.toString()
+    }
+    if (typeof value !== 'object' || value === null) {
+      return value
+    }
+    while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+      ancestors.pop()
+    }
+    if (ancestors.includes(value)) {
+      return '[Circular]'
+    }
+    ancestors.push(value)
+    return value
   }
 }
 
@@ -808,7 +934,7 @@ export async function exportRawStorageSnapshot(): Promise<string> {
         localProgress,
         idbSettings: idbSettings ? sanitizeSettingsForStorage(unwrapEnvelope(idbSettings)?.data) : null,
       },
-      null,
+      createSafeJsonReplacer(),
       2,
     ) + '\n'
   )
@@ -816,23 +942,25 @@ export async function exportRawStorageSnapshot(): Promise<string> {
 
 export async function resetProgressStorage(): Promise<void> {
   cancelPendingProgressWrites()
-  if (typeof localStorage !== 'undefined') {
+  if (hasIndexedDb()) {
     try {
-      localStorage.removeItem(PROGRESS_LOCAL_KEY)
-    } catch {
-      // Ignore restricted storage
+      await idbDeleteRaw(PROGRESS_KEY)
+    } catch (err) {
+      if (!isIdbUnavailableError(err)) {
+        throw err
+      }
     }
+  }
+  if (typeof localStorage !== 'undefined') {
     try {
       localStorage.setItem(PROGRESS_RESET_SIGNAL_KEY, `${Date.now()}:${TAB_INSTANCE_ID}`)
     } catch {
       // Ignore restricted storage
     }
-  }
-  if (hasIndexedDb()) {
     try {
-      await idbDeleteRaw(PROGRESS_KEY)
+      localStorage.removeItem(PROGRESS_LOCAL_KEY)
     } catch {
-      // Ignore IDB deletion errors if unavailable
+      // Ignore restricted storage
     }
   }
   broadcastProgressReset()

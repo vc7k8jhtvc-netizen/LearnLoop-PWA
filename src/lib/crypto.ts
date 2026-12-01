@@ -8,11 +8,15 @@ const LEGACY_ENCRYPTED_PROGRESS_VERSION = 1
 export const DEFAULT_PBKDF2_ITERATIONS = 600_000
 
 const MIN_ITERATIONS = 10_000
-const MAX_ITERATIONS = 5_000_000
+export const MAX_ITERATIONS = 2_000_000
 const SALT_BYTES = 16
 const IV_BYTES = 12
+const AES_GCM_TAG_BYTES = 16
 const AUTO_COMPRESS_MIN_BYTES = 512
-const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024
+export const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024
+const MAX_UNCOMPRESSED_CIPHERTEXT_BYTES = MAX_DECOMPRESSED_BYTES + AES_GCM_TAG_BYTES
+const MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS =
+  Math.ceil(MAX_UNCOMPRESSED_CIPHERTEXT_BYTES / 3) * 4
 const CACHE_KEY_SALT = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
 export type PayloadCompression = 'none' | 'gzip'
@@ -348,6 +352,15 @@ export async function decryptProgress(
     throw new Error('远端加密参数超出安全范围')
   }
 
+  const isGzipped =
+    envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
+  if (!isGzipped) {
+    const cleanedCiphertextLen = envelope.ciphertext.replace(/\s+/g, '').length
+    if (cleanedCiphertextLen > MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS) {
+      throw new Error('远端同步数据体积超出安全限制')
+    }
+  }
+
   const cryptoObj = requireWebCrypto()
   let salt: Uint8Array<ArrayBuffer>
   let iv: Uint8Array<ArrayBuffer>
@@ -359,8 +372,15 @@ export async function decryptProgress(
   } catch {
     throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
   }
-  if (salt.byteLength !== SALT_BYTES || iv.byteLength !== IV_BYTES || ciphertext.byteLength < 16) {
+  if (
+    salt.byteLength !== SALT_BYTES ||
+    iv.byteLength !== IV_BYTES ||
+    ciphertext.byteLength < AES_GCM_TAG_BYTES
+  ) {
     throw new Error('远端加密数据参数长度异常或密文已损坏')
+  }
+  if (!isGzipped && ciphertext.byteLength > MAX_UNCOMPRESSED_CIPHERTEXT_BYTES) {
+    throw new Error('远端同步数据体积超出安全限制')
   }
 
   const tryDecrypt = async (candidate: string): Promise<ArrayBuffer> => {
@@ -394,10 +414,12 @@ export async function decryptProgress(
 
   try {
     const decryptedBytes = new Uint8Array(decryptedBuf)
-    const plainBytes =
-      envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
-        ? await gunzipBytesWithLimit(decryptedBytes, MAX_DECOMPRESSED_BYTES)
-        : decryptedBytes
+    if (!isGzipped && decryptedBytes.byteLength > MAX_DECOMPRESSED_BYTES) {
+      throw new Error('远端同步数据体积超出安全限制')
+    }
+    const plainBytes = isGzipped
+      ? await gunzipBytesWithLimit(decryptedBytes, MAX_DECOMPRESSED_BYTES)
+      : decryptedBytes
     const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(plainBytes)
     return sanitizeImportedProgress(JSON.parse(jsonText))
   } catch (err) {

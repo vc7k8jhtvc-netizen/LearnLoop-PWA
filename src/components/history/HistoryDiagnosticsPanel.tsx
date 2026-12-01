@@ -69,7 +69,7 @@ export function HistoryDiagnosticsPanel({
       : '暂无走势数据'
 
   return (
-    <div className="diagGrid" aria-label="做题诊断看板">
+    <div className="diagGrid" role="region" aria-label="做题诊断看板">
       <section className="diagCard">
         <div className="diagCardHead">
           <h3 className="diagCardTitle">
@@ -86,7 +86,7 @@ export function HistoryDiagnosticsPanel({
         {trendPoints.length === 0 ? (
           <p className="diagCardSub">暂未满足走势统计条件，完成整卷真题或随机模考即可查看趋势。</p>
         ) : (
-          <div className="trendChartWrap">
+          <div className="trendChartWrap" role="group" aria-label="得分率走势图" tabIndex={0}>
             <svg
               className="trendChartSvg"
               viewBox={`0 0 ${svgW} ${svgH}`}
@@ -138,9 +138,11 @@ export function HistoryDiagnosticsPanel({
                         {pt.title}：{pt.score}/{pt.maxScore} 分 ({pt.pct}%)
                       </title>
                     </circle>
-                    <text x={x} y={Math.max(padT + 8, y - 7)} textAnchor="middle" className="trendAxisText">
-                      {pt.pct}%
-                    </text>
+                    {showLabel && (
+                      <text x={x} y={Math.max(padT + 8, y - 7)} textAnchor="middle" className="trendAxisText">
+                        {pt.pct}%
+                      </text>
+                    )}
                     {showLabel && (
                       <text x={x} y={svgH - 6} textAnchor="middle" className="trendAxisText">
                         {formatShortDate(pt.settledAt)}

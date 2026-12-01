@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { hasMistakeAnnotationContent } from '../lib/mistakeAnnotations'
 import {
   classifyAnswer,
   formatAnswerMatchLabel,
   formatCorrectAnswer,
+  normalizeOptionIds,
   scoreAnswer,
   splitStemDirections,
 } from '../lib/scoring'
+import { buildDisplayedOptions, formatDisplayedCorrectAnswer } from '../lib/shuffle'
+import type { MistakeReason } from '../types'
 
 describe('scoreAnswer', () => {
   it('scores single choice correctly including acceptedAnswerSets', () => {
@@ -75,6 +79,35 @@ describe('scoreAnswer', () => {
     const res = scoreAnswer('single_choice', ['B'], ['B'], [[]])
     expect(res.outcome).toBe('correct')
     expect(res.earnedScore).toBe(1)
+  })
+
+  it('skips non-string values in normalizeOptionIds (P2-4)', () => {
+    const dirty = ['a', null, undefined, 123, ' B ', ''] as unknown as string[]
+    expect(normalizeOptionIds(dirty)).toEqual(['A', 'B'])
+  })
+
+  it('filters empty subarrays in formatDisplayedCorrectAnswer and validates mistake reason tags (P3)', () => {
+    const displayed = buildDisplayedOptions([
+      { id: 'A', text: '选项A' },
+      { id: 'B', text: '选项B' },
+    ])
+    expect(formatDisplayedCorrectAnswer(['B'], [[]], displayed)).toBe('B')
+    expect(formatDisplayedCorrectAnswer(['B'], [['A'], []], displayed)).toBe('A')
+
+    expect(
+      hasMistakeAnnotationContent({
+        reasons: ['unknown_legacy_tag' as MistakeReason],
+        note: '   ',
+        updatedAt: 1,
+      }),
+    ).toBe(false)
+    expect(
+      hasMistakeAnnotationContent({
+        reasons: ['concept_unclear'],
+        note: '',
+        updatedAt: 1,
+      }),
+    ).toBe(true)
   })
 })
 

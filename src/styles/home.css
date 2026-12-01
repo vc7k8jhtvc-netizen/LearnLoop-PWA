@@ -664,7 +664,7 @@
   left: 50%;
   bottom: calc(var(--bottom-nav-h) + 12px + var(--safe-bottom));
   transform: translateX(-50%);
-  z-index: 42;
+  z-index: calc(var(--z-sticky) + 2);
   width: min(calc(100% - 24px), 740px);
   display: flex;
   align-items: center;
@@ -744,7 +744,7 @@
 }
 
 .bankStem {
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--reading-scale, 1));
   line-height: 1.68;
   color: var(--ink);
 }
@@ -904,7 +904,7 @@
 .practiceBar {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: var(--z-sticky);
   border-bottom: 1px solid var(--line);
   background: var(--surface-glass);
   backdrop-filter: blur(20px) saturate(160%);

@@ -1,3 +1,5 @@
+import { memo } from 'preact/compat'
+import { useMemo } from 'preact/hooks'
 import { splitHighlightSegments } from '../lib/search'
 
 interface TableBlock {
@@ -83,14 +85,14 @@ function renderHighlightedContent(value: string, highlightTokens?: readonly stri
   )
 }
 
-export function ExplanationText({
+export const ExplanationText = memo(function ExplanationText({
   text,
   highlightTokens,
 }: {
   text: string
   highlightTokens?: readonly string[]
 }) {
-  const blocks = parseExplanationBlocks(text)
+  const blocks = useMemo(() => parseExplanationBlocks(text), [text])
   if (blocks.length === 1 && blocks[0].kind === 'text') {
     return (
       <p className="explanationText">
@@ -107,7 +109,13 @@ export function ExplanationText({
             {renderHighlightedContent(block.text, highlightTokens)}
           </p>
         ) : (
-          <div key={`tbl-${idx}`} className="explanationTableWrap">
+          <div
+            key={`tbl-${idx}`}
+            className="explanationTableWrap"
+            role="region"
+            aria-label="解析表格"
+            tabIndex={0}
+          >
             <table className="explanationTable">
               <thead>
                 <tr>
@@ -133,4 +141,4 @@ export function ExplanationText({
       )}
     </div>
   )
-}
+})

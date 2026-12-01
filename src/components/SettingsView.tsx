@@ -42,7 +42,6 @@ interface Props {
   subjects: ManifestSubject[]
   packs: Record<string, SubjectPack>
   syncing: boolean
-  syncPending?: boolean
   syncVisualState?: SyncVisualState
   swStatus?: SwStatus
   onRetrySw?: () => void
@@ -95,7 +94,6 @@ export function SettingsView({
   subjects,
   packs,
   syncing,
-  syncPending = false,
   syncVisualState,
   swStatus = { state: 'idle' },
   onRetrySw,
@@ -579,12 +577,9 @@ export function SettingsView({
         <div className="syncMetaFooter">
           <span>
             最近同步：<b>{formatBeijingTime(settings.lastSyncedAt)}</b>
-            {syncUnlocked &&
-              (syncVisualState
-                ? getSyncVisualMeta(syncVisualState).footerHint
-                : syncPending
-                  ? ' · 等待自动同步'
-                  : '')}
+            {syncUnlocked && syncVisualState
+              ? getSyncVisualMeta(syncVisualState).footerHint
+              : ''}
           </span>
           <div className="disclosureRow">
             <button

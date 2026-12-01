@@ -1,3 +1,5 @@
+import { getPrimaryKnowledgePointId } from './adaptive'
+import { formatMistakeAnnotation, hasMistakeAnnotationContent } from './mistakeAnnotations'
 import { formatCorrectAnswer } from './scoring'
 import { buildSubjectStats } from './stats'
 import type {
@@ -36,7 +38,7 @@ function formatKpHeading(kp: KnowledgePoint | null): string {
 
 /**
  * Generates an offline Markdown study handbook organized by Subject -> Lecture Group -> Knowledge Point,
- * containing personal notes, official answers/explanations, and mistake status.
+ * containing personal notes, review notes, mistake annotations, official answers/explanations, and mistake status.
  */
 export function buildNotesMarkdownHandbook(opts: {
   subjects: readonly ManifestSubject[]
@@ -62,28 +64,114 @@ export function buildNotesMarkdownHandbook(opts: {
     const stats = buildSubjectStats(pack, progress, nowMs)
     const kpById = new Map(pack.knowledgePoints.map((kp) => [kp.id, kp]))
     const kpOrder = new Map(pack.knowledgePoints.map((kp, idx) => [kp.id, idx]))
+    const groupOrder = new Map<string, number>()
+    for (const kp of pack.knowledgePoints) {
+      const label = kp.group || '其他专题'
+      if (!groupOrder.has(label)) {
+        groupOrder.set(label, groupOrder.size)
+      }
+    }
+
+    const qById = new Map<number, Question>()
+    const qByCanonical = new Map<number, Question>()
+    for (const q of pack.questions) {
+      qById.set(q.id, q)
+      if (!qByCanonical.has(q.canonicalId)) {
+        qByCanonical.set(q.canonicalId, q)
+      }
+    }
+
+    interface AggregatedNotes {
+      firstNote?: { text: string; at: number }
+      reviewNote?: { text: string; at: number }
+      mistakeAnnotation?: { text: string; at: number }
+    }
+
+    const aggregatedByCanonical = new Map<number, AggregatedNotes>()
+    const subjectRuns = Object.values(progress.settledRuns)
+      .filter((r) => r.subjectCode === pack.subject.code)
+      .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+
+    for (const run of subjectRuns) {
+      for (const item of run.items) {
+        const resolvedQ = qById.get(item.questionId) ?? qByCanonical.get(item.canonicalId)
+        const canonicalId = resolvedQ?.canonicalId ?? item.canonicalId
+
+        const firstText = item.note.trim()
+        const reviewText = item.reviewNote?.trim() ?? ''
+        const annotationText =
+          item.mistakeAnnotation && hasMistakeAnnotationContent(item.mistakeAnnotation)
+            ? formatMistakeAnnotation(item.mistakeAnnotation).trim()
+            : ''
+
+        if (!firstText && !reviewText && !annotationText) continue
+
+        let entry = aggregatedByCanonical.get(canonicalId)
+        if (!entry) {
+          entry = {}
+          aggregatedByCanonical.set(canonicalId, entry)
+        }
+
+        if (firstText) {
+          const at = item.noteUpdatedAt || run.settledAt
+          if (!entry.firstNote || at >= entry.firstNote.at) {
+            entry.firstNote = { text: firstText, at }
+          }
+        }
+
+        if (reviewText) {
+          const at = item.reviewNoteUpdatedAt || run.settledAt
+          if (!entry.reviewNote || at >= entry.reviewNote.at) {
+            entry.reviewNote = { text: reviewText, at }
+          }
+        }
+
+        if (annotationText && item.mistakeAnnotation) {
+          const at = item.mistakeAnnotation.updatedAt || run.settledAt
+          if (!entry.mistakeAnnotation || at >= entry.mistakeAnnotation.at) {
+            entry.mistakeAnnotation = { text: annotationText, at }
+          }
+        }
+      }
+    }
 
     interface EntryItem {
       q: Question
-      note: string
+      firstNote: string
+      reviewNote: string
+      mistakeAnnotationText: string
+      hasAnyNote: boolean
       starred: boolean
       statusLabel: string
       kp: KnowledgePoint | null
+      groupLabel: string
+      groupOrder: number
       order: number
     }
 
     const picked: EntryItem[] = []
+    const seenCanonicals = new Set<number>()
     for (const q of pack.questions) {
       if (q.isolated) continue
-      const note = progress.questionNotes[String(q.canonicalId)]?.text?.trim() ?? ''
+      if (seenCanonicals.has(q.canonicalId)) continue
+      seenCanonicals.add(q.canonicalId)
+
+      const agg = aggregatedByCanonical.get(q.canonicalId)
+      const firstNote =
+        agg?.firstNote?.text || progress.questionNotes[String(q.canonicalId)]?.text?.trim() || ''
+      const reviewNote = agg?.reviewNote?.text ?? ''
+      const mistakeAnnotationText = agg?.mistakeAnnotation?.text ?? ''
+      const hasAnyNote = Boolean(firstNote || reviewNote || mistakeAnnotationText)
+
       const st = stats.get(q.canonicalId)
       const isWrong = Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
       const starred = Boolean(progress.starredQuestions?.[String(q.canonicalId)]?.starred)
-      const include = scope === 'notes' ? Boolean(note) : Boolean(note) || isWrong
+      const include = scope === 'notes' ? hasAnyNote : hasAnyNote || isWrong
       if (!include) continue
 
-      const primaryKpId = q.kpIds.find((id) => kpById.has(id))
+      const primaryKpId = getPrimaryKnowledgePointId(pack, q, kpById)
       const kp = primaryKpId !== undefined ? kpById.get(primaryKpId) ?? null : null
+      const groupLabel = kp?.group || '其他专题'
       const statusLabel =
         st?.latestOutcome === 'wrong'
           ? '错选待修'
@@ -97,10 +185,15 @@ export function buildNotesMarkdownHandbook(opts: {
 
       picked.push({
         q,
-        note,
+        firstNote,
+        reviewNote,
+        mistakeAnnotationText,
+        hasAnyNote,
         starred,
         statusLabel,
         kp,
+        groupLabel,
+        groupOrder: groupOrder.get(groupLabel) ?? Number.MAX_SAFE_INTEGER,
         order: kp ? (kpOrder.get(kp.id) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER,
       })
     }
@@ -108,7 +201,7 @@ export function buildNotesMarkdownHandbook(opts: {
     if (picked.length === 0) continue
 
     subjectCount += 1
-    picked.sort((a, b) => a.order - b.order || a.q.id - b.q.id)
+    picked.sort((a, b) => a.groupOrder - b.groupOrder || a.order - b.order || a.q.id - b.q.id)
 
     const lines: string[] = [`## ${pack.subject.name}（共 ${picked.length} 题）`, '']
     let currentGroup = ''
@@ -116,13 +209,12 @@ export function buildNotesMarkdownHandbook(opts: {
 
     for (const item of picked) {
       questionCount += 1
-      if (item.note) noteCount += 1
+      if (item.hasAnyNote) noteCount += 1
 
-      const groupLabel = item.kp?.group || '其他专题'
-      if (groupLabel !== currentGroup) {
-        currentGroup = groupLabel
+      if (item.groupLabel !== currentGroup) {
+        currentGroup = item.groupLabel
         currentKpHeading = ''
-        lines.push(`### ${groupLabel}`, '')
+        lines.push(`### ${item.groupLabel}`, '')
       }
 
       const kpHeading = formatKpHeading(item.kp)
@@ -143,12 +235,26 @@ export function buildNotesMarkdownHandbook(opts: {
         `- **参考答案**：${formatCorrectAnswer(item.q.correctOptionIds, item.q.acceptedAnswerSets)}`,
       )
 
-      if (item.note) {
-        const quoted = item.note
+      if (item.firstNote) {
+        const quoted = item.firstNote
           .split(/\r?\n/)
-          .map((l) => `> ${l}`)
+          .map((l) => `  > ${l}`)
           .join('\n')
-        lines.push(`- **我的笔记**：\n${quoted}`)
+        lines.push(`- **首次提交笔记（只读）**：\n${quoted}`)
+      }
+      if (item.reviewNote) {
+        const quoted = item.reviewNote
+          .split(/\r?\n/)
+          .map((l) => `  > ${l}`)
+          .join('\n')
+        lines.push(`- **复盘补记**：\n${quoted}`)
+      }
+      if (item.mistakeAnnotationText) {
+        const formatted = item.mistakeAnnotationText
+          .split(/\r?\n/)
+          .map((l, idx) => (idx === 0 ? l : `  ${l}`))
+          .join('\n')
+        lines.push(`- **错因标注**：${formatted}`)
       }
       if (item.q.notice) {
         lines.push(`- **⚠️ ${item.q.notice.label}**：${item.q.notice.detail}`)

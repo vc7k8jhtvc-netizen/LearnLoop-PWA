@@ -3,6 +3,7 @@ const CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__'
 const DATA_CACHE_NAME = 'learnloop-pwa-data-__DATA_STAMP__'
 const MEDIA_CACHE_NAME = 'learnloop-pwa-media-v1'
 const MAX_MEDIA_CACHE_ENTRIES = 200
+const NAVIGATE_TIMEOUT_MS = 3500
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -16,6 +17,8 @@ const CORE_ASSETS = [
 const DATA_ASSETS = /*__DATA_ASSETS__*/ []
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
+
+let trimMediaCacheInFlight = null
 
 function offlineResponse(isNavigate = false) {
   if (isNavigate) {
@@ -32,6 +35,41 @@ function offlineResponse(isNavigate = false) {
     status: 503,
     statusText: 'Service Unavailable',
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  })
+}
+
+function isCacheableResponse(res) {
+  return Boolean(res && res.status === 200 && res.type === 'basic' && !res.redirected)
+}
+
+function resolveAssetUrl(asset) {
+  try {
+    if (self.location && self.location.href) {
+      return new URL(asset, self.location.href).href
+    }
+  } catch {
+    // Fall back to raw asset string
+  }
+  return asset
+}
+
+async function fetchForPrecache(asset) {
+  const req = new Request(resolveAssetUrl(asset), { cache: 'reload' })
+  const res = await fetch(req)
+  if (!res.ok) {
+    throw new Error(`Precache failed for ${asset}: HTTP ${res.status}`)
+  }
+  return res
+}
+
+function fetchWithTimeout(request, timeoutMs) {
+  if (typeof AbortController !== 'function') {
+    return fetch(request)
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  return fetch(request, { signal: controller.signal }).finally(() => {
+    clearTimeout(timer)
   })
 }
 
@@ -59,11 +97,27 @@ function isDataPath(pathname) {
   return pathname.includes('/data/')
 }
 
-async function trimMediaCache(cache, maxEntries = MAX_MEDIA_CACHE_ENTRIES) {
-  const keys = await cache.keys()
-  if (keys.length <= maxEntries) return
-  const excess = keys.length - maxEntries
-  await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)))
+function trimMediaCache(cache, maxEntries = MAX_MEDIA_CACHE_ENTRIES) {
+  if (trimMediaCacheInFlight) return trimMediaCacheInFlight
+  trimMediaCacheInFlight = (async () => {
+    const keys = await cache.keys()
+    if (keys.length <= maxEntries) return
+    const excess = keys.length - maxEntries
+    await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)))
+  })().finally(() => {
+    trimMediaCacheInFlight = null
+  })
+  return trimMediaCacheInFlight
+}
+
+async function precacheAppShell() {
+  const cache = await caches.open(CACHE_NAME)
+  await Promise.all(
+    APP_SHELL_ASSETS.map(async (asset) => {
+      const res = await fetchForPrecache(asset)
+      await cache.put(asset, res)
+    }),
+  )
 }
 
 async function precacheDataPacks() {
@@ -74,24 +128,32 @@ async function precacheDataPacks() {
       // Static same-origin public assets only; ignoreVary prevents Vary: Accept-Encoding misses
       const existing = await dataCache.match(asset, { ignoreVary: true })
       if (!existing) {
-        await dataCache.add(asset)
+        const res = await fetchForPrecache(asset)
+        await dataCache.put(asset, res)
       }
     }),
   )
 }
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  const data = event.data
+  if (!data || typeof data !== 'object') return
+  if (data.type === 'SKIP_WAITING') {
     self.skipWaiting()
+  } else if (data.type === 'EVICT_DATA_CACHE' && typeof data.url === 'string' && data.url) {
+    const evictPromise = caches
+      .open(DATA_CACHE_NAME)
+      .then((cache) => cache.delete(data.url, { ignoreVary: true }))
+      .catch(() => {})
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(evictPromise)
+    }
   }
 })
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    Promise.all([
-      caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_ASSETS)),
-      precacheDataPacks(),
-    ]).then(() => {
+    Promise.all([precacheAppShell(), precacheDataPacks()]).then(() => {
       // Only skip waiting automatically on first install (no active controller) to prevent
       // tearing manifest/pack versions for already-open tabs during release upgrades.
       if (!self.registration || !self.registration.active) {
@@ -109,7 +171,11 @@ self.addEventListener('activate', (event) => {
         Promise.all(
           keys
             .filter(
-              (k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME && k !== MEDIA_CACHE_NAME,
+              (k) =>
+                k.startsWith(CACHE_PREFIX) &&
+                k !== CACHE_NAME &&
+                k !== DATA_CACHE_NAME &&
+                k !== MEDIA_CACHE_NAME,
             )
             .map((k) => caches.delete(k)),
         ),
@@ -126,13 +192,16 @@ self.addEventListener('fetch', (event) => {
   // Never intercept cross-origin API calls (e.g., api.github.com)
   if (url.origin !== self.location.origin) return
 
-  // Navigation requests: network-first, fallback to cached index.html for offline boot
+  // Navigation requests: network-first with timeout & 5xx fallback to cached index.html
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetchWithTimeout(request, NAVIGATE_TIMEOUT_MS)
         .then((res) => {
+          if (res.status >= 500) {
+            throw new Error(`Navigation server error: HTTP ${res.status}`)
+          }
           const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || ''
-          if (res.ok && !res.redirected && (!ct || ct.toLowerCase().includes('text/html'))) {
+          if (isCacheableResponse(res) && (!ct || ct.toLowerCase().includes('text/html'))) {
             const clone = res.clone()
             event.waitUntil(
               caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone)),
@@ -166,7 +235,7 @@ self.addEventListener('fetch', (event) => {
           }
           return fetch(request)
             .then((res) => {
-              if (res.ok && !res.redirected) {
+              if (isCacheableResponse(res)) {
                 const clone = res.clone()
                 event.waitUntil(
                   cache.put(request, clone).then(() => trimMediaCache(cache)),
@@ -193,7 +262,7 @@ self.addEventListener('fetch', (event) => {
           }
           return fetch(request)
             .then((res) => {
-              if (res.ok && !res.redirected) {
+              if (isCacheableResponse(res)) {
                 const clone = res.clone()
                 event.waitUntil(cache.put(request, clone))
               }
@@ -213,7 +282,7 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached
         return fetch(request)
           .then((res) => {
-            if (res.ok && !res.redirected) {
+            if (isCacheableResponse(res)) {
               const clone = res.clone()
               event.waitUntil(cache.put(request, clone))
             }

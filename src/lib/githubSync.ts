@@ -62,11 +62,19 @@ export class GitHubSyncError extends Error {
  * Classifies whether a sync failure is transient (offline/network/rate-limit/5xx/409)
  * and eligible for automatic backoff retry, versus permanent (auth/passphrase/plaintext/config).
  */
+const PERMANENT_CRYPTO_ERROR_PATTERN =
+  /口令|密文|加密参数|加密数据|数据格式损坏|安全限制|不支持 Web Crypto|不支持 Gzip|密钥派生迭代次数/
+
 export function isRetryableSyncError(err: unknown): boolean {
   if (err instanceof RemotePlaintextError) return false
   if (err instanceof GitHubSyncError) return err.retryable
   if (err instanceof TypeError) return true
-  return false
+  if (err instanceof Error && err.name === 'AbortError') return true
+  if (err instanceof Error && PERMANENT_CRYPTO_ERROR_PATTERN.test(err.message)) {
+    return false
+  }
+  // Treat unknown local/runtime errors as retryable so they never trip permanent cloud circuit breaker
+  return true
 }
 
 export function getSyncRetryAfterMs(err: unknown): number | undefined {
@@ -470,7 +478,11 @@ async function fetchRemoteProgress(
       decrypted = await decryptProgress(parsedJson, credentials.syncPassphrase)
     } catch (err) {
       if (getMatchingRemoteCache(cacheKey)) remoteCache = null
-      throw err
+      throw err instanceof GitHubSyncError
+        ? err
+        : new GitHubSyncError(err instanceof Error ? err.message : '远端数据解密失败', {
+            retryable: false,
+          })
     }
     const rawCanonical = canonicalProgressFingerprint(decrypted)
     if (typeof data.sha === 'string' && data.sha) {
@@ -526,7 +538,16 @@ async function putRemoteProgress(
   const filePath = normalizeGitHubPath(settings.githubPath)
 
   // Always encrypt progress on the client before uploading to GitHub
-  const encryptedEnvelope = await encryptProgress(progress, credentials.syncPassphrase)
+  let encryptedEnvelope: Awaited<ReturnType<typeof encryptProgress>>
+  try {
+    encryptedEnvelope = await encryptProgress(progress, credentials.syncPassphrase)
+  } catch (err) {
+    throw err instanceof GitHubSyncError
+      ? err
+      : new GitHubSyncError(err instanceof Error ? err.message : '进度加密失败', {
+          retryable: false,
+        })
+  }
   const serialized = JSON.stringify(encryptedEnvelope, null, 2) + '\n'
   const body: Record<string, unknown> = {
     message: `sync: encrypted progress ${formatBeijingTimestamp(now)}`,

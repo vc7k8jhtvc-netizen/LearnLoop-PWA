@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   clearPackCache,
+  computeShortSha256,
+  loadManifest,
   loadSubjectPack,
   validateManifest,
   validateSubjectPack,
@@ -66,6 +68,7 @@ describe('packLoader validation and integrity recovery', () => {
   afterEach(() => {
     clearPackCache()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('rejects unsafe subject file paths in manifest validation', () => {
@@ -92,7 +95,7 @@ describe('packLoader validation and integrity recovery', () => {
     }
   })
 
-  it('rejects questions missing explanation, sourceLabel, or valid option entries', () => {
+  it('rejects questions missing explanation, sourceLabel, duplicate options, or invalid choice answer counts', () => {
     const missingExpl = makeValidPack()
     delete (missingExpl.questions[0] as unknown as Record<string, unknown>).explanation
     expect(() => validateSubjectPack(missingExpl)).toThrow(/格式错误/)
@@ -100,6 +103,27 @@ describe('packLoader validation and integrity recovery', () => {
     const badOption = makeValidPack()
     badOption.questions[0].options = [{ id: '', text: '无ID选项' }]
     expect(() => validateSubjectPack(badOption)).toThrow(/格式错误/)
+
+    const dupOption = makeValidPack()
+    dupOption.questions[0].options = [
+      { id: 'A', text: '选项1' },
+      { id: 'a', text: '选项2' },
+    ]
+    expect(() => validateSubjectPack(dupOption)).toThrow(/格式错误/)
+
+    const singleWithTwoAnswers = makeValidPack()
+    singleWithTwoAnswers.questions[0].correctOptionIds = ['A', 'B']
+    expect(() => validateSubjectPack(singleWithTwoAnswers)).toThrow(/格式错误/)
+
+    const multiWithOneAnswer = makeValidPack()
+    multiWithOneAnswer.questions[0].type = 'multiple_choice'
+    multiWithOneAnswer.questions[0].correctOptionIds = ['A']
+    expect(() => validateSubjectPack(multiWithOneAnswer)).toThrow(/格式错误/)
+
+    const multiWithDupAnswers = makeValidPack()
+    multiWithDupAnswers.questions[0].type = 'multiple_choice'
+    multiWithDupAnswers.questions[0].correctOptionIds = ['A', 'a']
+    expect(() => validateSubjectPack(multiWithDupAnswers)).toThrow(/格式错误/)
   })
 
   it('retries once with cache: reload on SHA mismatch and throws if integrity still fails', async () => {
@@ -145,6 +169,74 @@ describe('packLoader validation and integrity recovery', () => {
     await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(
       /完整性校验失败/,
     )
+  })
+
+  it('evicts DATA_CACHE_NAME and notifies SW controller on SHA mismatch even when cachedBuf is null', async () => {
+    const staleText = JSON.stringify({ ...makeValidPack(), baseline: 'poisoned' })
+    const expectedSubject: ManifestSubject = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: 'deadbeef1234',
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+    const manifestJson = JSON.stringify({
+      schemaVersion: 1,
+      updatedAt: '2026-11-30',
+      subjects: [expectedSubject],
+    })
+
+    const cacheDelete = vi.fn(async () => true)
+    const cacheMatch = vi.fn(async () => undefined)
+    const cachePut = vi.fn(async () => {})
+    const cachesOpen = vi.fn(async () => ({
+      match: cacheMatch,
+      put: cachePut,
+      delete: cacheDelete,
+    }))
+    const postMessage = vi.fn()
+
+    vi.stubGlobal('location', { href: 'https://example.github.io/LearnLoop-PWA/' })
+    vi.stubGlobal('caches', { open: cachesOpen })
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        controller: { postMessage },
+      },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL) => {
+        if (String(url).includes('manifest.json')) {
+          return new Response(manifestJson, { status: 200 })
+        }
+        return new Response(staleText, { status: 200 })
+      }),
+    )
+
+    await loadManifest()
+    await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(
+      /完整性校验失败/,
+    )
+
+    const expectedFullUrl = 'https://example.github.io/LearnLoop-PWA/data/fire_technical.json'
+    expect(cacheDelete).toHaveBeenCalledWith(expectedFullUrl, { ignoreVary: true })
+    expect(postMessage).toHaveBeenCalledWith({
+      type: 'EVICT_DATA_CACHE',
+      url: expectedFullUrl,
+    })
+  })
+
+  it('warns via console.warn when crypto.subtle is unavailable', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal('crypto', {})
+    const sha = await computeShortSha256(new TextEncoder().encode('hello'))
+    expect(sha).toBeNull()
+    expect(warnSpy).toHaveBeenCalledTimes(1)
   })
 
   it('normalizes CRLF to LF before SHA-256 check and deduplicates concurrent fetches', async () => {

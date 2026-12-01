@@ -52,11 +52,11 @@ describe('buildReviewPrompt', () => {
           outcome: 'omission',
           earnedScore: 1,
           maxScore: 2,
-          note: '不确定 E 是否属于强制条款，所以没敢选。',
+          note: '不确定 E 是否属于强制条款，所以没敢选。\n第二行补充说明。',
           reviewNote: '复盘后确认 E 属于强制条款。',
           mistakeAnnotation: {
             reasons: ['concept_unclear'],
-            note: '没有把条文强制性和推荐性分开。',
+            note: '没有把条文强制性和推荐性分开。\n需要重新背诵第5.1条。',
             updatedAt: 123,
           },
         },
@@ -69,7 +69,9 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('2023年真题 第92题')
     expect(prompt).toContain('少选（1/2分）')
     expect(prompt).toContain('参考答案**：ACE')
-    expect(prompt).toContain('不确定 E 是否属于强制条款')
+    expect(prompt).toContain('  > 不确定 E 是否属于强制条款，所以没敢选。\n  > 第二行补充说明。')
+    expect(prompt).toContain('  > 复盘后确认 E 属于强制条款。')
+    expect(prompt).toContain('- **错因标注**：概念未掌握；没有把条文强制性和推荐性分开。\n  需要重新背诵第5.1条。')
     expect(prompt).toContain('第80讲 应急预案编制与演练（P320–P325）')
     expect(prompt).toContain('待核实')
     expect(prompt).toContain('首次提交笔记（只读）')
@@ -127,10 +129,14 @@ describe('buildReviewPrompt', () => {
           historyStat: stat,
         },
       ],
+      scopeLabel: '第 1–30 题（共 45 题）',
     })
     expect(prompt).toContain('存疑待复查')
     expect(prompt).toContain('累计作答 4 次')
     expect(prompt).toContain('横向对比')
+    // No nested duplicate parentheses when scopeLabel already carries count
+    expect(prompt).toContain('来源：模考｜第 1–30 题（共 45 题）')
+    expect(prompt).not.toContain('（第 1–30 题（共 45 题）')
 
     const items = Array.from({ length: 45 }, (_, i) => i + 1)
     const b1 = sliceReviewBatch(items, 0, 30)
@@ -140,5 +146,10 @@ describe('buildReviewPrompt', () => {
     expect(b2.batch).toHaveLength(15)
     expect(b2.totalBatches).toBe(2)
     expect(b2.scopeLabel).toBe('第 31–45 题（共 45 题）')
+
+    // Non-finite batchIndex / batchSize guard (P2-10)
+    const safeNan = sliceReviewBatch(items, Number.NaN, Number.POSITIVE_INFINITY)
+    expect(safeNan.batch).toHaveLength(30)
+    expect(safeNan.start).toBe(1)
   })
 })

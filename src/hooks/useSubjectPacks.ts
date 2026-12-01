@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
 import { clearPackCache, loadManifest, loadSubjectPack } from '../lib/packLoader'
-import { getSwStatus, registerAppServiceWorker, subscribeSwStatus } from '../lib/swRegister'
+import {
+  getSwStatus,
+  hasInstallingServiceWorker,
+  registerAppServiceWorker,
+  subscribeSwStatus,
+} from '../lib/swRegister'
 import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 
 export interface UseSubjectPacksOptions {
@@ -85,6 +90,7 @@ export function useSubjectPacks({
     let cancelled = false
     let idleKind: 'idle' | 'timeout' | null = null
     let idleId: number | null = null
+    let extraDelayId: number | null = null
 
     const waitForSwReadyOrFail = async (): Promise<void> => {
       if (!import.meta.env.PROD) return
@@ -181,19 +187,50 @@ export function useSubjectPacks({
       const remaining = manifest.subjects.filter((s) => s.code !== primarySubject?.code)
       if (remaining.length === 0) return
 
-      scheduleIdle(() => {
+      let shouldDelayForInstallingSw = false
+      if (
+        typeof navigator !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        !navigator.serviceWorker.controller
+      ) {
+        if (hasInstallingServiceWorker()) {
+          shouldDelayForInstallingSw = true
+        } else if (typeof navigator.serviceWorker.getRegistration === 'function') {
+          try {
+            const reg = await navigator.serviceWorker.getRegistration()
+            shouldDelayForInstallingSw = Boolean(reg?.installing)
+          } catch {
+            shouldDelayForInstallingSw = false
+          }
+        }
+      }
+      if (cancelled) return
+
+      const startIdleLoad = () => {
         if (cancelled) return
-        void Promise.all(
-          remaining.map((s) =>
-            loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled }),
-          ),
-        )
-      })
+        scheduleIdle(() => {
+          if (cancelled) return
+          void Promise.all(
+            remaining.map((s) =>
+              loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled }),
+            ),
+          )
+        })
+      }
+
+      if (shouldDelayForInstallingSw) {
+        extraDelayId = window.setTimeout(startIdleLoad, 2500)
+      } else {
+        startIdleLoad()
+      }
     }
 
     void loadPacks()
     return () => {
       cancelled = true
+      if (extraDelayId !== null) {
+        window.clearTimeout(extraDelayId)
+      }
       if (idleId !== null) {
         const win = window as Window & { cancelIdleCallback?: (id: number) => void }
         if (idleKind === 'idle' && typeof win.cancelIdleCallback === 'function') {

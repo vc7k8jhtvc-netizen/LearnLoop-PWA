@@ -60,6 +60,7 @@
   --selected-hover: #e0e7ff;
   --selected-border: #6366f1;
 
+  --ok: #34d399;
   --correct: #047857;
   --correct-solid: #047857;
   --correct-bg: #ecfdf5;
@@ -88,16 +89,23 @@
   --radius-lg: 18px;
   --radius-xl: 24px;
 
+  /* Z-index layers */
+  --z-sticky: 40;
+  --z-drawer: 60;
+  --z-modal: 80;
+  --z-lightbox: 90;
+  --z-toast: 100;
+
   --reading-scale: 1;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
 }
 
 :root[data-font-scale="large"] {
-  --reading-scale: 1.1;
+  --reading-scale: 1.12;
 }
 
 :root[data-font-scale="xlarge"] {
-  --reading-scale: 1.22;
+  --reading-scale: 1.24;
 }
 
 :root[data-theme="dark"] {

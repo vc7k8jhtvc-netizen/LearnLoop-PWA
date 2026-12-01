@@ -203,7 +203,7 @@ export function ResultExplanationPanel({
 
         {linkedKps.length > 0 && (
           <>
-            <div className="kpChipsBlock" aria-label="关联讲义考点">
+            <div className="kpChipsBlock" role="group" aria-label="关联讲义考点">
               {linkedKps.map((kp) => {
                 const pages =
                   kp.pageStart !== null

@@ -13,6 +13,7 @@ export interface UsePracticeTimerOptions {
 }
 
 const CHECKPOINT_INTERVAL_MS = 60_000
+const MAX_TICK_DELTA_MS = 30_000
 
 /**
  * Visibility-aware study & mock exam timer:
@@ -37,10 +38,9 @@ export function usePracticeTimer({
 
   const baseElapsedRef = useRef<number>(initialElapsedMs)
   const activeStartRef = useRef<number | null>(null)
+  const lastTickAtRef = useRef<number>(Date.now())
   const lastPersistedAtRef = useRef<number>(Date.now())
   const lastPersistedValueRef = useRef<number>(initialElapsedMs)
-  const runIdRef = useRef(runId)
-  runIdRef.current = runId
 
   const onPersistRef = useRef(onPersistElapsed)
   onPersistRef.current = onPersistElapsed
@@ -53,9 +53,11 @@ export function usePracticeTimer({
 
   // Reset timer state when switching runs or when run settles
   useEffect(() => {
+    const now = Date.now()
     baseElapsedRef.current = initialElapsedMs
     lastPersistedValueRef.current = initialElapsedMs
-    lastPersistedAtRef.current = Date.now()
+    lastPersistedAtRef.current = now
+    lastTickAtRef.current = now
     setElapsedMs(initialElapsedMs)
     setDisplayMode(hasLimit ? 'countdown' : 'elapsed')
 
@@ -71,7 +73,7 @@ export function usePracticeTimer({
     }
 
     if (!isSettled && (typeof document === 'undefined' || document.visibilityState === 'visible')) {
-      activeStartRef.current = Date.now()
+      activeStartRef.current = now
     } else {
       activeStartRef.current = null
     }
@@ -80,18 +82,28 @@ export function usePracticeTimer({
   // Sync upward if a remote merge advances stored elapsedMs
   useEffect(() => {
     if (isSettled) return
+    const now = Date.now()
     const current =
       activeStartRef.current !== null
-        ? baseElapsedRef.current + Math.max(0, Date.now() - activeStartRef.current)
+        ? baseElapsedRef.current + Math.max(0, now - activeStartRef.current)
         : baseElapsedRef.current
     if (initialElapsedMs > current + 2000) {
       baseElapsedRef.current = initialElapsedMs
+      lastPersistedValueRef.current = Math.max(lastPersistedValueRef.current, initialElapsedMs)
+      lastPersistedAtRef.current = now
       if (activeStartRef.current !== null) {
-        activeStartRef.current = Date.now()
+        activeStartRef.current = now
+        lastTickAtRef.current = now
+      }
+      if (hasLimit && limitMs > 0) {
+        const rem = Math.max(0, limitMs - initialElapsedMs)
+        if (rem <= 30 * 60_000) reminded30Ref.current = true
+        if (rem <= 10 * 60_000) reminded10Ref.current = true
+        if (rem <= 0) reminded0Ref.current = true
       }
       setElapsedMs(initialElapsedMs)
     }
-  }, [initialElapsedMs, isSettled])
+  }, [initialElapsedMs, isSettled, hasLimit, limitMs])
 
   const readLiveElapsedMs = useCallback((): number => {
     if (activeStartRef.current === null) return baseElapsedRef.current
@@ -99,12 +111,14 @@ export function usePracticeTimer({
   }, [])
 
   const getLatestElapsedMs = useCallback((): number => {
+    const now = Date.now()
     const latest = Math.round(readLiveElapsedMs())
     baseElapsedRef.current = latest
     lastPersistedValueRef.current = Math.max(lastPersistedValueRef.current, latest)
-    lastPersistedAtRef.current = Date.now()
+    lastPersistedAtRef.current = now
+    lastTickAtRef.current = now
     if (!isSettled && activeStartRef.current !== null) {
-      activeStartRef.current = Date.now()
+      activeStartRef.current = now
     }
     return latest
   }, [isSettled, readLiveElapsedMs])
@@ -112,10 +126,14 @@ export function usePracticeTimer({
   useEffect(() => {
     if (isSettled) return
 
+    const effectRunId = runId
+
     const pauseAndPersist = () => {
+      const now = Date.now()
       const latest = Math.round(readLiveElapsedMs())
       baseElapsedRef.current = latest
       activeStartRef.current = null
+      lastTickAtRef.current = now
       setElapsedMs(latest)
       const shouldPersist =
         lastPersistedValueRef.current === 0
@@ -123,14 +141,16 @@ export function usePracticeTimer({
           : latest - lastPersistedValueRef.current >= 250
       if (shouldPersist) {
         lastPersistedValueRef.current = latest
-        lastPersistedAtRef.current = Date.now()
-        onPersistRef.current(runIdRef.current, latest)
+        lastPersistedAtRef.current = now
+        onPersistRef.current(effectRunId, latest)
       }
     }
 
     const resumeTimer = () => {
       if (activeStartRef.current === null) {
-        activeStartRef.current = Date.now()
+        const now = Date.now()
+        activeStartRef.current = now
+        lastTickAtRef.current = now
       }
     }
 
@@ -161,17 +181,29 @@ export function usePracticeTimer({
 
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      resumeTimer()
+      const now = Date.now()
+      if (activeStartRef.current === null) {
+        activeStartRef.current = now
+        lastTickAtRef.current = now
+      } else {
+        const tickDelta = now - lastTickAtRef.current
+        if (tickDelta > MAX_TICK_DELTA_MS) {
+          // Guard against system sleep/suspend without visibilitychange firing
+          baseElapsedRef.current += Math.max(0, lastTickAtRef.current - activeStartRef.current)
+          activeStartRef.current = now
+        }
+        lastTickAtRef.current = now
+      }
       const latest = Math.round(readLiveElapsedMs())
       setElapsedMs(latest)
       checkReminders(latest)
       if (
-        Date.now() - lastPersistedAtRef.current >= CHECKPOINT_INTERVAL_MS &&
+        now - lastPersistedAtRef.current >= CHECKPOINT_INTERVAL_MS &&
         latest > lastPersistedValueRef.current
       ) {
         lastPersistedValueRef.current = latest
-        lastPersistedAtRef.current = Date.now()
-        onPersistRef.current(runIdRef.current, latest)
+        lastPersistedAtRef.current = now
+        onPersistRef.current(effectRunId, latest)
       }
     }, 1000)
 
@@ -181,7 +213,7 @@ export function usePracticeTimer({
       window.removeEventListener('pagehide', pauseAndPersist)
       pauseAndPersist()
     }
-  }, [isSettled, hasLimit, limitMs, readLiveElapsedMs])
+  }, [runId, isSettled, hasLimit, limitMs, readLiveElapsedMs])
 
   const toggleDisplayMode = useCallback(() => {
     setDisplayMode((prev) => {

@@ -11,7 +11,8 @@ export function normalizeOptionIds(ids: readonly string[] | undefined | null): s
   if (!ids || ids.length === 0) return []
   const unique = new Set<string>()
   for (const id of ids) {
-    const cleaned = String(id).trim().toUpperCase()
+    if (typeof id !== 'string') continue
+    const cleaned = id.trim().toUpperCase()
     if (cleaned) unique.add(cleaned)
   }
   return Array.from(unique).sort()

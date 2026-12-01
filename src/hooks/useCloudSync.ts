@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
-import { AutoSyncScheduler, getSyncVisualMeta } from '../lib/autoSync'
+import { AutoSyncScheduler, getSyncVisualMeta, type AutoSyncTrigger } from '../lib/autoSync'
 import { isValidSyncPassphrase } from '../lib/crypto'
 import {
+  GitHubSyncError,
   RemotePlaintextError,
   clearGitHubSyncCache,
   getSyncRetryAfterMs,
   isRetryableSyncError,
   syncWithGitHub,
 } from '../lib/githubSync'
+
+function isNetworkOrAbortError(err: unknown): boolean {
+  if (err instanceof TypeError) return true
+  if (err instanceof Error && err.name === 'AbortError') return true
+  if (err instanceof GitHubSyncError && err.retryable && err.status === undefined) {
+    return true
+  }
+  return false
+}
 import { canonicalProgressFingerprint, mergeProgress } from '../lib/merge'
 import { saveProgress } from '../lib/storage'
 import type {
@@ -62,6 +72,7 @@ export function useCloudSync({
 
   const syncingRef = useRef(false)
   const syncConfigEpochRef = useRef(0)
+  const progressResetEpochRef = useRef(0)
   const pendingResyncRef = useRef<{ silent: boolean } | null>(null)
   const lastSyncedFingerprintRef = useRef<string | null>(null)
   const lastSilentErrorMsgRef = useRef<string | null>(null)
@@ -69,7 +80,12 @@ export function useCloudSync({
   const autoSyncRef = useRef<AutoSyncScheduler | null>(null)
 
   const runSync = useCallback(
-    async (silent = false, allowPlaintextMigration = false, chainDepth = 0): Promise<void> => {
+    async (
+      silent = false,
+      allowPlaintextMigration = false,
+      chainDepth = 0,
+      trigger?: AutoSyncTrigger,
+    ): Promise<void> => {
       const creds = syncCredsRef.current
       if (!hasValidSyncCredentials(creds)) {
         if (!silent) {
@@ -94,6 +110,7 @@ export function useCloudSync({
       }
       autoSyncRef.current?.onSyncStarted()
       const syncEpoch = syncConfigEpochRef.current
+      const resetEpoch = progressResetEpochRef.current
       syncingRef.current = true
       setSyncing(true)
       setSyncError(false)
@@ -103,11 +120,38 @@ export function useCloudSync({
         const result = await syncWithGitHub(progressRef.current, settingsRef.current, creds, {
           allowPlaintextMigration,
         })
+        // Discard stale sync result if progress was reset or sync config changed while in flight
+        if (
+          progressResetEpochRef.current !== resetEpoch ||
+          syncConfigEpochRef.current !== syncEpoch
+        ) {
+          const wasReset = progressResetEpochRef.current !== resetEpoch
+          autoSyncRef.current?.onSyncCancelled({ keepDirty: !wasReset })
+          setSyncPending(wasReset ? false : (autoSyncRef.current?.isDirty() ?? true))
+          return
+        }
+
         // Re-merge with latest progressRef to preserve any local edits made while sync was in flight
         const mergedLatest = mergeProgress(progressRef.current, result.progress)
         progressRef.current = mergedLatest
         setProgress(mergedLatest)
-        await saveProgress(mergedLatest)
+
+        // Isolate local storage write failures from cloud sync failures so local I/O errors
+        // never trip the permanent cloud sync circuit breaker
+        try {
+          await saveProgress(mergedLatest)
+        } catch (saveErr) {
+          if (progressResetEpochRef.current !== resetEpoch) {
+            autoSyncRef.current?.onSyncCancelled({ keepDirty: false })
+            setSyncPending(false)
+            return
+          }
+          autoSyncRef.current?.onSyncCancelled({ keepDirty: true })
+          setSyncPending(autoSyncRef.current?.isDirty() ?? true)
+          const msg = saveErr instanceof Error ? saveErr.message : '本地保存同步进度失败'
+          notify(msg, 'error')
+          return
+        }
         syncSucceeded = true
 
         reconcileActiveRouteAfterMerge(mergedLatest, '其他设备')
@@ -125,7 +169,9 @@ export function useCloudSync({
         if (configUnchanged && stillDirty && chainDepth === 0) {
           pendingResyncRef.current = pendingResyncRef.current ?? { silent: true }
         }
-        const willChainResync = Boolean(pendingResyncRef.current) && syncSucceeded && chainDepth < 1
+        const pendingQueued = pendingResyncRef.current
+        const willChainResync =
+          Boolean(pendingQueued) && syncSucceeded && (chainDepth < 1 || !pendingQueued!.silent)
         autoSyncRef.current?.onSyncSucceeded({
           pushed: result.pushed,
           stillDirty,
@@ -142,6 +188,15 @@ export function useCloudSync({
           notify(result.summary, result.upgradedFromPlaintext ? 'info' : 'success')
         }
       } catch (err) {
+        if (
+          progressResetEpochRef.current !== resetEpoch ||
+          syncConfigEpochRef.current !== syncEpoch
+        ) {
+          const wasReset = progressResetEpochRef.current !== resetEpoch
+          autoSyncRef.current?.onSyncCancelled({ keepDirty: !wasReset })
+          setSyncPending(wasReset ? false : (autoSyncRef.current?.isDirty() ?? false))
+          return
+        }
         if (err instanceof RemotePlaintextError && !silent && !allowPlaintextMigration) {
           shouldRetryWithPlaintext = window.confirm(
             '检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。',
@@ -149,21 +204,28 @@ export function useCloudSync({
         }
         if (!shouldRetryWithPlaintext) {
           pendingResyncRef.current = null
+          const isHidden =
+            typeof document !== 'undefined' && document.visibilityState === 'hidden'
+          const skipBackoff =
+            (trigger === 'background_flush' || isHidden) && isNetworkOrAbortError(err)
           autoSyncRef.current?.onSyncFailed({
             retryable: isRetryableSyncError(err),
             retryAfterMs: getSyncRetryAfterMs(err),
+            skipBackoff,
           })
           setSyncPending(autoSyncRef.current?.isDirty() ?? false)
-          setSyncError(true)
-          const msg = err instanceof Error ? err.message : '同步失败'
-          if (silent) {
-            if (lastSilentErrorMsgRef.current !== msg) {
-              lastSilentErrorMsgRef.current = msg
-              notify(`自动同步未完成（本地已保存）：${msg}`, 'error')
+          if (!skipBackoff) {
+            setSyncError(true)
+            const msg = err instanceof Error ? err.message : '同步失败'
+            if (silent) {
+              if (lastSilentErrorMsgRef.current !== msg) {
+                lastSilentErrorMsgRef.current = msg
+                notify(`自动同步未完成（本地已保存）：${msg}`, 'error')
+              }
+            } else {
+              lastSilentErrorMsgRef.current = null
+              notify(msg, 'error')
             }
-          } else {
-            lastSilentErrorMsgRef.current = null
-            notify(msg, 'error')
           }
         }
       } finally {
@@ -175,7 +237,7 @@ export function useCloudSync({
         return
       }
       const queued = pendingResyncRef.current
-      if (queued && syncSucceeded && chainDepth < 1) {
+      if (queued && syncSucceeded && (chainDepth < 1 || !queued.silent)) {
         pendingResyncRef.current = null
         await runSync(queued.silent, false, chainDepth + 1)
       } else {
@@ -194,7 +256,14 @@ export function useCloudSync({
     ],
   )
 
-  const runSyncRef = useRef<(silent?: boolean) => Promise<void>>(async () => {})
+  const runSyncRef = useRef<
+    (
+      silent?: boolean,
+      allowPlaintextMigration?: boolean,
+      chainDepth?: number,
+      trigger?: AutoSyncTrigger,
+    ) => Promise<void>
+  >(async () => {})
   runSyncRef.current = runSync
 
   // Full background auto-sync lifecycle: startup pull/push, foreground resume, background flush & online recovery
@@ -203,8 +272,8 @@ export function useCloudSync({
       isEnabled: () =>
         settingsRef.current.autoSyncOnSubmit && hasValidSyncCredentials(syncCredsRef.current),
       isOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
-      onTrigger: () => {
-        void runSyncRef.current(true)
+      onTrigger: (trigger) => {
+        void runSyncRef.current(true, false, 0, trigger)
       },
     })
     autoSyncRef.current = scheduler
@@ -268,6 +337,8 @@ export function useCloudSync({
   )
 
   const onExternalProgressReset = useCallback(() => {
+    progressResetEpochRef.current += 1
+    pendingResyncRef.current = null
     lastSyncedFingerprintRef.current = null
     autoSyncRef.current?.resetDirty()
     setSyncPending(false)

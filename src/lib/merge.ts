@@ -41,8 +41,24 @@ function isFiniteNum(val: unknown): val is number {
   return typeof val === 'number' && Number.isFinite(val)
 }
 
+function isNonNegativeNum(val: unknown): val is number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0
+}
+
 function isStringArray(val: unknown): val is string[] {
   return Array.isArray(val) && val.every((x) => typeof x === 'string')
+}
+
+function sanitizeOptionIds(arr: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of arr) {
+    const trimmed = item.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    out.push(trimmed)
+  }
+  return out
 }
 
 function isPositiveIntArray(val: unknown): val is number[] {
@@ -99,6 +115,9 @@ function cloneSettledRun(run: SettledRun): SettledRun {
       correctOptionIds: [...item.correctOptionIds],
       ...(item.acceptedAnswerSets
         ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) }
+        : {}),
+      ...(item.mistakeAnnotation
+        ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) }
         : {}),
     })),
   }
@@ -325,6 +344,7 @@ function settledRunImmutableKey(run: SettledRun): string {
       earnedScore: it.earnedScore,
       maxScore: it.maxScore,
       note: it.note,
+      noteUpdatedAt: it.noteUpdatedAt,
       flagged: Boolean(it.flagged),
     })),
   })
@@ -544,14 +564,14 @@ export function mergeProgress(
 function validateDraftItem(raw: unknown): DraftItem | null {
   if (!isPlainObject(raw)) return null
   if (!isStringArray(raw.selected) || !isStringArray(raw.excluded)) return null
-  if (typeof raw.note !== 'string' || !isFiniteNum(raw.updatedAt)) return null
-  if (raw.noteUpdatedAt !== undefined && !isFiniteNum(raw.noteUpdatedAt)) return null
+  if (typeof raw.note !== 'string' || !isNonNegativeNum(raw.updatedAt)) return null
+  if (raw.noteUpdatedAt !== undefined && !isNonNegativeNum(raw.noteUpdatedAt)) return null
   if (raw.revealed !== undefined && typeof raw.revealed !== 'boolean') return null
   if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
   return {
-    selected: [...raw.selected],
-    excluded: [...raw.excluded],
+    selected: sanitizeOptionIds(raw.selected),
+    excluded: sanitizeOptionIds(raw.excluded),
     note: raw.note,
     ...(raw.noteUpdatedAt !== undefined ? { noteUpdatedAt: raw.noteUpdatedAt } : {}),
     ...(raw.revealed !== undefined ? { revealed: raw.revealed } : {}),
@@ -578,7 +598,7 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
   ) {
     return null
   }
-  if (!isFiniteNum(raw.createdAt) || !isFiniteNum(raw.updatedAt)) return null
+  if (!isNonNegativeNum(raw.createdAt) || !isNonNegativeNum(raw.updatedAt)) return null
   if (raw.elapsedMs !== undefined && (!isFiniteNum(raw.elapsedMs) || raw.elapsedMs < 0)) return null
   if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) {
     return null
@@ -658,7 +678,9 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   if (!Number.isInteger(raw.questionId) || (raw.questionId as number) <= 0) return null
   if (!Number.isInteger(raw.canonicalId) || (raw.canonicalId as number) <= 0) return null
   if (!isStringArray(raw.selected) || !isStringArray(raw.correctOptionIds)) return null
-  if (raw.correctOptionIds.length === 0) return null
+  const selected = sanitizeOptionIds(raw.selected)
+  const correctOptionIds = sanitizeOptionIds(raw.correctOptionIds)
+  if (correctOptionIds.length === 0) return null
   if (!VALID_OUTCOMES.has(raw.outcome as QuestionOutcome)) return null
   if (
     !isFiniteNum(raw.earnedScore) ||
@@ -666,15 +688,14 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     !isFiniteNum(raw.maxScore) ||
     raw.maxScore <= 0 ||
     raw.earnedScore > raw.maxScore + SCORE_EPSILON ||
-    !isFiniteNum(raw.noteUpdatedAt) ||
-    raw.noteUpdatedAt < 0
+    !isNonNegativeNum(raw.noteUpdatedAt)
   ) {
     return null
   }
   if (
     !isOutcomeConsistentWithScore(
       raw.outcome as QuestionOutcome,
-      raw.selected.length,
+      selected.length,
       raw.earnedScore,
       raw.maxScore,
     )
@@ -689,13 +710,18 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     if (!Array.isArray(raw.acceptedAnswerSets) || !raw.acceptedAnswerSets.every(isStringArray)) {
       return null
     }
-    acceptedAnswerSets = raw.acceptedAnswerSets.map((s) => [...s])
+    const cleanedSets = raw.acceptedAnswerSets
+      .map((s) => sanitizeOptionIds(s))
+      .filter((s) => s.length > 0)
+    if (cleanedSets.length > 0) {
+      acceptedAnswerSets = cleanedSets
+    }
   }
 
   const reviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
   const reviewNoteUpdatedAt =
     reviewNote !== undefined
-      ? isFiniteNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt >= 0
+      ? isNonNegativeNum(raw.reviewNoteUpdatedAt)
         ? raw.reviewNoteUpdatedAt
         : 0
       : undefined
@@ -703,8 +729,8 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   return {
     questionId: raw.questionId as number,
     canonicalId: raw.canonicalId as number,
-    selected: [...raw.selected],
-    correctOptionIds: [...raw.correctOptionIds],
+    selected,
+    correctOptionIds,
     ...(acceptedAnswerSets ? { acceptedAnswerSets } : {}),
     outcome: raw.outcome as QuestionOutcome,
     earnedScore: raw.earnedScore,
@@ -746,9 +772,9 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     typeof raw.skippedCount !== 'number' ||
     !Number.isInteger(raw.skippedCount) ||
     raw.skippedCount < 0 ||
-    !isFiniteNum(raw.startedAt) ||
-    !isFiniteNum(raw.settledAt) ||
-    !isFiniteNum(raw.updatedAt)
+    !isNonNegativeNum(raw.startedAt) ||
+    !isNonNegativeNum(raw.settledAt) ||
+    !isNonNegativeNum(raw.updatedAt)
   ) {
     return null
   }
@@ -883,6 +909,21 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedDeletedIds += 1
   }
 
+  // Normalize cross-collection runId conflicts: deletedRunIds > settledRuns > activeRuns
+  for (const runId of Object.keys(deletedRunIds)) {
+    if (Object.prototype.hasOwnProperty.call(settledRuns, runId)) {
+      delete settledRuns[runId]
+    }
+    if (Object.prototype.hasOwnProperty.call(activeRuns, runId)) {
+      delete activeRuns[runId]
+    }
+  }
+  for (const runId of Object.keys(settledRuns)) {
+    if (Object.prototype.hasOwnProperty.call(activeRuns, runId)) {
+      delete activeRuns[runId]
+    }
+  }
+
   const questionNotes: Record<string, QuestionNoteRecord> = {}
   if (isPlainObject(raw.questionNotes)) {
     for (const [key, val] of Object.entries(raw.questionNotes)) {
@@ -893,7 +934,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         (val.canonicalId as number) > 0 &&
         key === String(val.canonicalId) &&
         typeof val.text === 'string' &&
-        isFiniteNum(val.updatedAt)
+        isNonNegativeNum(val.updatedAt)
       ) {
         questionNotes[key] = {
           canonicalId: val.canonicalId as number,
@@ -918,7 +959,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         (val.canonicalId as number) > 0 &&
         key === String(val.canonicalId) &&
         typeof val.starred === 'boolean' &&
-        isFiniteNum(val.updatedAt)
+        isNonNegativeNum(val.updatedAt)
       ) {
         starredQuestions[key] = {
           canonicalId: val.canonicalId as number,
@@ -937,14 +978,14 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   if (isPlainObject(raw.promptTemplate) && typeof raw.promptTemplate.text === 'string') {
     promptTemplate = {
       text: raw.promptTemplate.text,
-      updatedAt: isFiniteNum(raw.promptTemplate.updatedAt) ? raw.promptTemplate.updatedAt : 0,
+      updatedAt: isNonNegativeNum(raw.promptTemplate.updatedAt) ? raw.promptTemplate.updatedAt : 0,
     }
   }
 
   return {
     progress: {
       schemaVersion: 1,
-      updatedAt: isFiniteNum(raw.updatedAt) ? raw.updatedAt : Date.now(),
+      updatedAt: isNonNegativeNum(raw.updatedAt) ? raw.updatedAt : Date.now(),
       activeRuns,
       settledRuns,
       deletedRunIds,

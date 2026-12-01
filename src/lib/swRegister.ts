@@ -17,6 +17,7 @@ export interface SwRegistrationLike {
   waiting?: SwWorkerLike | null
   active?: unknown
   addEventListener?: (type: string, listener: () => void) => void
+  update?: () => Promise<void> | void
 }
 
 export interface SwContainerLike {
@@ -30,12 +31,22 @@ export interface RegisterSwOptions {
   swUrl?: string
   container?: SwContainerLike | null
   force?: boolean
+  onReload?: () => void
 }
 
 export interface ApplySwUpdateOptions {
   container?: SwContainerLike | null
   onReload?: () => void
+  timeoutMs?: number
 }
+
+export interface CheckSwUpdateOptions {
+  minIntervalMs?: number
+  force?: boolean
+}
+
+const DEFAULT_APPLY_UPDATE_TIMEOUT_MS = 2500
+const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60_000
 
 let currentStatus: SwStatus = { state: 'idle' }
 let inFlightPromise: Promise<SwStatus> | null = null
@@ -43,6 +54,19 @@ let activeRegistration: SwRegistrationLike | null = null
 let observedRegistrations = new WeakSet<object>()
 let observedWorkers = new WeakSet<object>()
 const listeners = new Set<(status: SwStatus) => void>()
+
+let controllerChangeBoundContainer: SwContainerLike | null = null
+let boundControllerChangeHandler: (() => void) | null = null
+let hadInitialController = false
+let globalReloadTriggered = false
+let applyUpdateInProgress = false
+let lastUpdateCheckAt = 0
+
+function defaultReload(): void {
+  if (typeof window !== 'undefined') {
+    window.location.reload()
+  }
+}
 
 function isSameStatus(a: SwStatus, b: SwStatus): boolean {
   if (a.state !== b.state) return false
@@ -70,6 +94,10 @@ export function subscribeSwStatus(listener: (status: SwStatus) => void): () => v
   }
 }
 
+export function hasInstallingServiceWorker(): boolean {
+  return Boolean(activeRegistration?.installing)
+}
+
 export function activateWaitingServiceWorker(): boolean {
   const waiting = activeRegistration?.waiting
   if (waiting && typeof waiting.postMessage === 'function') {
@@ -80,7 +108,8 @@ export function activateWaitingServiceWorker(): boolean {
 }
 
 /**
- * Triggers activation of a waiting Service Worker and reloads once on controllerchange.
+ * Triggers activation of a waiting Service Worker and reloads once on controllerchange,
+ * with a 2500ms fallback timeout to guarantee reload even if controllerchange is missed.
  */
 export function applyServiceWorkerUpdate(opts?: ApplySwUpdateOptions): boolean {
   const container: SwContainerLike | null =
@@ -90,36 +119,100 @@ export function applyServiceWorkerUpdate(opts?: ApplySwUpdateOptions): boolean {
         ? (navigator.serviceWorker as unknown as SwContainerLike)
         : null
 
-  const onReload =
-    opts?.onReload ??
-    (() => {
-      if (typeof window !== 'undefined') {
-        window.location.reload()
-      }
-    })
+  const onReload = opts?.onReload ?? defaultReload
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_APPLY_UPDATE_TIMEOUT_MS
 
   let reloaded = false
-  const handleControllerChange = () => {
-    if (reloaded) return
-    reloaded = true
+  let fallbackTimer: ReturnType<typeof setTimeout> | null = null
+
+  const cleanup = () => {
+    applyUpdateInProgress = false
+    if (fallbackTimer !== null) {
+      clearTimeout(fallbackTimer)
+      fallbackTimer = null
+    }
     if (container && typeof container.removeEventListener === 'function') {
       container.removeEventListener('controllerchange', handleControllerChange)
     }
+  }
+
+  const triggerReloadOnce = () => {
+    if (reloaded || globalReloadTriggered) return
+    reloaded = true
+    globalReloadTriggered = true
+    cleanup()
     onReload()
   }
 
+  const handleControllerChange = () => {
+    triggerReloadOnce()
+  }
+
+  applyUpdateInProgress = true
   if (container && typeof container.addEventListener === 'function') {
     container.addEventListener('controllerchange', handleControllerChange)
   }
 
   const activated = activateWaitingServiceWorker()
   if (!activated) {
-    if (container && typeof container.removeEventListener === 'function') {
-      container.removeEventListener('controllerchange', handleControllerChange)
-    }
+    cleanup()
     return false
   }
+
+  fallbackTimer = setTimeout(() => {
+    triggerReloadOnce()
+  }, timeoutMs)
+
   return true
+}
+
+/**
+ * Throttled, exception-safe Service Worker update probe for foreground visibility resume.
+ */
+export async function checkForServiceWorkerUpdate(
+  opts?: CheckSwUpdateOptions,
+): Promise<boolean> {
+  if (!activeRegistration || typeof activeRegistration.update !== 'function') {
+    return false
+  }
+  const minIntervalMs = opts?.minIntervalMs ?? DEFAULT_UPDATE_CHECK_INTERVAL_MS
+  const now = Date.now()
+  if (!opts?.force && lastUpdateCheckAt > 0 && now - lastUpdateCheckAt < minIntervalMs) {
+    return false
+  }
+  lastUpdateCheckAt = now
+  try {
+    await activeRegistration.update()
+    return true
+  } catch {
+    return false
+  }
+}
+
+function bindGlobalControllerChange(container: SwContainerLike, onReload: () => void): void {
+  if (controllerChangeBoundContainer === container) return
+  if (
+    controllerChangeBoundContainer &&
+    boundControllerChangeHandler &&
+    typeof controllerChangeBoundContainer.removeEventListener === 'function'
+  ) {
+    controllerChangeBoundContainer.removeEventListener(
+      'controllerchange',
+      boundControllerChangeHandler,
+    )
+  }
+  controllerChangeBoundContainer = container
+  hadInitialController = Boolean(container.controller)
+  if (typeof container.addEventListener !== 'function') {
+    boundControllerChangeHandler = null
+    return
+  }
+  boundControllerChangeHandler = () => {
+    if (!hadInitialController || applyUpdateInProgress || globalReloadTriggered) return
+    globalReloadTriggered = true
+    onReload()
+  }
+  container.addEventListener('controllerchange', boundControllerChangeHandler)
 }
 
 function attachInstallingListener(
@@ -187,6 +280,8 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
     })
   }
 
+  bindGlobalControllerChange(container, options?.onReload ?? defaultReload)
+
   const swUrl = options?.swUrl ?? './sw.js'
   const run = (async (): Promise<SwStatus> => {
     try {
@@ -233,10 +328,26 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
 }
 
 export function resetSwStatusForTests(): void {
+  if (
+    controllerChangeBoundContainer &&
+    boundControllerChangeHandler &&
+    typeof controllerChangeBoundContainer.removeEventListener === 'function'
+  ) {
+    controllerChangeBoundContainer.removeEventListener(
+      'controllerchange',
+      boundControllerChangeHandler,
+    )
+  }
   currentStatus = { state: 'idle' }
   inFlightPromise = null
   activeRegistration = null
   observedRegistrations = new WeakSet<object>()
   observedWorkers = new WeakSet<object>()
   listeners.clear()
+  controllerChangeBoundContainer = null
+  boundControllerChangeHandler = null
+  hadInitialController = false
+  globalReloadTriggered = false
+  applyUpdateInProgress = false
+  lastUpdateCheckAt = 0
 }

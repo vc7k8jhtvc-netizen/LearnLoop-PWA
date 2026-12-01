@@ -302,9 +302,31 @@ export class AutoSyncScheduler {
     }
   }
 
-  onSyncFailed(info: { retryable?: boolean; retryAfterMs?: number } = {}): void {
+  onSyncFailed(
+    info: { retryable?: boolean; retryAfterMs?: number; skipBackoff?: boolean } = {},
+  ): void {
     if (this.disposed) return
     this.inFlight = false
+    this.clearAllTimers()
+
+    const retryable = info.retryable ?? true
+    if (!retryable) {
+      const t = this.now()
+      this.consecutiveFailures += 1
+      const exp = Math.min(30, this.consecutiveFailures - 1)
+      const expDelay = Math.min(this.maxErrorBackoffMs, this.minErrorBackoffMs * 2 ** exp)
+      this.backoffUntil = t + expDelay
+      this.permanentError = true
+      return
+    }
+
+    if (info.skipBackoff) {
+      // Background/hidden network interruption: keep dirty without exponential backoff
+      // so onVisibilityVisible() flushes immediately when the user returns to foreground.
+      this.dirty = true
+      return
+    }
+
     const t = this.now()
     this.consecutiveFailures += 1
     const exp = Math.min(30, this.consecutiveFailures - 1)
@@ -314,18 +336,22 @@ export class AutoSyncScheduler {
         ? Math.min(this.maxErrorBackoffMs, Math.max(expDelay, info.retryAfterMs))
         : expDelay
     this.backoffUntil = t + backoffDelay
-    this.clearAllTimers()
 
-    const retryable = info.retryable ?? true
-    if (!retryable) {
-      this.permanentError = true
-      return
-    }
     if (this.dirty && this.isEnabled() && this.isOnline()) {
       this.backoffRetryTimer = this.setTimer(() => {
         this.backoffRetryTimer = null
         this.fireTrigger('edit_debounced')
       }, backoffDelay)
+    }
+  }
+
+  onSyncCancelled(info: { keepDirty?: boolean } = {}): void {
+    if (this.disposed) return
+    this.inFlight = false
+    if (info.keepDirty === false) {
+      this.dirty = false
+      this.firstDirtyAt = null
+      this.clearAllTimers()
     }
   }
 

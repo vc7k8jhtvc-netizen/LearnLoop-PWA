@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createEmptyProgress } from '../lib/merge'
 import {
   CONSOLIDATION_INTERVAL_MS,
+  MIN_CONSOLIDATION_GAP_MS,
   buildHistoryDiagnostics,
   buildMockExamQuestions,
   buildSubjectStats,
@@ -10,12 +11,17 @@ import {
   formatDurationHuman,
   selectSmartReviewQuestions,
 } from '../lib/stats'
-import type { Question, SettledRun, SubjectPack } from '../types'
+import type { Question, SettledItem, SettledRun, SubjectPack } from '../types'
 
-function makeQuestion(id: number, year: string, type: 'single_choice' | 'multiple_choice'): Question {
+function makeQuestion(
+  id: number,
+  year: string,
+  type: 'single_choice' | 'multiple_choice',
+  canonicalId = id,
+): Question {
   return {
     id,
-    canonicalId: id,
+    canonicalId,
     sourceKey: `fire-technical|${year}|Q${id}`,
     year,
     questionNo: id,
@@ -179,8 +185,9 @@ describe('buildYearSummaries', () => {
     const progress = createEmptyProgress()
     // Q1: wrong twice -> remains 'wrong'
     // Q2: wrong at t=0, then correct once at t=1000 -> 'consolidating', due after 3 days
-    // Q3: omission at t=0, correct twice -> 'mastered'
+    // Q3: omission at t=0, correct at t=1000, then 2nd correct >= 1 day later -> 'mastered'
     // Q4: unseen
+    const secondConfirmAt = baseTime + 1000 + MIN_CONSOLIDATION_GAP_MS
     progress.settledRuns = {
       r1: makeSettledRun({
         id: 'r1',
@@ -303,13 +310,13 @@ describe('buildYearSummaries', () => {
         omissionCount: 0,
         wrongCount: 0,
         skippedCount: 0,
-        startedAt: baseTime + 1500,
-        settledAt: baseTime + 2000,
-        updatedAt: baseTime + 2000,
+        startedAt: secondConfirmAt - 500,
+        settledAt: secondConfirmAt,
+        updatedAt: secondConfirmAt,
       }),
     }
 
-    const beforeDueStats = buildSubjectStats(pack, progress, baseTime + 2000)
+    const beforeDueStats = buildSubjectStats(pack, progress, secondConfirmAt)
     expect(beforeDueStats.get(1)?.reviewStage).toBe('wrong')
     expect(beforeDueStats.get(2)?.reviewStage).toBe('consolidating')
     expect(beforeDueStats.get(2)?.isDueForReview).toBe(false)
@@ -327,7 +334,15 @@ describe('buildYearSummaries', () => {
     expect(smart.dueConsolidatingCount).toBe(1)
     expect(smart.questions.map((q) => q.id)).toEqual([1, 2])
 
-    // Mock exam puts single choice before multiple choice & weak_first prioritizes Q1/Q2 before Q4/Q3
+    // Mock exam puts single choice before multiple choice & weak_first prioritizes Q1 over Q2 and unseen Q4 over mastered Q3
+    const mockPriority = buildMockExamQuestions(pack.questions, afterDueStats, {
+      strategy: 'weak_first',
+      seed: 'mock-seed-1',
+      singleCount: 1,
+      multiCount: 1,
+    })
+    expect(mockPriority.map((q) => q.id)).toEqual([1, 4])
+
     const mockWeak = buildMockExamQuestions(pack.questions, afterDueStats, {
       strategy: 'weak_first',
       seed: 'mock-seed-1',
@@ -336,9 +351,8 @@ describe('buildYearSummaries', () => {
     })
     expect(mockWeak.slice(0, 2).map((q) => q.type)).toEqual(['single_choice', 'single_choice'])
     expect(mockWeak.slice(2, 4).map((q) => q.type)).toEqual(['multiple_choice', 'multiple_choice'])
-    expect(mockWeak[0].id).toBe(1)
-    expect(mockWeak[1].id).toBe(2)
-    expect(mockWeak[2].id).toBe(4) // unseen before mastered Q3
+    expect(new Set(mockWeak.slice(0, 2).map((q) => q.id))).toEqual(new Set([1, 2]))
+    expect(new Set(mockWeak.slice(2, 4).map((q) => q.id))).toEqual(new Set([3, 4]))
 
     const diag = buildHistoryDiagnostics(
       Object.values(progress.settledRuns),
@@ -352,5 +366,178 @@ describe('buildYearSummaries', () => {
     expect(diag.weakKps[0]?.kp.id).toBe(10)
     expect(formatDurationClock(3_665_000)).toBe('1:01:05')
     expect(formatDurationHuman(95_000)).toBe('1分35秒')
+  })
+
+  it('requires >= 1 day gap for 2nd consolidation confirmation (P1-09)', () => {
+    const baseTime = 1_700_000_000_000
+    const pack = makePack()
+    const progress = createEmptyProgress()
+    progress.settledRuns = {
+      r1: makeSettledRun({
+        id: 'r1',
+        questionIds: [1],
+        items: [
+          {
+            questionId: 1,
+            canonicalId: 1,
+            selected: ['B'],
+            correctOptionIds: ['A'],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+          },
+        ],
+        settledAt: baseTime,
+        updatedAt: baseTime,
+      }),
+      r2: makeSettledRun({
+        id: 'r2',
+        questionIds: [1],
+        items: [
+          {
+            questionId: 1,
+            canonicalId: 1,
+            selected: ['A'],
+            correctOptionIds: ['A'],
+            outcome: 'correct',
+            earnedScore: 1,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+          },
+        ],
+        settledAt: baseTime + 60_000,
+        updatedAt: baseTime + 60_000,
+      }),
+      // 2 minutes later: must NOT advance consecutiveCorrect to 2
+      r3: makeSettledRun({
+        id: 'r3',
+        questionIds: [1],
+        items: [
+          {
+            questionId: 1,
+            canonicalId: 1,
+            selected: ['A'],
+            correctOptionIds: ['A'],
+            outcome: 'correct',
+            earnedScore: 1,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+          },
+        ],
+        settledAt: baseTime + 180_000,
+        updatedAt: baseTime + 180_000,
+      }),
+    }
+
+    const sameDayStats = buildSubjectStats(pack, progress, baseTime + 200_000)
+    expect(sameDayStats.get(1)?.consecutiveCorrect).toBe(1)
+    expect(sameDayStats.get(1)?.reviewStage).toBe('consolidating')
+
+    // >= 1 day after first correct confirmation -> mastered
+    progress.settledRuns.r4 = makeSettledRun({
+      id: 'r4',
+      questionIds: [1],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      settledAt: baseTime + 60_000 + MIN_CONSOLIDATION_GAP_MS,
+      updatedAt: baseTime + 60_000 + MIN_CONSOLIDATION_GAP_MS,
+    })
+
+    const nextDayStats = buildSubjectStats(pack, progress, baseTime + 60_000 + MIN_CONSOLIDATION_GAP_MS)
+    expect(nextDayStats.get(1)?.consecutiveCorrect).toBe(2)
+    expect(nextDayStats.get(1)?.reviewStage).toBe('mastered')
+  })
+
+  it('deduplicates mock exam questions by canonicalId (P1-10)', () => {
+    const dupPool: Question[] = [
+      makeQuestion(1, '2025', 'single_choice', 100),
+      makeQuestion(2, '2026', 'single_choice', 100),
+      makeQuestion(3, '2026', 'single_choice', 101),
+    ]
+    const picked = buildMockExamQuestions(dupPool, new Map(), {
+      strategy: 'balanced',
+      seed: 'dedup-seed',
+      singleCount: 5,
+      multiCount: 0,
+    })
+    expect(picked).toHaveLength(2)
+    expect(new Set(picked.map((q) => q.canonicalId)).size).toBe(2)
+  })
+
+  it('counts only answered items in avgSecPerQuestion and caps multiCorrectPct + multiOmissionPct at 100 (P2-5, P3)', () => {
+    const pack = makePack()
+    const multiItems: SettledItem[] = []
+    // 101 correct + 99 omission out of 200 -> 50.5% (51) + 49.5% (50) would round to 101% without cap
+    for (let i = 0; i < 101; i++) {
+      multiItems.push({
+        questionId: 3,
+        canonicalId: 3,
+        selected: ['A', 'B'],
+        correctOptionIds: ['A', 'B'],
+        outcome: 'correct',
+        earnedScore: 2,
+        maxScore: 2,
+        note: '',
+        noteUpdatedAt: 0,
+      })
+    }
+    for (let i = 0; i < 99; i++) {
+      multiItems.push({
+        questionId: 4,
+        canonicalId: 4,
+        selected: ['A'],
+        correctOptionIds: ['A', 'B'],
+        outcome: 'omission',
+        earnedScore: 0.5,
+        maxScore: 2,
+        note: '',
+        noteUpdatedAt: 0,
+      })
+    }
+    // Plus 200 skipped items that must NOT dilute avgSecPerQuestion
+    for (let i = 0; i < 200; i++) {
+      multiItems.push({
+        questionId: 1,
+        canonicalId: 1,
+        selected: [],
+        correctOptionIds: ['A'],
+        outcome: 'skipped',
+        earnedScore: 0,
+        maxScore: 1,
+        note: '',
+        noteUpdatedAt: 0,
+      })
+    }
+
+    const r = makeSettledRun({
+      id: 'diag-run',
+      elapsedMs: 400_000, // 400s across 200 answered items = 2.0s/q (NOT 1.0s/q across 400 total items)
+      items: multiItems,
+      settledAt: 1000,
+    })
+
+    const diag = buildHistoryDiagnostics([r], { fire_technical: pack }, 'all')
+    expect(diag.avgSecPerQuestion).toBe(2)
+    expect(diag.typeBreakdown.multiCorrectPct + diag.typeBreakdown.multiOmissionPct).toBeLessThanOrEqual(100)
+    expect(
+      diag.typeBreakdown.multiCorrectPct +
+        diag.typeBreakdown.multiOmissionPct +
+        diag.typeBreakdown.multiWrongPct,
+    ).toBe(100)
   })
 })

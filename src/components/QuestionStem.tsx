@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'preact/hooks'
+import { memo } from 'preact/compat'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { splitStemDirections } from '../lib/scoring'
 import { ImageLightbox } from './ImageLightbox'
 
@@ -8,7 +9,7 @@ interface Props {
   onOpenImage?: () => void
 }
 
-export function QuestionStem({ stem, imagePaths, onOpenImage }: Props) {
+export const QuestionStem = memo(function QuestionStem({ stem, imagePaths, onOpenImage }: Props) {
   const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
     null,
   )
@@ -17,7 +18,7 @@ export function QuestionStem({ stem, imagePaths, onOpenImage }: Props) {
     setZoom(null)
   }, [stem, imagePaths])
 
-  const segments = splitStemDirections(stem)
+  const segments = useMemo(() => splitStemDirections(stem), [stem])
 
   return (
     <>
@@ -64,4 +65,4 @@ export function QuestionStem({ stem, imagePaths, onOpenImage }: Props) {
       )}
     </>
   )
-}
+})

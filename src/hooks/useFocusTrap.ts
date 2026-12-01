@@ -7,6 +7,12 @@ const FOCUSABLE_SELECTOR =
 const activeTrapStack: Array<() => void> = []
 let savedBodyOverflow: string | null = null
 
+function getVisibleFocusableElements(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden',
+  )
+}
+
 export interface UseFocusTrapOptions {
   active: boolean
   containerRef: RefObject<HTMLElement>
@@ -30,17 +36,33 @@ export function useFocusTrap({
 }: UseFocusTrapOptions): void {
   const onEscapeRef = useRef(onEscape)
   onEscapeRef.current = onEscape
+  const triggerElRef = useRef(triggerEl)
+  triggerElRef.current = triggerEl
 
   useEffect(() => {
     if (!active) return
-    const restoreTarget = triggerEl ?? (document.activeElement as HTMLElement | null)
+    const restoreTarget = triggerElRef.current ?? (document.activeElement as HTMLElement | null)
     const handleEscape = () => onEscapeRef.current()
     if (activeTrapStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
     }
     activeTrapStack.push(handleEscape)
-    initialFocusRef?.current?.focus()
+
+    const initialTarget = initialFocusRef?.current
+    if (initialTarget) {
+      initialTarget.focus()
+    } else if (containerRef.current) {
+      const visible = getVisibleFocusableElements(containerRef.current)
+      if (visible.length > 0) {
+        visible[0].focus()
+      } else {
+        if (!containerRef.current.hasAttribute('tabindex')) {
+          containerRef.current.setAttribute('tabindex', '-1')
+        }
+        containerRef.current.focus()
+      }
+    }
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -52,7 +74,7 @@ export function useFocusTrap({
       const root = containerRef.current
       if (e.key === 'Tab' && root) {
         if (activeTrapStack[activeTrapStack.length - 1] !== handleEscape) return
-        const focusable = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        const focusable = getVisibleFocusableElements(root)
         if (focusable.length === 0) {
           e.preventDefault()
           return
@@ -89,5 +111,5 @@ export function useFocusTrap({
         target.focus()
       }
     }
-  }, [active, containerRef, initialFocusRef, triggerEl, fallbackRestoreRef])
+  }, [active, containerRef, initialFocusRef, fallbackRestoreRef])
 }

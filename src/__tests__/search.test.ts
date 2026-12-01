@@ -115,6 +115,18 @@ describe('offline question search', () => {
     expect(filtered.map((m) => m.question.id)).toEqual([2])
   })
 
+  it('does not give exact-phrase boost across option boundaries (P2-8)', () => {
+    const matches = searchQuestions({
+      questions: QUESTIONS,
+      questionNotes: {},
+      query: '10m 12m',
+      scope: 'stem_options',
+    })
+    expect(matches).toHaveLength(1)
+    // Only options match (+5), no +3 cross-option phrase bonus
+    expect(matches[0].score).toBe(5)
+  })
+
   it('highlights longest-first case-insensitively without regex injection', () => {
     const segs = splitHighlightSegments('对比(防火)与防火间距设置，36M³', ['防火', '防火间距', '36m'])
     expect(segs).toEqual([

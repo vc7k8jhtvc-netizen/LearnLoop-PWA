@@ -11,16 +11,12 @@ import { scoreQuestion } from './scoring'
 import { shuffleWithSeed } from './shuffle'
 
 export const CONSOLIDATION_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000
+export const MIN_CONSOLIDATION_GAP_MS = 24 * 60 * 60 * 1000
 
-/**
- * Computes canonical question history across all settled runs for a subject,
- * re-evaluating historical selections against the current authoritative answer key
- * and deriving spaced-repetition consolidation state.
- */
-export function buildSubjectStats(
+function buildSubjectStatsFromSortedRuns(
   pack: SubjectPack,
-  progress: SyncableProgress,
-  nowMs = Date.now(),
+  sortedRuns: readonly SettledRun[],
+  nowMs: number,
 ): Map<number, CanonicalQuestionStat> {
   const qById = new Map<number, Question>()
   const qByCanonical = new Map<number, Question>()
@@ -31,13 +27,10 @@ export function buildSubjectStats(
     }
   }
 
-  const runs = Object.values(progress.settledRuns)
-    .filter((r) => r.subjectCode === pack.subject.code)
-    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
-
   const stats = new Map<number, CanonicalQuestionStat>()
+  const lastCorrectAtByCanonical = new Map<number, number>()
 
-  for (const run of runs) {
+  for (const run of sortedRuns) {
     for (const item of run.items) {
       if (item.selected.length === 0) continue
       const currentQ = qById.get(item.questionId) ?? qByCanonical.get(item.canonicalId)
@@ -66,15 +59,26 @@ export function buildSubjectStats(
       stat.attemptCount += 1
       if (evaluated === 'correct') {
         stat.correctCount += 1
-        stat.consecutiveCorrect += 1
+        if (stat.consecutiveCorrect === 0 || (!stat.hasWrong && !stat.hasOmission)) {
+          stat.consecutiveCorrect += 1
+          lastCorrectAtByCanonical.set(canonicalId, run.settledAt)
+        } else {
+          const prevCorrectAt = lastCorrectAtByCanonical.get(canonicalId)
+          if (prevCorrectAt === undefined || run.settledAt - prevCorrectAt >= MIN_CONSOLIDATION_GAP_MS) {
+            stat.consecutiveCorrect += 1
+            lastCorrectAtByCanonical.set(canonicalId, run.settledAt)
+          }
+        }
       } else if (evaluated === 'omission') {
         stat.omissionCount += 1
         stat.hasOmission = true
         stat.consecutiveCorrect = 0
+        lastCorrectAtByCanonical.delete(canonicalId)
       } else if (evaluated === 'wrong') {
         stat.wrongCount += 1
         stat.hasWrong = true
         stat.consecutiveCorrect = 0
+        lastCorrectAtByCanonical.delete(canonicalId)
       }
 
       if (stat.latestSettledAt === undefined || run.settledAt >= stat.latestSettledAt) {
@@ -100,6 +104,23 @@ export function buildSubjectStats(
   }
 
   return stats
+}
+
+/**
+ * Computes canonical question history across all settled runs for a subject,
+ * re-evaluating historical selections against the current authoritative answer key
+ * and deriving spaced-repetition consolidation state.
+ */
+export function buildSubjectStats(
+  pack: SubjectPack,
+  progress: SyncableProgress,
+  nowMs = Date.now(),
+): Map<number, CanonicalQuestionStat> {
+  const runs = Object.values(progress.settledRuns)
+    .filter((r) => r.subjectCode === pack.subject.code)
+    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+
+  return buildSubjectStatsFromSortedRuns(pack, runs, nowMs)
 }
 
 export interface SmartReviewSelection {
@@ -199,8 +220,16 @@ export function buildMockExamQuestions(
 ): Question[] {
   const singleTarget = opts.singleCount ?? 80
   const multiTarget = opts.multiCount ?? 20
-  const singles = eligibleQuestions.filter((q) => q.type === 'single_choice')
-  const multis = eligibleQuestions.filter((q) => q.type === 'multiple_choice')
+  const uniqueQuestions: Question[] = []
+  const seenCanonicals = new Set<number>()
+  for (const q of eligibleQuestions) {
+    if (seenCanonicals.has(q.canonicalId)) continue
+    seenCanonicals.add(q.canonicalId)
+    uniqueQuestions.push(q)
+  }
+
+  const singles = uniqueQuestions.filter((q) => q.type === 'single_choice')
+  const multis = uniqueQuestions.filter((q) => q.type === 'multiple_choice')
 
   const pickByType = (pool: Question[], count: number, typeSeed: string): Question[] => {
     if (count <= 0 || pool.length === 0) return []
@@ -219,7 +248,7 @@ export function buildMockExamQuestions(
         ordered.push(...shuffleWithSeed(buckets[i], `${typeSeed}:b${i}`))
       }
     }
-    return ordered.slice(0, count)
+    return shuffleWithSeed(ordered.slice(0, count), `${typeSeed}:final`)
   }
 
   return [
@@ -282,8 +311,15 @@ export function buildYearSummaries(
     )
     .sort((a, b) => b.settledAt - a.settledAt || b.id.localeCompare(a.id))
 
+  const questionsByYear = new Map<string, Question[]>()
+  for (const q of pack.questions) {
+    const list = questionsByYear.get(q.year)
+    if (list) list.push(q)
+    else questionsByYear.set(q.year, [q])
+  }
+
   return pack.years.map((year) => {
-    const qs = pack.questions.filter((q) => q.year === year)
+    const qs = questionsByYear.get(year) ?? []
     const eligible = qs.filter((q) => !q.isolated)
     const eligibleYearIds = new Set(eligible.map((q) => q.id))
 
@@ -464,18 +500,21 @@ export function buildHistoryDiagnostics(
 
   let timedRunCount = 0
   let sumElapsedMs = 0
+  let sumAnsweredElapsedMs = 0
   let sumTimedQuestions = 0
 
-  for (const run of scopedRuns) {
-    if (typeof run.elapsedMs === 'number' && run.elapsedMs > 0 && run.items.length > 0) {
-      timedRunCount += 1
-      sumElapsedMs += run.elapsedMs
-      sumTimedQuestions += run.items.length
-    }
+  const runsBySubject = new Map<string, SettledRun[]>()
 
+  for (const run of scopedRuns) {
+    const subjectList = runsBySubject.get(run.subjectCode)
+    if (subjectList) subjectList.push(run)
+    else runsBySubject.set(run.subjectCode, [run])
+
+    let answeredInRun = 0
     const qTypes = qTypeBySubject.get(run.subjectCode)
     for (const item of run.items) {
       if (item.selected.length === 0) continue
+      answeredInRun += 1
       const qType = qTypes?.get(item.questionId) ?? (item.maxScore >= 2 ? 'multiple_choice' : 'single_choice')
       if (qType === 'multiple_choice') {
         multiTotal += 1
@@ -487,21 +526,22 @@ export function buildHistoryDiagnostics(
         if (item.outcome === 'correct') singleCorrect += 1
       }
     }
+
+    if (typeof run.elapsedMs === 'number' && run.elapsedMs > 0 && run.items.length > 0) {
+      timedRunCount += 1
+      sumElapsedMs += run.elapsedMs
+      if (answeredInRun > 0) {
+        sumAnsweredElapsedMs += run.elapsedMs
+        sumTimedQuestions += answeredInRun
+      }
+    }
   }
 
   const singlePct = singleTotal > 0 ? Math.round((singleCorrect / singleTotal) * 100) : 0
   const multiCorrectPct = multiTotal > 0 ? Math.round((multiCorrect / multiTotal) * 100) : 0
-  const multiOmissionPct = multiTotal > 0 ? Math.round((multiOmission / multiTotal) * 100) : 0
+  const rawMultiOmissionPct = multiTotal > 0 ? Math.round((multiOmission / multiTotal) * 100) : 0
+  const multiOmissionPct = Math.min(rawMultiOmissionPct, Math.max(0, 100 - multiCorrectPct))
   const multiWrongPct = multiTotal > 0 ? Math.max(0, 100 - multiCorrectPct - multiOmissionPct) : 0
-
-  const syntheticProgress: SyncableProgress = {
-    schemaVersion: 1,
-    updatedAt: 0,
-    activeRuns: {},
-    settledRuns: Object.fromEntries(scopedRuns.map((r) => [r.id, r])),
-    deletedRunIds: {},
-    questionNotes: {},
-  }
 
   const weakKps: WeakKpEntry[] = []
   const targetPacks =
@@ -511,8 +551,10 @@ export function buildHistoryDiagnostics(
         ? [packs[filterSubject]]
         : []
 
+  const nowMs = Date.now()
   for (const pack of targetPacks) {
-    const stats = buildSubjectStats(pack, syntheticProgress)
+    const subjectRuns = runsBySubject.get(pack.subject.code) ?? []
+    const stats = buildSubjectStatsFromSortedRuns(pack, subjectRuns, nowMs)
     const kpMap = new Map<number, { totalCount: number; attemptCount: number; correctCount: number; wrongIds: number[] }>()
     for (const kp of pack.knowledgePoints) {
       kpMap.set(kp.id, { totalCount: 0, attemptCount: 0, correctCount: 0, wrongIds: [] })
@@ -579,7 +621,7 @@ export function buildHistoryDiagnostics(
     avgElapsedMs: timedRunCount > 0 ? Math.round(sumElapsedMs / timedRunCount) : null,
     avgSecPerQuestion:
       timedRunCount > 0 && sumTimedQuestions > 0
-        ? Math.round((sumElapsedMs / 1000 / sumTimedQuestions) * 10) / 10
+        ? Math.round((sumAnsweredElapsedMs / 1000 / sumTimedQuestions) * 10) / 10
         : null,
   }
 }

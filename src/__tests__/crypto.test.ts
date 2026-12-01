@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_PBKDF2_ITERATIONS,
+  MAX_DECOMPRESSED_BYTES,
+  MAX_ITERATIONS,
   MIN_SYNC_PASSPHRASE_LENGTH,
   decryptProgress,
   encryptProgress,
@@ -167,5 +169,33 @@ describe('client-side progress encryption', () => {
     // Invalid version/compression combination rejected by isEncryptedEnvelope
     expect(isEncryptedEnvelope({ ...v1Plain, compression: 'gzip' })).toBe(false)
     expect(isEncryptedEnvelope({ ...v2Gzip, compression: undefined })).toBe(false)
+  })
+
+  it('enforces tightened MAX_ITERATIONS (2_000_000) and rejects oversized uncompressed v1/v2 ciphertext payloads (P2-4)', async () => {
+    expect(MAX_ITERATIONS).toBe(2_000_000)
+    const progress = createEmptyProgress()
+    await expect(encryptProgress(progress, 'MySecretPass#2026', 2_000_001)).rejects.toThrow(
+      /迭代次数/,
+    )
+
+    const validEnv = await encryptProgress(progress, 'MySecretPass#2026', 10_000, {
+      compression: 'none',
+    })
+    await expect(
+      decryptProgress({ ...validEnv, iterations: 2_000_001 }, 'MySecretPass#2026'),
+    ).rejects.toThrow(/安全范围/)
+
+    // Oversized uncompressed v1 and v2 (compression: 'none') base64 payloads must be rejected before decoding
+    const oversizedLen = Math.ceil((MAX_DECOMPRESSED_BYTES + 16) / 3) * 4 + 4
+    const oversizedCiphertext = 'A'.repeat(oversizedLen)
+    await expect(
+      decryptProgress({ ...validEnv, ciphertext: oversizedCiphertext }, 'MySecretPass#2026'),
+    ).rejects.toThrow(/安全限制/)
+    await expect(
+      decryptProgress(
+        { ...validEnv, version: 2, compression: 'none', ciphertext: oversizedCiphertext },
+        'MySecretPass#2026',
+      ),
+    ).rejects.toThrow(/安全限制/)
   })
 })

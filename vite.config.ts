@@ -90,10 +90,15 @@ export function computeAppShellBuildStamp(distDir: string, buildAssets: string[]
 }
 
 function stampServiceWorker(): Plugin {
+  let resolvedOutDir = path.resolve(__dirname, 'dist')
+
   return {
     name: 'stamp-service-worker',
+    configResolved(config) {
+      resolvedOutDir = path.resolve(config.root, config.build.outDir)
+    },
     closeBundle() {
-      const distDir = path.resolve(__dirname, 'dist')
+      const distDir = resolvedOutDir
       const swPath = path.join(distDir, 'sw.js')
       if (!fs.existsSync(swPath)) return
 
@@ -111,7 +116,7 @@ function stampServiceWorker(): Plugin {
       const hasCss = buildAssets.some((f) => f.endsWith('.css'))
       if (!hasJs || !hasCss) {
         throw new Error(
-          `Service Worker precache injection failed: expected JS and CSS in dist/assets, got [${buildAssets.join(', ')}]`,
+          `Service Worker precache injection failed: expected JS and CSS in ${path.join(distDir, 'assets')}, got [${buildAssets.join(', ')}]`,
         )
       }
 
@@ -125,7 +130,7 @@ function stampServiceWorker(): Plugin {
         !/\/\*__DATA_ASSETS__\*\/\s*\[\]/.test(content) ||
         !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content)
       ) {
-        throw new Error('dist/sw.js is missing expected build injection placeholders')
+        throw new Error(`${swPath} is missing expected build injection placeholders`)
       }
 
       content = content

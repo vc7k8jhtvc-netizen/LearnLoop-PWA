@@ -52,7 +52,7 @@ export function BrandLogoIcon({ size = 22, className }: IconProps) {
         stroke-width="2.1"
         stroke-linejoin="round"
       />
-      <circle cx="20.5" cy="9.5" r="2.2" fill="#34D399" />
+      <circle cx="20.5" cy="9.5" r="2.2" fill="var(--ok)" />
     </svg>
   )
 }

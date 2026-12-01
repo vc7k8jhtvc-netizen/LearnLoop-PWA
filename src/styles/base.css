@@ -15,6 +15,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+html {
+  scroll-padding-top: calc(64px + var(--safe-top));
+  scroll-padding-bottom: calc(var(--bottom-nav-h) + 16px + var(--safe-bottom));
+}
+
 body {
   min-height: 100dvh;
   background-image: var(--bg-accent);
@@ -93,9 +98,8 @@ button:not(:disabled):active {
 }
 
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
+  position: relative;
+  z-index: var(--z-sticky);
   border-bottom: 1px solid var(--line);
   background: var(--surface-glass);
   backdrop-filter: blur(20px) saturate(160%);
@@ -129,7 +133,7 @@ button:not(:disabled):active {
   height: 36px;
   border-radius: 12px;
   background: var(--brand-grad);
-  color: #ffffff;
+  color: var(--solid-ink);
   box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
 }
 
@@ -275,7 +279,7 @@ button:not(:disabled):active {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 45;
+  z-index: calc(var(--z-sticky) + 5);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   padding: 6px max(12px, var(--safe-right)) calc(8px + var(--safe-bottom)) max(12px, var(--safe-left));
@@ -319,6 +323,14 @@ button:not(:disabled):active {
 }
 
 @media (min-width: 768px) {
+  html {
+    scroll-padding-top: calc(68px + var(--safe-top));
+    scroll-padding-bottom: 24px;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+  }
   .desktopNav {
     display: inline-flex;
   }
@@ -645,7 +657,7 @@ button:not(:disabled):active {
 
 .subjectSegment {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: 6px;
   padding: 5px;
   border: 1px solid var(--line);

@@ -201,7 +201,7 @@ export function WrongBankTab({
         </div>
 
         {totalBatches > 1 && (
-          <div className="batchCopyRow" aria-label="分批复制 AI 复盘">
+          <div className="batchCopyRow" role="group" aria-label="分批复制 AI 复盘">
             {Array.from({ length: totalBatches }, (_, idx) => {
               const info = sliceReviewBatch(bankQuestions, idx, 30)
               return (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canonicalProgressFingerprint,
+  cloneProgress,
   createEmptyProgress,
   mergeProgress,
   sanitizeProgressWithReport,
@@ -899,5 +900,201 @@ describe('mergeProgress', () => {
     })
     expect(sanitized.droppedStarred).toBe(2)
     expect(Object.keys(sanitized.progress.starredQuestions ?? {})).toEqual(['10'])
+  })
+
+  it('deep-clones mistakeAnnotation in cloneProgress and keeps settled merge commutative when only noteUpdatedAt differs (P2-1/P3)', () => {
+    const baseItem = {
+      questionId: 1,
+      canonicalId: 1,
+      selected: ['A'],
+      correctOptionIds: ['B'],
+      outcome: 'wrong' as const,
+      earnedScore: 0,
+      maxScore: 1,
+      note: '原笔记',
+      noteUpdatedAt: 100,
+      mistakeAnnotation: {
+        reasons: ['concept_unclear' as const],
+        note: '概念不清',
+        updatedAt: 200,
+      },
+    }
+    const baseRun = {
+      id: 's_clone',
+      subjectCode: 'fire_technical',
+      title: '测试',
+      subtitle: '',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [1],
+      items: [baseItem],
+      totalScore: 0,
+      maxScore: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 1,
+      skippedCount: 0,
+      startedAt: 50,
+      settledAt: 100,
+      updatedAt: 200,
+    }
+    const orig: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 200,
+      settledRuns: { s_clone: baseRun },
+    }
+
+    const cloned = cloneProgress(orig)
+    cloned.settledRuns.s_clone.items[0].mistakeAnnotation!.reasons.push('careless_reading')
+    cloned.settledRuns.s_clone.items[0].mistakeAnnotation!.note = '已修改'
+    expect(orig.settledRuns.s_clone.items[0].mistakeAnnotation!.reasons).toEqual(['concept_unclear'])
+    expect(orig.settledRuns.s_clone.items[0].mistakeAnnotation!.note).toBe('概念不清')
+
+    // Equal settledAt with differing item.noteUpdatedAt must remain strictly commutative
+    const peer: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 200,
+      settledRuns: {
+        s_clone: {
+          ...baseRun,
+          items: [{ ...baseItem, noteUpdatedAt: 150 }],
+        },
+      },
+    }
+    expect(mergeProgress(orig, peer)).toEqual(mergeProgress(peer, orig))
+  })
+
+  it('rejects negative timestamps, deduplicates/strips empty option strings, and normalizes cross-collection runId conflicts (P2-6)', () => {
+    const validSettled = {
+      id: 'run_conflict_settled',
+      subjectCode: 'fire_technical',
+      title: '冲突测试',
+      subtitle: '',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [1],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          selected: ['A', 'A', '', '  '],
+          correctOptionIds: ['A', '', 'A'],
+          acceptedAnswerSets: [['A', '', 'A'], ['']],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 200,
+    }
+
+    const report = sanitizeProgressWithReport({
+      schemaVersion: 1,
+      updatedAt: -10,
+      activeRuns: {
+        run_conflict_settled: {
+          id: 'run_conflict_settled',
+          subjectCode: 'fire_technical',
+          title: '应被 settled 覆盖',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 100,
+          updatedAt: 150,
+        },
+        run_conflict_deleted: {
+          id: 'run_conflict_deleted',
+          subjectCode: 'fire_technical',
+          title: '应被 deleted 覆盖',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 100,
+          updatedAt: 150,
+        },
+        run_neg_ts: {
+          id: 'run_neg_ts',
+          subjectCode: 'fire_technical',
+          title: '负时间戳',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: -1,
+          updatedAt: 100,
+        },
+        run_clean_draft: {
+          id: 'run_clean_draft',
+          subjectCode: 'fire_technical',
+          title: '选项去重',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {
+            '1': {
+              selected: ['B', '', 'B', '  '],
+              excluded: ['C', 'C', ''],
+              note: '',
+              updatedAt: 100,
+            },
+          },
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      },
+      settledRuns: {
+        run_conflict_settled: validSettled,
+        run_conflict_deleted: { ...validSettled, id: 'run_conflict_deleted' },
+        run_neg_settled: { ...validSettled, id: 'run_neg_settled', settledAt: -5 },
+      },
+      deletedRunIds: {
+        run_conflict_deleted: 300,
+      },
+      questionNotes: {
+        '1': { canonicalId: 1, text: '负时间戳笔记', updatedAt: -1 },
+      },
+      starredQuestions: {
+        '1': { canonicalId: 1, starred: true, updatedAt: -1 },
+      },
+    })
+
+    expect(report.progress.updatedAt).toBeGreaterThanOrEqual(0)
+    expect(report.droppedActiveRuns).toBe(1)
+    expect(report.droppedSettledRuns).toBe(1)
+    expect(report.droppedNotes).toBe(1)
+    expect(report.droppedStarred).toBe(1)
+    // deletedRunIds > settledRuns > activeRuns
+    expect(report.progress.settledRuns.run_conflict_deleted).toBeUndefined()
+    expect(report.progress.activeRuns.run_conflict_deleted).toBeUndefined()
+    expect(report.progress.settledRuns.run_conflict_settled).toBeDefined()
+    expect(report.progress.activeRuns.run_conflict_settled).toBeUndefined()
+    // Option deduplication & empty string stripping
+    expect(report.progress.activeRuns.run_clean_draft.drafts[1].selected).toEqual(['B'])
+    expect(report.progress.activeRuns.run_clean_draft.drafts[1].excluded).toEqual(['C'])
+    expect(report.progress.settledRuns.run_conflict_settled.items[0].selected).toEqual(['A'])
+    expect(report.progress.settledRuns.run_conflict_settled.items[0].correctOptionIds).toEqual(['A'])
+    expect(report.progress.settledRuns.run_conflict_settled.items[0].acceptedAnswerSets).toEqual([
+      ['A'],
+    ])
   })
 })

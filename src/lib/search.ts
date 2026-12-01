@@ -46,7 +46,7 @@ function getQuestionIndex(questions: readonly Question[]): Map<number, IndexedQu
     const optionLowers = q.options.map((o) => o.text.toLowerCase())
     map.set(q.id, {
       stemLower: q.stem.toLowerCase(),
-      optionsLower: optionLowers.join(' '),
+      optionsLower: optionLowers.join('\n'),
       optionLowers,
       explanationLower: q.explanation.toLowerCase(),
     })
@@ -121,15 +121,23 @@ export function searchQuestions(opts: {
     const noteText = opts.questionNotes[String(q.canonicalId)]?.text?.trim() ?? ''
     const stemLower = includeStemOptions ? (indexed?.stemLower ?? q.stem.toLowerCase()) : ''
     const optionsLower = includeStemOptions
-      ? (indexed?.optionsLower ?? q.options.map((o) => o.text.toLowerCase()).join(' '))
+      ? (indexed?.optionsLower ?? q.options.map((o) => o.text.toLowerCase()).join('\n'))
       : ''
     const explanationLower = includeExplanation
       ? (indexed?.explanationLower ?? q.explanation.toLowerCase())
       : ''
     const noteLower = includeNotes ? noteText.toLowerCase() : ''
 
-    const combined = `${stemLower}\n${optionsLower}\n${explanationLower}\n${noteLower}`
-    if (!tokens.every((tok) => combined.includes(tok))) continue
+    if (
+      !tokens.every(
+        (tok) =>
+          (includeStemOptions && (stemLower.includes(tok) || optionsLower.includes(tok))) ||
+          (includeExplanation && explanationLower.includes(tok)) ||
+          (includeNotes && noteLower.includes(tok)),
+      )
+    ) {
+      continue
+    }
 
     const matchedFields: SearchMatchedField[] = []
     let score = 0

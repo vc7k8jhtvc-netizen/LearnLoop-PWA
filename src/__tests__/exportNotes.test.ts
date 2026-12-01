@@ -136,6 +136,7 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(notesOnly.markdown).toContain('### 2026教材精讲班')
     expect(notesOnly.markdown).toContain('#### 第12讲 防火分区与分隔（P42–P48）')
     expect(notesOnly.markdown).toContain('★ 已收藏')
+    expect(notesOnly.markdown).toContain('首次提交笔记（只读）')
     expect(notesOnly.markdown).not.toContain('2026年真题 第2题')
 
     const combined = buildNotesMarkdownHandbook({
@@ -147,5 +148,144 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(combined.questionCount).toBe(2)
     expect(combined.markdown).toContain('2026年真题 第2题')
     expect(combined.markdown).toContain('错选待修')
+  })
+
+  it('aggregates 3-part notes from settledRuns, deduplicates canonicalId, uses primary KP, and keeps groups contiguous (P1-11)', () => {
+    const complexPack: SubjectPack = {
+      ...pack,
+      knowledgePoints: [
+        {
+          id: 1,
+          code: 'kp1',
+          title: '第1讲 建筑分类',
+          kind: 'section',
+          group: '分组A',
+          sourceTitle: '精讲',
+          pageStart: 1,
+          pageEnd: 5,
+        },
+        {
+          id: 2,
+          code: 'kp2',
+          title: '第2讲 安全疏散',
+          kind: 'topic',
+          group: '分组B',
+          sourceTitle: '精讲',
+          pageStart: 10,
+          pageEnd: 15,
+        },
+        {
+          id: 3,
+          code: 'kp3',
+          title: '第3讲 耐火极限',
+          kind: 'section',
+          group: '分组A',
+          sourceTitle: '精讲',
+          pageStart: 20,
+          pageEnd: 25,
+        },
+      ],
+      questions: [
+        { ...pack.questions[0], id: 201, canonicalId: 201, kpIds: [1] },
+        // Duplicate canonicalId=201 should be deduplicated
+        { ...pack.questions[0], id: 202, canonicalId: 201, kpIds: [1] },
+        // Multi-KP: topic (id=2, 分组B) should beat section (id=1, 分组A) via getPrimaryKnowledgePointId
+        { ...pack.questions[1], id: 203, canonicalId: 203, sourceLabel: '2026年真题 第3题', kpIds: [1, 2] },
+        // Belongs to 分组A again (after 分组B in knowledgePoints order) -> should stay grouped under single ### 分组A
+        { ...pack.questions[1], id: 204, canonicalId: 204, sourceLabel: '2026年真题 第4题', kpIds: [3] },
+      ],
+    }
+
+    const progress = createEmptyProgress()
+    progress.settledRuns = {
+      r1: {
+        id: 'r1',
+        subjectCode: 'fire_technical',
+        title: '测试1',
+        subtitle: '技术实务',
+        scopeKind: 'annual',
+        mode: 'exam',
+        questionIds: [201, 203, 204],
+        items: [
+          {
+            questionId: 201,
+            canonicalId: 201,
+            selected: ['B'],
+            correctOptionIds: ['A'],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 1,
+            note: '首次做题直觉选错了',
+            noteUpdatedAt: 1000,
+            reviewNote: '复盘确认防火墙耐火极限',
+            reviewNoteUpdatedAt: 1200,
+            mistakeAnnotation: {
+              reasons: ['memory_error'],
+              note: '混淆了 3.00h 和 4.00h',
+              updatedAt: 1300,
+            },
+          },
+          {
+            questionId: 203,
+            canonicalId: 203,
+            selected: ['A'],
+            correctOptionIds: ['A'],
+            outcome: 'correct',
+            earnedScore: 1,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+            reviewNote: '仅有复盘补记的题目',
+            reviewNoteUpdatedAt: 1400,
+          },
+          {
+            questionId: 204,
+            canonicalId: 204,
+            selected: ['B'],
+            correctOptionIds: ['A'],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+            mistakeAnnotation: {
+              reasons: ['careless_reading'],
+              note: '',
+              updatedAt: 1500,
+            },
+          },
+        ],
+        totalScore: 1,
+        maxScore: 3,
+        correctCount: 1,
+        omissionCount: 0,
+        wrongCount: 2,
+        skippedCount: 0,
+        startedAt: 900,
+        settledAt: 1000,
+        updatedAt: 1500,
+      },
+    }
+
+    const result = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: complexPack },
+      progress,
+      scope: 'notes',
+    })
+
+    // All 3 distinct canonicalIds included (even reviewNote-only and mistakeAnnotation-only); duplicate 202 excluded
+    expect(result.questionCount).toBe(3)
+    expect(result.noteCount).toBe(3)
+    expect(result.markdown).toContain('- **首次提交笔记（只读）**：\n  > 首次做题直觉选错了')
+    expect(result.markdown).toContain('- **复盘补记**：\n  > 复盘确认防火墙耐火极限')
+    expect(result.markdown).toContain('- **错因标注**：记忆错误；混淆了 3.00h 和 4.00h')
+    expect(result.markdown).toContain('仅有复盘补记的题目')
+    expect(result.markdown).toContain('- **错因标注**：审题失误')
+
+    // ### 分组A must appear only once (contiguous)
+    const groupAMatches = result.markdown.match(/### 分组A/g) ?? []
+    expect(groupAMatches).toHaveLength(1)
+    expect(result.markdown).toContain('### 分组B')
   })
 })
