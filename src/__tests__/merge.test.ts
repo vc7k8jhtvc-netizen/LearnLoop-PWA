@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canonicalProgressFingerprint,
+  clearProgressRecords,
   cloneProgress,
   createEmptyProgress,
   mergeProgress,
@@ -1096,5 +1097,138 @@ describe('mergeProgress', () => {
     expect(report.progress.settledRuns.run_conflict_settled.items[0].acceptedAnswerSets).toEqual([
       ['A'],
     ])
+  })
+
+  it('clears runs with tombstones by default while preserving notes, stars, and promptTemplate across merges', () => {
+    const progress: SyncableProgress = {
+      schemaVersion: 1,
+      updatedAt: 5000,
+      activeRuns: {
+        active_1: {
+          id: 'active_1',
+          subjectCode: 'fire_technical',
+          title: '进行中练习',
+          subtitle: '1 题',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 1000,
+          updatedAt: 5000,
+        },
+      },
+      settledRuns: {
+        settled_1: {
+          id: 'settled_1',
+          subjectCode: 'fire_technical',
+          title: '已结算练习',
+          subtitle: '1 题',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [
+            {
+              questionId: 1,
+              canonicalId: 1,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 1000,
+          settledAt: 2000,
+          updatedAt: 2000,
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {
+        '1': { canonicalId: 1, text: '核心考点笔记', updatedAt: 4000 },
+      },
+      starredQuestions: {
+        '1': { canonicalId: 1, starred: true, updatedAt: 4000 },
+      },
+      promptTemplate: { text: '自定义模板', updatedAt: 3000 },
+    }
+
+    const cleared = clearProgressRecords(progress, {}, 6000)
+    expect(cleared.changed).toBe(true)
+    expect(cleared.clearedSettledCount).toBe(1)
+    expect(cleared.clearedActiveCount).toBe(1)
+    expect(cleared.clearedNoteCount).toBe(0)
+    expect(cleared.clearedStarredCount).toBe(0)
+    expect(cleared.progress.settledRuns).toEqual({})
+    expect(cleared.progress.activeRuns).toEqual({})
+    expect(cleared.progress.deletedRunIds.settled_1).toBe(6000)
+    expect(cleared.progress.deletedRunIds.active_1).toBe(6000)
+    expect(cleared.progress.questionNotes['1']?.text).toBe('核心考点笔记')
+    expect(cleared.progress.starredQuestions?.['1']?.starred).toBe(true)
+    expect(cleared.progress.promptTemplate?.text).toBe('自定义模板')
+
+    // Merging with an older peer snapshot must NOT resurrect cleared runs
+    const merged = mergeProgress(cleared.progress, progress)
+    expect(merged.settledRuns).toEqual({})
+    expect(merged.activeRuns).toEqual({})
+    expect(merged.questionNotes['1']?.text).toBe('核心考点笔记')
+  })
+
+  it('wipes notes and starred flags with bumped LWW timestamps even when local clock lags, and returns changed=false on empty', () => {
+    const empty = { ...createEmptyProgress(), updatedAt: 1234 }
+    const noOp = clearProgressRecords(empty, { includeNotes: true, includeStarred: true }, 9999)
+    expect(noOp.changed).toBe(false)
+    expect(noOp.progress).toBe(empty)
+
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 8000,
+      questionNotes: {
+        '10': { canonicalId: 10, text: '待清除笔记', updatedAt: 9000 },
+        '11': { canonicalId: 11, text: '', updatedAt: 100 },
+      },
+      starredQuestions: {
+        '10': { canonicalId: 10, starred: true, updatedAt: 9000 },
+        '11': { canonicalId: 11, starred: false, updatedAt: 100 },
+      },
+    }
+
+    // Pass now=5000 (older than existing updatedAt=9000) to verify clock-skew protection
+    const wiped = clearProgressRecords(
+      progress,
+      { includeNotes: true, includeStarred: true },
+      5000,
+    )
+    expect(wiped.changed).toBe(true)
+    expect(wiped.clearedNoteCount).toBe(1)
+    expect(wiped.clearedStarredCount).toBe(1)
+    expect(wiped.progress.questionNotes['10']).toEqual({
+      canonicalId: 10,
+      text: '',
+      updatedAt: 9001,
+    })
+    expect(wiped.progress.questionNotes['11']?.updatedAt).toBe(100)
+    expect(wiped.progress.starredQuestions?.['10']).toEqual({
+      canonicalId: 10,
+      starred: false,
+      updatedAt: 9001,
+    })
+    expect(wiped.progress.starredQuestions?.['11']?.updatedAt).toBe(100)
+
+    const merged = mergeProgress(wiped.progress, progress)
+    expect(merged.questionNotes['10']?.text).toBe('')
+    expect(merged.starredQuestions?.['10']?.starred).toBe(false)
+
+    const sanitized = sanitizeProgressWithReport(wiped.progress)
+    expect(sanitized.droppedNotes).toBe(0)
+    expect(sanitized.droppedStarred).toBe(0)
   })
 })

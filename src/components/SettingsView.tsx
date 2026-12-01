@@ -1,3 +1,4 @@
+import type { ClearProgressOptions } from '../lib/merge'
 import type { SwStatus } from '../lib/swRegister'
 import type {
   LocalSettings,
@@ -19,6 +20,8 @@ interface Props {
   subjects: ManifestSubject[]
   packs: Record<string, SubjectPack>
   syncing: boolean
+  syncConnected?: boolean
+  isOnline?: boolean
   syncVisualState?: SyncVisualState
   swStatus?: SwStatus
   onRetrySw?: () => void
@@ -30,6 +33,7 @@ interface Props {
   onSyncNow: () => void
   onUpdatePromptTemplate: (text: string) => void
   onImportProgress: (imported: SyncableProgress) => void
+  onClearProgress: (options: ClearProgressOptions) => Promise<void>
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -40,6 +44,8 @@ export function SettingsView({
   subjects,
   packs,
   syncing,
+  syncConnected = false,
+  isOnline = true,
   syncVisualState,
   swStatus = { state: 'idle' },
   onRetrySw,
@@ -49,6 +55,7 @@ export function SettingsView({
   onSyncNow,
   onUpdatePromptTemplate,
   onImportProgress,
+  onClearProgress,
   onNotify,
 }: Props) {
   return (
@@ -88,9 +95,13 @@ export function SettingsView({
         subjects={subjects}
         packs={packs}
         swStatus={swStatus}
+        syncing={syncing}
+        syncConnected={syncConnected}
+        isOnline={isOnline}
         onRetrySw={onRetrySw}
         onApplySwUpdate={onApplySwUpdate}
         onImportProgress={onImportProgress}
+        onClearProgress={onClearProgress}
         onNotify={onNotify}
       />
     </main>

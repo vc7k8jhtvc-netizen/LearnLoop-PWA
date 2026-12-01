@@ -10,7 +10,9 @@ import {
   isValidSyncPassphrase,
 } from './crypto'
 import {
+  type ClearProgressOptions,
   canonicalProgressFingerprint,
+  clearProgressRecords,
   cloneProgress,
   createEmptyProgress,
   mergeProgress,
@@ -29,6 +31,7 @@ export interface SyncResult {
 export interface SyncOptions {
   allowPlaintextMigration?: boolean
   bypassCache?: boolean
+  clearOptions?: ClearProgressOptions
 }
 
 export class RemotePlaintextError extends Error {
@@ -590,10 +593,13 @@ export async function syncWithGitHub(
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const remoteState = await fetchRemoteProgress(settings, credentials, {
       ...options,
-      bypassCache: Boolean(options?.bypassCache) || attempt > 0,
+      bypassCache: Boolean(options?.bypassCache || options?.clearOptions) || attempt > 0,
     })
-    const merged = mergeProgress(local, remoteState.progress)
+    const mergedRaw = mergeProgress(local, remoteState.progress)
     const now = Date.now()
+    const merged = options?.clearOptions
+      ? clearProgressRecords(mergedRaw, options.clearOptions, now).progress
+      : mergedRaw
 
     const localCanonical = canonicalProgressFingerprint(local)
     const mergedCanonical = canonicalProgressFingerprint(merged)
@@ -607,7 +613,11 @@ export async function syncWithGitHub(
         pulled,
         pushed: false,
         syncedAt: now,
-        summary: pulled ? '已从 GitHub 解密拉取最新进度' : '已是最新加密状态，无需上传',
+        summary: options?.clearOptions
+          ? '本地与 GitHub 云端学习记录均已清空'
+          : pulled
+            ? '已从 GitHub 解密拉取最新进度'
+            : '已是最新加密状态，无需上传',
       }
     }
 
@@ -644,9 +654,11 @@ export async function syncWithGitHub(
         upgradedFromPlaintext: upgraded,
         summary: upgraded
           ? '已加密覆写远端旧明文进度；公开仓库 Git 历史仍含旧提交，建议清理 sync 分支并轮换 PAT'
-          : pulled
-            ? '已解密合并并加密上传至 GitHub'
-            : '已使用 AES-256-GCM 加密并上传至 GitHub',
+          : options?.clearOptions
+            ? '已清除学习记录并加密同步至 GitHub 云端'
+            : pulled
+              ? '已解密合并并加密上传至 GitHub'
+              : '已使用 AES-256-GCM 加密并上传至 GitHub',
       }
     }
 

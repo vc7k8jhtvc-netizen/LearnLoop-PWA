@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CloudSyncController } from '../hooks/useCloudSync'
 import { GitHubSyncError, RemotePlaintextError, isRetryableSyncError, type SyncResult } from '../lib/githubSync'
-import { createEmptyProgress } from '../lib/merge'
+import { clearProgressRecords, createEmptyProgress, type ClearProgressOptions } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { SyncableProgress } from '../types'
 import {
@@ -671,5 +671,68 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('forwards clearOptions and preserves queued clearOptions across in-flight syncs', async () => {
+    let progress = makeNoteProgress(1, '待清笔记', 100)
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS }
+    const firstDeferred = createDeferred<SyncResult>()
+    const seenClearOptions: Array<ClearProgressOptions | undefined> = []
+
+    const controller = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      saveProgressFn: async () => undefined,
+      syncWithGitHubFn: async (local, _settings, _creds, opts): Promise<SyncResult> => {
+        seenClearOptions.push(opts?.clearOptions)
+        if (seenClearOptions.length === 1) {
+          return firstDeferred.promise
+        }
+        const cleared = opts?.clearOptions
+          ? clearProgressRecords(local, opts.clearOptions, 5000).progress
+          : local
+        return {
+          progress: cleared,
+          pulled: false,
+          pushed: true,
+          syncedAt: 5000,
+          summary: '已清除学习记录并加密同步至 GitHub 云端',
+        }
+      },
+    })
+
+    // Start background sync at depth=1 (to also verify queued clearOptions bypasses depth limit)
+    const firstSync = controller.runSync(true, false, 1)
+    await Promise.resolve()
+
+    // Trigger clear sync while firstSync is in-flight
+    const queuedClear = controller.runSync(false, false, 0, undefined, {
+      clearOptions: { includeNotes: true, includeStarred: false },
+    })
+
+    firstDeferred.resolve({
+      progress,
+      pulled: false,
+      pushed: false,
+      syncedAt: 4000,
+      summary: 'ok',
+    })
+    await Promise.all([firstSync, queuedClear])
+
+    expect(seenClearOptions).toEqual([
+      undefined,
+      { includeNotes: true },
+    ])
+    expect(progress.questionNotes['1']?.text).toBe('')
   })
 })

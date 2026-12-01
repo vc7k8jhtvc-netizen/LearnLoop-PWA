@@ -1346,4 +1346,67 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await fs.rm(tmpDir, { recursive: true, force: true })
     }
   })
+
+  test('15. Settings high-risk clear learning records enforces two-step confirmation, preserves or wipes notes as selected, and passes axe', async ({
+    page,
+  }) => {
+    const getVisibleNoteInput = async (targetPage: Page) => {
+      const desktop = targetPage.locator('#note-input-desktop')
+      if (await desktop.isVisible()) return desktop
+      return targetPage.locator('#note-input-mobile')
+    }
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Seed an active run and a note
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await page.locator('.optBtn').first().click()
+    const noteInput = await getVisibleNoteInput(page)
+    await noteInput.fill('待高危清除验证笔记')
+    await noteInput.blur()
+    await page.waitForFunction(() =>
+      (localStorage.getItem('learnloop:progress-v1') ?? '').includes('待高危清除验证笔记'),
+    )
+    await page.locator('button.practiceBackBtn').click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+    await expect(page.getByRole('button', { name: /继续/ }).first()).toBeVisible()
+
+    // Open Settings and verify high-risk warning + baseline stats
+    await clickMainNavigation(page, '设置')
+    await expect(page.getByText('高危操作：清除学习记录')).toBeVisible()
+    await expect(page.getByText('高危 · 不可撤销')).toBeVisible()
+    await expect(page.locator('.dangerZoneNote')).toContainText('不可撤销的高危功能')
+    await expect(page.locator('.dataStatChip', { hasText: '进行中草稿' }).locator('strong')).toHaveText('1')
+    await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('1')
+    await expectNoSeriousAxeViolations(page)
+
+    // First click opens two-step confirmation; confirm button stays disabled until checkbox is checked
+    await page.getByRole('button', { name: '清除学习记录…' }).click()
+    const confirmRegion = page.getByRole('region', { name: '高危操作二次确认' })
+    await expect(confirmRegion).toBeVisible()
+    const confirmBtn = confirmRegion.getByRole('button', { name: '确认永久清除' })
+    await expect(confirmBtn).toBeDisabled()
+    await expectNoSeriousAxeViolations(page)
+
+    // Clear runs only (default keeps notes)
+    await confirmRegion.locator('input[type="checkbox"]').check()
+    await expect(confirmBtn).toBeEnabled()
+    await confirmBtn.click()
+    await expect(page.locator('.toast')).toContainText('已永久清除本机学习记录')
+    await expect(page.locator('.dataStatChip', { hasText: '进行中草稿' }).locator('strong')).toHaveText('0')
+    await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('1')
+
+    await clickMainNavigation(page, '学习')
+    await expect(page.getByRole('button', { name: /继续/ })).toHaveCount(0)
+
+    // Return to Settings and clear notes explicitly
+    await clickMainNavigation(page, '设置')
+    await page.getByLabel(/同时清除全部题目笔记/).check()
+    await page.getByRole('button', { name: '清除学习记录…' }).click()
+    const confirmRegionWithNotes = page.getByRole('region', { name: '高危操作二次确认' })
+    await confirmRegionWithNotes.locator('input[type="checkbox"]').check()
+    await confirmRegionWithNotes.getByRole('button', { name: '确认永久清除' }).click()
+    await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('0')
+  })
 })

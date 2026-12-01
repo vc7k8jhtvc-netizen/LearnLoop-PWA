@@ -381,6 +381,146 @@ function mergeQuestionNote(
   return compareStrings(b.text, a.text) >= 0 ? { ...b } : { ...a }
 }
 
+export interface ClearProgressOptions {
+  includeNotes?: boolean
+  includeStarred?: boolean
+}
+
+export interface ClearProgressResult {
+  progress: SyncableProgress
+  clearedSettledCount: number
+  clearedActiveCount: number
+  clearedNoteCount: number
+  clearedStarredCount: number
+  changed: boolean
+}
+
+/**
+ * Clears settled/active runs (recording deletion tombstones) and optionally wipes notes
+ * and starred flags with bumped LWW timestamps so cloud sync propagates the deletion.
+ */
+export function clearProgressRecords(
+  progress: SyncableProgress,
+  options: ClearProgressOptions = {},
+  now = Date.now(),
+): ClearProgressResult {
+  const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
+  let clearedSettledCount = 0
+  let clearedActiveCount = 0
+  let clearedNoteCount = 0
+  let clearedStarredCount = 0
+  let changed = false
+
+  const deletedRunIds: Record<string, number> = {}
+  for (const runId of Object.keys(progress.deletedRunIds || {})) {
+    if (!isSafeObjectKey(runId)) continue
+    const ts = getOwn(progress.deletedRunIds, runId)
+    if (typeof ts === 'number' && Number.isFinite(ts) && ts >= 0) {
+      deletedRunIds[runId] = ts
+    }
+  }
+
+  for (const runId of Object.keys(progress.settledRuns || {})) {
+    if (!isSafeObjectKey(runId)) continue
+    const run = getOwn(progress.settledRuns, runId)
+    if (!run) continue
+    clearedSettledCount += 1
+    changed = true
+    deletedRunIds[runId] = Math.max(
+      deletedRunIds[runId] ?? 0,
+      effectiveNow,
+      (Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
+    )
+  }
+
+  for (const runId of Object.keys(progress.activeRuns || {})) {
+    if (!isSafeObjectKey(runId)) continue
+    const run = getOwn(progress.activeRuns, runId)
+    if (!run) continue
+    clearedActiveCount += 1
+    changed = true
+    deletedRunIds[runId] = Math.max(
+      deletedRunIds[runId] ?? 0,
+      effectiveNow,
+      (Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
+    )
+  }
+
+  const questionNotes: Record<string, QuestionNoteRecord> = {}
+  for (const key of Object.keys(progress.questionNotes || {})) {
+    if (!isSafeObjectKey(key)) continue
+    const note = getOwn(progress.questionNotes, key)
+    if (!note) continue
+    if (options.includeNotes && note.text.length > 0) {
+      if (note.text.trim().length > 0) {
+        clearedNoteCount += 1
+      }
+      changed = true
+      questionNotes[key] = {
+        canonicalId: note.canonicalId,
+        text: '',
+        updatedAt: Math.max(
+          effectiveNow,
+          (Number.isFinite(note.updatedAt) ? note.updatedAt : 0) + 1,
+        ),
+      }
+    } else {
+      questionNotes[key] = { ...note }
+    }
+  }
+
+  const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  for (const key of Object.keys(progress.starredQuestions || {})) {
+    if (!isSafeObjectKey(key)) continue
+    const star = getOwn(progress.starredQuestions, key)
+    if (!star) continue
+    if (options.includeStarred && star.starred === true) {
+      clearedStarredCount += 1
+      changed = true
+      starredQuestions[key] = {
+        canonicalId: star.canonicalId,
+        starred: false,
+        updatedAt: Math.max(
+          effectiveNow,
+          (Number.isFinite(star.updatedAt) ? star.updatedAt : 0) + 1,
+        ),
+      }
+    } else {
+      starredQuestions[key] = { ...star }
+    }
+  }
+
+  if (!changed) {
+    return {
+      progress,
+      clearedSettledCount: 0,
+      clearedActiveCount: 0,
+      clearedNoteCount: 0,
+      clearedStarredCount: 0,
+      changed: false,
+    }
+  }
+
+  const hasStarred = Object.keys(starredQuestions).length > 0
+  return {
+    progress: {
+      schemaVersion: 1,
+      updatedAt: Math.max(progress.updatedAt || 0, effectiveNow),
+      activeRuns: {},
+      settledRuns: {},
+      deletedRunIds,
+      questionNotes,
+      ...(hasStarred ? { starredQuestions } : {}),
+      ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
+    },
+    clearedSettledCount,
+    clearedActiveCount,
+    clearedNoteCount,
+    clearedStarredCount,
+    changed: true,
+  }
+}
+
 /**
  * Deterministically merges two SyncableProgress snapshots without losing runs or notes.
  * Commutative, associative & idempotent across multi-device merges.

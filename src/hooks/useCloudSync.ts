@@ -12,7 +12,11 @@ import {
   type SyncOptions,
   type SyncResult,
 } from '../lib/githubSync'
-import { canonicalProgressFingerprint, mergeProgress } from '../lib/merge'
+import {
+  type ClearProgressOptions,
+  canonicalProgressFingerprint,
+  mergeProgress,
+} from '../lib/merge'
 import {
   acknowledgeProgressRevision,
   saveProgress,
@@ -32,6 +36,17 @@ function isNetworkOrAbortError(err: unknown): boolean {
     return true
   }
   return false
+}
+
+function mergeClearOptions(
+  a?: ClearProgressOptions,
+  b?: ClearProgressOptions,
+): ClearProgressOptions | undefined {
+  if (!a && !b) return undefined
+  return {
+    ...(a?.includeNotes || b?.includeNotes ? { includeNotes: true } : {}),
+    ...(a?.includeStarred || b?.includeStarred ? { includeStarred: true } : {}),
+  }
 }
 
 export function hasValidSyncCredentials(creds: SyncCredentials): boolean {
@@ -82,7 +97,7 @@ export class CloudSyncController {
   private syncingInFlight = false
   private syncConfigEpoch = 0
   private progressResetEpoch = 0
-  private pendingResync: { silent: boolean } | null = null
+  private pendingResync: { silent: boolean; clearOptions?: ClearProgressOptions } | null = null
   private lastSyncedFingerprint: string | null = null
   private lastSilentErrorMsg: string | null = null
 
@@ -134,6 +149,7 @@ export class CloudSyncController {
     allowPlaintextMigration = false,
     chainDepth = 0,
     trigger?: AutoSyncTrigger,
+    syncOptions?: { clearOptions?: ClearProgressOptions },
   ): Promise<void> {
     const creds = this.deps.getCredentials()
     if (!hasValidSyncCredentials(creds)) {
@@ -155,8 +171,13 @@ export class CloudSyncController {
       return
     }
     if (this.syncingInFlight) {
+      const mergedClear = mergeClearOptions(
+        this.pendingResync?.clearOptions,
+        syncOptions?.clearOptions,
+      )
       this.pendingResync = {
         silent: this.pendingResync ? this.pendingResync.silent && silent : silent,
+        ...(mergedClear ? { clearOptions: mergedClear } : {}),
       }
       return
     }
@@ -180,6 +201,7 @@ export class CloudSyncController {
     try {
       const result = await syncFn(this.deps.getProgress(), this.deps.getSettings(), creds, {
         allowPlaintextMigration,
+        ...(syncOptions?.clearOptions ? { clearOptions: syncOptions.clearOptions } : {}),
       })
 
       if (this.progressResetEpoch !== resetEpoch) {
@@ -262,7 +284,9 @@ export class CloudSyncController {
       }
       const pendingQueued = this.pendingResync
       const willChainResync =
-        Boolean(pendingQueued) && syncSucceeded && (chainDepth < 1 || !pendingQueued!.silent)
+        Boolean(pendingQueued) &&
+        syncSucceeded &&
+        (chainDepth < 1 || !pendingQueued!.silent || Boolean(pendingQueued!.clearOptions))
       this.scheduler?.onSyncSucceeded({
         pushed: result.pushed,
         stillDirty,
@@ -330,17 +354,23 @@ export class CloudSyncController {
     }
 
     if (shouldRetryWithPlaintext) {
-      await this.runSync(false, true, chainDepth)
+      await this.runSync(false, true, chainDepth, undefined, syncOptions)
       return
     }
     const queued = this.pendingResync
     if (
       queued &&
-      ((syncSucceeded && (chainDepth < 1 || !queued.silent)) ||
-        (cancelledByConfig && !queued.silent))
+      ((syncSucceeded && (chainDepth < 1 || !queued.silent || Boolean(queued.clearOptions))) ||
+        (cancelledByConfig && (!queued.silent || Boolean(queued.clearOptions))))
     ) {
       this.pendingResync = null
-      await this.runSync(queued.silent, false, chainDepth + 1)
+      await this.runSync(
+        queued.silent,
+        false,
+        chainDepth + 1,
+        undefined,
+        queued.clearOptions ? { clearOptions: queued.clearOptions } : undefined,
+      )
     } else {
       this.pendingResync = null
     }
@@ -520,8 +550,15 @@ export function useCloudSync({
       allowPlaintextMigration = false,
       chainDepth = 0,
       trigger?: AutoSyncTrigger,
+      syncOptions?: { clearOptions?: ClearProgressOptions },
     ): Promise<void> => {
-      await controllerRef.current?.runSync(silent, allowPlaintextMigration, chainDepth, trigger)
+      await controllerRef.current?.runSync(
+        silent,
+        allowPlaintextMigration,
+        chainDepth,
+        trigger,
+        syncOptions,
+      )
     },
     [],
   )

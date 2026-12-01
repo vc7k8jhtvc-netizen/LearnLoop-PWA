@@ -8,7 +8,7 @@ import {
   syncWithGitHub,
   testGitHubConnection,
 } from '../lib/githubSync'
-import { createEmptyProgress } from '../lib/merge'
+import { clearProgressRecords, createEmptyProgress, mergeProgress } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { SyncCredentials, SyncableProgress } from '../types'
 
@@ -568,5 +568,115 @@ describe('githubSync integration', () => {
     // Network TypeError -> retryable; RemotePlaintextError -> non-retryable
     expect(isRetryableSyncError(new TypeError('Failed to fetch'))).toBe(true)
     expect(isRetryableSyncError(new RemotePlaintextError())).toBe(false)
+  })
+
+  it('bypasses cache and atomically clears unseen remote runs, notes, and stars when clearOptions is passed', async () => {
+    const remoteOnlyRun: SyncableProgress = {
+      schemaVersion: 1,
+      updatedAt: 3000,
+      activeRuns: {},
+      settledRuns: {
+        remote_run_1: {
+          id: 'remote_run_1',
+          subjectCode: 'fire_technical',
+          title: '远端历史真题',
+          subtitle: '1 题',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [
+            {
+              questionId: 1,
+              canonicalId: 1,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 1000,
+          settledAt: 2000,
+          updatedAt: 2000,
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {
+        '7': { canonicalId: 7, text: '远端笔记', updatedAt: 3000 },
+      },
+      starredQuestions: {
+        '7': { canonicalId: 7, starred: true, updatedAt: 3000 },
+      },
+    }
+
+    const remoteEnv = await encryptProgress(remoteOnlyRun, TEST_CREDS.syncPassphrase)
+    let currentRemoteContent = encodeUtf8Base64(JSON.stringify(remoteEnv))
+    let currentSha = 'sha_remote_1'
+    let putCount = 0
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({
+            type: 'file',
+            sha: currentSha,
+            encoding: 'base64',
+            content: currentRemoteContent,
+          })
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          putCount += 1
+          const body = JSON.parse(String(init?.body)) as { content: string; sha?: string }
+          expect(body.sha).toBe(currentSha)
+          currentRemoteContent = body.content
+          currentSha = 'sha_remote_cleared'
+          return jsonResponse({ content: { sha: currentSha } }, 200)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    // Local was already cleared before knowing about remote_run_1
+    const localCleared = clearProgressRecords(
+      createEmptyProgress(),
+      { includeNotes: true, includeStarred: true },
+      4000,
+    ).progress
+
+    const res = await syncWithGitHub(localCleared, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
+      clearOptions: { includeNotes: true, includeStarred: true },
+    })
+
+    expect(putCount).toBe(1)
+    expect(res.pushed).toBe(true)
+    expect(res.summary).toBe('已清除学习记录并加密同步至 GitHub 云端')
+    expect(res.progress.settledRuns).toEqual({})
+    expect(res.progress.deletedRunIds.remote_run_1).toBeGreaterThan(0)
+    expect(res.progress.questionNotes['7']?.text).toBe('')
+    expect(res.progress.starredQuestions?.['7']?.starred).toBe(false)
+
+    // Merging with the stale peer snapshot keeps everything cleared
+    const afterPeerSync = mergeProgress(remoteOnlyRun, res.progress)
+    expect(afterPeerSync.settledRuns).toEqual({})
+    expect(afterPeerSync.questionNotes['7']?.text).toBe('')
+    expect(afterPeerSync.starredQuestions?.['7']?.starred).toBe(false)
+
+    // Running clear sync again when both local and remote are already clean reports no-op
+    const second = await syncWithGitHub(res.progress, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
+      clearOptions: { includeNotes: true, includeStarred: true },
+    })
+    expect(second.pushed).toBe(false)
+    expect(second.summary).toBe('本地与 GitHub 云端学习记录均已清空')
   })
 })

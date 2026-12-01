@@ -8,7 +8,12 @@ import type {
   ThemeMode,
 } from './types'
 import { normalizeSyncPassphrase } from './lib/crypto'
-import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from './lib/merge'
+import {
+  type ClearProgressOptions,
+  canonicalProgressFingerprint,
+  createEmptyProgress,
+  mergeProgress,
+} from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   acknowledgeProgressRevision,
@@ -441,6 +446,7 @@ export function App() {
     handleRetestWrongFromRun,
     handleUpdatePromptTemplate,
     handleImportProgress,
+    handleClearLearningRecords,
   } = useProgressActions({
     currentSubjectCode,
     packsRef,
@@ -451,6 +457,30 @@ export function App() {
     onNavigateToPractice: handleNavigateToPractice,
     notify,
   })
+
+  const handleClearProgress = useCallback(
+    async (options: ClearProgressOptions): Promise<void> => {
+      const cleared = handleClearLearningRecords(options)
+      if (syncConnected) {
+        if (isOnline) {
+          await runSync(false, false, 0, undefined, { clearOptions: options })
+        } else {
+          notify(
+            '已清除本机学习记录；当前离线，恢复联网后将自动同步清除云端对应记录',
+            'info',
+            4500,
+          )
+        }
+        return
+      }
+      if (cleared.changed) {
+        notify('已永久清除本机学习记录', 'success')
+      } else {
+        notify('当前暂无可清除的学习记录', 'info')
+      }
+    },
+    [handleClearLearningRecords, isOnline, notify, runSync, syncConnected],
+  )
 
   const [statsNowMs, setStatsNowMs] = useState(() => Date.now())
   const refreshStatsNow = useCallback(() => setStatsNowMs(Date.now()), [])
@@ -725,6 +755,8 @@ export function App() {
           subjects={subjects}
           packs={packs}
           syncing={syncing}
+          syncConnected={syncConnected}
+          isOnline={isOnline}
           syncVisualState={syncVisualState}
           swStatus={swStatus}
           onRetrySw={() => void handleRetrySw()}
@@ -734,6 +766,7 @@ export function App() {
           onSyncNow={() => void runSync(false)}
           onUpdatePromptTemplate={handleUpdatePromptTemplate}
           onImportProgress={handleImportProgress}
+          onClearProgress={handleClearProgress}
           onNotify={notify}
         />
       )}

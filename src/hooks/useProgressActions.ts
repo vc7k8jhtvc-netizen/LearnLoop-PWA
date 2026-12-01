@@ -1,6 +1,11 @@
 import { useCallback } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
-import { mergeProgress } from '../lib/merge'
+import {
+  type ClearProgressOptions,
+  type ClearProgressResult,
+  clearProgressRecords,
+  mergeProgress,
+} from '../lib/merge'
 import {
   type StartRunOptions,
   buildSettledRunFromActive,
@@ -699,6 +704,25 @@ export function useProgressActions({
     [commitProgress, notify],
   )
 
+  const handleClearLearningRecords = useCallback(
+    (options: ClearProgressOptions = {}): ClearProgressResult => {
+      let result: ClearProgressResult = {
+        progress: progressRef.current,
+        clearedSettledCount: 0,
+        clearedActiveCount: 0,
+        clearedNoteCount: 0,
+        clearedStarredCount: 0,
+        changed: false,
+      }
+      commitProgress((prev) => {
+        result = clearProgressRecords(prev, options, Date.now())
+        return result.changed ? result.progress : prev
+      })
+      return result
+    },
+    [commitProgress, progressRef],
+  )
+
   return {
     handleStartRun,
     handleUpdateDraft,
@@ -716,5 +740,6 @@ export function useProgressActions({
     handleRetestWrongFromRun,
     handleUpdatePromptTemplate,
     handleImportProgress,
+    handleClearLearningRecords,
   }
 }
