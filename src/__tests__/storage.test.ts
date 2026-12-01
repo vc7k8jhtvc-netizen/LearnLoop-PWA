@@ -11,6 +11,7 @@ import {
   loadProgress,
   loadSettings,
   loadSyncCredentials,
+  parseImportedBackupWithReport,
   resetProgressStorage,
   resetStorageStateForTests,
   sanitizeSettingsForStorage,
@@ -865,5 +866,191 @@ describe('storage security and durability', () => {
     const parsed = JSON.parse(json) as { idbProgress: { big: string; self: string } }
     expect(parsed.idbProgress.big).toBe('1234567890123456789')
     expect(parsed.idbProgress.self).toBe('[Circular]')
+  })
+
+  it('merges external tab IDB writes when tab received BroadcastChannel revision notice before reloading snapshot (Issue #11 P1-1)', async () => {
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    class MockBroadcastChannel {
+      name: string
+      onmessage: ((event: MessageEvent) => void) | null = null
+      constructor(name: string) {
+        this.name = name
+      }
+      postMessage() {}
+      close() {}
+    }
+    const channels: MockBroadcastChannel[] = []
+    class TrackingBc extends MockBroadcastChannel {
+      constructor(name: string) {
+        super(name)
+        channels.push(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', TrackingBc)
+
+    // Tab B starts on an empty store (loadProgress -> appliedProgressRevision = 0)
+    await loadProgress()
+    const unsub = subscribeProgressChanges(() => {
+      // Simulate Tab B receiving notification BEFORE async loadProgress() finishes
+    })
+    try {
+      // Tab A writes revision 1 with Note 1 directly into shared IDB and broadcasts revision 1
+      mockIdb._rawStore.set('progress-v1', {
+        __v: 1,
+        revision: 1,
+        savedAt: 1000,
+        data: {
+          ...createEmptyProgress(),
+          updatedAt: 1000,
+          questionNotes: {
+            '101': { canonicalId: 101, text: '标签页A笔记1', updatedAt: 1000 },
+          },
+        },
+      })
+      for (const ch of channels) {
+        ch.onmessage?.({
+          data: { type: 'progress-updated', revision: 1, senderId: 'tab-a' },
+        } as MessageEvent)
+      }
+
+      // Tab B saves Note 2 (then Note 3 before adopting) using only its stale in-memory state
+      const res2 = await saveProgress({
+        ...createEmptyProgress(),
+        updatedAt: 1100,
+        questionNotes: {
+          '202': { canonicalId: 202, text: '标签页B笔记2', updatedAt: 1100 },
+        },
+      })
+      expect(res2.mergedExternal).toBe(true)
+      expect(res2.revision).toBe(2)
+
+      const res3 = await saveProgress({
+        ...createEmptyProgress(),
+        updatedAt: 1200,
+        questionNotes: {
+          '202': { canonicalId: 202, text: '标签页B笔记2', updatedAt: 1100 },
+          '303': { canonicalId: 303, text: '标签页B笔记3', updatedAt: 1200 },
+        },
+      })
+      expect(res3.mergedExternal).toBe(true)
+      expect(res3.revision).toBe(3)
+
+      const finalLoaded = await loadProgress()
+      expect(finalLoaded.questionNotes['101']?.text).toBe('标签页A笔记1')
+      expect(finalLoaded.questionNotes['202']?.text).toBe('标签页B笔记2')
+      expect(finalLoaded.questionNotes['303']?.text).toBe('标签页B笔记3')
+    } finally {
+      unsub()
+    }
+  })
+
+  it('exports recovery snapshot, resets, and directly imports notes/drafts/history via parseImportedBackupWithReport (Issue #11 P1-2)', async () => {
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const original = {
+      ...createEmptyProgress(),
+      updatedAt: 5000,
+      activeRuns: {
+        active_1: {
+          id: 'active_1',
+          subjectCode: 'fire_technical',
+          title: '2026年真题',
+          subtitle: '技术实务',
+          scopeKind: 'annual' as const,
+          mode: 'exam' as const,
+          questionIds: [903662],
+          currentIndex: 0,
+          drafts: {
+            903662: {
+              selected: ['A'],
+              excluded: [],
+              note: '草稿恢复笔记',
+              noteUpdatedAt: 4900,
+              updatedAt: 4950,
+            },
+          },
+          createdAt: 4800,
+          updatedAt: 4950,
+        },
+      },
+      questionNotes: {
+        '903662': { canonicalId: 903662, text: '恢复核心笔记', updatedAt: 4900 },
+      },
+      starredQuestions: {
+        '903662': { canonicalId: 903662, starred: true, updatedAt: 4920 },
+      },
+      promptTemplate: { text: '自定义模板', updatedAt: 4850 },
+    }
+
+    await saveProgress(original)
+    const exportedRaw = await exportRawStorageSnapshot()
+    const exportedJson = JSON.parse(exportedRaw) as { format?: string }
+    expect(exportedJson.format).toBe('learnloop-recovery-snapshot')
+
+    await resetProgressStorage()
+    const afterReset = await loadProgress()
+    expect(Object.keys(afterReset.questionNotes)).toHaveLength(0)
+
+    const report = parseImportedBackupWithReport(exportedJson)
+    expect(report.progress.questionNotes['903662']?.text).toBe('恢复核心笔记')
+    expect(report.progress.activeRuns.active_1?.drafts[903662]?.note).toBe('草稿恢复笔记')
+    expect(report.progress.starredQuestions?.['903662']?.starred).toBe(true)
+    expect(report.progress.promptTemplate?.text).toBe('自定义模板')
+
+    // Preserves anomaly quarantine report inside idbProgress.data and falls back to localProgress if idbProgress is corrupt
+    const reportWithCorruptNote = parseImportedBackupWithReport({
+      format: 'learnloop-recovery-snapshot',
+      idbProgress: {
+        __v: 1,
+        revision: 2,
+        savedAt: 2000,
+        data: {
+          schemaVersion: 1,
+          updatedAt: 2000,
+          activeRuns: {},
+          settledRuns: {},
+          deletedRunIds: {},
+          questionNotes: {
+            '903662': { canonicalId: 903662, text: '有效笔记', updatedAt: 2000 },
+            bad: { canonicalId: -1, text: 123, updatedAt: 'bad' },
+          },
+        },
+      },
+      localProgress: null,
+    })
+    expect(reportWithCorruptNote.droppedNotes).toBe(1)
+    expect(reportWithCorruptNote.progress.questionNotes['903662']?.text).toBe('有效笔记')
+
+    const fallbackReport = parseImportedBackupWithReport({
+      format: 'learnloop-recovery-snapshot',
+      idbProgress: { invalid: true },
+      localProgress: {
+        __v: 1,
+        revision: 1,
+        savedAt: 1000,
+        data: {
+          schemaVersion: 1,
+          updatedAt: 1000,
+          activeRuns: {},
+          settledRuns: {},
+          deletedRunIds: {},
+          questionNotes: {
+            '1': { canonicalId: 1, text: '镜像兜底笔记', updatedAt: 1000 },
+          },
+        },
+      },
+    })
+    expect(fallbackReport.progress.questionNotes['1']?.text).toBe('镜像兜底笔记')
+
+    expect(() =>
+      parseImportedBackupWithReport({
+        format: 'learnloop-recovery-snapshot',
+        idbProgress: null,
+        localProgress: null,
+      }),
+    ).toThrow(/不包含可导入/)
   })
 })

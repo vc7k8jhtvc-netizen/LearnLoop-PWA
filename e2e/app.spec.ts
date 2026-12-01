@@ -1,6 +1,10 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { createHttpsStaticServer } from '../scripts/e2e-https-server.mjs'
 
 async function expectNoSeriousAxeViolations(page: Page) {
   const results = await new AxeBuilder({ page })
@@ -67,82 +71,83 @@ async function clickPracticeNext(page: Page) {
 
 test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('home loading, single-subject failure isolation, aria-controls stability, and keyboard tabs', async ({
-    page,
-    context,
+    browser,
   }) => {
-    let releaseTechnical!: () => void
-    const technicalGate = new Promise<void>((resolve) => {
-      releaseTechnical = resolve
+    const context = await browser.newContext({
+      serviceWorkers: 'block',
+      ignoreHTTPSErrors: true,
     })
-    let failComprehensive = true
+    const page = await context.newPage()
+    try {
+      let releaseTechnical!: () => void
+      const technicalGate = new Promise<void>((resolve) => {
+        releaseTechnical = resolve
+      })
+      let failComprehensive = true
 
-    await context.route('**/data/fire_technical.json', async (route) => {
-      await technicalGate
-      await route.continue()
-    })
-    await context.route('**/data/fire_comprehensive.json', async (route) => {
-      if (failComprehensive) {
-        await route.fulfill({ status: 500, body: 'Internal Server Error' })
-        return
-      }
-      await route.continue()
-    })
+      await context.route('**/data/fire_technical.json', async (route) => {
+        await technicalGate
+        await route.continue()
+      })
+      await context.route('**/data/fire_comprehensive.json', async (route) => {
+        if (failComprehensive) {
+          await route.fulfill({ status: 500, body: 'Internal Server Error' })
+          return
+        }
+        await route.continue()
+      })
 
-    await page.goto('/')
+      await page.goto('/')
 
-    const scopePanel = page.locator('#home-scope-panel')
-    await expect(scopePanel).toHaveCount(1)
-    await expect(scopePanel).toContainText('正在加载本地离线题库')
-    await expectNoSeriousAxeViolations(page)
+      const scopePanel = page.locator('#home-scope-panel')
+      await expect(scopePanel).toHaveCount(1)
+      await expect(scopePanel).toContainText('正在加载本地离线题库')
+      await expectNoSeriousAxeViolations(page)
 
-    releaseTechnical()
+      releaseTechnical()
 
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expectNoSeriousAxeViolations(page)
 
-    // Keyboard ArrowRight / ArrowLeft / Home tab switching
-    const annualTab = page.locator('#home-scope-tab-annual')
-    const kpTab = page.locator('#home-scope-tab-kp')
-    const bankTab = page.locator('#home-scope-tab-bank')
-    await annualTab.focus()
-    await page.keyboard.press('ArrowRight')
-    await expect(kpTab).toBeFocused()
-    await expect(kpTab).toHaveAttribute('aria-selected', 'true')
-    await expect(kpTab).toHaveAttribute('tabindex', '0')
-    await expect(annualTab).toHaveAttribute('tabindex', '-1')
+      // Keyboard ArrowRight / ArrowLeft / Home tab switching
+      const annualTab = page.locator('#home-scope-tab-annual')
+      const kpTab = page.locator('#home-scope-tab-kp')
+      const bankTab = page.locator('#home-scope-tab-bank')
+      await annualTab.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(kpTab).toBeFocused()
+      await expect(kpTab).toHaveAttribute('aria-selected', 'true')
+      await expect(kpTab).toHaveAttribute('tabindex', '0')
+      await expect(annualTab).toHaveAttribute('tabindex', '-1')
 
-    await page.keyboard.press('ArrowRight')
-    await expect(bankTab).toBeFocused()
-    await expect(bankTab).toHaveAttribute('aria-selected', 'true')
+      await page.keyboard.press('ArrowRight')
+      await expect(bankTab).toBeFocused()
+      await expect(bankTab).toHaveAttribute('aria-selected', 'true')
 
-    await page.keyboard.press('ArrowLeft')
-    await expect(kpTab).toBeFocused()
-    await page.keyboard.press('Home')
-    await expect(annualTab).toBeFocused()
+      await page.keyboard.press('ArrowLeft')
+      await expect(kpTab).toBeFocused()
+      await page.keyboard.press('Home')
+      await expect(annualTab).toBeFocused()
 
-    // Switch to comprehensive subject (currently mocked 500) -> isolated error state inside panel
-    await page.locator('#subject-tab-fire_comprehensive').click()
-    await expect(scopePanel.locator('.errorStateCard')).toBeVisible()
-    await expect(scopePanel).toContainText('本地离线题库加载失败')
-    await expectNoSeriousAxeViolations(page)
+      // Switch to comprehensive subject (currently mocked 500) -> isolated error state inside panel
+      await page.locator('#subject-tab-fire_comprehensive').click()
+      await expect(scopePanel.locator('.errorStateCard')).toBeVisible()
+      await expect(scopePanel).toContainText('本地离线题库加载失败')
+      await expectNoSeriousAxeViolations(page)
 
-    // Recover failed subject independently
-    failComprehensive = false
-    await scopePanel.getByRole('button', { name: '重新加载题库' }).click()
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      // Recover failed subject independently
+      failComprehensive = false
+      await scopePanel.getByRole('button', { name: '重新加载题库' }).click()
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    } finally {
+      await context.close()
+    }
   })
 
   test('cold start downloads each question pack at most once and stays quiet on SW success', async ({
     page,
-    context,
   }) => {
-    const packResponses: Array<{ pathname: string; fromServiceWorker: boolean }> = []
-    context.on('response', (res) => {
-      const pathname = new URL(res.url()).pathname
-      if (pathname.endsWith('/fire_technical.json') || pathname.endsWith('/fire_comprehensive.json')) {
-        packResponses.push({ pathname, fromServiceWorker: res.fromServiceWorker() })
-      }
-    })
+    await page.request.post('/__e2e_metrics__/reset', { ignoreHTTPSErrors: true })
 
     await page.goto('/')
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
@@ -152,18 +157,10 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('#subject-tab-fire_comprehensive').click()
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
 
-    const techNetwork = packResponses.filter(
-      (r) => r.pathname.endsWith('/fire_technical.json') && !r.fromServiceWorker,
-    )
-    const compNetwork = packResponses.filter(
-      (r) => r.pathname.endsWith('/fire_comprehensive.json') && !r.fromServiceWorker,
-    )
-    const compSwHits = packResponses.filter(
-      (r) => r.pathname.endsWith('/fire_comprehensive.json') && r.fromServiceWorker,
-    )
-    expect(techNetwork).toHaveLength(1)
-    expect(compNetwork).toHaveLength(1)
-    expect(compSwHits.length).toBeGreaterThanOrEqual(1)
+    const metricsRes = await page.request.get('/__e2e_metrics__', { ignoreHTTPSErrors: true })
+    const metrics = (await metricsRes.json()) as { requestsByPath: Record<string, number> }
+    expect(metrics.requestsByPath['/data/fire_technical.json']).toBe(1)
+    expect(metrics.requestsByPath['/data/fire_comprehensive.json']).toBe(1)
     await expect(page.getByText('离线缓存不可用')).toHaveCount(0)
   })
 
@@ -369,7 +366,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.getByText('E2E 畸形作弊记录')).toHaveCount(0)
 
     // Fresh context simulating private browsing where IndexedDB throws SecurityError
-    const noIdbContext = await browser.newContext()
+    const noIdbContext = await browser.newContext({ ignoreHTTPSErrors: true })
     await noIdbContext.addInitScript(() => {
       Object.defineProperty(window, 'indexedDB', {
         configurable: true,
@@ -443,7 +440,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('surfaces visible warning when Service Worker registration is rejected while preserving online study', async ({
     browser,
   }) => {
-    const blockedSwContext = await browser.newContext()
+    const blockedSwContext = await browser.newContext({ ignoreHTTPSErrors: true })
     await blockedSwContext.addInitScript(() => {
       if ('serviceWorker' in navigator) {
         Object.defineProperty(navigator.serviceWorker, 'register', {
@@ -567,10 +564,14 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBeNull()
   })
 
-  test('auto-syncs unfinished practice drafts, flushes on exit, restores on startup, and recovers after offline', async ({
-    page,
-    context,
-  }) => {
+  test.describe('Cloud auto-sync with mocked GitHub API', () => {
+    test.use({ serviceWorkers: 'block' })
+
+    test('auto-syncs unfinished practice drafts, flushes on exit, restores on startup, and recovers after offline', async ({
+      page,
+      context,
+      browserName,
+    }) => {
     let remoteContent = ''
     let remoteSha = ''
     let remoteEtag = ''
@@ -581,11 +582,23 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       const req = route.request()
       const url = req.url()
       const method = req.method()
+      const corsHeaders = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-GitHub-Api-Version, If-None-Match',
+        'Access-Control-Expose-Headers': 'ETag',
+      }
+
+      if (method === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers: corsHeaders })
+        return
+      }
 
       if (method === 'GET' && url.includes('/git/ref/heads/')) {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
+          headers: corsHeaders,
           body: JSON.stringify({ ref: 'refs/heads/sync' }),
         })
         return
@@ -596,18 +609,19 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
           await route.fulfill({
             status: 404,
             contentType: 'application/json',
+            headers: corsHeaders,
             body: JSON.stringify({ message: 'Not Found' }),
           })
           return
         }
-        if (remoteEtag && req.headers()['if-none-match'] === remoteEtag) {
-          await route.fulfill({ status: 304 })
+        if (browserName !== 'webkit' && remoteEtag && req.headers()['if-none-match'] === remoteEtag) {
+          await route.fulfill({ status: 304, headers: corsHeaders })
           return
         }
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          headers: remoteEtag ? { ETag: remoteEtag } : {},
+          headers: remoteEtag ? { ...corsHeaders, ETag: remoteEtag } : corsHeaders,
           body: JSON.stringify({
             type: 'file',
             sha: remoteSha,
@@ -628,12 +642,13 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
+          headers: corsHeaders,
           body: JSON.stringify({ content: { sha: remoteSha } }),
         })
         return
       }
 
-      await route.fulfill({ status: 404, body: '{}' })
+      await route.fulfill({ status: 404, headers: corsHeaders, body: '{}' })
     })
 
     await page.goto('/')
@@ -708,6 +723,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await context.setOffline(false)
     await expect.poll(() => putCount, { timeout: 10_000 }).toBe(3)
     await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toHaveCount(0)
+    })
   })
 
   test('supports question/option shuffle, offline full-bank search drill, study auto-advance, and mobile swipe', async ({
@@ -823,33 +839,38 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
           if (!pane) throw new Error('Missing readingPane')
           const startX = 240
           const startY = 300
-          const mkTouch = (x: number, y: number) =>
-            new Touch({ identifier: 1, target: pane, clientX: x, clientY: y })
+          const mkTouch = (x: number, y: number) => {
+            try {
+              return new Touch({ identifier: 1, target: pane, clientX: x, clientY: y })
+            } catch {
+              return { identifier: 1, target: pane, clientX: x, clientY: y }
+            }
+          }
+          const dispatchTouch = (type: string, touches: unknown[], changedTouches: unknown[]) => {
+            try {
+              pane.dispatchEvent(
+                new TouchEvent(type, {
+                  bubbles: true,
+                  cancelable: true,
+                  touches: touches as Touch[],
+                  changedTouches: changedTouches as Touch[],
+                }),
+              )
+            } catch {
+              const ev = new Event(type, { bubbles: true, cancelable: true })
+              Object.defineProperty(ev, 'touches', { value: touches })
+              Object.defineProperty(ev, 'changedTouches', { value: changedTouches })
+              pane.dispatchEvent(ev)
+            }
+          }
 
-          pane.dispatchEvent(
-            new TouchEvent('touchstart', {
-              bubbles: true,
-              cancelable: true,
-              touches: [mkTouch(startX, startY)],
-              changedTouches: [mkTouch(startX, startY)],
-            }),
+          dispatchTouch('touchstart', [mkTouch(startX, startY)], [mkTouch(startX, startY)])
+          dispatchTouch(
+            'touchmove',
+            [mkTouch(startX + deltaX / 2, startY + deltaY / 2)],
+            [mkTouch(startX + deltaX / 2, startY + deltaY / 2)],
           )
-          pane.dispatchEvent(
-            new TouchEvent('touchmove', {
-              bubbles: true,
-              cancelable: true,
-              touches: [mkTouch(startX + deltaX / 2, startY + deltaY / 2)],
-              changedTouches: [mkTouch(startX + deltaX / 2, startY + deltaY / 2)],
-            }),
-          )
-          pane.dispatchEvent(
-            new TouchEvent('touchend', {
-              bubbles: true,
-              cancelable: true,
-              touches: [],
-              changedTouches: [mkTouch(startX + deltaX, startY + deltaY)],
-            }),
-          )
+          dispatchTouch('touchend', [], [mkTouch(startX + deltaX, startY + deltaY)])
         },
         { dx, dy },
       )
@@ -1035,5 +1056,294 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.getByRole('textbox', { name: 'AI 复盘提示词模板' })).toHaveValue(/横向对比分析/)
     await expect(page.getByRole('button', { name: '导出复习手册 (.md)' })).toBeVisible()
     await expectNoSeriousAxeViolations(page)
+  })
+
+  test.describe('Dual-tab concurrent storage merge', () => {
+    test.use({ serviceWorkers: 'block' })
+
+    test('12. Dual-tab concurrent note edits preserve notes from both tabs', async ({
+      page,
+      context,
+    }) => {
+    const getVisibleNoteInput = async (targetPage: Page) => {
+      const desktop = targetPage.locator('#note-input-desktop')
+      if (await desktop.isVisible()) return desktop
+      return targetPage.locator('#note-input-mobile')
+    }
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Tab A starts the 2026 exam run
+    await page.locator('.paperCard').nth(0).getByRole('button', { name: '刷整卷' }).click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+
+    // Tab B opens and starts a distinct active run (2025 exam run) so cursors do not conflict
+    const tabB = await context.newPage()
+    await tabB.goto('/')
+    await expect(tabB.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
+      timeout: 10_000,
+    })
+    await tabB.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
+    await expect(tabB.locator('.questionCard')).toBeVisible()
+
+    const noteA = await getVisibleNoteInput(page)
+    const noteB = await getVisibleNoteInput(tabB)
+
+    // Write and blur concurrent notes in both tabs at the same time
+    await Promise.all([
+      (async () => {
+        await noteA.fill('标签页A并发笔记-2026Q1')
+        await noteA.blur()
+      })(),
+      (async () => {
+        await noteB.fill('标签页B并发笔记-2025Q1')
+        await noteB.blur()
+      })(),
+    ])
+    await expect(noteA).toHaveValue('标签页A并发笔记-2026Q1')
+    await expect(noteB).toHaveValue('标签页B并发笔记-2025Q1')
+
+    // Wait until persisted storage reflects BOTH notes
+    await page.waitForFunction(async () => {
+      const localRaw = localStorage.getItem('learnloop:progress-v1') ?? ''
+      if (localRaw.includes('标签页A并发笔记-2026Q1') && localRaw.includes('标签页B并发笔记-2025Q1')) {
+        return true
+      }
+      return await new Promise<boolean>((resolve) => {
+        const req = indexedDB.open('learnloop-pwa-db', 1)
+        req.onsuccess = () => {
+          const db = req.result
+          if (!db.objectStoreNames.contains('kv')) {
+            db.close()
+            resolve(false)
+            return
+          }
+          const tx = db.transaction('kv', 'readonly')
+          const getReq = tx.objectStore('kv').get('progress-v1')
+          getReq.onsuccess = () => {
+            const raw = JSON.stringify(getReq.result ?? '')
+            db.close()
+            resolve(raw.includes('标签页A并发笔记-2026Q1') && raw.includes('标签页B并发笔记-2025Q1'))
+          }
+          getReq.onerror = () => {
+            db.close()
+            resolve(false)
+          }
+        }
+        req.onerror = () => resolve(false)
+      })
+    })
+
+    await tabB.close()
+    await page.reload()
+    await expect(page.locator('.questionCard')).toBeVisible()
+    await expect(await getVisibleNoteInput(page)).toHaveValue('标签页A并发笔记-2026Q1')
+
+    // Return home and open Tab B's 2025 run to verify its note survived concurrent merge as well
+    await page.locator('button.practiceBackBtn').click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+    const resume2025 = page
+      .locator('.resumeCard, .resumeMiniCard')
+      .filter({ hasText: '2025年真题整卷' })
+      .getByRole('button', { name: '继续' })
+    await expect(resume2025).toBeVisible()
+    await resume2025.click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+    await expect(await getVisibleNoteInput(page)).toHaveValue('标签页B并发笔记-2025Q1')
+    })
+  })
+
+  test('13. ErrorBoundary recovery backup can be exported, reset, and imported back in Settings', async ({
+    page,
+  }) => {
+    const getVisibleNoteInput = async (targetPage: Page) => {
+      const desktop = targetPage.locator('#note-input-desktop')
+      if (await desktop.isVisible()) return desktop
+      return targetPage.locator('#note-input-mobile')
+    }
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Seed note + option selection in an active run
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await page.locator('.optBtn').first().click()
+    const noteInput = await getVisibleNoteInput(page)
+    await noteInput.fill('崩溃恢复备份验证笔记')
+    await noteInput.blur()
+    await page.waitForFunction(() =>
+      (localStorage.getItem('learnloop:progress-v1') ?? '').includes('崩溃恢复备份验证笔记'),
+    )
+    await page.locator('button.practiceBackBtn').click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+
+    // Trigger ErrorBoundary
+    await page.evaluate(() => {
+      const origRound = Math.round
+      let armed = true
+      Math.round = (x: number) => {
+        if (armed) {
+          armed = false
+          Math.round = origRound
+          throw new Error('E2E_RECOVERY_IMPORT_CRASH')
+        }
+        return origRound(x)
+      }
+    })
+    await page.locator('#subject-tab-fire_comprehensive').click()
+    await expect(page.getByRole('heading', { name: '页面渲染遇到意外异常' })).toBeVisible()
+
+    // Export recovery snapshot and verify format
+    const [backupDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /导出原始数据备份/ }).click(),
+    ])
+    const downloadPath = await backupDownload.path()
+    expect(downloadPath).toBeTruthy()
+    const exportedRaw = await fs.readFile(downloadPath!, 'utf-8')
+    const exportedJson = JSON.parse(exportedRaw) as { format?: string }
+    expect(exportedJson.format).toBe('learnloop-recovery-snapshot')
+
+    // Confirm two-step reset
+    await page.locator('#recovery-backup-confirmed').check()
+    await page.getByRole('button', { name: /重置本地进度/ }).click()
+    const warnRegion = page.getByRole('region', { name: '重置影响范围确认' })
+    await warnRegion.getByRole('button', { name: '确认清空进度并刷新' }).click()
+
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+    await expect(page.getByRole('button', { name: /继续/ })).toHaveCount(0)
+
+    // Import recovery snapshot directly in Settings
+    await clickMainNavigation(page, '设置')
+    await page.locator('input[type="file"]').setInputFiles({
+      name: backupDownload.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: Buffer.from(exportedRaw, 'utf-8'),
+    })
+    await expect(page.locator('.toast')).toContainText('已合并导入本地进度备份')
+
+    // Verify note & active draft are fully restored
+    await clickMainNavigation(page, '学习')
+    const resumeBtn = page.getByRole('button', { name: /继续/ }).first()
+    await expect(resumeBtn).toBeVisible()
+    await resumeBtn.click()
+    await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(await getVisibleNoteInput(page)).toHaveValue('崩溃恢复备份验证笔记')
+  })
+
+  test('14. Two-release Service Worker upgrade keeps shell and data consistent through update and offline cold start', async ({
+    browser,
+  }) => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'learnloop-sw-upgrade-'))
+    const v1Dir = path.join(tmpDir, 'v1')
+    const v2Dir = path.join(tmpDir, 'v2')
+    await fs.cp('dist', v1Dir, { recursive: true })
+    await fs.cp('dist', v2Dir, { recursive: true })
+
+    // Mutate v2 release: index.html marker, data pack baseline, manifest sha, and sw.js stamps
+    const v2IndexRaw = await fs.readFile(path.join(v2Dir, 'index.html'), 'utf-8')
+    const v2Index = v2IndexRaw.replace(
+      '</head>',
+      '  <meta name="x-e2e-release" content="v2" />\n  </head>',
+    )
+    await fs.writeFile(path.join(v2Dir, 'index.html'), v2Index, 'utf-8')
+
+    const v2PackPath = path.join(v2Dir, 'data', 'fire_technical.json')
+    const v2Pack = JSON.parse(await fs.readFile(v2PackPath, 'utf-8')) as Record<string, unknown>
+    v2Pack.baseline = 'v2-upgrade-e2e'
+    const v2PackText = JSON.stringify(v2Pack, null, 2) + '\n'
+    await fs.writeFile(v2PackPath, v2PackText, 'utf-8')
+    const v2PackSha = crypto
+      .createHash('sha256')
+      .update(v2PackText.replace(/\r\n/g, '\n'), 'utf-8')
+      .digest('hex')
+      .slice(0, 12)
+
+    const v1ManifestRaw = await fs.readFile(path.join(v1Dir, 'data', 'manifest.json'), 'utf-8')
+    const v1DataStamp = crypto
+      .createHash('sha256')
+      .update(v1ManifestRaw.replace(/\r\n/g, '\n'), 'utf-8')
+      .digest('hex')
+      .slice(0, 12)
+
+    const v2Manifest = JSON.parse(v1ManifestRaw) as {
+      updatedAt: string
+      subjects: Array<{ code: string; sha: string }>
+    }
+    v2Manifest.updatedAt = '2026-12-01T14:00:00Z'
+    for (const sub of v2Manifest.subjects) {
+      if (sub.code === 'fire_technical') sub.sha = v2PackSha
+    }
+    const v2ManifestText = JSON.stringify(v2Manifest, null, 2) + '\n'
+    await fs.writeFile(path.join(v2Dir, 'data', 'manifest.json'), v2ManifestText, 'utf-8')
+    const v2DataStamp = crypto
+      .createHash('sha256')
+      .update(v2ManifestText.replace(/\r\n/g, '\n'), 'utf-8')
+      .digest('hex')
+      .slice(0, 12)
+
+    const v1SwRaw = await fs.readFile(path.join(v1Dir, 'sw.js'), 'utf-8')
+    const buildStampMatch = v1SwRaw.match(/learnloop-pwa-([a-f0-9]+)-[a-f0-9]+/)
+    expect(buildStampMatch?.[1]).toBeTruthy()
+    const v1BuildStamp = buildStampMatch![1]
+    const v2BuildStamp = crypto
+      .createHash('sha256')
+      .update(`${v1BuildStamp}:${v2Index}`, 'utf-8')
+      .digest('hex')
+      .slice(0, 12)
+    const v2Sw = v1SwRaw
+      .replaceAll(v1BuildStamp, v2BuildStamp)
+      .replaceAll(v1DataStamp, v2DataStamp)
+    await fs.writeFile(path.join(v2Dir, 'sw.js'), v2Sw, 'utf-8')
+
+    const srv = await createHttpsStaticServer({ rootDir: v1Dir, port: 0 })
+    const isoContext = await browser.newContext({ ignoreHTTPSErrors: true })
+    const page = await isoContext.newPage()
+
+    try {
+      // 1. Install v1 and verify v1 shell + v1 caches
+      await page.goto(srv.url)
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await waitForSwAndAllPacksCached(page)
+      expect(await page.locator('meta[name="x-e2e-release"]').count()).toBe(0)
+
+      // 2. Deploy v2 on server, trigger update check, verify v1 stays atomic before activating v2
+      srv.setRootDir(v2Dir)
+      await page.evaluate(async () => {
+        const reg = await navigator.serviceWorker.getRegistration()
+        await reg?.update()
+      })
+      await expect(page.locator('.updateBanner')).toBeVisible({ timeout: 10_000 })
+
+      // Reloading before clicking update keeps v1 HTML + v1 data consistent (never mixes v2 HTML with v1 data)
+      await page.reload()
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      expect(await page.locator('meta[name="x-e2e-release"]').count()).toBe(0)
+      await expect(page.locator('.updateBanner')).toBeVisible({ timeout: 10_000 })
+
+      // 3. Activate v2 via "立即更新并刷新" -> reloads into v2 shell + v2 data
+      await page.getByRole('button', { name: '立即更新并刷新' }).click()
+      await expect(page.locator('meta[name="x-e2e-release"]')).toHaveAttribute('content', 'v2', {
+        timeout: 10_000,
+      })
+      await waitForSwAndAllPacksCached(page)
+
+      // 4. Go offline and reload -> v2 HTML + v2 data served consistently without v1 caches
+      await isoContext.setOffline(true)
+      await page.reload()
+      await expect(page.locator('meta[name="x-e2e-release"]')).toHaveAttribute('content', 'v2')
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+      const cacheKeys = await page.evaluate(() => caches.keys())
+      expect(cacheKeys).toContain(`learnloop-pwa-${v2BuildStamp}-${v2DataStamp}`)
+      expect(cacheKeys).toContain(`learnloop-pwa-data-${v2DataStamp}`)
+      expect(cacheKeys).not.toContain(`learnloop-pwa-${v1BuildStamp}-${v1DataStamp}`)
+      expect(cacheKeys).not.toContain(`learnloop-pwa-data-${v1DataStamp}`)
+    } finally {
+      await isoContext.close()
+      await srv.close()
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
   })
 })

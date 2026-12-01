@@ -8,6 +8,8 @@ import type {
   DraftItem,
   LocalSettings,
   MistakeReason,
+  Question,
+  QuestionNoteRecord,
   RunScopeKind,
   SettledItem,
   SettledRun,
@@ -26,6 +28,151 @@ export interface StartRunOptions {
   shuffleQuestions?: boolean
   shuffleOptions?: boolean
   timerLimitSec?: number
+  suppressValidationNotice?: boolean
+}
+
+export function filterEligibleQuestionIds(
+  pack: SubjectPack,
+  rawIds: readonly number[],
+): { eligibleIds: number[]; isolatedIds: number[]; missingIds: number[] } {
+  const qById = new Map<number, Question>(pack.questions.map((q) => [q.id, q]))
+  const seen = new Set<number>()
+  const eligibleIds: number[] = []
+  const isolatedIds: number[] = []
+  const missingIds: number[] = []
+
+  for (const id of rawIds) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const q = qById.get(id)
+    if (!q) {
+      missingIds.push(id)
+    } else if (q.isolated) {
+      isolatedIds.push(id)
+    } else {
+      eligibleIds.push(id)
+    }
+  }
+  return { eligibleIds, isolatedIds, missingIds }
+}
+
+export function normalizeSubtitleQuestionCount(subtitle: string, actualCount: number): string {
+  if (/共\s*\d+\s*题/.test(subtitle)) {
+    return subtitle.replace(/共\s*\d+\s*题/, `共 ${actualCount} 题`)
+  }
+  return subtitle.trim() ? `${subtitle} · 实际 ${actualCount} 题` : `共 ${actualCount} 题`
+}
+
+function formatSkippedQuestionsNotice(
+  isolatedCount: number,
+  missingCount: number,
+  actualCount: number,
+  verb: string,
+): string {
+  const parts: string[] = []
+  if (isolatedCount > 0) parts.push(`已过滤 ${isolatedCount} 道已隔离题`)
+  if (missingCount > 0) parts.push(`已跳过 ${missingCount} 道当前题库缺失题`)
+  return `${parts.join('、')}，${verb} ${actualCount} 题`
+}
+
+export function buildSettledRunFromActive(
+  active: ActiveRun,
+  pack: SubjectPack,
+  questionNotes: Record<string, QuestionNoteRecord>,
+  opts?: { now?: number; finalElapsedMs?: number },
+): { settled: SettledRun | null; missingQuestionIds: number[] } {
+  const qById = new Map(pack.questions.map((q) => [q.id, q]))
+  const now = opts?.now ?? Date.now()
+  const missingQuestionIds: number[] = []
+
+  let totalScore = 0
+  let maxScore = 0
+  let correctCount = 0
+  let omissionCount = 0
+  let wrongCount = 0
+  let skippedCount = 0
+
+  const items: SettledItem[] = []
+  for (const qid of active.questionIds) {
+    const q = qById.get(qid)
+    if (!q) {
+      missingQuestionIds.push(qid)
+      continue
+    }
+    const draft = active.drafts[qid]
+    const selected = draft?.selected ?? []
+    const res = scoreQuestion(q, selected)
+    totalScore += res.earnedScore
+    maxScore += res.maxScore
+    if (res.outcome === 'correct') correctCount += 1
+    else if (res.outcome === 'omission') omissionCount += 1
+    else if (res.outcome === 'wrong') wrongCount += 1
+    else skippedCount += 1
+
+    const canonicalNoteTs = questionNotes[String(q.canonicalId)]?.updatedAt
+    items.push({
+      questionId: q.id,
+      canonicalId: q.canonicalId,
+      selected: [...selected],
+      correctOptionIds: [...q.correctOptionIds],
+      ...(q.acceptedAnswerSets ? { acceptedAnswerSets: q.acceptedAnswerSets } : {}),
+      outcome: res.outcome,
+      earnedScore: res.earnedScore,
+      maxScore: res.maxScore,
+      note: draft?.note ?? '',
+      noteUpdatedAt: draft?.note
+        ? (draft.noteUpdatedAt ?? canonicalNoteTs ?? draft.updatedAt ?? now)
+        : (draft?.noteUpdatedAt ?? 0),
+      ...(draft?.flagged ? { flagged: true } : {}),
+    })
+  }
+
+  if (items.length === 0) {
+    return { settled: null, missingQuestionIds }
+  }
+
+  const resolvedElapsedMs =
+    typeof opts?.finalElapsedMs === 'number' &&
+    Number.isFinite(opts.finalElapsedMs) &&
+    opts.finalElapsedMs >= 0
+      ? Math.max(active.elapsedMs ?? 0, Math.round(opts.finalElapsedMs))
+      : active.elapsedMs
+
+  const subtitle =
+    missingQuestionIds.length > 0
+      ? normalizeSubtitleQuestionCount(active.subtitle, items.length)
+      : active.subtitle
+
+  return {
+    missingQuestionIds,
+    settled: {
+      id: active.id,
+      subjectCode: active.subjectCode,
+      title: active.title,
+      subtitle,
+      scopeKind: active.scopeKind,
+      ...(active.paperYear ? { paperYear: active.paperYear } : {}),
+      ...(active.isFullPaper !== undefined ? { isFullPaper: active.isFullPaper } : {}),
+      ...(active.shuffleQuestions ? { shuffleQuestions: true } : {}),
+      ...(active.shuffleOptions ? { shuffleOptions: true } : {}),
+      ...(resolvedElapsedMs !== undefined && resolvedElapsedMs > 0
+        ? { elapsedMs: resolvedElapsedMs }
+        : {}),
+      ...(active.timerLimitSec ? { timerLimitSec: active.timerLimitSec } : {}),
+      mode: active.mode,
+      questionIds: items.map((it) => it.questionId),
+      items,
+      totalScore,
+      maxScore,
+      correctCount,
+      omissionCount,
+      wrongCount,
+      skippedCount,
+      startedAt: active.createdAt,
+      settledAt: now,
+      updatedAt: now,
+    },
+  }
 }
 
 export interface UseProgressActionsOptions {
@@ -69,15 +216,57 @@ export function useProgressActions({
   const handleStartRun = useCallback(
     (opts: StartRunOptions) => {
       const subjectCode = opts.subjectCode ?? currentSubjectCode
+      const pack = packsRef.current[subjectCode]
+      let rawQuestionIds = [...opts.questionIds]
+      let subtitle = opts.subtitle
+
+      if (pack) {
+        const { eligibleIds, isolatedIds, missingIds } = filterEligibleQuestionIds(
+          pack,
+          opts.questionIds,
+        )
+        if (eligibleIds.length === 0) {
+          if (isolatedIds.length > 0 && missingIds.length === 0) {
+            notify('所选题目均已被隔离，当前无法创建练习', 'info')
+          } else if (missingIds.length > 0 && isolatedIds.length === 0) {
+            notify('所选题目在当前题库中已缺失，无法创建练习', 'error')
+          } else if (isolatedIds.length > 0 || missingIds.length > 0) {
+            notify('所选题目均已隔离或缺失，当前没有可练习题目', 'info')
+          } else {
+            notify('暂无可练习题目', 'info')
+          }
+          return
+        }
+        if (isolatedIds.length > 0 || missingIds.length > 0) {
+          rawQuestionIds = eligibleIds
+          subtitle = normalizeSubtitleQuestionCount(opts.subtitle, eligibleIds.length)
+          if (!opts.suppressValidationNotice) {
+            notify(
+              formatSkippedQuestionsNotice(
+                isolatedIds.length,
+                missingIds.length,
+                eligibleIds.length,
+                '本次实练',
+              ),
+              'info',
+              4500,
+            )
+          }
+        }
+      } else if (rawQuestionIds.length === 0) {
+        notify('暂无可练习题目', 'info')
+        return
+      }
+
       const now = Date.now()
       const runId = generateRunId()
       const useShuffleQuestions =
         opts.shuffleQuestions ?? Boolean(settingsRef.current.shuffleQuestions)
       const useShuffleOptions = opts.shuffleOptions ?? Boolean(settingsRef.current.shuffleOptions)
       const questionIds =
-        useShuffleQuestions && opts.questionIds.length > 1
-          ? shuffleWithSeed(opts.questionIds, `q:${runId}`)
-          : [...opts.questionIds]
+        useShuffleQuestions && rawQuestionIds.length > 1
+          ? shuffleWithSeed(rawQuestionIds, `q:${runId}`)
+          : rawQuestionIds
 
       const defaultTimerLimit =
         opts.timerLimitSec !== undefined
@@ -91,7 +280,7 @@ export function useProgressActions({
         id: runId,
         subjectCode,
         title: opts.title,
-        subtitle: opts.subtitle,
+        subtitle,
         scopeKind: opts.scopeKind,
         ...(opts.paperYear ? { paperYear: opts.paperYear } : {}),
         ...(opts.isFullPaper !== undefined ? { isFullPaper: opts.isFullPaper } : {}),
@@ -115,7 +304,15 @@ export function useProgressActions({
       setCurrentSubjectCode(subjectCode)
       onNavigateToPractice(runId, false)
     },
-    [commitProgress, currentSubjectCode, onNavigateToPractice, setCurrentSubjectCode, settingsRef],
+    [
+      commitProgress,
+      currentSubjectCode,
+      notify,
+      onNavigateToPractice,
+      packsRef,
+      setCurrentSubjectCode,
+      settingsRef,
+    ],
   )
 
   const handleUpdateDraft = useCallback(
@@ -445,84 +642,17 @@ export function useProgressActions({
       if (!active) return
       const pack = packsRef.current[active.subjectCode]
       if (!pack) return
-      const qById = new Map(pack.questions.map((q) => [q.id, q]))
       const now = Date.now()
+      const { settled, missingQuestionIds } = buildSettledRunFromActive(
+        active,
+        pack,
+        progressRef.current.questionNotes,
+        { now, finalElapsedMs },
+      )
 
-      let totalScore = 0
-      let maxScore = 0
-      let correctCount = 0
-      let omissionCount = 0
-      let wrongCount = 0
-      let skippedCount = 0
-
-      const items: SettledItem[] = []
-      for (const qid of active.questionIds) {
-        const q = qById.get(qid)
-        if (!q) continue
-        const draft = active.drafts[qid]
-        const selected = draft?.selected ?? []
-        const res = scoreQuestion(q, selected)
-        totalScore += res.earnedScore
-        maxScore += res.maxScore
-        if (res.outcome === 'correct') correctCount += 1
-        else if (res.outcome === 'omission') omissionCount += 1
-        else if (res.outcome === 'wrong') wrongCount += 1
-        else skippedCount += 1
-
-        const canonicalNoteTs = progressRef.current.questionNotes[String(q.canonicalId)]?.updatedAt
-        items.push({
-          questionId: q.id,
-          canonicalId: q.canonicalId,
-          selected: [...selected],
-          correctOptionIds: [...q.correctOptionIds],
-          ...(q.acceptedAnswerSets ? { acceptedAnswerSets: q.acceptedAnswerSets } : {}),
-          outcome: res.outcome,
-          earnedScore: res.earnedScore,
-          maxScore: res.maxScore,
-          note: draft?.note ?? '',
-          noteUpdatedAt: draft?.note
-            ? (draft.noteUpdatedAt ?? canonicalNoteTs ?? draft.updatedAt ?? now)
-            : (draft?.noteUpdatedAt ?? 0),
-          ...(draft?.flagged ? { flagged: true } : {}),
-        })
-      }
-
-      if (items.length === 0) {
+      if (!settled) {
         notify('未找到有效题目数据，无法交卷', 'error')
         return
-      }
-
-      const resolvedElapsedMs =
-        typeof finalElapsedMs === 'number' && Number.isFinite(finalElapsedMs) && finalElapsedMs >= 0
-          ? Math.max(active.elapsedMs ?? 0, Math.round(finalElapsedMs))
-          : active.elapsedMs
-
-      const settled: SettledRun = {
-        id: active.id,
-        subjectCode: active.subjectCode,
-        title: active.title,
-        subtitle: active.subtitle,
-        scopeKind: active.scopeKind,
-        ...(active.paperYear ? { paperYear: active.paperYear } : {}),
-        ...(active.isFullPaper !== undefined ? { isFullPaper: active.isFullPaper } : {}),
-        ...(active.shuffleQuestions ? { shuffleQuestions: true } : {}),
-        ...(active.shuffleOptions ? { shuffleOptions: true } : {}),
-        ...(resolvedElapsedMs !== undefined && resolvedElapsedMs > 0
-          ? { elapsedMs: resolvedElapsedMs }
-          : {}),
-        ...(active.timerLimitSec ? { timerLimitSec: active.timerLimitSec } : {}),
-        mode: active.mode,
-        questionIds: items.map((it) => it.questionId),
-        items,
-        totalScore,
-        maxScore,
-        correctCount,
-        omissionCount,
-        wrongCount,
-        skippedCount,
-        startedAt: active.createdAt,
-        settledAt: now,
-        updatedAt: now,
       }
 
       commitProgress(
@@ -540,7 +670,15 @@ export function useProgressActions({
       )
 
       onNavigateToPractice(runId, true)
-      notify(`交卷完成：${totalScore} / ${maxScore} 分`, 'success')
+      if (missingQuestionIds.length > 0) {
+        notify(
+          `交卷完成：${settled.totalScore} / ${settled.maxScore} 分（已自动排除 ${missingQuestionIds.length} 道当前题库缺失题，实计 ${settled.items.length} 题）`,
+          'info',
+          5000,
+        )
+      } else {
+        notify(`交卷完成：${settled.totalScore} / ${settled.maxScore} 分`, 'success')
+      }
     },
     [commitProgress, notify, onNavigateToPractice, packsRef, progressRef],
   )
@@ -657,12 +795,30 @@ export function useProgressActions({
         notify('该科目题库尚未加载，请先返回学习页重试加载后再重练', 'error')
         return
       }
+      const { eligibleIds, isolatedIds, missingIds } = filterEligibleQuestionIds(pack, wrongIds)
+      if (eligibleIds.length === 0) {
+        notify('本轮错题均已被隔离或从当前题库移除，暂无可重练题目', 'info')
+        return
+      }
+      if (isolatedIds.length > 0 || missingIds.length > 0) {
+        notify(
+          formatSkippedQuestionsNotice(
+            isolatedIds.length,
+            missingIds.length,
+            eligibleIds.length,
+            '将重练其余',
+          ),
+          'info',
+          4500,
+        )
+      }
       handleStartRun({
         subjectCode: run.subjectCode,
         title: `错题重练 · ${run.title}`,
-        subtitle: `${pack.subject.shortName} · 共 ${wrongIds.length} 题`,
+        subtitle: `${pack.subject.shortName} · 共 ${eligibleIds.length} 题`,
         scopeKind: 'retest',
-        questionIds: wrongIds,
+        questionIds: eligibleIds,
+        suppressValidationNotice: true,
       })
     },
     [handleStartRun, notify, packsRef],

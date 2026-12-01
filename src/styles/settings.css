@@ -667,16 +667,14 @@
 .toast.success {
   border-color: var(--correct-border);
   background: var(--toast-success-bg);
-  color: var(--correct);
+  color: var(--toast-success-ink);
 }
 
 @keyframes toastIn {
   from {
-    opacity: 0;
     transform: translate(-50%, -10px);
   }
   to {
-    opacity: 1;
     transform: translate(-50%, 0);
   }
 }

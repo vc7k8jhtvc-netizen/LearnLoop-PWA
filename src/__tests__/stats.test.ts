@@ -7,6 +7,7 @@ import {
   buildMockExamQuestions,
   buildSubjectStats,
   buildYearSummaries,
+  findNextConsolidationDueAt,
   formatDurationClock,
   formatDurationHuman,
   selectSmartReviewQuestions,
@@ -539,5 +540,60 @@ describe('buildYearSummaries', () => {
         diag.typeBreakdown.multiOmissionPct +
         diag.typeBreakdown.multiWrongPct,
     ).toBe(100)
+  })
+
+  it('finds earliest consolidation due boundary via findNextConsolidationDueAt (Issue #11 P2-9)', () => {
+    const baseTime = 1_700_000_000_000
+    const pack = makePack()
+    const progress = createEmptyProgress()
+    progress.settledRuns = {
+      r1: makeSettledRun({
+        id: 'r1',
+        questionIds: [2],
+        items: [
+          {
+            questionId: 2,
+            canonicalId: 2,
+            selected: ['B'],
+            correctOptionIds: ['A'],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+          },
+        ],
+        settledAt: baseTime,
+        updatedAt: baseTime,
+      }),
+      r2: makeSettledRun({
+        id: 'r2',
+        questionIds: [2],
+        items: [
+          {
+            questionId: 2,
+            canonicalId: 2,
+            selected: ['A'],
+            correctOptionIds: ['A'],
+            outcome: 'correct',
+            earnedScore: 1,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+          },
+        ],
+        settledAt: baseTime + 1000,
+        updatedAt: baseTime + 1000,
+      }),
+    }
+
+    const beforeDue = buildSubjectStats(pack, progress, baseTime + 2000)
+    expect(findNextConsolidationDueAt(beforeDue, baseTime + 2000)).toBe(
+      baseTime + 1000 + CONSOLIDATION_INTERVAL_MS,
+    )
+
+    const atDue = buildSubjectStats(pack, progress, baseTime + 1000 + CONSOLIDATION_INTERVAL_MS)
+    expect(atDue.get(2)?.isDueForReview).toBe(true)
+    expect(findNextConsolidationDueAt(atDue, baseTime + 1000 + CONSOLIDATION_INTERVAL_MS)).toBeNull()
   })
 })

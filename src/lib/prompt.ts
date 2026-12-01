@@ -4,6 +4,7 @@ import type {
   MistakeAnnotation,
   Question,
   QuestionOutcome,
+  SettledItem,
 } from '../types'
 import { formatMistakeAnnotation } from './mistakeAnnotations'
 import { formatCorrectAnswer, normalizeOptionIds } from './scoring'
@@ -62,6 +63,8 @@ export interface ReviewEntry {
   index: number
   question: Question
   selected: string[]
+  correctOptionIds?: string[]
+  acceptedAnswerSets?: string[][]
   outcome: QuestionOutcome
   earnedScore: number
   maxScore: number
@@ -71,6 +74,39 @@ export interface ReviewEntry {
   flagged?: boolean
   historyStat?: CanonicalQuestionStat
   displayedOptions?: DisplayedOption[]
+}
+
+/**
+ * Builds a ReviewEntry from a settled item, preserving the settlement-time
+ * answer snapshot while optionally overlaying the live reviewNote draft.
+ */
+export function buildSettledReviewEntry(params: {
+  index: number
+  question: Question
+  item: SettledItem
+  liveReviewNote?: string
+  historyStat?: CanonicalQuestionStat
+  displayedOptions?: DisplayedOption[]
+}): ReviewEntry {
+  const { index, question, item, liveReviewNote, historyStat, displayedOptions } = params
+  const resolvedReviewNote =
+    liveReviewNote !== undefined ? liveReviewNote : item.reviewNote
+  return {
+    index,
+    question,
+    selected: item.selected,
+    correctOptionIds: item.correctOptionIds,
+    ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets } : {}),
+    outcome: item.outcome,
+    earnedScore: item.earnedScore,
+    maxScore: item.maxScore,
+    note: item.note,
+    ...(resolvedReviewNote !== undefined ? { reviewNote: resolvedReviewNote } : {}),
+    ...(item.mistakeAnnotation ? { mistakeAnnotation: item.mistakeAnnotation } : {}),
+    flagged: Boolean(item.flagged),
+    historyStat,
+    ...(displayedOptions ? { displayedOptions } : {}),
+  }
 }
 
 export function sliceReviewBatch<T>(
@@ -150,7 +186,24 @@ export function formatSingleQuestionBlock(
   } = entry
   const typeLabel = question.type === 'multiple_choice' ? '多选题' : '单选题'
   const userAns = normalizeOptionIds(selected).join('') || '未选'
-  const correctAns = formatCorrectAnswer(question.correctOptionIds, question.acceptedAnswerSets)
+  const hasSnapshotAnswer = Boolean(
+    entry.correctOptionIds && entry.correctOptionIds.length > 0,
+  )
+  const effectiveCorrectIds = hasSnapshotAnswer
+    ? entry.correctOptionIds!
+    : question.correctOptionIds
+  const effectiveAcceptedSets = hasSnapshotAnswer
+    ? entry.acceptedAnswerSets
+    : question.acceptedAnswerSets
+  const correctAns = formatCorrectAnswer(effectiveCorrectIds, effectiveAcceptedSets)
+  const currentBankAns = formatCorrectAnswer(
+    question.correctOptionIds,
+    question.acceptedAnswerSets,
+  )
+  const answerLine =
+    hasSnapshotAnswer && currentBankAns && currentBankAns !== correctAns
+      ? `- **参考答案**：${correctAns}（交卷时快照；当前题库已更新为：${currentBankAns}）`
+      : `- **参考答案**：${correctAns}`
 
   const lines: string[] = [
     `### 第 ${index + 1} 题｜${question.sourceLabel}（${typeLabel}）`,
@@ -160,7 +213,7 @@ export function formatSingleQuestionBlock(
     ...question.options.map((o) => `- **${o.id}.** ${o.text}`),
     '',
     `- **我的作答**：${userAns}（${outcomeText(outcome, earnedScore, maxScore)}）`,
-    `- **参考答案**：${correctAns}`,
+    answerLine,
   ]
 
   if (flagged) {

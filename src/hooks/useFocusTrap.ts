@@ -13,6 +13,13 @@ function getVisibleFocusableElements(root: HTMLElement): HTMLElement[] {
   )
 }
 
+function isRestorableFocusTarget(el: HTMLElement | null | undefined): el is HTMLElement {
+  if (!el || !el.isConnected) return false
+  if (el === document.body || el === document.documentElement) return false
+  if ('disabled' in el && Boolean((el as HTMLButtonElement).disabled)) return false
+  return true
+}
+
 export interface UseFocusTrapOptions {
   active: boolean
   containerRef: RefObject<HTMLElement>
@@ -41,7 +48,12 @@ export function useFocusTrap({
 
   useEffect(() => {
     if (!active) return
-    const restoreTarget = triggerElRef.current ?? (document.activeElement as HTMLElement | null)
+    const activeEl = document.activeElement as HTMLElement | null
+    const restoreTarget = isRestorableFocusTarget(triggerElRef.current)
+      ? triggerElRef.current
+      : isRestorableFocusTarget(activeEl)
+        ? activeEl
+        : null
     const handleEscape = () => onEscapeRef.current()
     if (activeTrapStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
@@ -104,10 +116,12 @@ export function useFocusTrap({
         document.body.style.overflow = savedBodyOverflow
         savedBodyOverflow = null
       }
-      const target = restoreTarget?.isConnected
+      const target = isRestorableFocusTarget(restoreTarget)
         ? restoreTarget
-        : fallbackRestoreRef?.current
-      if (target?.isConnected) {
+        : isRestorableFocusTarget(fallbackRestoreRef?.current)
+          ? fallbackRestoreRef!.current
+          : null
+      if (target) {
         target.focus()
       }
     }

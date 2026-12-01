@@ -11,6 +11,7 @@ import { normalizeSyncPassphrase } from './lib/crypto'
 import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
+  acknowledgeProgressRevision,
   loadProgress,
   loadSettings,
   loadSyncCredentials,
@@ -23,8 +24,9 @@ import {
 } from './lib/storage'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useProgressActions } from './hooks/useProgressActions'
+import { useReviewRefreshSchedule } from './hooks/useReviewRefreshClock'
 import { useSubjectPacks } from './hooks/useSubjectPacks'
-import { buildSubjectStats } from './lib/stats'
+import { buildSubjectStats, findNextConsolidationDueAt } from './lib/stats'
 import {
   applyServiceWorkerUpdate,
   checkForServiceWorkerUpdate,
@@ -93,7 +95,12 @@ export function App() {
   const [swUpdateDismissed, setSwUpdateDismissed] = useState(false)
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
-  const [settings, setSettings] = useState<LocalSettings>(DEFAULT_LOCAL_SETTINGS)
+  const [settings, setSettings] = useState<LocalSettings>(() => ({
+    ...DEFAULT_LOCAL_SETTINGS,
+    ...(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
+      ? { theme: 'dark' as const }
+      : {}),
+  }))
   // Credentials are persisted solely inside IndexedDB (never written to localStorage)
   const [syncCreds, setSyncCreds] = useState<SyncCredentials>({
     githubToken: '',
@@ -427,12 +434,28 @@ export function App() {
       if (next === progressRef.current) return
       progressRef.current = next
       setProgress(next)
-      void saveProgress(next).catch((err) => {
-        notify(err instanceof Error ? err.message : '本地进度保存失败，请检查存储空间', 'error')
-      })
+      const seqAtSave = externalSyncSeqRef.current
+      void saveProgress(next)
+        .then((res) => {
+          if (res.mergedExternal && res.data && externalSyncSeqRef.current === seqAtSave) {
+            const merged = mergeProgress(progressRef.current, res.data)
+            progressRef.current = merged
+            setProgress(merged)
+            reconcileActiveRouteAfterMerge(merged, '其他标签页')
+            if (canonicalProgressFingerprint(merged) === canonicalProgressFingerprint(res.data)) {
+              acknowledgeProgressRevision(res.revision)
+            } else {
+              void saveProgress(merged).catch(() => {})
+              onLocalProgressMutated(merged)
+            }
+          }
+        })
+        .catch((err) => {
+          notify(err instanceof Error ? err.message : '本地进度保存失败，请检查存储空间', 'error')
+        })
       onLocalProgressMutated(next, opts)
     },
-    [notify, onLocalProgressMutated],
+    [notify, onLocalProgressMutated, reconcileActiveRouteAfterMerge],
   )
 
   const commitSettings = useCallback(
@@ -516,14 +539,29 @@ export function App() {
     notify,
   })
 
+  const [statsNowMs, setStatsNowMs] = useState(() => Date.now())
+  const refreshStatsNow = useCallback(() => setStatsNowMs(Date.now()), [])
+
   const statsBySubject = useMemo(() => {
     const result: Record<string, Map<number, CanonicalQuestionStat>> = {}
     const settledSnapshot = { ...progressRef.current, settledRuns: progress.settledRuns }
     for (const [code, pack] of Object.entries(packs)) {
-      result[code] = buildSubjectStats(pack, settledSnapshot)
+      result[code] = buildSubjectStats(pack, settledSnapshot, statsNowMs)
     }
     return result
-  }, [packs, progress.settledRuns])
+  }, [packs, progress.settledRuns, statsNowMs])
+
+  const nextConsolidationDueAt = useMemo(() => {
+    let earliest: number | null = null
+    for (const subjectStats of Object.values(statsBySubject)) {
+      const candidate = findNextConsolidationDueAt(subjectStats, statsNowMs)
+      if (candidate !== null && (earliest === null || candidate < earliest)) {
+        earliest = candidate
+      }
+    }
+    return earliest
+  }, [statsBySubject, statsNowMs])
+  useReviewRefreshSchedule(nextConsolidationDueAt, statsNowMs, refreshStatsNow)
 
   const currentPack = packs[currentSubjectCode] ?? null
   const currentStats = statsBySubject[currentSubjectCode] ?? EMPTY_STATS

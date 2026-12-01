@@ -340,6 +340,10 @@
   box-shadow: var(--shadow-xs);
 }
 
+:root[data-theme="dark"] .scopeSegBtn.active {
+  color: #a5b4fc;
+}
+
 .tabCountBadge {
   font-style: normal;
   font-size: 11px;

@@ -21,7 +21,10 @@ export interface SwRegistrationLike {
 }
 
 export interface SwContainerLike {
-  register: (scriptURL: string) => Promise<SwRegistrationLike>
+  register: (
+    scriptURL: string,
+    options?: { updateViaCache?: 'imports' | 'all' | 'none' },
+  ) => Promise<SwRegistrationLike>
   controller?: unknown
   addEventListener?: (type: string, listener: () => void) => void
   removeEventListener?: (type: string, listener: () => void) => void
@@ -285,7 +288,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
   const swUrl = options?.swUrl ?? './sw.js'
   const run = (async (): Promise<SwStatus> => {
     try {
-      const reg = await container.register(swUrl)
+      const reg = await container.register(swUrl, { updateViaCache: 'none' })
       activeRegistration = reg
       if (reg && typeof reg.addEventListener === 'function' && !observedRegistrations.has(reg)) {
         observedRegistrations.add(reg)

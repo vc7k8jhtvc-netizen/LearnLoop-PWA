@@ -1,4 +1,5 @@
 import type { SyncableProgress } from '../types'
+import { gunzipWithLimit } from './gunzip'
 import { sanitizeImportedProgress } from './merge'
 
 export const MIN_SYNC_PASSPHRASE_LENGTH = 8
@@ -146,7 +147,7 @@ function buildAad(version: 1 | 2, compression?: PayloadCompression): Uint8Array<
 }
 
 function supportsGzipStreams(): boolean {
-  return typeof CompressionStream === 'function' && typeof DecompressionStream === 'function'
+  return typeof CompressionStream === 'function'
 }
 
 function concatChunks(chunks: Uint8Array[], totalBytes: number): Uint8Array<ArrayBuffer> {
@@ -193,7 +194,7 @@ async function gunzipBytesWithLimit(
   maxBytes: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof DecompressionStream !== 'function') {
-    throw new Error('当前浏览器不支持 Gzip 解压，无法读取压缩同步数据，请升级浏览器')
+    return gunzipWithLimit(input, maxBytes)
   }
   const stream = new DecompressionStream('gzip')
   const writer = stream.writable.getWriter()

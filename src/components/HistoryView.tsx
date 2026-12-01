@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
-import { buildReviewPrompt, copyTextToClipboard } from '../lib/prompt'
+import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import { buildHistoryDiagnostics, formatDurationHuman, type WeakKpEntry } from '../lib/stats'
 import type { StartRunOptions } from '../hooks/useProgressActions'
@@ -104,22 +104,15 @@ export function HistoryView({
       .map(({ item, idx }) => {
         const question = qById.get(item.questionId)
         if (!question) return null
-        return {
+        return buildSettledReviewEntry({
           index: idx,
           question,
-          selected: item.selected,
-          outcome: item.outcome,
-          earnedScore: item.earnedScore,
-          maxScore: item.maxScore,
-          note: item.note,
-          ...(item.reviewNote !== undefined ? { reviewNote: item.reviewNote } : {}),
-          ...(item.mistakeAnnotation ? { mistakeAnnotation: item.mistakeAnnotation } : {}),
-          flagged: Boolean(item.flagged),
+          item,
           historyStat: subjectStats?.get(question.canonicalId),
           ...(run.shuffleOptions
             ? { displayedOptions: buildDisplayedOptions(question.options, `${run.id}:${question.id}`) }
             : {}),
-        }
+        })
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
 

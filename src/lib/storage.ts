@@ -1,6 +1,12 @@
 import type { FontScale, LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
 import { normalizeSyncPassphrase } from './crypto'
-import { createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from './merge'
+import {
+  type SanitizeReport,
+  canonicalProgressFingerprint,
+  createEmptyProgress,
+  mergeProgress,
+  sanitizeProgressWithReport,
+} from './merge'
 
 const DB_NAME = 'learnloop-pwa-db'
 const DB_VERSION = 1
@@ -38,10 +44,14 @@ export interface SaveProgressResult {
   idbSaved: boolean
   localSaved: boolean
   revision: number
+  data?: SyncableProgress
+  mergedExternal?: boolean
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null
 const revisionsByKey = new Map<string, number>()
+let appliedProgressRevision = 0
+let hasAppliedProgressRevision = false
 let progressResetEpoch = 0
 let sharedBroadcastChannel: BroadcastChannel | null = null
 const TAB_INSTANCE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
@@ -55,6 +65,13 @@ function bumpRevision(key: string): number {
 function observeRevision(key: string, revision: number): void {
   if (typeof revision !== 'number' || !Number.isFinite(revision)) return
   revisionsByKey.set(key, Math.max(revisionsByKey.get(key) ?? 0, revision))
+}
+
+/** Records the storage revision actually reflected in the current tab's memory snapshot. */
+export function acknowledgeProgressRevision(revision: number): void {
+  if (typeof revision !== 'number' || !Number.isFinite(revision) || revision < 0) return
+  appliedProgressRevision = Math.max(appliedProgressRevision, revision)
+  hasAppliedProgressRevision = true
 }
 
 interface PendingWrite {
@@ -106,6 +123,8 @@ let writeLoopRunning = false
 function cancelPendingProgressWrites(): void {
   progressResetEpoch += 1
   revisionsByKey.delete(PROGRESS_KEY)
+  appliedProgressRevision = 0
+  hasAppliedProgressRevision = false
   const queuedProgress = pendingWrites.get(PROGRESS_KEY)
   if (queuedProgress) {
     pendingWrites.delete(PROGRESS_KEY)
@@ -318,85 +337,108 @@ async function idbPutRaw(key: string, value: unknown): Promise<void> {
 
 async function idbPutProgressMerged(
   progress: SyncableProgress,
-  localRev: number,
-): Promise<{ data: SyncableProgress; revision: number; savedAt: number }> {
+  baseAppliedRev: number,
+  hasApplied: boolean,
+  minNextRev: number,
+): Promise<{
+  data: SyncableProgress
+  revision: number
+  savedAt: number
+  mergedExternal: boolean
+}> {
   if (!hasIndexedDb()) {
     throw new Error('IndexedDB unavailable')
   }
   return withDbRetry(
     (db) =>
-      new Promise<{ data: SyncableProgress; revision: number; savedAt: number }>(
-        (resolve, reject) => {
-          let settled = false
-          let putSucceeded = false
-          let txCompleted = false
-          let resolvedPayload: {
-            data: SyncableProgress
-            revision: number
-            savedAt: number
-          } | null = null
+      new Promise<{
+        data: SyncableProgress
+        revision: number
+        savedAt: number
+        mergedExternal: boolean
+      }>((resolve, reject) => {
+        let settled = false
+        let putSucceeded = false
+        let txCompleted = false
+        let resolvedPayload: {
+          data: SyncableProgress
+          revision: number
+          savedAt: number
+          mergedExternal: boolean
+        } | null = null
 
-          const fail = (err: Error) => {
-            if (settled) return
-            settled = true
-            reject(err)
-          }
+        const fail = (err: Error) => {
+          if (settled) return
+          settled = true
+          reject(err)
+        }
 
-          const maybeFinish = () => {
-            if (settled || !putSucceeded || !txCompleted || !resolvedPayload) return
-            settled = true
-            resolve(resolvedPayload)
-          }
+        const maybeFinish = () => {
+          if (settled || !putSucceeded || !txCompleted || !resolvedPayload) return
+          settled = true
+          resolve(resolvedPayload)
+        }
 
-          const tx = db.transaction(STORE_NAME, 'readwrite')
-          const store = tx.objectStore(STORE_NAME)
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        const store = tx.objectStore(STORE_NAME)
 
-          tx.oncomplete = () => {
-            txCompleted = true
-            maybeFinish()
-          }
-          tx.onerror = () => fail(tx.error ?? new Error('IndexedDB write failed'))
-          tx.onabort = () => fail(tx.error ?? new Error('IndexedDB write aborted'))
+        tx.oncomplete = () => {
+          txCompleted = true
+          maybeFinish()
+        }
+        tx.onerror = () => fail(tx.error ?? new Error('IndexedDB write failed'))
+        tx.onabort = () => fail(tx.error ?? new Error('IndexedDB write aborted'))
 
-          const getReq = store.get(PROGRESS_KEY)
-          getReq.onerror = () => fail(getReq.error ?? new Error('IndexedDB read failed'))
-          getReq.onsuccess = () => {
-            try {
-              const existingUnwrapped = unwrapEnvelope<unknown>(getReq.result)
-              let finalData = progress
-              let finalRevision = localRev
-              if (existingUnwrapped && existingUnwrapped.revision >= localRev) {
-                const existingProgress = sanitizeProgressSnapshot(existingUnwrapped.data)
-                if (existingProgress) {
-                  finalData = mergeProgress(existingProgress, progress)
-                }
-                finalRevision = Math.max(existingUnwrapped.revision, localRev) + 1
+        const getReq = store.get(PROGRESS_KEY)
+        getReq.onerror = () => fail(getReq.error ?? new Error('IndexedDB read failed'))
+        getReq.onsuccess = () => {
+          try {
+            const existingUnwrapped = unwrapEnvelope<unknown>(getReq.result)
+            let finalData = progress
+            let mergedExternal = false
+            const shouldMerge = Boolean(
+              existingUnwrapped && (!hasApplied || existingUnwrapped.revision > baseAppliedRev),
+            )
+            if (shouldMerge && existingUnwrapped) {
+              const existingProgress = sanitizeProgressSnapshot(existingUnwrapped.data)
+              if (existingProgress) {
+                finalData = mergeProgress(existingProgress, progress)
+                mergedExternal = true
               }
-              const savedAt = Date.now()
-              const envelope: StorageEnvelope<SyncableProgress> = {
-                __v: 1,
-                revision: finalRevision,
-                savedAt,
-                data: finalData,
-              }
-              resolvedPayload = { data: finalData, revision: finalRevision, savedAt }
-              const putReq = store.put(envelope, PROGRESS_KEY)
-              putReq.onsuccess = () => {
-                putSucceeded = true
-                maybeFinish()
-              }
-              putReq.onerror = () => fail(putReq.error ?? new Error('IndexedDB write failed'))
-            } catch (err) {
-              try {
-                tx.abort()
-              } catch {
-                // Ignore abort failure
-              }
-              fail(err instanceof Error ? err : new Error('IndexedDB merge write failed'))
             }
+            const finalRevision = Math.max(
+              existingUnwrapped ? existingUnwrapped.revision + 1 : 0,
+              minNextRev,
+            )
+            const savedAt = Date.now()
+            const envelope: StorageEnvelope<SyncableProgress> = {
+              __v: 1,
+              revision: finalRevision,
+              savedAt,
+              data: finalData,
+            }
+            resolvedPayload = {
+              data: finalData,
+              revision: finalRevision,
+              savedAt,
+              mergedExternal,
+            }
+            const putReq = store.put(envelope, PROGRESS_KEY)
+            putReq.onsuccess = () => {
+              putSucceeded = true
+              maybeFinish()
+            }
+            putReq.onerror = () => fail(putReq.error ?? new Error('IndexedDB write failed'))
+          } catch (err) {
+            try {
+              tx.abort()
+            } catch {
+              // Ignore abort failure
+            }
+            fail(err instanceof Error ? err : new Error('IndexedDB merge write failed'))
           }
-        },
-      ),
+        }
+      }),
   )
 }
 
@@ -535,6 +577,9 @@ async function flushWriteQueue(): Promise<void> {
         let revision = isDelete && key === PROGRESS_KEY ? 0 : bumpRevision(key)
         let effectiveValue = latest.value
         let effectiveSavedAt = Date.now()
+        let mergedExternal = false
+        const baseAppliedRev = appliedProgressRevision
+        const hasApplied = hasAppliedProgressRevision
 
         let idbSaved = false
         let localSaved = false
@@ -544,10 +589,16 @@ async function flushWriteQueue(): Promise<void> {
           if (isDelete) {
             await idbDeleteRaw(key)
           } else if (key === PROGRESS_KEY) {
-            const merged = await idbPutProgressMerged(latest.value as SyncableProgress, revision)
+            const merged = await idbPutProgressMerged(
+              latest.value as SyncableProgress,
+              baseAppliedRev,
+              hasApplied,
+              revision,
+            )
             effectiveValue = merged.data
             revision = merged.revision
             effectiveSavedAt = merged.savedAt
+            mergedExternal = merged.mergedExternal
             observeRevision(PROGRESS_KEY, revision)
           } else {
             const envelope: StorageEnvelope<unknown> = {
@@ -590,6 +641,24 @@ async function flushWriteQueue(): Promise<void> {
               }
             }
           } else {
+            if (!idbSaved) {
+              const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+              if (
+                existingLocal &&
+                (!hasApplied || existingLocal.revision > baseAppliedRev)
+              ) {
+                const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
+                if (existingLocalProgress) {
+                  effectiveValue = mergeProgress(
+                    existingLocalProgress,
+                    effectiveValue as SyncableProgress,
+                  )
+                  mergedExternal = true
+                }
+                revision = Math.max(existingLocal.revision + 1, revision)
+                observeRevision(PROGRESS_KEY, revision)
+              }
+            }
             const envelope: StorageEnvelope<unknown> = {
               __v: 1,
               revision,
@@ -649,10 +718,23 @@ async function flushWriteQueue(): Promise<void> {
             if (isDelete) {
               broadcastProgressReset()
             } else {
+              if (!mergedExternal) {
+                appliedProgressRevision = revision
+                hasAppliedProgressRevision = true
+              }
               broadcastProgressUpdated(revision)
             }
           }
-          const result: SaveProgressResult = { idbSaved, localSaved, revision }
+          const result: SaveProgressResult =
+            key === PROGRESS_KEY && !isDelete
+              ? {
+                  idbSaved,
+                  localSaved,
+                  revision,
+                  data: effectiveValue as SyncableProgress,
+                  mergedExternal,
+                }
+              : { idbSaved, localSaved, revision }
           for (const item of batch) item.resolve(result)
         }
       }
@@ -718,8 +800,11 @@ export async function loadProgress(): Promise<SyncableProgress> {
   const winner = pickNewerCandidate(candidates)
   if (winner) {
     observeRevision(PROGRESS_KEY, winner.revision)
+    acknowledgeProgressRevision(winner.revision)
     return winner.data
   }
+  appliedProgressRevision = 0
+  hasAppliedProgressRevision = true
   return createEmptyProgress()
 }
 
@@ -929,6 +1014,7 @@ export async function exportRawStorageSnapshot(): Promise<string> {
   return (
     JSON.stringify(
       {
+        format: 'learnloop-recovery-snapshot',
         exportedAt: new Date().toISOString(),
         idbProgress,
         localProgress,
@@ -938,6 +1024,85 @@ export async function exportRawStorageSnapshot(): Promise<string> {
       2,
     ) + '\n'
   )
+}
+
+function isPlainRecord(raw: unknown): raw is Record<string, unknown> {
+  return Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw)
+}
+
+/**
+ * Parses either a standard SyncableProgress backup, a StorageEnvelope wrapper,
+ * or an ErrorBoundary recovery snapshot container into a sanitized report.
+ */
+export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
+  if (!isPlainRecord(raw)) {
+    return sanitizeProgressWithReport(raw)
+  }
+  if ('schemaVersion' in raw) {
+    return sanitizeProgressWithReport(raw)
+  }
+  if (raw.format === 'learnloop-recovery-snapshot' || 'idbProgress' in raw || 'localProgress' in raw) {
+    const candidates: Array<{ report: SanitizeReport; revision: number; savedAt: number }> = []
+    let hasNonEmptySlot = false
+    let firstError: unknown = null
+
+    for (const slot of [raw.idbProgress, raw.localProgress]) {
+      if (slot === null || slot === undefined) continue
+      hasNonEmptySlot = true
+      const unwrapped = unwrapEnvelope<unknown>(slot)
+      if (!unwrapped) {
+        if (!firstError) {
+          firstError = new Error('恢复备份中的进度数据格式无效，无法导入')
+        }
+        continue
+      }
+      try {
+        const report = sanitizeProgressWithReport(unwrapped.data)
+        candidates.push({
+          report,
+          revision: unwrapped.revision,
+          savedAt: unwrapped.savedAt,
+        })
+      } catch (err) {
+        if (!firstError) firstError = err
+      }
+    }
+
+    if (candidates.length === 0) {
+      if (!hasNonEmptySlot) {
+        throw new Error('恢复备份中不包含可导入的学习进度数据')
+      }
+      throw firstError instanceof Error
+        ? firstError
+        : new Error('恢复备份中的进度数据格式无效，无法导入')
+    }
+    if (candidates.length === 1) {
+      return candidates[0].report
+    }
+    candidates.sort((a, b) => {
+      if (a.revision !== b.revision) return b.revision - a.revision
+      if (a.report.progress.updatedAt !== b.report.progress.updatedAt) {
+        return b.report.progress.updatedAt - a.report.progress.updatedAt
+      }
+      return b.savedAt - a.savedAt
+    })
+    const [winner, other] = candidates
+    if (
+      winner.revision === other.revision &&
+      canonicalProgressFingerprint(winner.report.progress) !==
+        canonicalProgressFingerprint(other.report.progress)
+    ) {
+      return {
+        ...winner.report,
+        progress: mergeProgress(other.report.progress, winner.report.progress),
+      }
+    }
+    return winner.report
+  }
+  if (isEnvelope(raw)) {
+    return sanitizeProgressWithReport(raw.data)
+  }
+  return sanitizeProgressWithReport(raw)
 }
 
 export async function resetProgressStorage(): Promise<void> {
@@ -969,6 +1134,8 @@ export async function resetProgressStorage(): Promise<void> {
 export function resetStorageStateForTests(): void {
   dbPromise = null
   revisionsByKey.clear()
+  appliedProgressRevision = 0
+  hasAppliedProgressRevision = false
   progressResetEpoch = 0
   pendingWrites.clear()
   writeLoopRunning = false

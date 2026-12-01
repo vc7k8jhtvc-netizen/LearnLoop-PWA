@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useMemo, useRef, useState } from 'preact/hooks'
 import type {
   CanonicalQuestionStat,
   KnowledgePointAdaptiveStat,
@@ -15,9 +15,11 @@ import {
 } from '../lib/stats'
 import {
   buildKnowledgePointAdaptiveStats,
+  findNextAdaptiveRefreshAt,
   selectAdaptiveReviewQuestions,
   type AdaptiveReviewSelection,
 } from '../lib/adaptive'
+import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
 import {
   buildReviewPrompt,
   copyTextToClipboard,
@@ -114,6 +116,8 @@ export function HomeView({
   const [tab, setTab] = useState<HomeTab>('annual')
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
+  const [adaptiveNowMs, setAdaptiveNowMs] = useState(() => Date.now())
+  const refreshAdaptiveNow = useCallback(() => setAdaptiveNowMs(Date.now()), [])
   const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const scopeTabRefs = useRef<Partial<Record<HomeTab, HTMLButtonElement | null>>>({})
 
@@ -154,9 +158,9 @@ export function HomeView({
   const adaptiveStats = useMemo(
     () =>
       pack
-        ? buildKnowledgePointAdaptiveStats(pack, progress)
+        ? buildKnowledgePointAdaptiveStats(pack, progress, adaptiveNowMs)
         : new Map<number, KnowledgePointAdaptiveStat>(),
-    [pack, progress],
+    [pack, progress, adaptiveNowMs],
   )
 
   const adaptiveReview = useMemo(
@@ -164,11 +168,18 @@ export function HomeView({
       pack
         ? selectAdaptiveReviewQuestions(pack, progress, eligibleQuestions, {
             limit: 15,
+            nowMs: adaptiveNowMs,
             stats: adaptiveStats,
           })
         : EMPTY_ADAPTIVE_REVIEW,
-    [pack, progress, eligibleQuestions, adaptiveStats],
+    [pack, progress, eligibleQuestions, adaptiveStats, adaptiveNowMs],
   )
+
+  const nextAdaptiveRefreshAt = useMemo(
+    () => findNextAdaptiveRefreshAt(adaptiveStats, adaptiveNowMs),
+    [adaptiveStats, adaptiveNowMs],
+  )
+  useReviewRefreshSchedule(nextAdaptiveRefreshAt, adaptiveNowMs, refreshAdaptiveNow)
 
   const yearSummaries = useMemo(
     () => (pack ? buildYearSummaries(pack, progress, stats) : []),

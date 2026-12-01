@@ -107,6 +107,24 @@ function buildSubjectStatsFromSortedRuns(
 }
 
 /**
+ * Returns the earliest future timestamp at which a consolidating question
+ * becomes due for its 3-day spaced review, or null if none are pending.
+ */
+export function findNextConsolidationDueAt(
+  stats: Map<number, CanonicalQuestionStat>,
+  nowMs: number,
+): number | null {
+  let earliest: number | null = null
+  for (const stat of stats.values()) {
+    if (stat.reviewStage !== 'consolidating') continue
+    const ts = stat.nextReviewAt
+    if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= nowMs) continue
+    if (earliest === null || ts < earliest) earliest = ts
+  }
+  return earliest
+}
+
+/**
  * Computes canonical question history across all settled runs for a subject,
  * re-evaluating historical selections against the current authoritative answer key
  * and deriving spaced-repetition consolidation state.

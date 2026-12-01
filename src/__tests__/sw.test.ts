@@ -234,11 +234,11 @@ describe('service worker and CSP security configuration', () => {
 
     expect(harness.cacheStore.has('learnloop-pwa-oldbuild')).toBe(false)
     expect(harness.cacheStore.has('other-app-cache')).toBe(true)
-    expect(harness.cacheStore.has('learnloop-pwa-20261129000000')).toBe(true)
+    expect(harness.cacheStore.has('learnloop-pwa-20261129000000-abc123456789')).toBe(true)
     expect(harness.cacheStore.has('learnloop-pwa-data-abc123456789')).toBe(true)
     expect(
       harness.cacheStore
-        .get('learnloop-pwa-20261129000000')
+        .get('learnloop-pwa-20261129000000-abc123456789')
         ?.has(`${harness.baseHref}data/manifest.json`),
     ).toBe(false)
     expect(
@@ -264,9 +264,12 @@ describe('service worker and CSP security configuration', () => {
     expect(await reloadedPack?.text()).toContain('v2')
     expect(networkCalls).toBe(callsAfterInstall + 1)
 
-    // Redirected navigation response must NOT overwrite cached ./index.html
+    // Active SW serves release-atomic cached ./index.html even when network has v2 or redirect
     simulateRedirect = true
-    await harness.dispatchFetch({ url: `${harness.baseHref}`, mode: 'navigate' })
+    const cachedNav = await harness.dispatchFetch({ url: `${harness.baseHref}`, mode: 'navigate' })
+    expect(cachedNav?.status).toBe(200)
+    expect(await cachedNav?.text()).toContain('v1')
+    expect(networkCalls).toBe(callsAfterInstall + 1)
     simulateRedirect = false
     failNetwork = true
     const offlineNav = await harness.dispatchFetch({ url: `${harness.baseHref}`, mode: 'navigate' })
@@ -371,7 +374,9 @@ describe('service worker and CSP security configuration', () => {
     const opaqueUrl = `${harness.baseHref}assets/opaque.js`
     const opaqueRes = await harness.dispatchFetch({ url: opaqueUrl })
     expect(opaqueRes?.status).toBe(200)
-    expect(harness.cacheStore.get('learnloop-pwa-20261129000000')?.has(opaqueUrl)).toBe(false)
+    expect(harness.cacheStore.get('learnloop-pwa-20261129000000-abc123456789')?.has(opaqueUrl)).toBe(
+      false,
+    )
 
     // EVICT_DATA_CACHE deletes target entry from DATA_CACHE_NAME
     const packUrl = `${harness.baseHref}data/fire_technical.json`
@@ -546,5 +551,67 @@ describe('service worker and CSP security configuration', () => {
 
     const offlineMiss = await v2.dispatchFetch({ url: missImgUrl })
     expect(offlineMiss?.status).toBe(503)
+  })
+
+  it('keeps app shell and data pack versions release-atomic across sequential deployments and offline boots (Issue #11 P2-8)', async () => {
+    let releaseTag = 'v1'
+    let offline = false
+    const sharedStore = new Map<string, Map<string, Response>>()
+
+    const fetcher = async (req: Request) => {
+      if (offline) throw new Error('Offline')
+      if (req.url.endsWith('/data/manifest.json')) {
+        return new Response(JSON.stringify({ release: releaseTag }), { status: 200 })
+      }
+      if (req.url.endsWith('/data/fire_technical.json')) {
+        return new Response(JSON.stringify({ packRelease: releaseTag }), { status: 200 })
+      }
+      return new Response(`<html>${releaseTag}</html>`, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })
+    }
+
+    // 1. Deploy v1 and activate
+    const v1 = createMockSwHarness(fetcher, {
+      buildStamp: 'build_v1',
+      dataStamp: 'data_v1',
+      sharedCacheStore: sharedStore,
+    })
+    await v1.dispatchLifecycle('install')
+    await v1.dispatchLifecycle('activate')
+
+    // 2. Deploy v2 on server & install v2 while v1 remains active controller (waiting for user reload)
+    releaseTag = 'v2'
+    const v2 = createMockSwHarness(fetcher, {
+      buildStamp: 'build_v2',
+      dataStamp: 'data_v2',
+      sharedCacheStore: sharedStore,
+    })
+    await v2.dispatchLifecycle('install')
+
+    // While v1 is still active, navigation and data requests must BOTH stay on v1 (never mixing v2 HTML with v1 data)
+    const activeV1Nav = await v1.dispatchFetch({ url: `${v1.baseHref}`, mode: 'navigate' })
+    const activeV1Data = await v1.dispatchFetch({ url: `${v1.baseHref}data/fire_technical.json` })
+    expect(await activeV1Nav?.text()).toContain('v1')
+    expect(await activeV1Data?.text()).toContain('v1')
+
+    // Even going offline before v2 activates serves consistent v1 shell + v1 data
+    offline = true
+    const offlineV1Nav = await v1.dispatchFetch({ url: `${v1.baseHref}`, mode: 'navigate' })
+    const offlineV1Data = await v1.dispatchFetch({ url: `${v1.baseHref}data/fire_technical.json` })
+    expect(await offlineV1Nav?.text()).toContain('v1')
+    expect(await offlineV1Data?.text()).toContain('v1')
+
+    // 3. Activate v2 (SKIP_WAITING + activate) -> cleans v1 buckets and serves v2 consistently offline
+    await v2.dispatchMessage({ type: 'SKIP_WAITING' })
+    await v2.dispatchLifecycle('activate')
+    expect(sharedStore.has('learnloop-pwa-build_v1-data_v1')).toBe(false)
+    expect(sharedStore.has('learnloop-pwa-data-data_v1')).toBe(false)
+
+    const offlineV2Nav = await v2.dispatchFetch({ url: `${v2.baseHref}`, mode: 'navigate' })
+    const offlineV2Data = await v2.dispatchFetch({ url: `${v2.baseHref}data/fire_technical.json` })
+    expect(await offlineV2Nav?.text()).toContain('v2')
+    expect(await offlineV2Data?.text()).toContain('v2')
   })
 })

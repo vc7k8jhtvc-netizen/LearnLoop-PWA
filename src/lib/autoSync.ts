@@ -345,13 +345,23 @@ export class AutoSyncScheduler {
     }
   }
 
-  onSyncCancelled(info: { keepDirty?: boolean } = {}): void {
+  onSyncCancelled(info: { keepDirty?: boolean; reschedule?: boolean } = {}): void {
     if (this.disposed) return
     this.inFlight = false
     if (info.keepDirty === false) {
       this.dirty = false
       this.firstDirtyAt = null
       this.clearAllTimers()
+      return
+    }
+    if (info.keepDirty === true) {
+      this.dirty = true
+      if (this.firstDirtyAt === null) {
+        this.firstDirtyAt = this.now()
+      }
+      if (info.reschedule && !this.permanentError && this.isEnabled() && this.isOnline()) {
+        this.scheduleNonUrgentEdit(this.now())
+      }
     }
   }
 

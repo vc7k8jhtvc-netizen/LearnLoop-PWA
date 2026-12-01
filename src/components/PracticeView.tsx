@@ -18,7 +18,12 @@ import {
   formatAnswerMatchLabel,
   scoreQuestion,
 } from '../lib/scoring'
-import { buildReviewPrompt, copyTextToClipboard, type ReviewEntry } from '../lib/prompt'
+import {
+  buildReviewPrompt,
+  buildSettledReviewEntry,
+  copyTextToClipboard,
+  type ReviewEntry,
+} from '../lib/prompt'
 import { getSyncVisualMeta } from '../lib/autoSync'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
@@ -204,6 +209,10 @@ export function PracticeView({
   const questions: Question[] = useMemo(
     () => run.questionIds.map((id) => qById.get(id)).filter((q): q is Question => Boolean(q)),
     [run.questionIds, qById],
+  )
+  const missingQuestionCount = useMemo(
+    () => (activeRun ? activeRun.questionIds.filter((id) => !qById.has(id)).length : 0),
+    [activeRun, qById],
   )
 
   const rawIndex = isSettled ? settledIdx : activeRun!.currentIndex
@@ -553,7 +562,7 @@ export function PracticeView({
     }
   }
 
-  function handleSubmitClick() {
+  function handleSubmitClick(e?: Event) {
     if (!activeRun) return
     cancelAutoAdvance()
     flushNote()
@@ -561,7 +570,8 @@ export function PracticeView({
     if (latestMs !== undefined) {
       onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
     }
-    summaryTriggerRef.current = document.activeElement as HTMLElement | null
+    summaryTriggerRef.current =
+      (e?.currentTarget as HTMLElement | null) ?? (document.activeElement as HTMLElement | null)
     setDrawerOpen(false)
     setSummaryOpen(true)
   }
@@ -721,53 +731,50 @@ export function PracticeView({
     let scopeLabel = ''
 
     if (scope === 'single') {
-      const score = currentScore ?? scoreQuestion(currentQuestion, currentSelected)
-      entries = [
-        {
-          index: currentIndex,
-          question: currentQuestion,
-          selected: currentSelected,
-          outcome: score.outcome,
-          earnedScore: score.earnedScore,
-          maxScore: score.maxScore,
-          note: isSettled ? currentSettledItem?.note ?? '' : noteDraft,
-          ...(isSettled && currentSettledItem?.reviewNote !== undefined
-            ? { reviewNote: currentSettledItem.reviewNote }
-            : {}),
-          ...(isSettled && currentSettledItem?.mistakeAnnotation
-            ? { mistakeAnnotation: currentSettledItem.mistakeAnnotation }
-            : {}),
-          flagged: currentFlagged,
-          historyStat: stats.get(currentQuestion.canonicalId),
-          ...(run.shuffleOptions ? { displayedOptions } : {}),
-        },
-      ]
+      if (isSettled && currentSettledItem) {
+        entries = [
+          buildSettledReviewEntry({
+            index: currentIndex,
+            question: currentQuestion,
+            item: currentSettledItem,
+            liveReviewNote: noteDraft,
+            historyStat: stats.get(currentQuestion.canonicalId),
+            ...(run.shuffleOptions ? { displayedOptions } : {}),
+          }),
+        ]
+      } else {
+        const score = currentScore ?? scoreQuestion(currentQuestion, currentSelected)
+        entries = [
+          {
+            index: currentIndex,
+            question: currentQuestion,
+            selected: currentSelected,
+            outcome: score.outcome,
+            earnedScore: score.earnedScore,
+            maxScore: score.maxScore,
+            note: noteDraft,
+            flagged: currentFlagged,
+            historyStat: stats.get(currentQuestion.canonicalId),
+            ...(run.shuffleOptions ? { displayedOptions } : {}),
+          },
+        ]
+      }
       scopeLabel = `第 ${currentIndex + 1} 题单题复盘`
     } else if (settledRun) {
       const raw = settledRun.items
         .map((item, idx): ReviewEntry | null => {
           const q = qById.get(item.questionId)
           if (!q) return null
-          return {
+          return buildSettledReviewEntry({
             index: idx,
             question: q,
-            selected: item.selected,
-            outcome: item.outcome,
-            earnedScore: item.earnedScore,
-            maxScore: item.maxScore,
-            note: item.note,
-            ...(item.questionId === currentQuestion.id && noteDraft !== item.reviewNote
-              ? { reviewNote: noteDraft }
-              : item.reviewNote !== undefined
-                ? { reviewNote: item.reviewNote }
-                : {}),
-            ...(item.mistakeAnnotation ? { mistakeAnnotation: item.mistakeAnnotation } : {}),
-            flagged: Boolean(item.flagged),
+            item,
+            ...(item.questionId === currentQuestion.id ? { liveReviewNote: noteDraft } : {}),
             historyStat: stats.get(q.canonicalId),
             ...(settledRun.shuffleOptions
               ? { displayedOptions: buildDisplayedOptions(q.options, `${settledRun.id}:${q.id}`) }
               : {}),
-          }
+          })
         })
         .filter((x): x is ReviewEntry => Boolean(x))
 
@@ -1581,6 +1588,7 @@ ${prevSavedNote}` : prevSavedNote,
         activeRun={activeRun}
         isSettled={isSettled}
         questions={questions}
+        missingQuestionCount={missingQuestionCount}
         currentQuestionId={currentQuestion.id}
         noteDraft={noteDraft}
         answeredCount={answeredCount}

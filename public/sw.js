@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'learnloop-pwa-'
-const CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__'
+const CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__-__DATA_STAMP__'
 const DATA_CACHE_NAME = 'learnloop-pwa-data-__DATA_STAMP__'
 const MEDIA_CACHE_NAME = 'learnloop-pwa-media-v1'
 const MAX_MEDIA_CACHE_ENTRIES = 200
@@ -192,33 +192,28 @@ self.addEventListener('fetch', (event) => {
   // Never intercept cross-origin API calls (e.g., api.github.com)
   if (url.origin !== self.location.origin) return
 
-  // Navigation requests: network-first with timeout & 5xx fallback to cached index.html
+  // Navigation requests: release-atomic cache-first within CACHE_NAME so an active older SW
+  // never writes a newer release's HTML into its own cache alongside old DATA_CACHE_NAME.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetchWithTimeout(request, NAVIGATE_TIMEOUT_MS)
-        .then((res) => {
-          if (res.status >= 500) {
-            throw new Error(`Navigation server error: HTTP ${res.status}`)
-          }
-          const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || ''
-          if (isCacheableResponse(res) && (!ct || ct.toLowerCase().includes('text/html'))) {
-            const clone = res.clone()
-            event.waitUntil(
-              caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone)),
-            )
-          }
-          return res
-        })
-        .catch(() =>
-          caches
-            .open(CACHE_NAME)
-            .then((cache) =>
-              cache
-                .match('./index.html', { ignoreVary: true })
-                .then((r) => r || cache.match('./', { ignoreVary: true })),
-            )
-            .then((r) => r || offlineResponse(true)),
-        ),
+      caches.open(CACHE_NAME).then((cache) =>
+        cache
+          .match('./index.html', { ignoreVary: true })
+          .then((r) => r || cache.match('./', { ignoreVary: true }))
+          .then((cached) => {
+            if (cached) {
+              return cached
+            }
+            return fetchWithTimeout(request, NAVIGATE_TIMEOUT_MS)
+              .then((res) => {
+                if (res.status >= 500) {
+                  throw new Error(`Navigation server error: HTTP ${res.status}`)
+                }
+                return res
+              })
+              .catch(() => offlineResponse(true))
+          }),
+      ),
     )
     return
   }

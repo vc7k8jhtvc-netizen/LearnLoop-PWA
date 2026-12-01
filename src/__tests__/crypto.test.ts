@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import zlib from 'node:zlib'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_PBKDF2_ITERATIONS,
   MAX_DECOMPRESSED_BYTES,
@@ -9,8 +10,13 @@ import {
   isEncryptedEnvelope,
   normalizeSyncPassphrase,
 } from '../lib/crypto'
+import { gunzipWithLimit } from '../lib/gunzip'
 import { createEmptyProgress } from '../lib/merge'
 import type { SyncableProgress } from '../types'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('client-side progress encryption', () => {
   it('encrypts and decrypts a progress snapshot round-trip with PBKDF2 + AES-256-GCM', async () => {
@@ -197,5 +203,82 @@ describe('client-side progress encryption', () => {
         'MySecretPass#2026',
       ),
     ).rejects.toThrow(/安全限制/)
+  })
+
+  it('decrypts v2 gzip envelopes without DecompressionStream using pure-JS fallback (Safari 15.4-16.3) and validates RFC 1952/1951 edge cases', async () => {
+    const progress = createEmptyProgress()
+    progress.updatedAt = 1700001234000
+    for (let i = 1; i <= 10; i++) {
+      progress.questionNotes[String(903660 + i)] = {
+        canonicalId: 903660 + i,
+        text: `第 ${i} 条消防安全技术实务：甲乙丙类厂房防火间距、泄压面积与耐火等级对比分析。`,
+        updatedAt: 1700001234000,
+      }
+    }
+
+    const v2Gzip = await encryptProgress(progress, 'SafariCompat#2026', 10_000, {
+      compression: 'gzip',
+    })
+    expect(v2Gzip.version).toBe(2)
+    expect(v2Gzip.compression).toBe('gzip')
+
+    // Simulate Safari 15.4–16.3 where DecompressionStream is unavailable
+    vi.stubGlobal('DecompressionStream', undefined)
+    const decrypted = await decryptProgress(v2Gzip, 'SafariCompat#2026')
+    expect(decrypted).toEqual(progress)
+
+    // Cross-check gunzipWithLimit against node:zlib.gzipSync across levels 0, 1, 6, 9
+    const payloads = [
+      Buffer.alloc(0),
+      Buffer.from('hello learnloop!'.repeat(200), 'utf8'),
+      Buffer.from(JSON.stringify(progress), 'utf8'),
+      Buffer.from('ABCD'.repeat(500) + 'XYZ123'.repeat(300) + '中文消防规范条文'.repeat(120), 'utf8'),
+    ]
+    for (const payload of payloads) {
+      for (const level of [0, 1, 6, 9]) {
+        const gz = zlib.gzipSync(payload, { level })
+        const inflated = gunzipWithLimit(gz, 1024 * 1024)
+        expect(Buffer.from(inflated).equals(payload)).toBe(true)
+      }
+    }
+
+    // Concatenated gzip members
+    const partA = zlib.gzipSync(Buffer.from('partA-', 'utf8'))
+    const partB = zlib.gzipSync(Buffer.from('partB', 'utf8'))
+    const concatGz = Buffer.concat([partA, partB])
+    expect(Buffer.from(gunzipWithLimit(concatGz, 1024)).toString('utf8')).toBe('partA-partB')
+
+    // Optional RFC 1952 header flags: FEXTRA + FNAME + FCOMMENT + FHCRC
+    const rawDeflate = zlib.deflateRawSync(Buffer.from('header-flags-ok', 'utf8'))
+    const crc = zlib.crc32(Buffer.from('header-flags-ok', 'utf8'))
+    const headerParts: Buffer[] = [
+      Buffer.from([0x1f, 0x8b, 0x08, 0x1e, 0, 0, 0, 0, 0, 255]), // FLG = FTEXT(0)|FHCRC(2)|FEXTRA(4)|FNAME(8)|FCOMMENT(16) = 0x1e
+      Buffer.from([3, 0, 0x41, 0x42, 0x43]), // FEXTRA XLEN=3
+      Buffer.from('progress.json\0', 'ascii'), // FNAME
+      Buffer.from('comment\0', 'ascii'), // FCOMMENT
+    ]
+    const headerPrefix = Buffer.concat(headerParts)
+    const headerCrc16 = zlib.crc32(headerPrefix) & 0xffff
+    const fhcrcBuf = Buffer.from([headerCrc16 & 0xff, (headerCrc16 >>> 8) & 0xff])
+    const trailer = Buffer.alloc(8)
+    trailer.writeUInt32LE(crc >>> 0, 0)
+    trailer.writeUInt32LE(Buffer.from('header-flags-ok', 'utf8').length >>> 0, 4)
+    const fullWithFlags = Buffer.concat([headerPrefix, fhcrcBuf, rawDeflate, trailer])
+    expect(Buffer.from(gunzipWithLimit(fullWithFlags, 1024)).toString('utf8')).toBe(
+      'header-flags-ok',
+    )
+
+    // Corrupted CRC32 rejected
+    const badCrcGz = Buffer.from(zlib.gzipSync(Buffer.from('integrity-check', 'utf8')))
+    badCrcGz[badCrcGz.length - 5] ^= 0xff
+    expect(() => gunzipWithLimit(badCrcGz, 1024)).toThrow(/损坏/)
+
+    // Truncated stream rejected
+    const validGz = zlib.gzipSync(Buffer.from('truncate-check', 'utf8'))
+    expect(() => gunzipWithLimit(validGz.subarray(0, validGz.length - 3), 1024)).toThrow(/损坏/)
+
+    // Size limit exceeded rejected
+    const bigGz = zlib.gzipSync(Buffer.from('x'.repeat(2048), 'utf8'))
+    expect(() => gunzipWithLimit(bigGz, 512)).toThrow(/安全限制/)
   })
 })

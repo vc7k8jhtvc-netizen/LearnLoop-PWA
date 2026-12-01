@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseExplanationBlocks } from '../components/ExplanationText'
+import { buildSettledRunFromActive, filterEligibleQuestionIds } from '../hooks/useProgressActions'
 import { createAutoSyncScheduler, getSyncVisualMeta, type AutoSyncTrigger } from '../lib/autoSync'
 import {
   isEncryptedEnvelope,
@@ -317,5 +318,82 @@ describe('full audit regression suite', () => {
     // Visual meta helper covers offline_dirty
     expect(getSyncVisualMeta('offline_dirty').isOffline).toBe(true)
     scheduler.dispose()
+  })
+
+  it('filters isolated/missing questions on retest and excludes missing questions accurately on submit (Issue #11 P2-5)', () => {
+    const q1: Question = {
+      id: 101,
+      canonicalId: 101,
+      sourceKey: 'k101',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: 'Q1',
+      type: 'single_choice',
+      stem: '题1',
+      options: [
+        { id: 'A', text: 'A' },
+        { id: 'B', text: 'B' },
+      ],
+      correctOptionIds: ['A'],
+      explanation: '',
+      kpIds: [],
+    }
+    const q2Isolated: Question = {
+      ...q1,
+      id: 102,
+      canonicalId: 102,
+      sourceKey: 'k102',
+      isolated: true,
+    }
+    const pack: SubjectPack = {
+      schemaVersion: 1,
+      exportedAt: '2026-12-01',
+      baseline: 'test',
+      subject: { code: 'fire_technical', name: '技术实务', shortName: '技术实务', exam: '一消' },
+      years: ['2026'],
+      knowledgePoints: [],
+      questions: [q1, q2Isolated],
+    }
+
+    const filtered = filterEligibleQuestionIds(pack, [101, 102, 999, 101])
+    expect(filtered).toEqual({
+      eligibleIds: [101],
+      isolatedIds: [102],
+      missingIds: [999],
+    })
+
+    const onlyIsolated = filterEligibleQuestionIds(pack, [102, 999])
+    expect(onlyIsolated.eligibleIds).toEqual([])
+    expect(onlyIsolated.isolatedIds).toEqual([102])
+    expect(onlyIsolated.missingIds).toEqual([999])
+
+    const settledResult = buildSettledRunFromActive(
+      {
+        id: 'active_missing_test',
+        subjectCode: 'fire_technical',
+        title: '错题重练',
+        subtitle: '技术实务 · 共 2 题',
+        scopeKind: 'retest',
+        mode: 'exam',
+        questionIds: [101, 999],
+        currentIndex: 0,
+        drafts: {
+          101: { selected: ['A'], excluded: [], note: '', updatedAt: 100 },
+        },
+        createdAt: 50,
+        updatedAt: 100,
+      },
+      pack,
+      {},
+      { now: 200 },
+    )
+
+    expect(settledResult.missingQuestionIds).toEqual([999])
+    expect(settledResult.settled).not.toBeNull()
+    expect(settledResult.settled?.questionIds).toEqual([101])
+    expect(settledResult.settled?.items).toHaveLength(1)
+    expect(settledResult.settled?.maxScore).toBe(1)
+    expect(settledResult.settled?.totalScore).toBe(1)
+    expect(settledResult.settled?.subtitle).toBe('技术实务 · 共 1 题')
   })
 })

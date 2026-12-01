@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { PROMPT_PRESETS, buildReviewPrompt, sliceReviewBatch } from '../lib/prompt'
-import type { CanonicalQuestionStat, KnowledgePoint, Question } from '../types'
+import {
+  PROMPT_PRESETS,
+  buildReviewPrompt,
+  buildSettledReviewEntry,
+  sliceReviewBatch,
+} from '../lib/prompt'
+import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem } from '../types'
 
 describe('buildReviewPrompt', () => {
   it('formats question, user reasoning, official explanation, notice, and lecture KPs cleanly', () => {
@@ -151,5 +156,59 @@ describe('buildReviewPrompt', () => {
     const safeNan = sliceReviewBatch(items, Number.NaN, Number.POSITIVE_INFINITY)
     expect(safeNan.batch).toHaveLength(30)
     expect(safeNan.start).toBe(1)
+  })
+
+  it('uses settled answer snapshots without leaking newer bank acceptedAnswerSets and preserves live reviewNote drafts (Issue #11 P2-6)', () => {
+    const updatedBankQuestion: Question = {
+      id: 500,
+      canonicalId: 500,
+      sourceKey: 'k500',
+      year: '2026',
+      questionNo: 5,
+      sourceLabel: '2026年真题 第5题',
+      type: 'single_choice',
+      stem: '题库勘误后题干',
+      options: [
+        { id: 'A', text: '选项A' },
+        { id: 'B', text: '选项B' },
+        { id: 'C', text: '选项C' },
+      ],
+      correctOptionIds: ['B'],
+      acceptedAnswerSets: [['B'], ['C']],
+      explanation: '勘误说明',
+      kpIds: [],
+    }
+    const settledItem: SettledItem = {
+      questionId: 500,
+      canonicalId: 500,
+      selected: ['B'],
+      correctOptionIds: ['A'],
+      outcome: 'wrong',
+      earnedScore: 0,
+      maxScore: 1,
+      note: '交卷时认为选B',
+      noteUpdatedAt: 1000,
+      reviewNote: '旧的复盘补记',
+      reviewNoteUpdatedAt: 1100,
+    }
+
+    const entry = buildSettledReviewEntry({
+      index: 0,
+      question: updatedBankQuestion,
+      item: settledItem,
+      liveReviewNote: '刚刚输入并刷盘的复盘补记',
+    })
+
+    const prompt = buildReviewPrompt({
+      subjectName: '技术实务',
+      runTitle: '2026年真题整卷',
+      kpById: new Map(),
+      entries: [entry],
+    })
+
+    expect(prompt).toContain('参考答案**：A（交卷时快照；当前题库已更新为：B 或 C）')
+    expect(prompt).not.toContain('参考答案**：B 或 C')
+    expect(prompt).toContain('  > 刚刚输入并刷盘的复盘补记')
+    expect(prompt).not.toContain('旧的复盘补记')
   })
 })

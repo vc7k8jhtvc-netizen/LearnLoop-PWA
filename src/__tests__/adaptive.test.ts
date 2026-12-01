@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_REVIEW_TIMER_DELAY_MS, computeReviewTimerDelayMs } from '../hooks/useReviewRefreshClock'
 import {
   buildKnowledgePointAdaptiveStats,
+  findNextAdaptiveRefreshAt,
   getPrimaryKnowledgePointId,
   selectAdaptiveReviewQuestions,
 } from '../lib/adaptive'
@@ -248,5 +250,49 @@ describe('knowledge-point adaptive scheduling', () => {
     expect(singleSelection.questions.map((entry) => entry.id)).toEqual([1])
     expect(singleSelection.weakQuestionCount).toBe(1)
     expect(singleSelection.maintenanceQuestionCount).toBe(0)
+  })
+
+  it('finds next adaptive refresh boundary, clamps 30-day timer delays safely, and updates due status after crossing nextReviewAt (Issue #11 P2-9)', () => {
+    const q1 = question(1, [10])
+    const q2 = question(2, [10])
+    const p = pack([q1, q2], [kp(10)])
+    const t0 = BASE
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        r1: run('r1', t0, [item(1, true)]),
+      },
+    }
+
+    const beforeDueMs = t0 + DAY - 10_000
+    const beforeStats = buildKnowledgePointAdaptiveStats(p, progress, beforeDueMs)
+    const statBefore = beforeStats.get(10)!
+    expect(statBefore.isDue).toBe(false)
+    expect(statBefore.status).toBe('insufficient')
+
+    // Earliest refresh boundary is nextReviewAt (t0 + DAY + 1), before 7-day cooldown (t0 + 7 * DAY)
+    const nextRefresh = findNextAdaptiveRefreshAt(beforeStats, beforeDueMs)
+    expect(nextRefresh).toBe(statBefore.nextReviewAt)
+    expect(computeReviewTimerDelayMs(nextRefresh, beforeDueMs)).toBe(10_051)
+
+    // Long 30-day intervals are clamped below 32-bit setTimeout overflow
+    const thirtyDaysLater = t0 + 30 * DAY
+    const clampedDelay = computeReviewTimerDelayMs(thirtyDaysLater, t0)
+    expect(clampedDelay).toBe(MAX_REVIEW_TIMER_DELAY_MS)
+    expect(clampedDelay!).toBeLessThan(2_147_483_647)
+    expect(computeReviewTimerDelayMs(null, t0)).toBeNull()
+
+    // Crossing nextReviewAt promotes KP to due and updates recommendation
+    const afterDueMs = statBefore.nextReviewAt!
+    const afterStats = buildKnowledgePointAdaptiveStats(p, progress, afterDueMs)
+    expect(afterStats.get(10)?.isDue).toBe(true)
+    expect(afterStats.get(10)?.status).toBe('due')
+    const afterSelection = selectAdaptiveReviewQuestions(p, progress, [q1, q2], {
+      limit: 1,
+      nowMs: afterDueMs,
+      stats: afterStats,
+    })
+    expect(afterSelection.dueKpCount).toBe(1)
+    expect(afterSelection.dueQuestionCount).toBe(1)
   })
 })

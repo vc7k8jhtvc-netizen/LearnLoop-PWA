@@ -22,7 +22,7 @@
 
 ## 浏览器支持
 
-- 构建目标为 `ES2022`，最低浏览器支持基线为 **Chrome / Edge 94+**、**Safari / iOS 15.4+**（需在 HTTPS 或 `localhost` 环境下启用 Service Worker 离线缓存与 Web Crypto 加密同步）。
+- 构建目标为 `ES2022`，最低浏览器支持基线为 **Chrome / Edge 94+**、**Safari / iOS 15.4+**（需在 HTTPS 或 `localhost` 环境下启用 Service Worker 离线缓存与 Web Crypto 加密同步；缺少原生 `DecompressionStream` 的 Safari / iOS 15.4–16.3 自动回退至内置纯 JS RFC 1952/1951 Gzip 解压器读取 `v2` 压缩同步数据）。
 
 ## 本地开发
 

@@ -443,3 +443,27 @@ export function adaptiveStatLabel(stat: KnowledgePointAdaptiveStat | undefined):
   if (stat.status === 'insufficient') return '证据不足'
   return '维护中'
 }
+
+/**
+ * Returns the earliest future timestamp at which a KP becomes due for review
+ * or a question exits the 7-day cooldown window, or null if none are scheduled.
+ */
+export function findNextAdaptiveRefreshAt(
+  stats: Map<number, KnowledgePointAdaptiveStat>,
+  nowMs: number,
+): number | null {
+  let earliest: number | null = null
+  const consider = (ts: number | undefined) => {
+    if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= nowMs) return
+    if (earliest === null || ts < earliest) earliest = ts
+  }
+  for (const stat of stats.values()) {
+    consider(stat.nextReviewAt)
+    for (const seenAt of Object.values(stat.lastSeenAtByQuestion)) {
+      if (typeof seenAt === 'number' && Number.isFinite(seenAt) && seenAt > 0) {
+        consider(seenAt + SAME_QUESTION_COOLDOWN_MS)
+      }
+    }
+  }
+  return earliest
+}

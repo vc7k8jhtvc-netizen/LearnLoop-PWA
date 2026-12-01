@@ -12,6 +12,7 @@ interface Props {
   activeRun?: ActiveRun
   isSettled: boolean
   questions: Question[]
+  missingQuestionCount?: number
   currentQuestionId?: number
   noteDraft: string
   answeredCount: number
@@ -30,6 +31,7 @@ export function SubmitSummaryModal({
   activeRun,
   isSettled,
   questions,
+  missingQuestionCount = 0,
   currentQuestionId,
   noteDraft,
   answeredCount,
@@ -126,6 +128,14 @@ export function SubmitSummaryModal({
               ? `还有 ${unansweredCount} 题留空，交卷后将按跳过计分。请先核对题号、存疑题和笔记。`
               : '全部题目均已作答。交卷后将固定本轮成绩与作答（交卷后仍可继续补充笔记）。'}
           </p>
+
+          {missingQuestionCount > 0 && (
+            <div className="summaryMissingWarn" role="status">
+              检测到当前题库缺少本轮中的 {missingQuestionCount}{' '}
+              道历史题号，交卷时将自动排除缺失题目，实计总题数（{questions.length}{' '}
+              题）与满分均以实际存在题目为准。
+            </div>
+          )}
 
           <div className="summaryStats" role="group" aria-label="本轮作答统计">
             <div className="summaryStat">
@@ -231,7 +241,12 @@ export function SubmitSummaryModal({
           >
             返回修改
           </button>
-          <button type="button" className="btn primary summarySubmit" onClick={onConfirmSubmit}>
+          <button
+            type="button"
+            className="btn primary summarySubmit"
+            disabled={questions.length === 0}
+            onClick={onConfirmSubmit}
+          >
             确认交卷
           </button>
         </footer>

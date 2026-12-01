@@ -72,6 +72,7 @@
   --wrong-border: #fecaca;
 
   --toast-success-bg: #ecfdf5;
+  --toast-success-ink: #065f46;
   --toast-error-bg: #fef2f2;
 
   --omission: #b45309;
@@ -132,7 +133,7 @@
   --muted: #94a3b8;
   --dim: #8a9bb5;
 
-  --brand: #818cf8;
+  --brand: #9aa6ff;
   --brand-solid: #4f46e5;
   --brand-grad: linear-gradient(135deg, #4f46e5 0%, #5b52f0 100%);
   --brand-soft: rgba(99, 102, 241, 0.17);
@@ -165,6 +166,7 @@
   --wrong-border: rgba(248, 113, 113, 0.38);
 
   --toast-success-bg: #102a24;
+  --toast-success-ink: #6ee7b7;
   --toast-error-bg: #2d161b;
 
   --omission: #fbbf24;

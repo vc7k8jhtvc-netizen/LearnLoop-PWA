@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { GitHubSyncError, RemotePlaintextError, isRetryableSyncError } from '../lib/githubSync'
+import { CloudSyncController } from '../hooks/useCloudSync'
+import { GitHubSyncError, RemotePlaintextError, isRetryableSyncError, type SyncResult } from '../lib/githubSync'
+import { createEmptyProgress } from '../lib/merge'
+import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
+import type { SyncableProgress } from '../types'
 import {
   AUTO_SYNC_EDIT_DEBOUNCE_MS,
   AUTO_SYNC_EDIT_MAX_WAIT_MS,
@@ -377,5 +381,295 @@ describe('AutoSyncScheduler', () => {
       false,
     )
     vi.useRealTimers()
+  })
+})
+
+describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', () => {
+  function createDeferred<T>() {
+    let resolve!: (val: T) => void
+    let reject!: (err: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  function makeNoteProgress(id: number, text: string, updatedAt: number): SyncableProgress {
+    return {
+      ...createEmptyProgress(),
+      updatedAt,
+      questionNotes: {
+        [String(id)]: { canonicalId: id, text, updatedAt },
+      },
+    }
+  }
+
+  it('keeps dirty and triggers follow-up push when a new local edit happens while saveProgress is awaiting (chainDepth 0 and 1)', async () => {
+    let progress = makeNoteProgress(1, '初始笔记', 100)
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS }
+
+    const saveDeferred1 = createDeferred<void>()
+    let syncCallCount = 0
+    const uploadedPayloads: SyncableProgress[] = []
+
+    const controller = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      syncWithGitHubFn: async (local): Promise<SyncResult> => {
+        syncCallCount += 1
+        uploadedPayloads.push(local)
+        return {
+          progress: local,
+          pulled: false,
+          pushed: true,
+          syncedAt: 1000 + syncCallCount,
+          summary: 'ok',
+        }
+      },
+      saveProgressFn: async () => {
+        if (syncCallCount === 1) {
+          await saveDeferred1.promise
+        }
+      },
+    })
+
+    const scheduler = new AutoSyncScheduler({
+      isEnabled: () => true,
+      isOnline: () => true,
+      onTrigger: () => {},
+    })
+    controller.attachScheduler(scheduler)
+
+    const syncPromise = controller.runSync(true, false, 0)
+    // Wait a microtask until saveProgressFn is pending
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // New local edit happens WHILE saveProgress is awaiting
+    progress = makeNoteProgress(2, '落盘期间新增笔记', 200)
+    controller.onLocalProgressMutated(progress)
+
+    saveDeferred1.resolve()
+    await syncPromise
+
+    // chainDepth=0 chained a follow-up push that uploaded the new edit
+    expect(syncCallCount).toBe(2)
+    expect(uploadedPayloads[1].questionNotes['2']?.text).toBe('落盘期间新增笔记')
+    expect(scheduler.isDirty()).toBe(false)
+    expect(controller.getState().syncPending).toBe(false)
+
+    // Verify chainDepth=1 also keeps dirty (scheduled retry instead of dropping) when edited during saveProgress
+    const saveDeferred2 = createDeferred<void>()
+    let secondPhaseCalls = 0
+    const controllerDepth1 = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      syncWithGitHubFn: async (local): Promise<SyncResult> => {
+        secondPhaseCalls += 1
+        return { progress: local, pulled: false, pushed: true, syncedAt: 2000, summary: 'ok' }
+      },
+      saveProgressFn: async () => {
+        await saveDeferred2.promise
+      },
+    })
+    const scheduler2 = new AutoSyncScheduler({
+      isEnabled: () => true,
+      isOnline: () => true,
+      onTrigger: () => {},
+    })
+    controllerDepth1.attachScheduler(scheduler2)
+
+    const depth1Promise = controllerDepth1.runSync(true, false, 1)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    progress = makeNoteProgress(3, '第二链深编辑', 300)
+    controllerDepth1.onLocalProgressMutated(progress)
+
+    saveDeferred2.resolve()
+    await depth1Promise
+
+    expect(secondPhaseCalls).toBe(1)
+    expect(scheduler2.isDirty()).toBe(true)
+    expect(controllerDepth1.getState().syncPending).toBe(true)
+
+    scheduler.dispose()
+    scheduler2.dispose()
+  })
+
+  it('clears dirty without recording sync fingerprint or timestamp when progress resets during saveProgress', async () => {
+    let progress = makeNoteProgress(1, '待重置笔记', 100)
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS }
+    const saveDeferred = createDeferred<void>()
+    const persistLastSyncedAt = vi.fn(() => true)
+
+    const controller = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      syncWithGitHubFn: async (local): Promise<SyncResult> => ({
+        progress: local,
+        pulled: false,
+        pushed: true,
+        syncedAt: 5000,
+        summary: 'ok',
+      }),
+      saveProgressFn: async () => {
+        await saveDeferred.promise
+      },
+    })
+
+    const scheduler = new AutoSyncScheduler({
+      isEnabled: () => true,
+      isOnline: () => true,
+      onTrigger: () => {},
+    })
+    controller.attachScheduler(scheduler)
+    controller.onLocalProgressMutated(progress)
+
+    const syncPromise = controller.runSync(true, false, 0)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    progress = createEmptyProgress()
+    controller.onExternalProgressReset()
+
+    saveDeferred.resolve()
+    await syncPromise
+
+    expect(scheduler.isDirty()).toBe(false)
+    expect(controller.getState().syncPending).toBe(false)
+    expect(controller.getLastSyncedFingerprint()).toBeNull()
+    expect(persistLastSyncedAt).not.toHaveBeenCalled()
+
+    // Also verify reject path during reset
+    const saveRejectDeferred = createDeferred<void>()
+    const controllerReject = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      syncWithGitHubFn: async (local): Promise<SyncResult> => ({
+        progress: local,
+        pulled: false,
+        pushed: true,
+        syncedAt: 6000,
+        summary: 'ok',
+      }),
+      saveProgressFn: async () => {
+        await saveRejectDeferred.promise
+      },
+    })
+    controllerReject.attachScheduler(scheduler)
+    const rejectPromise = controllerReject.runSync(true, false, 0)
+    await Promise.resolve()
+    await Promise.resolve()
+    controllerReject.onExternalProgressReset()
+    saveRejectDeferred.reject(new Error('本地进度已重置'))
+    await rejectPromise
+
+    expect(scheduler.isDirty()).toBe(false)
+    expect(controllerReject.getState().syncPending).toBe(false)
+    scheduler.dispose()
+  })
+
+  it('keeps dirty and reschedules for the new target when sync config changes during saveProgress', async () => {
+    vi.useFakeTimers()
+    try {
+      let progress = makeNoteProgress(1, '切仓库笔记', 100)
+      const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+      const settings = { ...DEFAULT_LOCAL_SETTINGS }
+      const saveDeferred = createDeferred<void>()
+      const persistLastSyncedAt = vi.fn(() => true)
+      const triggers: AutoSyncTrigger[] = []
+
+      const controller = new CloudSyncController({
+        getProgress: () => progress,
+        setProgress: (next) => {
+          progress = next
+        },
+        getSettings: () => settings,
+        getCredentials: () => creds,
+        persistLastSyncedAt,
+        reconcileActiveRouteAfterMerge: () => {},
+        notify: () => {},
+        isOfflineFn: () => false,
+        isHiddenFn: () => false,
+        clearRemoteCacheFn: () => {},
+        syncWithGitHubFn: async (local): Promise<SyncResult> => ({
+          progress: local,
+          pulled: false,
+          pushed: true,
+          syncedAt: 7000,
+          summary: 'ok',
+        }),
+        saveProgressFn: async () => {
+          await saveDeferred.promise
+        },
+      })
+
+      const scheduler = new AutoSyncScheduler({
+        isEnabled: () => true,
+        isOnline: () => true,
+        onTrigger: (t) => triggers.push(t),
+      })
+      controller.attachScheduler(scheduler)
+
+      const syncPromise = controller.runSync(true, false, 0)
+      await Promise.resolve()
+      await Promise.resolve()
+
+      controller.onSyncConfigChanged(true)
+      saveDeferred.resolve()
+      await syncPromise
+
+      expect(scheduler.isDirty()).toBe(true)
+      expect(controller.getState().syncPending).toBe(true)
+      expect(controller.getLastSyncedFingerprint()).toBeNull()
+      expect(persistLastSyncedAt).not.toHaveBeenCalled()
+
+      // Rescheduled within 6s debounce (not throttled to 20s since stale push did not record lastPushAt)
+      vi.advanceTimersByTime(AUTO_SYNC_EDIT_DEBOUNCE_MS)
+      expect(triggers).toEqual(['edit_debounced'])
+      scheduler.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

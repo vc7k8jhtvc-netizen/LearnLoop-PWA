@@ -20,7 +20,7 @@ import { downloadJsonFile, downloadTextFile } from '../lib/download'
 import { buildNotesMarkdownHandbook, type HandbookScope } from '../lib/exportNotes'
 import { DEFAULT_PROMPT_TEMPLATE, PROMPT_PRESETS } from '../lib/prompt'
 import { testGitHubConnection } from '../lib/githubSync'
-import { sanitizeProgressWithReport } from '../lib/merge'
+import { parseImportedBackupWithReport } from '../lib/storage'
 import type { SwStatus } from '../lib/swRegister'
 import {
   ChevronDownIcon,
@@ -107,8 +107,10 @@ export function SettingsView({
 }: Props) {
   const [syncForm, setSyncForm] = useState<SyncConfigForm>(() => pickSyncForm(settings))
   const [syncDirty, setSyncDirty] = useState(false)
+  const syncDirtyRef = useRef(false)
   const [credForm, setCredForm] = useState<SyncCredentials>(syncCredentials)
   const [credDirty, setCredDirty] = useState(false)
+  const credDirtyRef = useRef(false)
 
   const [showAdvancedRepo, setShowAdvancedRepo] = useState(false)
   const [showTokenGuide, setShowTokenGuide] = useState(false)
@@ -116,26 +118,40 @@ export function SettingsView({
   const [promptDraft, setPromptDraft] = useState(
     progress.promptTemplate?.text ?? DEFAULT_PROMPT_TEMPLATE,
   )
-  const [promptDirty, setPromptDirty] = useState(false)
+  const promptDirtyRef = useRef(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
+  function markSyncDirty(dirty: boolean) {
+    syncDirtyRef.current = dirty
+    setSyncDirty(dirty)
+  }
+
+  function markCredDirty(dirty: boolean) {
+    credDirtyRef.current = dirty
+    setCredDirty(dirty)
+  }
+
+  function markPromptDirty(dirty: boolean) {
+    promptDirtyRef.current = dirty
+  }
+
   useEffect(() => {
-    if (!syncDirty) {
+    if (!syncDirtyRef.current) {
       setSyncForm(pickSyncForm(settings))
     }
-  }, [settings, syncDirty])
+  }, [settings])
 
   useEffect(() => {
-    if (!credDirty) {
+    if (!credDirtyRef.current) {
       setCredForm(syncCredentials)
     }
-  }, [syncCredentials, credDirty])
+  }, [syncCredentials])
 
   useEffect(() => {
-    if (!promptDirty) {
+    if (!promptDirtyRef.current) {
       setPromptDraft(progress.promptTemplate?.text ?? DEFAULT_PROMPT_TEMPLATE)
     }
-  }, [progress.promptTemplate?.text, promptDirty])
+  }, [progress.promptTemplate?.text])
 
   const currentTheme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
   const syncUnlocked =
@@ -189,11 +205,11 @@ export function SettingsView({
 
     if (settingsOk) {
       setSyncForm(patch)
-      setSyncDirty(false)
+      markSyncDirty(false)
     }
     if (credsOk) {
       setCredForm(cleanCreds)
-      setCredDirty(false)
+      markCredDirty(false)
     }
 
     if (!settingsOk || !credsOk) {
@@ -225,7 +241,7 @@ export function SettingsView({
     const ok = await onUpdateCredentials(empty)
     if (ok) {
       setCredForm(empty)
-      setCredDirty(false)
+      markCredDirty(false)
       onNotify('已从本机清除 GitHub Token 与加密口令', 'info')
     }
   }
@@ -287,7 +303,7 @@ export function SettingsView({
     if (!file) return
     try {
       const raw = await file.text()
-      const report = sanitizeProgressWithReport(JSON.parse(raw))
+      const report = parseImportedBackupWithReport(JSON.parse(raw))
       onImportProgress(report.progress)
       const droppedTotal =
         report.droppedActiveRuns +
@@ -499,8 +515,9 @@ export function SettingsView({
               autoComplete="off"
               value={credForm.githubToken}
               onInput={(e) => {
-                setCredDirty(true)
-                setCredForm({ ...credForm, githubToken: (e.target as HTMLInputElement).value })
+                const value = (e.target as HTMLInputElement).value
+                markCredDirty(true)
+                setCredForm((prev) => ({ ...prev, githubToken: value }))
               }}
               placeholder="粘贴 github_pat_... 后保存即可长期使用"
             />
@@ -517,8 +534,9 @@ export function SettingsView({
               autoComplete="off"
               value={credForm.syncPassphrase}
               onInput={(e) => {
-                setCredDirty(true)
-                setCredForm({ ...credForm, syncPassphrase: (e.target as HTMLInputElement).value })
+                const value = (e.target as HTMLInputElement).value
+                markCredDirty(true)
+                setCredForm((prev) => ({ ...prev, syncPassphrase: value }))
               }}
               placeholder="双端需一致（首尾空格自动忽略），丢失将无法解密"
             />
@@ -530,11 +548,12 @@ export function SettingsView({
             type="checkbox"
             checked={syncForm.autoSyncOnSubmit}
             onChange={(e) => {
-              setSyncDirty(true)
-              setSyncForm({
-                ...syncForm,
-                autoSyncOnSubmit: (e.target as HTMLInputElement).checked,
-              })
+              const checked = (e.target as HTMLInputElement).checked
+              markSyncDirty(true)
+              setSyncForm((prev) => ({
+                ...prev,
+                autoSyncOnSubmit: checked,
+              }))
             }}
           />
           <span>
@@ -631,8 +650,9 @@ export function SettingsView({
                   className="textInput"
                   value={syncForm.githubOwner}
                   onInput={(e) => {
-                    setSyncDirty(true)
-                    setSyncForm({ ...syncForm, githubOwner: (e.target as HTMLInputElement).value })
+                    const value = (e.target as HTMLInputElement).value
+                    markSyncDirty(true)
+                    setSyncForm((prev) => ({ ...prev, githubOwner: value }))
                   }}
                 />
               </div>
@@ -644,8 +664,9 @@ export function SettingsView({
                   className="textInput"
                   value={syncForm.githubRepo}
                   onInput={(e) => {
-                    setSyncDirty(true)
-                    setSyncForm({ ...syncForm, githubRepo: (e.target as HTMLInputElement).value })
+                    const value = (e.target as HTMLInputElement).value
+                    markSyncDirty(true)
+                    setSyncForm((prev) => ({ ...prev, githubRepo: value }))
                   }}
                 />
               </div>
@@ -659,8 +680,9 @@ export function SettingsView({
                   className="textInput"
                   value={syncForm.githubBranch}
                   onInput={(e) => {
-                    setSyncDirty(true)
-                    setSyncForm({ ...syncForm, githubBranch: (e.target as HTMLInputElement).value })
+                    const value = (e.target as HTMLInputElement).value
+                    markSyncDirty(true)
+                    setSyncForm((prev) => ({ ...prev, githubBranch: value }))
                   }}
                 />
               </div>
@@ -672,8 +694,9 @@ export function SettingsView({
                   className="textInput"
                   value={syncForm.githubPath}
                   onInput={(e) => {
-                    setSyncDirty(true)
-                    setSyncForm({ ...syncForm, githubPath: (e.target as HTMLInputElement).value })
+                    const value = (e.target as HTMLInputElement).value
+                    markSyncDirty(true)
+                    setSyncForm((prev) => ({ ...prev, githubPath: value }))
                   }}
                 />
               </div>
@@ -700,7 +723,7 @@ export function SettingsView({
               title={preset.description}
               onClick={() => {
                 setPromptDraft(preset.text)
-                setPromptDirty(false)
+                markPromptDirty(false)
                 onUpdatePromptTemplate(preset.text)
                 onNotify(`已切换为「${preset.label}」复盘模板`, 'success')
               }}
@@ -715,8 +738,9 @@ export function SettingsView({
             className="noteTextarea promptTextarea"
             value={promptDraft}
             onInput={(e) => {
-              setPromptDirty(true)
-              setPromptDraft((e.target as HTMLTextAreaElement).value)
+              const value = (e.target as HTMLTextAreaElement).value
+              markPromptDirty(true)
+              setPromptDraft(value)
             }}
           />
         </div>
@@ -726,7 +750,7 @@ export function SettingsView({
             className="btn primary"
             onClick={() => {
               onUpdatePromptTemplate(promptDraft)
-              setPromptDirty(false)
+              markPromptDirty(false)
               onNotify('AI 复盘提示词模板已保存', 'success')
             }}
           >
@@ -737,7 +761,7 @@ export function SettingsView({
             className="btn ghost"
             onClick={() => {
               setPromptDraft(DEFAULT_PROMPT_TEMPLATE)
-              setPromptDirty(false)
+              markPromptDirty(false)
               onUpdatePromptTemplate(DEFAULT_PROMPT_TEMPLATE)
               onNotify('已恢复默认提示词模板', 'info')
             }}

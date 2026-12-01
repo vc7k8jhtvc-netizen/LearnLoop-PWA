@@ -7,13 +7,19 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   timeout: 30_000,
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: 'https://127.0.0.1:4173',
+    ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
   },
   projects: [
     {
       name: 'chromium',
-      use: { browserName: 'chromium' },
+      use: {
+        browserName: 'chromium',
+        launchOptions: {
+          args: ['--ignore-certificate-errors'],
+        },
+      },
     },
     {
       name: 'chromium-mobile-360',
@@ -22,20 +28,21 @@ export default defineConfig({
         viewport: { width: 360, height: 640 },
         hasTouch: true,
         isMobile: true,
+        launchOptions: {
+          args: ['--ignore-certificate-errors'],
+        },
       },
     },
-    ...(process.env.PW_INCLUDE_WEBKIT === '1'
-      ? [
-          {
-            name: 'webkit',
-            use: { browserName: 'webkit' as const },
-          },
-        ]
-      : []),
+    {
+      name: 'webkit',
+      timeout: 90_000,
+      use: { browserName: 'webkit' },
+    },
   ],
   webServer: {
-    command: 'npx vite preview --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
+    command: 'node scripts/e2e-https-server.mjs --port 4173 --dir dist',
+    url: 'https://127.0.0.1:4173',
+    ignoreHTTPSErrors: true,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
   },
