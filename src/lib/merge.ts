@@ -1,6 +1,8 @@
 import type {
   ActiveRun,
   DraftItem,
+  MistakeAnnotation,
+  MistakeReason,
   PracticeMode,
   QuestionNoteRecord,
   QuestionOutcome,
@@ -10,6 +12,7 @@ import type {
   StarredQuestionRecord,
   SyncableProgress,
 } from '../types'
+import { isMistakeReason } from './mistakeAnnotations'
 
 function compareStrings(a: string, b: string): number {
   if (a === b) return 0
@@ -47,7 +50,7 @@ function isPositiveIntArray(val: unknown): val is number[] {
 }
 
 const VALID_MODES = new Set<PracticeMode>(['exam', 'study'])
-const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'search', 'mock', 'all'])
+const VALID_SCOPES = new Set<RunScopeKind>(['annual', 'kp', 'wrong', 'notes', 'retest', 'search', 'mock', 'adaptive', 'all'])
 const VALID_OUTCOMES = new Set<QuestionOutcome>(['correct', 'omission', 'wrong', 'skipped'])
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -80,6 +83,10 @@ function cloneActiveRun(run: ActiveRun): ActiveRun {
     questionIds: [...run.questionIds],
     drafts,
   }
+}
+
+function cloneMistakeAnnotation(annotation: MistakeAnnotation): MistakeAnnotation {
+  return { ...annotation, reasons: [...annotation.reasons], note: annotation.note }
 }
 
 function cloneSettledRun(run: SettledRun): SettledRun {
@@ -317,13 +324,15 @@ function settledRunImmutableKey(run: SettledRun): string {
       outcome: it.outcome,
       earnedScore: it.earnedScore,
       maxScore: it.maxScore,
+      note: it.note,
       flagged: Boolean(it.flagged),
     })),
   })
 }
 
 function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
-  // Official settled answers & scores are immutable; only post-settlement notes may update.
+  // Official settled answers and the original submission note are immutable.
+  // Later review text and structured mistake annotations merge separately.
   let base: SettledRun
   if (a.settledAt !== b.settledAt) {
     base = a.settledAt < b.settledAt ? a : b
@@ -341,14 +350,38 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
       ...(item.acceptedAnswerSets
         ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) }
         : {}),
+      ...(item.reviewNote !== undefined ? { reviewNote: item.reviewNote } : {}),
+      ...(item.reviewNoteUpdatedAt !== undefined
+        ? { reviewNoteUpdatedAt: item.reviewNoteUpdatedAt }
+        : {}),
+      ...(item.mistakeAnnotation
+        ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) }
+        : {}),
     }
     const peer = otherByQid.get(item.questionId)
     if (!peer) return clonedItem
-    if (peer.noteUpdatedAt > item.noteUpdatedAt) {
-      return { ...clonedItem, note: peer.note, noteUpdatedAt: peer.noteUpdatedAt }
+
+    if ((peer.reviewNoteUpdatedAt ?? 0) > (clonedItem.reviewNoteUpdatedAt ?? 0)) {
+      clonedItem.reviewNote = peer.reviewNote ?? ''
+      clonedItem.reviewNoteUpdatedAt = peer.reviewNoteUpdatedAt
+    } else if (
+      (peer.reviewNoteUpdatedAt ?? 0) === (clonedItem.reviewNoteUpdatedAt ?? 0) &&
+      compareStrings(peer.reviewNote ?? '', clonedItem.reviewNote ?? '') > 0
+    ) {
+      clonedItem.reviewNote = peer.reviewNote ?? ''
     }
-    if (peer.noteUpdatedAt === item.noteUpdatedAt && compareStrings(peer.note, item.note) > 0) {
-      return { ...clonedItem, note: peer.note, noteUpdatedAt: peer.noteUpdatedAt }
+
+    if (peer.mistakeAnnotation) {
+      const peerAnnotation = peer.mistakeAnnotation
+      const currentAnnotation = clonedItem.mistakeAnnotation
+      if (!currentAnnotation || peerAnnotation.updatedAt > currentAnnotation.updatedAt) {
+        clonedItem.mistakeAnnotation = cloneMistakeAnnotation(peerAnnotation)
+      } else if (
+        peerAnnotation.updatedAt === currentAnnotation.updatedAt &&
+        compareStrings(stableJson(peerAnnotation), stableJson(currentAnnotation)) > 0
+      ) {
+        clonedItem.mistakeAnnotation = cloneMistakeAnnotation(peerAnnotation)
+      }
     }
     return clonedItem
   })
@@ -608,6 +641,18 @@ function isOutcomeConsistentWithScore(
   }
 }
 
+function validateMistakeAnnotation(raw: unknown): MistakeAnnotation | undefined {
+  if (!isPlainObject(raw)) return undefined
+  if (!Array.isArray(raw.reasons) || !raw.reasons.every(isMistakeReason)) return undefined
+  if (typeof raw.note !== 'string' || !isFiniteNum(raw.updatedAt) || raw.updatedAt < 0) return undefined
+  const reasons = Array.from(new Set(raw.reasons as MistakeReason[])).sort()
+  return {
+    reasons,
+    note: raw.note,
+    updatedAt: raw.updatedAt,
+  }
+}
+
 function validateSettledItem(raw: unknown): SettledItem | null {
   if (!isPlainObject(raw)) return null
   if (!Number.isInteger(raw.questionId) || (raw.questionId as number) <= 0) return null
@@ -647,6 +692,14 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     acceptedAnswerSets = raw.acceptedAnswerSets.map((s) => [...s])
   }
 
+  const reviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
+  const reviewNoteUpdatedAt =
+    reviewNote !== undefined
+      ? isFiniteNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt >= 0
+        ? raw.reviewNoteUpdatedAt
+        : 0
+      : undefined
+  const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
   return {
     questionId: raw.questionId as number,
     canonicalId: raw.canonicalId as number,
@@ -658,6 +711,9 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     maxScore: raw.maxScore,
     note: raw.note,
     noteUpdatedAt: raw.noteUpdatedAt,
+    ...(reviewNote !== undefined ? { reviewNote } : {}),
+    ...(reviewNoteUpdatedAt !== undefined ? { reviewNoteUpdatedAt } : {}),
+    ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
     ...(raw.flagged === true ? { flagged: true } : {}),
   }
 }

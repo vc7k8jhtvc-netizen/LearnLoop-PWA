@@ -9,7 +9,7 @@ export interface UseDebouncedNoteOptions {
   isSettled: boolean
   committedNote: string
   onCommitActiveNote: (runId: string, questionId: number, note: string) => void
-  onCommitSettledNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
+  onCommitSettledReviewNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
   debounceMs?: number
 }
 
@@ -24,7 +24,7 @@ export function useDebouncedNote({
   isSettled,
   committedNote,
   onCommitActiveNote,
-  onCommitSettledNote,
+  onCommitSettledReviewNote,
   debounceMs = DEFAULT_NOTE_DEBOUNCE_MS,
 }: UseDebouncedNoteOptions): {
   noteDraft: string
@@ -46,8 +46,8 @@ export function useDebouncedNote({
   } | null>(null)
   const onCommitActiveRef = useRef(onCommitActiveNote)
   onCommitActiveRef.current = onCommitActiveNote
-  const onCommitSettledRef = useRef(onCommitSettledNote)
-  onCommitSettledRef.current = onCommitSettledNote
+  const onCommitSettledRef = useRef(onCommitSettledReviewNote)
+  onCommitSettledRef.current = onCommitSettledReviewNote
 
   const flushNote = useCallback(() => {
     if (noteTimerRef.current !== null) {

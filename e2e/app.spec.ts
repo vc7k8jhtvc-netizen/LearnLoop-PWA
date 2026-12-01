@@ -229,6 +229,13 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const missedOption = page.locator('.optBtn.missedCorrect').first()
     await expect(missedOption).toBeVisible()
     await expect(missedOption).toHaveAccessibleName(/正解|漏选/)
+
+    // Post-settlement mistake annotations are persisted independently of the submitted note.
+    const annotationPanel = page.locator('.mobileNoteSection .mistakeAnnotationPanel')
+    await expect(annotationPanel).toBeVisible()
+    const conceptReason = annotationPanel.getByRole('button', { name: '概念混淆' })
+    await conceptReason.click()
+    await expect(conceptReason).toHaveAttribute('aria-pressed', 'true')
     await expectNoSeriousAxeViolations(page)
 
     // Return home, switch to study mode, reveal answer & run axe

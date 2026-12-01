@@ -53,6 +53,12 @@ describe('buildReviewPrompt', () => {
           earnedScore: 1,
           maxScore: 2,
           note: '不确定 E 是否属于强制条款，所以没敢选。',
+          reviewNote: '复盘后确认 E 属于强制条款。',
+          mistakeAnnotation: {
+            reasons: ['concept_unclear'],
+            note: '没有把条文强制性和推荐性分开。',
+            updatedAt: 123,
+          },
         },
       ],
       kpById,
@@ -66,6 +72,10 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('不确定 E 是否属于强制条款')
     expect(prompt).toContain('第80讲 应急预案编制与演练（P320–P325）')
     expect(prompt).toContain('待核实')
+    expect(prompt).toContain('首次提交笔记（只读）')
+    expect(prompt).toContain('复盘补记')
+    expect(prompt).toContain('错因标注')
+    expect(prompt).toContain('概念未掌握')
   })
 
   it('includes flagged marker, historical stat summary, prompt presets, and review batch slicing', () => {

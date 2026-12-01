@@ -78,8 +78,21 @@ export type PracticeMode = 'exam' | 'study'
 export type ThemeMode = 'light' | 'dark'
 export type FontScale = 'normal' | 'large' | 'xlarge'
 export type ReviewStage = 'unseen' | 'wrong' | 'consolidating' | 'mastered'
-export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'search' | 'mock' | 'all'
+export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'search' | 'mock' | 'adaptive' | 'all'
 export type QuestionOutcome = 'correct' | 'omission' | 'wrong' | 'skipped'
+export type MistakeReason =
+  | 'concept_unclear'
+  | 'concept_confused'
+  | 'memory_error'
+  | 'reasoning_error'
+  | 'careless_reading'
+  | 'source_unverified'
+  | 'other'
+export interface MistakeAnnotation {
+  reasons: MistakeReason[]
+  note: string
+  updatedAt: number
+}
 export type SyncVisualState =
   | 'disconnected'
   | 'syncing'
@@ -130,6 +143,9 @@ export interface SettledItem {
   maxScore: number
   note: string
   noteUpdatedAt: number
+  reviewNote?: string
+  reviewNoteUpdatedAt?: number
+  mistakeAnnotation?: MistakeAnnotation
   flagged?: boolean
 }
 
@@ -219,4 +235,36 @@ export interface CanonicalQuestionStat {
   latestSettledAt?: number
   hasWrong: boolean
   hasOmission: boolean
+}
+
+
+export type KnowledgePointAdaptiveStage =
+  | 'unseen'
+  | 'weak'
+  | 'due'
+  | 'insufficient'
+  | 'stable'
+
+export interface KnowledgePointAdaptiveStat {
+  kpId: number
+  questionCount: number
+  attemptCount: number
+  distinctAnswered: number
+  wrongCount: number
+  omissionCount: number
+  currentWrongCount: number
+  currentOmissionCount: number
+  latestOutcome?: QuestionOutcome
+  latestOutcomeByQuestion: Record<number, QuestionOutcome>
+  latestAt?: number
+  lastWrongAt?: number
+  intervalDays: number
+  nextReviewAt?: number
+  isDue: boolean
+  validationSteps: number
+  status: KnowledgePointAdaptiveStage
+  answeredCanonicalIds: number[]
+  validationQuestionIds: number[]
+  lastValidationDay?: string
+  lastSeenAtByQuestion: Record<number, number>
 }

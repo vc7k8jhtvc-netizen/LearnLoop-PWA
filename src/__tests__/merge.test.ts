@@ -8,7 +8,7 @@ import {
 import type { SyncableProgress } from '../types'
 
 describe('mergeProgress', () => {
-  it('merges distinct settled runs and preserves newer post-settlement notes without losing data', () => {
+  it('keeps the submitted note immutable while merging post-settlement review notes and mistake annotations', () => {
     const local: SyncableProgress = {
       ...createEmptyProgress(),
       updatedAt: 200,
@@ -53,7 +53,18 @@ describe('mergeProgress', () => {
       settledRuns: {
         r1: {
           ...local.settledRuns.r1,
-          items: [{ ...local.settledRuns.r1.items[0], note: '旧笔记', noteUpdatedAt: 160 }],
+          items: [
+            {
+              ...local.settledRuns.r1.items[0],
+              reviewNote: '远端旧复盘',
+              reviewNoteUpdatedAt: 160,
+              mistakeAnnotation: {
+                reasons: ['memory_error'],
+                note: '远端旧错因',
+                updatedAt: 180,
+              },
+            },
+          ],
           updatedAt: 160,
         },
         r2: {

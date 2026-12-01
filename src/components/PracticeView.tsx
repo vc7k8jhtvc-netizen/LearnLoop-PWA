@@ -4,6 +4,7 @@ import type {
   CanonicalQuestionStat,
   DraftItem,
   KnowledgePoint,
+  MistakeReason,
   Question,
   SettledItem,
   SettledRun,
@@ -30,6 +31,7 @@ import { QuestionStem } from './QuestionStem'
 import { QuestionGridPanel, type GridFilter } from './practice/QuestionGridPanel'
 import { ResultExplanationPanel } from './practice/ResultExplanationPanel'
 import { SettledOverviewCard, formatScoreValue } from './practice/SettledOverviewCard'
+import { MistakeAnnotationPanel } from './practice/MistakeAnnotationPanel'
 import { SubmitSummaryModal } from './practice/SubmitSummaryModal'
 import {
   AlertTriangleIcon,
@@ -86,7 +88,13 @@ interface Props {
   onToggleStar?: (canonicalId: number) => void
   onChangeIndex: (runId: string, index: number) => void
   onSubmitRun: (runId: string, finalElapsedMs?: number) => void
-  onUpdateSettledNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
+  onUpdateSettledReviewNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
+  onUpdateMistakeAnnotation: (
+    runId: string,
+    questionId: number,
+    reasons: MistakeReason[],
+    note: string,
+  ) => void
   onRetestWrongFromRun: (run: SettledRun) => void
   onStartRun?: (opts: StartRunOptions) => void
   onExit: () => void
@@ -118,7 +126,8 @@ export function PracticeView({
   onToggleStar,
   onChangeIndex,
   onSubmitRun,
-  onUpdateSettledNote,
+  onUpdateSettledReviewNote,
+  onUpdateMistakeAnnotation,
   onRetestWrongFromRun,
   onStartRun,
   onExit,
@@ -220,7 +229,10 @@ export function PracticeView({
   const currentStarred = Boolean(
     currentQuestion && progress.starredQuestions?.[String(currentQuestion.canonicalId)]?.starred,
   )
-  const committedNote = isSettled ? currentSettledItem?.note ?? '' : currentDraft?.note ?? ''
+  const originalSettledNote = isSettled ? currentSettledItem?.note ?? '' : ''
+  const committedNote = isSettled
+    ? currentSettledItem?.reviewNote ?? ''
+    : currentDraft?.note ?? ''
 
   const { noteDraft, noteDirty, handleNoteInput: commitDebouncedNoteInput, flushNote } = useDebouncedNote({
     runId: run.id,
@@ -229,7 +241,7 @@ export function PracticeView({
     isSettled,
     committedNote,
     onCommitActiveNote: (rId, qId, note) => onUpdateDraft(rId, qId, { note }),
-    onCommitSettledNote: onUpdateSettledNote,
+    onCommitSettledReviewNote: onUpdateSettledReviewNote,
   })
 
   // Reset transient per-run UI state when switching runs or transitioning active -> settled
@@ -687,7 +699,13 @@ export function PracticeView({
           outcome: score.outcome,
           earnedScore: score.earnedScore,
           maxScore: score.maxScore,
-          note: noteDraft,
+          note: isSettled ? currentSettledItem?.note ?? '' : noteDraft,
+          ...(isSettled && currentSettledItem?.reviewNote !== undefined
+            ? { reviewNote: currentSettledItem.reviewNote }
+            : {}),
+          ...(isSettled && currentSettledItem?.mistakeAnnotation
+            ? { mistakeAnnotation: currentSettledItem.mistakeAnnotation }
+            : {}),
           flagged: currentFlagged,
           historyStat: stats.get(currentQuestion.canonicalId),
           ...(run.shuffleOptions ? { displayedOptions } : {}),
@@ -706,7 +724,13 @@ export function PracticeView({
             outcome: item.outcome,
             earnedScore: item.earnedScore,
             maxScore: item.maxScore,
-            note: item.questionId === currentQuestion.id ? noteDraft : item.note,
+            note: item.note,
+            ...(item.questionId === currentQuestion.id && noteDraft !== item.reviewNote
+              ? { reviewNote: noteDraft }
+              : item.reviewNote !== undefined
+                ? { reviewNote: item.reviewNote }
+                : {}),
+            ...(item.mistakeAnnotation ? { mistakeAnnotation: item.mistakeAnnotation } : {}),
             flagged: Boolean(item.flagged),
             historyStat: stats.get(q.canonicalId),
             ...(settledRun.shuffleOptions
@@ -808,28 +832,42 @@ export function PracticeView({
   }
 
   function renderNoteEditor(idSuffix: string) {
+    const isSettledEditor = isSettled && Boolean(currentSettledItem)
     const statusText = noteDirty
       ? '正在保存…'
       : noteDraft.trim().length > 0
         ? `${noteDraft.length} 字 · 已保存`
-        : '自动保存在本地'
+        : isSettledEditor
+          ? '可补充复盘内容'
+          : '自动保存在本地'
     return (
       <>
+        {isSettledEditor && originalSettledNote.trim() && (
+          <div className="originalNoteReadonly">
+            <span>首次提交笔记（只读）</span>
+            <p>{originalSettledNote}</p>
+          </div>
+        )}
         <div className="noteHeader">
           <label htmlFor={`note-input-${idSuffix}`}>
             <EditNoteIcon size={14} />
-            <span>思路与笔记</span>
+            <span>{isSettledEditor ? '复盘补记' : '思路与笔记'}</span>
           </label>
           <span className="noteStatus">{statusText}</span>
         </div>
         <textarea
           id={`note-input-${idSuffix}`}
           className="noteTextarea"
+          maxLength={12000}
           value={noteDraft}
           onFocus={() => cancelAutoAdvance()}
           onInput={(e) => handleNoteChange((e.target as HTMLTextAreaElement).value)}
           onBlur={() => flushNote()}
-          placeholder="记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…"
+          placeholder={
+            isSettledEditor
+              ? '补充交卷后的复盘结论；不会覆盖首次提交笔记…'
+              : '记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…'
+          }
         />
         {prevSavedNote && (
           <div className="prevNoteHint">
@@ -841,7 +879,9 @@ export function PracticeView({
               type="button"
               onClick={() =>
                 handleNoteChange(
-                  noteDraft.trim() ? `${noteDraft}\n\n${prevSavedNote}` : prevSavedNote,
+                  noteDraft.trim() ? `${noteDraft}
+
+${prevSavedNote}` : prevSavedNote,
                   true,
                 )
               }
@@ -850,6 +890,22 @@ export function PracticeView({
             </button>
           </div>
         )}
+        {isSettledEditor &&
+          currentSettledItem &&
+          currentSettledItem.outcome !== 'correct' && (
+            <MistakeAnnotationPanel
+              annotation={currentSettledItem.mistakeAnnotation}
+              idSuffix={idSuffix}
+              onSave={(reasons, annotationNote) =>
+                onUpdateMistakeAnnotation(
+                  run.id,
+                  currentQuestion.id,
+                  reasons,
+                  annotationNote,
+                )
+              }
+            />
+          )}
       </>
     )
   }
@@ -1264,7 +1320,7 @@ export function PracticeView({
           )}
 
           {/* Mobile Inline Reasoning / Note Editor */}
-          <section className="mobileNoteSection" aria-label="思路与笔记">
+          <section className="mobileNoteSection" aria-label="思路、笔记与错因复盘">
             {renderNoteEditor('mobile')}
           </section>
         </main>

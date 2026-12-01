@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'preact/hooks'
 import type {
   CanonicalQuestionStat,
+  KnowledgePointAdaptiveStat,
   ManifestSubject,
   PracticeMode,
   Question,
@@ -11,8 +12,12 @@ import type {
 import {
   buildMockExamQuestions,
   buildYearSummaries,
-  selectSmartReviewQuestions,
 } from '../lib/stats'
+import {
+  buildKnowledgePointAdaptiveStats,
+  selectAdaptiveReviewQuestions,
+  type AdaptiveReviewSelection,
+} from '../lib/adaptive'
 import {
   buildReviewPrompt,
   copyTextToClipboard,
@@ -35,6 +40,18 @@ import {
 
 type HomeTab = 'annual' | 'kp' | 'bank' | 'search'
 const SCOPE_TABS: readonly HomeTab[] = ['annual', 'kp', 'bank', 'search']
+const EMPTY_ADAPTIVE_REVIEW: AdaptiveReviewSelection = {
+  questions: [],
+  weakQuestionCount: 0,
+  dueQuestionCount: 0,
+  coverageQuestionCount: 0,
+  maintenanceQuestionCount: 0,
+  weakKpCount: 0,
+  dueKpCount: 0,
+  coverageKpCount: 0,
+  insufficientData: true,
+  shortfall: 0,
+}
 
 interface Props {
   subjects: ManifestSubject[]
@@ -134,9 +151,23 @@ export function HomeView({
     }
   }, [eligibleQuestions, stats])
 
-  const smartReview = useMemo(
-    () => selectSmartReviewQuestions(eligibleQuestions, stats, { limit: 15 }),
-    [eligibleQuestions, stats],
+  const adaptiveStats = useMemo(
+    () =>
+      pack
+        ? buildKnowledgePointAdaptiveStats(pack, progress)
+        : new Map<number, KnowledgePointAdaptiveStat>(),
+    [pack, progress],
+  )
+
+  const adaptiveReview = useMemo(
+    () =>
+      pack
+        ? selectAdaptiveReviewQuestions(pack, progress, eligibleQuestions, {
+            limit: 15,
+            stats: adaptiveStats,
+          })
+        : EMPTY_ADAPTIVE_REVIEW,
+    [pack, progress, eligibleQuestions, adaptiveStats],
   )
 
   const yearSummaries = useMemo(
@@ -272,12 +303,12 @@ export function HomeView({
 
   function startQuickSmartPractice() {
     if (!pack) return
-    if (smartReview.questions.length > 0) {
+    if (adaptiveReview.questions.length > 0) {
       onStartRun({
-        title: `智能消错（${smartReview.questions.length} 题）`,
-        subtitle: `${pack.subject.shortName} · 顽固错题与二刷巩固`,
-        scopeKind: 'wrong',
-        questionIds: smartReview.questions.map((q) => q.id),
+        title: `知识点自适应复习（${adaptiveReview.questions.length} 题）`,
+        subtitle: `${pack.subject.shortName} · 薄弱 / 到期 / 交错知识点`,
+        scopeKind: 'adaptive',
+        questionIds: adaptiveReview.questions.map((q) => q.id),
       })
       return
     }
@@ -467,7 +498,7 @@ export function HomeView({
           pack={pack}
           loadingPack={loadingPack}
           subjectOverview={subjectOverview}
-          smartReview={smartReview}
+          adaptiveReview={adaptiveReview}
           practiceMode={practiceMode}
           shuffleQuestions={shuffleQuestions}
           shuffleOptions={shuffleOptions}
@@ -603,6 +634,7 @@ export function HomeView({
               pack={pack}
               eligibleQuestions={eligibleQuestions}
               stats={stats}
+              adaptiveStats={adaptiveStats}
               onSelectionCountChange={setKpSelectionCount}
               onStartRun={onStartRun}
               onNotify={onNotify}

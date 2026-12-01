@@ -7,6 +7,7 @@ import type {
   ActiveRun,
   DraftItem,
   LocalSettings,
+  MistakeReason,
   RunScopeKind,
   SettledItem,
   SettledRun,
@@ -138,7 +139,11 @@ export function useProgressActions({
                   updatedAt: now,
                   items: settledTarget.items.map((it) =>
                     it.questionId === questionId
-                      ? { ...it, note: patch.note!, noteUpdatedAt: now }
+                      ? {
+                          ...it,
+                          reviewNote: patch.note!,
+                          reviewNoteUpdatedAt: now,
+                        }
                       : it,
                   ),
                 },
@@ -532,7 +537,7 @@ export function useProgressActions({
     [commitProgress, notify, onNavigateToPractice, packsRef, progressRef],
   )
 
-  const handleUpdateSettledNote = useCallback(
+  const handleUpdateSettledReviewNote = useCallback(
     (runId: string, questionId: number, canonicalId: number, note: string) => {
       const now = Date.now()
       commitProgress((prev) => {
@@ -551,7 +556,42 @@ export function useProgressActions({
               ...existing,
               updatedAt: now,
               items: existing.items.map((it) =>
-                it.questionId === questionId ? { ...it, note, noteUpdatedAt: now } : it,
+                it.questionId === questionId
+                  ? { ...it, reviewNote: note, reviewNoteUpdatedAt: now }
+                  : it,
+              ),
+            },
+          },
+        }
+      })
+    },
+    [commitProgress],
+  )
+
+  const handleUpdateMistakeAnnotation = useCallback(
+    (runId: string, questionId: number, reasons: MistakeReason[], note: string) => {
+      const now = Date.now()
+      commitProgress((prev) => {
+        const existing = prev.settledRuns[runId]
+        if (!existing) return prev
+        const uniqueReasons = Array.from(new Set(reasons)).sort()
+        const trimmedNote = note.trim()
+        const mistakeAnnotation = { reasons: uniqueReasons, note: trimmedNote, updatedAt: now }
+        return {
+          ...prev,
+          updatedAt: now,
+          settledRuns: {
+            ...prev.settledRuns,
+            [runId]: {
+              ...existing,
+              updatedAt: now,
+              items: existing.items.map((it) =>
+                it.questionId === questionId
+                  ? {
+                      ...it,
+                      mistakeAnnotation,
+                    }
+                  : it,
               ),
             },
           },
@@ -653,7 +693,8 @@ export function useProgressActions({
     handleToggleStar,
     handleChangeIndex,
     handleSubmitRun,
-    handleUpdateSettledNote,
+    handleUpdateSettledReviewNote,
+    handleUpdateMistakeAnnotation,
     handleAbandonRun,
     handleDeleteSettledRun,
     handleRetestWrongFromRun,

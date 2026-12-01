@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import type { CanonicalQuestionStat, Question, RunScopeKind, SubjectPack } from '../../types'
+import type {
+  CanonicalQuestionStat,
+  KnowledgePointAdaptiveStat,
+  Question,
+  RunScopeKind,
+  SubjectPack,
+} from '../../types'
+import { adaptiveStatLabel } from '../../lib/adaptive'
 import { buildKpSummaries } from '../../lib/stats'
 import {
   ArrowUpDownIcon,
@@ -11,12 +18,13 @@ import {
 } from '../Icons'
 
 type KpFilterMode = 'all' | 'unseen' | 'wrong'
-type KpSortMode = 'order' | 'wrong_desc' | 'count_desc' | 'mastery_asc'
+type KpSortMode = 'adaptive' | 'order' | 'wrong_desc' | 'count_desc' | 'mastery_asc'
 
 interface Props {
   pack: SubjectPack
   eligibleQuestions: Question[]
   stats: Map<number, CanonicalQuestionStat>
+  adaptiveStats: Map<number, KnowledgePointAdaptiveStat>
   onSelectionCountChange: (count: number) => void
   onStartRun: (opts: {
     title: string
@@ -31,6 +39,7 @@ export function KnowledgePointsTab({
   pack,
   eligibleQuestions,
   stats,
+  adaptiveStats,
   onSelectionCountChange,
   onStartRun,
   onNotify,
@@ -38,7 +47,7 @@ export function KnowledgePointsTab({
   const [kpSearch, setKpSearch] = useState('')
   const [kpGroup, setKpGroup] = useState<string>('全部')
   const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
-  const [kpSort, setKpSort] = useState<KpSortMode>('order')
+  const [kpSort, setKpSort] = useState<KpSortMode>('adaptive')
   const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
 
   useEffect(() => {
@@ -73,6 +82,23 @@ export function KnowledgePointsTab({
 
     if (kpSort === 'order') return base
 
+    if (kpSort === 'adaptive') {
+      const priority = (status: string | undefined) =>
+        status === 'weak' ? 0 : status === 'due' ? 1 : status === 'unseen' || status === 'insufficient' ? 2 : 3
+      return [...base].sort((a, b) => {
+        const aa = adaptiveStats.get(a.id)
+        const bb = adaptiveStats.get(b.id)
+        return (
+          priority(aa?.status) - priority(bb?.status) ||
+          (aa?.nextReviewAt ?? Number.MAX_SAFE_INTEGER) -
+            (bb?.nextReviewAt ?? Number.MAX_SAFE_INTEGER) ||
+          (bb?.wrongCount ?? 0) + (bb?.omissionCount ?? 0) -
+            ((aa?.wrongCount ?? 0) + (aa?.omissionCount ?? 0)) ||
+          a.id - b.id
+        )
+      })
+    }
+
     return [...base].sort((a, b) => {
       const sa = kpSummaries.get(a.id)!
       const sb = kpSummaries.get(b.id)!
@@ -87,7 +113,7 @@ export function KnowledgePointsTab({
       const mb = sb.totalCount > 0 ? sb.correctLatestCount / sb.totalCount : 1
       return ma - mb || sb.wrongCount - sa.wrongCount || sb.totalCount - sa.totalCount
     })
-  }, [pack, kpSummaries, kpGroup, kpFilter, kpSearch, kpSort])
+  }, [pack, kpSummaries, adaptiveStats, kpGroup, kpFilter, kpSearch, kpSort])
 
   const selectedKpQuestions = useMemo(() => {
     if (selectedKpIds.length === 0) return []
@@ -210,6 +236,7 @@ export function KnowledgePointsTab({
           <div className="modeSegment compact" role="group" aria-label="讲义考点排序方式">
             {(
               [
+                ['adaptive', '智能优先'],
                 ['order', '讲义顺序'],
                 ['wrong_desc', '错题最多'],
                 ['count_desc', '考频最高'],
@@ -236,6 +263,7 @@ export function KnowledgePointsTab({
         <div className="kpList">
           {filteredKps.map((kp) => {
             const summary = kpSummaries.get(kp.id)!
+            const adaptive = adaptiveStats.get(kp.id)
             const isSelected = selectedKpIds.includes(kp.id)
             const doneCount = summary.totalCount - summary.unseenCount
             const donePct =
@@ -264,6 +292,11 @@ export function KnowledgePointsTab({
                       <span className="kpMetaChip">未做 {summary.unseenCount}</span>
                       {summary.wrongCount > 0 && (
                         <span className="kpMetaChip wrong">错题 {summary.wrongCount}</span>
+                      )}
+                      {adaptive && adaptive.attemptCount > 0 && (
+                        <span className={`kpMetaChip adaptive ${adaptive.status}`}>
+                          {adaptiveStatLabel(adaptive)}
+                        </span>
                       )}
                       {pages && (
                         <span className="kpMetaChip page">

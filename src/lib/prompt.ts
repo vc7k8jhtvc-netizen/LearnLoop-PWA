@@ -1,14 +1,16 @@
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
+  MistakeAnnotation,
   Question,
   QuestionOutcome,
 } from '../types'
+import { formatMistakeAnnotation } from './mistakeAnnotations'
 import { formatCorrectAnswer, normalizeOptionIds } from './scoring'
 import type { DisplayedOption } from './shuffle'
 
 export const DEFAULT_PROMPT_TEMPLATE = `请作为一级注册消防工程师备考导师帮我复盘以下客观题：
-1. 先逐题核查我的作答和「我的理由」，指出哪里判断对了、哪里存在概念混淆、规范数值记错或漏看否定词。
+1. 先逐题核查我的作答、只读的首次提交笔记、复盘补记与错因标注，指出哪里判断对了、哪里存在概念混淆、规范数值记错或漏看否定词。
 2. 对错选或少选的选项，结合现行消防规范与题干设问说明为什么选/不选（尽量精炼，直击考点）。
 3. 如果某题有「题源/争议提示」，请优先核实原规范条文，明确提醒我不要被有瑕疵的解析误导。
 4. 最后给我 2–3 条最关键的记忆抓手，并用 1 道口头追问检验我是否真的理解。`
@@ -64,6 +66,8 @@ export interface ReviewEntry {
   earnedScore: number
   maxScore: number
   note: string
+  reviewNote?: string
+  mistakeAnnotation?: MistakeAnnotation
   flagged?: boolean
   historyStat?: CanonicalQuestionStat
   displayedOptions?: DisplayedOption[]
@@ -136,6 +140,8 @@ export function formatSingleQuestionBlock(
     earnedScore,
     maxScore,
     note,
+    reviewNote,
+    mistakeAnnotation,
     index,
     flagged,
     historyStat,
@@ -186,9 +192,23 @@ export function formatSingleQuestionBlock(
       .split(/\r?\n/)
       .map((line) => `> ${line}`)
       .join('\n')
-    lines.push(`- **我的理由 / 笔记**：\n${quotedNote}`)
+    lines.push(`- **首次提交笔记（只读）**：\n${quotedNote}`)
   } else {
-    lines.push(`- **我的理由 / 笔记**：（未填写）`)
+    lines.push(`- **首次提交笔记（只读）**：（未填写）`)
+  }
+
+  const trimmedReviewNote = reviewNote?.trim()
+  if (trimmedReviewNote) {
+    const quotedReviewNote = trimmedReviewNote
+      .split(/\r?\n/)
+      .map((line) => `> ${line}`)
+      .join('\n')
+    lines.push(`- **复盘补记**：\n${quotedReviewNote}`)
+  }
+
+  if (mistakeAnnotation) {
+    const annotationText = formatMistakeAnnotation(mistakeAnnotation).trim()
+    if (annotationText) lines.push(`- **错因标注**：${annotationText}`)
   }
 
   if (question.notice) {

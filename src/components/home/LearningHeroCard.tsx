@@ -1,5 +1,6 @@
 import type { ActiveRun, ManifestSubject, PracticeMode, SubjectPack } from '../../types'
-import type { SmartReviewSelection, YearSummary } from '../../lib/stats'
+import type { AdaptiveReviewSelection } from '../../lib/adaptive'
+import type { YearSummary } from '../../lib/stats'
 import {
   EyeIcon,
   FileTextIcon,
@@ -84,7 +85,7 @@ interface LearningHeroCardProps {
   pack: SubjectPack | null
   loadingPack: boolean
   subjectOverview: SubjectOverviewMetrics
-  smartReview: SmartReviewSelection
+  adaptiveReview: AdaptiveReviewSelection
   practiceMode: PracticeMode
   shuffleQuestions: boolean
   shuffleOptions: boolean
@@ -104,7 +105,7 @@ export function LearningHeroCard({
   pack,
   loadingPack,
   subjectOverview,
-  smartReview,
+  adaptiveReview,
   practiceMode,
   shuffleQuestions,
   shuffleOptions,
@@ -122,20 +123,26 @@ export function LearningHeroCard({
   const ringC = 2 * Math.PI * ringR
   const ringOffset = ringC * (1 - subjectOverview.pct / 100)
 
-  const hasSmartReview = smartReview.questions.length > 0
+  const hasAdaptiveReview = adaptiveReview.questions.length > 0
   let quickTitle = '开启今日刷题计划'
   let quickDesc = '随时暂停自动保存进度，支持整卷或单刷多选'
-  if (hasSmartReview) {
-    if (smartReview.wrongCount > 0 && smartReview.dueConsolidatingCount > 0) {
-      quickTitle = `有 ${smartReview.wrongCount} 道待修错题与 ${smartReview.dueConsolidatingCount} 道到期巩固题`
-    } else if (smartReview.wrongCount > 0) {
-      quickTitle = `有 ${smartReview.wrongCount} 道待修错题等待巩固`
-    } else if (smartReview.dueConsolidatingCount > 0) {
-      quickTitle = `有 ${smartReview.dueConsolidatingCount} 道 3 天二刷巩固题已到期`
+  if (hasAdaptiveReview) {
+    if (adaptiveReview.weakKpCount > 0 && adaptiveReview.dueKpCount > 0) {
+      quickTitle = `有 ${adaptiveReview.weakKpCount} 个知识点待修复、${adaptiveReview.dueKpCount} 个知识点到期`
+    } else if (adaptiveReview.weakKpCount > 0) {
+      quickTitle = `有 ${adaptiveReview.weakKpCount} 个知识点存在当前错点`
+    } else if (adaptiveReview.dueKpCount > 0) {
+      quickTitle = `有 ${adaptiveReview.dueKpCount} 个知识点到期需要复习`
+    } else if (adaptiveReview.coverageKpCount > 0) {
+      quickTitle = `先覆盖 ${adaptiveReview.coverageKpCount} 个未练 / 证据不足知识点`
     } else {
-      quickTitle = `有 ${smartReview.futureConsolidatingCount} 道巩固期题目可提前强化`
+      quickTitle = '今天适合维护已学知识点'
     }
-    quickDesc = `智能先练 ${smartReview.questions.length} 题（顽固错题与二刷巩固优先），连续答对 2 次彻底消错`
+    const coverageText = adaptiveReview.coverageQuestionCount > 0
+      ? ` + ${adaptiveReview.coverageQuestionCount} 题交错覆盖`
+      : ''
+    const evidenceNote = adaptiveReview.insufficientData ? '；当前样本不足，先以覆盖为主' : ''
+    quickDesc = `知识点自适应先练 ${adaptiveReview.questions.length} 题（${adaptiveReview.weakQuestionCount} 题修错 / ${adaptiveReview.dueQuestionCount} 题到期${coverageText}），优先不同题验证${evidenceNote}`
   } else if (latestYearSummary) {
     quickTitle = `从 ${latestYearSummary.year} 年真题开启今日练习`
   }
@@ -278,7 +285,7 @@ export function LearningHeroCard({
               onClick={onStartQuickSmartPractice}
             >
               <PlayIcon size={13} />
-              <span>{hasSmartReview ? '去消错' : '立刻开练'}</span>
+              <span>{hasAdaptiveReview ? '开始自适应' : '立刻开练'}</span>
             </button>
           </div>
         )

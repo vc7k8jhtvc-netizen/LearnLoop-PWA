@@ -463,7 +463,8 @@ export function App() {
     handleToggleStar,
     handleChangeIndex,
     handleSubmitRun,
-    handleUpdateSettledNote,
+    handleUpdateSettledReviewNote,
+    handleUpdateMistakeAnnotation,
     handleAbandonRun,
     handleDeleteSettledRun,
     handleRetestWrongFromRun,
@@ -582,7 +583,8 @@ export function App() {
             onToggleStar={handleToggleStar}
             onChangeIndex={handleChangeIndex}
             onSubmitRun={handleSubmitRun}
-            onUpdateSettledNote={handleUpdateSettledNote}
+            onUpdateSettledReviewNote={handleUpdateSettledReviewNote}
+            onUpdateMistakeAnnotation={handleUpdateMistakeAnnotation}
             onRetestWrongFromRun={handleRetestWrongFromRun}
             onStartRun={handleStartRun}
             onExit={() => {

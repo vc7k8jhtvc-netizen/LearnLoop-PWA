@@ -112,6 +112,8 @@ export function HistoryView({
           earnedScore: item.earnedScore,
           maxScore: item.maxScore,
           note: item.note,
+          ...(item.reviewNote !== undefined ? { reviewNote: item.reviewNote } : {}),
+          ...(item.mistakeAnnotation ? { mistakeAnnotation: item.mistakeAnnotation } : {}),
           flagged: Boolean(item.flagged),
           historyStat: subjectStats?.get(question.canonicalId),
           ...(run.shuffleOptions
