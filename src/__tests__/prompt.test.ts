@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { collectPracticeReviewEntries } from '../components/practice/practiceReviewHelper'
 import {
   PROMPT_PRESETS,
   buildReviewPrompt,
   buildSettledReviewEntry,
   sliceReviewBatch,
 } from '../lib/prompt'
-import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem } from '../types'
+import { buildDisplayedOptions } from '../lib/shuffle'
+import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem, SettledRun } from '../types'
 
 describe('buildReviewPrompt', () => {
   it('formats question, user reasoning, official explanation, notice, and lecture KPs cleanly', () => {
@@ -210,5 +212,202 @@ describe('buildReviewPrompt', () => {
     expect(prompt).not.toContain('参考答案**：B 或 C')
     expect(prompt).toContain('  > 刚刚输入并刷盘的复盘补记')
     expect(prompt).not.toContain('旧的复盘补记')
+  })
+
+  it('collects single (active/settled) and batch (wrong/wrong_or_flagged/all) review entries consistently', () => {
+    const q1: Question = {
+      id: 11,
+      canonicalId: 11,
+      sourceKey: 'k11',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 第1题',
+      type: 'single_choice',
+      stem: 'Q1',
+      options: [
+        { id: 'A', text: 'A1' },
+        { id: 'B', text: 'B1' },
+      ],
+      correctOptionIds: ['A'],
+      explanation: 'E1',
+      kpIds: [],
+    }
+    const q2: Question = {
+      ...q1,
+      id: 12,
+      canonicalId: 12,
+      sourceKey: 'k12',
+      questionNo: 2,
+      sourceLabel: '2026年真题 第2题',
+      stem: 'Q2',
+    }
+    const q3: Question = {
+      ...q1,
+      id: 13,
+      canonicalId: 13,
+      sourceKey: 'k13',
+      questionNo: 3,
+      sourceLabel: '2026年真题 第3题',
+      stem: 'Q3',
+    }
+    const qById = new Map<number, Question>([
+      [11, q1],
+      [12, q2],
+      [13, q3],
+    ])
+    const settledRun: SettledRun = {
+      id: 'run_collect_1',
+      subjectCode: 'fire_technical',
+      title: '测试卷',
+      subtitle: '技术实务 · 共 3 题',
+      scopeKind: 'annual',
+      mode: 'exam',
+      shuffleOptions: true,
+      questionIds: [11, 12, 13],
+      items: [
+        {
+          questionId: 11,
+          canonicalId: 11,
+          selected: ['B'],
+          correctOptionIds: ['A'],
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 1,
+          note: '交卷时错题笔记',
+          noteUpdatedAt: 100,
+          reviewNote: '旧补记',
+          reviewNoteUpdatedAt: 110,
+        },
+        {
+          questionId: 12,
+          canonicalId: 12,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+          flagged: true,
+        },
+        {
+          questionId: 13,
+          canonicalId: 13,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 2,
+      maxScore: 3,
+      correctCount: 2,
+      omissionCount: 0,
+      wrongCount: 1,
+      skippedCount: 0,
+      startedAt: 10,
+      settledAt: 20,
+      updatedAt: 20,
+    }
+
+    const activeSingle = collectPracticeReviewEntries({
+      scope: 'single',
+      currentQuestion: q1,
+      currentIndex: 0,
+      isSettled: false,
+      shuffleOptions: false,
+      displayedOptions: buildDisplayedOptions(q1.options),
+      currentSelected: ['B'],
+      currentScore: { outcome: 'wrong', earnedScore: 0, maxScore: 1 },
+      currentFlagged: true,
+      noteDraft: '未交卷即时想法',
+      stats: new Map(),
+      qById,
+    })
+    expect(activeSingle.scopeLabel).toBe('第 1 题单题复盘')
+    expect(activeSingle.entries).toHaveLength(1)
+    expect(activeSingle.entries[0]?.note).toBe('未交卷即时想法')
+    expect(activeSingle.entries[0]?.flagged).toBe(true)
+
+    const settledSingle = collectPracticeReviewEntries({
+      scope: 'single',
+      currentQuestion: q1,
+      currentIndex: 0,
+      isSettled: true,
+      currentSettledItem: settledRun.items[0],
+      settledRun,
+      shuffleOptions: true,
+      displayedOptions: buildDisplayedOptions(q1.options, `${settledRun.id}:${q1.id}`),
+      currentSelected: ['B'],
+      currentScore: null,
+      currentFlagged: false,
+      noteDraft: '当前题实时复盘草稿',
+      stats: new Map(),
+      qById,
+    })
+    expect(settledSingle.entries[0]?.note).toBe('交卷时错题笔记')
+    expect(settledSingle.entries[0]?.reviewNote).toBe('当前题实时复盘草稿')
+    expect(settledSingle.entries[0]?.displayedOptions).toHaveLength(2)
+
+    const wrongOnly = collectPracticeReviewEntries({
+      scope: 'wrong',
+      currentQuestion: q1,
+      currentIndex: 0,
+      isSettled: true,
+      currentSettledItem: settledRun.items[0],
+      settledRun,
+      shuffleOptions: true,
+      displayedOptions: buildDisplayedOptions(q1.options, `${settledRun.id}:${q1.id}`),
+      currentSelected: ['B'],
+      currentScore: null,
+      currentFlagged: false,
+      noteDraft: '当前题实时复盘草稿',
+      stats: new Map(),
+      qById,
+    })
+    expect(wrongOnly.scopeLabel).toBe('错题与未全对题')
+    expect(wrongOnly.entries.map((e) => e.question.id)).toEqual([11])
+    expect(wrongOnly.entries[0]?.reviewNote).toBe('当前题实时复盘草稿')
+
+    const wrongOrFlagged = collectPracticeReviewEntries({
+      scope: 'wrong_or_flagged',
+      currentQuestion: q3,
+      currentIndex: 2,
+      isSettled: true,
+      currentSettledItem: settledRun.items[2],
+      settledRun,
+      shuffleOptions: true,
+      displayedOptions: buildDisplayedOptions(q3.options, `${settledRun.id}:${q3.id}`),
+      currentSelected: ['A'],
+      currentScore: null,
+      currentFlagged: false,
+      noteDraft: '',
+      stats: new Map(),
+      qById,
+    })
+    expect(wrongOrFlagged.scopeLabel).toBe('错题与存疑题')
+    expect(wrongOrFlagged.entries.map((e) => e.question.id)).toEqual([11, 12])
+
+    const allEntries = collectPracticeReviewEntries({
+      scope: 'all',
+      currentQuestion: q3,
+      currentIndex: 2,
+      isSettled: true,
+      currentSettledItem: settledRun.items[2],
+      settledRun,
+      shuffleOptions: true,
+      displayedOptions: buildDisplayedOptions(q3.options, `${settledRun.id}:${q3.id}`),
+      currentSelected: ['A'],
+      currentScore: null,
+      currentFlagged: false,
+      noteDraft: '',
+      stats: new Map(),
+      qById,
+    })
+    expect(allEntries.scopeLabel).toBe('本轮全部题目')
+    expect(allEntries.entries.map((e) => e.question.id)).toEqual([11, 12, 13])
   })
 })

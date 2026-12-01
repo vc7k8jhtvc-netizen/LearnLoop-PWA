@@ -1,16 +1,28 @@
 import type { FontScale, LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
+import { formatRecoverySnapshotJson, parseImportedBackupWithReport } from './backupSnapshot'
 import { normalizeSyncPassphrase } from './crypto'
 import {
-  type SanitizeReport,
-  canonicalProgressFingerprint,
+  STORE_NAME,
+  type StorageEnvelope,
+  hasIndexedDb,
+  idbDeleteRaw,
+  idbGetRaw,
+  idbPutRaw,
+  isIdbUnavailableError,
+  readLocalStorageRaw,
+  resetIdbClientForTests,
+  unwrapEnvelope,
+  withDbRetry,
+  writeLocalStorageRaw,
+} from './idbClient'
+import {
   createEmptyProgress,
   mergeProgress,
   sanitizeProgressWithReport,
 } from './merge'
 
-const DB_NAME = 'learnloop-pwa-db'
-const DB_VERSION = 1
-const STORE_NAME = 'kv'
+export { parseImportedBackupWithReport }
+
 const PROGRESS_KEY = 'progress-v1'
 const SETTINGS_KEY = 'settings-v1'
 const SYNC_CREDS_KEY = 'sync-creds-v1'
@@ -33,13 +45,6 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   theme: 'light',
 }
 
-interface StorageEnvelope<T> {
-  __v: 1
-  revision: number
-  savedAt: number
-  data: T
-}
-
 export interface SaveProgressResult {
   idbSaved: boolean
   localSaved: boolean
@@ -48,7 +53,6 @@ export interface SaveProgressResult {
   mergedExternal?: boolean
 }
 
-let dbPromise: Promise<IDBDatabase> | null = null
 const revisionsByKey = new Map<string, number>()
 let appliedProgressRevision = 0
 let hasAppliedProgressRevision = false
@@ -191,150 +195,6 @@ export function subscribeProgressChanges(
   }
 }
 
-function isEnvelope<T>(raw: unknown): raw is StorageEnvelope<T> {
-  if (!raw || typeof raw !== 'object') return false
-  const obj = raw as Record<string, unknown>
-  return (
-    obj.__v === 1 &&
-    typeof obj.revision === 'number' &&
-    typeof obj.savedAt === 'number' &&
-    'data' in obj
-  )
-}
-
-function unwrapEnvelope<T>(raw: unknown): {
-  data: T
-  revision: number
-  savedAt: number
-  wrapped: boolean
-} | null {
-  if (raw === undefined || raw === null) return null
-  if (isEnvelope<T>(raw)) {
-    return {
-      data: raw.data,
-      revision: raw.revision,
-      savedAt: raw.savedAt,
-      wrapped: true,
-    }
-  }
-  if (typeof raw === 'object') {
-    const obj = raw as Record<string, unknown>
-    return {
-      data: raw as T,
-      revision: 0,
-      savedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : 0,
-      wrapped: false,
-    }
-  }
-  return null
-}
-
-function hasIndexedDb(): boolean {
-  return typeof indexedDB !== 'undefined'
-}
-
-function openDb(): Promise<IDBDatabase> {
-  if (!hasIndexedDb()) {
-    return Promise.reject(new Error('IndexedDB unavailable'))
-  }
-  if (dbPromise) return dbPromise
-
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION)
-    req.onupgradeneeded = () => {
-      const db = req.result
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME)
-      }
-    }
-    req.onsuccess = () => {
-      const db = req.result
-      db.onclose = () => {
-        dbPromise = null
-      }
-      db.onversionchange = () => {
-        db.close()
-        dbPromise = null
-      }
-      resolve(db)
-    }
-    req.onerror = () => {
-      dbPromise = null
-      reject(req.error ?? new Error('IndexedDB open failed'))
-    }
-    req.onblocked = () => {
-      dbPromise = null
-      reject(new Error('IndexedDB open blocked'))
-    }
-  })
-
-  return dbPromise
-}
-
-function isStaleConnectionError(err: unknown): boolean {
-  if (!(err instanceof Error)) return false
-  return err.name === 'InvalidStateError' || err.name === 'AbortError'
-}
-
-async function withDbRetry<T>(op: (db: IDBDatabase) => Promise<T>): Promise<T> {
-  let lastErr: unknown
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const db = await openDb()
-      return await op(db)
-    } catch (err) {
-      lastErr = err
-      if (attempt === 0 && isStaleConnectionError(err)) {
-        dbPromise = null
-        continue
-      }
-      throw err
-    }
-  }
-  throw lastErr
-}
-
-async function idbGetRaw(key: string): Promise<unknown> {
-  if (!hasIndexedDb()) return undefined
-  return withDbRetry(
-    (db) =>
-      new Promise<unknown>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly')
-        const req = tx.objectStore(STORE_NAME).get(key)
-        req.onsuccess = () => resolve(req.result)
-        req.onerror = () => reject(req.error ?? new Error('IndexedDB read failed'))
-      }),
-  )
-}
-
-function isIdbUnavailableError(err: unknown): boolean {
-  if (!hasIndexedDb()) return true
-  return (
-    err instanceof Error &&
-    (err.name === 'SecurityError' ||
-      err.name === 'InvalidStateError' ||
-      err.message === 'IndexedDB unavailable' ||
-      err.message === 'IndexedDB open failed' ||
-      err.message === 'IndexedDB open blocked')
-  )
-}
-
-async function idbPutRaw(key: string, value: unknown): Promise<void> {
-  if (!hasIndexedDb()) {
-    throw new Error('IndexedDB unavailable')
-  }
-  await withDbRetry(
-    (db) =>
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite')
-        tx.objectStore(STORE_NAME).put(value, key)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'))
-        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'))
-      }),
-  )
-}
-
 async function idbPutProgressMerged(
   progress: SyncableProgress,
   baseAppliedRev: number,
@@ -440,42 +300,6 @@ async function idbPutProgressMerged(
         }
       }),
   )
-}
-
-async function idbDeleteRaw(key: string): Promise<void> {
-  if (!hasIndexedDb()) {
-    throw new Error('IndexedDB unavailable')
-  }
-  await withDbRetry(
-    (db) =>
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite')
-        tx.objectStore(STORE_NAME).delete(key)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB delete failed'))
-        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB delete aborted'))
-      }),
-  )
-}
-
-function readLocalStorageRaw(storageKey: string): unknown {
-  if (typeof localStorage === 'undefined') return undefined
-  try {
-    const raw = localStorage.getItem(storageKey)
-    return raw ? JSON.parse(raw) : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function writeLocalStorageRaw(storageKey: string, value: unknown): boolean {
-  if (typeof localStorage === 'undefined') return false
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(value))
-    return true
-  } catch {
-    return false
-  }
 }
 
 function persistThemePreference(theme: ThemeMode): void {
@@ -975,26 +799,6 @@ export function requestPersistentStorage(): void {
   }
 }
 
-function createSafeJsonReplacer(): (this: unknown, key: string, value: unknown) => unknown {
-  const ancestors: object[] = []
-  return function (this: unknown, _key: string, value: unknown) {
-    if (typeof value === 'bigint') {
-      return value.toString()
-    }
-    if (typeof value !== 'object' || value === null) {
-      return value
-    }
-    while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
-      ancestors.pop()
-    }
-    if (ancestors.includes(value)) {
-      return '[Circular]'
-    }
-    ancestors.push(value)
-    return value
-  }
-}
-
 export async function exportRawStorageSnapshot(): Promise<string> {
   let idbProgress: unknown = null
   let idbSettings: unknown = null
@@ -1011,98 +815,11 @@ export async function exportRawStorageSnapshot(): Promise<string> {
   const localProgress = readLocalStorageRaw(PROGRESS_LOCAL_KEY) ?? null
 
   // Explicitly exclude sync-creds-v1 so PAT & passphrase never appear in recovery exports
-  return (
-    JSON.stringify(
-      {
-        format: 'learnloop-recovery-snapshot',
-        exportedAt: new Date().toISOString(),
-        idbProgress,
-        localProgress,
-        idbSettings: idbSettings ? sanitizeSettingsForStorage(unwrapEnvelope(idbSettings)?.data) : null,
-      },
-      createSafeJsonReplacer(),
-      2,
-    ) + '\n'
-  )
-}
-
-function isPlainRecord(raw: unknown): raw is Record<string, unknown> {
-  return Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw)
-}
-
-/**
- * Parses either a standard SyncableProgress backup, a StorageEnvelope wrapper,
- * or an ErrorBoundary recovery snapshot container into a sanitized report.
- */
-export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
-  if (!isPlainRecord(raw)) {
-    return sanitizeProgressWithReport(raw)
-  }
-  if ('schemaVersion' in raw) {
-    return sanitizeProgressWithReport(raw)
-  }
-  if (raw.format === 'learnloop-recovery-snapshot' || 'idbProgress' in raw || 'localProgress' in raw) {
-    const candidates: Array<{ report: SanitizeReport; revision: number; savedAt: number }> = []
-    let hasNonEmptySlot = false
-    let firstError: unknown = null
-
-    for (const slot of [raw.idbProgress, raw.localProgress]) {
-      if (slot === null || slot === undefined) continue
-      hasNonEmptySlot = true
-      const unwrapped = unwrapEnvelope<unknown>(slot)
-      if (!unwrapped) {
-        if (!firstError) {
-          firstError = new Error('恢复备份中的进度数据格式无效，无法导入')
-        }
-        continue
-      }
-      try {
-        const report = sanitizeProgressWithReport(unwrapped.data)
-        candidates.push({
-          report,
-          revision: unwrapped.revision,
-          savedAt: unwrapped.savedAt,
-        })
-      } catch (err) {
-        if (!firstError) firstError = err
-      }
-    }
-
-    if (candidates.length === 0) {
-      if (!hasNonEmptySlot) {
-        throw new Error('恢复备份中不包含可导入的学习进度数据')
-      }
-      throw firstError instanceof Error
-        ? firstError
-        : new Error('恢复备份中的进度数据格式无效，无法导入')
-    }
-    if (candidates.length === 1) {
-      return candidates[0].report
-    }
-    candidates.sort((a, b) => {
-      if (a.revision !== b.revision) return b.revision - a.revision
-      if (a.report.progress.updatedAt !== b.report.progress.updatedAt) {
-        return b.report.progress.updatedAt - a.report.progress.updatedAt
-      }
-      return b.savedAt - a.savedAt
-    })
-    const [winner, other] = candidates
-    if (
-      winner.revision === other.revision &&
-      canonicalProgressFingerprint(winner.report.progress) !==
-        canonicalProgressFingerprint(other.report.progress)
-    ) {
-      return {
-        ...winner.report,
-        progress: mergeProgress(other.report.progress, winner.report.progress),
-      }
-    }
-    return winner.report
-  }
-  if (isEnvelope(raw)) {
-    return sanitizeProgressWithReport(raw.data)
-  }
-  return sanitizeProgressWithReport(raw)
+  return formatRecoverySnapshotJson({
+    idbProgress,
+    localProgress,
+    idbSettings: idbSettings ? sanitizeSettingsForStorage(unwrapEnvelope(idbSettings)?.data) : null,
+  })
 }
 
 export async function resetProgressStorage(): Promise<void> {
@@ -1132,7 +849,7 @@ export async function resetProgressStorage(): Promise<void> {
 }
 
 export function resetStorageStateForTests(): void {
-  dbPromise = null
+  resetIdbClientForTests()
   revisionsByKey.clear()
   appliedProgressRevision = 0
   hasAppliedProgressRevision = false

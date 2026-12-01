@@ -1,0 +1,245 @@
+import { useMemo } from 'preact/hooks'
+import {
+  classifyAnswer,
+  formatAnswerMatchLabel,
+  scoreQuestion,
+} from '../../lib/scoring'
+import { buildDisplayedOptions } from '../../lib/shuffle'
+import type {
+  ActiveRun,
+  CanonicalQuestionStat,
+  DraftItem,
+  Question,
+  SettledItem,
+  SettledRun,
+  SubjectPack,
+  SyncableProgress,
+} from '../../types'
+
+interface UsePracticeDerivedStateParams {
+  pack: SubjectPack
+  activeRun?: ActiveRun
+  settledRun?: SettledRun
+  progress: SyncableProgress
+  stats: Map<number, CanonicalQuestionStat>
+  settledIdx: number
+}
+
+/**
+ * Derives current question, displayed options, answer/score evaluations,
+ * and progress counters for an active or settled practice run.
+ */
+export function usePracticeDerivedState({
+  pack,
+  activeRun,
+  settledRun,
+  progress,
+  stats,
+  settledIdx,
+}: UsePracticeDerivedStateParams) {
+  const isSettled = Boolean(settledRun)
+  const run = (settledRun ?? activeRun)!
+
+  const qById = useMemo(() => new Map(pack.questions.map((q) => [q.id, q])), [pack])
+  const kpById = useMemo(() => new Map(pack.knowledgePoints.map((k) => [k.id, k])), [pack])
+
+  const questions: Question[] = useMemo(
+    () => run.questionIds.map((id) => qById.get(id)).filter((q): q is Question => Boolean(q)),
+    [run.questionIds, qById],
+  )
+  const missingQuestionCount = useMemo(
+    () => (activeRun ? activeRun.questionIds.filter((id) => !qById.has(id)).length : 0),
+    [activeRun, qById],
+  )
+
+  const rawIndex = isSettled ? settledIdx : activeRun!.currentIndex
+  const currentIndex =
+    questions.length > 0 ? Math.max(0, Math.min(rawIndex, questions.length - 1)) : 0
+
+  const settledByQid = useMemo(() => {
+    const map = new Map<number, SettledItem>()
+    if (settledRun) {
+      for (const item of settledRun.items) map.set(item.questionId, item)
+    }
+    return map
+  }, [settledRun])
+
+  const currentQuestion = questions[currentIndex]
+
+  const displayedOptions = useMemo(
+    () =>
+      currentQuestion
+        ? buildDisplayedOptions(
+            currentQuestion.options,
+            run.shuffleOptions ? `${run.id}:${currentQuestion.id}` : undefined,
+          )
+        : [],
+    [currentQuestion, run.id, run.shuffleOptions],
+  )
+
+  const currentDraft: DraftItem | undefined =
+    !isSettled && activeRun && currentQuestion ? activeRun.drafts[currentQuestion.id] : undefined
+  const currentSettledItem: SettledItem | undefined =
+    isSettled && currentQuestion ? settledByQid.get(currentQuestion.id) : undefined
+
+  const currentSelected = isSettled
+    ? currentSettledItem?.selected ?? []
+    : currentDraft?.selected ?? []
+  const currentExcluded = isSettled ? [] : currentDraft?.excluded ?? []
+  const currentFlagged = Boolean(
+    isSettled ? currentSettledItem?.flagged : currentDraft?.flagged,
+  )
+  const currentStarred = Boolean(
+    currentQuestion && progress.starredQuestions?.[String(currentQuestion.canonicalId)]?.starred,
+  )
+  const originalSettledNote = isSettled ? currentSettledItem?.note ?? '' : ''
+  const committedNote = isSettled
+    ? currentSettledItem?.reviewNote ?? ''
+    : currentDraft?.note ?? ''
+
+  const isRevealed = isSettled || Boolean(activeRun?.mode === 'study' && currentDraft?.revealed)
+
+  const effectiveCorrectOptionIds = useMemo(
+    () =>
+      isSettled && currentSettledItem
+        ? currentSettledItem.correctOptionIds
+        : (currentQuestion?.correctOptionIds ?? []),
+    [isSettled, currentSettledItem, currentQuestion],
+  )
+  const effectiveAcceptedAnswerSets = useMemo(
+    () =>
+      isSettled && currentSettledItem
+        ? currentSettledItem.acceptedAnswerSets
+        : currentQuestion?.acceptedAnswerSets,
+    [isSettled, currentSettledItem, currentQuestion],
+  )
+
+  const currentMatchType = useMemo(() => {
+    if (!currentQuestion || !isRevealed) return null
+    return classifyAnswer(
+      currentQuestion.type,
+      currentSelected,
+      effectiveCorrectOptionIds,
+      effectiveAcceptedAnswerSets,
+    )
+  }, [
+    currentQuestion,
+    isRevealed,
+    currentSelected,
+    effectiveCorrectOptionIds,
+    effectiveAcceptedAnswerSets,
+  ])
+
+  const currentScore = useMemo(() => {
+    if (!currentQuestion || !isRevealed) return null
+    if (isSettled && currentSettledItem) {
+      return {
+        outcome: currentSettledItem.outcome,
+        earnedScore: currentSettledItem.earnedScore,
+        maxScore: currentSettledItem.maxScore,
+        label:
+          currentMatchType === 'omission_only'
+            ? `漏选（+${currentSettledItem.earnedScore}分）`
+            : formatAnswerMatchLabel(currentMatchType ?? 'skipped', currentQuestion.type),
+      }
+    }
+    const score = scoreQuestion(currentQuestion, currentSelected)
+    return {
+      ...score,
+      label:
+        score.outcome === 'omission'
+          ? `漏选（+${score.earnedScore}分）`
+          : formatAnswerMatchLabel(currentMatchType ?? 'skipped', currentQuestion.type),
+    }
+  }, [currentQuestion, isRevealed, isSettled, currentSettledItem, currentSelected, currentMatchType])
+
+  const answeredCount = useMemo(() => {
+    if (settledRun) {
+      return settledRun.items.filter((it) => it.selected.length > 0).length
+    }
+    if (!activeRun) return 0
+    return questions.filter((q) => (activeRun.drafts[q.id]?.selected.length ?? 0) > 0).length
+  }, [activeRun, settledRun, questions])
+
+  const flaggedCount = useMemo(() => {
+    if (settledRun) {
+      return settledRun.items.filter((it) => Boolean(it.flagged)).length
+    }
+    if (!activeRun) return 0
+    return questions.filter((q) => Boolean(activeRun.drafts[q.id]?.flagged)).length
+  }, [activeRun, settledRun, questions])
+
+  const unansweredCount = Math.max(0, questions.length - answeredCount)
+
+  const settledMixedCount = useMemo(() => {
+    if (!settledRun) return 0
+    return settledRun.items.reduce((count, item) => {
+      const question = qById.get(item.questionId)
+      if (!question) return count
+      return classifyAnswer(
+        question.type,
+        item.selected,
+        item.correctOptionIds,
+        item.acceptedAnswerSets,
+      ) === 'mixed'
+        ? count + 1
+        : count
+    }, 0)
+  }, [settledRun, qById])
+
+  const wrongAndFlaggedCount = useMemo(() => {
+    if (!settledRun) return 0
+    return settledRun.items.filter((it) => it.outcome !== 'correct' || Boolean(it.flagged)).length
+  }, [settledRun])
+
+  const wrongOrSkipCount = settledRun
+    ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount
+    : 0
+  const progressAnswered = isSettled ? questions.length : answeredCount
+  const progressPct = questions.length > 0 ? Math.round((progressAnswered / questions.length) * 100) : 0
+  const qStat = currentQuestion ? stats.get(currentQuestion.canonicalId) : undefined
+  const linkedKps = useMemo(
+    () =>
+      currentQuestion
+        ? currentQuestion.kpIds
+            .map((id) => kpById.get(id))
+            .filter((k): k is NonNullable<typeof k> => Boolean(k))
+        : [],
+    [currentQuestion, kpById],
+  )
+
+  return {
+    isSettled,
+    run,
+    qById,
+    kpById,
+    questions,
+    missingQuestionCount,
+    currentIndex,
+    settledByQid,
+    currentQuestion,
+    displayedOptions,
+    currentDraft,
+    currentSettledItem,
+    currentSelected,
+    currentExcluded,
+    currentFlagged,
+    currentStarred,
+    originalSettledNote,
+    committedNote,
+    isRevealed,
+    effectiveCorrectOptionIds,
+    effectiveAcceptedAnswerSets,
+    currentScore,
+    answeredCount,
+    flaggedCount,
+    unansweredCount,
+    settledMixedCount,
+    wrongAndFlaggedCount,
+    wrongOrSkipCount,
+    progressAnswered,
+    progressPct,
+    qStat,
+    linkedKps,
+  }
+}

@@ -1,0 +1,276 @@
+import { useEffect, useState } from 'preact/hooks'
+import type { DisplayedOption } from '../../lib/shuffle'
+import type {
+  ActiveRun,
+  CanonicalQuestionStat,
+  Question,
+} from '../../types'
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FastForwardIcon,
+  FlagIcon,
+  SparklesIcon,
+  StarIcon,
+} from '../Icons'
+import { QuestionStem } from '../QuestionStem'
+import { QuestionOptionList } from './QuestionOptionList'
+
+interface Props {
+  question: Question
+  currentIndex: number
+  questionsLength: number
+  qStat?: CanonicalQuestionStat
+  activeRun?: ActiveRun
+  isSettled: boolean
+  isRevealed: boolean
+  shuffleOptions: boolean
+  displayedOptions: DisplayedOption[]
+  selected: string[]
+  excluded: string[]
+  flagged: boolean
+  starred: boolean
+  effectiveCorrectOptionIds: string[]
+  effectiveAcceptedAnswerSets?: string[][]
+  resetTapToken: number
+  autoAdvanceOnCorrect: boolean
+  hasToggleFlag: boolean
+  hasToggleStar: boolean
+  hasToggleAutoAdvance: boolean
+  onToggleFlag: () => void
+  onToggleStar: () => void
+  onToggleOption: (optionId: string) => void
+  onToggleExclude: (
+    optionId: string,
+    override?: { restoreSelected: string[]; targetExcluded: boolean },
+  ) => void
+  onCheckCurrentInStudyMode: () => void
+  onToggleAutoAdvance?: () => void
+  onGoToIndex: (index: number) => void
+  onSubmitClick: (e?: Event) => void
+  onCopyReview: () => void
+  onCancelAutoAdvance: () => void
+  onLightboxOpenChange: (open: boolean) => void
+}
+
+/**
+ * Paper-like reading card displaying question metadata, notices, stem,
+ * interactive options, study-mode check button, and desktop navigation footer.
+ */
+export function QuestionReadingCard({
+  question,
+  currentIndex,
+  questionsLength,
+  qStat,
+  activeRun,
+  isSettled,
+  isRevealed,
+  shuffleOptions,
+  displayedOptions,
+  selected,
+  excluded,
+  flagged,
+  starred,
+  effectiveCorrectOptionIds,
+  effectiveAcceptedAnswerSets,
+  resetTapToken,
+  autoAdvanceOnCorrect,
+  hasToggleFlag,
+  hasToggleStar,
+  hasToggleAutoAdvance,
+  onToggleFlag,
+  onToggleStar,
+  onToggleOption,
+  onToggleExclude,
+  onCheckCurrentInStudyMode,
+  onToggleAutoAdvance,
+  onGoToIndex,
+  onSubmitClick,
+  onCopyReview,
+  onCancelAutoAdvance,
+  onLightboxOpenChange,
+}: Props) {
+  const [noticeOpen, setNoticeOpen] = useState(false)
+
+  useEffect(() => {
+    setNoticeOpen(false)
+  }, [question.id])
+
+  return (
+    <article className="questionCard">
+      <div className="qMetaRow">
+        <span className="qOrdinalBadge">
+          <b>{currentIndex + 1}</b>
+          <small>/ {questionsLength}</small>
+        </span>
+
+        <span
+          className={`typeBadge ${question.type === 'multiple_choice' ? 'multi' : 'single'}`}
+        >
+          {question.type === 'multiple_choice' ? '多选题 · 2分' : '单选题 · 1分'}
+        </span>
+
+        <span className="chip">{question.sourceLabel}</span>
+
+        {qStat && qStat.attemptCount > 0 && (
+          <span
+            className={`chip${qStat.latestOutcome === 'wrong' ? ' wrong' : qStat.latestOutcome === 'omission' ? ' omission' : ''}`}
+          >
+            做过 {qStat.attemptCount} 次 · 错 {qStat.wrongCount}
+            {qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
+          </span>
+        )}
+
+        {question.notice && (
+          <button
+            type="button"
+            className="chip warn interactive"
+            aria-expanded={noticeOpen}
+            onClick={() => {
+              onCancelAutoAdvance()
+              setNoticeOpen((v) => !v)
+            }}
+          >
+            <AlertTriangleIcon size={12} />
+            <span>{question.notice.label}</span>
+            <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
+          </button>
+        )}
+
+        <div className="qActionGroup">
+          {!isSettled && activeRun && hasToggleFlag && (
+            <button
+              type="button"
+              className={`qActionBtn${flagged ? ' flagged' : ''}`}
+              aria-pressed={flagged}
+              title="标记存疑以便交卷前复查（快捷键 F）"
+              onClick={onToggleFlag}
+            >
+              <FlagIcon size={13} filled={flagged} />
+              <span>{flagged ? '已标疑' : '存疑'}</span>
+            </button>
+          )}
+          {isSettled && flagged && (
+            <span className="qFlagStaticBadge">
+              <FlagIcon size={12} filled />
+              <span>曾标疑</span>
+            </span>
+          )}
+          {hasToggleStar && (
+            <button
+              type="button"
+              className={`qActionBtn${starred ? ' starred' : ''}`}
+              aria-pressed={starred}
+              title={starred ? '取消收藏' : '加入收藏夹'}
+              onClick={onToggleStar}
+            >
+              <StarIcon size={13} filled={starred} />
+              <span>{starred ? '已收藏' : '收藏'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {question.notice && noticeOpen && (
+        <div className="noticePanel">
+          <strong>{question.notice.label}：</strong>
+          {question.notice.detail}
+        </div>
+      )}
+
+      <QuestionStem
+        key={question.id}
+        stem={question.stem}
+        imagePaths={question.imagePaths}
+        onOpenImage={onCancelAutoAdvance}
+      />
+
+      <QuestionOptionList
+        questionId={question.id}
+        questionType={question.type}
+        displayedOptions={displayedOptions}
+        selected={selected}
+        excluded={excluded}
+        isRevealed={isRevealed}
+        shuffleOptions={shuffleOptions}
+        effectiveCorrectOptionIds={effectiveCorrectOptionIds}
+        effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
+        resetTapToken={resetTapToken}
+        onToggleOption={onToggleOption}
+        onToggleExclude={onToggleExclude}
+        onCancelAutoAdvance={onCancelAutoAdvance}
+        onLightboxOpenChange={onLightboxOpenChange}
+      />
+
+      {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
+        <div className="studyCheckWrap">
+          <button
+            type="button"
+            className="btn lg primary full"
+            disabled={selected.length === 0}
+            onClick={onCheckCurrentInStudyMode}
+          >
+            <CheckCircleIcon size={17} />
+            <span>核对本题答案</span>
+          </button>
+          {hasToggleAutoAdvance && onToggleAutoAdvance && (
+            <div className="studyAutoAdvanceBar">
+              <button
+                type="button"
+                className={`shuffleToggleChip${autoAdvanceOnCorrect ? ' active' : ''}`}
+                aria-pressed={autoAdvanceOnCorrect}
+                onClick={onToggleAutoAdvance}
+              >
+                <FastForwardIcon size={13} />
+                <span>答对自动跳题</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="desktopCardNav">
+        <button
+          type="button"
+          className="btn soft"
+          disabled={currentIndex === 0}
+          onClick={() => onGoToIndex(currentIndex - 1)}
+        >
+          <ChevronLeftIcon size={16} />
+          <span>上一题</span>
+        </button>
+
+        {currentIndex < questionsLength - 1 ? (
+          <button
+            type="button"
+            className="btn primary desktopNextBtn"
+            onClick={() => onGoToIndex(currentIndex + 1)}
+          >
+            <span>下一题</span>
+            <ChevronRightIcon size={16} />
+          </button>
+        ) : !isSettled ? (
+          <button
+            type="button"
+            className="btn primary desktopNextBtn"
+            onClick={onSubmitClick}
+          >
+            查看交卷摘要
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn ai desktopNextBtn"
+            onClick={onCopyReview}
+          >
+            <SparklesIcon size={15} />
+            <span>复制 AI 复盘</span>
+          </button>
+        )}
+      </div>
+    </article>
+  )
+}

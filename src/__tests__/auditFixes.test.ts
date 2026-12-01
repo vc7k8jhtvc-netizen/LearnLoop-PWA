@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseExplanationBlocks } from '../components/ExplanationText'
+import { parseHashToRoute, routeToHash } from '../hooks/useHashRoute'
 import { buildSettledRunFromActive, filterEligibleQuestionIds } from '../hooks/useProgressActions'
 import { createAutoSyncScheduler, getSyncVisualMeta, type AutoSyncTrigger } from '../lib/autoSync'
 import {
@@ -395,5 +396,34 @@ describe('full audit regression suite', () => {
     expect(settledResult.settled?.maxScore).toBe(1)
     expect(settledResult.settled?.totalScore).toBe(1)
     expect(settledResult.settled?.subtitle).toBe('技术实务 · 共 1 题')
+  })
+
+  it('round-trips hash routes safely including encoded runIds and malformed hashes', () => {
+    expect(routeToHash({ view: 'home' })).toBe('#/home')
+    expect(routeToHash({ view: 'history' })).toBe('#/history')
+    expect(routeToHash({ view: 'settings' })).toBe('#/settings')
+    expect(routeToHash({ view: 'practice', runId: 'run 1/2', settled: false })).toBe(
+      '#/practice/run%201%2F2',
+    )
+    expect(routeToHash({ view: 'practice', runId: 'run_42', settled: true })).toBe(
+      '#/practice/run_42/settled',
+    )
+
+    expect(parseHashToRoute('')).toEqual({ view: 'home' })
+    expect(parseHashToRoute('#/home')).toEqual({ view: 'home' })
+    expect(parseHashToRoute('#/history')).toEqual({ view: 'history' })
+    expect(parseHashToRoute('#/settings')).toEqual({ view: 'settings' })
+    expect(parseHashToRoute('#/practice/run%201%2F2')).toEqual({
+      view: 'practice',
+      runId: 'run 1/2',
+      settled: false,
+    })
+    expect(parseHashToRoute('#/practice/run_42/settled')).toEqual({
+      view: 'practice',
+      runId: 'run_42',
+      settled: true,
+    })
+    expect(parseHashToRoute('#/practice/%E0%A4%A')).toEqual({ view: 'home' })
+    expect(parseHashToRoute('#/unknown')).toEqual({ view: 'home' })
   })
 })

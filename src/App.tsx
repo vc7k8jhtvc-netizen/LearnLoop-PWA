@@ -22,6 +22,7 @@ import {
   saveSyncCredentials,
   subscribeProgressChanges,
 } from './lib/storage'
+import { type AppRoute, useHashRoute } from './hooks/useHashRoute'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useProgressActions } from './hooks/useProgressActions'
 import { useReviewRefreshSchedule } from './hooks/useReviewRefreshClock'
@@ -35,59 +36,14 @@ import {
   subscribeSwStatus,
   type SwStatus,
 } from './lib/swRegister'
+import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
 import { PracticeView } from './components/PracticeView'
 import { HistoryView } from './components/HistoryView'
 import { SettingsView } from './components/SettingsView'
-import {
-  BookOpenIcon,
-  BrandLogoIcon,
-  ChartBarIcon,
-  CloudIcon,
-  CloudOffIcon,
-  MoonIcon,
-  RefreshIcon,
-  SettingsIcon,
-  SunIcon,
-} from './components/Icons'
-
-type AppRoute =
-  | { view: 'home' }
-  | { view: 'history' }
-  | { view: 'settings' }
-  | { view: 'practice'; runId: string; settled: boolean }
+import { RefreshIcon } from './components/Icons'
 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
-
-function routeToHash(route: AppRoute): string {
-  if (route.view === 'history') return '#/history'
-  if (route.view === 'settings') return '#/settings'
-  if (route.view === 'practice') {
-    const idPart = encodeURIComponent(route.runId)
-    return route.settled ? `#/practice/${idPart}/settled` : `#/practice/${idPart}`
-  }
-  return '#/home'
-}
-
-function parseHashToRoute(hash: string): AppRoute {
-  const cleaned = hash.replace(/^#\/?/, '')
-  if (!cleaned || cleaned === 'home') return { view: 'home' }
-  if (cleaned === 'history') return { view: 'history' }
-  if (cleaned === 'settings') return { view: 'settings' }
-  if (cleaned.startsWith('practice/')) {
-    const parts = cleaned.slice('practice/'.length).split('/').filter(Boolean)
-    const rawRunId = parts[0]
-    if (!rawRunId) return { view: 'home' }
-    try {
-      const runId = decodeURIComponent(rawRunId)
-      const settled = parts[1] === 'settled'
-      return runId ? { view: 'practice', runId, settled } : { view: 'home' }
-    } catch {
-      return { view: 'home' }
-    }
-  }
-  return { view: 'home' }
-}
 
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
@@ -108,9 +64,7 @@ export function App() {
   })
   const [hydrated, setHydrated] = useState(false)
 
-  const [route, setRoute] = useState<AppRoute>(() =>
-    typeof window !== 'undefined' ? parseHashToRoute(window.location.hash) : { view: 'home' },
-  )
+  const { route, routeRef, navigateRoute } = useHashRoute()
   const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'success' | 'error' } | null>(
     null,
   )
@@ -119,11 +73,8 @@ export function App() {
   const hydratedRef = useRef(hydrated)
   hydratedRef.current = hydrated
   const notifiedSwFailureRef = useRef<string | null>(null)
-  const routeRef = useRef(route)
-  routeRef.current = route
   const prevRouteRef = useRef(route)
   const externalSyncSeqRef = useRef(0)
-  const lastHashRef = useRef(typeof window !== 'undefined' ? window.location.hash : '')
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
@@ -151,20 +102,6 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.fontScale = settings.fontScale ?? 'normal'
   }, [settings.fontScale])
-
-  const navigateRoute = useCallback((next: AppRoute, opts?: { replace?: boolean }) => {
-    setRoute(next)
-    if (typeof window === 'undefined') return
-    const nextHash = routeToHash(next)
-    lastHashRef.current = nextHash
-    if (window.location.hash !== nextHash) {
-      if (opts?.replace) {
-        window.history.replaceState(null, '', nextHash)
-      } else {
-        window.history.pushState(null, '', nextHash)
-      }
-    }
-  }, [])
 
   const notify = useCallback(
     (msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
@@ -291,30 +228,6 @@ export function App() {
         .catch(() => {})
     })
   }, [navigateRoute, onExternalProgressReset, onLocalProgressMutated, reconcileActiveRouteAfterMerge])
-
-  // Sync Hash routes (#/home, #/history, #/settings, #/practice/<runId>) with browser back/forward
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    if (!window.location.hash) {
-      const initialHash = routeToHash(routeRef.current)
-      lastHashRef.current = initialHash
-      window.history.replaceState(null, '', initialHash)
-    } else {
-      lastHashRef.current = window.location.hash
-    }
-    const syncFromHash = () => {
-      const currentHash = window.location.hash
-      if (currentHash === lastHashRef.current) return
-      lastHashRef.current = currentHash
-      setRoute(parseHashToRoute(currentHash))
-    }
-    window.addEventListener('popstate', syncFromHash)
-    window.addEventListener('hashchange', syncFromHash)
-    return () => {
-      window.removeEventListener('popstate', syncFromHash)
-      window.removeEventListener('hashchange', syncFromHash)
-    }
-  }, [])
 
   // Trigger exit-practice sync AFTER PracticeView unmounts and flushes debounced note & timer
   useEffect(() => {
@@ -722,109 +635,25 @@ export function App() {
 
   return (
     <div className="appShell">
-      {/* Top App Bar */}
-      <header className="topbar">
-        <div className="topbarInner">
-          <button
-            type="button"
-            className="brandBtn"
-            onClick={() => navigateRoute({ view: 'home' })}
-          >
-            <span className="brandMark" aria-hidden="true">
-              <BrandLogoIcon size={20} />
-            </span>
-            <span className="brandText">
-              <span className="brandName">LearnLoop</span>
-              <span className="brandSub">一消学习空间</span>
-            </span>
-          </button>
-
-          {/* Desktop Center Navigation */}
-          <nav className="desktopNav" aria-label="主导航">
-            <button
-              type="button"
-              className={`desktopNavItem${route.view === 'home' ? ' active' : ''}`}
-              aria-current={route.view === 'home' ? 'page' : undefined}
-              onClick={() => navigateRoute({ view: 'home' })}
-            >
-              <BookOpenIcon size={16} />
-              <span>学习</span>
-            </button>
-            <button
-              type="button"
-              className={`desktopNavItem${route.view === 'history' ? ' active' : ''}`}
-              aria-current={route.view === 'history' ? 'page' : undefined}
-              onClick={() => navigateRoute({ view: 'history' })}
-            >
-              <ChartBarIcon size={16} />
-              <span>记录</span>
-            </button>
-            <button
-              type="button"
-              className={`desktopNavItem${route.view === 'settings' ? ' active' : ''}`}
-              aria-current={route.view === 'settings' ? 'page' : undefined}
-              onClick={() => navigateRoute({ view: 'settings' })}
-            >
-              <SettingsIcon size={16} />
-              <span>设置</span>
-            </button>
-          </nav>
-
-          {/* App Utility Actions */}
-          <div className="topbarTools">
-            <button
-              type="button"
-              className="iconToolBtn"
-              disabled={!hydrated}
-              onClick={handleToggleTheme}
-              title={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
-              aria-label={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
-            >
-              {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
-            </button>
-
-            <button
-              type="button"
-              className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncMeta.modifierClass}`}
-              disabled={!hydrated || syncing}
-              onClick={() => void runSync(false)}
-              title={syncMeta.title}
-              aria-label={syncMeta.ariaLabel}
-            >
-              {syncVisualState === 'syncing' ? (
-                <RefreshIcon size={18} className="spin" />
-              ) : syncMeta.isOffline ? (
-                <CloudOffIcon size={18} />
-              ) : (
-                <CloudIcon size={18} />
-              )}
-              {(syncConnected || syncError) && <span className="syncBadgeDot" aria-hidden="true" />}
-            </button>
-          </div>
-        </div>
-      </header>
+      <AppTopBar
+        activeView={route.view}
+        hydrated={hydrated}
+        theme={theme}
+        syncConnected={syncConnected}
+        syncing={syncing}
+        syncError={syncError}
+        syncVisualState={syncVisualState}
+        syncMeta={syncMeta}
+        onNavigate={(next) => navigateRoute(next)}
+        onToggleTheme={handleToggleTheme}
+        onSyncNow={() => void runSync(false)}
+      />
 
       {swStatus.state === 'update_available' && !swUpdateDismissed && (
-        <div className="updateBannerWrap">
-          <div className="updateBanner" role="status">
-            <div className="updateBannerText">
-              <strong>发现新版本</strong>
-              <span>已下载最新离线缓存，刷新即可生效</span>
-            </div>
-            <div className="updateBannerActions">
-              <button type="button" className="btn sm primary" onClick={handleApplySwUpdate}>
-                立即更新并刷新
-              </button>
-              <button
-                type="button"
-                className="btn sm ghost"
-                onClick={() => setSwUpdateDismissed(true)}
-              >
-                稍后
-              </button>
-            </div>
-          </div>
-        </div>
+        <AppUpdateBanner
+          onApply={handleApplySwUpdate}
+          onDismiss={() => setSwUpdateDismissed(true)}
+        />
       )}
 
       {!hydrated ? (
@@ -909,42 +738,7 @@ export function App() {
         />
       )}
 
-      {/* Mobile Native Bottom Tab Bar */}
-      <nav className="bottomTabBar" aria-label="底部导航">
-        <button
-          type="button"
-          className={`bottomTabItem${route.view === 'home' ? ' active' : ''}`}
-          aria-current={route.view === 'home' ? 'page' : undefined}
-          onClick={() => navigateRoute({ view: 'home' })}
-        >
-          <span className="bottomTabIcon">
-            <BookOpenIcon size={20} />
-          </span>
-          <span className="bottomTabLabel">学习</span>
-        </button>
-        <button
-          type="button"
-          className={`bottomTabItem${route.view === 'history' ? ' active' : ''}`}
-          aria-current={route.view === 'history' ? 'page' : undefined}
-          onClick={() => navigateRoute({ view: 'history' })}
-        >
-          <span className="bottomTabIcon">
-            <ChartBarIcon size={20} />
-          </span>
-          <span className="bottomTabLabel">记录</span>
-        </button>
-        <button
-          type="button"
-          className={`bottomTabItem${route.view === 'settings' ? ' active' : ''}`}
-          aria-current={route.view === 'settings' ? 'page' : undefined}
-          onClick={() => navigateRoute({ view: 'settings' })}
-        >
-          <span className="bottomTabIcon">
-            <SettingsIcon size={20} />
-          </span>
-          <span className="bottomTabLabel">设置</span>
-        </button>
-      </nav>
+      <AppBottomTabBar activeView={route.view} onNavigate={(next) => navigateRoute(next)} />
 
       {toastNode}
     </div>

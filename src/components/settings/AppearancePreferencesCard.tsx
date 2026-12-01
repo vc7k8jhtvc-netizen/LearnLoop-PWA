@@ -1,0 +1,183 @@
+import type { FontScale, LocalSettings, PracticeMode, ThemeMode } from '../../types'
+import { EyeIcon, FileTextIcon, MoonIcon, SunIcon } from '../Icons'
+
+const FONT_SCALE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; hint: string }> = [
+  { value: 'normal', label: '标准', hint: '100%' },
+  { value: 'large', label: '较大', hint: '112%' },
+  { value: 'xlarge', label: '超大', hint: '124%' },
+]
+
+interface Props {
+  settings: LocalSettings
+  onUpdateSettings: (
+    updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
+  ) => Promise<boolean>
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+/**
+ * Settings section for theme selection, default practice mode,
+ * shuffle/auto-advance toggles, and reading font scaling.
+ */
+export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify }: Props) {
+  const currentTheme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
+
+  function handleSelectTheme(theme: ThemeMode) {
+    void onUpdateSettings((prev) => ({ ...prev, theme }))
+  }
+
+  async function handleSelectDefaultMode(mode: PracticeMode) {
+    const ok = await onUpdateSettings((prev) => ({ ...prev, defaultMode: mode }))
+    if (ok) {
+      onNotify(
+        mode === 'study' ? '默认已切换为「逐题即看」模式' : '默认已切换为「模考交卷」模式',
+        'info',
+      )
+    }
+  }
+
+  return (
+    <section className="sectionCard">
+      <h2 className="sectionTitle">外观主题与刷题偏好</h2>
+      <p className="sectionSub">按阅读环境随时切换，刷题过程中也能在右上角一键切换。</p>
+
+      <div className="prefGroup">
+        <div className="prefLabel">界面外观</div>
+        <div className="themeCardGrid">
+          <button
+            type="button"
+            className={`themeChoiceCard${currentTheme === 'light' ? ' active' : ''}`}
+            aria-pressed={currentTheme === 'light'}
+            onClick={() => handleSelectTheme('light')}
+          >
+            <span className="themeSwatch light" aria-hidden="true">
+              <i />
+              <b />
+            </span>
+            <div className="themeChoiceText">
+              <strong>
+                <SunIcon size={14} /> 清爽日间
+              </strong>
+              <span>柔白学院画布，久读不累眼</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={`themeChoiceCard${currentTheme === 'dark' ? ' active' : ''}`}
+            aria-pressed={currentTheme === 'dark'}
+            onClick={() => handleSelectTheme('dark')}
+          >
+            <span className="themeSwatch dark" aria-hidden="true">
+              <i />
+              <b />
+            </span>
+            <div className="themeChoiceText">
+              <strong>
+                <MoonIcon size={14} /> 护眼暗夜
+              </strong>
+              <span>柔和深海靛灰，夜间刷题不刺眼</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div className="prefGroup">
+        <div className="prefLabel">默认刷题模式</div>
+        <div className="themeCardGrid">
+          <button
+            type="button"
+            className={`themeChoiceCard${settings.defaultMode === 'exam' ? ' active' : ''}`}
+            aria-pressed={settings.defaultMode === 'exam'}
+            onClick={() => handleSelectDefaultMode('exam')}
+          >
+            <span className="prefIconBubble">
+              <FileTextIcon size={18} />
+            </span>
+            <div className="themeChoiceText">
+              <strong>模考交卷</strong>
+              <span>整组作答完后统一判分出成绩</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={`themeChoiceCard${settings.defaultMode === 'study' ? ' active' : ''}`}
+            aria-pressed={settings.defaultMode === 'study'}
+            onClick={() => handleSelectDefaultMode('study')}
+          >
+            <span className="prefIconBubble teal">
+              <EyeIcon size={18} />
+            </span>
+            <div className="themeChoiceText">
+              <strong>逐题即看</strong>
+              <span>每选完一题立刻核对答案和解析</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div className="prefGroup">
+        <div className="prefLabel">出题与反馈微调</div>
+        <div className="prefToggleStack">
+          <label className="checkboxRow">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.shuffleQuestions)}
+              onChange={(e) => {
+                const checked = (e.target as HTMLInputElement).checked
+                void onUpdateSettings((prev) => ({ ...prev, shuffleQuestions: checked }))
+              }}
+            />
+            <span>乱序出题：每次开练随机打乱题目顺序，避免记住原卷题号</span>
+          </label>
+          <label className="checkboxRow">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.shuffleOptions)}
+              onChange={(e) => {
+                const checked = (e.target as HTMLInputElement).checked
+                void onUpdateSettings((prev) => ({ ...prev, shuffleOptions: checked }))
+              }}
+            />
+            <span>选项洗牌：每题确定性打乱选项顺序（揭晓答案后自动标注原卷字母）</span>
+          </label>
+          <label className="checkboxRow">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.autoAdvanceOnCorrect)}
+              onChange={(e) => {
+                const checked = (e.target as HTMLInputElement).checked
+                void onUpdateSettings((prev) => ({ ...prev, autoAdvanceOnCorrect: checked }))
+              }}
+            />
+            <span>逐题即看：答对后自动停留 0.9 秒跳转下一题（随时可点「留在本题」取消）</span>
+          </label>
+        </div>
+      </div>
+
+      <div className="prefGroup">
+        <div className="prefLabel">阅读字号</div>
+        <div className="fontScaleGroup" role="group" aria-label="阅读字号">
+          {FONT_SCALE_OPTIONS.map((opt) => {
+            const active = (settings.fontScale ?? 'normal') === opt.value
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                className={`fontScaleCard${active ? ' active' : ''}`}
+                aria-pressed={active}
+                onClick={() => {
+                  void onUpdateSettings((prev) => ({ ...prev, fontScale: opt.value }))
+                }}
+              >
+                <strong>{opt.label}</strong>
+                <span>{opt.hint}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </section>
+  )
+}

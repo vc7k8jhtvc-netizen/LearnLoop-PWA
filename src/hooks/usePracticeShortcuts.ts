@@ -1,0 +1,104 @@
+import { useEffect, useRef } from 'preact/hooks'
+import type { DisplayedOption } from '../lib/shuffle'
+
+export interface UsePracticeShortcutsOptions {
+  blocked: boolean
+  isSettled: boolean
+  hasActiveRun: boolean
+  isStudyMode: boolean
+  isRevealed: boolean
+  hasCurrentQuestion: boolean
+  currentIndex: number
+  questionsLength: number
+  displayedOptions: DisplayedOption[]
+  hasSelected: boolean
+  onGoToIndex: (index: number) => void
+  onToggleFlag?: () => void
+  onCheckStudyAnswer: () => void
+  onSelectOption: (originalId: string) => void
+}
+
+/**
+ * Registers desktop keyboard shortcuts during a practice session while ignoring
+ * IME composition, form inputs, interactive elements on Enter, and open dialogs.
+ */
+export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void {
+  const optionsRef = useRef(options)
+  optionsRef.current = options
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const opts = optionsRef.current
+      if (e.isComposing) return
+      if (opts.blocked) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        opts.onGoToIndex(opts.currentIndex - 1)
+        return
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        opts.onGoToIndex(opts.currentIndex + 1)
+        return
+      }
+      if (
+        e.key.toUpperCase() === 'F' &&
+        !opts.isSettled &&
+        opts.hasActiveRun &&
+        opts.hasCurrentQuestion
+      ) {
+        e.preventDefault()
+        opts.onToggleFlag?.()
+        return
+      }
+      if (e.key === 'Enter' && !opts.isSettled && opts.hasActiveRun) {
+        if (
+          target &&
+          (target.tagName === 'BUTTON' ||
+            target.tagName === 'A' ||
+            target.tagName === 'SUMMARY' ||
+            target.getAttribute('role') === 'button' ||
+            target.closest('button, a, summary, [role="button"]'))
+        ) {
+          return
+        }
+        e.preventDefault()
+        if (opts.isStudyMode && !opts.isRevealed && opts.hasSelected) {
+          opts.onCheckStudyAnswer()
+        } else if (opts.currentIndex < opts.questionsLength - 1) {
+          opts.onGoToIndex(opts.currentIndex + 1)
+        }
+        return
+      }
+
+      if (!opts.isRevealed && opts.hasCurrentQuestion) {
+        const keyUpper = e.key.toUpperCase()
+        const digitIdx = ['1', '2', '3', '4', '5'].indexOf(keyUpper)
+        const match =
+          digitIdx >= 0
+            ? opts.displayedOptions[digitIdx]
+            : opts.displayedOptions.find((d) => d.displayLetter === keyUpper)
+        if (match) {
+          e.preventDefault()
+          opts.onSelectOption(match.originalId)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+}
