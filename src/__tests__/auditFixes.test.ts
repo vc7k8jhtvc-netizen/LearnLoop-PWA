@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseExplanationBlocks } from '../components/ExplanationText'
 import { parseHashToRoute, routeToHash } from '../hooks/useHashRoute'
@@ -425,5 +427,45 @@ describe('full audit regression suite', () => {
     })
     expect(parseHashToRoute('#/practice/%E0%A4%A')).toEqual({ view: 'home' })
     expect(parseHashToRoute('#/unknown')).toEqual({ view: 'home' })
+  })
+
+  it('keeps keyboard focus visible on kpSortSelect and protects CSS compatibility fallbacks (P2)', () => {
+    const stylesDir = path.resolve(__dirname, '../styles')
+    const cssFiles = fs
+      .readdirSync(stylesDir)
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => ({ name: f, text: fs.readFileSync(path.join(stylesDir, f), 'utf-8') }))
+
+    const homeCss = cssFiles.find((f) => f.name === 'home.css')?.text ?? ''
+    expect(homeCss).not.toMatch(/\.kpSortSelect:focus\s*\{\s*outline:\s*none/)
+    expect(homeCss).toMatch(/\.kpSortSelect:focus-visible/)
+    expect(homeCss).toMatch(/\.kpSortSelectWrap:focus-within/)
+
+    for (const file of cssFiles) {
+      expect(file.text, `${file.name} must not use unguarded color-mix()`).not.toContain('color-mix(')
+
+      const lines = file.text.split(/\r?\n/)
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]
+        if (!line.includes('dvh')) continue
+        if (line.includes('@supports')) continue
+
+        if (line.includes('var(')) {
+          // Any dvh declaration combining var(...) must be inside an @supports (height: 100dvh) block
+          const preceding = lines.slice(Math.max(0, i - 6), i).join('\n')
+          expect(
+            preceding,
+            `${file.name}:${i + 1} uses dvh + var() without @supports guard`,
+          ).toContain('@supports (height: 100dvh)')
+        } else {
+          // Plain dvh declaration must have an immediate vh fallback on the preceding line
+          const prevLine = lines[i - 1] ?? ''
+          expect(
+            prevLine,
+            `${file.name}:${i + 1} uses dvh without vh fallback`,
+          ).toContain(line.replace(/dvh/g, 'vh'))
+        }
+      }
+    }
   })
 })

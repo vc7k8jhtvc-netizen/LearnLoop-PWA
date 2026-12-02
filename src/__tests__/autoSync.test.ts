@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import { CloudSyncController } from '../hooks/useCloudSync'
 import { GitHubSyncError, RemotePlaintextError, isRetryableSyncError, type SyncResult } from '../lib/githubSync'
-import { clearProgressRecords, createEmptyProgress, type ClearProgressOptions } from '../lib/merge'
-import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
-import type { SyncableProgress } from '../types'
+import {
+  clearProgressRecords,
+  clearProgressRecordsUpTo,
+  createEmptyProgress,
+  mergeProgress,
+  type ClearProgressOptions,
+} from '../lib/merge'
+import { DEFAULT_LOCAL_SETTINGS, buildSyncTargetBinding } from '../lib/storage'
+import type { PendingCloudClear, SyncableProgress } from '../types'
 import {
   AUTO_SYNC_EDIT_DEBOUNCE_MS,
   AUTO_SYNC_EDIT_MAX_WAIT_MS,
@@ -734,5 +740,402 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
       { includeNotes: true },
     ])
     expect(progress.questionNotes['1']?.text).toBe('')
+  })
+
+  it('persists offline clear intent across reloads and wipes remote-only records on reconnect without resurrection (P1)', async () => {
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS }
+    let persistedClear: PendingCloudClear | null = null
+    let pendingClearUiState = false
+
+    let remoteSnapshot: SyncableProgress = {
+      schemaVersion: 1,
+      updatedAt: 3000,
+      activeRuns: {},
+      settledRuns: {
+        remote_only_run: {
+          id: 'remote_only_run',
+          subjectCode: 'fire_technical',
+          title: '远端独有轮次',
+          subtitle: '1题',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [
+            {
+              questionId: 1,
+              canonicalId: 1,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 1000,
+          settledAt: 2000,
+          updatedAt: 2000,
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {
+        '7': { canonicalId: 7, text: '远端独有笔记', updatedAt: 2500 },
+      },
+      starredQuestions: {
+        '7': { canonicalId: 7, starred: true, updatedAt: 2500 },
+      },
+    }
+
+    let offline = true
+    let localProgress = createEmptyProgress()
+
+    const firstController = new CloudSyncController({
+      getProgress: () => localProgress,
+      setProgress: (next) => {
+        localProgress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => offline,
+      isHiddenFn: () => false,
+      loadPendingCloudClearFn: async () => persistedClear,
+      savePendingCloudClearFn: async (intent) => {
+        persistedClear = intent
+      },
+      clearPendingCloudClearFn: async () => {
+        persistedClear = null
+      },
+      onPendingClearChange: (active) => {
+        pendingClearUiState = active
+      },
+    })
+
+    await firstController.registerPendingCloudClear(
+      { includeNotes: true, includeStarred: true },
+      5000,
+    )
+    expect(persistedClear).not.toBeNull()
+    expect(pendingClearUiState).toBe(true)
+
+    // Simulate closing app while offline and opening fresh session back online
+    offline = false
+    let rehydratedProgress = createEmptyProgress()
+    const reloadedController = new CloudSyncController({
+      getProgress: () => rehydratedProgress,
+      setProgress: (next) => {
+        rehydratedProgress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => offline,
+      isHiddenFn: () => false,
+      loadPendingCloudClearFn: async () => persistedClear,
+      savePendingCloudClearFn: async (intent) => {
+        persistedClear = intent
+      },
+      clearPendingCloudClearFn: async () => {
+        persistedClear = null
+      },
+      onPendingClearChange: (active) => {
+        pendingClearUiState = active
+      },
+      saveProgressFn: async () => undefined,
+      syncWithGitHubFn: async (local, _s, _c, opts): Promise<SyncResult> => {
+        if (opts?.clearOptions) {
+          const clearedRemote = clearProgressRecords(
+            remoteSnapshot,
+            opts.clearOptions,
+            opts.clearRequestedAt ?? 5000,
+          ).progress
+          const clearedLocal = clearProgressRecordsUpTo(
+            local,
+            opts.clearOptions,
+            opts.clearRequestedAt ?? 5000,
+          ).progress
+          remoteSnapshot = mergeProgress(clearedLocal, clearedRemote)
+        } else {
+          remoteSnapshot = mergeProgress(local, remoteSnapshot)
+        }
+        return {
+          progress: remoteSnapshot,
+          pulled: false,
+          pushed: true,
+          syncedAt: 6000,
+          summary: '已清除学习记录并加密同步至 GitHub 云端',
+        }
+      },
+    })
+    const scheduler = new AutoSyncScheduler({
+      isEnabled: () => true,
+      isOnline: () => true,
+      onTrigger: () => {},
+    })
+    reloadedController.attachScheduler(scheduler)
+    reloadedController.hydratePendingCloudClear(persistedClear)
+    expect(scheduler.isDirty()).toBe(true)
+
+    // Normal automatic sync (without explicit clearOptions) must honor persisted PendingCloudClear
+    await reloadedController.runSync(true)
+
+    expect(persistedClear).toBeNull()
+    expect(pendingClearUiState).toBe(false)
+    expect(rehydratedProgress.settledRuns).toEqual({})
+    expect(rehydratedProgress.questionNotes['7']?.text).toBe('')
+    expect(rehydratedProgress.starredQuestions?.['7']?.starred).toBe(false)
+    expect(remoteSnapshot.settledRuns).toEqual({})
+    expect(remoteSnapshot.questionNotes['7']?.text).toBe('')
+    expect(remoteSnapshot.starredQuestions?.['7']?.starred).toBe(false)
+    scheduler.dispose()
+  })
+
+  it('retains pending cloud clear when remote sync or local save fails, and clears only once both succeed', async () => {
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS }
+    let progress = createEmptyProgress()
+    let persistedClear: PendingCloudClear | null = {
+      target: buildSyncTargetBinding(settings)!,
+      includeNotes: true,
+      includeStarred: false,
+      requestedAt: 5000,
+    }
+    let failRemote = true
+    let failSave = false
+    const seenClearOpts: Array<ClearProgressOptions | undefined> = []
+
+    const controller = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      loadPendingCloudClearFn: async () => persistedClear,
+      savePendingCloudClearFn: async (intent) => {
+        persistedClear = intent
+      },
+      clearPendingCloudClearFn: async () => {
+        persistedClear = null
+      },
+      saveProgressFn: async () => {
+        if (failSave) throw new Error('QuotaExceededError')
+      },
+      syncWithGitHubFn: async (local, _s, _c, opts): Promise<SyncResult> => {
+        seenClearOpts.push(opts?.clearOptions)
+        if (failRemote) {
+          throw new GitHubSyncError('服务器暂时不可用', { status: 500, retryable: true })
+        }
+        return {
+          progress: local,
+          pulled: false,
+          pushed: true,
+          syncedAt: 7000,
+          summary: 'ok',
+        }
+      },
+    })
+    const scheduler = new AutoSyncScheduler({
+      isEnabled: () => true,
+      isOnline: () => true,
+      onTrigger: () => {},
+    })
+    controller.attachScheduler(scheduler)
+    controller.hydratePendingCloudClear(persistedClear)
+
+    // 1. Remote sync fails -> pending clear retained and scheduler stays dirty
+    await controller.runSync(true)
+    expect(persistedClear).not.toBeNull()
+    expect(scheduler.isDirty()).toBe(true)
+    expect(controller.getState().syncPending).toBe(true)
+
+    // 2. Remote sync succeeds, but local save fails -> pending clear STILL retained
+    failRemote = false
+    failSave = true
+    await controller.runSync(true)
+    expect(persistedClear).not.toBeNull()
+    expect(scheduler.isDirty()).toBe(true)
+
+    // 3. Both succeed -> pending clear removed
+    failSave = false
+    await controller.runSync(true)
+    expect(persistedClear).toBeNull()
+    expect(seenClearOpts).toEqual([
+      { includeNotes: true },
+      { includeNotes: true },
+      { includeNotes: true },
+    ])
+    scheduler.dispose()
+  })
+
+  it('binds pending cloud clear to exact target and avoids wiping a different repo while retrying on original target', async () => {
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const targetA = { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'RepoA' }
+    const targetB = { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'RepoB' }
+    let currentSettings = targetA
+    let progress = createEmptyProgress()
+    let persistedClear: PendingCloudClear | null = {
+      target: buildSyncTargetBinding(targetA)!,
+      includeNotes: true,
+      includeStarred: true,
+      requestedAt: 5000,
+    }
+    const calls: Array<{ repo: string; clearOptions?: ClearProgressOptions }> = []
+
+    const controller = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => currentSettings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      loadPendingCloudClearFn: async () => persistedClear,
+      savePendingCloudClearFn: async (intent) => {
+        persistedClear = intent
+      },
+      clearPendingCloudClearFn: async () => {
+        persistedClear = null
+      },
+      saveProgressFn: async () => undefined,
+      syncWithGitHubFn: async (local, s, _c, opts): Promise<SyncResult> => {
+        calls.push({ repo: s.githubRepo, clearOptions: opts?.clearOptions })
+        return {
+          progress: local,
+          pulled: false,
+          pushed: Boolean(opts?.clearOptions),
+          syncedAt: 8000,
+          summary: 'ok',
+        }
+      },
+    })
+    controller.hydratePendingCloudClear(persistedClear)
+
+    // Switch to RepoB -> must NOT apply RepoA's clear intent
+    currentSettings = targetB
+    controller.onSyncConfigChanged(true)
+    expect(controller.hasActivePendingCloudClear()).toBe(false)
+    await controller.runSync(true)
+    expect(calls[0]).toEqual({ repo: 'RepoB', clearOptions: undefined })
+    expect(persistedClear).not.toBeNull()
+
+    // Switch back to RepoA -> must apply RepoA's pending clear intent and clear it
+    currentSettings = targetA
+    controller.onSyncConfigChanged(true)
+    expect(controller.hasActivePendingCloudClear()).toBe(true)
+    await controller.runSync(true)
+    expect(calls[1]).toEqual({ repo: 'RepoA', clearOptions: { includeNotes: true, includeStarred: true } })
+    expect(persistedClear).toBeNull()
+  })
+
+  it('preserves post-clear offline local work while clearing older remote records, and enables auto-flush even when autoSyncOnSubmit is off', async () => {
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS, autoSyncOnSubmit: false }
+    let localProgress = makeNoteProgress(99, '清除后离线新建笔记', 8000)
+    const remoteProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 3000,
+      questionNotes: {
+        '7': { canonicalId: 7, text: '远端旧笔记', updatedAt: 2000 },
+      },
+    }
+    let persistedClear: PendingCloudClear | null = {
+      target: buildSyncTargetBinding(settings)!,
+      includeNotes: true,
+      includeStarred: false,
+      requestedAt: 5000,
+    }
+
+    vi.useFakeTimers()
+    try {
+      const triggered: AutoSyncTrigger[] = []
+      const controller = new CloudSyncController({
+        getProgress: () => localProgress,
+        setProgress: (next) => {
+          localProgress = next
+        },
+        getSettings: () => settings,
+        getCredentials: () => creds,
+        persistLastSyncedAt: () => true,
+        reconcileActiveRouteAfterMerge: () => {},
+        notify: () => {},
+        isOfflineFn: () => false,
+        isHiddenFn: () => false,
+        loadPendingCloudClearFn: async () => persistedClear,
+        savePendingCloudClearFn: async (intent) => {
+          persistedClear = intent
+        },
+        clearPendingCloudClearFn: async () => {
+          persistedClear = null
+        },
+        saveProgressFn: async () => undefined,
+        syncWithGitHubFn: async (local, _s, _c, opts): Promise<SyncResult> => {
+          const clearedRemote = clearProgressRecords(
+            remoteProgress,
+            opts!.clearOptions!,
+            opts!.clearRequestedAt!,
+          ).progress
+          const clearedLocal = clearProgressRecordsUpTo(
+            local,
+            opts!.clearOptions!,
+            opts!.clearRequestedAt!,
+          ).progress
+          return {
+            progress: mergeProgress(clearedLocal, clearedRemote),
+            pulled: false,
+            pushed: true,
+            syncedAt: 9000,
+            summary: 'ok',
+          }
+        },
+      })
+
+      const scheduler = new AutoSyncScheduler({
+        isEnabled: () => settings.autoSyncOnSubmit || controller.hasActivePendingCloudClear(),
+        isOnline: () => true,
+        onTrigger: (t) => {
+          triggered.push(t)
+          void controller.runSync(true, false, 0, t)
+        },
+      })
+      controller.attachScheduler(scheduler)
+      controller.hydratePendingCloudClear(persistedClear)
+
+      scheduler.onOnline()
+      vi.advanceTimersByTime(AUTO_SYNC_IMMEDIATE_DELAY_MS)
+      expect(triggered).toEqual(['online_reconnect'])
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(localProgress.questionNotes['7']?.text).toBe('')
+      expect(localProgress.questionNotes['99']?.text).toBe('清除后离线新建笔记')
+      expect(persistedClear).toBeNull()
+      scheduler.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -15,10 +15,31 @@ const IV_BYTES = 12
 const AES_GCM_TAG_BYTES = 16
 const AUTO_COMPRESS_MIN_BYTES = 512
 export const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024
+export const SYNC_PAYLOAD_WARN_BYTES = 8 * 1024 * 1024
+export const MAX_ENCRYPT_PLAINTEXT_BYTES = 24 * 1024 * 1024
+export const MAX_ENCRYPTED_ENVELOPE_BYTES = 16 * 1024 * 1024
 const MAX_UNCOMPRESSED_CIPHERTEXT_BYTES = MAX_DECOMPRESSED_BYTES + AES_GCM_TAG_BYTES
 const MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS =
   Math.ceil(MAX_UNCOMPRESSED_CIPHERTEXT_BYTES / 3) * 4
 const CACHE_KEY_SALT = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
+/** Formats a byte count into a human-readable B / KB / MB label. */
+export function formatByteSize(bytes: number): string {
+  const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0
+  if (safe < 1024) return `${Math.round(safe)} B`
+  if (safe < 1024 * 1024) return `${(safe / 1024).toFixed(1)} KB`
+  return `${(safe / (1024 * 1024)).toFixed(2)} MB`
+}
+
+/** Measures the exact UTF-8 byte length of any JSON-serializable payload. */
+export function measureUtf8JsonBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength
+}
+
+/** Measures the UTF-8 plaintext byte size of a SyncableProgress snapshot before compression/encryption. */
+export function measureProgressPlaintextBytes(progress: SyncableProgress): number {
+  return measureUtf8JsonBytes(progress)
+}
 
 export type PayloadCompression = 'none' | 'gzip'
 
@@ -285,6 +306,11 @@ export async function encryptProgress(
   cryptoObj.getRandomValues(iv)
 
   const encoded = new TextEncoder().encode(JSON.stringify(progress))
+  if (encoded.byteLength > MAX_ENCRYPT_PLAINTEXT_BYTES) {
+    throw new Error(
+      `待加密同步数据明文体积（${formatByteSize(encoded.byteLength)}）超出安全上限（24 MB），请先在「设置 → 历史轮次归档与保留」导出归档并精简早期记录后再同步`,
+    )
+  }
   const rawBytes = new Uint8Array(new ArrayBuffer(encoded.byteLength))
   rawBytes.set(encoded)
 

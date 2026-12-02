@@ -1,10 +1,12 @@
 import type { LocalSettings, SyncCredentials, SyncableProgress } from '../types'
 import {
+  MAX_ENCRYPTED_ENVELOPE_BYTES,
   MIN_SYNC_PASSPHRASE_LENGTH,
   base64ToBytes,
   bytesToBase64,
   decryptProgress,
   encryptProgress,
+  formatByteSize,
   hashPassphraseForCache,
   isEncryptedEnvelope,
   isValidSyncPassphrase,
@@ -13,6 +15,7 @@ import {
   type ClearProgressOptions,
   canonicalProgressFingerprint,
   clearProgressRecords,
+  clearProgressRecordsUpTo,
   cloneProgress,
   createEmptyProgress,
   mergeProgress,
@@ -32,6 +35,7 @@ export interface SyncOptions {
   allowPlaintextMigration?: boolean
   bypassCache?: boolean
   clearOptions?: ClearProgressOptions
+  clearRequestedAt?: number
 }
 
 export class RemotePlaintextError extends Error {
@@ -66,7 +70,7 @@ export class GitHubSyncError extends Error {
  * and eligible for automatic backoff retry, versus permanent (auth/passphrase/plaintext/config).
  */
 const PERMANENT_CRYPTO_ERROR_PATTERN =
-  /口令|密文|加密参数|加密数据|数据格式损坏|安全限制|不支持 Web Crypto|不支持 Gzip|密钥派生迭代次数/
+  /口令|密文|加密参数|加密数据|数据格式损坏|安全限制|安全上限|上传上限|不支持 Web Crypto|不支持 Gzip|密钥派生迭代次数/
 
 export function isRetryableSyncError(err: unknown): boolean {
   if (err instanceof RemotePlaintextError) return false
@@ -552,6 +556,13 @@ async function putRemoteProgress(
         })
   }
   const serialized = JSON.stringify(encryptedEnvelope, null, 2) + '\n'
+  const serializedBytes = new TextEncoder().encode(serialized).byteLength
+  if (serializedBytes > MAX_ENCRYPTED_ENVELOPE_BYTES) {
+    throw new GitHubSyncError(
+      `加密后的同步载荷体积（${formatByteSize(serializedBytes)}）超出单文件上传上限（16 MB），请先在「设置 → 历史轮次归档与保留」导出归档并精简早期记录后再同步`,
+      { retryable: false },
+    )
+  }
   const body: Record<string, unknown> = {
     message: `sync: encrypted progress ${formatBeijingTimestamp(now)}`,
     content: encodeUtf8Base64(serialized),
@@ -595,11 +606,37 @@ export async function syncWithGitHub(
       ...options,
       bypassCache: Boolean(options?.bypassCache || options?.clearOptions) || attempt > 0,
     })
-    const mergedRaw = mergeProgress(local, remoteState.progress)
     const now = Date.now()
-    const merged = options?.clearOptions
-      ? clearProgressRecords(mergedRaw, options.clearOptions, now).progress
-      : mergedRaw
+    let merged: SyncableProgress
+    if (options?.clearOptions) {
+      if (
+        typeof options.clearRequestedAt === 'number' &&
+        Number.isFinite(options.clearRequestedAt) &&
+        options.clearRequestedAt > 0
+      ) {
+        // Clear all remote records unconditionally (handling remote clock skew) while
+        // preserving post-clear offline edits made locally after clearRequestedAt.
+        const clearedRemote = clearProgressRecords(
+          remoteState.progress,
+          options.clearOptions,
+          options.clearRequestedAt,
+        ).progress
+        const clearedLocal = clearProgressRecordsUpTo(
+          local,
+          options.clearOptions,
+          options.clearRequestedAt,
+        ).progress
+        merged = mergeProgress(clearedLocal, clearedRemote)
+      } else {
+        merged = clearProgressRecords(
+          mergeProgress(local, remoteState.progress),
+          options.clearOptions,
+          now,
+        ).progress
+      }
+    } else {
+      merged = mergeProgress(local, remoteState.progress)
+    }
 
     const localCanonical = canonicalProgressFingerprint(local)
     const mergedCanonical = canonicalProgressFingerprint(merged)

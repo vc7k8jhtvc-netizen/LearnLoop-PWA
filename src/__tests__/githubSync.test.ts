@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
+import {
+  MAX_ENCRYPTED_ENVELOPE_BYTES,
+  encryptProgress,
+  isEncryptedEnvelope,
+} from '../lib/crypto'
 import {
   GitHubSyncError,
   RemotePlaintextError,
@@ -678,5 +682,108 @@ describe('githubSync integration', () => {
     })
     expect(second.pushed).toBe(false)
     expect(second.summary).toBe('本地与 GitHub 云端学习记录均已清空')
+  })
+
+  it('clears clock-skewed remote records while preserving post-clear local work when clearRequestedAt is set, and rejects oversized uploads non-retryably', async () => {
+    const skewedRemote: SyncableProgress = {
+      schemaVersion: 1,
+      updatedAt: 99_999_999,
+      activeRuns: {},
+      settledRuns: {},
+      deletedRunIds: {},
+      questionNotes: {
+        '7': { canonicalId: 7, text: '远端时钟超前笔记', updatedAt: 99_999_999 },
+      },
+      starredQuestions: {
+        '7': { canonicalId: 7, starred: true, updatedAt: 99_999_999 },
+      },
+    }
+    const remoteEnv = await encryptProgress(skewedRemote, TEST_CREDS.syncPassphrase, 10_000)
+    let uploadedPlaintext: SyncableProgress | null = null
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({
+            type: 'file',
+            sha: 'sha_skewed',
+            encoding: 'base64',
+            content: encodeUtf8Base64(JSON.stringify(remoteEnv)),
+          })
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          const body = JSON.parse(String(init?.body)) as { content: string }
+          const env = JSON.parse(decodeUtf8Base64(body.content))
+          const { decryptProgress } = await import('../lib/crypto')
+          uploadedPlaintext = await decryptProgress(env, TEST_CREDS.syncPassphrase)
+          return jsonResponse({ content: { sha: 'sha_after' } }, 200)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    const localPostClear: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 8000,
+      questionNotes: {
+        '88': { canonicalId: 88, text: '清除后新建笔记', updatedAt: 8000 },
+      },
+    }
+
+    const res = await syncWithGitHub(localPostClear, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
+      clearOptions: { includeNotes: true, includeStarred: true },
+      clearRequestedAt: 5000,
+    })
+
+    expect(res.pushed).toBe(true)
+    expect(uploadedPlaintext).not.toBeNull()
+    expect(res.progress.questionNotes['7']?.text).toBe('')
+    expect(res.progress.starredQuestions?.['7']?.starred).toBe(false)
+    expect(res.progress.questionNotes['88']?.text).toBe('清除后新建笔记')
+
+    // Rejects envelope exceeding MAX_ENCRYPTED_ENVELOPE_BYTES before PUT
+    vi.stubGlobal('CompressionStream', undefined)
+    const hugeUncompressed = createEmptyProgress()
+    // 13 MiB plaintext (< 24 MiB limit) produces ~17.3 MiB base64 v1 envelope (> 16 MiB limit)
+    hugeUncompressed.questionNotes['1'] = {
+      canonicalId: 1,
+      text: 'x'.repeat(13 * 1024 * 1024),
+      updatedAt: 1000,
+    }
+
+    let putAttempted = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({ message: 'Not Found' }, 404)
+        }
+        if (url.includes('/git/ref/heads/') && method === 'GET') {
+          return jsonResponse({ ref: 'refs/heads/sync' }, 200)
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          putAttempted = true
+          return jsonResponse({ content: { sha: 'never' } }, 200)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    expect(MAX_ENCRYPTED_ENVELOPE_BYTES).toBe(16 * 1024 * 1024)
+    let caught: unknown
+    try {
+      await syncWithGitHub(hugeUncompressed, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    } catch (err) {
+      caught = err
+    }
+    expect(putAttempted).toBe(false)
+    expect(caught).toBeInstanceOf(GitHubSyncError)
+    expect((caught as GitHubSyncError).retryable).toBe(false)
+    expect((caught as Error).message).toMatch(/上传上限|归档/)
   })
 })

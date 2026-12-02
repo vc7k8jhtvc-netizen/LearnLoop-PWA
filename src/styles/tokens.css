@@ -18,6 +18,7 @@
     radial-gradient(circle at 92% 8%, rgba(16, 185, 129, 0.065), transparent 40%);
   --surface: #ffffff;
   --surface-soft: #f0f3f9;
+  --surface-soft-subtle: #f7f9fc;
   --surface-hover: #e8edf7;
   --surface-glass: rgba(255, 255, 255, 0.86);
   --surface-dock: rgba(255, 255, 255, 0.92);
@@ -41,6 +42,7 @@
   --brand-grad: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%);
   --brand-soft: #eef2ff;
   --brand-border: #c7d2fe;
+  --focus-ring: rgba(79, 70, 229, 0.28);
   --brand-ink: #ffffff;
   --solid-ink: #ffffff;
   --brand-shadow: 0 6px 18px rgba(79, 70, 229, 0.22);
@@ -69,6 +71,7 @@
   --wrong: #b91c1c;
   --wrong-solid: #b91c1c;
   --wrong-bg: #fef2f2;
+  --wrong-bg-soft: #fef8f8;
   --wrong-border: #fecaca;
 
   --toast-success-bg: #ecfdf5;
@@ -77,6 +80,7 @@
 
   --omission: #b45309;
   --omission-bg: #fffbeb;
+  --omission-bg-soft: #fffdf5;
   --omission-border: #fde68a;
 
   /* Highlighter pen style for reverse stems */
@@ -118,6 +122,7 @@
     radial-gradient(circle at 90% 8%, rgba(20, 184, 166, 0.1), transparent 40%);
   --surface: #171e2e;
   --surface-soft: #1e273a;
+  --surface-soft-subtle: #1b2335;
   --surface-hover: #253047;
   --surface-glass: rgba(15, 20, 31, 0.84);
   --surface-dock: rgba(20, 26, 40, 0.92);
@@ -138,6 +143,7 @@
   --brand-grad: linear-gradient(135deg, #4f46e5 0%, #5b52f0 100%);
   --brand-soft: rgba(99, 102, 241, 0.17);
   --brand-border: rgba(129, 140, 248, 0.42);
+  --focus-ring: rgba(154, 166, 255, 0.28);
   --brand-ink: #ffffff;
   --solid-ink: #ffffff;
   --brand-shadow: 0 8px 20px rgba(79, 70, 229, 0.32);
@@ -163,6 +169,7 @@
   --wrong: #f87171;
   --wrong-solid: #b91c1c;
   --wrong-bg: rgba(239, 68, 68, 0.15);
+  --wrong-bg-soft: rgba(239, 68, 68, 0.09);
   --wrong-border: rgba(248, 113, 113, 0.38);
 
   --toast-success-bg: #102a24;
@@ -171,6 +178,7 @@
 
   --omission: #fbbf24;
   --omission-bg: rgba(245, 158, 11, 0.15);
+  --omission-bg-soft: rgba(245, 158, 11, 0.1);
   --omission-border: rgba(251, 191, 36, 0.36);
 
   --highlight-bg: rgba(250, 204, 21, 0.22);

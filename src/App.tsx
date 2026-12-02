@@ -17,6 +17,7 @@ import {
 import {
   DEFAULT_LOCAL_SETTINGS,
   acknowledgeProgressRevision,
+  loadPendingCloudClear,
   loadProgress,
   loadSettings,
   loadSyncCredentials,
@@ -182,10 +183,13 @@ export function App() {
     isOnline,
     syncing,
     syncError,
+    hasPendingCloudClear,
     syncConnected,
     syncVisualState,
     syncMeta,
     runSync,
+    hydratePendingCloudClear,
+    registerPendingCloudClear,
     onLocalProgressMutated,
     onExternalProgressReset,
     onSyncConfigChanged,
@@ -281,9 +285,10 @@ export function App() {
     async function hydrateLocal() {
       try {
         const storedSettings = await loadSettings()
-        const [storedProgress, storedCreds] = await Promise.all([
+        const [storedProgress, storedCreds, storedPendingClear] = await Promise.all([
           loadProgress(),
           loadSyncCredentials(),
+          loadPendingCloudClear(),
         ])
         if (cancelled) return
         progressRef.current = storedProgress
@@ -292,6 +297,7 @@ export function App() {
         setProgress(storedProgress)
         setSettings(storedSettings)
         setSyncCreds(storedCreds)
+        hydratePendingCloudClear(storedPendingClear)
         setHydrated(true)
       } catch (err) {
         if (cancelled) return
@@ -304,7 +310,7 @@ export function App() {
     return () => {
       cancelled = true
     }
-  }, [notify])
+  }, [hydratePendingCloudClear, notify])
 
   const {
     subjects,
@@ -447,6 +453,7 @@ export function App() {
     handleUpdatePromptTemplate,
     handleImportProgress,
     handleClearLearningRecords,
+    handleArchiveSettledRuns,
   } = useProgressActions({
     currentSubjectCode,
     packsRef,
@@ -460,8 +467,10 @@ export function App() {
 
   const handleClearProgress = useCallback(
     async (options: ClearProgressOptions): Promise<void> => {
-      const cleared = handleClearLearningRecords(options)
+      const now = Date.now()
+      const cleared = handleClearLearningRecords(options, now)
       if (syncConnected) {
+        await registerPendingCloudClear(options, now)
         if (isOnline) {
           await runSync(false, false, 0, undefined, { clearOptions: options })
         } else {
@@ -479,7 +488,14 @@ export function App() {
         notify('当前暂无可清除的学习记录', 'info')
       }
     },
-    [handleClearLearningRecords, isOnline, notify, runSync, syncConnected],
+    [
+      handleClearLearningRecords,
+      isOnline,
+      notify,
+      registerPendingCloudClear,
+      runSync,
+      syncConnected,
+    ],
   )
 
   const [statsNowMs, setStatsNowMs] = useState(() => Date.now())
@@ -757,6 +773,7 @@ export function App() {
           syncing={syncing}
           syncConnected={syncConnected}
           isOnline={isOnline}
+          hasPendingCloudClear={hasPendingCloudClear}
           syncVisualState={syncVisualState}
           swStatus={swStatus}
           onRetrySw={() => void handleRetrySw()}
@@ -767,6 +784,7 @@ export function App() {
           onUpdatePromptTemplate={handleUpdatePromptTemplate}
           onImportProgress={handleImportProgress}
           onClearProgress={handleClearProgress}
+          onArchiveSettledRuns={handleArchiveSettledRuns}
           onNotify={notify}
         />
       )}

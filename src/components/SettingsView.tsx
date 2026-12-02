@@ -22,6 +22,7 @@ interface Props {
   syncing: boolean
   syncConnected?: boolean
   isOnline?: boolean
+  hasPendingCloudClear?: boolean
   syncVisualState?: SyncVisualState
   swStatus?: SwStatus
   onRetrySw?: () => void
@@ -34,6 +35,7 @@ interface Props {
   onUpdatePromptTemplate: (text: string) => void
   onImportProgress: (imported: SyncableProgress) => void
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
+  onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -46,6 +48,7 @@ export function SettingsView({
   syncing,
   syncConnected = false,
   isOnline = true,
+  hasPendingCloudClear = false,
   syncVisualState,
   swStatus = { state: 'idle' },
   onRetrySw,
@@ -56,6 +59,7 @@ export function SettingsView({
   onUpdatePromptTemplate,
   onImportProgress,
   onClearProgress,
+  onArchiveSettledRuns,
   onNotify,
 }: Props) {
   return (
@@ -98,10 +102,12 @@ export function SettingsView({
         syncing={syncing}
         syncConnected={syncConnected}
         isOnline={isOnline}
+        hasPendingCloudClear={hasPendingCloudClear}
         onRetrySw={onRetrySw}
         onApplySwUpdate={onApplySwUpdate}
         onImportProgress={onImportProgress}
         onClearProgress={onClearProgress}
+        onArchiveSettledRuns={onArchiveSettledRuns}
         onNotify={onNotify}
       />
     </main>

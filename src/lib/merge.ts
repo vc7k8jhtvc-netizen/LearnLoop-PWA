@@ -395,16 +395,17 @@ export interface ClearProgressResult {
   changed: boolean
 }
 
-/**
- * Clears settled/active runs (recording deletion tombstones) and optionally wipes notes
- * and starred flags with bumped LWW timestamps so cloud sync propagates the deletion.
- */
-export function clearProgressRecords(
+function clearProgressRecordsInternal(
   progress: SyncableProgress,
-  options: ClearProgressOptions = {},
-  now = Date.now(),
+  options: ClearProgressOptions,
+  now: number,
+  cutoffTimestamp: number | null,
 ): ClearProgressResult {
   const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
+  const cutoff =
+    cutoffTimestamp === null
+      ? null
+      : Math.max(1, Math.floor(Number.isFinite(cutoffTimestamp) ? cutoffTimestamp : Date.now()))
   let clearedSettledCount = 0
   let clearedActiveCount = 0
   let clearedNoteCount = 0
@@ -420,10 +421,15 @@ export function clearProgressRecords(
     }
   }
 
+  const settledRuns: Record<string, SettledRun> = {}
   for (const runId of Object.keys(progress.settledRuns || {})) {
     if (!isSafeObjectKey(runId)) continue
     const run = getOwn(progress.settledRuns, runId)
     if (!run) continue
+    if (cutoff !== null && Number.isFinite(run.updatedAt) && run.updatedAt > cutoff) {
+      settledRuns[runId] = cloneSettledRun(run)
+      continue
+    }
     clearedSettledCount += 1
     changed = true
     deletedRunIds[runId] = Math.max(
@@ -433,10 +439,15 @@ export function clearProgressRecords(
     )
   }
 
+  const activeRuns: Record<string, ActiveRun> = {}
   for (const runId of Object.keys(progress.activeRuns || {})) {
     if (!isSafeObjectKey(runId)) continue
     const run = getOwn(progress.activeRuns, runId)
     if (!run) continue
+    if (cutoff !== null && Number.isFinite(run.updatedAt) && run.updatedAt > cutoff) {
+      activeRuns[runId] = cloneActiveRun(run)
+      continue
+    }
     clearedActiveCount += 1
     changed = true
     deletedRunIds[runId] = Math.max(
@@ -451,7 +462,9 @@ export function clearProgressRecords(
     if (!isSafeObjectKey(key)) continue
     const note = getOwn(progress.questionNotes, key)
     if (!note) continue
-    if (options.includeNotes && note.text.length > 0) {
+    const withinCutoff =
+      cutoff === null || !Number.isFinite(note.updatedAt) || note.updatedAt <= cutoff
+    if (options.includeNotes && note.text.length > 0 && withinCutoff) {
       if (note.text.trim().length > 0) {
         clearedNoteCount += 1
       }
@@ -474,7 +487,9 @@ export function clearProgressRecords(
     if (!isSafeObjectKey(key)) continue
     const star = getOwn(progress.starredQuestions, key)
     if (!star) continue
-    if (options.includeStarred && star.starred === true) {
+    const withinCutoff =
+      cutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= cutoff
+    if (options.includeStarred && star.starred === true && withinCutoff) {
       clearedStarredCount += 1
       changed = true
       starredQuestions[key] = {
@@ -506,8 +521,8 @@ export function clearProgressRecords(
     progress: {
       schemaVersion: 1,
       updatedAt: Math.max(progress.updatedAt || 0, effectiveNow),
-      activeRuns: {},
-      settledRuns: {},
+      activeRuns,
+      settledRuns,
       deletedRunIds,
       questionNotes,
       ...(hasStarred ? { starredQuestions } : {}),
@@ -519,6 +534,30 @@ export function clearProgressRecords(
     clearedStarredCount,
     changed: true,
   }
+}
+
+/**
+ * Clears settled/active runs (recording deletion tombstones) and optionally wipes notes
+ * and starred flags with bumped LWW timestamps so cloud sync propagates the deletion.
+ */
+export function clearProgressRecords(
+  progress: SyncableProgress,
+  options: ClearProgressOptions = {},
+  now = Date.now(),
+): ClearProgressResult {
+  return clearProgressRecordsInternal(progress, options, now, null)
+}
+
+/**
+ * Clears local runs/notes/starred flags updated at or before `cutoffTimestamp` while preserving
+ * newer offline mutations recorded after the user initiated the clear action.
+ */
+export function clearProgressRecordsUpTo(
+  progress: SyncableProgress,
+  options: ClearProgressOptions = {},
+  cutoffTimestamp = Date.now(),
+): ClearProgressResult {
+  return clearProgressRecordsInternal(progress, options, cutoffTimestamp, cutoffTimestamp)
 }
 
 /**

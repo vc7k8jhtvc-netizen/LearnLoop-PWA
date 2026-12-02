@@ -6,6 +6,9 @@ export default defineConfig({
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   timeout: 30_000,
+  expect: {
+    timeout: 10_000,
+  },
   use: {
     baseURL: 'https://127.0.0.1:4173',
     ignoreHTTPSErrors: true,

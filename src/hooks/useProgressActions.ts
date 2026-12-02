@@ -1,5 +1,6 @@
 import { useCallback } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
+import { pruneSettledRuns } from '../lib/historyArchive'
 import {
   type ClearProgressOptions,
   type ClearProgressResult,
@@ -705,7 +706,7 @@ export function useProgressActions({
   )
 
   const handleClearLearningRecords = useCallback(
-    (options: ClearProgressOptions = {}): ClearProgressResult => {
+    (options: ClearProgressOptions = {}, now = Date.now()): ClearProgressResult => {
       let result: ClearProgressResult = {
         progress: progressRef.current,
         clearedSettledCount: 0,
@@ -715,12 +716,25 @@ export function useProgressActions({
         changed: false,
       }
       commitProgress((prev) => {
-        result = clearProgressRecords(prev, options, Date.now())
+        result = clearProgressRecords(prev, options, now)
         return result.changed ? result.progress : prev
       })
       return result
     },
     [commitProgress, progressRef],
+  )
+
+  const handleArchiveSettledRuns = useCallback(
+    (runIds: readonly string[], now = Date.now()): number => {
+      let prunedCount = 0
+      commitProgress((prev) => {
+        const res = pruneSettledRuns(prev, runIds, now)
+        prunedCount = res.prunedCount
+        return prunedCount > 0 ? res.progress : prev
+      })
+      return prunedCount
+    },
+    [commitProgress],
   )
 
   return {
@@ -741,5 +755,6 @@ export function useProgressActions({
     handleUpdatePromptTemplate,
     handleImportProgress,
     handleClearLearningRecords,
+    handleArchiveSettledRuns,
   }
 }

@@ -1,12 +1,21 @@
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { formatByteSize } from '../../lib/crypto'
 import { downloadJsonFile, downloadTextFile } from '../../lib/download'
 import { buildNotesMarkdownHandbook, type HandbookScope } from '../../lib/exportNotes'
+import {
+  HISTORY_RETENTION_PRESETS,
+  type HistoryRetentionPresetId,
+  buildSettledRunArchive,
+  inspectProgressStorageHealth,
+  previewSettledRunArchive,
+} from '../../lib/historyArchive'
 import type { ClearProgressOptions } from '../../lib/merge'
 import { parseImportedBackupWithReport } from '../../lib/storage'
 import type { SwStatus } from '../../lib/swRegister'
 import type { ManifestSubject, SubjectPack, SyncableProgress } from '../../types'
 import {
   AlertTriangleIcon,
+  ChevronDownIcon,
   DownloadIcon,
   FileTextIcon,
   RefreshIcon,
@@ -22,10 +31,12 @@ interface Props {
   syncing?: boolean
   syncConnected?: boolean
   isOnline?: boolean
+  hasPendingCloudClear?: boolean
   onRetrySw?: () => void
   onApplySwUpdate?: () => void
   onImportProgress: (imported: SyncableProgress) => void
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
+  onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -47,10 +58,12 @@ export function LocalBackupCacheCard({
   syncing = false,
   syncConnected = false,
   isOnline = true,
+  hasPendingCloudClear = false,
   onRetrySw,
   onApplySwUpdate,
   onImportProgress,
   onClearProgress,
+  onArchiveSettledRuns,
   onNotify,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -59,6 +72,29 @@ export function LocalBackupCacheCard({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmChecked, setConfirmChecked] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [retentionPresetId, setRetentionPresetId] = useState<HistoryRetentionPresetId>('keep_100')
+
+  const storageHealth = useMemo(() => inspectProgressStorageHealth(progress), [progress])
+  const [archiveExpanded, setArchiveExpanded] = useState(() => storageHealth.status !== 'healthy')
+
+  useEffect(() => {
+    if (storageHealth.status !== 'healthy') {
+      setArchiveExpanded(true)
+    }
+  }, [storageHealth.status])
+
+  const selectedPolicy = useMemo(
+    () =>
+      (
+        HISTORY_RETENTION_PRESETS.find((preset) => preset.id === retentionPresetId) ??
+        HISTORY_RETENTION_PRESETS[0]
+      ).policy,
+    [retentionPresetId],
+  )
+  const archivePreview = useMemo(
+    () => previewSettledRunArchive(progress, selectedPolicy),
+    [progress, selectedPolicy],
+  )
 
   function handleExportBackup() {
     const payload = JSON.stringify(progress, null, 2) + '\n'
@@ -148,6 +184,29 @@ export function LocalBackupCacheCard({
     } finally {
       setClearing(false)
     }
+  }
+
+  function handleExportAndPruneArchive() {
+    const now = Date.now()
+    const result = buildSettledRunArchive(progress, selectedPolicy, now)
+    if (result.archivedRunIds.length === 0) {
+      onNotify('当前保留策略下暂无需要归档的早期轮次', 'info')
+      return
+    }
+    try {
+      downloadJsonFile(`learnloop-history-archive-${getBeijingStamp()}.json`, result.archiveJson)
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? `归档导出失败，未修改本地记录：${err.message}` : '归档导出失败，未修改本地记录',
+        'error',
+      )
+      return
+    }
+    const prunedCount = onArchiveSettledRuns(result.archivedRunIds, now)
+    onNotify(
+      `已导出并归档 ${prunedCount} 轮早期记录（释放约 ${formatByteSize(result.savedBytes)}，保留最近 ${result.keptRunCount} 轮）`,
+      'success',
+    )
   }
 
   return (
@@ -253,6 +312,76 @@ export function LocalBackupCacheCard({
         />
       </div>
 
+      <div className="archiveRetentionRow">
+        <div className="archiveHealthMeta">
+          <span>
+            同步载荷：<b>{formatByteSize(storageHealth.plaintextBytes)}</b> / 24 MB
+          </span>
+          <span
+            className={`statusPill ${
+              storageHealth.status === 'over_limit'
+                ? 'danger'
+                : storageHealth.status === 'warning'
+                  ? 'warn'
+                  : 'connected'
+            }`}
+          >
+            {storageHealth.status === 'over_limit'
+              ? '超出上限'
+              : storageHealth.status === 'warning'
+                ? '建议归档'
+                : '正常'}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="linkToggleBtn"
+          aria-expanded={archiveExpanded}
+          onClick={() => setArchiveExpanded((v) => !v)}
+        >
+          <span>历史轮次归档与保留</span>
+          <ChevronDownIcon size={14} className={archiveExpanded ? 'rotated' : undefined} />
+        </button>
+      </div>
+
+      {archiveExpanded && (
+        <div className="archiveRetentionPanel" role="region" aria-label="历史轮次归档与保留">
+          <div className="archiveSelectRow">
+            <label htmlFor="history-retention-policy">保留策略</label>
+            <select
+              id="history-retention-policy"
+              className="archivePolicySelect"
+              value={retentionPresetId}
+              onChange={(e) =>
+                setRetentionPresetId((e.target as HTMLSelectElement).value as HistoryRetentionPresetId)
+              }
+            >
+              {HISTORY_RETENTION_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="archivePreviewText">
+            {archivePreview.archivedRunCount > 0
+              ? `按当前策略将导出并归档 ${archivePreview.archivedRunCount} 轮早期记录（保留 ${archivePreview.keptRunCount} 轮），预计可精简载荷约 ${formatByteSize(archivePreview.estimatedSavedBytes)}（精简后约 ${formatByteSize(archivePreview.resultingPlaintextBytes)}）；题目笔记、收藏夹与未交卷草稿均完整保留。`
+              : `当前共 ${storageHealth.settledRunCount} 轮已结算记录，符合保留策略，暂无可归档的早期轮次。`}
+          </p>
+          <div className="settingsActions" style={{ marginTop: 0 }}>
+            <button
+              type="button"
+              className="btn sm soft"
+              disabled={archivePreview.archivedRunCount === 0}
+              onClick={handleExportAndPruneArchive}
+            >
+              <DownloadIcon size={14} />
+              <span>导出归档并精简记录</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="dangerZoneBox">
         <div className="dangerZoneHead">
           <div className="dangerZoneTitle">
@@ -271,6 +400,13 @@ export function LocalBackupCacheCard({
               : ' 已开启加密云同步（当前离线）：将先清除本机记录，恢复联网后自动同步清除 GitHub 云端对应记录。'
             : ' 当前未开启云同步，仅清除本机记录；若后续重新连接含旧数据的云端仓库，需在连接后再次执行清除。'}
         </p>
+
+        {hasPendingCloudClear && (
+          <div className="securityCallout" role="status">
+            <strong>待同步云端清除：</strong>
+            恢复联网或下次同步时将自动清除远端对应学习记录。
+          </div>
+        )}
 
         <div className="dangerZoneOptions">
           <label className="checkboxRow">

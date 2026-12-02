@@ -222,6 +222,20 @@ export interface SyncCredentials {
   syncPassphrase: string
 }
 
+export interface SyncTargetBinding {
+  owner: string
+  repo: string
+  branch: string
+  path: string
+}
+
+export interface PendingCloudClear {
+  target: SyncTargetBinding
+  includeNotes: boolean
+  includeStarred: boolean
+  requestedAt: number
+}
+
 export interface CanonicalQuestionStat {
   canonicalId: number
   attemptCount: number

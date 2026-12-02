@@ -1,4 +1,5 @@
 import type { LocalSettings } from '../types'
+import { HISTORY_ARCHIVE_FORMAT } from './historyArchive'
 import { isEnvelope, unwrapEnvelope } from './idbClient'
 import {
   type SanitizeReport,
@@ -53,11 +54,14 @@ function isPlainRecord(raw: unknown): raw is Record<string, unknown> {
 
 /**
  * Parses either a standard SyncableProgress backup, a StorageEnvelope wrapper,
- * or an ErrorBoundary recovery snapshot container into a sanitized report.
+ * a history archive export, or an ErrorBoundary recovery snapshot container into a sanitized report.
  */
 export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
   if (!isPlainRecord(raw)) {
     return sanitizeProgressWithReport(raw)
+  }
+  if (raw.format === HISTORY_ARCHIVE_FORMAT) {
+    return sanitizeProgressWithReport(raw.progress)
   }
   if ('schemaVersion' in raw) {
     return sanitizeProgressWithReport(raw)

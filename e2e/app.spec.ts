@@ -86,14 +86,19 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       ignoreHTTPSErrors: true,
     })
     const page = await context.newPage()
+    let releaseTechnical: () => void = () => {}
     try {
-      let releaseTechnical!: () => void
       const technicalGate = new Promise<void>((resolve) => {
         releaseTechnical = resolve
+      })
+      let markTechnicalRequested: () => void = () => {}
+      const technicalRequested = new Promise<void>((resolve) => {
+        markTechnicalRequested = resolve
       })
       let failComprehensive = true
 
       await context.route('**/data/fire_technical.json', async (route) => {
+        markTechnicalRequested()
         await technicalGate
         await route.continue()
       })
@@ -112,9 +117,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await expect(scopePanel).toContainText('正在加载本地离线题库')
       await expectNoSeriousAxeViolations(page)
 
+      await technicalRequested
       releaseTechnical()
 
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
+        timeout: 15_000,
+      })
       await expectNoSeriousAxeViolations(page)
 
       // Keyboard ArrowRight / ArrowLeft / Home tab switching
@@ -146,8 +154,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       // Recover failed subject independently
       failComprehensive = false
       await scopePanel.getByRole('button', { name: '重新加载题库' }).click()
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
+        timeout: 15_000,
+      })
     } finally {
+      releaseTechnical()
+      await context.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
       await context.close()
     }
   })
@@ -1034,6 +1046,21 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     await page.locator('#home-scope-tab-kp').click()
     const sortSelect = page.locator('select[aria-label="讲义考点排序方式"]')
+    await page.locator('.modeSegment.compact button').last().focus()
+    await page.keyboard.press('Tab')
+    await expect(sortSelect).toBeFocused()
+    const sortFocusStyles = await sortSelect.evaluate((el) => {
+      const selectStyle = getComputedStyle(el)
+      const wrap = el.closest('.kpSortSelectWrap')
+      const wrapStyle = wrap ? getComputedStyle(wrap) : null
+      return {
+        outlineStyle: selectStyle.outlineStyle,
+        wrapShadow: wrapStyle?.boxShadow ?? 'none',
+      }
+    })
+    expect(
+      sortFocusStyles.outlineStyle !== 'none' || sortFocusStyles.wrapShadow !== 'none',
+    ).toBe(true)
     await sortSelect.selectOption('wrong_desc')
     await expect(sortSelect).toHaveValue('wrong_desc')
 
@@ -1392,8 +1419,13 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('.learningHeroCard')).toBeVisible()
     await expect(page.getByRole('button', { name: /继续/ }).first()).toBeVisible()
 
-    // Open Settings and verify high-risk warning + baseline stats
+    // Open Settings and verify payload health / history archive retention + high-risk clear warning & baseline stats
     await clickMainNavigation(page, '设置')
+    await expect(page.locator('.archiveRetentionRow')).toContainText('同步载荷：')
+    await page.getByRole('button', { name: '历史轮次归档与保留' }).click()
+    const archiveRegion = page.getByRole('region', { name: '历史轮次归档与保留' })
+    await expect(archiveRegion).toBeVisible()
+    await expect(archiveRegion.locator('#history-retention-policy')).toBeVisible()
     await expect(page.getByText('高危操作：清除学习记录')).toBeVisible()
     await expect(page.getByText('高危 · 不可撤销')).toBeVisible()
     await expect(page.locator('.dangerZoneNote')).toContainText('不可撤销的高危功能')

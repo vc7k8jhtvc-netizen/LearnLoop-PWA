@@ -1,4 +1,12 @@
-import type { FontScale, LocalSettings, SyncCredentials, SyncableProgress, ThemeMode } from '../types'
+import type {
+  FontScale,
+  LocalSettings,
+  PendingCloudClear,
+  SyncCredentials,
+  SyncTargetBinding,
+  SyncableProgress,
+  ThemeMode,
+} from '../types'
 import { formatRecoverySnapshotJson, parseImportedBackupWithReport } from './backupSnapshot'
 import { normalizeSyncPassphrase } from './crypto'
 import {
@@ -26,11 +34,13 @@ export { parseImportedBackupWithReport }
 const PROGRESS_KEY = 'progress-v1'
 const SETTINGS_KEY = 'settings-v1'
 const SYNC_CREDS_KEY = 'sync-creds-v1'
+const PENDING_CLOUD_CLEAR_KEY = 'pending-cloud-clear-v1'
 
 export const THEME_LOCAL_KEY = 'learnloop:theme'
 export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
 export const SETTINGS_PREFS_LOCAL_KEY = 'learnloop:prefs-v1'
 const PROGRESS_LOCAL_KEY = `learnloop:${PROGRESS_KEY}`
+export const PENDING_CLOUD_CLEAR_LOCAL_KEY = 'learnloop:pending-cloud-clear-v1'
 export const PROGRESS_RESET_SIGNAL_KEY = 'learnloop:progress-reset-at'
 const DELETE_SENTINEL = Symbol('delete')
 const PROGRESS_CHANNEL_NAME = 'learnloop-progress-sync'
@@ -366,6 +376,81 @@ function sanitizeCredentials(raw: unknown): SyncCredentials {
   }
 }
 
+/**
+ * Normalizes the repository coordinates used to bind a persisted cloud-clear intent
+ * to the exact remote target where the clear was initiated.
+ */
+export function buildSyncTargetBinding(
+  settings: Pick<LocalSettings, 'githubOwner' | 'githubRepo' | 'githubBranch' | 'githubPath'>,
+): SyncTargetBinding | null {
+  const owner = typeof settings.githubOwner === 'string' ? settings.githubOwner.trim() : ''
+  const repo = typeof settings.githubRepo === 'string' ? settings.githubRepo.trim() : ''
+  const branch = typeof settings.githubBranch === 'string' ? settings.githubBranch.trim() : ''
+  const rawPath = typeof settings.githubPath === 'string' ? settings.githubPath.trim() : ''
+  const segments = rawPath.replace(/^\/+|\/+$/g, '').split('/')
+  if (!owner || !repo || !branch || segments.length === 0) return null
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) return null
+  return {
+    owner,
+    repo,
+    branch,
+    path: segments.join('/'),
+  }
+}
+
+/** Returns true when two sync target bindings refer to the same remote file. */
+export function isSameSyncTarget(a: SyncTargetBinding, b: SyncTargetBinding): boolean {
+  return a.owner === b.owner && a.repo === b.repo && a.branch === b.branch && a.path === b.path
+}
+
+/** Merges two pending cloud-clear intents, preserving flags when targeting the same file. */
+export function mergePendingCloudClear(
+  existing: PendingCloudClear | null,
+  incoming: PendingCloudClear,
+): PendingCloudClear {
+  if (existing && isSameSyncTarget(existing.target, incoming.target)) {
+    return {
+      target: incoming.target,
+      includeNotes: existing.includeNotes || incoming.includeNotes,
+      includeStarred: existing.includeStarred || incoming.includeStarred,
+      requestedAt: Math.max(existing.requestedAt, incoming.requestedAt),
+    }
+  }
+  return {
+    target: { ...incoming.target },
+    includeNotes: Boolean(incoming.includeNotes),
+    includeStarred: Boolean(incoming.includeStarred),
+    requestedAt: incoming.requestedAt,
+  }
+}
+
+/** Validates and normalizes an untrusted persisted PendingCloudClear record. */
+export function sanitizePendingCloudClear(raw: unknown): PendingCloudClear | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  if (!obj.target || typeof obj.target !== 'object' || Array.isArray(obj.target)) return null
+  const t = obj.target as Record<string, unknown>
+  const target = buildSyncTargetBinding({
+    githubOwner: typeof t.owner === 'string' ? t.owner : '',
+    githubRepo: typeof t.repo === 'string' ? t.repo : '',
+    githubBranch: typeof t.branch === 'string' ? t.branch : '',
+    githubPath: typeof t.path === 'string' ? t.path : '',
+  })
+  if (!target) return null
+  if (typeof obj.includeNotes !== 'boolean' || typeof obj.includeStarred !== 'boolean') {
+    return null
+  }
+  if (typeof obj.requestedAt !== 'number' || !Number.isFinite(obj.requestedAt) || obj.requestedAt <= 0) {
+    return null
+  }
+  return {
+    target,
+    includeNotes: obj.includeNotes,
+    includeStarred: obj.includeStarred,
+    requestedAt: Math.floor(obj.requestedAt),
+  }
+}
+
 function pickNewerCandidate<T>(
   candidates: Array<{
     data: T
@@ -510,6 +595,28 @@ async function flushWriteQueue(): Promise<void> {
             data: settings,
           }
           localSaved = writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, envelope)
+        } else if (key === PENDING_CLOUD_CLEAR_KEY) {
+          if (isDelete) {
+            if (typeof localStorage !== 'undefined') {
+              try {
+                localStorage.removeItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
+                localSaved = true
+              } catch {
+                // Ignore restricted storage
+              }
+            }
+          } else {
+            const intent = sanitizePendingCloudClear(latest.value)
+            if (intent) {
+              const envelope: StorageEnvelope<PendingCloudClear> = {
+                __v: 1,
+                revision,
+                savedAt: effectiveSavedAt,
+                data: intent,
+              }
+              localSaved = writeLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY, envelope)
+            }
+          }
         }
         // SYNC_CREDS_KEY is strictly IndexedDB-only and NEVER written to localStorage
 
@@ -520,11 +627,15 @@ async function flushWriteQueue(): Promise<void> {
               : idbSaved || localSaved
             : key === SETTINGS_KEY
               ? idbSaved || localSaved
-              : key === SYNC_CREDS_KEY
+              : key === PENDING_CLOUD_CLEAR_KEY
                 ? isDelete
                   ? idbSaved || idbUnavailable
+                  : idbSaved || localSaved
+                : key === SYNC_CREDS_KEY
+                  ? isDelete
+                    ? idbSaved || idbUnavailable
+                    : idbSaved
                   : idbSaved
-                : idbSaved
 
         if (!succeeded) {
           const detail =
@@ -661,6 +772,66 @@ export async function saveSyncCredentials(creds: SyncCredentials): Promise<void>
 
 export async function clearSyncCredentials(): Promise<void> {
   await enqueueWrite(SYNC_CREDS_KEY, DELETE_SENTINEL)
+}
+
+export async function loadPendingCloudClear(): Promise<PendingCloudClear | null> {
+  const candidates: Array<{
+    data: PendingCloudClear
+    revision: number
+    updatedAt: number
+    savedAt: number
+  }> = []
+
+  try {
+    const idbRaw = await idbGetRaw(PENDING_CLOUD_CLEAR_KEY)
+    const unwrapped = unwrapEnvelope<unknown>(idbRaw)
+    if (unwrapped) {
+      const valid = sanitizePendingCloudClear(unwrapped.data)
+      if (valid) {
+        candidates.push({
+          data: valid,
+          revision: unwrapped.revision,
+          updatedAt: valid.requestedAt,
+          savedAt: unwrapped.savedAt,
+        })
+      }
+    }
+  } catch {
+    // Fall back to localStorage mirror below
+  }
+
+  const localRaw = readLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY)
+  const localUnwrapped = unwrapEnvelope<unknown>(localRaw)
+  if (localUnwrapped) {
+    const valid = sanitizePendingCloudClear(localUnwrapped.data)
+    if (valid) {
+      candidates.push({
+        data: valid,
+        revision: localUnwrapped.revision,
+        updatedAt: valid.requestedAt,
+        savedAt: localUnwrapped.savedAt,
+      })
+    }
+  }
+
+  const winner = pickNewerCandidate(candidates)
+  if (winner) {
+    observeRevision(PENDING_CLOUD_CLEAR_KEY, winner.revision)
+    return winner.data
+  }
+  return null
+}
+
+export async function savePendingCloudClear(intent: PendingCloudClear): Promise<void> {
+  const clean = sanitizePendingCloudClear(intent)
+  if (!clean) {
+    throw new Error('无效的待清除云端同步意图')
+  }
+  await enqueueWrite(PENDING_CLOUD_CLEAR_KEY, clean)
+}
+
+export async function clearPendingCloudClear(): Promise<void> {
+  await enqueueWrite(PENDING_CLOUD_CLEAR_KEY, DELETE_SENTINEL)
 }
 
 export async function loadSettings(): Promise<LocalSettings> {

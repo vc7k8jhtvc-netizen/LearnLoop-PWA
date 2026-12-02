@@ -387,6 +387,15 @@ export class AutoSyncScheduler {
     this.clearAllTimers()
   }
 
+  /** Marks local sync state as dirty without starting or resetting debounce timers. */
+  markDirty(): void {
+    if (this.disposed) return
+    this.dirty = true
+    if (this.firstDirtyAt === null) {
+      this.firstDirtyAt = this.now()
+    }
+  }
+
   isDirty(): boolean {
     return this.dirty
   }

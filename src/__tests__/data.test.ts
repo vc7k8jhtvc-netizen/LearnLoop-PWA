@@ -151,4 +151,18 @@ describe('question bank and manifest integrity', () => {
       }
     }
   })
+
+  it('keeps README question bank baseline counts synchronized with manifest.json', () => {
+    const manifestPath = path.join(DATA_DIR, 'manifest.json')
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))
+    const readmeText = fs.readFileSync(path.resolve(__dirname, '../../README.md'), 'utf-8')
+
+    for (const sub of manifest.subjects) {
+      const isolatedCount = sub.questionCount - sub.eligibleCount
+      const expectedSummary = `《${sub.name}》（${sub.questionCount} 题，${sub.eligibleCount} 可出题 / ${isolatedCount} 题隔离，${sub.kpCount} 讲义考点）`
+      expect(readmeText, `README.md missing synced summary for ${sub.code}`).toContain(
+        expectedSummary,
+      )
+    }
+  })
 })

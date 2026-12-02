@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_PBKDF2_ITERATIONS,
   MAX_DECOMPRESSED_BYTES,
+  MAX_ENCRYPT_PLAINTEXT_BYTES,
   MAX_ITERATIONS,
   MIN_SYNC_PASSPHRASE_LENGTH,
   decryptProgress,
   encryptProgress,
+  formatByteSize,
   isEncryptedEnvelope,
+  measureProgressPlaintextBytes,
   normalizeSyncPassphrase,
 } from '../lib/crypto'
 import { gunzipWithLimit } from '../lib/gunzip'
@@ -280,5 +283,22 @@ describe('client-side progress encryption', () => {
     // Size limit exceeded rejected
     const bigGz = zlib.gzipSync(Buffer.from('x'.repeat(2048), 'utf8'))
     expect(() => gunzipWithLimit(bigGz, 512)).toThrow(/安全限制/)
+  })
+
+  it('rejects oversized plaintext payloads before encryption with actionable archive guidance and formats byte sizes', async () => {
+    expect(formatByteSize(512)).toBe('512 B')
+    expect(formatByteSize(2048)).toBe('2.0 KB')
+    expect(formatByteSize(3 * 1024 * 1024)).toBe('3.00 MB')
+
+    const oversized = createEmptyProgress()
+    oversized.questionNotes['1'] = {
+      canonicalId: 1,
+      text: 'a'.repeat(MAX_ENCRYPT_PLAINTEXT_BYTES + 1024),
+      updatedAt: 1000,
+    }
+    expect(measureProgressPlaintextBytes(oversized)).toBeGreaterThan(MAX_ENCRYPT_PLAINTEXT_BYTES)
+    await expect(encryptProgress(oversized, 'MySecretPass#2026', 10_000)).rejects.toThrow(
+      /安全上限.*归档/,
+    )
   })
 })

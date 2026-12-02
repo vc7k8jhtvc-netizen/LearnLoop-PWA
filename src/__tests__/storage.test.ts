@@ -3,18 +3,26 @@ import { createEmptyProgress } from '../lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   LEGACY_SETTINGS_LOCAL_KEY,
+  PENDING_CLOUD_CLEAR_LOCAL_KEY,
   PROGRESS_RESET_SIGNAL_KEY,
   SETTINGS_PREFS_LOCAL_KEY,
   THEME_LOCAL_KEY,
+  buildSyncTargetBinding,
+  clearPendingCloudClear,
   clearSyncCredentials,
   exportRawStorageSnapshot,
+  isSameSyncTarget,
+  loadPendingCloudClear,
   loadProgress,
   loadSettings,
   loadSyncCredentials,
+  mergePendingCloudClear,
   parseImportedBackupWithReport,
   resetProgressStorage,
   resetStorageStateForTests,
+  sanitizePendingCloudClear,
   sanitizeSettingsForStorage,
+  savePendingCloudClear,
   saveProgress,
   saveSettings,
   saveSyncCredentials,
@@ -1052,5 +1060,112 @@ describe('storage security and durability', () => {
         localProgress: null,
       }),
     ).toThrow(/不包含可导入/)
+  })
+
+  it('persists, merges, sanitizes, falls back, and clears target-bound PendingCloudClear intents', async () => {
+    const localStorageMock = createMockLocalStorage()
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('localStorage', localStorageMock)
+    vi.stubGlobal('indexedDB', mockIdb)
+
+    const targetA = buildSyncTargetBinding({
+      githubOwner: ' owner ',
+      githubRepo: ' repo ',
+      githubBranch: ' sync ',
+      githubPath: '/folder/progress.json/',
+    })
+    expect(targetA).toEqual({
+      owner: 'owner',
+      repo: 'repo',
+      branch: 'sync',
+      path: 'folder/progress.json',
+    })
+    expect(
+      buildSyncTargetBinding({
+        githubOwner: 'owner',
+        githubRepo: 'repo',
+        githubBranch: 'sync',
+        githubPath: '../secret.json',
+      }),
+    ).toBeNull()
+
+    const intentA = {
+      target: targetA!,
+      includeNotes: true,
+      includeStarred: false,
+      requestedAt: 10_000,
+    }
+    await savePendingCloudClear(intentA)
+    expect(await loadPendingCloudClear()).toEqual(intentA)
+    expect(localStorageMock.getItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)).toBeTruthy()
+
+    // Falls back to localStorage mirror when IndexedDB becomes unavailable
+    vi.stubGlobal('indexedDB', undefined)
+    expect(await loadPendingCloudClear()).toEqual(intentA)
+
+    // Picks newer revision across IDB and localStorage
+    vi.stubGlobal('indexedDB', mockIdb)
+    localStorageMock.setItem(
+      PENDING_CLOUD_CLEAR_LOCAL_KEY,
+      JSON.stringify({
+        __v: 1,
+        revision: 99,
+        savedAt: 20_000,
+        data: {
+          target: targetA!,
+          includeNotes: true,
+          includeStarred: true,
+          requestedAt: 20_000,
+        },
+      }),
+    )
+    const newer = await loadPendingCloudClear()
+    expect(newer?.includeStarred).toBe(true)
+    expect(newer?.requestedAt).toBe(20_000)
+
+    // Merging same target accumulates flags; different target replaces
+    const mergedSame = mergePendingCloudClear(intentA, {
+      target: targetA!,
+      includeNotes: false,
+      includeStarred: true,
+      requestedAt: 15_000,
+    })
+    expect(mergedSame).toEqual({
+      target: targetA!,
+      includeNotes: true,
+      includeStarred: true,
+      requestedAt: 15_000,
+    })
+    const targetB = buildSyncTargetBinding({
+      githubOwner: 'owner',
+      githubRepo: 'other',
+      githubBranch: 'sync',
+      githubPath: 'progress.json',
+    })!
+    expect(isSameSyncTarget(targetA!, targetB)).toBe(false)
+    expect(
+      mergePendingCloudClear(intentA, {
+        target: targetB,
+        includeNotes: false,
+        includeStarred: false,
+        requestedAt: 30_000,
+      }).includeNotes,
+    ).toBe(false)
+
+    // Invalid payloads are rejected safely
+    expect(sanitizePendingCloudClear({ target: { owner: 'a' } })).toBeNull()
+    await expect(
+      savePendingCloudClear({
+        target: { owner: '', repo: 'r', branch: 'b', path: 'p' },
+        includeNotes: false,
+        includeStarred: false,
+        requestedAt: 1000,
+      }),
+    ).rejects.toThrow(/无效/)
+
+    // Clearing removes both IDB and localStorage entries
+    await clearPendingCloudClear()
+    expect(await loadPendingCloudClear()).toBeNull()
+    expect(localStorageMock.getItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)).toBeNull()
   })
 })
