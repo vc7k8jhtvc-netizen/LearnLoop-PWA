@@ -32,8 +32,8 @@
    - GitHub Fine-grained PAT 与加密口令（`SyncCredentials`）**仅保存于本机 IndexedDB 专属键 `sync-creds-v1`**（一次填写长期免重输、不随本地备份导出），严禁写入 `localStorage`；无 IndexedDB 或隐私模式拦截（`SecurityError` / `InvalidStateError`）下写入非空密钥将显式拒绝且不更新内存已解锁状态，而不含密钥的非敏感 `LocalSettings` 经 `sanitizeSettingsForStorage` 白名单过滤后同步落盘至 `localStorage['learnloop:prefs-v1']` 作为真实回退（仅双端均失败时显式报错）；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除历史遗留的 `localStorage['learnloop:settings-v1']`，并将旧版 IndexedDB `settings-v1` 中的 `githubToken` 自动迁移至 `sync-creds-v1` 后净化原记录。
    - [index.html](../index.html) 启用严格 CSP（移除所有内联脚本，外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src 'self' https://api.github.com`）与 `Referrer-Policy: no-referrer`。
 4. **本地耐久存储、跨标签页同步与防抖队列**：[storage.ts](../src/lib/storage.ts) 缓存单实例 `IDBDatabase` Promise、使用按 key 合并的串行写入队列、分离「跨页观察版本（`revisionsByKey`）」与「本页已采纳进度版本（`appliedProgressRevision` / `acknowledgeProgressRevision`）」，并在单事务 `readwrite` 内基于真实已采纳版本执行 read-merge-write 与 `progressResetEpoch` 防回写（外合并结果返回 `mergedExternal` 由 [App.tsx](../src/App.tsx) 采纳并确认修订号），并通过带 per-tab `senderId` 的 `BroadcastChannel` + `storage` 事件同步跨标签页 `update` 与 `reset` 事件；同时 `exportRawStorageSnapshot` 标记 `format: 'learnloop-recovery-snapshot'`，并由 `parseImportedBackupWithReport` 与 [SettingsView.tsx](../src/components/SettingsView.tsx) 支持直接无损导入崩溃恢复备份；刷题笔记在 [PracticeView.tsx](../src/components/PracticeView.tsx) 采用本地即时状态 + 350ms 防抖落盘（切题/交卷/失焦/卸载/捕获阶段 `visibilitychange`/`pagehide` 自动 flush），双端持久化均失败时向用户明确报错，且所有本地变更均通过 `commitProgress` 自动接入云端防抖同步调度。
-5. **清爽学院风双主题与多端响应式布局**：
-   - 默认启用清爽日间柔白画布，支持一键切换护眼深海靛灰暗夜模式（主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`），全站常规与悬浮 Toast 语义色均满足 WCAG AA（≥ 4.5:1）；样式层避免未受保护的 `color-mix()`（统一由 [tokens.css](../src/styles/tokens.css) 语义令牌承载），并对 `100dvh` 声明统一提供 `100vh` 回退（含 `calc(...var(--safe-top))` 的 `@supports (height: 100dvh)` 保护），确保严格符合 Chrome/Edge 94+ 与 Safari/iOS 15.4+ 基线。
+5. **「纸上习卷」温暖纸质感双主题与多端响应式布局**：
+   - 默认启用「暖纸日间」宣纸质感画布（`#f4efe4` / `#fffcf5`），支持一键切换「夜读暗色」暖褐灯影暗调（`#17140f` / `#211d17`，主题偏好在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`）；采用「衬线标题/题干（`--font-serif`）+ 无衬线界面控件（`--font-sans`）」双重排版层次，搭配朱砂印章品牌识别、双细线卷头、底划线分段导航、试卷虚线分隔、圆形答题卡选项编号与横线笔记区交互，全站常规与悬浮 Toast 语义色均满足 WCAG AA（≥ 4.5:1）；样式层避免未受保护的 `color-mix()`（统一由 [tokens.css](../src/styles/tokens.css) 语义令牌承载），并对 `100dvh` 声明统一提供 `100vh` 回退（含 `calc(...var(--safe-top))` 的 `@supports (height: 100dvh)` 保护），确保严格符合 Chrome/Edge 94+ 与 Safari/iOS 15.4+ 基线。
    - 主导航断点 `768px`：`< 768px` 为原生底部毛玻璃 `TabBar`（顶栏 `.topbar` 采用 `position: relative` 随页面自然滚动，避免移动窄屏下吸顶遮挡下方触控控件）；`>= 768px` 为居中胶囊式顶栏（`.topbar` 恢复 `position: sticky`）+ 右侧会话同步与主题切换按钮（均满足触控尺寸与对比度）；`html` 配置 `scroll-padding-top`/`scroll-padding-bottom` 保护自动滚动留白。
    - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 模态题卡抽屉 + 切题 `window.scrollTo` 回顶；`>= 960px` 为左右分栏（切题重置 `.readingPane.scrollTop`）。
    - 交卷前核对：未结算练习的所有交卷入口先进入可逐题返回修改的摘要对话框，展示已答、留空和笔记统计；摘要不额外揭晓答案；原有「逐题看」核对流程不受影响。顶部进度条按已答题数计算，结算页标题区分错选、漏选及错漏混合，但持久化判分仍保持原有四态口径。
@@ -51,6 +51,24 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-02 13:06（UTC+8） · 「纸上习卷」温暖纸质感 UI 视觉重设计
+
+- **视觉体系与设计令牌重塑（[tokens.css](../src/styles/tokens.css)、[base.css](../src/styles/base.css)、[responsive.css](../src/styles/responsive.css)）**：
+  - 建立「纸上习卷」温暖纸质感双主题：日间「暖纸日间」（宣纸底 `#f4efe4` + 暖白纸面 `#fffcf5` + 微量纸纹噪声与暖褐边框）与夜间「夜读暗色」（暖褐灯影 `#17140f` / `#211d17`），主强调色转为靛青（`#2c4f7c` / `#a9bfe0`）配合朱砂印章（`--seal` / `--seal-solid`：日间 `#b23f28`，暗色文本 `#e57a62` 与印章实底 `#b5452d`），同步收紧卡片圆角体系（`8/12/16px`）。
+  - 引入衬线阅读字体栈 `--font-serif`（优先 `Noto Serif SC` / 思源宋体 / `Songti SC` / `STSong` / `STZhongsong` / `Georgia`）用于品牌标题、页面主标题、统计数字、历年真题标题、题干选项、成绩单与记录看板，保持高频按钮、筛选胶囊与元数据使用无衬线字体 `--font-sans`。
+  - 顶栏 `.brandMark` 重塑为微倾朱砂印章，桌面主导航改为书脊底划线激活样式，`.subjectSegBtn` 顶部增加朱砂细条高亮。
+- **首页、刷题页与设置页细节重做（[home.css](../src/styles/home.css)、[practice.css](../src/styles/practice.css)、[settings.css](../src/styles/settings.css)、[AppearancePreferencesCard.tsx](../src/components/settings/AppearancePreferencesCard.tsx)）**：
+  - 首页总览卡片顶部装饰条改为书卷双细线，学习模块栏（`.scopeSegmentBar`）由胶囊容器升级为底划线页签，历年真题年份标牌改为线框方印样式；调整展开项左缩进（`66px`）对齐。
+  - 刷题卡片增加考卷题元虚线分隔与朱砂大号题号，选项字母改为圆形填涂气泡（选中态加靛青左竖线强调），反选题高亮改为荧光笔下划线底色，答题卡已答格改为靛青实底（并保证桌面端悬停对比度），思考笔记输入区引入随内容滚动的横线笔记本格纹（`background-attachment: local`），抽屉与交卷摘要遮罩统一为暖褐半透明调。
+  - 更新 [AppearancePreferencesCard.tsx](../src/components/settings/AppearancePreferencesCard.tsx) 与主题色板缩略图（`.themeSwatch`）为「暖纸日间 / 夜读暗色」描述与色卡预览，并保留已有按钮 `aria-label` 与移动端大字号断点契约，避免破坏既有无障碍与回归定位。
+- **PWA 主题色与品牌图标刷新（[index.html](../index.html)、[manifest.webmanifest](../public/manifest.webmanifest)、[theme-init.js](../public/theme-init.js)、[App.tsx](../src/App.tsx)、[sw.test.ts](../src/__tests__/sw.test.ts)、[icon.svg](../public/icons/icon.svg)）**：
+  - 同步 `theme-color`、`manifest.webmanifest` 与运行时状态栏主题色至 `#f4efe4` / `#17140f`，并更新 [sw.test.ts](../src/__tests__/sw.test.ts) 断言。
+  - 将 [icon.svg](../public/icons/icon.svg) 及 `public/icons/icon-192.png`、`icon-512.png`、`apple-touch-icon.png` 更新为朱砂印章书卷图标（PNG 采用全出血方底适配 `maskable` 与 iOS 主屏裁切）。
+- **验证记录**：
+  - Playwright + axe-core WCAG 2.0/2.1/2.2 A/AA 定向巡检（桌面明/暗双主题 首页真题/考点、设置、记录、逐题核对解析页 + `390×844` 移动端首页，共 11 项检查）：全部通过，0 项 violation（`serious/critical = 0`）。
+  - `npm test`：20 个测试文件 / 154 个用例全部通过。
+  - `npm run build`：`data:check`（1,200 题校验）、`tsc --noEmit`、`vite build`（76 modules，CSS `83.29 kB` / JS `327.72 kB`）全部通过。
 
 ### 2026-12-02 12:40（UTC+8） · 题库深度审计修复：13 道内容损坏题、解析与图片质量
 

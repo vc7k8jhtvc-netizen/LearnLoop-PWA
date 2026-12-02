@@ -56,9 +56,9 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             </span>
             <div className="themeChoiceText">
               <strong>
-                <SunIcon size={14} /> 清爽日间
+                <SunIcon size={14} /> 暖纸日间
               </strong>
-              <span>柔白学院画布，久读不累眼</span>
+              <span>温润宣纸底色与衬线排版，久读不累眼</span>
             </div>
           </button>
 
@@ -74,9 +74,9 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             </span>
             <div className="themeChoiceText">
               <strong>
-                <MoonIcon size={14} /> 护眼暗夜
+                <MoonIcon size={14} /> 夜读暗色
               </strong>
-              <span>柔和深海靛灰，夜间刷题不刺眼</span>
+              <span>暖褐灯影暗调，夜间刷题柔和不刺眼</span>
             </div>
           </button>
         </div>

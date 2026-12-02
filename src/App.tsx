@@ -95,7 +95,7 @@ export function App() {
   // Apply theme & reading font scale to document root (and PWA status bar)
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    const themeColor = theme === 'dark' ? '#0F141F' : '#f5f7fb'
+    const themeColor = theme === 'dark' ? '#17140f' : '#f4efe4'
     document.querySelectorAll('meta[name="theme-color"]').forEach((metaTheme) => {
       metaTheme.setAttribute('content', themeColor)
     })

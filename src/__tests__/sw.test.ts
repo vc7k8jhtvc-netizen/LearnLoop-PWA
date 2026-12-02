@@ -422,9 +422,9 @@ describe('service worker and CSP security configuration', () => {
     expect(html).toContain("script-src 'self'")
     expect(html).toContain("connect-src 'self' https://api.github.com")
     expect(html).toContain('name="referrer" content="no-referrer"')
-    expect(html).toContain('<meta name="theme-color" content="#f5f7fb" />')
+    expect(html).toContain('<meta name="theme-color" content="#f4efe4" />')
     expect(html).toContain(
-      '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A" />',
+      '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#17140f" />',
     )
     expect(html).toContain('<script src="./theme-init.js"></script>')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)

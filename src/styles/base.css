@@ -128,15 +128,27 @@ button:not(:disabled):active {
   flex-shrink: 0;
 }
 
+/* 朱砂印章 Vermilion seal mark */
 .brandMark {
+  position: relative;
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 12px;
-  background: var(--brand-grad);
+  border-radius: 7px;
+  background: var(--seal-solid);
   color: var(--solid-ink);
-  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12), 0 4px 10px -4px rgba(178, 63, 40, 0.55);
+  transform: rotate(-3deg);
+}
+
+.brandMark::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 4px;
+  pointer-events: none;
 }
 
 .brandText {
@@ -147,9 +159,10 @@ button:not(:disabled):active {
 }
 
 .brandName {
-  font-size: 16px;
-  font-weight: 760;
-  letter-spacing: -0.3px;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
   color: var(--ink);
 }
 
@@ -162,31 +175,44 @@ button:not(:disabled):active {
 
 .desktopNav {
   display: none;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface-soft);
+  align-items: stretch;
+  align-self: stretch;
+  gap: 6px;
 }
 
 .desktopNavItem {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-height: 36px;
-  padding: 0 16px;
-  border-radius: 999px;
-  font-size: 13.5px;
+  padding: 0 14px;
+  font-size: 14px;
   font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--muted);
-  transition: background 0.16s, color 0.16s, box-shadow 0.16s;
+  transition: color 0.16s;
+}
+
+.desktopNavItem::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--brand);
+  transform: scaleX(0);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .desktopNavItem.active {
-  background: var(--surface);
-  color: var(--brand);
-  box-shadow: var(--shadow-xs);
+  color: var(--ink);
+}
+
+.desktopNavItem.active::after {
+  transform: scaleX(1);
 }
 
 .topbarTools {
@@ -202,7 +228,7 @@ button:not(:disabled):active {
   width: 44px;
   height: 44px;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--ink-secondary);
   box-shadow: var(--shadow-xs);
@@ -212,7 +238,7 @@ button:not(:disabled):active {
 .iconToolBtn.sm {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .syncIconBtn {
@@ -374,9 +400,10 @@ button:not(:disabled):active {
 
 .pageTitle {
   margin: 0;
-  font-size: 22px;
-  font-weight: 760;
-  letter-spacing: -0.4px;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ink);
 }
 
@@ -419,9 +446,10 @@ button:not(:disabled):active {
 
 .sectionTitle {
   margin: 0;
-  font-size: 16.5px;
-  font-weight: 720;
-  letter-spacing: -0.25px;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .sectionSub {
@@ -440,7 +468,7 @@ button:not(:disabled):active {
   min-height: 42px;
   padding: 0 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 13px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--ink);
   font-size: 13.5px;
@@ -488,14 +516,14 @@ button:not(:disabled):active {
 .btn.sm {
   min-height: 36px;
   padding: 0 13px;
-  border-radius: 11px;
+  border-radius: 8px;
   font-size: 12.5px;
 }
 
 .btn.lg {
   min-height: 48px;
   padding: 0 20px;
-  border-radius: 15px;
+  border-radius: 8px;
   font-size: 14.5px;
 }
 
@@ -546,7 +574,8 @@ button:not(:disabled):active {
 .modeSegment {
   display: inline-flex;
   padding: 3px;
-  border-radius: 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
   background: var(--surface-soft);
   gap: 2px;
   flex-shrink: 0;
@@ -558,7 +587,7 @@ button:not(:disabled):active {
   gap: 5px;
   min-height: 30px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 620;
   color: var(--muted);
@@ -663,7 +692,7 @@ button:not(:disabled):active {
   gap: 6px;
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--surface-soft);
   margin-bottom: 16px;
 }
@@ -674,19 +703,21 @@ button:not(:disabled):active {
   align-items: flex-start;
   gap: 2px;
   padding: 11px 14px;
-  border-radius: 13px;
+  border-radius: 10px;
   text-align: left;
   transition: background 0.18s, box-shadow 0.18s, transform 0.12s;
 }
 
 .subjectSegBtn.active {
   background: var(--surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-card), inset 0 2px 0 var(--seal);
 }
 
 .subjectSegTitle {
-  font-size: 14.5px;
-  font-weight: 720;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--muted);
 }
 
