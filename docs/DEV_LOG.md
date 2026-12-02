@@ -52,7 +52,19 @@
 
 ## 迭代记录
 
-### 2026-12-02 23:00（UTC+8） · Step 2：结构化错因全站闭环、讲义规范表「数字挖空」背诵与文档同步
+### 2026-12-02 23:32（UTC+8） · 修复讲义直达按钮 WCAG 2.5.3（`label-content-name-mismatch`）无障碍门禁报错
+
+- **问题根因**：
+  - GitHub Actions CI（run `46909939173`）在 Chromium E2E 用例 11 的历史诊断看板触发 axe-core `label-content-name-mismatch`（serious）：[HistoryDiagnosticsPanel.tsx](../src/components/history/HistoryDiagnosticsPanel.tsx) 中 `.kpLectureInlineBtn` 可见文字为「看讲义」，但 `aria-label` 写为 `查看 ${entry.kp.title} 讲义`，未包含连续可见文本「看讲义」。
+  - 顺带全站巡检所有带 `aria-label` 的按钮，发现 [KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 中纯讲义零真题行亦存在同类隐患：`.kpSelectBtn.lectureOnly` 用 `aria-label` 覆盖了内部大纲与页码可见文本；`.kpLectureBtn` 在无真题时可见文字为「阅读讲义」但 `aria-label` 仍为 `查看 ${kp.title} 讲义`。
+- **修复与回归守护**：
+  - [HistoryDiagnosticsPanel.tsx](../src/components/history/HistoryDiagnosticsPanel.tsx)：将 `.kpLectureInlineBtn` 的 `aria-label` 调整为 `` `看讲义：${entry.kp.title}` ``。
+  - [KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx)：移除 `.kpSelectBtn.lectureOnly` 覆盖性 `aria-label`（改为 `title`，与可刷题行保持一致以可见内容作为无障碍名称），并将 `.kpLectureBtn` 的 `aria-label` 按状态对齐为 `` hasQuestions ? `查看 ${kp.title} 讲义` : `阅读讲义：${kp.title}` ``。
+  - [e2e/app.spec.ts](../e2e/app.spec.ts)：在用例 11 切出纯讲义零真题行 `.kpRow.lectureOnlyRow` 后补充 `expectNoSeriousAxeViolations(page)` 回归守卫。
+- **验证记录**：
+  - `npm run typecheck`、`npm test`（23 个测试文件 / 181 个用例）、`npm run build`（`data:check` + `tsc --noEmit` + `vite build`）全部通过。
+
+### 2026-12-02 23:00（UTC+8） · Step 2：结构化错因全站闭环、讲义规范表「数字挖空」背诵与文档同步（`72dca21`）
 
 - **统一结构化错因聚合（[mistakeAnnotations.ts](../src/lib/mistakeAnnotations.ts)、[exportNotes.ts](../src/lib/exportNotes.ts)）**：
   - 新增 `buildCanonicalMistakeAnnotations(pack, runs)`、`getMistakeReasonLabel`、`getMistakeReasonShortLabel`，按 `(updatedAt || settledAt, settledAt, run.id)` 为每道题确定性取最新 `MistakeAnnotation`（忽略未标注的旧/新轮次，且完整尊重用户显式清空 `reasons: [], note: ''` 后的最新状态）。

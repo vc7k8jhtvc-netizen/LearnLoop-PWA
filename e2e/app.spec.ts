@@ -1118,6 +1118,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       .getByRole('button', { name: '第一篇 消防基础知识' })
       .click()
     await expect(page.locator('.kpRow.lectureOnlyRow').first()).toContainText('暂无近6年真题')
+    await expectNoSeriousAxeViolations(page)
 
     await page.locator('#home-scope-tab-bank').click()
     await expect(page.locator('[aria-label="错题细分筛选"]')).toBeVisible()

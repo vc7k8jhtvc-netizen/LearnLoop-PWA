@@ -300,7 +300,7 @@ export function HistoryDiagnosticsPanel({
                     <button
                       type="button"
                       className="btn ghost sm kpLectureInlineBtn"
-                      aria-label={`查看 ${entry.kp.title} 讲义`}
+                      aria-label={`看讲义：${entry.kp.title}`}
                       onClick={(e) => onOpenWeakKpLecture(entry, e.currentTarget)}
                     >
                       <BookOpenIcon size={12} />

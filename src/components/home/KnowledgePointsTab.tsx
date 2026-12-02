@@ -363,7 +363,7 @@ export function KnowledgePointsTab({
                   <button
                     type="button"
                     className="kpSelectBtn lectureOnly"
-                    aria-label={`阅读 ${kp.title} 离线讲义`}
+                    title={`阅读 ${kp.title} 离线讲义`}
                     onClick={(e) => onOpenLecture?.(kp, e.currentTarget)}
                   >
                     <span className="kpCheck lectureOnlyIcon" aria-hidden="true">
@@ -377,7 +377,7 @@ export function KnowledgePointsTab({
                     <button
                       type="button"
                       className={`btn sm ${hasQuestions ? 'ghost' : 'soft'} kpLectureBtn`}
-                      aria-label={`查看 ${kp.title} 讲义`}
+                      aria-label={hasQuestions ? `查看 ${kp.title} 讲义` : `阅读讲义：${kp.title}`}
                       onClick={(e) => onOpenLecture(kp, e.currentTarget)}
                     >
                       <BookOpenIcon size={13} />
