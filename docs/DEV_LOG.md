@@ -40,7 +40,7 @@
 6. **确定性可交换合并、深度一致性校验、两步安全恢复与分桶离线冷启动**：
    - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker（含 `paperYear`/`isFullPaper`）保证 `merge(A, B) === merge(B, A)`，统一 `settledRuns` 墓碑判定为 `>=`，提供键序无关的 `canonicalProgressFingerprint` 供同步变更检测；`sanitizeProgressWithReport` 逐层深度校验并检查 `SettledRun` 题号集合/去重/计数与分值汇总、`SettledItem` 得分与 `outcome`/`selected` 一致性、`ActiveRun` 整数未越界索引与草稿键归属、拦截 `__proto__`/`constructor`/`prototype` 危险键并隔离损坏记录；顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 配合 [download.ts](../src/lib/download.ts) 提供严格两步安全恢复流程（导出失败立即中止重置并保持进度不变；导出后需用户勾选确认并二次确认影响范围方可执行清空）。
    - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包、计算 LF 归一化 `manifest.json` 哈希生成 `__DATA_STAMP__`、并通过 `computeAppShellBuildStamp` 对 `dist/assets/` 的 JS/CSS 产物及全部 `CORE_ASSETS` 静态壳文件（`index.html`、`manifest.webmanifest`、`theme-init.js` 与图标）联合求哈希生成 `__BUILD_STAMP__` 一并注入 [sw.js](../public/sw.js)；SW 将纯 App Shell（`CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__-__DATA_STAMP__'`）、`./data/manifest.json` + 题库包（`DATA_CACHE_NAME`）与 `./data/images/` 题图资源（`MEDIA_CACHE_NAME`，`learnloop-pwa-media-v1` 运行时 Cache-First + 200 条 FIFO 上限）彻底分桶，防止连续发版期活跃旧 SW 把新版 HTML 写入旧桶并与旧 `DATA_CACHE_NAME` 混配；导航采用基于 `CACHE_NAME` 的**版本化发布原子 Cache-First**，其余静态资源亦采用 Cache-First（全路径 `cache.match` 启用 `{ ignoreVary: true }` 规避 `crossorigin` 模块资源因 `Vary` 导致的离线 503，支持 `cache: 'reload'` 强制绕过缓存）；导航与静态资源缓存过滤 `res.redirected`、限定匹配范围至对应缓存桶，离线未命中统一返回 `503`，且仅清理自身 `learnloop-pwa-` 前缀缓存；[swRegister.ts](../src/lib/swRegister.ts) 以 `{ updateViaCache: 'none' }` 注册 SW、跟踪注册/安装与 `update_available` 状态，通过 [App.tsx](../src/App.tsx) 与 [SettingsView.tsx](../src/components/SettingsView.tsx) 提供非打扰升级入口与 `applyServiceWorkerUpdate` 平滑切换刷新，并在注册失败时明示「离线缓存不可用」。
-7. **不触发冗余 CI、最小权限、供应链固定与 E2E/axe 回归门禁**：[deploy.yml](../.github/workflows/deploy.yml) 监听 `main` 的 `push` / `pull_request` / `workflow_dispatch`（PR 仅执行校验不部署），顶层权限最小化为 `contents: read`（`pages: write` / `id-token: write` 仅授予 `deploy` job），核心 GitHub Actions 固定到不可变 commit SHA 并使用 `actions/cache@v4` 缓存 Playwright 浏览器；CI 依次执行 `npm audit --audit-level=high && npm audit --omit=dev --audit-level=moderate` 分级安全审计、覆盖 `src`/`vite.config.ts`/`playwright.config.ts`/`e2e` 的 `npm run typecheck`、`npm run data:check` 题库与索引校验、Vitest 单元测试、`npx vite build` 构建与由零依赖自签名 HTTPS 服务（[e2e-https-server.mjs](../scripts/e2e-https-server.mjs)）托管的 Playwright 桌面 Chromium + WebKit HTTPS + axe-core WCAG 2.0/2.1/2.2 A/AA 端到端回归测试（`15 条 × 2 端 = 30 项`，含用例内现代手机视口专项回归），本地 `npm run build` 同步串联 `npm run data:check && tsc --noEmit && vite build`。
+7. **不触发冗余 CI、最小权限、供应链固定与 E2E/axe 回归门禁**：[deploy.yml](../.github/workflows/deploy.yml) 监听 `main` 的 `push` / `pull_request` / `workflow_dispatch`（PR 仅执行校验不部署，并对 `docs/**`、`AGENTS.md`、`README.md` 配置 `paths-ignore` 跳过纯文档提交的冗余 CI 与重部署），顶层权限最小化为 `contents: read`（`pages: write` / `id-token: write` 仅授予 `deploy` job），核心 GitHub Actions 固定到不可变 commit SHA 并使用 `actions/cache@v4` 缓存 Playwright 浏览器；CI 依次执行 `npm audit --audit-level=high && npm audit --omit=dev --audit-level=moderate` 分级安全审计、覆盖 `src`/`vite.config.ts`/`playwright.config.ts`/`e2e` 的 `npm run typecheck`、`npm run data:check` 题库与索引校验、Vitest 单元测试、`npx vite build` 构建与由零依赖自签名 HTTPS 服务（[e2e-https-server.mjs](../scripts/e2e-https-server.mjs)）托管的 Playwright 桌面 Chromium + WebKit HTTPS + axe-core WCAG 2.0/2.1/2.2 A/AA 端到端回归测试（`15 条 × 2 端 = 30 项`，含用例内现代手机视口专项回归），本地 `npm run build` 同步串联 `npm run data:check && tsc --noEmit && vite build`。
 8. **v1.3/v1.4 进度兼容扩展、可见性计时、轻量间隔巩固与安全 Hash 返回**：
    - `DraftItem.flagged`、`SettledItem.flagged`、`ActiveRun.elapsedMs` / `timerLimitSec`、`SettledRun.elapsedMs` 与 `SyncableProgress.starredQuestions`（按 `updatedAt` + tie-breaker 执行可交换 LWW 合并）全部保持 `schemaVersion: 1` 向前/向后兼容，旧版本或空字段无痛合并。
    - [usePracticeTimer.ts](../src/hooks/usePracticeTimer.ts) 监听 `visibilitychange` / `pagehide` 在切后台时自动暂停并防抖落盘净耗时，真题整卷与 120 分随机模考（`scopeKind: 'mock'`）默认启用 `9000s`（150 分钟）温和倒计时（余 30m / 10m / 0m 柔和 Toast 提示，不强制收卷）。
@@ -51,6 +51,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-02 11:10（UTC+8） · 为 CI 工作流配置纯文档 `paths-ignore`
+
+- **工作流优化**：
+  - 在 [deploy.yml](../.github/workflows/deploy.yml) 的 `push` 与 `pull_request` 触发器下添加 `paths-ignore: ['docs/**', 'AGENTS.md', 'README.md']`，纯文档提交不再触发全量 Playwright CI 与 GitHub Pages 重部署；含源码/配置/题库改动或手动 `workflow_dispatch` 时仍正常执行全量门禁。
+- **验证记录**：
+  - 执行 `npm test; if ($LASTEXITCODE -eq 0) { npm run build }` 全部通过（20 文件 / 153 用例、`data:check` 1,200 题校验、`tsc --noEmit`、`vite build` 76 modules）。
 
 ### 2026-12-02 11:03（UTC+8） · 调整提交校验策略为仅 CI 运行 E2E（方案 A）
 
