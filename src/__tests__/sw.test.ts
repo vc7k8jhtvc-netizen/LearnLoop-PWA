@@ -12,16 +12,22 @@ function createMockSwHarness(
   opts?: {
     buildStamp?: string
     dataStamp?: string
+    mediaStamp?: string
+    mediaAssets?: string[]
     sharedCacheStore?: Map<string, Map<string, Response>>
   },
 ) {
   const buildStamp = opts?.buildStamp ?? '20261129000000'
   const dataStamp = opts?.dataStamp ?? 'abc123456789'
+  const mediaStamp = opts?.mediaStamp ?? 'v1'
+  const mediaAssets = opts?.mediaAssets ?? []
   const swSource = fs
     .readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
     .replace(/__BUILD_STAMP__/g, buildStamp)
     .replace(/__DATA_STAMP__/g, dataStamp)
+    .replace(/__MEDIA_STAMP__/g, mediaStamp)
     .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./data/fire_technical.json']))
+    .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
     .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./assets/index.js']))
 
   const cacheStore = opts?.sharedCacheStore ?? new Map<string, Map<string, Response>>()

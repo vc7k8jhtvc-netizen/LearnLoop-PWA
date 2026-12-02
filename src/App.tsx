@@ -24,6 +24,8 @@ import {
   loadSyncCredentials,
   requestPersistentStorage,
   sanitizeSettingsForStorage,
+  flushProgressMirrorSync,
+  hasPendingProgressWrite,
   saveProgress,
   saveSettings,
   saveSyncCredentials,
@@ -351,6 +353,24 @@ export function App() {
       window.location.reload()
     }
   }, [notify])
+
+  useEffect(() => {
+    const flushSyncOnHide = () => {
+      if (!hydratedRef.current || !hasPendingProgressWrite()) return
+      flushProgressMirrorSync(progressRef.current)
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushSyncOnHide()
+      }
+    }
+    window.addEventListener('pagehide', flushSyncOnHide)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flushSyncOnHide)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [])
 
   const commitProgress = useCallback(
     (

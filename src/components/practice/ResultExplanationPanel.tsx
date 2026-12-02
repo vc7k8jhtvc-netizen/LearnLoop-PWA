@@ -214,6 +214,7 @@ export function ResultExplanationPanel({
             '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'
           }
           imagePaths={currentQuestion.explanationImagePaths}
+          imageAltTexts={currentQuestion.explanationImageAltTexts}
         />
 
         {linkedKps.length > 0 && (

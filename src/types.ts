@@ -49,7 +49,9 @@ export interface Question {
   kpIds: number[]
   lectureRef?: QuestionLectureRef
   imagePaths?: string[]
+  imageAltTexts?: string[]
   explanationImagePaths?: string[]
+  explanationImageAltTexts?: string[]
   isolated?: boolean
   notice?: QuestionNotice
 }

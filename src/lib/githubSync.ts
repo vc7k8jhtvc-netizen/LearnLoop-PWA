@@ -1,5 +1,6 @@
 import type { LocalSettings, SyncCredentials, SyncableProgress } from '../types'
 import {
+  MAX_ENCRYPTED_ENVELOPE_B64_CHARS,
   MAX_ENCRYPTED_ENVELOPE_BYTES,
   MIN_SYNC_PASSPHRASE_LENGTH,
   base64ToBytes,
@@ -21,6 +22,7 @@ import {
   mergeProgress,
   sanitizeImportedProgress,
 } from './merge'
+import { normalizeStrictSyncPath } from './storage'
 
 export interface SyncResult {
   progress: SyncableProgress
@@ -131,19 +133,38 @@ function getMatchingRemoteCache(target: {
 }
 
 function normalizeGitHubPath(rawPath: string): string {
-  const normalized = rawPath
-    .trim()
-    .replace(/^\/+|\/+$/g, '')
-    .split('/')
-    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..')
-    .map(encodeURIComponent)
-    .join('/')
-  if (!normalized) {
-    throw new GitHubSyncError('同步文件路径无效，请填写相对路径（如 progress.json）', {
-      retryable: false,
-    })
+  const clean = normalizeStrictSyncPath(rawPath)
+  if (!clean) {
+    throw new GitHubSyncError(
+      '同步文件路径无效，请使用合法相对路径（禁止包含 .、..、空段、反斜杠或控制字符，如 progress.json）',
+      { retryable: false },
+    )
   }
-  return normalized
+  return clean.split('/').map(encodeURIComponent).join('/')
+}
+
+export function isMissingSha422Conflict(errorText?: string): boolean {
+  if (!errorText) return false
+  return /\bsha\b|wasn't supplied|already exists|does not match/i.test(errorText)
+}
+
+function assertRemotePayloadSizeWithinLimit(byteSize: number | undefined, label: string): void {
+  if (typeof byteSize === 'number' && Number.isFinite(byteSize) && byteSize > MAX_ENCRYPTED_ENVELOPE_BYTES) {
+    throw new GitHubSyncError(
+      `远端同步${label}体积（${formatByteSize(byteSize)}）超过安全上限（${formatByteSize(MAX_ENCRYPTED_ENVELOPE_BYTES)}），已拒绝解码以保护设备内存`,
+      { retryable: false },
+    )
+  }
+}
+
+function assertRemoteBase64WithinLimit(encoded: string): void {
+  const compactLength = encoded.replace(/\s+/g, '').length
+  if (compactLength > MAX_ENCRYPTED_ENVELOPE_B64_CHARS) {
+    throw new GitHubSyncError(
+      `远端同步文件 Base64 长度超过安全上限（${formatByteSize(MAX_ENCRYPTED_ENVELOPE_BYTES)}），已拒绝解码以保护设备内存`,
+      { retryable: false },
+    )
+  }
 }
 
 function encodeBranchRefPath(rawBranch: string): string {
@@ -415,7 +436,7 @@ async function fetchRemoteProgress(
   }
   const data = (rawResp && typeof rawResp === 'object'
     ? rawResp
-    : {}) as { sha?: string; content?: string; encoding?: string; type?: string }
+    : {}) as { sha?: string; content?: string; encoding?: string; type?: string; size?: number }
   if (data.type && data.type !== 'file') {
     throw new GitHubSyncError(
       `远端同步路径类型为 "${data.type}" 而非普通文件，请检查同步文件路径`,
@@ -437,8 +458,11 @@ async function fetchRemoteProgress(
     }
   }
 
+  assertRemotePayloadSizeWithinLimit(data.size, '文件')
+
   let rawText = ''
   if (typeof data.content === 'string' && data.encoding === 'base64') {
+    assertRemoteBase64WithinLimit(data.content)
     rawText = decodeUtf8Base64(data.content)
   } else if (data.sha) {
     const blobRes = await fetchWithTimeout(
@@ -458,14 +482,18 @@ async function fetchRemoteProgress(
         parseRetryAfterMs(blobRes.headers),
       )
     }
-    const blob = (await blobRes.json()) as { content?: string }
+    const blob = (await blobRes.json()) as { content?: string; size?: number }
+    assertRemotePayloadSizeWithinLimit(blob.size, ' Blob ')
     if (typeof blob.content !== 'string') {
       throw new GitHubSyncError('远端同步文件内容缺失，无法读取学习进度', { retryable: false })
     }
+    assertRemoteBase64WithinLimit(blob.content)
     rawText = decodeUtf8Base64(blob.content)
   } else {
     return { progress: createEmptyProgress(), sha: data.sha, wasPlaintext: false }
   }
+
+  assertRemotePayloadSizeWithinLimit(new TextEncoder().encode(rawText).byteLength, '解码内容')
 
   if (!rawText.trim()) {
     throw new GitHubSyncError('远端同步文件为空，无法解析学习进度', { retryable: false })
@@ -699,7 +727,9 @@ export async function syncWithGitHub(
       }
     }
 
-    const isRetryableConflict = put.status === 409 || (put.status === 422 && !remoteState.sha)
+    const isRetryableConflict =
+      put.status === 409 ||
+      (put.status === 422 && !remoteState.sha && isMissingSha422Conflict(put.errorText))
     const basePutError = createGitHubHttpError(
       put.status,
       put.errorText?.slice(0, 200),

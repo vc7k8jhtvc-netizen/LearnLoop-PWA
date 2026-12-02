@@ -1,7 +1,7 @@
 const CACHE_PREFIX = 'learnloop-pwa-'
 const CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__-__DATA_STAMP__'
 const DATA_CACHE_NAME = 'learnloop-pwa-data-__DATA_STAMP__'
-const MEDIA_CACHE_NAME = 'learnloop-pwa-media-v1'
+const MEDIA_CACHE_NAME = 'learnloop-pwa-media-__MEDIA_STAMP__'
 const MAX_MEDIA_CACHE_ENTRIES = 200
 const NAVIGATE_TIMEOUT_MS = 3500
 const CORE_ASSETS = [
@@ -16,6 +16,7 @@ const CORE_ASSETS = [
 ]
 const DATA_ASSETS = /*__DATA_ASSETS__*/ []
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
+const MEDIA_ASSETS = /*__MEDIA_ASSETS__*/ []
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 
 let trimMediaCacheInFlight = null
@@ -56,8 +57,10 @@ function resolveAssetUrl(asset) {
 async function fetchForPrecache(asset) {
   const req = new Request(resolveAssetUrl(asset), { cache: 'reload' })
   const res = await fetch(req)
-  if (!res.ok) {
-    throw new Error(`Precache failed for ${asset}: HTTP ${res.status}`)
+  if (!isCacheableResponse(res)) {
+    throw new Error(
+      `Precache rejected for ${asset}: status=${res ? res.status : 'none'}, type=${res ? res.type : 'none'}, redirected=${Boolean(res && res.redirected)}`,
+    )
   }
   return res
 }
@@ -123,7 +126,9 @@ async function precacheAppShell() {
 async function precacheDataPacks() {
   const targets = Array.from(new Set(['./data/manifest.json', ...DATA_ASSETS]))
   const dataCache = await caches.open(DATA_CACHE_NAME)
-  await Promise.all(
+  // Best-effort data precache so a transient single-pack network error never aborts App Shell install;
+  // packLoader.ts fetches and seeds any uncached pack on demand.
+  await Promise.allSettled(
     targets.map(async (asset) => {
       // Static same-origin public assets only; ignoreVary prevents Vary: Accept-Encoding misses
       const existing = await dataCache.match(asset, { ignoreVary: true })
@@ -135,11 +140,30 @@ async function precacheDataPacks() {
   )
 }
 
+async function precacheMediaAssets() {
+  if (!Array.isArray(MEDIA_ASSETS) || MEDIA_ASSETS.length === 0) return
+  const mediaCache = await caches.open(MEDIA_CACHE_NAME)
+  await Promise.allSettled(
+    MEDIA_ASSETS.map(async (asset) => {
+      const existing = await mediaCache.match(asset, { ignoreVary: true })
+      if (!existing) {
+        const res = await fetchForPrecache(asset)
+        await mediaCache.put(asset, res)
+      }
+    }),
+  )
+}
+
 self.addEventListener('message', (event) => {
   const data = event.data
   if (!data || typeof data !== 'object') return
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting()
+  } else if (data.type === 'PRECACHE_MEDIA') {
+    const p = precacheMediaAssets().catch(() => {})
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(p)
+    }
   } else if (data.type === 'EVICT_DATA_CACHE' && typeof data.url === 'string' && data.url) {
     const evictPromise = caches
       .open(DATA_CACHE_NAME)
@@ -180,7 +204,8 @@ self.addEventListener('activate', (event) => {
             .map((k) => caches.delete(k)),
         ),
       )
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(() => precacheMediaAssets()),
   )
 })
 

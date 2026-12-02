@@ -133,12 +133,19 @@ function broadcastProgressReset(): void {
 
 const pendingWrites = new Map<string, PendingWrite[]>()
 let writeLoopRunning = false
+let progressWriteInFlight = false
+
+/** Returns true when a progress write is queued or currently flushing to IndexedDB/localStorage. */
+export function hasPendingProgressWrite(): boolean {
+  return progressWriteInFlight || pendingWrites.has(PROGRESS_KEY)
+}
 
 function cancelPendingProgressWrites(): void {
   progressResetEpoch += 1
   revisionsByKey.delete(PROGRESS_KEY)
   appliedProgressRevision = 0
   hasAppliedProgressRevision = false
+  progressWriteInFlight = false
   const queuedProgress = pendingWrites.get(PROGRESS_KEY)
   if (queuedProgress) {
     pendingWrites.delete(PROGRESS_KEY)
@@ -380,21 +387,36 @@ function sanitizeCredentials(raw: unknown): SyncCredentials {
  * Normalizes the repository coordinates used to bind a persisted cloud-clear intent
  * to the exact remote target where the clear was initiated.
  */
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/
+
+/**
+ * Shared strict relative path validator for GitHub sync targets and cloud-clear bindings.
+ * Rejects empty segments, '.', '..', backslashes, and control characters instead of silently stripping them.
+ */
+export function normalizeStrictSyncPath(rawPath: string): string | null {
+  if (typeof rawPath !== 'string') return null
+  const trimmed = rawPath.trim()
+  if (!trimmed || trimmed.includes('\\') || CONTROL_CHAR_RE.test(trimmed)) return null
+  const stripped = trimmed.replace(/^\/+|\/+$/g, '')
+  if (!stripped) return null
+  const segments = stripped.split('/')
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) return null
+  return segments.join('/')
+}
+
 export function buildSyncTargetBinding(
   settings: Pick<LocalSettings, 'githubOwner' | 'githubRepo' | 'githubBranch' | 'githubPath'>,
 ): SyncTargetBinding | null {
   const owner = typeof settings.githubOwner === 'string' ? settings.githubOwner.trim() : ''
   const repo = typeof settings.githubRepo === 'string' ? settings.githubRepo.trim() : ''
   const branch = typeof settings.githubBranch === 'string' ? settings.githubBranch.trim() : ''
-  const rawPath = typeof settings.githubPath === 'string' ? settings.githubPath.trim() : ''
-  const segments = rawPath.replace(/^\/+|\/+$/g, '').split('/')
-  if (!owner || !repo || !branch || segments.length === 0) return null
-  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) return null
+  const normalizedPath = normalizeStrictSyncPath(settings.githubPath)
+  if (!owner || !repo || !branch || !normalizedPath) return null
   return {
     owner,
     repo,
     branch,
-    path: segments.join('/'),
+    path: normalizedPath,
   }
 }
 
@@ -468,17 +490,32 @@ function pickNewerCandidate<T>(
   return { data: candidates[0].data, revision: candidates[0].revision }
 }
 
+let activeResetPromise: Promise<void> | null = null
+
 async function flushWriteQueue(): Promise<void> {
   if (writeLoopRunning) return
   writeLoopRunning = true
-  try {
+  const loopPromise = (async () => {
+    if (activeResetPromise) {
+      try {
+        await activeResetPromise
+      } catch {
+        // Proceed with subsequent writes even if a prior reset threw
+      }
+    }
     while (pendingWrites.size > 0) {
       const entries = Array.from(pendingWrites.entries())
       pendingWrites.clear()
+      if (
+        entries.some(([k, b]) => k === PROGRESS_KEY && b[b.length - 1]?.value !== DELETE_SENTINEL)
+      ) {
+        progressWriteInFlight = true
+      }
       for (const [key, batch] of entries) {
         const latest = batch[batch.length - 1]
         const isDelete = latest.value === DELETE_SENTINEL
         if (key === PROGRESS_KEY && !isDelete && latest.epoch !== progressResetEpoch) {
+          progressWriteInFlight = false
           const err = new Error('本地进度已重置，已取消旧的待写入任务')
           for (const item of batch) item.reject(err)
           continue
@@ -532,6 +569,7 @@ async function flushWriteQueue(): Promise<void> {
               // Ignore best-effort cleanup failure
             }
           }
+          progressWriteInFlight = false
           const err = new Error('本地进度已重置，已取消旧的待写入任务')
           for (const item of batch) item.reject(err)
           continue
@@ -629,7 +667,7 @@ async function flushWriteQueue(): Promise<void> {
               ? idbSaved || localSaved
               : key === PENDING_CLOUD_CLEAR_KEY
                 ? isDelete
-                  ? idbSaved || idbUnavailable
+                  ? idbSaved || (idbUnavailable && (typeof localStorage === 'undefined' || localSaved))
                   : idbSaved || localSaved
                 : key === SYNC_CREDS_KEY
                   ? isDelete
@@ -672,10 +710,17 @@ async function flushWriteQueue(): Promise<void> {
               : { idbSaved, localSaved, revision }
           for (const item of batch) item.resolve(result)
         }
+        if (key === PROGRESS_KEY) {
+          progressWriteInFlight = false
+        }
       }
     }
+  })()
+  try {
+    await loopPromise
   } finally {
     writeLoopRunning = false
+    progressWriteInFlight = false
     if (pendingWrites.size > 0) {
       void flushWriteQueue()
     }
@@ -741,6 +786,48 @@ export async function loadProgress(): Promise<SyncableProgress> {
   appliedProgressRevision = 0
   hasAppliedProgressRevision = true
   return createEmptyProgress()
+}
+
+/**
+ * Synchronously flushes the latest progress snapshot into the localStorage mirror.
+ * Intended for pagehide / visibilitychange handlers where async IndexedDB transactions
+ * may be aborted by the browser before committing.
+ */
+export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
+  if (typeof localStorage === 'undefined' || activeResetPromise) return false
+  const prevObservedRev = revisionsByKey.get(PROGRESS_KEY) ?? 0
+  let effectiveProgress = progress
+  let mergedExternal = false
+  const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+  let nextRevision = bumpRevision(PROGRESS_KEY)
+  if (
+    existingLocal &&
+    (!hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)
+  ) {
+    const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
+    if (existingLocalProgress) {
+      effectiveProgress = mergeProgress(existingLocalProgress, progress)
+      mergedExternal = true
+    }
+    nextRevision = Math.max(existingLocal.revision + 1, nextRevision)
+    observeRevision(PROGRESS_KEY, nextRevision)
+  }
+  const envelope: StorageEnvelope<SyncableProgress> = {
+    __v: 1,
+    revision: nextRevision,
+    savedAt: Date.now(),
+    data: effectiveProgress,
+  }
+  const ok = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
+  if (
+    ok &&
+    !mergedExternal &&
+    hasAppliedProgressRevision &&
+    prevObservedRev <= appliedProgressRevision
+  ) {
+    appliedProgressRevision = nextRevision
+  }
+  return ok
 }
 
 export async function saveProgress(progress: SyncableProgress): Promise<SaveProgressResult> {
@@ -995,28 +1082,46 @@ export async function exportRawStorageSnapshot(): Promise<string> {
 
 export async function resetProgressStorage(): Promise<void> {
   cancelPendingProgressWrites()
-  if (hasIndexedDb()) {
-    try {
-      await idbDeleteRaw(PROGRESS_KEY)
-    } catch (err) {
-      if (!isIdbUnavailableError(err)) {
-        throw err
+  const prevReset = activeResetPromise
+  const runReset = (async () => {
+    if (prevReset) {
+      try {
+        await prevReset
+      } catch {
+        // Continue with latest reset
       }
     }
-  }
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(PROGRESS_RESET_SIGNAL_KEY, `${Date.now()}:${TAB_INSTANCE_ID}`)
-    } catch {
-      // Ignore restricted storage
+    if (hasIndexedDb()) {
+      try {
+        await idbDeleteRaw(PROGRESS_KEY)
+      } catch (err) {
+        if (!isIdbUnavailableError(err)) {
+          throw err
+        }
+      }
     }
-    try {
-      localStorage.removeItem(PROGRESS_LOCAL_KEY)
-    } catch {
-      // Ignore restricted storage
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(PROGRESS_RESET_SIGNAL_KEY, `${Date.now()}:${TAB_INSTANCE_ID}`)
+      } catch {
+        // Ignore restricted storage
+      }
+      try {
+        localStorage.removeItem(PROGRESS_LOCAL_KEY)
+      } catch {
+        // Ignore restricted storage
+      }
+    }
+    broadcastProgressReset()
+  })()
+  activeResetPromise = runReset
+  try {
+    await runReset
+  } finally {
+    if (activeResetPromise === runReset) {
+      activeResetPromise = null
     }
   }
-  broadcastProgressReset()
 }
 
 export function resetStorageStateForTests(): void {
@@ -1027,6 +1132,8 @@ export function resetStorageStateForTests(): void {
   progressResetEpoch = 0
   pendingWrites.clear()
   writeLoopRunning = false
+  progressWriteInFlight = false
+  activeResetPromise = null
   if (sharedBroadcastChannel) {
     try {
       sharedBroadcastChannel.close()

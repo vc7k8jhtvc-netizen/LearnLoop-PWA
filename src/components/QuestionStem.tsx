@@ -6,10 +6,16 @@ import { ImageLightbox } from './ImageLightbox'
 interface Props {
   stem: string
   imagePaths?: string[]
+  imageAltTexts?: string[]
   onOpenImage?: () => void
 }
 
-export const QuestionStem = memo(function QuestionStem({ stem, imagePaths, onOpenImage }: Props) {
+export const QuestionStem = memo(function QuestionStem({
+  stem,
+  imagePaths,
+  imageAltTexts,
+  onOpenImage,
+}: Props) {
   const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
     null,
   )
@@ -35,24 +41,27 @@ export const QuestionStem = memo(function QuestionStem({ stem, imagePaths, onOpe
       </p>
       {imagePaths && imagePaths.length > 0 && (
         <div className="stemImages">
-          {imagePaths.map((src, idx) => (
-            <button
-              key={idx}
-              type="button"
-              className="stemImageBtn"
-              aria-label={`放大查看题图 ${idx + 1}`}
-              onClick={(e) => {
-                onOpenImage?.()
-                setZoom({
-                  src,
-                  alt: `题图 ${idx + 1}`,
-                  triggerEl: e.currentTarget,
-                })
-              }}
-            >
-              <img src={src} alt={`题图 ${idx + 1}`} className="stemImage" loading="lazy" />
-            </button>
-          ))}
+          {imagePaths.map((src, idx) => {
+            const altText = imageAltTexts?.[idx]?.trim() || `题图 ${idx + 1}`
+            return (
+              <button
+                key={idx}
+                type="button"
+                className="stemImageBtn"
+                aria-label={`放大查看：${altText}`}
+                onClick={(e) => {
+                  onOpenImage?.()
+                  setZoom({
+                    src,
+                    alt: altText,
+                    triggerEl: e.currentTarget,
+                  })
+                }}
+              >
+                <img src={src} alt={altText} className="stemImage" loading="lazy" />
+              </button>
+            )
+          })}
         </div>
       )}
       {zoom && (

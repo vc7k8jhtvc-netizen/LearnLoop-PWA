@@ -36,6 +36,8 @@ import type {
   SyncableProgress,
 } from '../types'
 
+export const MAX_SYNC_CHAIN_DEPTH = 4
+
 function isNetworkOrAbortError(err: unknown): boolean {
   if (err instanceof TypeError) return true
   if (err instanceof Error && err.name === 'AbortError') return true
@@ -546,11 +548,12 @@ export class CloudSyncController {
       return
     }
     const queued = this.pendingResync
-    if (
+    const canChain =
       queued &&
+      chainDepth < MAX_SYNC_CHAIN_DEPTH &&
       ((syncSucceeded && (chainDepth < 1 || !queued.silent || Boolean(queued.clearOptions))) ||
         (cancelledByConfig && (!queued.silent || Boolean(queued.clearOptions))))
-    ) {
+    if (canChain && queued) {
       this.pendingResync = null
       await this.runSync(
         queued.silent,
@@ -560,6 +563,10 @@ export class CloudSyncController {
         queued.clearOptions ? { clearOptions: queued.clearOptions } : undefined,
       )
     } else {
+      if (queued && chainDepth >= MAX_SYNC_CHAIN_DEPTH) {
+        this.scheduler?.markDirty()
+        this.setSyncState({ syncPending: true })
+      }
       this.pendingResync = null
     }
   }
@@ -581,8 +588,15 @@ export class CloudSyncController {
     this.progressResetEpoch += 1
     this.pendingResync = null
     this.lastSyncedFingerprint = null
-    this.scheduler?.resetDirty()
-    this.setSyncState({ syncPending: false })
+    const hasActiveClear = this.hasActivePendingCloudClear()
+    this.deps.onPendingClearChange?.(hasActiveClear)
+    if (hasActiveClear) {
+      this.scheduler?.markDirty()
+      this.setSyncState({ syncPending: true })
+    } else {
+      this.scheduler?.resetDirty()
+      this.setSyncState({ syncPending: false })
+    }
   }
 
   onSyncConfigChanged(resetRemoteCache: boolean): void {

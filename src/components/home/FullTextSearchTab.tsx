@@ -659,6 +659,7 @@ export function FullTextSearchTab({
                             text={q.explanation.trim()}
                             highlightTokens={searchTokens}
                             imagePaths={q.explanationImagePaths}
+                            imageAltTexts={q.explanationImageAltTexts}
                           />
                         </div>
                       )}

@@ -81,6 +81,38 @@ const APP_SHELL_STATIC_FILES = [
 
 const TEXT_APP_SHELL_EXTS = new Set(['.html', '.js', '.webmanifest', '.svg'])
 
+export function collectMediaAssets(distDir: string): string[] {
+  const mediaDir = path.join(distDir, 'data', 'images')
+  if (!fs.existsSync(mediaDir)) return []
+  const collected: string[] = []
+  function walk(dir: string) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(fullPath)
+      } else if (entry.isFile()) {
+        const rel = path.relative(distDir, fullPath).replace(/\\/g, '/')
+        collected.push(`./${rel}`)
+      }
+    }
+  }
+  walk(mediaDir)
+  return collected.sort()
+}
+
+export function computeMediaStamp(distDir: string, mediaAssets: string[]): string {
+  if (mediaAssets.length === 0) return 'v1'
+  const hash = crypto.createHash('sha256')
+  for (const rel of mediaAssets) {
+    const clean = rel.replace(/^\.\//, '')
+    const abs = path.join(distDir, clean)
+    if (!fs.existsSync(abs)) continue
+    hash.update(`\n--media:${clean}\n`, 'utf-8')
+    hash.update(fs.readFileSync(abs))
+  }
+  return hash.digest('hex').slice(0, 12)
+}
+
 export function computeAppShellBuildStamp(distDir: string, buildAssets: string[]): string {
   const hash = crypto.createHash('sha256')
   hash.update(buildAssets.join('\n'), 'utf-8')
@@ -130,15 +162,19 @@ function stampServiceWorker(): Plugin {
         )
       }
 
-      // Deterministic build stamp derived from bundled asset list & all static app-shell files
+      // Deterministic build & media stamps derived from bundled assets and image bytes
       const buildStamp = computeAppShellBuildStamp(distDir, buildAssets)
+      const mediaAssets = collectMediaAssets(distDir)
+      const mediaStamp = computeMediaStamp(distDir, mediaAssets)
 
       let content = fs.readFileSync(swPath, 'utf-8')
       if (
         !content.includes('__BUILD_STAMP__') ||
         !content.includes('__DATA_STAMP__') ||
+        !content.includes('__MEDIA_STAMP__') ||
         !/\/\*__DATA_ASSETS__\*\/\s*\[\]/.test(content) ||
-        !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content)
+        !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content) ||
+        !/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/.test(content)
       ) {
         throw new Error(`${swPath} is missing expected build injection placeholders`)
       }
@@ -146,8 +182,10 @@ function stampServiceWorker(): Plugin {
       content = content
         .replace(/__BUILD_STAMP__/g, buildStamp)
         .replace(/__DATA_STAMP__/g, dataStamp)
+        .replace(/__MEDIA_STAMP__/g, mediaStamp)
         .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(dataAssets))
         .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(buildAssets))
+        .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
       fs.writeFileSync(swPath, content, 'utf-8')
     },
   }

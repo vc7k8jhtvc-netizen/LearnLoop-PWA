@@ -185,6 +185,7 @@ export function QuestionReadingCard({
         key={question.id}
         stem={question.stem}
         imagePaths={question.imagePaths}
+        imageAltTexts={question.imageAltTexts}
         onOpenImage={onCancelAutoAdvance}
       />
 

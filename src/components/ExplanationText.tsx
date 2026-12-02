@@ -90,10 +90,12 @@ export const ExplanationText = memo(function ExplanationText({
   text,
   highlightTokens,
   imagePaths,
+  imageAltTexts,
 }: {
   text: string
   highlightTokens?: readonly string[]
   imagePaths?: string[]
+  imageAltTexts?: string[]
 }) {
   const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
     null,
@@ -154,28 +156,31 @@ export const ExplanationText = memo(function ExplanationText({
       )}
       {imagePaths && imagePaths.length > 0 && (
         <div className="explanationImages">
-          {imagePaths.map((src, idx) => (
-            <button
-              key={idx}
-              type="button"
-              className="explanationImageBtn"
-              aria-label={`放大查看解析配图 ${idx + 1}`}
-              onClick={(e) => {
-                setZoom({
-                  src,
-                  alt: `解析配图 ${idx + 1}`,
-                  triggerEl: e.currentTarget,
-                })
-              }}
-            >
-              <img
-                src={src}
-                alt={`解析配图 ${idx + 1}`}
-                className="explanationImage"
-                loading="lazy"
-              />
-            </button>
-          ))}
+          {imagePaths.map((src, idx) => {
+            const altText = imageAltTexts?.[idx]?.trim() || `解析配图 ${idx + 1}`
+            return (
+              <button
+                key={idx}
+                type="button"
+                className="explanationImageBtn"
+                aria-label={`放大查看：${altText}`}
+                onClick={(e) => {
+                  setZoom({
+                    src,
+                    alt: altText,
+                    triggerEl: e.currentTarget,
+                  })
+                }}
+              >
+                <img
+                  src={src}
+                  alt={altText}
+                  className="explanationImage"
+                  loading="lazy"
+                />
+              </button>
+            )
+          })}
         </div>
       )}
       {zoom && (

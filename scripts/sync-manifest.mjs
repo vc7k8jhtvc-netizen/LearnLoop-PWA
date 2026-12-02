@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/
 const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
 const PLACEHOLDER_EXPLANATION_RE = /^(暂无解析|无解析|待补充|待完善|略|参考答案|见教材|见规范|解析略)[。．.!！]*$/
+const IMAGE_ONLY_EXPLANATION_RE = /^详见下方原卷解析图示\/对照表[。．.!！]*$/
 
 function getBeijingDateString(nowMs = Date.now()) {
   const d = new Date(nowMs + 8 * 3600 * 1000)
@@ -111,6 +112,7 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
   let eligibleCount = 0
   let fullwidthTruncatedCount = 0
   let placeholderExplanationCount = 0
+  let missingImageAltCount = 0
 
   for (const q of pack.questions) {
     if (
@@ -160,6 +162,16 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     }
     if (PLACEHOLDER_EXPLANATION_RE.test(trimmedExplanation)) {
       placeholderExplanationCount += 1
+    }
+    if (
+      IMAGE_ONLY_EXPLANATION_RE.test(trimmedExplanation) &&
+      Array.isArray(q.explanationImagePaths) &&
+      q.explanationImagePaths.length > 0 &&
+      (!Array.isArray(q.explanationImageAltTexts) ||
+        q.explanationImageAltTexts.length < q.explanationImagePaths.length ||
+        q.explanationImageAltTexts.some((a) => typeof a !== 'string' || !a.trim()))
+    ) {
+      missingImageAltCount += 1
     }
 
     if (!Array.isArray(q.options) || q.options.length === 0) {
@@ -321,6 +333,7 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     orphanKpCount,
     fullwidthTruncatedCount,
     placeholderExplanationCount,
+    missingImageAltCount,
     years: computedYears,
   }
 }
@@ -502,6 +515,7 @@ export function runSyncManifest(options = {}) {
       orphanKpCount: stats.orphanKpCount,
       fullwidthTruncatedCount: stats.fullwidthTruncatedCount,
       placeholderExplanationCount: stats.placeholderExplanationCount,
+      missingImageAltCount: stats.missingImageAltCount,
       years: stats.years,
       sha,
       ...(sub.lectureFile !== undefined ? { lectureSha } : {}),
@@ -592,6 +606,9 @@ if (isCliEntry) {
       }
       if (item.placeholderExplanationCount > 0) {
         warnings.push(`占位解析=${item.placeholderExplanationCount}`)
+      }
+      if (item.missingImageAltCount > 0) {
+        warnings.push(`纯图解析缺替代文本=${item.missingImageAltCount}`)
       }
       if (item.orphanKpCount > 0) {
         warnings.push(`孤立考点=${item.orphanKpCount}`)

@@ -18,10 +18,20 @@ export const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024
 export const SYNC_PAYLOAD_WARN_BYTES = 8 * 1024 * 1024
 export const MAX_ENCRYPT_PLAINTEXT_BYTES = 24 * 1024 * 1024
 export const MAX_ENCRYPTED_ENVELOPE_BYTES = 16 * 1024 * 1024
+export const MAX_ENCRYPTED_ENVELOPE_B64_CHARS =
+  Math.ceil(MAX_ENCRYPTED_ENVELOPE_BYTES / 3) * 4
 const MAX_UNCOMPRESSED_CIPHERTEXT_BYTES = MAX_DECOMPRESSED_BYTES + AES_GCM_TAG_BYTES
 const MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS =
   Math.ceil(MAX_UNCOMPRESSED_CIPHERTEXT_BYTES / 3) * 4
-const CACHE_KEY_SALT = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+function createRuntimeCacheSalt(): string {
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16)
+    globalThis.crypto.getRandomValues(bytes)
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+const CACHE_KEY_SALT = createRuntimeCacheSalt()
 
 /** Formats a byte count into a human-readable B / KB / MB label. */
 export function formatByteSize(bytes: number): string {
@@ -381,11 +391,12 @@ export async function decryptProgress(
 
   const isGzipped =
     envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
-  if (!isGzipped) {
-    const cleanedCiphertextLen = envelope.ciphertext.replace(/\s+/g, '').length
-    if (cleanedCiphertextLen > MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS) {
-      throw new Error('远端同步数据体积超出安全限制')
-    }
+  const cleanedCiphertextLen = envelope.ciphertext.replace(/\s+/g, '').length
+  const maxCiphertextB64Chars = isGzipped
+    ? MAX_ENCRYPTED_ENVELOPE_B64_CHARS
+    : MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS
+  if (cleanedCiphertextLen > maxCiphertextB64Chars) {
+    throw new Error('远端同步数据体积超出安全限制')
   }
 
   const cryptoObj = requireWebCrypto()
@@ -406,7 +417,10 @@ export async function decryptProgress(
   ) {
     throw new Error('远端加密数据参数长度异常或密文已损坏')
   }
-  if (!isGzipped && ciphertext.byteLength > MAX_UNCOMPRESSED_CIPHERTEXT_BYTES) {
+  const maxCiphertextBytes = isGzipped
+    ? MAX_ENCRYPTED_ENVELOPE_BYTES
+    : MAX_UNCOMPRESSED_CIPHERTEXT_BYTES
+  if (ciphertext.byteLength > maxCiphertextBytes) {
     throw new Error('远端同步数据体积超出安全限制')
   }
 

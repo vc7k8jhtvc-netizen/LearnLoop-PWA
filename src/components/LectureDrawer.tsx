@@ -6,6 +6,7 @@ import type {
   KnowledgePoint,
   LectureBlock,
   LectureEntry,
+  LectureSection,
   ManifestSubject,
   SubjectLecturePack,
   SubjectPack,
@@ -61,6 +62,99 @@ function splitExamplePreview(text: string): { stem: string; rest: string } {
   return { stem, rest }
 }
 
+export function escapeAttrValue(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value)
+  }
+  return value.replace(/["\\]/g, '\\$&')
+}
+
+export function resolveExampleExpanded(opts: {
+  key: string
+  overrides: Readonly<Record<string, boolean>>
+  expandAll: boolean
+  isLinkedMatch: boolean
+  isSearchMatch: boolean
+}): boolean {
+  if (Object.prototype.hasOwnProperty.call(opts.overrides, opts.key)) {
+    return Boolean(opts.overrides[opts.key])
+  }
+  return Boolean(opts.expandAll || opts.isLinkedMatch || opts.isSearchMatch)
+}
+
+export interface FilteredLectureBlock {
+  blk: LectureBlock
+  origIndex: number
+  isSearchMatch: boolean
+}
+
+export interface FilteredLectureSection {
+  sectionTitleHit: boolean
+  visibleBlocks: FilteredLectureBlock[]
+  hitCount: number
+}
+
+export function filterSectionBlocksForSearch(
+  sec: LectureSection,
+  searchTokens: readonly string[],
+): FilteredLectureSection {
+  if (searchTokens.length === 0) {
+    return {
+      sectionTitleHit: false,
+      visibleBlocks: sec.blocks.map((blk, origIndex) => ({
+        blk,
+        origIndex,
+        isSearchMatch: false,
+      })),
+      hitCount: 0,
+    }
+  }
+
+  const lowerTitle = sec.title.toLowerCase()
+  const sectionTitleHit = searchTokens.every((t) => lowerTitle.includes(t))
+  const blockMatches = sec.blocks.map((blk) => {
+    const lower = blk.text.toLowerCase()
+    return searchTokens.every((t) => lower.includes(t))
+  })
+  const matchedBlockCount = blockMatches.filter(Boolean).length
+  const hitCount = (sectionTitleHit ? 1 : 0) + matchedBlockCount
+
+  if (sectionTitleHit && matchedBlockCount === 0) {
+    return {
+      sectionTitleHit: true,
+      visibleBlocks: sec.blocks.map((blk, origIndex) => ({
+        blk,
+        origIndex,
+        isSearchMatch: false,
+      })),
+      hitCount,
+    }
+  }
+
+  const visibleBlocks: FilteredLectureBlock[] = []
+  for (let i = 0; i < sec.blocks.length; i += 1) {
+    const blk = sec.blocks[i]
+    const isMatch = blockMatches[i]
+    if (blk.kind === 'heading') {
+      let hasMatchingChild = false
+      for (let j = i + 1; j < sec.blocks.length; j += 1) {
+        if (sec.blocks[j].kind === 'heading') break
+        if (blockMatches[j]) {
+          hasMatchingChild = true
+          break
+        }
+      }
+      if (isMatch || hasMatchingChild) {
+        visibleBlocks.push({ blk, origIndex: i, isSearchMatch: isMatch })
+      }
+    } else if (isMatch) {
+      visibleBlocks.push({ blk, origIndex: i, isSearchMatch: true })
+    }
+  }
+
+  return { sectionTitleHit, visibleBlocks, hitCount }
+}
+
 export function LectureDrawer({
   request,
   subject,
@@ -110,6 +204,7 @@ export function LectureDrawer({
       setError('当前科目暂未配置离线讲义数据包。')
       return
     }
+    setLecturePack(null)
     setLoading(true)
     setError(null)
     void loadSubjectLecturePack(file, {
@@ -180,17 +275,18 @@ export function LectureDrawer({
     return count
   }, [lecture])
 
-  const searchHitCount = useMemo(() => {
-    if (!lecture || searchTokens.length === 0) return 0
-    let count = 0
-    for (const sec of lecture.sections) {
-      for (const blk of sec.blocks) {
-        const lower = blk.text.toLowerCase()
-        if (searchTokens.every((t) => lower.includes(t))) count += 1
-      }
-    }
-    return count
+  const filteredSections = useMemo(() => {
+    if (!lecture) return []
+    return lecture.sections.map((sec) => ({
+      sec,
+      ...filterSectionBlocksForSearch(sec, searchTokens),
+    }))
   }, [lecture, searchTokens])
+
+  const searchHitCount = useMemo(() => {
+    if (searchTokens.length === 0) return 0
+    return filteredSections.reduce((sum, item) => sum + item.hitCount, 0)
+  }, [filteredSections, searchTokens])
 
   // Auto-scroll to targeted section / page / verbatim example once lecture renders
   useEffect(() => {
@@ -213,7 +309,9 @@ export function LectureDrawer({
         ? container.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`)
         : null) ??
       (request.targetSectionId
-        ? container.querySelector<HTMLElement>(`[data-lecture-sec="${request.targetSectionId}"]`)
+        ? container.querySelector<HTMLElement>(
+            `[data-lecture-sec="${escapeAttrValue(request.targetSectionId)}"]`,
+          )
         : null)
 
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
@@ -233,14 +331,16 @@ export function LectureDrawer({
   }
 
   function scrollToSection(sectionId: string) {
-    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-lecture-sec="${sectionId}"]`)
+    const el = bodyRef.current?.querySelector<HTMLElement>(
+      `[data-lecture-sec="${escapeAttrValue(sectionId)}"]`,
+    )
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ block: 'start', behavior: 'smooth' })
     }
   }
 
-  function toggleExample(key: string) {
-    setExpandedExamples((prev) => ({ ...prev, [key]: !prev[key] }))
+  function toggleExample(key: string, currentlyExpanded: boolean) {
+    setExpandedExamples((prev) => ({ ...prev, [key]: !currentlyExpanded }))
   }
 
   function handleRetryLoad() {
@@ -250,7 +350,13 @@ export function LectureDrawer({
     setReloadNonce((n) => n + 1)
   }
 
-  function renderBlock(blk: LectureBlock, secId: string, bIdx: number, showPageBadge: boolean) {
+  function renderBlock(
+    blk: LectureBlock,
+    secId: string,
+    bIdx: number,
+    showPageBadge: boolean,
+    isSearchMatch: boolean,
+  ) {
     const blkKey = `${secId}-${bIdx}`
     const isLinkedMatch = Boolean(
       isTargetLecture && request.highlightQuestionId && blk.linkedQuestionId === request.highlightQuestionId,
@@ -258,13 +364,6 @@ export function LectureDrawer({
     const isTargetPageHit = Boolean(
       isTargetLecture && request.targetPage && blk.page === request.targetPage && showPageBadge,
     )
-    const lowerText = searchTokens.length > 0 ? blk.text.toLowerCase() : ''
-    const isSearchMatch =
-      searchTokens.length > 0 && searchTokens.every((t) => lowerText.includes(t))
-
-    if (searchTokens.length > 0 && !isSearchMatch && blk.kind !== 'heading') {
-      return null
-    }
 
     if (blk.kind === 'heading') {
       return (
@@ -304,7 +403,13 @@ export function LectureDrawer({
     }
 
     if (blk.kind === 'example') {
-      const expanded = Boolean(expandAllExamples || isLinkedMatch || expandedExamples[blkKey] || isSearchMatch)
+      const expanded = resolveExampleExpanded({
+        key: blkKey,
+        overrides: expandedExamples,
+        expandAll: expandAllExamples,
+        isLinkedMatch,
+        isSearchMatch,
+      })
       const { stem, rest } = splitExamplePreview(blk.text)
       const qMeta = blk.linkedQuestionId ? questionMetaById.get(blk.linkedQuestionId) : undefined
       return (
@@ -318,7 +423,7 @@ export function LectureDrawer({
             type="button"
             className="lectureExampleToggle"
             aria-expanded={expanded}
-            onClick={() => toggleExample(blkKey)}
+            onClick={() => toggleExample(blkKey, expanded)}
           >
             <span className="lectureExampleHead">
               <span className={`lectureExampleTag${isLinkedMatch ? ' exact' : ''}`}>
@@ -443,7 +548,10 @@ export function LectureDrawer({
                 type="button"
                 className={`btn sm ghost lectureExToggleBtn${expandAllExamples ? ' active' : ''}`}
                 aria-pressed={expandAllExamples}
-                onClick={() => setExpandAllExamples((v) => !v)}
+                onClick={() => {
+                  setExpandAllExamples((v) => !v)
+                  setExpandedExamples({})
+                }}
               >
                 {expandAllExamples ? `收起例题 (${exampleCount})` : `展开例题 (${exampleCount})`}
               </button>
@@ -496,20 +604,17 @@ export function LectureDrawer({
                   本讲匹配 <b>{searchHitCount}</b> 处内容
                 </div>
               )}
-              {lecture.sections.map((sec) => {
-                const isTargetedSec = isTargetLecture && request.targetSectionId === sec.id
-                let lastMarkedPage = -1
-                const renderedBlocks = sec.blocks
-                  .map((blk, idx) => {
-                    const showPage = blk.page !== lastMarkedPage
-                    if (showPage) lastMarkedPage = blk.page
-                    return renderBlock(blk, sec.id, idx, showPage)
-                  })
-                  .filter(Boolean)
-
-                if (searchTokens.length > 0 && renderedBlocks.length === 0) {
+              {filteredSections.map(({ sec, sectionTitleHit, visibleBlocks }) => {
+                if (searchTokens.length > 0 && visibleBlocks.length === 0 && !sectionTitleHit) {
                   return null
                 }
+                const isTargetedSec = isTargetLecture && request.targetSectionId === sec.id
+                let lastMarkedPage = -1
+                const renderedBlocks = visibleBlocks.map(({ blk, origIndex, isSearchMatch }) => {
+                  const showPage = blk.page !== lastMarkedPage
+                  if (showPage) lastMarkedPage = blk.page
+                  return renderBlock(blk, sec.id, origIndex, showPage, isSearchMatch)
+                })
 
                 return (
                   <section

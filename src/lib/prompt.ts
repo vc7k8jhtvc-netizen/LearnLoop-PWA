@@ -290,8 +290,15 @@ export function formatSingleQuestionBlock(
     lines.push(`- **对应讲义考点**：${kpNames.join('；')}`)
   }
 
+  const imageCount = question.explanationImagePaths?.length ?? 0
+  const imageNote =
+    imageCount > 0
+      ? `（注：本题原卷解析附带 ${imageCount} 张解析图示/对照表，请结合原卷图示核对）`
+      : ''
   if (question.explanation.trim()) {
-    lines.push('', `**参考解析**：${question.explanation.trim()}`)
+    lines.push('', `**参考解析**：${question.explanation.trim()}${imageNote}`)
+  } else if (imageNote) {
+    lines.push('', `**参考解析**：${imageNote}`)
   }
 
   return lines.join('\n')

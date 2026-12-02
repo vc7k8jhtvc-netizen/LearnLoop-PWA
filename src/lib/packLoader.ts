@@ -384,9 +384,15 @@ export async function loadSubjectPack(
       }
     }
 
-    const rawText = new TextDecoder('utf-8').decode(buffer)
-    const parsed: unknown = JSON.parse(rawText)
-    const pack = validateSubjectPack(parsed, expected)
+    let pack: SubjectPack
+    try {
+      const rawText = new TextDecoder('utf-8').decode(buffer)
+      const parsed: unknown = JSON.parse(rawText)
+      pack = validateSubjectPack(parsed, expected)
+    } catch (err) {
+      await deleteFromDataCache(url, capturedStamp)
+      throw err
+    }
     if (startEpoch === cacheEpoch) {
       await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
       packCache.set(file, pack)
@@ -433,8 +439,12 @@ export function validateLecturePack(
         typeof lec.title === 'string' &&
         typeof lec.chapter === 'string' &&
         typeof lec.pageStart === 'number' &&
+        Number.isFinite(lec.pageStart) &&
         typeof lec.pageEnd === 'number' &&
+        Number.isFinite(lec.pageEnd) &&
+        lec.pageStart <= lec.pageEnd &&
         Array.isArray(lec.outline) &&
+        lec.outline.every((item) => typeof item === 'string') &&
         Array.isArray(lec.sections),
       `讲义包存在无效讲次（kpId=${String((lec as { kpId?: unknown } | undefined)?.kpId ?? '未知')}）`,
     )
@@ -444,14 +454,22 @@ export function validateLecturePack(
           typeof sec.id === 'string' &&
           typeof sec.title === 'string' &&
           typeof sec.pageStart === 'number' &&
+          Number.isFinite(sec.pageStart) &&
           typeof sec.pageEnd === 'number' &&
+          Number.isFinite(sec.pageEnd) &&
+          sec.pageStart <= sec.pageEnd &&
           Array.isArray(sec.blocks) &&
           sec.blocks.every(
             (b) =>
               b &&
               VALID_LECTURE_BLOCK_KINDS.has(b.kind) &&
               typeof b.page === 'number' &&
-              typeof b.text === 'string',
+              Number.isFinite(b.page) &&
+              typeof b.text === 'string' &&
+              (b.linkedQuestionId === undefined ||
+                (typeof b.linkedQuestionId === 'number' &&
+                  Number.isInteger(b.linkedQuestionId) &&
+                  b.linkedQuestionId > 0)),
           ),
         `讲义包存在无效小节（kpId=${lec.kpId}）`,
       )
@@ -505,9 +523,15 @@ export async function loadSubjectLecturePack(
       }
     }
 
-    const rawText = new TextDecoder('utf-8').decode(buffer)
-    const parsed: unknown = JSON.parse(rawText)
-    const pack = validateLecturePack(parsed, expected?.subjectCode)
+    let pack: SubjectLecturePack
+    try {
+      const rawText = new TextDecoder('utf-8').decode(buffer)
+      const parsed: unknown = JSON.parse(rawText)
+      pack = validateLecturePack(parsed, expected?.subjectCode)
+    } catch (err) {
+      await deleteFromDataCache(url, capturedStamp)
+      throw err
+    }
     if (startEpoch === cacheEpoch) {
       await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
       lecturePackCache.set(file, pack)
