@@ -89,13 +89,6 @@ export function QuestionOptionList({
   }
 
   function renderOptionStatusMark(stateCls: string) {
-    if (stateCls === 'selected') {
-      return (
-        <span className="optEndMark selected">
-          <CheckIcon size={15} strokeWidth={2.5} />
-        </span>
-      )
-    }
     if (stateCls === 'correctChoice') {
       return (
         <span className="optEndMark correct">

@@ -52,6 +52,17 @@
 
 ## 迭代记录
 
+### 2026-12-02 22:14（UTC+8） · 移除作答中选中选项右侧对号，消除选中后文字排版跳动
+
+- **问题根因**：
+  - [QuestionOptionList.tsx](../src/components/practice/QuestionOptionList.tsx) 在未交卷/未核对状态下，选项被选中（`stateCls === 'selected'`）会在 `.optBtn` 末尾额外插入 `<span className="optEndMark selected"><CheckIcon /></span>`（宽度 `24px` + `gap: 13px` 共挤占 `37px` 横向空间），导致 `.optContent` 宽度突变、较长选项文字发生换行重排；同时选中态本身已具备实心圆形字母标、左侧 `3px` 强调条、高亮边框与背景底色（及 `aria-pressed="true"`），右侧对号属于视觉冗余。
+- **修复与回归守护**：
+  - **组件与样式清理（[QuestionOptionList.tsx](../src/components/practice/QuestionOptionList.tsx)、[practice.css](../src/styles/practice.css)）**：移除 `renderOptionStatusMark` 中 `stateCls === 'selected'` 分支的右侧对号渲染，并清理不再使用的 `.optEndMark.selected` 样式规则；交卷/核对后的判题对错图标（`correctChoice` / `wrongChoice`）与「正解 / 漏选 / 已排除」标签保持不变。
+  - **E2E 回归守护（[e2e/app.spec.ts](../e2e/app.spec.ts)）**：在手机视口刷题回归用例中补充断言，验证未揭晓状态下点击选项不渲染 `.optEndMark` 且 `.optContent` 的 `clientWidth` / `clientHeight` 在选中前后完全一致。
+- **验证记录**：
+  - `npm test`：21 个测试文件 / 169 个用例全部通过。
+  - `npm run build`：`data:check`（1,200 题 + 207 讲义包校验通过）、`tsc --noEmit`、`vite build`（77 modules，CSS `93.90 kB` / JS `346.03 kB`）全部通过。
+
 ### 2026-12-02 21:43（UTC+8） · 修复「讲义章节」窄屏横向溢出宽度问题与全站网格/弹性宽度约束加固
 
 - **问题根因**：

@@ -316,10 +316,6 @@
   flex-shrink: 0;
 }
 
-.optEndMark.selected {
-  color: var(--brand);
-}
-
 .optEndMark.correct {
   color: var(--correct);
 }

@@ -199,8 +199,19 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(dockGridBtn).toHaveAccessibleName(/打开答题卡.*1 \/ 100/)
 
     const firstOption = page.locator('.optBtn').first()
+    const firstOptionContent = firstOption.locator('.optContent')
+    const sizeBeforeSelect = await firstOptionContent.evaluate((el) => ({
+      width: el.clientWidth,
+      height: el.clientHeight,
+    }))
     await firstOption.click()
     await expect(firstOption).toHaveAttribute('aria-pressed', 'true')
+    await expect(firstOption.locator('.optEndMark')).toHaveCount(0)
+    const sizeAfterSelect = await firstOptionContent.evaluate((el) => ({
+      width: el.clientWidth,
+      height: el.clientHeight,
+    }))
+    expect(sizeAfterSelect).toEqual(sizeBeforeSelect)
     await expect(page.getByRole('progressbar', { name: '本轮作答进度' })).toHaveAttribute(
       'aria-valuenow',
       '1',
