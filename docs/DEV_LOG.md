@@ -52,6 +52,18 @@
 
 ## 迭代记录
 
+### 2026-12-02 13:14（UTC+8） · 修复 CI `playwright install-deps` 镜像超时并加固工作流（[deploy.yml](../.github/workflows/deploy.yml)）
+
+- **上轮 CI 失败根因定位（Run `46812085251`）**：
+  - 上次提交 `aafa2a0` 的依赖审计、`typecheck`、`data:check`、`npm test`、`vite build` 与 Playwright 浏览器缓存命中均在 31 秒内全部通过，无任何代码或测试失败；但 `npx playwright install --with-deps chromium webkit` 阶段被 GitHub Runner 的 `http://us-west-2.ec2.archive.ubuntu.com/ubuntu` 镜像源卡死（139 MB 依赖包拉取耗时 14 分 41 秒未完成），触及 `timeout-minutes: 15` 强行取消。
+- **工作流加固（[deploy.yml](../.github/workflows/deploy.yml)）**：
+  - 将 `jobs.build.timeout-minutes` 从 `15` 放宽至 `25`。
+  - 拆分为先执行 `npx playwright install chromium webkit`，再写入 `/etc/apt/apt.conf.d/99-ci-timeouts`（`Acquire::http::Timeout "30"` / `Acquire::https::Timeout "30"` / `Acquire::Retries "3"`），并以 `sudo env "PATH=$PATH" timeout --kill-after=15 240 npx playwright install-deps chromium webkit` 限时安装系统依赖（由 `sudo` 运行 `timeout` 以确保根权限安全终止卡死的 `apt-get`）。
+  - 若首轮安装超时或失败，发出 `::warning::` 并执行 `sudo dpkg --configure -a || true`，将 `/etc/apt/apt-mirrors.txt`（若存在）及 `/etc/apt/sources.list*` 中的 `*.ec2.archive.ubuntu.com/ubuntu` 切换至 `http://archive.ubuntu.com/ubuntu/` 与 `http://azure.archive.ubuntu.com/ubuntu/` 备用镜像后限时 300 秒自动重试。
+- **本地验证记录**：
+  - `npm test`：20 个测试文件 / 154 个用例全部通过。
+  - `npm run build`：`data:check`（1,200 题校验）、`tsc --noEmit`、`vite build`（76 modules，CSS `83.29 kB` / JS `327.72 kB`）全部通过。
+
 ### 2026-12-02 13:06（UTC+8） · 「纸上习卷」温暖纸质感 UI 视觉重设计
 
 - **视觉体系与设计令牌重塑（[tokens.css](../src/styles/tokens.css)、[base.css](../src/styles/base.css)、[responsive.css](../src/styles/responsive.css)）**：

@@ -27,7 +27,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -65,7 +65,22 @@ jobs:
             playwright-${{ runner.os }}-
 
       - name: Install Playwright browsers (Chromium & WebKit)
-        run: npx playwright install --with-deps chromium webkit
+        run: |
+          npx playwright install chromium webkit
+          printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts >/dev/null
+          if ! sudo env "PATH=$PATH" timeout --kill-after=15 240 npx playwright install-deps chromium webkit; then
+            echo "::warning::Playwright apt dependency install stalled or failed; switching to fallback Ubuntu mirrors and retrying."
+            sudo dpkg --configure -a || true
+            if [ -f /etc/apt/apt-mirrors.txt ]; then
+              printf 'http://archive.ubuntu.com/ubuntu/\nhttp://azure.archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+            fi
+            for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+              if [ -f "$f" ]; then
+                sudo sed -i -E 's#https?://[^/]*ec2\.archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' "$f"
+              fi
+            done
+            sudo env "PATH=$PATH" timeout --kill-after=15 300 npx playwright install-deps chromium webkit
+          fi
 
       - name: Run E2E and accessibility tests
         run: npm run test:e2e
