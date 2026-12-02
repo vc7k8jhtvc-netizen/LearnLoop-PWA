@@ -9,4 +9,4 @@
 
 ## 题库与提交校验
 - 增改 `public/data/*.json` 后，必须同步更新 `public/data/manifest.json` 中的 `questionCount`、`eligibleCount`、`years` 与 12 位 SHA-256 `sha`。
-- 代码或题库变更提交前，需在 PowerShell 中运行 `npm test; if ($LASTEXITCODE -eq 0) { npm run build }` 确认测试与构建全部通过。
+- 代码或题库变更提交前，在 PowerShell 中仅需运行 `npm test; if ($LASTEXITCODE -eq 0) { npm run build }` 确认单元测试、题库校验、类型检查与构建全部通过；**默认不在本地运行全量 E2E / WebKit 回归**（统一由 GitHub Actions CI 作为 Chromium + WebKit + axe-core 门禁，仅在 CI 失败排查或用户明确要求时于本地定向运行 Playwright 用例）。
