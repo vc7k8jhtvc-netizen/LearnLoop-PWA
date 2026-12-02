@@ -1039,6 +1039,67 @@
   color: var(--brand);
 }
 
+.bankSubChip.reason.active {
+  border-color: var(--wrong-border);
+  background: var(--wrong-bg);
+  color: var(--wrong);
+}
+
+.bankReasonFilterRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.bankReasonLabel {
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bankMistakePreview {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--wrong-bg-soft);
+  border: 1px solid var(--wrong-border);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.bankMistakeIcon {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--wrong);
+}
+
+.bankMistakeBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bankMistakeReasons {
+  color: var(--wrong);
+  font-weight: 680;
+}
+
+.bankMistakeNote {
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+}
+
 .bankSubjectTag {
   display: inline-flex;
   align-items: center;
@@ -1056,6 +1117,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bankCardFooterActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
 

@@ -4,6 +4,7 @@ import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from 
 import { buildDisplayedOptions } from '../lib/shuffle'
 import { buildHistoryDiagnostics, formatDurationHuman, type WeakKpEntry } from '../lib/stats'
 import type { StartRunOptions } from '../hooks/useProgressActions'
+import type { LectureOpenRequest } from './LectureDrawer'
 import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
 import {
   AwardIcon,
@@ -23,6 +24,7 @@ interface Props {
   onOpenSettledRun: (runId: string) => void
   onRetestWrongFromRun: (run: SettledRun) => void
   onStartRun?: (opts: StartRunOptions) => void
+  onOpenLecture?: (req: LectureOpenRequest) => void
   onDeleteRun: (runId: string) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -41,6 +43,7 @@ export function HistoryView({
   onOpenSettledRun,
   onRetestWrongFromRun,
   onStartRun,
+  onOpenLecture,
   onDeleteRun,
   onNotify,
 }: Props) {
@@ -205,6 +208,29 @@ export function HistoryView({
         diagnostics={diagnostics}
         showSubjectPrefix={filterSubject === 'all'}
         onStartWeakKpDrill={onStartRun ? handleStartWeakKpDrill : undefined}
+        onOpenWeakKpLecture={
+          onOpenLecture
+            ? (entry, triggerEl) =>
+                onOpenLecture({
+                  subjectCode: entry.subjectCode,
+                  kpId: entry.kp.id,
+                  targetPage: entry.kp.pageStart ?? undefined,
+                  triggerEl,
+                })
+            : undefined
+        }
+        onStartMistakeReasonDrill={
+          onStartRun
+            ? ({ subjectCode, subjectShortName, reasonLabel, questionIds }) =>
+                onStartRun({
+                  subjectCode,
+                  title: `错因专项 · ${reasonLabel}`,
+                  subtitle: `${subjectShortName} · 共 ${questionIds.length} 题`,
+                  scopeKind: 'wrong',
+                  questionIds,
+                })
+            : undefined
+        }
       />
 
       {runs.length === 0 ? (

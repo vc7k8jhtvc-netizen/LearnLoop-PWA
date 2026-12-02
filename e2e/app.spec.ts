@@ -1069,6 +1069,19 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     }
     expect(foundKpChip).toBe(true)
 
+    // Jump to skipped Q2 and record a structured mistake reason for History diagnostics verification
+    await jumpToQuestion(page, 2)
+    const desktopAnnotationPanel = page.locator('.sidePane .mistakeAnnotationPanel')
+    const visibleAnnotationPanel = (await desktopAnnotationPanel.isVisible())
+      ? desktopAnnotationPanel
+      : page.locator('.mobileNoteSection .mistakeAnnotationPanel')
+    await expect(visibleAnnotationPanel).toBeVisible()
+    await visibleAnnotationPanel.getByRole('button', { name: '概念混淆' }).click()
+    await expect(visibleAnnotationPanel.getByRole('button', { name: '概念混淆' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
     await page.goBack()
     await expect(page.locator('.learningHeroCard')).toBeVisible()
     expect(new URL(page.url()).pathname).toBe('/')
@@ -1099,6 +1112,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     ).toBe(true)
     await sortSelect.selectOption('wrong_desc')
     await expect(sortSelect).toHaveValue('wrong_desc')
+    // Verify textbook part pill filter and exposed zero-question offline lecture row
+    await page
+      .locator('[aria-label="考点课程分类"]')
+      .getByRole('button', { name: '第一篇 消防基础知识' })
+      .click()
+    await expect(page.locator('.kpRow.lectureOnlyRow').first()).toContainText('暂无近6年真题')
 
     await page.locator('#home-scope-tab-bank').click()
     await expect(page.locator('[aria-label="错题细分筛选"]')).toBeVisible()
@@ -1117,10 +1136,58 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('防火间距')
     await expect(page.locator('.bankSubjectTag').first()).toBeVisible()
 
-    // 6. History diagnostics SVG + axe
+    // Switch to 2026 offline lecture search, filter tables, and open LectureDrawer
+    await page
+      .locator('[aria-label="检索目标"]')
+      .getByRole('button', { name: /2026 讲义/ })
+      .click()
+    await expect(page.locator('.lectureHitCard').first()).toBeVisible({ timeout: 10_000 })
+    await page
+      .locator('[aria-label="讲义检索范围"]')
+      .getByRole('button', { name: '仅规范表格' })
+      .click()
+    await expect(page.locator('.lectureHitCard').first()).toBeVisible()
+    await page
+      .locator('.lectureHitCard')
+      .first()
+      .getByRole('button', { name: /翻看讲义/ })
+      .click()
+    const lectureDialog = page.locator('.lectureSheet[role="dialog"]')
+    await expect(lectureDialog).toBeVisible()
+    await expect(lectureDialog.locator('.lectureSearchInput')).toHaveValue('防火间距')
+    await lectureDialog.getByRole('button', { name: '显示本讲全文' }).click()
+    // Toggle table numeric cloze mode & verify tap-to-reveal chip
+    const clozeBtn = lectureDialog.getByRole('button', { name: '数字挖空' })
+    await expect(clozeBtn).toBeVisible()
+    await clozeBtn.click()
+    const firstClozeChip = lectureDialog.locator('.tableClozeChip').first()
+    await expect(firstClozeChip).toHaveText('···')
+    await firstClozeChip.click()
+    await expect(firstClozeChip).toHaveClass(/revealed/)
+    await expect(firstClozeChip).not.toHaveText('···')
+    await expectNoSeriousAxeViolations(page)
+    await lectureDialog.getByRole('button', { name: '显示数字' }).click()
+    const firstExampleToggle = lectureDialog.locator('.lectureExampleToggle').first()
+    if ((await firstExampleToggle.count()) > 0) {
+      await firstExampleToggle.click()
+      const showAnsBtn = lectureDialog.locator('.lectureExampleAnsBtn').first()
+      if ((await showAnsBtn.count()) > 0) {
+        await expect(lectureDialog.locator('.lectureExampleAnswerBox')).toHaveCount(0)
+        await showAnsBtn.click()
+        await expect(lectureDialog.locator('.lectureExampleAnswerBox').first()).toBeVisible()
+      }
+    }
+    await expectNoSeriousAxeViolations(page)
+    await page.keyboard.press('Escape')
+    await expect(lectureDialog).toBeHidden()
+
+    // 6. History diagnostics SVG + mistake reason profile + axe
     await clickMainNavigation(page, '记录')
     await expect(page.locator('[aria-label="做题诊断看板"]')).toBeVisible()
     await expect(page.locator('svg.trendChartSvg')).toBeVisible()
+    const mistakeDiag = page.locator('[aria-label="错因画像统计"]')
+    await expect(mistakeDiag).toBeVisible()
+    await expect(mistakeDiag).toContainText('概念混淆')
     await expectNoSeriousAxeViolations(page)
 
     // 7. Settings: font scale, AI presets, Markdown export buttons + axe

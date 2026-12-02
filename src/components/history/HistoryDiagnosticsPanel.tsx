@@ -1,12 +1,19 @@
 import { useState } from 'preact/hooks'
 import type { HistoryDiagnostics, WeakKpEntry } from '../../lib/stats'
 import { formatDurationHuman } from '../../lib/stats'
-import { ClockIcon, TargetIcon, TrendingUpIcon } from '../Icons'
+import { AlertTriangleIcon, BookOpenIcon, ClockIcon, TargetIcon, TrendingUpIcon } from '../Icons'
 
 interface Props {
   diagnostics: HistoryDiagnostics
   showSubjectPrefix: boolean
   onStartWeakKpDrill?: (entry: WeakKpEntry) => void
+  onOpenWeakKpLecture?: (entry: WeakKpEntry, triggerEl?: HTMLElement | null) => void
+  onStartMistakeReasonDrill?: (opts: {
+    subjectCode: string
+    subjectShortName: string
+    reasonLabel: string
+    questionIds: number[]
+  }) => void
 }
 
 function formatShortDate(ts: number): string {
@@ -18,6 +25,8 @@ export function HistoryDiagnosticsPanel({
   diagnostics,
   showSubjectPrefix,
   onStartWeakKpDrill,
+  onOpenWeakKpLecture,
+  onStartMistakeReasonDrill,
 }: Props) {
   const [showAllWeakKps, setShowAllWeakKps] = useState(false)
   const {
@@ -25,13 +34,19 @@ export function HistoryDiagnosticsPanel({
     hasFullExamTrend,
     typeBreakdown,
     weakKps,
+    mistakeReasons,
     timedRunCount,
     avgElapsedMs,
     avgSecPerQuestion,
   } = diagnostics
 
   const hasTypeData = typeBreakdown.singleTotal + typeBreakdown.multiTotal > 0
-  if (trendPoints.length === 0 && !hasTypeData && weakKps.length === 0) {
+  if (
+    trendPoints.length === 0 &&
+    !hasTypeData &&
+    weakKps.length === 0 &&
+    mistakeReasons.entries.length === 0
+  ) {
     return null
   }
 
@@ -280,14 +295,98 @@ export function HistoryDiagnosticsPanel({
                     {entry.masteryPct}%
                   </div>
                 </div>
-                {onStartWeakKpDrill && (
-                  <button
-                    type="button"
-                    className="btn soft sm"
-                    onClick={() => onStartWeakKpDrill(entry)}
-                  >
-                    1键重练错题 ({entry.wrongQuestionIds.length})
-                  </button>
+                <div className="weakKpActions">
+                  {entry.kp.pageStart !== null && onOpenWeakKpLecture && (
+                    <button
+                      type="button"
+                      className="btn ghost sm kpLectureInlineBtn"
+                      aria-label={`查看 ${entry.kp.title} 讲义`}
+                      onClick={(e) => onOpenWeakKpLecture(entry, e.currentTarget)}
+                    >
+                      <BookOpenIcon size={12} />
+                      <span>看讲义</span>
+                    </button>
+                  )}
+                  {onStartWeakKpDrill && (
+                    <button
+                      type="button"
+                      className="btn soft sm"
+                      onClick={() => onStartWeakKpDrill(entry)}
+                    >
+                      1键重练错题 ({entry.wrongQuestionIds.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {mistakeReasons.entries.length > 0 && (
+        <section className="diagCard fullSpan" aria-label="错因画像统计">
+          <div className="diagCardHead">
+            <h3 className="diagCardTitle">
+              <AlertTriangleIcon size={16} />
+              错因画像（已标注 {mistakeReasons.annotatedQuestionCount} 题）
+            </h3>
+            <span className="diagCardSub">按最新有效错因去重统计 · 单题可标多因</span>
+          </div>
+
+          <div className="mistakeReasonDiagList">
+            {mistakeReasons.entries.map((entry) => (
+              <div key={entry.reason} className="mistakeReasonDiagRow">
+                <div className="mistakeReasonDiagInfo">
+                  <div className="mistakeReasonDiagHead">
+                    <strong>{entry.label}</strong>
+                    <span>
+                      {entry.questionCount} 题 · {entry.pct}%
+                    </span>
+                  </div>
+                  <div className="miniTrack mistakeReasonTrack" aria-hidden="true">
+                    <div
+                      className="miniFill mistakeReasonFill"
+                      style={{ width: `${Math.max(4, Math.min(100, entry.pct))}%` }}
+                    />
+                  </div>
+                </div>
+                {onStartMistakeReasonDrill && entry.subjects.length > 0 && (
+                  <div className="weakKpActions">
+                    {entry.subjects.length === 1 ? (
+                      <button
+                        type="button"
+                        className="btn soft sm"
+                        onClick={() =>
+                          onStartMistakeReasonDrill({
+                            subjectCode: entry.subjects[0].subjectCode,
+                            subjectShortName: entry.subjects[0].subjectShortName,
+                            reasonLabel: entry.label,
+                            questionIds: entry.subjects[0].questionIds,
+                          })
+                        }
+                      >
+                        重练 ({entry.subjects[0].questionIds.length})
+                      </button>
+                    ) : (
+                      entry.subjects.map((bucket) => (
+                        <button
+                          key={bucket.subjectCode}
+                          type="button"
+                          className="btn soft sm"
+                          onClick={() =>
+                            onStartMistakeReasonDrill({
+                              subjectCode: bucket.subjectCode,
+                              subjectShortName: bucket.subjectShortName,
+                              reasonLabel: entry.label,
+                              questionIds: bucket.questionIds,
+                            })
+                          }
+                        >
+                          重练{bucket.subjectShortName} ({bucket.questionIds.length})
+                        </button>
+                      ))
+                    )}
+                  </div>
                 )}
               </div>
             ))}

@@ -1,5 +1,8 @@
 import { getPrimaryKnowledgePointId } from './adaptive'
-import { formatMistakeAnnotation, hasMistakeAnnotationContent } from './mistakeAnnotations'
+import {
+  buildCanonicalMistakeAnnotations,
+  formatMistakeAnnotation,
+} from './mistakeAnnotations'
 import { formatCorrectAnswer } from './scoring'
 import { buildSubjectStats } from './stats'
 import type {
@@ -84,13 +87,13 @@ export function buildNotesMarkdownHandbook(opts: {
     interface AggregatedNotes {
       firstNote?: { text: string; at: number }
       reviewNote?: { text: string; at: number }
-      mistakeAnnotation?: { text: string; at: number }
     }
 
     const aggregatedByCanonical = new Map<number, AggregatedNotes>()
     const subjectRuns = Object.values(progress.settledRuns)
       .filter((r) => r.subjectCode === pack.subject.code)
       .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+    const mistakeAnnotationsByCanonical = buildCanonicalMistakeAnnotations(pack, subjectRuns)
 
     for (const run of subjectRuns) {
       for (const item of run.items) {
@@ -99,12 +102,8 @@ export function buildNotesMarkdownHandbook(opts: {
 
         const firstText = item.note.trim()
         const reviewText = item.reviewNote?.trim() ?? ''
-        const annotationText =
-          item.mistakeAnnotation && hasMistakeAnnotationContent(item.mistakeAnnotation)
-            ? formatMistakeAnnotation(item.mistakeAnnotation).trim()
-            : ''
 
-        if (!firstText && !reviewText && !annotationText) continue
+        if (!firstText && !reviewText) continue
 
         let entry = aggregatedByCanonical.get(canonicalId)
         if (!entry) {
@@ -123,13 +122,6 @@ export function buildNotesMarkdownHandbook(opts: {
           const at = item.reviewNoteUpdatedAt || run.settledAt
           if (!entry.reviewNote || at >= entry.reviewNote.at) {
             entry.reviewNote = { text: reviewText, at }
-          }
-        }
-
-        if (annotationText && item.mistakeAnnotation) {
-          const at = item.mistakeAnnotation.updatedAt || run.settledAt
-          if (!entry.mistakeAnnotation || at >= entry.mistakeAnnotation.at) {
-            entry.mistakeAnnotation = { text: annotationText, at }
           }
         }
       }
@@ -160,7 +152,8 @@ export function buildNotesMarkdownHandbook(opts: {
       const firstNote =
         agg?.firstNote?.text || progress.questionNotes[String(q.canonicalId)]?.text?.trim() || ''
       const reviewNote = agg?.reviewNote?.text ?? ''
-      const mistakeAnnotationText = agg?.mistakeAnnotation?.text ?? ''
+      const activeAnn = mistakeAnnotationsByCanonical.get(q.canonicalId)
+      const mistakeAnnotationText = activeAnn ? formatMistakeAnnotation(activeAnn).trim() : ''
       const hasAnyNote = Boolean(firstNote || reviewNote || mistakeAnnotationText)
 
       const st = stats.get(q.canonicalId)

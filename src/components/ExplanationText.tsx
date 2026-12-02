@@ -1,6 +1,7 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { splitHighlightSegments } from '../lib/search'
+import { splitMaskableTableCell } from '../lib/tableMask'
 import { ImageLightbox } from './ImageLightbox'
 
 interface TableBlock {
@@ -91,19 +92,26 @@ export const ExplanationText = memo(function ExplanationText({
   highlightTokens,
   imagePaths,
   imageAltTexts,
+  maskTableNumbers = false,
 }: {
   text: string
   highlightTokens?: readonly string[]
   imagePaths?: string[]
   imageAltTexts?: string[]
+  maskTableNumbers?: boolean
 }) {
   const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
     null,
   )
+  const [revealedMasks, setRevealedMasks] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     setZoom(null)
   }, [text, imagePaths])
+
+  useEffect(() => {
+    setRevealedMasks({})
+  }, [text, maskTableNumbers])
 
   const blocks = useMemo(() => parseExplanationBlocks(text), [text])
   const hasImages = Boolean(imagePaths && imagePaths.length > 0)
@@ -114,6 +122,40 @@ export const ExplanationText = memo(function ExplanationText({
         {renderHighlightedContent(blocks[0].text, highlightTokens)}
       </p>
     )
+  }
+
+  function renderTableCell(cell: string, cellKey: string) {
+    if (!maskTableNumbers || !cell) {
+      return renderHighlightedContent(cell, highlightTokens)
+    }
+    const segs = splitMaskableTableCell(cell)
+    if (!segs.some((s) => s.masked)) {
+      return renderHighlightedContent(cell, highlightTokens)
+    }
+    return segs.map((seg, sIdx) => {
+      if (!seg.masked) {
+        return <span key={sIdx}>{renderHighlightedContent(seg.text, highlightTokens)}</span>
+      }
+      const key = `${cellKey}-${sIdx}`
+      const revealed = Boolean(revealedMasks[key])
+      return (
+        <button
+          key={sIdx}
+          type="button"
+          className={`tableClozeChip${revealed ? ' revealed' : ''}`}
+          aria-pressed={revealed}
+          aria-label={revealed ? `隐藏规范数值：${seg.text}` : '点击揭晓规范数值'}
+          onClick={() =>
+            setRevealedMasks((prev) => ({
+              ...prev,
+              [key]: !prev[key],
+            }))
+          }
+        >
+          {revealed ? renderHighlightedContent(seg.text, highlightTokens) : '···'}
+        </button>
+      )
+    })
   }
 
   return (
@@ -145,7 +187,7 @@ export const ExplanationText = memo(function ExplanationText({
                 {block.rows.map((row, rIdx) => (
                   <tr key={rIdx}>
                     {row.map((cell, cIdx) => (
-                      <td key={cIdx}>{renderHighlightedContent(cell, highlightTokens)}</td>
+                      <td key={cIdx}>{renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`)}</td>
                     ))}
                   </tr>
                 ))}

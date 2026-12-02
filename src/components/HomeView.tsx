@@ -3,6 +3,7 @@ import type {
   CanonicalQuestionStat,
   KnowledgePointAdaptiveStat,
   ManifestSubject,
+  MistakeAnnotation,
   PracticeMode,
   Question,
   RunScopeKind,
@@ -19,6 +20,7 @@ import {
   selectAdaptiveReviewQuestions,
   type AdaptiveReviewSelection,
 } from '../lib/adaptive'
+import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
 import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
 import {
   buildReviewPrompt,
@@ -354,6 +356,14 @@ export function HomeView({
     return latestSelectionByCanonical
   }
 
+  const currentMistakeAnnotations = useMemo(
+    () =>
+      pack
+        ? buildCanonicalMistakeAnnotations(pack, Object.values(progress.settledRuns))
+        : new Map<number, MistakeAnnotation>(),
+    [pack, progress.settledRuns],
+  )
+
   async function copyQuestionsForReview(
     targetQuestions: readonly Question[],
     runTitle: string,
@@ -365,6 +375,10 @@ export function HomeView({
     const kpById = new Map(resolvedPack.knowledgePoints.map((k) => [k.id, k]))
     const subjectStats = statsBySubject?.[resolvedPack.subject.code] ?? stats
     const latestSelectionByCanonical = collectLatestSelectionMap(resolvedPack.subject.code)
+    const subjectAnnotations =
+      resolvedPack === pack
+        ? currentMistakeAnnotations
+        : buildCanonicalMistakeAnnotations(resolvedPack, Object.values(progress.settledRuns))
     const { batch } = sliceReviewBatch(targetQuestions, opts?.batchIndex ?? 0, 30)
 
     const entries = batch.map((q: Question, idx: number) => {
@@ -372,6 +386,7 @@ export function HomeView({
       const selected = latest?.selected ?? []
       const res = scoreQuestion(q, selected)
       const note = progress.questionNotes[String(q.canonicalId)]?.text ?? ''
+      const mistakeAnnotation = subjectAnnotations.get(q.canonicalId)
       return {
         index: (opts?.batchIndex ?? 0) * 30 + idx,
         question: q,
@@ -380,6 +395,7 @@ export function HomeView({
         earnedScore: res.earnedScore,
         maxScore: res.maxScore,
         note,
+        ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
         historyStat: subjectStats.get(q.canonicalId),
       }
     })
@@ -411,6 +427,8 @@ export function HomeView({
     const { batch } = sliceReviewBatch(hits, opts?.batchIndex ?? 0, 30)
     const kpCache = new Map<string, Map<number, (typeof hits)[number]['pack']['knowledgePoints'][number]>>()
     const selectionCache = new Map<string, Map<number, { selected: string[]; settledAt: number }>>()
+    const annotationCache = new Map<string, Map<number, MistakeAnnotation>>()
+    const allSettledRuns = Object.values(progress.settledRuns)
 
     const blocks = batch.map((hit, idx) => {
       const code = hit.subjectCode
@@ -424,11 +442,17 @@ export function HomeView({
         latestMap = collectLatestSelectionMap(code)
         selectionCache.set(code, latestMap)
       }
+      let annMap = annotationCache.get(code)
+      if (!annMap) {
+        annMap = buildCanonicalMistakeAnnotations(hit.pack, allSettledRuns)
+        annotationCache.set(code, annMap)
+      }
       const subjectStats = statsBySubject?.[code] ?? stats
       const latest = latestMap.get(hit.question.canonicalId)
       const selected = latest?.selected ?? []
       const res = scoreQuestion(hit.question, selected)
       const note = progress.questionNotes[String(hit.question.canonicalId)]?.text ?? ''
+      const mistakeAnnotation = annMap.get(hit.question.canonicalId)
       return formatSingleQuestionBlock(
         {
           index: (opts?.batchIndex ?? 0) * 30 + idx,
@@ -438,6 +462,7 @@ export function HomeView({
           earnedScore: res.earnedScore,
           maxScore: res.maxScore,
           note,
+          ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
           historyStat: subjectStats.get(hit.question.canonicalId),
         },
         kpById,
@@ -689,12 +714,14 @@ export function HomeView({
               eligibleQuestions={eligibleQuestions}
               stats={stats}
               questionNotes={progress.questionNotes}
+              mistakeAnnotations={currentMistakeAnnotations}
               starredQuestions={progress.starredQuestions}
               bankFilter={bankFilter}
               bankCounts={bankCounts}
               onChangeBankFilter={setBankFilter}
               onToggleStar={onToggleStar}
               onStartRun={onStartRun}
+              onOpenLecture={onOpenLecture}
               onCopyQuestionsForReview={copyQuestionsForReview}
             />
           ) : (
@@ -709,6 +736,7 @@ export function HomeView({
               statsBySubject={statsBySubject}
               onToggleStar={onToggleStar}
               onStartRun={onStartRun}
+              onOpenLecture={onOpenLecture}
               onCopyQuestionsForReview={copyQuestionsForReview}
               onCopyCrossSubjectReview={copyCrossSubjectSearchReview}
             />

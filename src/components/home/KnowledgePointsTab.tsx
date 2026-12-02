@@ -8,6 +8,7 @@ import type {
   SubjectPack,
 } from '../../types'
 import { adaptiveStatLabel } from '../../lib/adaptive'
+import { getKnowledgePointCategory } from '../../lib/lectureLink'
 import { buildKpSummaries } from '../../lib/stats'
 import {
   ArrowUpDownIcon,
@@ -66,18 +67,26 @@ export function KnowledgePointsTab({
 
   const kpGroups = useMemo(() => {
     const groups = new Set<string>(['全部'])
-    for (const kp of pack.knowledgePoints) groups.add(kp.group)
+    for (const kp of pack.knowledgePoints) {
+      const summary = kpSummaries.get(kp.id)
+      const hasQuestions = Boolean(summary && summary.totalCount > 0)
+      const hasLecture = kp.pageStart !== null
+      if (!hasQuestions && !hasLecture) continue
+      groups.add(getKnowledgePointCategory(kp))
+    }
     return Array.from(groups)
-  }, [pack])
+  }, [pack, kpSummaries])
 
   const filteredKps = useMemo(() => {
     const kw = kpSearch.trim().toLowerCase()
     const base = pack.knowledgePoints.filter((kp) => {
       const summary = kpSummaries.get(kp.id)
-      if (!summary || summary.totalCount === 0) return false
-      if (kpGroup !== '全部' && kp.group !== kpGroup) return false
-      if (kpFilter === 'unseen' && summary.unseenCount === 0) return false
-      if (kpFilter === 'wrong' && summary.wrongCount === 0) return false
+      const hasQuestions = Boolean(summary && summary.totalCount > 0)
+      const hasLecture = kp.pageStart !== null
+      if (!hasQuestions && !hasLecture) return false
+      if (kpGroup !== '全部' && getKnowledgePointCategory(kp) !== kpGroup) return false
+      if (kpFilter === 'unseen' && (!hasQuestions || summary!.unseenCount === 0)) return false
+      if (kpFilter === 'wrong' && (!hasQuestions || summary!.wrongCount === 0)) return false
       if (kw) {
         const matchTitle = kp.title.toLowerCase().includes(kw)
         const matchCode = kp.code.toLowerCase().includes(kw)
@@ -96,6 +105,11 @@ export function KnowledgePointsTab({
       const priority = (status: string | undefined) =>
         status === 'weak' ? 0 : status === 'due' ? 1 : status === 'unseen' || status === 'insufficient' ? 2 : 3
       return [...base].sort((a, b) => {
+        const sa = kpSummaries.get(a.id)
+        const sb = kpSummaries.get(b.id)
+        const aEmpty = !sa || sa.totalCount === 0 ? 1 : 0
+        const bEmpty = !sb || sb.totalCount === 0 ? 1 : 0
+        if (aEmpty !== bEmpty) return aEmpty - bEmpty
         const aa = adaptiveStats.get(a.id)
         const bb = adaptiveStats.get(b.id)
         return (
@@ -110,18 +124,25 @@ export function KnowledgePointsTab({
     }
 
     return [...base].sort((a, b) => {
-      const sa = kpSummaries.get(a.id)!
-      const sb = kpSummaries.get(b.id)!
+      const sa = kpSummaries.get(a.id)
+      const sb = kpSummaries.get(b.id)
+      const aTotal = sa?.totalCount ?? 0
+      const bTotal = sb?.totalCount ?? 0
+      const aEmpty = aTotal === 0 ? 1 : 0
+      const bEmpty = bTotal === 0 ? 1 : 0
+      if (aEmpty !== bEmpty) return aEmpty - bEmpty
+      const aWrong = sa?.wrongCount ?? 0
+      const bWrong = sb?.wrongCount ?? 0
       if (kpSort === 'wrong_desc') {
-        return sb.wrongCount - sa.wrongCount || sb.totalCount - sa.totalCount || a.id - b.id
+        return bWrong - aWrong || bTotal - aTotal || a.id - b.id
       }
       if (kpSort === 'count_desc') {
-        return sb.totalCount - sa.totalCount || sb.wrongCount - sa.wrongCount || a.id - b.id
+        return bTotal - aTotal || bWrong - aWrong || a.id - b.id
       }
       // mastery_asc
-      const ma = sa.totalCount > 0 ? sa.correctLatestCount / sa.totalCount : 1
-      const mb = sb.totalCount > 0 ? sb.correctLatestCount / sb.totalCount : 1
-      return ma - mb || sb.wrongCount - sa.wrongCount || sb.totalCount - sa.totalCount
+      const ma = aTotal > 0 ? (sa?.correctLatestCount ?? 0) / aTotal : 1
+      const mb = bTotal > 0 ? (sb?.correctLatestCount ?? 0) / bTotal : 1
+      return ma - mb || bWrong - aWrong || bTotal - aTotal
     })
   }, [pack, kpSummaries, adaptiveStats, kpGroup, kpFilter, kpSearch, kpSort])
 
@@ -261,12 +282,15 @@ export function KnowledgePointsTab({
       ) : (
         <div className="kpList">
           {filteredKps.map((kp) => {
-            const summary = kpSummaries.get(kp.id)!
+            const summary = kpSummaries.get(kp.id)
+            const totalCount = summary?.totalCount ?? 0
+            const unseenCount = summary?.unseenCount ?? 0
+            const wrongCount = summary?.wrongCount ?? 0
+            const hasQuestions = totalCount > 0
             const adaptive = adaptiveStats.get(kp.id)
-            const isSelected = selectedKpIds.includes(kp.id)
-            const doneCount = summary.totalCount - summary.unseenCount
-            const donePct =
-              summary.totalCount > 0 ? Math.round((doneCount / summary.totalCount) * 100) : 0
+            const isSelected = hasQuestions && selectedKpIds.includes(kp.id)
+            const doneCount = totalCount - unseenCount
+            const donePct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0
             const pages =
               kp.pageStart !== null
                 ? kp.pageEnd && kp.pageEnd !== kp.pageStart
@@ -280,64 +304,96 @@ export function KnowledgePointsTab({
               : ''
             const outlinePreview =
               kp.outline && kp.outline.length > 0 ? kp.outline.slice(0, 3).join(' · ') : ''
-            return (
-              <div key={kp.id} className={`kpRow${isSelected ? ' selected' : ''}`}>
-                <button
-                  type="button"
-                  className="kpSelectBtn"
-                  aria-pressed={isSelected}
-                  onClick={() => toggleKpSelection(kp.id)}
-                >
-                  <span className="kpCheck" aria-hidden="true">
-                    <CheckIcon size={13} strokeWidth={2.6} />
-                  </span>
-                  <span className="kpMain">
-                    {chapterShort && <span className="kpChapterLabel">{chapterShort}</span>}
-                    <span className="kpTitle">{kp.title}</span>
-                    {outlinePreview && <span className="kpOutlineHint">{outlinePreview}</span>}
-                    <span className="kpSub">
-                      <span className="kpMetaChip">{summary.totalCount} 题</span>
-                      <span className="kpMetaChip">未做 {summary.unseenCount}</span>
-                      {summary.wrongCount > 0 && (
-                        <span className="kpMetaChip wrong">错题 {summary.wrongCount}</span>
+
+            const kpMainContent = (
+              <span className="kpMain">
+                {chapterShort && <span className="kpChapterLabel">{chapterShort}</span>}
+                <span className="kpTitle">{kp.title}</span>
+                {outlinePreview && <span className="kpOutlineHint">{outlinePreview}</span>}
+                <span className="kpSub">
+                  {hasQuestions ? (
+                    <>
+                      <span className="kpMetaChip">{totalCount} 题</span>
+                      <span className="kpMetaChip">未做 {unseenCount}</span>
+                      {wrongCount > 0 && (
+                        <span className="kpMetaChip wrong">错题 {wrongCount}</span>
                       )}
                       {adaptive && adaptive.attemptCount > 0 && (
                         <span className={`kpMetaChip adaptive ${adaptive.status}`}>
                           {adaptiveStatLabel(adaptive)}
                         </span>
                       )}
-                      {pages && (
-                        <span className="kpMetaChip page">
-                          <BookmarkIcon size={11} />
-                          {pages}
-                        </span>
-                      )}
+                    </>
+                  ) : (
+                    <span className="kpMetaChip lectureOnly">暂无近6年真题</span>
+                  )}
+                  {pages && (
+                    <span className="kpMetaChip page">
+                      <BookmarkIcon size={11} />
+                      {pages}
                     </span>
-                    <span className="miniTrack kpMiniTrack" aria-hidden="true">
-                      <span className="miniFill" style={{ width: `${donePct}%` }} />
-                    </span>
+                  )}
+                </span>
+                {hasQuestions && (
+                  <span className="miniTrack kpMiniTrack" aria-hidden="true">
+                    <span className="miniFill" style={{ width: `${donePct}%` }} />
                   </span>
-                </button>
+                )}
+              </span>
+            )
+
+            return (
+              <div
+                key={kp.id}
+                className={`kpRow${isSelected ? ' selected' : ''}${!hasQuestions ? ' lectureOnlyRow' : ''}`}
+              >
+                {hasQuestions ? (
+                  <button
+                    type="button"
+                    className="kpSelectBtn"
+                    aria-pressed={isSelected}
+                    onClick={() => toggleKpSelection(kp.id)}
+                  >
+                    <span className="kpCheck" aria-hidden="true">
+                      <CheckIcon size={13} strokeWidth={2.6} />
+                    </span>
+                    {kpMainContent}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="kpSelectBtn lectureOnly"
+                    aria-label={`阅读 ${kp.title} 离线讲义`}
+                    onClick={(e) => onOpenLecture?.(kp, e.currentTarget)}
+                  >
+                    <span className="kpCheck lectureOnlyIcon" aria-hidden="true">
+                      <BookOpenIcon size={13} />
+                    </span>
+                    {kpMainContent}
+                  </button>
+                )}
                 <div className="kpRowActions">
                   {kp.pageStart !== null && onOpenLecture && (
                     <button
                       type="button"
-                      className="btn sm ghost kpLectureBtn"
+                      className={`btn sm ${hasQuestions ? 'ghost' : 'soft'} kpLectureBtn`}
                       aria-label={`查看 ${kp.title} 讲义`}
                       onClick={(e) => onOpenLecture(kp, e.currentTarget)}
                     >
                       <BookOpenIcon size={13} />
-                      <span>讲义</span>
+                      <span>{hasQuestions ? '讲义' : '阅读讲义'}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="btn sm soft kpStartBtn"
-                    onClick={() => startSingleKp(kp.id, kp.title)}
-                  >
-                    <span>刷本讲</span>
-                    <ChevronRightIcon size={14} />
-                  </button>
+                  {hasQuestions && (
+                    <button
+                      type="button"
+                      className="btn sm soft kpStartBtn"
+                      onClick={() => startSingleKp(kp.id, kp.title)}
+                    >
+                      <span>刷本讲</span>
+                      <ChevronRightIcon size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
             )

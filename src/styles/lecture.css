@@ -198,10 +198,11 @@
   flex-shrink: 0;
 }
 
-/* Search & Example Toggle Bar */
+/* Search & Example / Table Cloze Toggle Bar */
 .lectureToolsBar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 10px 18px;
   border-bottom: 1px solid var(--line);
@@ -211,10 +212,66 @@
 
 .lectureSearchWrap {
   position: relative;
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
   display: flex;
   align-items: center;
+}
+
+.lectureToolsActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.lectureClozeBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.tableClozeChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 5px;
+  border: 1px dashed var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-family: var(--font-sans);
+  font-size: 0.92em;
+  font-weight: 700;
+  line-height: 1.45;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.tableClozeChip:hover {
+  border-color: var(--brand);
+  background: var(--selected-hover);
+}
+
+.tableClozeChip.revealed {
+  border-style: solid;
+  border-color: var(--correct-border);
+  background: var(--correct-bg);
+  color: var(--correct);
 }
 
 .lectureSearchIcon {
@@ -343,6 +400,11 @@
 }
 
 .lectureSearchSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
   padding: 7px 12px;
   border-radius: 8px;
@@ -526,6 +588,31 @@
   color: var(--solid-ink);
 }
 
+.lectureExampleStatus {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 660;
+  white-space: nowrap;
+}
+
+.lectureExampleStatus.correct {
+  background: var(--correct-bg);
+  color: var(--correct);
+}
+
+.lectureExampleStatus.wrong {
+  background: var(--wrong-bg);
+  color: var(--wrong);
+}
+
+.lectureExampleStatus.unseen {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
 .lectureExamplePage {
   font-size: 11px;
   font-weight: 600;
@@ -562,6 +649,119 @@
   color: var(--ink-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.lectureExampleAnswerBox {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--correct-border);
+  background: var(--correct-bg);
+  color: var(--correct);
+  font-size: calc(13.5px * var(--reading-scale, 1));
+  font-weight: 640;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lectureExampleBodyFoot {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lectureExampleAnsBtn {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-secondary);
+}
+
+.lectureExampleAnsBtn.active {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.lectureExamplePracticeBtn {
+  margin-left: auto;
+}
+
+/* Inline Lecture Links & Pure-Lecture KP Rows */
+.kpLectureInlineBtn {
+  border: 1px solid var(--teal-border);
+  color: var(--teal);
+  white-space: nowrap;
+}
+
+.kpLectureInlineBtn:hover {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.kpRow.lectureOnlyRow {
+  background: var(--surface-soft-subtle);
+}
+
+.kpCheck.lectureOnlyIcon {
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.kpMetaChip.lectureOnly {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.lectureSearchShowAllBtn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--brand-border);
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 640;
+  white-space: nowrap;
+}
+
+.lectureSearchShowAllBtn:hover {
+  background: var(--surface-hover);
+}
+
+/* Full-text Lecture Search Hits & Question-Expand Lecture Link */
+.searchTargetRow {
+  justify-content: space-between;
+}
+
+.lectureHitHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lectureHitTitle {
+  font-weight: 660;
+}
+
+.lectureHitMeta {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.searchExpandLectureRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-strong);
 }
 
 /* Footer Action Bar */

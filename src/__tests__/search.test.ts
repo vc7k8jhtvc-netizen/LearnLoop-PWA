@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { searchQuestions, splitHighlightSegments, tokenizeSearchQuery } from '../lib/search'
-import type { Question, QuestionNoteRecord } from '../types'
+import {
+  searchLectures,
+  searchQuestions,
+  splitHighlightSegments,
+  tokenizeSearchQuery,
+} from '../lib/search'
+import type { LectureEntry, Question, QuestionNoteRecord } from '../types'
 
 const QUESTIONS: Question[] = [
   {
@@ -138,5 +143,120 @@ describe('offline question search', () => {
       { text: '36M', hit: true },
       { text: '³', hit: false },
     ])
+  })
+})
+
+const LECTURES: LectureEntry[] = [
+  {
+    kpId: 101,
+    code: 'L18',
+    lessonNo: 18,
+    title: '第18讲 防火间距',
+    chapter: '第二篇 通用建筑防火 · 第四章 总平面布局',
+    pageStart: 50,
+    pageEnd: 54,
+    outline: ['厂房防火间距', '仓库防火间距'],
+    sections: [
+      {
+        id: 'sec-1',
+        title: '一、厂房之间防火间距',
+        pageStart: 50,
+        pageEnd: 52,
+        blocks: [
+          {
+            kind: 'table',
+            page: 51,
+            text: '【表】厂房防火间距\n| 建筑类别 | 一二级 |\n| --- | --- |\n| 丙类厂房与民用建筑 | 12m |',
+          },
+          {
+            kind: 'example',
+            page: 52,
+            text: '1. 某丙类厂房防火间距应为（ ）。（2024）\nA. 10m\nB. 12m\n【答案】B',
+            linkedQuestionId: 903100,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    kpId: 102,
+    code: 'L50',
+    lessonNo: 50,
+    title: '第50讲 高位消防水箱',
+    chapter: '第三篇 建筑消防设施 · 第二章 消防给水',
+    pageStart: 180,
+    pageEnd: 184,
+    outline: ['有效容积', '稳压泵设置'],
+    sections: [
+      {
+        id: 'sec-1',
+        title: '一、高位消防水箱有效容积',
+        pageStart: 180,
+        pageEnd: 182,
+        blocks: [
+          {
+            kind: 'table',
+            page: 181,
+            text: '| 建筑类型 | 最小有效容积 |\n| --- | --- |\n| 一类高层公共建筑 | 36m³ |',
+          },
+          {
+            kind: 'text',
+            page: 182,
+            text: '严寒地区的高位消防水箱间应采取防冻措施，环境温度不应低于5℃。',
+          },
+        ],
+      },
+    ],
+  },
+]
+
+describe('offline lecture search', () => {
+  it('matches across lecture metadata and Markdown tables and formats clean table snippets', () => {
+    const hits = searchLectures({
+      lectures: LECTURES,
+      query: '高位消防水箱 36m³',
+      scope: 'all',
+    })
+    expect(hits).toHaveLength(1)
+    expect(hits[0].lecture.kpId).toBe(102)
+    expect(hits[0].page).toBe(181)
+    expect(hits[0].sectionId).toBe('sec-1')
+    expect(hits[0].matchedKinds).toContain('table')
+    expect(hits[0].snippet).toContain('36m³')
+    expect(hits[0].snippet).not.toContain('---')
+    expect(hits[0].snippet).not.toContain('|')
+  })
+
+  it('filters strictly by tables, content, and examples scopes', () => {
+    const tableHits = searchLectures({
+      lectures: LECTURES,
+      query: '12m',
+      scope: 'tables',
+    })
+    expect(tableHits).toHaveLength(1)
+    expect(tableHits[0].snippetKind).toBe('table')
+    expect(tableHits[0].page).toBe(51)
+
+    const exampleHits = searchLectures({
+      lectures: LECTURES,
+      query: '12m',
+      scope: 'examples',
+    })
+    expect(exampleHits).toHaveLength(1)
+    expect(exampleHits[0].snippetKind).toBe('example')
+    expect(exampleHits[0].page).toBe(52)
+
+    const contentHits = searchLectures({
+      lectures: LECTURES,
+      query: '防冻措施',
+      scope: 'content',
+    })
+    expect(contentHits).toHaveLength(1)
+    expect(contentHits[0].snippetKind).toBe('text')
+    expect(contentHits[0].page).toBe(182)
+
+    // `防冻措施` is in body text, not in any table or example
+    expect(searchLectures({ lectures: LECTURES, query: '防冻措施', scope: 'tables' })).toHaveLength(0)
+    expect(searchLectures({ lectures: LECTURES, query: '防冻措施', scope: 'examples' })).toHaveLength(0)
   })
 })

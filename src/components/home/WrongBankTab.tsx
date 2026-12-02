@@ -1,14 +1,30 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
+import { resolveQuestionLectureLink } from '../../lib/lectureLink'
+import {
+  formatMistakeReasons,
+  getMistakeReasonLabel,
+  MISTAKE_REASON_OPTIONS,
+} from '../../lib/mistakeAnnotations'
 import { sliceReviewBatch } from '../../lib/prompt'
 import type {
   CanonicalQuestionStat,
+  MistakeAnnotation,
+  MistakeReason,
   Question,
   QuestionNoteRecord,
   RunScopeKind,
   StarredQuestionRecord,
   SubjectPack,
 } from '../../types'
-import { EditNoteIcon, PlayIcon, SparklesIcon, StarIcon } from '../Icons'
+import type { LectureOpenRequest } from '../LectureDrawer'
+import {
+  AlertTriangleIcon,
+  BookOpenIcon,
+  EditNoteIcon,
+  PlayIcon,
+  SparklesIcon,
+  StarIcon,
+} from '../Icons'
 
 export type BankFilterMode =
   | 'current_wrong'
@@ -40,6 +56,7 @@ interface Props {
   eligibleQuestions: Question[]
   stats: Map<number, CanonicalQuestionStat>
   questionNotes: Record<string, QuestionNoteRecord>
+  mistakeAnnotations?: Map<number, MistakeAnnotation>
   starredQuestions?: Record<string, StarredQuestionRecord>
   bankFilter: BankFilterMode
   bankCounts: BankFilterCounts
@@ -52,6 +69,7 @@ interface Props {
     scopeKind: RunScopeKind
     questionIds: number[]
   }) => void
+  onOpenLecture?: (req: LectureOpenRequest) => void
   onCopyQuestionsForReview: (
     questions: readonly Question[],
     runTitle: string,
@@ -65,22 +83,35 @@ export function WrongBankTab({
   eligibleQuestions,
   stats,
   questionNotes,
+  mistakeAnnotations,
   starredQuestions,
   bankFilter,
   bankCounts,
   onChangeBankFilter,
   onToggleStar,
   onStartRun,
+  onOpenLecture,
   onCopyQuestionsForReview,
 }: Props) {
   const [visibleLimit, setVisibleLimit] = useState(60)
+  const [reasonFilter, setReasonFilter] = useState<MistakeReason | 'all'>('all')
   const [lastWrongFilter, setLastWrongFilter] = useState<WrongSubFilterMode>(() =>
     isWrongSubFilter(bankFilter) ? bankFilter : 'current_wrong',
   )
 
+  const kpById = useMemo(
+    () => new Map(pack.knowledgePoints.map((kp) => [kp.id, kp])),
+    [pack],
+  )
+
   useEffect(() => {
     setVisibleLimit(60)
+    setReasonFilter('all')
   }, [bankFilter, pack.subject.code])
+
+  useEffect(() => {
+    setVisibleLimit(60)
+  }, [reasonFilter])
 
   useEffect(() => {
     if (isWrongSubFilter(bankFilter)) {
@@ -90,7 +121,7 @@ export function WrongBankTab({
 
   const isWrongCategory = isWrongSubFilter(bankFilter)
 
-  const bankQuestions = useMemo(() => {
+  const baseBankQuestions = useMemo(() => {
     return eligibleQuestions.filter((q) => {
       const st = stats.get(q.canonicalId)
       const note = questionNotes[String(q.canonicalId)]?.text?.trim()
@@ -118,6 +149,35 @@ export function WrongBankTab({
     })
   }, [eligibleQuestions, stats, questionNotes, starredQuestions, bankFilter])
 
+  const availableReasonCounts = useMemo(() => {
+    if (!mistakeAnnotations || mistakeAnnotations.size === 0) return []
+    const counts = new Map<MistakeReason, number>()
+    for (const q of baseBankQuestions) {
+      const ann = mistakeAnnotations.get(q.canonicalId)
+      if (!ann || ann.reasons.length === 0) continue
+      for (const r of ann.reasons) {
+        counts.set(r, (counts.get(r) ?? 0) + 1)
+      }
+    }
+    return MISTAKE_REASON_OPTIONS.map((opt) => ({
+      ...opt,
+      count: counts.get(opt.value) ?? 0,
+    })).filter((item) => item.count > 0)
+  }, [baseBankQuestions, mistakeAnnotations])
+
+  const activeReasonFilter: MistakeReason | 'all' =
+    reasonFilter !== 'all' && availableReasonCounts.some((item) => item.value === reasonFilter)
+      ? reasonFilter
+      : 'all'
+
+  const bankQuestions = useMemo(() => {
+    if (activeReasonFilter === 'all' || !mistakeAnnotations) return baseBankQuestions
+    return baseBankQuestions.filter((q) => {
+      const ann = mistakeAnnotations.get(q.canonicalId)
+      return Boolean(ann && ann.reasons.includes(activeReasonFilter))
+    })
+  }, [baseBankQuestions, activeReasonFilter, mistakeAnnotations])
+
   function startBankPractice(limit?: number) {
     if (bankQuestions.length === 0) return
     const chosen = limit ? bankQuestions.slice(0, limit) : bankQuestions
@@ -130,9 +190,11 @@ export function WrongBankTab({
       with_notes: '笔记题回顾',
       starred: '收藏夹专项',
     }
+    const reasonSuffix =
+      activeReasonFilter !== 'all' ? ` · ${getMistakeReasonLabel(activeReasonFilter)}` : ''
     onStartRun({
       subjectCode: pack.subject.code,
-      title: `${labelMap[bankFilter]}${limit && bankQuestions.length > limit ? `（前 ${limit} 题）` : ''}`,
+      title: `${labelMap[bankFilter]}${reasonSuffix}${limit && bankQuestions.length > limit ? `（前 ${limit} 题）` : ''}`,
       subtitle: `${pack.subject.shortName} · 共 ${chosen.length} 题`,
       scopeKind: bankFilter === 'with_notes' ? 'notes' : 'wrong',
       questionIds: chosen.map((q) => q.id),
@@ -141,12 +203,14 @@ export function WrongBankTab({
 
   async function handleCopyBankReview(batchIndex = 0) {
     const sliced = sliceReviewBatch(bankQuestions, batchIndex, 30)
-    await onCopyQuestionsForReview(
-      bankQuestions,
-      '错题与笔记集',
-      sliced.scopeLabel,
-      { batchIndex, targetPack: pack },
-    )
+    const runTitle =
+      activeReasonFilter !== 'all'
+        ? `错题与笔记集 · ${getMistakeReasonLabel(activeReasonFilter)}`
+        : '错题与笔记集'
+    await onCopyQuestionsForReview(bankQuestions, runTitle, sliced.scopeLabel, {
+      batchIndex,
+      targetPack: pack,
+    })
   }
 
   const totalBatches = Math.max(1, Math.ceil(bankQuestions.length / 30))
@@ -200,6 +264,31 @@ export function WrongBankTab({
                 onClick={() => onChangeBankFilter(key)}
               >
                 {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {availableReasonCounts.length > 0 && (
+          <div className="bankReasonFilterRow" role="group" aria-label="按错因筛选">
+            <span className="bankReasonLabel">错因：</span>
+            <button
+              type="button"
+              aria-pressed={activeReasonFilter === 'all'}
+              className={`bankSubChip${activeReasonFilter === 'all' ? ' active' : ''}`}
+              onClick={() => setReasonFilter('all')}
+            >
+              全部
+            </button>
+            {availableReasonCounts.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={activeReasonFilter === item.value}
+                className={`bankSubChip reason${activeReasonFilter === item.value ? ' active' : ''}`}
+                onClick={() => setReasonFilter(item.value)}
+              >
+                {item.label} ({item.count})
               </button>
             ))}
           </div>
@@ -273,7 +362,12 @@ export function WrongBankTab({
             {bankQuestions.slice(0, visibleLimit).map((q) => {
               const st = stats.get(q.canonicalId)
               const note = questionNotes[String(q.canonicalId)]?.text?.trim()
+              const annotation = mistakeAnnotations?.get(q.canonicalId)
+              const annotationReasonsLabel = annotation
+                ? formatMistakeReasons(annotation.reasons)
+                : ''
               const isStarred = Boolean(starredQuestions?.[String(q.canonicalId)]?.starred)
+              const lectureLink = onOpenLecture ? resolveQuestionLectureLink(q, kpById) : null
               return (
                 <article key={q.id} className="bankItem">
                   <div className="bankItemHead">
@@ -301,6 +395,19 @@ export function WrongBankTab({
                     )}
                   </div>
                   <div className="bankStem">{q.stem}</div>
+                  {annotation && (annotationReasonsLabel || annotation.note) && (
+                    <div className="bankMistakePreview">
+                      <AlertTriangleIcon size={13} className="bankMistakeIcon" />
+                      <div className="bankMistakeBody">
+                        {annotationReasonsLabel && (
+                          <strong className="bankMistakeReasons">{annotationReasonsLabel}</strong>
+                        )}
+                        {annotation.note && (
+                          <span className="bankMistakeNote">{annotation.note}</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   {note && (
                     <div className="bankNotePreview">
                       <EditNoteIcon size={13} className="bankNoteIcon" />
@@ -321,22 +428,45 @@ export function WrongBankTab({
                         </button>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      className="btn sm ghost"
-                      onClick={() =>
-                        onStartRun({
-                          subjectCode: pack.subject.code,
-                          title: `单题重练 · ${q.sourceLabel}`,
-                          subtitle: `${pack.subject.shortName} · 1 题`,
-                          scopeKind: 'wrong',
-                          questionIds: [q.id],
-                        })
-                      }
-                    >
-                      <PlayIcon size={12} />
-                      <span>单题开练</span>
-                    </button>
+                    <div className="bankCardFooterActions">
+                      {lectureLink && onOpenLecture && (
+                        <button
+                          type="button"
+                          className="btn sm ghost kpLectureInlineBtn"
+                          title={`查看关联讲义：${lectureLink.kp.title}`}
+                          onClick={(e) =>
+                            onOpenLecture({
+                              subjectCode: pack.subject.code,
+                              kpId: lectureLink.kp.id,
+                              targetPage: lectureLink.page,
+                              targetSectionId: lectureLink.sectionId,
+                              highlightQuestionId: lectureLink.highlightQuestionId,
+                              matchType: lectureLink.matchType,
+                              triggerEl: e.currentTarget,
+                            })
+                          }
+                        >
+                          <BookOpenIcon size={12} />
+                          <span>讲义 {lectureLink.pageLabel}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        onClick={() =>
+                          onStartRun({
+                            subjectCode: pack.subject.code,
+                            title: `单题重练 · ${q.sourceLabel}`,
+                            subtitle: `${pack.subject.shortName} · 1 题`,
+                            scopeKind: 'wrong',
+                            questionIds: [q.id],
+                          })
+                        }
+                      >
+                        <PlayIcon size={12} />
+                        <span>单题开练</span>
+                      </button>
+                    </div>
                   </div>
                 </article>
               )

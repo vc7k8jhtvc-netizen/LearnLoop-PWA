@@ -1,12 +1,17 @@
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
+  MistakeReason,
   Question,
   ReviewStage,
   SettledRun,
   SubjectPack,
   SyncableProgress,
 } from '../types'
+import {
+  buildCanonicalMistakeAnnotations,
+  MISTAKE_REASON_OPTIONS,
+} from './mistakeAnnotations'
 import { scoreQuestion } from './scoring'
 import { shuffleWithSeed } from './shuffle'
 
@@ -462,11 +467,32 @@ export interface WeakKpEntry {
   wrongQuestionIds: number[]
 }
 
+export interface MistakeReasonSubjectBucket {
+  subjectCode: string
+  subjectShortName: string
+  questionIds: number[]
+}
+
+export interface MistakeReasonBreakdownEntry {
+  reason: MistakeReason
+  label: string
+  shortLabel: string
+  questionCount: number
+  pct: number
+  subjects: MistakeReasonSubjectBucket[]
+}
+
+export interface MistakeReasonSummary {
+  annotatedQuestionCount: number
+  entries: MistakeReasonBreakdownEntry[]
+}
+
 export interface HistoryDiagnostics {
   trendPoints: TrendPoint[]
   hasFullExamTrend: boolean
   typeBreakdown: TypeBreakdown
   weakKps: WeakKpEntry[]
+  mistakeReasons: MistakeReasonSummary
   timedRunCount: number
   avgElapsedMs: number | null
   avgSecPerQuestion: number | null
@@ -474,7 +500,7 @@ export interface HistoryDiagnostics {
 
 /**
  * Computes score trend, single-vs-multiple choice breakdown, timing averages,
- * and top weak knowledge points for the History diagnostics panel.
+ * top weak knowledge points, and mistake-reason breakdown for the History diagnostics panel.
  */
 export function buildHistoryDiagnostics(
   runs: readonly SettledRun[],
@@ -569,10 +595,21 @@ export function buildHistoryDiagnostics(
         ? [packs[filterSubject]]
         : []
 
+  let annotatedQuestionCount = 0
+  const reasonAccum = new Map<
+    MistakeReason,
+    {
+      questionCount: number
+      subjects: Map<string, MistakeReasonSubjectBucket>
+    }
+  >()
+
   const nowMs = Date.now()
   for (const pack of targetPacks) {
     const subjectRuns = runsBySubject.get(pack.subject.code) ?? []
     const stats = buildSubjectStatsFromSortedRuns(pack, subjectRuns, nowMs)
+    const activeAnnotations = buildCanonicalMistakeAnnotations(pack, subjectRuns)
+    const seenAnnotatedCanonicals = new Set<number>()
     const kpMap = new Map<number, { totalCount: number; attemptCount: number; correctCount: number; wrongIds: number[] }>()
     for (const kp of pack.knowledgePoints) {
       kpMap.set(kp.id, { totalCount: 0, attemptCount: 0, correctCount: 0, wrongIds: [] })
@@ -589,6 +626,32 @@ export function buildHistoryDiagnostics(
           if (st.latestOutcome === 'correct') entry.correctCount += 1
           else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') {
             entry.wrongIds.push(q.id)
+          }
+        }
+      }
+
+      if (!seenAnnotatedCanonicals.has(q.canonicalId)) {
+        const ann = activeAnnotations.get(q.canonicalId)
+        if (ann && ann.reasons.length > 0) {
+          seenAnnotatedCanonicals.add(q.canonicalId)
+          annotatedQuestionCount += 1
+          for (const reason of ann.reasons) {
+            let bucket = reasonAccum.get(reason)
+            if (!bucket) {
+              bucket = { questionCount: 0, subjects: new Map() }
+              reasonAccum.set(reason, bucket)
+            }
+            bucket.questionCount += 1
+            let subBucket = bucket.subjects.get(pack.subject.code)
+            if (!subBucket) {
+              subBucket = {
+                subjectCode: pack.subject.code,
+                subjectShortName: pack.subject.shortName,
+                questionIds: [],
+              }
+              bucket.subjects.set(pack.subject.code, subBucket)
+            }
+            subBucket.questionIds.push(q.id)
           }
         }
       }
@@ -619,6 +682,29 @@ export function buildHistoryDiagnostics(
       a.kp.id - b.kp.id,
   )
 
+  const optionOrder = new Map(MISTAKE_REASON_OPTIONS.map((opt, idx) => [opt.value, idx]))
+  const mistakeReasonEntries: MistakeReasonBreakdownEntry[] = []
+  for (const option of MISTAKE_REASON_OPTIONS) {
+    const bucket = reasonAccum.get(option.value)
+    if (!bucket || bucket.questionCount === 0) continue
+    mistakeReasonEntries.push({
+      reason: option.value,
+      label: option.label,
+      shortLabel: option.short,
+      questionCount: bucket.questionCount,
+      pct:
+        annotatedQuestionCount > 0
+          ? Math.round((bucket.questionCount / annotatedQuestionCount) * 100)
+          : 0,
+      subjects: Array.from(bucket.subjects.values()),
+    })
+  }
+  mistakeReasonEntries.sort(
+    (a, b) =>
+      b.questionCount - a.questionCount ||
+      (optionOrder.get(a.reason) ?? 99) - (optionOrder.get(b.reason) ?? 99),
+  )
+
   return {
     trendPoints,
     hasFullExamTrend,
@@ -635,6 +721,10 @@ export function buildHistoryDiagnostics(
       multiWrongPct,
     },
     weakKps: weakKps.slice(0, 10),
+    mistakeReasons: {
+      annotatedQuestionCount,
+      entries: mistakeReasonEntries,
+    },
     timedRunCount,
     avgElapsedMs: timedRunCount > 0 ? Math.round(sumElapsedMs / timedRunCount) : null,
     avgSecPerQuestion:

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import { splitLectureExampleContent } from '../lib/lectureLink'
 import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
 import { splitHighlightSegments, tokenizeSearchQuery } from '../lib/search'
 import type {
+  CanonicalQuestionStat,
   KnowledgePoint,
   LectureBlock,
   LectureEntry,
@@ -18,6 +20,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  EyeIcon,
   PlayIcon,
   RefreshIcon,
   SearchIcon,
@@ -31,6 +34,7 @@ export interface LectureOpenRequest {
   targetSectionId?: string
   highlightQuestionId?: number
   matchType?: 'verbatim' | 'topic'
+  initialSearchQuery?: string
   triggerEl?: HTMLElement | null
 }
 
@@ -38,8 +42,10 @@ interface Props {
   request: LectureOpenRequest
   subject?: ManifestSubject
   pack?: SubjectPack | null
+  stats?: Map<number, CanonicalQuestionStat>
   onClose: () => void
   onStartKpPractice?: (subjectCode: string, kp: KnowledgePoint) => void
+  onStartQuestionPractice?: (subjectCode: string, questionId: number) => void
 }
 
 function renderHighlighted(text: string, tokens: readonly string[]) {
@@ -53,13 +59,6 @@ function renderHighlighted(text: string, tokens: readonly string[]) {
       <span key={idx}>{seg.text}</span>
     ),
   )
-}
-
-function splitExamplePreview(text: string): { stem: string; rest: string } {
-  const lines = text.split('\n')
-  const stem = lines[0] ?? text
-  const rest = lines.slice(1).join('\n').trim()
-  return { stem, rest }
 }
 
 export function escapeAttrValue(value: string): string {
@@ -82,6 +81,18 @@ export function resolveExampleExpanded(opts: {
   return Boolean(opts.expandAll || opts.isLinkedMatch || opts.isSearchMatch)
 }
 
+export function resolveExampleAnswerVisible(opts: {
+  key: string
+  overrides: Readonly<Record<string, boolean>>
+  isLinkedMatch: boolean
+  answerSearchHit: boolean
+}): boolean {
+  if (Object.prototype.hasOwnProperty.call(opts.overrides, opts.key)) {
+    return Boolean(opts.overrides[opts.key])
+  }
+  return Boolean(opts.isLinkedMatch || opts.answerSearchHit)
+}
+
 export interface FilteredLectureBlock {
   blk: LectureBlock
   origIndex: number
@@ -97,6 +108,7 @@ export interface FilteredLectureSection {
 export function filterSectionBlocksForSearch(
   sec: LectureSection,
   searchTokens: readonly string[],
+  lectureContextLower = '',
 ): FilteredLectureSection {
   if (searchTokens.length === 0) {
     return {
@@ -111,10 +123,23 @@ export function filterSectionBlocksForSearch(
   }
 
   const lowerTitle = sec.title.toLowerCase()
-  const sectionTitleHit = searchTokens.every((t) => lowerTitle.includes(t))
+  const hasContext = lectureContextLower.length > 0
+  const sectionTitleHit = hasContext
+    ? searchTokens.some((t) => lowerTitle.includes(t)) &&
+      searchTokens.every((t) => lowerTitle.includes(t) || lectureContextLower.includes(t))
+    : searchTokens.every((t) => lowerTitle.includes(t))
+
   const blockMatches = sec.blocks.map((blk) => {
     const lower = blk.text.toLowerCase()
-    return searchTokens.every((t) => lower.includes(t))
+    if (!hasContext) {
+      return searchTokens.every((t) => lower.includes(t))
+    }
+    return (
+      searchTokens.some((t) => lower.includes(t)) &&
+      searchTokens.every(
+        (t) => lower.includes(t) || lowerTitle.includes(t) || lectureContextLower.includes(t),
+      )
+    )
   })
   const matchedBlockCount = blockMatches.filter(Boolean).length
   const hitCount = (sectionTitleHit ? 1 : 0) + matchedBlockCount
@@ -159,8 +184,10 @@ export function LectureDrawer({
   request,
   subject,
   pack,
+  stats,
   onClose,
   onStartKpPractice,
+  onStartQuestionPractice,
 }: Props) {
   const [lecturePack, setLecturePack] = useState<SubjectLecturePack | null>(null)
   const [loading, setLoading] = useState(true)
@@ -168,9 +195,11 @@ export function LectureDrawer({
   const [reloadNonce, setReloadNonce] = useState(0)
 
   const [activeKpId, setActiveKpId] = useState(request.kpId)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchQuery, setSearchQuery] = useState(request.initialSearchQuery ?? '')
   const [expandAllExamples, setExpandAllExamples] = useState(false)
   const [expandedExamples, setExpandedExamples] = useState<Record<string, boolean>>({})
+  const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({})
+  const [maskTableNumbers, setMaskTableNumbers] = useState(false)
 
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
@@ -188,11 +217,20 @@ export function LectureDrawer({
   // Sync activeKpId when opening a new request
   useEffect(() => {
     setActiveKpId(request.kpId)
-    setSearchQuery('')
+    setSearchQuery(request.initialSearchQuery ?? '')
     setExpandAllExamples(false)
     setExpandedExamples({})
+    setRevealedAnswers({})
+    setMaskTableNumbers(false)
     scrolledKeyRef.current = null
-  }, [request.subjectCode, request.kpId, request.targetSectionId, request.targetPage, request.highlightQuestionId])
+  }, [
+    request.subjectCode,
+    request.kpId,
+    request.targetSectionId,
+    request.targetPage,
+    request.highlightQuestionId,
+    request.initialSearchQuery,
+  ])
 
   // Load lecture pack on demand with SHA verification
   useEffect(() => {
@@ -253,10 +291,18 @@ export function LectureDrawer({
   }, [pack, activeKpId])
 
   const questionMetaById = useMemo(() => {
-    const map = new Map<number, { year: string; questionNo: number }>()
+    const map = new Map<
+      number,
+      { canonicalId: number; year: string; questionNo: number; isolated: boolean }
+    >()
     if (!pack) return map
     for (const q of pack.questions) {
-      map.set(q.id, { year: q.year, questionNo: q.questionNo })
+      map.set(q.id, {
+        canonicalId: q.canonicalId,
+        year: q.year,
+        questionNo: q.questionNo,
+        isolated: Boolean(q.isolated),
+      })
     }
     return map
   }, [pack])
@@ -264,24 +310,36 @@ export function LectureDrawer({
   const isTargetLecture = activeKpId === request.kpId
   const searchTokens = useMemo(() => tokenizeSearchQuery(searchQuery), [searchQuery])
 
-  const exampleCount = useMemo(() => {
-    if (!lecture) return 0
-    let count = 0
+  const lectureContextLower = useMemo(() => {
+    if (!lecture) return ''
+    return `${lecture.title}\n${lecture.chapter}\n${lecture.outline.join('\n')}`.toLowerCase()
+  }, [lecture])
+
+  const lectureMetaMatched = useMemo(() => {
+    if (searchTokens.length === 0 || !lectureContextLower) return false
+    return searchTokens.every((tok) => lectureContextLower.includes(tok))
+  }, [searchTokens, lectureContextLower])
+
+  const { exampleCount, tableCount } = useMemo(() => {
+    if (!lecture) return { exampleCount: 0, tableCount: 0 }
+    let examples = 0
+    let tables = 0
     for (const sec of lecture.sections) {
       for (const blk of sec.blocks) {
-        if (blk.kind === 'example') count += 1
+        if (blk.kind === 'example') examples += 1
+        else if (blk.kind === 'table') tables += 1
       }
     }
-    return count
+    return { exampleCount: examples, tableCount: tables }
   }, [lecture])
 
   const filteredSections = useMemo(() => {
     if (!lecture) return []
     return lecture.sections.map((sec) => ({
       sec,
-      ...filterSectionBlocksForSearch(sec, searchTokens),
+      ...filterSectionBlocksForSearch(sec, searchTokens, lectureContextLower),
     }))
-  }, [lecture, searchTokens])
+  }, [lecture, searchTokens, lectureContextLower])
 
   const searchHitCount = useMemo(() => {
     if (searchTokens.length === 0) return 0
@@ -291,7 +349,7 @@ export function LectureDrawer({
   // Auto-scroll to targeted section / page / verbatim example once lecture renders
   useEffect(() => {
     if (!lecture || !bodyRef.current) return
-    const key = `${lecture.kpId}:${request.targetSectionId ?? ''}:${request.targetPage ?? ''}:${request.highlightQuestionId ?? ''}`
+    const key = `${lecture.kpId}:${request.targetSectionId ?? ''}:${request.targetPage ?? ''}:${request.highlightQuestionId ?? ''}:${request.initialSearchQuery ?? ''}`
     if (scrolledKeyRef.current === key) return
     scrolledKeyRef.current = key
 
@@ -319,13 +377,22 @@ export function LectureDrawer({
     } else {
       container.scrollTop = 0
     }
-  }, [lecture, isTargetLecture, request.targetSectionId, request.targetPage, request.highlightQuestionId])
+  }, [
+    lecture,
+    isTargetLecture,
+    request.targetSectionId,
+    request.targetPage,
+    request.highlightQuestionId,
+    request.initialSearchQuery,
+  ])
 
   function handleSwitchLecture(targetKpId: number) {
     setActiveKpId(targetKpId)
     setSearchQuery('')
     setExpandAllExamples(false)
     setExpandedExamples({})
+    setRevealedAnswers({})
+    setMaskTableNumbers(false)
     scrolledKeyRef.current = null
     if (bodyRef.current) bodyRef.current.scrollTop = 0
   }
@@ -341,6 +408,10 @@ export function LectureDrawer({
 
   function toggleExample(key: string, currentlyExpanded: boolean) {
     setExpandedExamples((prev) => ({ ...prev, [key]: !currentlyExpanded }))
+  }
+
+  function toggleExampleAnswer(key: string, currentlyVisible: boolean) {
+    setRevealedAnswers((prev) => ({ ...prev, [key]: !currentlyVisible }))
   }
 
   function handleRetryLoad() {
@@ -397,7 +468,11 @@ export function LectureDrawer({
           data-lecture-page={showPageBadge ? blk.page : undefined}
         >
           {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}
-          <ExplanationText text={blk.text} highlightTokens={searchTokens} />
+          <ExplanationText
+            text={blk.text}
+            highlightTokens={searchTokens}
+            maskTableNumbers={maskTableNumbers}
+          />
         </div>
       )
     }
@@ -410,8 +485,44 @@ export function LectureDrawer({
         isLinkedMatch,
         isSearchMatch,
       })
-      const { stem, rest } = splitExamplePreview(blk.text)
+      const { stem, body, answer } = splitLectureExampleContent(blk.text)
       const qMeta = blk.linkedQuestionId ? questionMetaById.get(blk.linkedQuestionId) : undefined
+      const qStat = qMeta ? stats?.get(qMeta.canonicalId) : undefined
+      const canPracticeLinked = Boolean(
+        blk.linkedQuestionId &&
+          qMeta &&
+          !qMeta.isolated &&
+          onStartQuestionPractice &&
+          !isLinkedMatch,
+      )
+      const answerSearchHit = Boolean(
+        answer &&
+          searchTokens.length > 0 &&
+          searchTokens.some((tok) => answer.toLowerCase().includes(tok)),
+      )
+      const answerVisible = resolveExampleAnswerVisible({
+        key: blkKey,
+        overrides: revealedAnswers,
+        isLinkedMatch,
+        answerSearchHit,
+      })
+      const hasBodyContent = Boolean(body || answer || canPracticeLinked)
+
+      let linkedStatusLabel: string | null = null
+      let linkedStatusTone = 'unseen'
+      if (qMeta && stats) {
+        if (qStat && (qStat.latestOutcome === 'wrong' || qStat.latestOutcome === 'omission')) {
+          linkedStatusLabel = '待修错题'
+          linkedStatusTone = 'wrong'
+        } else if (qStat && qStat.latestOutcome === 'correct') {
+          linkedStatusLabel = '已答对'
+          linkedStatusTone = 'correct'
+        } else {
+          linkedStatusLabel = '未做'
+          linkedStatusTone = 'unseen'
+        }
+      }
+
       return (
         <div
           key={blkKey}
@@ -429,6 +540,11 @@ export function LectureDrawer({
               <span className={`lectureExampleTag${isLinkedMatch ? ' exact' : ''}`}>
                 {isLinkedMatch ? '本题原题' : qMeta ? `题库 ${qMeta.year} #${qMeta.questionNo}` : '随堂例题'}
               </span>
+              {linkedStatusLabel && (
+                <span className={`lectureExampleStatus ${linkedStatusTone}`}>
+                  {linkedStatusLabel}
+                </span>
+              )}
               <span className="lectureExamplePage">P{blk.page}</span>
               <span className="lectureExampleStem">
                 {renderHighlighted(stem, searchTokens)}
@@ -436,9 +552,42 @@ export function LectureDrawer({
             </span>
             <ChevronDownIcon size={15} className={`lectureExampleChevron${expanded ? ' open' : ''}`} />
           </button>
-          {expanded && rest && (
+          {expanded && hasBodyContent && (
             <div className="lectureExampleBody">
-              <p className="lectureExampleText">{renderHighlighted(rest, searchTokens)}</p>
+              {body && <p className="lectureExampleText">{renderHighlighted(body, searchTokens)}</p>}
+              {answer && answerVisible && (
+                <div className="lectureExampleAnswerBox">
+                  {renderHighlighted(answer, searchTokens)}
+                </div>
+              )}
+              {(answer || canPracticeLinked) && (
+                <div className="lectureExampleBodyFoot">
+                  {answer && (
+                    <button
+                      type="button"
+                      className={`btn sm ghost lectureExampleAnsBtn${answerVisible ? ' active' : ''}`}
+                      aria-expanded={answerVisible}
+                      onClick={() => toggleExampleAnswer(blkKey, answerVisible)}
+                    >
+                      <EyeIcon size={12} />
+                      <span>{answerVisible ? '隐藏答案' : '查看答案'}</span>
+                    </button>
+                  )}
+                  {canPracticeLinked && blk.linkedQuestionId && onStartQuestionPractice && (
+                    <button
+                      type="button"
+                      className="btn sm soft lectureExamplePracticeBtn"
+                      onClick={() => {
+                        onClose()
+                        onStartQuestionPractice(request.subjectCode, blk.linkedQuestionId!)
+                      }}
+                    >
+                      <PlayIcon size={11} />
+                      <span>单题去刷</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -543,19 +692,33 @@ export function LectureDrawer({
                 </button>
               )}
             </div>
-            {exampleCount > 0 && (
-              <button
-                type="button"
-                className={`btn sm ghost lectureExToggleBtn${expandAllExamples ? ' active' : ''}`}
-                aria-pressed={expandAllExamples}
-                onClick={() => {
-                  setExpandAllExamples((v) => !v)
-                  setExpandedExamples({})
-                }}
-              >
-                {expandAllExamples ? `收起例题 (${exampleCount})` : `展开例题 (${exampleCount})`}
-              </button>
-            )}
+            <div className="lectureToolsActions">
+              {tableCount > 0 && (
+                <button
+                  type="button"
+                  className={`btn sm ghost lectureExToggleBtn${maskTableNumbers ? ' active' : ''}`}
+                  aria-pressed={maskTableNumbers}
+                  title="遮盖规范表格中的数值参数，点击逐个翻开自测背诵"
+                  onClick={() => setMaskTableNumbers((v) => !v)}
+                >
+                  <EyeIcon size={13} />
+                  <span>{maskTableNumbers ? '显示数字' : '数字挖空'}</span>
+                </button>
+              )}
+              {exampleCount > 0 && (
+                <button
+                  type="button"
+                  className={`btn sm ghost lectureExToggleBtn${expandAllExamples ? ' active' : ''}`}
+                  aria-pressed={expandAllExamples}
+                  onClick={() => {
+                    setExpandAllExamples((v) => !v)
+                    setExpandedExamples({})
+                  }}
+                >
+                  {expandAllExamples ? `收起例题 (${exampleCount})` : `展开例题 (${exampleCount})`}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -593,19 +756,69 @@ export function LectureDrawer({
             <div className="lectureEmptyState">
               <p>该考点属于「真题补充考点」，2026 教材精讲班讲义中未单独收录对应讲次。</p>
             </div>
-          ) : searchTokens.length > 0 && searchHitCount === 0 ? (
+          ) : searchTokens.length > 0 && searchHitCount === 0 && !lectureMetaMatched ? (
             <div className="lectureEmptyState">
-              本讲内未找到包含「{searchQuery.trim()}」的段落，请尝试其他关键词。
+              <p>本讲内未找到包含「{searchQuery.trim()}」的段落，请尝试其他关键词。</p>
+              <button
+                type="button"
+                className="btn sm soft"
+                onClick={() => setSearchQuery('')}
+              >
+                查看本讲全文
+              </button>
             </div>
           ) : (
             <>
-              {searchTokens.length > 0 && (
-                <div className="lectureSearchSummary" role="status">
-                  本讲匹配 <b>{searchHitCount}</b> 处内容
+              {maskTableNumbers && tableCount > 0 && (
+                <div className="lectureClozeBanner" role="status">
+                  <span>数字挖空背诵已开启：点击表格中的「···」逐个揭晓规范数值</span>
+                  <button
+                    type="button"
+                    className="lectureSearchShowAllBtn"
+                    onClick={() => setMaskTableNumbers(false)}
+                  >
+                    显示全部数字
+                  </button>
                 </div>
               )}
-              {filteredSections.map(({ sec, sectionTitleHit, visibleBlocks }) => {
-                if (searchTokens.length > 0 && visibleBlocks.length === 0 && !sectionTitleHit) {
+              {searchTokens.length > 0 && (
+                <div className="lectureSearchSummary" role="status">
+                  <span>
+                    {searchHitCount > 0 ? (
+                      <>
+                        本讲匹配 <b>{searchHitCount}</b> 处内容
+                      </>
+                    ) : (
+                      <>本讲标题/大纲命中关键词，已展示全文</>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="lectureSearchShowAllBtn"
+                    onClick={() => setSearchQuery('')}
+                  >
+                    显示本讲全文
+                  </button>
+                </div>
+              )}
+              {(searchTokens.length > 0 && searchHitCount === 0 && lectureMetaMatched
+                ? lecture.sections.map((sec) => ({
+                    sec,
+                    sectionTitleHit: false,
+                    visibleBlocks: sec.blocks.map((blk, origIndex) => ({
+                      blk,
+                      origIndex,
+                      isSearchMatch: false,
+                    })),
+                  }))
+                : filteredSections
+              ).map(({ sec, sectionTitleHit, visibleBlocks }) => {
+                if (
+                  searchTokens.length > 0 &&
+                  searchHitCount > 0 &&
+                  visibleBlocks.length === 0 &&
+                  !sectionTitleHit
+                ) {
                   return null
                 }
                 const isTargetedSec = isTargetLecture && request.targetSectionId === sec.id

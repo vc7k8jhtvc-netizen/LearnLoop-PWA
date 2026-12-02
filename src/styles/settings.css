@@ -1069,6 +1069,70 @@
   font-variant-numeric: tabular-nums;
 }
 
+.weakKpActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.mistakeReasonDiagList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mistakeReasonDiagRow {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  flex-wrap: wrap;
+}
+
+.mistakeReasonDiagInfo {
+  flex: 1;
+  min-width: min(180px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mistakeReasonDiagHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mistakeReasonDiagHead strong {
+  font-size: 13px;
+  font-weight: 680;
+  color: var(--ink);
+}
+
+.mistakeReasonDiagHead span {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mistakeReasonTrack {
+  height: 6px;
+  max-width: 100%;
+}
+
+.mistakeReasonFill {
+  background: var(--seal-solid);
+}
+
 .presetPills {
   display: flex;
   flex-wrap: wrap;

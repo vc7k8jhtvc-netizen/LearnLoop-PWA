@@ -633,13 +633,32 @@ export function App() {
     })
   }
 
+  function handleStartLectureQuestionPractice(subjectCode: string, questionId: number) {
+    const targetPack = packsRef.current[subjectCode]
+    if (!targetPack) return
+    const q = targetPack.questions.find((item) => item.id === questionId && !item.isolated)
+    if (!q) {
+      notify('题库中未找到对应可练习题目', 'info')
+      return
+    }
+    handleStartRun({
+      subjectCode,
+      title: `讲义原题 · ${q.sourceLabel}`,
+      subtitle: `${targetPack.subject.shortName} · 1 题`,
+      scopeKind: 'kp',
+      questionIds: [q.id],
+    })
+  }
+
   const lectureDrawerNode = lectureReq ? (
     <LectureDrawer
       request={lectureReq}
       subject={subjects.find((s) => s.code === lectureReq.subjectCode)}
       pack={packs[lectureReq.subjectCode] ?? null}
+      stats={statsBySubject[lectureReq.subjectCode]}
       onClose={() => setLectureReq(null)}
       onStartKpPractice={handleStartLectureKpPractice}
+      onStartQuestionPractice={handleStartLectureQuestionPractice}
     />
   ) : null
 
@@ -818,6 +837,7 @@ export function App() {
           onOpenSettledRun={(runId) => navigateRoute({ view: 'practice', runId, settled: true })}
           onRetestWrongFromRun={handleRetestWrongFromRun}
           onStartRun={handleStartRun}
+          onOpenLecture={setLectureReq}
           onDeleteRun={handleDeleteSettledRun}
           onNotify={notify}
         />
