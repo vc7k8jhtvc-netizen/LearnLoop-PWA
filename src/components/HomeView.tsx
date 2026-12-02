@@ -34,6 +34,7 @@ import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
 import { WrongBankTab, type BankFilterMode } from './home/WrongBankTab'
 import {
   BookOpenIcon,
+  ChevronDownIcon,
   EditNoteIcon,
   LayersIcon,
   RefreshIcon,
@@ -116,6 +117,7 @@ export function HomeView({
   const [tab, setTab] = useState<HomeTab>('annual')
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
+  const [extraRunsOpen, setExtraRunsOpen] = useState(false)
   const [adaptiveNowMs, setAdaptiveNowMs] = useState(() => Date.now())
   const refreshAdaptiveNow = useCallback(() => setAdaptiveNowMs(Date.now()), [])
   const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
@@ -224,6 +226,7 @@ export function HomeView({
 
   function handleSubjectSwitch(code: string) {
     setKpSelectionCount(0)
+    setExtraRunsOpen(false)
     onSelectSubject(code)
   }
 
@@ -527,18 +530,34 @@ export function HomeView({
           onAbandonRun={onAbandonRun}
         />
 
-        {/* Additional Unfinished Runs */}
+        {/* Additional Unfinished Runs (collapsed by default) */}
         {extraActiveRuns.length > 0 && (
-          <section className="resumeList" aria-label="其他未完成练习">
-            {extraActiveRuns.map((run) => (
-              <ResumeRunCard
-                key={run.id}
-                run={run}
-                onResumeRun={onResumeRun}
-                onAbandonRun={onAbandonRun}
-              />
-            ))}
-          </section>
+          <div className="extraResumeBox">
+            <button
+              type="button"
+              className={`extraResumeToggle${extraRunsOpen ? ' open' : ''}`}
+              aria-expanded={extraRunsOpen}
+              onClick={() => setExtraRunsOpen((v) => !v)}
+            >
+              <span>另有 {extraActiveRuns.length} 份未完成练习草稿</span>
+              <span className="extraResumeAction">
+                {extraRunsOpen ? '收起' : '展开'}
+                <ChevronDownIcon size={14} />
+              </span>
+            </button>
+            {extraRunsOpen && (
+              <section className="resumeList" aria-label="其他未完成练习">
+                {extraActiveRuns.map((run) => (
+                  <ResumeRunCard
+                    key={run.id}
+                    run={run}
+                    onResumeRun={onResumeRun}
+                    onAbandonRun={onAbandonRun}
+                  />
+                ))}
+              </section>
+            )}
+          </div>
         )}
 
         {/* Study Scope Tabs */}

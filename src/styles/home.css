@@ -1,12 +1,12 @@
 /* Learning Hero Dashboard Card */
 .learningHeroCard {
   position: relative;
-  padding: 20px;
+  padding: 16px 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-card);
-  margin-bottom: 18px;
+  margin-bottom: 14px;
   overflow: hidden;
 }
 
@@ -23,13 +23,13 @@
 .heroMainRow {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
 }
 
 .progressRingWrap {
   position: relative;
-  width: 98px;
-  height: 98px;
+  width: 84px;
+  height: 84px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
@@ -42,13 +42,13 @@
 .progressRingBg {
   fill: none;
   stroke: var(--surface-soft);
-  stroke-width: 8;
+  stroke-width: 7;
 }
 
 .progressRingFill {
   fill: none;
   stroke: url(#learnloopRingGrad);
-  stroke-width: 8;
+  stroke-width: 7;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -64,7 +64,7 @@
 }
 
 .progressRingCenter strong {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 780;
   letter-spacing: -0.6px;
   font-variant-numeric: tabular-nums;
@@ -73,7 +73,7 @@
 }
 
 .progressRingCenter span {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--muted);
   margin-top: 2px;
 }
@@ -83,30 +83,63 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .heroTopLine {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.heroEyebrow {
-  font-size: 11px;
-  font-weight: 650;
-  color: var(--brand);
-  letter-spacing: 0.02em;
+.heroSectionTag {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-secondary);
 }
 
-.heroSubjectTitle {
-  margin: 2px 0 0;
-  font-size: 18px;
-  font-weight: 760;
-  letter-spacing: -0.35px;
-  color: var(--ink);
+.heroPrefsTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.heroPrefsTrigger svg {
+  transition: transform 0.16s ease;
+}
+
+.heroPrefsTrigger.open {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.heroPrefsTrigger.open svg {
+  transform: rotate(180deg);
+}
+
+.heroPrefsPanel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-soft);
 }
 
 .heroMetricsGrid {
@@ -214,6 +247,50 @@
 }
 
 /* Resume Cards */
+.extraResumeBox {
+  margin-bottom: 14px;
+}
+
+.extraResumeToggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 620;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.extraResumeAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 660;
+  color: var(--brand);
+}
+
+.extraResumeToggle svg {
+  transition: transform 0.16s ease;
+}
+
+.extraResumeToggle.open svg {
+  transform: rotate(180deg);
+}
+
+.extraResumeBox .resumeList {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
 .resumeList {
   display: grid;
   gap: 10px;
@@ -354,96 +431,113 @@
   color: var(--wrong);
 }
 
-/* Annual Exam Paper Grid */
-.paperGrid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
-}
-
-@media (min-width: 768px) {
-  .paperGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.paperCard {
-  padding: 18px;
+/* Annual Exam Paper Unified List Card */
+.paperListCard {
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-card);
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  transition: transform 0.16s, box-shadow 0.16s, border-color 0.16s;
+  overflow: hidden;
 }
 
-.paperHead {
+.paperRow {
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: background 0.15s;
+}
+
+.paperRow + .paperRow {
+  border-top: 1px solid var(--line);
+}
+
+.paperRowMain {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
-.paperTitleGroup {
+.paperRowInfo {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex: 1;
 }
 
-.paperYearBadge {
+.paperYearPill {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 44px;
-  border-radius: 13px;
+  width: 50px;
+  height: 40px;
+  border-radius: 12px;
   background: var(--brand-soft);
   color: var(--brand);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 780;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
 
+.paperRowBody {
+  min-width: 0;
+  flex: 1;
+}
+
+.paperRowHeadLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .paperTitle {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 720;
-  letter-spacing: -0.25px;
+  letter-spacing: -0.2px;
   color: var(--ink);
 }
 
-.paperSubMeta {
+.paperRowMetaLine {
   margin-top: 3px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .paperSubsetMeta {
-  margin-top: 3px;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--brand);
-  font-variant-numeric: tabular-nums;
+}
+
+.paperInlineTrack {
+  margin-top: 6px;
+  height: 4px;
+  max-width: 240px;
 }
 
 .paperCountTag {
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 620;
   white-space: nowrap;
 }
 
 .scorePill {
-  padding: 5px 10px;
+  padding: 2px 9px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -461,19 +555,45 @@
   border: 1px solid var(--omission-border);
 }
 
-.paperProgressTrack {
-  height: 5px;
-}
-
-.paperActionBar {
+.paperRowActions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-top: 2px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .paperMainBtn {
-  flex: 1;
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.paperMoreBtn {
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.paperMoreBtn svg {
+  transition: transform 0.16s ease;
+}
+
+.paperMoreBtn.open {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.paperMoreBtn.open svg {
+  transform: rotate(180deg);
+}
+
+.paperSubActionsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 8px;
+  padding-left: 62px;
+  border-top: 1px dashed var(--line);
 }
 
 .paperSubBtn {
@@ -550,12 +670,45 @@
   place-items: center;
 }
 
-.kpFilterRow {
+.kpControlRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.kpSortSelectWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  box-shadow: var(--shadow-xs);
+}
+
+.kpSortSelect {
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 620;
+  cursor: pointer;
+  padding-right: 2px;
+}
+
+.kpSortSelect:focus {
+  outline: none;
+}
+
+.kpSortSelect option {
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .kpList {
@@ -774,48 +927,45 @@
 }
 
 
-/* Mock Exam Card, KP Sort, Cross-Subject Search & Batch Actions */
+/* Mock Exam Compact Strip, Wrong Bank Sub-filters, Cross-Subject Search & Batch Actions */
 .mockExamCard {
-  margin-bottom: 14px;
-  padding: 16px 18px;
-  border: 1px solid var(--brand-border);
+  margin-top: 14px;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background: linear-gradient(135deg, var(--brand-soft) 0%, var(--surface) 75%);
+  background: var(--surface);
   box-shadow: var(--shadow-card);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
 .mockExamInfo {
   flex: 1;
-  min-width: 220px;
+  min-width: 200px;
 }
 
-.mockExamEyebrow {
+.mockExamTitleLine {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 720;
+  gap: 6px;
   color: var(--brand);
-  margin-bottom: 4px;
 }
 
 .mockExamTitle {
   margin: 0;
-  font-size: 16px;
-  font-weight: 760;
+  font-size: 14.5px;
+  font-weight: 720;
   color: var(--ink);
 }
 
 .mockExamDesc {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: var(--ink-secondary);
-  line-height: 1.5;
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
 }
 
 .mockExamControls {
@@ -825,21 +975,32 @@
   flex-wrap: wrap;
 }
 
-.kpSortRow {
+.bankSubFilterRow {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
-.kpSortLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.bankSubChip {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
   font-size: 12px;
-  font-weight: 660;
-  color: var(--muted);
+  font-weight: 600;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.bankSubChip.active {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 .bankSubjectTag {

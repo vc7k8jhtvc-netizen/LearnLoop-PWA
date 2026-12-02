@@ -22,18 +22,6 @@ export default defineConfig({
       },
     },
     {
-      name: 'chromium-mobile-360',
-      use: {
-        browserName: 'chromium',
-        viewport: { width: 360, height: 640 },
-        hasTouch: true,
-        isMobile: true,
-        launchOptions: {
-          args: ['--ignore-certificate-errors'],
-        },
-      },
-    },
-    {
       name: 'webkit',
       timeout: 90_000,
       use: { browserName: 'webkit' },

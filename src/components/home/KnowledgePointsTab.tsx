@@ -193,20 +193,21 @@ export function KnowledgePointsTab({
           )}
         </div>
 
-        <div className="kpFilterRow">
-          <div className="scrollPills" role="group" aria-label="考点课程分类">
-            {kpGroups.map((g) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={kpGroup === g}
-                className={`pillTab${kpGroup === g ? ' active' : ''}`}
-                onClick={() => setKpGroup(g)}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
+        <div className="scrollPills" role="group" aria-label="考点课程分类">
+          {kpGroups.map((g) => (
+            <button
+              key={g}
+              type="button"
+              aria-pressed={kpGroup === g}
+              className={`pillTab${kpGroup === g ? ' active' : ''}`}
+              onClick={() => setKpGroup(g)}
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+
+        <div className="kpControlRow">
           <div className="modeSegment compact" role="group" aria-label="考点完成状态筛选">
             {(
               [
@@ -226,34 +227,22 @@ export function KnowledgePointsTab({
               </button>
             ))}
           </div>
-        </div>
 
-        <div className="kpSortRow">
-          <span className="kpSortLabel">
+          <label className="kpSortSelectWrap">
             <ArrowUpDownIcon size={13} />
-            <span>考点排序</span>
-          </span>
-          <div className="modeSegment compact" role="group" aria-label="讲义考点排序方式">
-            {(
-              [
-                ['adaptive', '智能优先'],
-                ['order', '讲义顺序'],
-                ['wrong_desc', '错题最多'],
-                ['count_desc', '考频最高'],
-                ['mastery_asc', '掌握率最低'],
-              ] as const
-            ).map(([sortKey, label]) => (
-              <button
-                key={sortKey}
-                type="button"
-                aria-pressed={kpSort === sortKey}
-                className={kpSort === sortKey ? 'active' : ''}
-                onClick={() => setKpSort(sortKey)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+            <select
+              className="kpSortSelect"
+              aria-label="讲义考点排序方式"
+              value={kpSort}
+              onChange={(e) => setKpSort((e.target as HTMLSelectElement).value as KpSortMode)}
+            >
+              <option value="adaptive">排序：智能优先</option>
+              <option value="order">排序：讲义顺序</option>
+              <option value="wrong_desc">排序：错题最多</option>
+              <option value="count_desc">排序：考频最高</option>
+              <option value="mastery_asc">排序：掌握率最低</option>
+            </select>
+          </label>
         </div>
       </div>
 

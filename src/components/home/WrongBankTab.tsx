@@ -19,6 +19,12 @@ export type BankFilterMode =
   | 'with_notes'
   | 'starred'
 
+type WrongSubFilterMode = Exclude<BankFilterMode, 'with_notes' | 'starred'>
+
+function isWrongSubFilter(mode: BankFilterMode): mode is WrongSubFilterMode {
+  return mode !== 'with_notes' && mode !== 'starred'
+}
+
 export interface BankFilterCounts {
   currentWrong: number
   dueReview: number
@@ -68,10 +74,21 @@ export function WrongBankTab({
   onCopyQuestionsForReview,
 }: Props) {
   const [visibleLimit, setVisibleLimit] = useState(60)
+  const [lastWrongFilter, setLastWrongFilter] = useState<WrongSubFilterMode>(() =>
+    isWrongSubFilter(bankFilter) ? bankFilter : 'current_wrong',
+  )
 
   useEffect(() => {
     setVisibleLimit(60)
   }, [bankFilter, pack.subject.code])
+
+  useEffect(() => {
+    if (isWrongSubFilter(bankFilter)) {
+      setLastWrongFilter(bankFilter)
+    }
+  }, [bankFilter])
+
+  const isWrongCategory = isWrongSubFilter(bankFilter)
 
   const bankQuestions = useMemo(() => {
     return eligibleQuestions.filter((q) => {
@@ -138,28 +155,55 @@ export function WrongBankTab({
     <section>
       <div className="sectionCard bankHeaderCard">
         <div className="pillTabs" role="group" aria-label="错题与笔记筛选">
-          {(
-            [
-              ['current_wrong', `待修错题 (${bankCounts.currentWrong})`],
-              ['due_review', `待二刷巩固 (${bankCounts.dueReview})`],
-              ['starred', `收藏夹 (${bankCounts.starred})`],
-              ['all_wrong', `历史曾错 (${bankCounts.allWrong})`],
-              ['wrong_only', `错选 (${bankCounts.wrongOnly})`],
-              ['omission_only', `少选 (${bankCounts.omissionOnly})`],
-              ['with_notes', `笔记题 (${bankCounts.withNotes})`],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={bankFilter === key}
-              className={`pillTab${bankFilter === key ? ' active' : ''}`}
-              onClick={() => onChangeBankFilter(key)}
-            >
-              {label}
-            </button>
-          ))}
+          <button
+            type="button"
+            aria-pressed={isWrongCategory}
+            className={`pillTab${isWrongCategory ? ' active' : ''}`}
+            onClick={() => onChangeBankFilter(lastWrongFilter)}
+          >
+            错题本 ({bankCounts.allWrong})
+          </button>
+          <button
+            type="button"
+            aria-pressed={bankFilter === 'starred'}
+            className={`pillTab${bankFilter === 'starred' ? ' active' : ''}`}
+            onClick={() => onChangeBankFilter('starred')}
+          >
+            收藏夹 ({bankCounts.starred})
+          </button>
+          <button
+            type="button"
+            aria-pressed={bankFilter === 'with_notes'}
+            className={`pillTab${bankFilter === 'with_notes' ? ' active' : ''}`}
+            onClick={() => onChangeBankFilter('with_notes')}
+          >
+            笔记题 ({bankCounts.withNotes})
+          </button>
         </div>
+
+        {isWrongCategory && (
+          <div className="bankSubFilterRow" role="group" aria-label="错题细分筛选">
+            {(
+              [
+                ['current_wrong', `待修错题 (${bankCounts.currentWrong})`],
+                ['due_review', `到期二刷 (${bankCounts.dueReview})`],
+                ['all_wrong', `历史曾错 (${bankCounts.allWrong})`],
+                ['wrong_only', `仅错选 (${bankCounts.wrongOnly})`],
+                ['omission_only', `仅少选 (${bankCounts.omissionOnly})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={bankFilter === key}
+                className={`bankSubChip${bankFilter === key ? ' active' : ''}`}
+                onClick={() => onChangeBankFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="settingsActions">
           <button

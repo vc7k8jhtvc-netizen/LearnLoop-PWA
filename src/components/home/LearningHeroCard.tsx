@@ -1,7 +1,9 @@
+import { useState } from 'preact/hooks'
 import type { ActiveRun, ManifestSubject, PracticeMode, SubjectPack } from '../../types'
 import type { AdaptiveReviewSelection } from '../../lib/adaptive'
 import type { YearSummary } from '../../lib/stats'
 import {
+  ChevronDownIcon,
   EyeIcon,
   FileTextIcon,
   PlayIcon,
@@ -119,30 +121,43 @@ export function LearningHeroCard({
   onResumeRun,
   onAbandonRun,
 }: LearningHeroCardProps) {
-  const ringR = 40
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  const ringR = 34
   const ringC = 2 * Math.PI * ringR
   const ringOffset = ringC * (1 - subjectOverview.pct / 100)
 
+  const shuffleParts: string[] = []
+  if (shuffleQuestions) shuffleParts.push('乱序')
+  if (shuffleOptions) shuffleParts.push('洗牌')
+  const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
+  const prefsSummary =
+    shuffleParts.length > 0
+      ? `出题设置：${modeLabel} · ${shuffleParts.join('+')}`
+      : `出题设置：${modeLabel}`
+
   const hasAdaptiveReview = adaptiveReview.questions.length > 0
   let quickTitle = '开启今日刷题计划'
-  let quickDesc = '随时暂停自动保存进度，支持整卷或单刷多选'
+  let quickDesc = '随时暂停自动保存，支持整卷或专项练习'
   if (hasAdaptiveReview) {
     if (adaptiveReview.weakKpCount > 0 && adaptiveReview.dueKpCount > 0) {
-      quickTitle = `有 ${adaptiveReview.weakKpCount} 个知识点待修复、${adaptiveReview.dueKpCount} 个知识点到期`
+      quickTitle = `有 ${adaptiveReview.weakKpCount} 个考点待修、${adaptiveReview.dueKpCount} 个到期`
     } else if (adaptiveReview.weakKpCount > 0) {
       quickTitle = `有 ${adaptiveReview.weakKpCount} 个知识点存在当前错点`
     } else if (adaptiveReview.dueKpCount > 0) {
       quickTitle = `有 ${adaptiveReview.dueKpCount} 个知识点到期需要复习`
     } else if (adaptiveReview.coverageKpCount > 0) {
-      quickTitle = `先覆盖 ${adaptiveReview.coverageKpCount} 个未练 / 证据不足知识点`
+      quickTitle = `先覆盖 ${adaptiveReview.coverageKpCount} 个未练/低证据考点`
     } else {
       quickTitle = '今天适合维护已学知识点'
     }
-    const coverageText = adaptiveReview.coverageQuestionCount > 0
-      ? ` + ${adaptiveReview.coverageQuestionCount} 题交错覆盖`
-      : ''
-    const evidenceNote = adaptiveReview.insufficientData ? '；当前样本不足，先以覆盖为主' : ''
-    quickDesc = `知识点自适应先练 ${adaptiveReview.questions.length} 题（${adaptiveReview.weakQuestionCount} 题修错 / ${adaptiveReview.dueQuestionCount} 题到期${coverageText}），优先不同题验证${evidenceNote}`
+    const parts = [
+      `修错 ${adaptiveReview.weakQuestionCount}`,
+      `到期 ${adaptiveReview.dueQuestionCount}`,
+      ...(adaptiveReview.coverageQuestionCount > 0
+        ? [`覆盖 ${adaptiveReview.coverageQuestionCount}`]
+        : []),
+    ]
+    quickDesc = `推荐 ${adaptiveReview.questions.length} 题（${parts.join(' · ')}）`
   } else if (latestYearSummary) {
     quickTitle = `从 ${latestYearSummary.year} 年真题开启今日练习`
   }
@@ -151,17 +166,17 @@ export function LearningHeroCard({
     <section className="learningHeroCard" aria-label="学习进度概览">
       <div className="heroMainRow">
         <div className="progressRingWrap" aria-label={`本科目已刷 ${subjectOverview.pct}%`}>
-          <svg width="98" height="98" viewBox="0 0 98 98" className="progressRingSvg" aria-hidden="true">
+          <svg width="84" height="84" viewBox="0 0 84 84" className="progressRingSvg" aria-hidden="true">
             <defs>
               <linearGradient id="learnloopRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stop-color="var(--brand)" />
                 <stop offset="100%" stop-color="var(--teal)" />
               </linearGradient>
             </defs>
-            <circle cx="49" cy="49" r={ringR} className="progressRingBg" />
+            <circle cx="42" cy="42" r={ringR} className="progressRingBg" />
             <circle
-              cx="49"
-              cy="49"
+              cx="42"
+              cy="42"
               r={ringR}
               className="progressRingFill"
               stroke-dasharray={ringC}
@@ -176,33 +191,20 @@ export function LearningHeroCard({
 
         <div className="heroInfoCol">
           <div className="heroTopLine">
-            <div>
-              <div className="heroEyebrow">当前备考科目</div>
-              <h2 className="heroSubjectTitle">{currentSubject?.name ?? '一级注册消防工程师'}</h2>
-            </div>
+            <h2 className="heroSectionTag">
+              {currentSubject ? `${currentSubject.shortName} · 学习进度` : '本科目进度'}
+            </h2>
 
-            <div className="modeSegment" role="group" aria-label="刷题反馈模式">
-              <button
-                type="button"
-                aria-pressed={practiceMode === 'exam'}
-                className={practiceMode === 'exam' ? 'active' : ''}
-                onClick={() => onChangePracticeMode('exam')}
-                title="整组做完后统一交卷判分，模拟考场节奏"
-              >
-                <FileTextIcon size={13} />
-                <span>模考</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={practiceMode === 'study'}
-                className={practiceMode === 'study' ? 'active' : ''}
-                onClick={() => onChangePracticeMode('study')}
-                title="每做完一题立刻核对答案并看解析"
-              >
-                <EyeIcon size={13} />
-                <span>逐题看</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
+              aria-expanded={prefsOpen}
+              aria-controls="hero-practice-prefs"
+              onClick={() => setPrefsOpen((v) => !v)}
+            >
+              <span>{prefsSummary}</span>
+              <ChevronDownIcon size={13} />
+            </button>
           </div>
 
           <div className="heroMetricsGrid">
@@ -231,28 +233,55 @@ export function LearningHeroCard({
             </button>
           </div>
 
-          <div className="heroShuffleRow" role="group" aria-label="防记忆洗牌选项">
-            <button
-              type="button"
-              className={`shuffleToggleChip${shuffleQuestions ? ' active' : ''}`}
-              aria-pressed={shuffleQuestions}
-              onClick={onToggleShuffleQuestions}
-              title="开练时随机打乱题目顺序，避免记住原卷题号"
-            >
-              <ShuffleIcon size={13} />
-              <span>乱序出题</span>
-            </button>
-            <button
-              type="button"
-              className={`shuffleToggleChip${shuffleOptions ? ' active' : ''}`}
-              aria-pressed={shuffleOptions}
-              onClick={onToggleShuffleOptions}
-              title="每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母"
-            >
-              <ShuffleIcon size={13} />
-              <span>选项洗牌</span>
-            </button>
-          </div>
+          {prefsOpen && (
+            <div id="hero-practice-prefs" className="heroPrefsPanel">
+              <div className="modeSegment compact" role="group" aria-label="刷题反馈模式">
+                <button
+                  type="button"
+                  aria-pressed={practiceMode === 'exam'}
+                  className={practiceMode === 'exam' ? 'active' : ''}
+                  onClick={() => onChangePracticeMode('exam')}
+                  title="整组做完后统一交卷判分，模拟考场节奏"
+                >
+                  <FileTextIcon size={13} />
+                  <span>模考</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={practiceMode === 'study'}
+                  className={practiceMode === 'study' ? 'active' : ''}
+                  onClick={() => onChangePracticeMode('study')}
+                  title="每做完一题立刻核对答案并看解析"
+                >
+                  <EyeIcon size={13} />
+                  <span>逐题看</span>
+                </button>
+              </div>
+
+              <div className="heroShuffleRow" role="group" aria-label="防记忆洗牌选项">
+                <button
+                  type="button"
+                  className={`shuffleToggleChip${shuffleQuestions ? ' active' : ''}`}
+                  aria-pressed={shuffleQuestions}
+                  onClick={onToggleShuffleQuestions}
+                  title="开练时随机打乱题目顺序，避免记住原卷题号"
+                >
+                  <ShuffleIcon size={13} />
+                  <span>乱序出题</span>
+                </button>
+                <button
+                  type="button"
+                  className={`shuffleToggleChip${shuffleOptions ? ' active' : ''}`}
+                  aria-pressed={shuffleOptions}
+                  onClick={onToggleShuffleOptions}
+                  title="每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母"
+                >
+                  <ShuffleIcon size={13} />
+                  <span>选项洗牌</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

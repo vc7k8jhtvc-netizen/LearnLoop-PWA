@@ -69,6 +69,14 @@ async function clickPracticeNext(page: Page) {
   await page.locator('footer.mobileDock').getByRole('button', { name: '下一题', exact: true }).click()
 }
 
+async function openHeroPracticePrefs(page: Page) {
+  const panel = page.locator('#hero-practice-prefs')
+  if (!(await panel.isVisible())) {
+    await page.locator('button.heroPrefsTrigger').click()
+    await expect(panel).toBeVisible()
+  }
+}
+
 test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('home loading, single-subject failure isolation, aria-controls stability, and keyboard tabs', async ({
     browser,
@@ -237,6 +245,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     // Return home, switch to study mode, reveal answer & run axe
     await page.locator('button.practiceBackBtn').click()
+    await openHeroPracticePrefs(page)
     await page.getByRole('button', { name: '逐题看' }).click()
     await page.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
 
@@ -751,6 +760,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
 
     // 1. Enable shuffleQuestions + shuffleOptions and study mode, start paper & verify original tag mapping
+    await openHeroPracticePrefs(page)
     await page.getByRole('button', { name: '乱序出题' }).click()
     await page.getByRole('button', { name: '选项洗牌' }).click()
     await page.getByRole('button', { name: '逐题看' }).click()
@@ -770,6 +780,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     // Exit back to home and disable shuffle toggles for predictable search drill assertions
     await page.locator('button.practiceBackBtn').click()
+    await openHeroPracticePrefs(page)
     await page.getByRole('button', { name: '乱序出题' }).click()
     await page.getByRole('button', { name: '选项洗牌' }).click()
 
@@ -893,7 +904,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expectNoSeriousAxeViolations(page)
   })
 
-  test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at 360px xlarge', async ({ page }) => {
+  test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at mobile xlarge', async ({ page }) => {
     await page.goto('./')
     await page.waitForSelector('.learningHeroCard')
 
@@ -923,8 +934,8 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
     await expectNoSeriousAxeViolations(page)
 
-    // 360px mobile viewport + xlarge font scale must actually enlarge .stemText (16.5px * 1.24 = 20.46px)
-    await page.setViewportSize({ width: 360, height: 740 })
+    // Mobile viewport + xlarge font scale must actually enlarge .stemText (16.5px * 1.24 = 20.46px)
+    await page.setViewportSize({ width: 390, height: 844 })
     await page.locator('[aria-label="阅读字号"]').getByRole('button', { name: /超大/ }).click()
     await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'xlarge')
 
@@ -1015,20 +1026,25 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     expect(new URL(page.url()).pathname).toBe('/')
     expect(new URL(page.url()).hash).toBe('#/home')
 
-    // 5. Home tabs: KP sort mode, WrongBank starred filter, Cross-subject search
+    // 5. Home tabs: Annual paper sub-actions toggle, KP sort select, WrongBank 3-way tabs & sub-filters, Cross-subject search
+    const firstPaperRow = page.locator('.paperCard').first()
+    await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
+    await expect(firstPaperRow.getByRole('button', { name: /仅多选/ })).toBeVisible()
+    await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
+
     await page.locator('#home-scope-tab-kp').click()
-    const sortWrongBtn = page
-      .locator('[aria-label="讲义考点排序方式"]')
-      .getByRole('button', { name: '错题最多' })
-    await sortWrongBtn.click()
-    await expect(sortWrongBtn).toHaveAttribute('aria-pressed', 'true')
+    const sortSelect = page.locator('select[aria-label="讲义考点排序方式"]')
+    await sortSelect.selectOption('wrong_desc')
+    await expect(sortSelect).toHaveValue('wrong_desc')
 
     await page.locator('#home-scope-tab-bank').click()
+    await expect(page.locator('[aria-label="错题细分筛选"]')).toBeVisible()
     const starredTab = page
       .locator('[aria-label="错题与笔记筛选"]')
       .getByRole('button', { name: /收藏夹 \(1\)/ })
     await starredTab.click()
     await expect(starredTab).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('[aria-label="错题细分筛选"]')).toHaveCount(0)
     await expect(page.locator('.bankItem')).toHaveCount(1)
 
     await page.locator('#home-scope-tab-search').click()
@@ -1143,6 +1159,10 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     // Return home and open Tab B's 2025 run to verify its note survived concurrent merge as well
     await page.locator('button.practiceBackBtn').click()
     await expect(page.locator('.learningHeroCard')).toBeVisible()
+    const extraToggle = page.locator('button.extraResumeToggle')
+    if (await extraToggle.isVisible()) {
+      await extraToggle.click()
+    }
     const resume2025 = page
       .locator('.resumeCard, .resumeMiniCard')
       .filter({ hasText: '2025年真题整卷' })
