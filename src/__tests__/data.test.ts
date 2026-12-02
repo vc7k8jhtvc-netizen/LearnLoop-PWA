@@ -152,6 +152,85 @@ describe('question bank and manifest integrity', () => {
     }
   })
 
+  it('guards deep-audit source fixes and limits unresolved notices to historical-standard cases', () => {
+    const manifest = validateManifest(
+      JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')),
+    )
+    const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
+    for (const subject of manifest.subjects) {
+      const pack = validateSubjectPack(
+        JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public', subject.file), 'utf-8')),
+        subject,
+      )
+      packs.set(subject.code, pack)
+    }
+
+    const technical = new Map(packs.get('fire_technical')!.questions.map((q) => [q.id, q]))
+    const comprehensive = new Map(
+      packs.get('fire_comprehensive')!.questions.map((q) => [q.id, q]),
+    )
+
+    expect(technical.get(902804)?.stem).toContain('L/(min·m²)')
+    expect(technical.get(902867)?.stem).toContain('0.16m²/m³')
+    expect(technical.get(902877)?.stem).toContain('最大为（）m²')
+    expect(technical.get(902893)?.options.find((o) => o.id === 'D')?.text).toBe('15')
+    expect(technical.get(902894)?.stem).toContain('4000m²')
+    expect(technical.get(902894)?.explanation).toContain('36m³')
+    expect(technical.get(902899)?.options.find((o) => o.id === 'D')?.text).toBe('干式系统')
+    expect(technical.get(902900)?.stem).toContain('保护面积应为（）m²')
+    expect(technical.get(903126)?.options.find((o) => o.id === 'B')?.text).toContain('(min·㎡)')
+
+    expect(comprehensive.get(903170)?.stem).toContain('3200m²')
+    expect(comprehensive.get(903178)?.options.find((o) => o.id === 'D')?.text).toBe(
+      '演练的最佳顺序建议',
+    )
+    expect(comprehensive.get(903179)?.stem).toContain('950m²')
+    expect(comprehensive.get(903211)?.stem).toContain('20000m²')
+    expect(comprehensive.get(903211)?.options.find((o) => o.id === 'D')?.text).toContain(
+      '75m²',
+    )
+    expect(comprehensive.get(903212)?.stem).toContain('2000m²')
+    expect(comprehensive.get(903444)?.stem).toContain('3500m²')
+    expect(comprehensive.get(903516)?.explanation).toContain('GFC是钢质防火窗')
+    expect(comprehensive.get(903409)?.explanation).toContain('既有公共建筑改造')
+    expect(comprehensive.get(903614)?.explanation).toContain('自发热食品')
+    expect(comprehensive.get(903502)?.explanation).toContain('PHYM')
+    expect(comprehensive.get(903639)?.explanation).toContain('吹烟测试')
+
+    const bannedFragments = [
+      /m\s+[23](?:[。；，]|$)/,
+      /不符合的950m是/,
+      /m家标准/,
+      /建议2，950m 2/,
+      /开口面积为75m²2/,
+      /^选项为\d+L\/s。$/,
+      /^A：产生火灾报警声$/,
+    ]
+    for (const pack of packs.values()) {
+      for (const q of pack.questions) {
+        expect(q.explanation.trim(), `${pack.subject.code} ${q.id} explanation suffix`).not.toMatch(/[，,；;、：:]$/)
+        const texts = [q.stem, q.explanation, ...q.options.map((o) => o.text)]
+        for (const fragment of bannedFragments) {
+          expect(texts.some((text) => fragment.test(text)), `${pack.subject.code} ${q.id}`).toBe(
+            false,
+          )
+        }
+      }
+    }
+
+    const allQuestions = [...technical.values(), ...comprehensive.values()]
+    expect(
+      allQuestions
+        .filter((q) => q.notice?.level === 'verification_pending')
+        .map((q) => q.id)
+        .sort((a, b) => a - b),
+    ).toEqual([902731, 902742, 902845])
+    expect(technical.get(902773)?.notice).toBeUndefined()
+    expect(technical.get(902939)?.notice).toBeUndefined()
+    expect(comprehensive.get(903242)?.notice).toBeUndefined()
+    expect(technical.get(903756)?.notice?.level).toBe('source_pending')
+    expect(comprehensive.get(903353)?.notice?.level).toBe('source_pending')
+  })
   it('keeps README question bank baseline counts synchronized with manifest.json', () => {
     const manifestPath = path.join(DATA_DIR, 'manifest.json')
     const manifest = validateManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))
