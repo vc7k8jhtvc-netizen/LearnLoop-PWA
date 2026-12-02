@@ -52,6 +52,11 @@
 
 ## 迭代记录
 
+### 2026-12-02 18:19（UTC+8） · 顶栏品牌印章扶正
+
+- **UI 调整（[base.css](../src/styles/base.css)）**：移除 `.brandMark` 的 `transform: rotate(-3deg)`，顶栏朱砂印章 LOGO 不再倾斜，与浏览器/PWA 图标方向一致（此前「微倾朱砂印章」设计作废）。
+- **验证记录**：`npm test`（20 文件 / 157 用例）与 `npm run build`（`data:check`、`tsc --noEmit`、`vite build`）全部通过。
+
 ### 2026-12-02 17:26（UTC+8） · 基于谷歌网盘 2026 讲义 PDF 全量重映射 1,200 题并上线离线讲义阅读抽屉
 
 - **问题根因与 2026 讲义结构化解析**：

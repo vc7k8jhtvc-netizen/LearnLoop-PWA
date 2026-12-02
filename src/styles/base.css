@@ -139,7 +139,6 @@ button:not(:disabled):active {
   background: var(--seal-solid);
   color: var(--solid-ink);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12), 0 4px 10px -4px rgba(178, 63, 40, 0.55);
-  transform: rotate(-3deg);
 }
 
 .brandMark::after {
