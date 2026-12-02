@@ -4,6 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   normalizeLineEndingsToLfBytes,
+  validateLecturePack,
   validateManifest,
   validateSubjectPack,
 } from '../lib/packLoader'
@@ -98,10 +99,10 @@ describe('question bank and manifest integrity', () => {
       orphanSummary[subject.code] = orphans.length
     }
 
-    // Track known unreferenced KPs from source syllabus so regressions are caught immediately
+    // Track known unreferenced KPs from 2026 lecture syllabus so regressions are caught immediately
     expect(orphanSummary).toEqual({
-      fire_technical: 6,
-      fire_comprehensive: 2,
+      fire_technical: 5,
+      fire_comprehensive: 4,
     })
   })
 
@@ -243,5 +244,83 @@ describe('question bank and manifest integrity', () => {
         expectedSummary,
       )
     }
+  })
+
+  it('verifies 2026 lecture packs SHA/LF/schema and pinpoint question lectureRef linkage', () => {
+    const manifest = validateManifest(
+      JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')),
+    )
+    const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
+
+    for (const sub of manifest.subjects) {
+      expect(sub.lectureFile, `${sub.code} missing lectureFile`).toBeTruthy()
+      expect(sub.lectureSha, `${sub.code} missing lectureSha`).toBeTruthy()
+      const lecPath = path.resolve(PUBLIC_DIR, sub.lectureFile!.replace(/^\.\//, ''))
+      const rawBytes = fs.readFileSync(lecPath)
+      expect(rawBytes.includes(0x0d), `${sub.lectureFile} must use LF line endings`).toBe(false)
+      const actualSha = crypto
+        .createHash('sha256')
+        .update(normalizeLineEndingsToLfBytes(rawBytes))
+        .digest('hex')
+        .slice(0, 12)
+      expect(actualSha, `${sub.code} lectureSha mismatch`).toBe(sub.lectureSha)
+
+      const lecturePack = validateLecturePack(JSON.parse(rawBytes.toString('utf-8')), sub.code)
+      const pack = validateSubjectPack(
+        JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, sub.file), 'utf-8')),
+        sub,
+      )
+      packs.set(sub.code, pack)
+
+      const lectureByKpId = new Map(lecturePack.lectures.map((l) => [l.kpId, l]))
+      const kps2026 = pack.knowledgePoints.filter((kp) => kp.group === '2026教材精讲班')
+      expect(lectureByKpId.size).toBe(kps2026.length)
+      for (const kp of kps2026) {
+        expect(lectureByKpId.has(kp.id), `missing lecture entry for kp ${kp.id}`).toBe(true)
+        expect(kp.chapter?.trim().length ?? 0).toBeGreaterThan(0)
+      }
+
+      // No leftover scattered 高频专题 group
+      expect(pack.knowledgePoints.some((kp) => kp.group === '高频专题')).toBe(false)
+
+      for (const q of pack.questions) {
+        const primaryKp = pack.knowledgePoints.find((kp) => kp.id === q.kpIds[0])
+        if (primaryKp?.group === '2026教材精讲班') {
+          expect(q.lectureRef, `2026 lecture question ${q.id} missing lectureRef`).toBeDefined()
+          const lec = lectureByKpId.get(q.lectureRef!.kpId)
+          expect(lec, `question ${q.id} lectureRef kpId missing from lecture pack`).toBeDefined()
+          if (q.lectureRef!.sectionId) {
+            expect(
+              lec!.sections.some((s) => s.id === q.lectureRef!.sectionId),
+              `question ${q.id} invalid sectionId ${q.lectureRef!.sectionId}`,
+            ).toBe(true)
+          }
+        } else {
+          expect(q.lectureRef, `supplement question ${q.id} should not carry lectureRef`).toBeUndefined()
+        }
+      }
+    }
+
+    // Lock key remapped questions to prevent regression to pre-audit scrambled 2021-2025 mappings
+    const tech = new Map(packs.get('fire_technical')!.questions.map((q) => [q.id, q]))
+    const comp = new Map(packs.get('fire_comprehensive')!.questions.map((q) => [q.id, q]))
+
+    expect(tech.get(902676)?.kpIds).toEqual([552])
+    expect(tech.get(902676)?.lectureRef?.page).toBe(294)
+    expect(tech.get(902680)?.kpIds).toEqual([740])
+    expect(tech.get(902680)?.lectureRef?.page).toBe(345)
+    expect(tech.get(903066)?.kpIds).toEqual([687])
+    expect(tech.get(903671)?.kpIds).toEqual([704])
+    expect(tech.get(903671)?.lectureRef?.page).toBe(95)
+    expect(
+      packs.get('fire_technical')!.knowledgePoints.find((kp) => kp.code === 'fire_technical.lecture2026.lesson097')?.title,
+    ).toBe('第97讲 消防应急照明和疏散指示系统的分类、组成、工作原理及产品性能要求')
+
+    expect(comp.get(903171)?.kpIds).toEqual([601])
+    expect(comp.get(903171)?.lectureRef?.page).toBe(340)
+    expect(comp.get(903571)?.kpIds).toEqual([765])
+    expect(comp.get(903571)?.lectureRef?.page).toBe(71)
+    expect(comp.get(903772)?.kpIds).toEqual([628])
+    expect(comp.get(903772)?.lectureRef?.page).toBe(22)
   })
 })

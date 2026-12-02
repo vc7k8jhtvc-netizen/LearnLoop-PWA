@@ -267,6 +267,22 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
       usedKpIds.add(kpId)
     }
 
+    if (q.lectureRef !== undefined) {
+      if (
+        !q.lectureRef ||
+        typeof q.lectureRef !== 'object' ||
+        typeof q.lectureRef.kpId !== 'number' ||
+        !kpMap.has(q.lectureRef.kpId) ||
+        !q.kpIds.includes(q.lectureRef.kpId) ||
+        typeof q.lectureRef.page !== 'number' ||
+        !Number.isInteger(q.lectureRef.page) ||
+        q.lectureRef.page <= 0 ||
+        (q.lectureRef.matchType !== 'verbatim' && q.lectureRef.matchType !== 'topic')
+      ) {
+        throw new Error(`${sub.code}: 题目 ${q.id} lectureRef 格式或归属无效`)
+      }
+    }
+
     if (q.notice?.level === 'substantive_issue' && q.isolated !== true) {
       throw new Error(`${sub.code}: substantive_issue 题目 ${q.id} 必须标记 isolated: true`)
     }
@@ -383,8 +399,78 @@ export function runSyncManifest(options = {}) {
     const stats = validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourceKeys)
     const sha = computeShortSha256(normalizedPackBytes)
 
+    let lectureSha = sub.lectureSha
+    if (sub.lectureFile !== undefined) {
+      const lecturePath = resolveInsidePublicDir(publicDir, sub.lectureFile, `${sub.code} lectureFile`)
+      if (!fs.existsSync(lecturePath)) {
+        throw new Error(`未找到讲义包文件: ${lecturePath}`)
+      }
+      const rawLectureBytes = fs.readFileSync(lecturePath)
+      const lectureHasCr = rawLectureBytes.includes(0x0d)
+      if (!write && lectureHasCr) {
+        throw new Error(`${sub.lectureFile} 包含 CR/CRLF 行尾，请使用 --write 归一化为 LF`)
+      }
+      const normalizedLectureBytes = normalizeCrLfBytes(rawLectureBytes)
+      if (normalizedLectureBytes.includes(0x0d)) {
+        throw new Error(`${sub.lectureFile} 包含孤立 CR 字符`)
+      }
+      if (write && !rawLectureBytes.equals(normalizedLectureBytes)) {
+        fs.writeFileSync(lecturePath, normalizedLectureBytes)
+        packFileUpdated = true
+      }
+      const lecturePack = JSON.parse(normalizedLectureBytes.toString('utf-8'))
+      if (
+        !lecturePack ||
+        typeof lecturePack !== 'object' ||
+        lecturePack.schemaVersion !== 1 ||
+        lecturePack.subjectCode !== sub.code ||
+        !Array.isArray(lecturePack.lectures) ||
+        lecturePack.lectures.length === 0
+      ) {
+        throw new Error(`${sub.code}: 讲义包格式无效 (${sub.lectureFile})`)
+      }
+      const kpIdSet = new Set(pack.knowledgePoints.map((k) => k.id))
+      const lectureKpMap = new Map()
+      for (const lec of lecturePack.lectures) {
+        if (
+          !lec ||
+          typeof lec.kpId !== 'number' ||
+          !kpIdSet.has(lec.kpId) ||
+          typeof lec.title !== 'string' ||
+          !Array.isArray(lec.sections) ||
+          lec.sections.length === 0
+        ) {
+          throw new Error(`${sub.code}: 讲义包存在无效或未关联考点的讲次 (kpId=${String(lec?.kpId)})`)
+        }
+        if (lectureKpMap.has(lec.kpId)) {
+          throw new Error(`${sub.code}: 讲义包存在重复 kpId ${lec.kpId}`)
+        }
+        lectureKpMap.set(
+          lec.kpId,
+          new Set(lec.sections.map((s) => s.id)),
+        )
+      }
+      for (const q of pack.questions) {
+        if (q.lectureRef) {
+          const secIds = lectureKpMap.get(q.lectureRef.kpId)
+          if (!secIds) {
+            throw new Error(
+              `${sub.code}: 题目 ${q.id} lectureRef.kpId (${q.lectureRef.kpId}) 在讲义包中不存在`,
+            )
+          }
+          if (q.lectureRef.sectionId && !secIds.has(q.lectureRef.sectionId)) {
+            throw new Error(
+              `${sub.code}: 题目 ${q.id} lectureRef.sectionId (${q.lectureRef.sectionId}) 在讲义 ${q.lectureRef.kpId} 中不存在`,
+            )
+          }
+        }
+      }
+      lectureSha = computeShortSha256(normalizedLectureBytes)
+    }
+
     const subjectDrifted =
       sub.sha !== sha ||
+      (sub.lectureFile !== undefined && sub.lectureSha !== lectureSha) ||
       sub.questionCount !== stats.questionCount ||
       sub.eligibleCount !== stats.eligibleCount ||
       sub.kpCount !== stats.kpCount ||
@@ -393,13 +479,14 @@ export function runSyncManifest(options = {}) {
     if (subjectDrifted) {
       anySubjectChanged = true
       driftIssues.push(
-        `${sub.code}: manifest 元数据不一致 (sha: ${String(sub.sha)} -> ${sha}, count: ${String(sub.questionCount)} -> ${stats.questionCount}, eligible: ${String(sub.eligibleCount)} -> ${stats.eligibleCount}, kp: ${String(sub.kpCount)} -> ${stats.kpCount}, years: [${Array.isArray(sub.years) ? sub.years.join(',') : ''}] -> [${stats.years.join(',')}])`,
+        `${sub.code}: manifest 元数据不一致 (sha: ${String(sub.sha)} -> ${sha}${sub.lectureFile !== undefined ? `, lectureSha: ${String(sub.lectureSha)} -> ${String(lectureSha)}` : ''}, count: ${String(sub.questionCount)} -> ${stats.questionCount}, eligible: ${String(sub.eligibleCount)} -> ${stats.eligibleCount}, kp: ${String(sub.kpCount)} -> ${stats.kpCount}, years: [${Array.isArray(sub.years) ? sub.years.join(',') : ''}] -> [${stats.years.join(',')}])`,
       )
     }
 
     nextSubjects.push({
       ...sub,
       sha,
+      ...(sub.lectureFile !== undefined ? { lectureSha } : {}),
       questionCount: stats.questionCount,
       eligibleCount: stats.eligibleCount,
       kpCount: stats.kpCount,
@@ -417,6 +504,7 @@ export function runSyncManifest(options = {}) {
       placeholderExplanationCount: stats.placeholderExplanationCount,
       years: stats.years,
       sha,
+      ...(sub.lectureFile !== undefined ? { lectureSha } : {}),
       packFileUpdated,
       manifestChanged: subjectDrifted,
     })

@@ -27,6 +27,7 @@ import {
   sliceReviewBatch,
 } from '../lib/prompt'
 import { scoreQuestion } from '../lib/scoring'
+import type { LectureOpenRequest } from './LectureDrawer'
 import { AnnualPapersTab } from './home/AnnualPapersTab'
 import { FullTextSearchTab, type CrossSubjectSearchHit } from './home/FullTextSearchTab'
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
@@ -85,6 +86,7 @@ interface Props {
     isFullPaper?: boolean
     timerLimitSec?: number
   }) => void
+  onOpenLecture?: (req: LectureOpenRequest) => void
   onResumeRun: (runId: string) => void
   onAbandonRun: (runId: string) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -110,6 +112,7 @@ export function HomeView({
   onToggleShuffleOptions,
   onToggleStar,
   onStartRun,
+  onOpenLecture,
   onResumeRun,
   onAbandonRun,
   onNotify,
@@ -667,6 +670,17 @@ export function HomeView({
               adaptiveStats={adaptiveStats}
               onSelectionCountChange={setKpSelectionCount}
               onStartRun={onStartRun}
+              onOpenLecture={
+                onOpenLecture
+                  ? (kp, triggerEl) =>
+                      onOpenLecture({
+                        subjectCode: pack.subject.code,
+                        kpId: kp.id,
+                        targetPage: kp.pageStart ?? undefined,
+                        triggerEl,
+                      })
+                  : undefined
+              }
               onNotify={onNotify}
             />
           ) : tab === 'bank' ? (

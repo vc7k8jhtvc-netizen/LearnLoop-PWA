@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import type {
   CanonicalQuestionStat,
+  KnowledgePoint,
   KnowledgePointAdaptiveStat,
   Question,
   RunScopeKind,
@@ -10,6 +11,7 @@ import { adaptiveStatLabel } from '../../lib/adaptive'
 import { buildKpSummaries } from '../../lib/stats'
 import {
   ArrowUpDownIcon,
+  BookOpenIcon,
   BookmarkIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -32,6 +34,7 @@ interface Props {
     scopeKind: RunScopeKind
     questionIds: number[]
   }) => void
+  onOpenLecture?: (kp: KnowledgePoint, triggerEl?: HTMLElement | null) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -42,6 +45,7 @@ export function KnowledgePointsTab({
   adaptiveStats,
   onSelectionCountChange,
   onStartRun,
+  onOpenLecture,
   onNotify,
 }: Props) {
   const [kpSearch, setKpSearch] = useState('')
@@ -74,8 +78,14 @@ export function KnowledgePointsTab({
       if (kpGroup !== '全部' && kp.group !== kpGroup) return false
       if (kpFilter === 'unseen' && summary.unseenCount === 0) return false
       if (kpFilter === 'wrong' && summary.wrongCount === 0) return false
-      if (kw && !kp.title.toLowerCase().includes(kw) && !kp.code.toLowerCase().includes(kw)) {
-        return false
+      if (kw) {
+        const matchTitle = kp.title.toLowerCase().includes(kw)
+        const matchCode = kp.code.toLowerCase().includes(kw)
+        const matchChapter = Boolean(kp.chapter?.toLowerCase().includes(kw))
+        const matchOutline = Boolean(kp.outline?.some((o) => o.toLowerCase().includes(kw)))
+        if (!matchTitle && !matchCode && !matchChapter && !matchOutline) {
+          return false
+        }
       }
       return true
     })
@@ -263,6 +273,13 @@ export function KnowledgePointsTab({
                   ? `P${kp.pageStart}–P${kp.pageEnd}`
                   : `P${kp.pageStart}`
                 : ''
+            const chapterShort = kp.chapter
+              ? kp.chapter.includes('·')
+                ? kp.chapter.split('·').slice(-1)[0].trim()
+                : kp.chapter
+              : ''
+            const outlinePreview =
+              kp.outline && kp.outline.length > 0 ? kp.outline.slice(0, 3).join(' · ') : ''
             return (
               <div key={kp.id} className={`kpRow${isSelected ? ' selected' : ''}`}>
                 <button
@@ -275,7 +292,9 @@ export function KnowledgePointsTab({
                     <CheckIcon size={13} strokeWidth={2.6} />
                   </span>
                   <span className="kpMain">
+                    {chapterShort && <span className="kpChapterLabel">{chapterShort}</span>}
                     <span className="kpTitle">{kp.title}</span>
+                    {outlinePreview && <span className="kpOutlineHint">{outlinePreview}</span>}
                     <span className="kpSub">
                       <span className="kpMetaChip">{summary.totalCount} 题</span>
                       <span className="kpMetaChip">未做 {summary.unseenCount}</span>
@@ -299,14 +318,27 @@ export function KnowledgePointsTab({
                     </span>
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="btn sm soft kpStartBtn"
-                  onClick={() => startSingleKp(kp.id, kp.title)}
-                >
-                  <span>刷本讲</span>
-                  <ChevronRightIcon size={14} />
-                </button>
+                <div className="kpRowActions">
+                  {kp.pageStart !== null && onOpenLecture && (
+                    <button
+                      type="button"
+                      className="btn sm ghost kpLectureBtn"
+                      aria-label={`查看 ${kp.title} 讲义`}
+                      onClick={(e) => onOpenLecture(kp, e.currentTarget)}
+                    >
+                      <BookOpenIcon size={13} />
+                      <span>讲义</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn sm soft kpStartBtn"
+                    onClick={() => startSingleKp(kp.id, kp.title)}
+                  >
+                    <span>刷本讲</span>
+                    <ChevronRightIcon size={14} />
+                  </button>
+                </div>
               </div>
             )
           })}

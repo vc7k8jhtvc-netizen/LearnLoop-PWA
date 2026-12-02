@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type {
   CanonicalQuestionStat,
+  KnowledgePoint,
   LocalSettings,
   PracticeMode,
   SyncCredentials,
@@ -44,6 +45,7 @@ import {
 } from './lib/swRegister'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
+import { LectureDrawer, type LectureOpenRequest } from './components/LectureDrawer'
 import { PracticeView } from './components/PracticeView'
 import { HistoryView } from './components/HistoryView'
 import { SettingsView } from './components/SettingsView'
@@ -55,6 +57,7 @@ export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
   const [swStatus, setSwStatus] = useState<SwStatus>(() => getSwStatus())
   const [swUpdateDismissed, setSwUpdateDismissed] = useState(false)
+  const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
   const [settings, setSettings] = useState<LocalSettings>(() => ({
@@ -589,6 +592,37 @@ export function App() {
     void commitSettings((prev) => ({ ...prev, autoAdvanceOnCorrect: !prev.autoAdvanceOnCorrect }))
   }
 
+  useEffect(() => {
+    setLectureReq(null)
+  }, [route.view])
+
+  function handleStartLectureKpPractice(subjectCode: string, kp: KnowledgePoint) {
+    const targetPack = packsRef.current[subjectCode]
+    if (!targetPack) return
+    const qs = targetPack.questions.filter((q) => !q.isolated && q.kpIds.includes(kp.id))
+    if (qs.length === 0) {
+      notify('该讲义考点暂无关联真题', 'info')
+      return
+    }
+    handleStartRun({
+      subjectCode,
+      title: kp.title,
+      subtitle: `${targetPack.subject.shortName} · 讲义专项 · ${qs.length} 题`,
+      scopeKind: 'kp',
+      questionIds: qs.map((q) => q.id),
+    })
+  }
+
+  const lectureDrawerNode = lectureReq ? (
+    <LectureDrawer
+      request={lectureReq}
+      subject={subjects.find((s) => s.code === lectureReq.subjectCode)}
+      pack={packs[lectureReq.subjectCode] ?? null}
+      onClose={() => setLectureReq(null)}
+      onStartKpPractice={handleStartLectureKpPractice}
+    />
+  ) : null
+
   const toastNode = toast ? (
     <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
       {toast.msg}
@@ -612,6 +646,7 @@ export function App() {
             syncVisualState={syncVisualState}
             isOnline={isOnline}
             autoAdvanceOnCorrect={Boolean(settings.autoAdvanceOnCorrect)}
+            lectureOpen={Boolean(lectureReq)}
             onToggleAutoAdvance={handleToggleAutoAdvanceOnCorrect}
             onSyncNow={() => void runSync(false)}
             onToggleTheme={handleToggleTheme}
@@ -627,11 +662,13 @@ export function App() {
             onUpdateMistakeAnnotation={handleUpdateMistakeAnnotation}
             onRetestWrongFromRun={handleRetestWrongFromRun}
             onStartRun={handleStartRun}
+            onOpenLecture={setLectureReq}
             onExit={() => {
               navigateRoute({ view: 'home' })
             }}
             onNotify={notify}
           />
+          {lectureDrawerNode}
           {toastNode}
         </>
       )
@@ -747,6 +784,7 @@ export function App() {
           onToggleShuffleOptions={handleToggleShuffleOptions}
           onToggleStar={handleToggleStar}
           onStartRun={handleStartRun}
+          onOpenLecture={setLectureReq}
           onResumeRun={(runId) => navigateRoute({ view: 'practice', runId, settled: false })}
           onAbandonRun={handleAbandonRun}
           onNotify={notify}
@@ -791,6 +829,7 @@ export function App() {
 
       <AppBottomTabBar activeView={route.view} onNavigate={(next) => navigateRoute(next)} />
 
+      {lectureDrawerNode}
       {toastNode}
     </div>
   )

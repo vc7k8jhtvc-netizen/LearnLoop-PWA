@@ -8,10 +8,10 @@
       "shortName": "技术实务",
       "exam": "一级注册消防工程师",
       "file": "data/fire_technical.json",
-      "sha": "2d93440ad9e5",
+      "sha": "7c1f606c6fa6",
       "questionCount": 600,
       "eligibleCount": 600,
-      "kpCount": 161,
+      "kpCount": 135,
       "years": [
         "2026",
         "2025",
@@ -19,7 +19,9 @@
         "2023",
         "2022",
         "2021"
-      ]
+      ],
+      "lectureFile": "data/fire_technical_lectures.json",
+      "lectureSha": "ddfb8b3bf7c4"
     },
     {
       "code": "fire_comprehensive",
@@ -27,7 +29,7 @@
       "shortName": "综合能力",
       "exam": "一级注册消防工程师",
       "file": "data/fire_comprehensive.json",
-      "sha": "b8eeacf99bb6",
+      "sha": "3c55f7560c4c",
       "questionCount": 600,
       "eligibleCount": 600,
       "kpCount": 97,
@@ -38,7 +40,9 @@
         "2023",
         "2022",
         "2021"
-      ]
+      ],
+      "lectureFile": "data/fire_comprehensive_lectures.json",
+      "lectureSha": "ab7a594db248"
     }
   ]
 }

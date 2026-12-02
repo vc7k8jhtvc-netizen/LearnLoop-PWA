@@ -12,6 +12,14 @@ export interface QuestionNotice {
   detail: string
 }
 
+export interface QuestionLectureRef {
+  kpId: number
+  page: number
+  sectionId?: string
+  sectionTitle?: string
+  matchType: 'verbatim' | 'topic'
+}
+
 export interface KnowledgePoint {
   id: number
   code: string
@@ -21,6 +29,8 @@ export interface KnowledgePoint {
   sourceTitle: string
   pageStart: number | null
   pageEnd: number | null
+  chapter?: string
+  outline?: string[]
 }
 
 export interface Question {
@@ -37,6 +47,7 @@ export interface Question {
   acceptedAnswerSets?: string[][]
   explanation: string
   kpIds: number[]
+  lectureRef?: QuestionLectureRef
   imagePaths?: string[]
   explanationImagePaths?: string[]
   isolated?: boolean
@@ -60,9 +71,45 @@ export interface SubjectPack {
   questions: Question[]
 }
 
+export interface LectureBlock {
+  kind: 'heading' | 'text' | 'table' | 'example' | 'note'
+  page: number
+  text: string
+  linkedQuestionId?: number
+}
+
+export interface LectureSection {
+  id: string
+  title: string
+  pageStart: number
+  pageEnd: number
+  blocks: LectureBlock[]
+}
+
+export interface LectureEntry {
+  kpId: number
+  code: string
+  lessonNo: number
+  title: string
+  chapter: string
+  pageStart: number
+  pageEnd: number
+  outline: string[]
+  sections: LectureSection[]
+}
+
+export interface SubjectLecturePack {
+  schemaVersion: 1
+  subjectCode: string
+  sourceTitle: string
+  lectures: LectureEntry[]
+}
+
 export interface ManifestSubject extends SubjectInfo {
   file: string
   sha: string
+  lectureFile?: string
+  lectureSha?: string
   questionCount: number
   eligibleCount: number
   kpCount: number

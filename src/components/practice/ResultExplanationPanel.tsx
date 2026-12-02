@@ -16,6 +16,7 @@ import type {
 import { ExplanationText } from '../ExplanationText'
 import {
   AlertTriangleIcon,
+  BookOpenIcon,
   BookmarkIcon,
   CheckCircleIcon,
   PlayIcon,
@@ -45,6 +46,7 @@ interface Props {
   onCancelAutoAdvance: () => void
   onCopySingleReview: () => void
   onStartKpPractice?: (kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') => void
+  onOpenLecture?: (kp: KnowledgePoint, triggerEl?: HTMLElement | null) => void
 }
 
 export function ResultExplanationPanel({
@@ -64,6 +66,7 @@ export function ResultExplanationPanel({
   onCancelAutoAdvance,
   onCopySingleReview,
   onStartKpPractice,
+  onOpenLecture,
 }: Props) {
   const [selectedKpId, setSelectedKpId] = useState<number | null>(null)
 
@@ -75,6 +78,15 @@ export function ResultExplanationPanel({
     () => linkedKps.find((kp) => kp.id === selectedKpId) ?? null,
     [linkedKps, selectedKpId],
   )
+
+  const primaryLectureKp = useMemo(() => {
+    const refId = currentQuestion.lectureRef?.kpId
+    if (refId !== undefined) {
+      const matched = linkedKps.find((kp) => kp.id === refId && kp.pageStart !== null)
+      if (matched) return matched
+    }
+    return linkedKps.find((kp) => kp.pageStart !== null) ?? null
+  }, [currentQuestion.lectureRef, linkedKps])
 
   const selectedKpSummary = useMemo(() => {
     if (!selectedKp) return null
@@ -105,6 +117,8 @@ export function ResultExplanationPanel({
   const hasErrataDiff = Boolean(
     isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel,
   )
+
+  const lectureRef = currentQuestion.lectureRef
 
   return (
     <section className="resultPanel" aria-label="解析与关联讲义">
@@ -206,8 +220,10 @@ export function ResultExplanationPanel({
           <>
             <div className="kpChipsBlock" role="group" aria-label="关联讲义考点">
               {linkedKps.map((kp) => {
-                const pages =
-                  kp.pageStart !== null
+                const isExactRef = lectureRef && lectureRef.kpId === kp.id
+                const pages = isExactRef
+                  ? `P${lectureRef.page}`
+                  : kp.pageStart !== null
                     ? kp.pageEnd && kp.pageEnd !== kp.pageStart
                       ? `P${kp.pageStart}–P${kp.pageEnd}`
                       : `P${kp.pageStart}`
@@ -236,18 +252,65 @@ export function ResultExplanationPanel({
                   </button>
                 )
               })}
+
+              {primaryLectureKp && onOpenLecture && (
+                <button
+                  type="button"
+                  className="kpLectureQuickBtn"
+                  onClick={(e) => onOpenLecture(primaryLectureKp, e.currentTarget)}
+                >
+                  <BookOpenIcon size={12} />
+                  <span>
+                    翻看讲义
+                    {lectureRef && lectureRef.kpId === primaryLectureKp.id
+                      ? ` P${lectureRef.page}`
+                      : primaryLectureKp.pageStart !== null
+                        ? ` P${primaryLectureKp.pageStart}`
+                        : ''}
+                  </span>
+                </button>
+              )}
             </div>
 
             {selectedKp && selectedKpSummary && onStartKpPractice && (
               <div className="kpQuickPanel">
                 <div className="kpQuickPanelHead">
-                  <span className="kpQuickPanelTitle">{selectedKp.title}</span>
+                  <div className="kpQuickPanelHeadingWrap">
+                    <span className="kpQuickPanelTitle">{selectedKp.title}</span>
+                    {selectedKp.chapter && (
+                      <span className="kpQuickPanelChapter">{selectedKp.chapter}</span>
+                    )}
+                  </div>
                   <span className="kpQuickPanelMeta">
                     共 {selectedKpSummary.totalCount} 题 · 未做 {selectedKpSummary.unseenCount} 题
                     {selectedKpSummary.wrongCount > 0 ? ` · 错题 ${selectedKpSummary.wrongCount} 题` : ''}
                   </span>
                 </div>
+                {selectedKp.outline && selectedKp.outline.length > 0 && (
+                  <div className="kpQuickOutlineRow">
+                    {selectedKp.outline.slice(0, 4).map((item, idx) => (
+                      <span key={idx} className="kpQuickOutlineChip">
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="kpQuickPanelActions">
+                  {selectedKp.pageStart !== null && onOpenLecture && (
+                    <button
+                      type="button"
+                      className="btn sm soft"
+                      onClick={(e) => onOpenLecture(selectedKp, e.currentTarget)}
+                    >
+                      <BookOpenIcon size={13} />
+                      <span>
+                        查看讲义内容
+                        {lectureRef && lectureRef.kpId === selectedKp.id
+                          ? ` (P${lectureRef.page})`
+                          : ''}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn sm primary"

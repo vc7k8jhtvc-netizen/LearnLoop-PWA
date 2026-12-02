@@ -11,29 +11,39 @@ export function collectManifestDataAssets(rootDir: string): string[] {
     throw new Error(`Missing data manifest at ${manifestPath}`)
   }
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
-    subjects?: Array<{ file?: string }>
+    subjects?: Array<{ file?: string; lectureFile?: string }>
   }
   if (!Array.isArray(manifest.subjects) || manifest.subjects.length === 0) {
     throw new Error('data/manifest.json contains no subjects')
   }
   const resolvedRoot = path.resolve(rootDir)
   const files = new Set<string>()
+  const addSafeAsset = (rawFile: string, label: string) => {
+    const cleanRel = rawFile.replace(/^\.\//, '').replace(/\\/g, '/')
+    if (cleanRel.startsWith('/') || cleanRel.split('/').includes('..')) {
+      throw new Error(`Unsafe manifest ${label} path: ${rawFile}`)
+    }
+    const resolved = path.resolve(resolvedRoot, cleanRel)
+    if (!resolved.startsWith(resolvedRoot + path.sep)) {
+      throw new Error(`Manifest ${label} escapes root directory: ${rawFile}`)
+    }
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Manifest referenced ${label} missing: ${resolved}`)
+    }
+    files.add(`./${cleanRel}`)
+  }
+
   for (const subject of manifest.subjects) {
     if (!subject?.file || typeof subject.file !== 'string') {
       throw new Error('Invalid subject file entry in data/manifest.json')
     }
-    const cleanRel = subject.file.replace(/^\.\//, '').replace(/\\/g, '/')
-    if (cleanRel.startsWith('/') || cleanRel.split('/').includes('..')) {
-      throw new Error(`Unsafe manifest data pack path: ${subject.file}`)
+    addSafeAsset(subject.file, 'data pack')
+    if (subject.lectureFile !== undefined) {
+      if (typeof subject.lectureFile !== 'string' || !subject.lectureFile.trim()) {
+        throw new Error('Invalid subject lectureFile entry in data/manifest.json')
+      }
+      addSafeAsset(subject.lectureFile, 'lecture pack')
     }
-    const resolved = path.resolve(resolvedRoot, cleanRel)
-    if (!resolved.startsWith(resolvedRoot + path.sep)) {
-      throw new Error(`Manifest data pack escapes root directory: ${subject.file}`)
-    }
-    if (!fs.existsSync(resolved)) {
-      throw new Error(`Manifest referenced data pack missing: ${resolved}`)
-    }
-    files.add(`./${cleanRel}`)
   }
   return Array.from(files).sort()
 }

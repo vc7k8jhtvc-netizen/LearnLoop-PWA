@@ -3,11 +3,13 @@ import {
   clearPackCache,
   computeShortSha256,
   loadManifest,
+  loadSubjectLecturePack,
   loadSubjectPack,
+  validateLecturePack,
   validateManifest,
   validateSubjectPack,
 } from '../lib/packLoader'
-import type { ManifestSubject, SubjectPack } from '../types'
+import type { ManifestSubject, SubjectLecturePack, SubjectPack } from '../types'
 
 function makeValidPack(): SubjectPack {
   return {
@@ -300,5 +302,96 @@ describe('packLoader validation and integrity recovery', () => {
       badOptPack.questions[0].options[0].imagePath = badPath
       expect(() => validateSubjectPack(badOptPack)).toThrow(/格式错误/)
     }
+  })
+
+  it('validates lectureFile in manifest and loads/recovers lecture packs with SHA-256 verification', async () => {
+    const baseSub = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: 'abcdef123456',
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+    expect(() =>
+      validateManifest({
+        schemaVersion: 1,
+        updatedAt: '2026-12-02',
+        subjects: [{ ...baseSub, lectureFile: '../evil.json', lectureSha: '1234567890ab' }],
+      }),
+    ).toThrow(/路径非法|字段缺失/)
+
+    expect(() =>
+      validateManifest({
+        schemaVersion: 1,
+        updatedAt: '2026-12-02',
+        subjects: [{ ...baseSub, lectureFile: 'data/fire_technical_lectures.json' }],
+      }),
+    ).toThrow(/路径非法|字段缺失/)
+
+    const lecturePack: SubjectLecturePack = {
+      schemaVersion: 1,
+      subjectCode: 'fire_technical',
+      sourceTitle: '2026 消防安全技术实务 教材精讲班 黄明峰',
+      lectures: [
+        {
+          kpId: 1,
+          code: 'fire_technical.lecture2026.lesson001',
+          lessonNo: 1,
+          title: '第01讲 燃烧的本质与条件',
+          chapter: '第一篇 消防基础知识 · 第一章 燃烧',
+          pageStart: 2,
+          pageEnd: 5,
+          outline: ['一、燃烧条件'],
+          sections: [
+            {
+              id: 's1',
+              title: '一、燃烧条件',
+              pageStart: 2,
+              pageEnd: 5,
+              blocks: [{ kind: 'text', page: 3, text: '燃烧三要素：可燃物、助燃物、引火源。' }],
+            },
+          ],
+        },
+      ],
+    }
+
+    expect(() => validateLecturePack(lecturePack, 'fire_comprehensive')).toThrow(/科目不匹配/)
+    expect(validateLecturePack(lecturePack, 'fire_technical').lectures).toHaveLength(1)
+
+    const validText = JSON.stringify(lecturePack)
+    const expectedSha = await shortSha256(validText)
+    const staleText = JSON.stringify({ ...lecturePack, sourceTitle: 'stale' })
+
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        calls += 1
+        if (calls === 1) return new Response(staleText, { status: 200 })
+        expect(init?.cache).toBe('reload')
+        return new Response(validText, { status: 200 })
+      }),
+    )
+
+    const loaded = await loadSubjectLecturePack('data/fire_technical_lectures.json', {
+      sha: expectedSha,
+      subjectCode: 'fire_technical',
+      shortName: '技术实务',
+    })
+    expect(calls).toBe(2)
+    expect(loaded.lectures[0]?.title).toBe('第01讲 燃烧的本质与条件')
+
+    // Subsequent call hits in-memory cache without another fetch
+    const cached = await loadSubjectLecturePack('data/fire_technical_lectures.json', {
+      sha: expectedSha,
+      subjectCode: 'fire_technical',
+    })
+    expect(calls).toBe(2)
+    expect(cached).toBe(loaded)
   })
 })

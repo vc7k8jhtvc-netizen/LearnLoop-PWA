@@ -410,4 +410,65 @@ describe('buildReviewPrompt', () => {
     expect(allEntries.scopeLabel).toBe('本轮全部题目')
     expect(allEntries.entries.map((e) => e.question.id)).toEqual([11, 12, 13])
   })
+
+  it('appends precise lectureRef page and section anchor to matched KP lines in AI review prompt', () => {
+    const q: Question = {
+      id: 903671,
+      canonicalId: 903671,
+      sourceKey: 'fire-technical|2026|Q10',
+      year: '2026',
+      questionNo: 10,
+      sourceLabel: '2026年真题 第10题',
+      type: 'single_choice',
+      stem: '关于防火门的设置及标识，错误的是（ ）。',
+      options: [
+        { id: 'A', text: '选项A' },
+        { id: 'B', text: '选项B' },
+      ],
+      correctOptionIds: ['A'],
+      explanation: '防火门按现行规范设置。',
+      kpIds: [704],
+      lectureRef: {
+        kpId: 704,
+        page: 95,
+        sectionId: 's1',
+        sectionTitle: '三、防火门、防火窗',
+        matchType: 'topic',
+      },
+    }
+    const kpById = new Map<number, KnowledgePoint>([
+      [
+        704,
+        {
+          id: 704,
+          code: 'fire_technical.lecture2026.lesson029',
+          title: '第29讲 防火分隔构件（设施）（二）',
+          kind: 'section',
+          group: '2026教材精讲班',
+          sourceTitle: '2026 消防安全技术实务 教材精讲班 黄明峰',
+          pageStart: 93,
+          pageEnd: 101,
+        },
+      ],
+    ])
+    const prompt = buildReviewPrompt({
+      subjectName: '消防安全技术实务',
+      runTitle: '2026年真题',
+      entries: [
+        {
+          index: 1,
+          question: q,
+          selected: ['B'],
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 1,
+          note: '',
+        },
+      ],
+      kpById,
+    })
+    expect(prompt).toContain(
+      '第29讲 防火分隔构件（设施）（二）（P93–P101 · 定位 P95「三、防火门、防火窗」）',
+    )
+  })
 })

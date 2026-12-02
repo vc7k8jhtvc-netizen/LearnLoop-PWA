@@ -385,9 +385,14 @@ describe('service worker and CSP security configuration', () => {
     expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(false)
   })
 
-  it('collects data packs dynamically from manifest.json including newly added subjects', () => {
+  it('collects data packs and lecture packs dynamically from manifest.json including newly added subjects', () => {
     const realPacks = collectManifestDataAssets(path.join(ROOT_DIR, 'public'))
-    expect(realPacks).toEqual(['./data/fire_comprehensive.json', './data/fire_technical.json'])
+    expect(realPacks).toEqual([
+      './data/fire_comprehensive.json',
+      './data/fire_comprehensive_lectures.json',
+      './data/fire_technical.json',
+      './data/fire_technical_lectures.json',
+    ])
 
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-sw-test-'))
     try {
@@ -398,17 +403,19 @@ describe('service worker and CSP security configuration', () => {
         JSON.stringify({
           schemaVersion: 1,
           subjects: [
-            { file: 'data/fire_technical.json' },
+            { file: 'data/fire_technical.json', lectureFile: 'data/fire_technical_lectures.json' },
             { file: 'data/fire_case_study.json' },
           ],
         }),
       )
       fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), '{}')
+      fs.writeFileSync(path.join(dataDir, 'fire_technical_lectures.json'), '{}')
       fs.writeFileSync(path.join(dataDir, 'fire_case_study.json'), '{}')
 
       expect(collectManifestDataAssets(tmpRoot)).toEqual([
         './data/fire_case_study.json',
         './data/fire_technical.json',
+        './data/fire_technical_lectures.json',
       ])
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })

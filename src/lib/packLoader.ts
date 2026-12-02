@@ -1,8 +1,10 @@
-import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
+import type { ManifestSubject, PackManifest, SubjectLecturePack, SubjectPack } from '../types'
 
 const DATA_CACHE_PREFIX = 'learnloop-pwa-data-'
 const packCache = new Map<string, SubjectPack>()
 const inFlightPacks = new Map<string, Promise<SubjectPack>>()
+const lecturePackCache = new Map<string, SubjectLecturePack>()
+const inFlightLecturePacks = new Map<string, Promise<SubjectLecturePack>>()
 let manifestCache: PackManifest | null = null
 let manifestDataStamp: string | null = null
 let inFlightManifest: Promise<PackManifest> | null = null
@@ -80,6 +82,12 @@ export function validateManifest(raw: unknown): PackManifest {
   )
 
   for (const sub of obj.subjects) {
+    const validLecture =
+      sub?.lectureFile === undefined ||
+      (typeof sub.lectureFile === 'string' &&
+        isSafeRelativePackPath(sub.lectureFile) &&
+        typeof sub.lectureSha === 'string' &&
+        sub.lectureSha.trim().length > 0)
     assertCondition(
       sub &&
         typeof sub.code === 'string' &&
@@ -88,6 +96,7 @@ export function validateManifest(raw: unknown): PackManifest {
         typeof sub.file === 'string' &&
         isSafeRelativePackPath(sub.file) &&
         typeof sub.sha === 'string' &&
+        validLecture &&
         typeof sub.questionCount === 'number' &&
         typeof sub.eligibleCount === 'number' &&
         typeof sub.kpCount === 'number' &&
@@ -393,10 +402,133 @@ export async function loadSubjectPack(
   return promise
 }
 
+const VALID_LECTURE_BLOCK_KINDS = new Set(['heading', 'text', 'table', 'example', 'note'])
+
+export function validateLecturePack(
+  raw: unknown,
+  expectedSubjectCode?: string,
+): SubjectLecturePack {
+  assertCondition(raw && typeof raw === 'object', '讲义包格式无效：不是 JSON 对象')
+  const pack = raw as Partial<SubjectLecturePack>
+  assertCondition(pack.schemaVersion === 1, `讲义包版本不受支持：${String(pack.schemaVersion)}`)
+  assertCondition(
+    typeof pack.subjectCode === 'string' && pack.subjectCode.trim().length > 0,
+    '讲义包缺少科目编码',
+  )
+  if (expectedSubjectCode) {
+    assertCondition(
+      pack.subjectCode === expectedSubjectCode,
+      `讲义包科目不匹配：期望 ${expectedSubjectCode}，实际 ${pack.subjectCode}`,
+    )
+  }
+  assertCondition(typeof pack.sourceTitle === 'string', '讲义包缺少来源标题')
+  assertCondition(Array.isArray(pack.lectures) && pack.lectures.length > 0, '讲义包内容为空')
+
+  for (const lec of pack.lectures) {
+    assertCondition(
+      lec &&
+        typeof lec.kpId === 'number' &&
+        typeof lec.code === 'string' &&
+        typeof lec.lessonNo === 'number' &&
+        typeof lec.title === 'string' &&
+        typeof lec.chapter === 'string' &&
+        typeof lec.pageStart === 'number' &&
+        typeof lec.pageEnd === 'number' &&
+        Array.isArray(lec.outline) &&
+        Array.isArray(lec.sections),
+      `讲义包存在无效讲次（kpId=${String((lec as { kpId?: unknown } | undefined)?.kpId ?? '未知')}）`,
+    )
+    for (const sec of lec.sections) {
+      assertCondition(
+        sec &&
+          typeof sec.id === 'string' &&
+          typeof sec.title === 'string' &&
+          typeof sec.pageStart === 'number' &&
+          typeof sec.pageEnd === 'number' &&
+          Array.isArray(sec.blocks) &&
+          sec.blocks.every(
+            (b) =>
+              b &&
+              VALID_LECTURE_BLOCK_KINDS.has(b.kind) &&
+              typeof b.page === 'number' &&
+              typeof b.text === 'string',
+          ),
+        `讲义包存在无效小节（kpId=${lec.kpId}）`,
+      )
+    }
+  }
+
+  return pack as SubjectLecturePack
+}
+
+export async function loadSubjectLecturePack(
+  file: string,
+  expected?: { sha?: string; subjectCode?: string; shortName?: string },
+): Promise<SubjectLecturePack> {
+  assertCondition(isSafeRelativePackPath(file), `讲义路径非法：${file}`)
+  const cached = lecturePackCache.get(file)
+  if (cached) return cached
+
+  const pending = inFlightLecturePacks.get(file)
+  if (pending) return pending
+
+  const startEpoch = cacheEpoch
+  const capturedStamp = manifestDataStamp
+  const promise = (async () => {
+    const url = file.startsWith('./') ? file : `./${file}`
+    const cachedBuf = await readFromDataCache(url, capturedStamp)
+    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file))
+    let reloadedFromNetwork = false
+    if (expected?.sha) {
+      let actualSha = await computeShortSha256(buffer)
+      if (actualSha && actualSha !== expected.sha) {
+        try {
+          const freshBuffer = await fetchPackBuffer(url, file, 'reload')
+          const freshSha = await computeShortSha256(freshBuffer)
+          if (!freshSha || freshSha === expected.sha) {
+            buffer = freshBuffer
+            actualSha = freshSha
+            reloadedFromNetwork = true
+          } else {
+            actualSha = freshSha
+          }
+        } catch {
+          // Keep original SHA mismatch error when offline or reload fails
+        }
+      }
+      if (actualSha && actualSha !== expected.sha) {
+        await deleteFromDataCache(url, capturedStamp)
+        const label = expected.shortName ?? expected.subjectCode ?? file
+        throw new Error(
+          `讲义完整性校验失败（${label}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
+        )
+      }
+    }
+
+    const rawText = new TextDecoder('utf-8').decode(buffer)
+    const parsed: unknown = JSON.parse(rawText)
+    const pack = validateLecturePack(parsed, expected?.subjectCode)
+    if (startEpoch === cacheEpoch) {
+      await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
+      lecturePackCache.set(file, pack)
+    }
+    return pack
+  })().finally(() => {
+    if (inFlightLecturePacks.get(file) === promise) {
+      inFlightLecturePacks.delete(file)
+    }
+  })
+
+  inFlightLecturePacks.set(file, promise)
+  return promise
+}
+
 export function clearPackCache(file?: string): void {
   if (file) {
     packCache.delete(file)
     inFlightPacks.delete(file)
+    lecturePackCache.delete(file)
+    inFlightLecturePacks.delete(file)
     return
   }
   cacheEpoch += 1
@@ -406,4 +538,6 @@ export function clearPackCache(file?: string): void {
   warnedNoSubtleCrypto = false
   packCache.clear()
   inFlightPacks.clear()
+  lecturePackCache.clear()
+  inFlightLecturePacks.clear()
 }

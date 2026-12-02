@@ -18,6 +18,7 @@ import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
 import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
 import type { StartRunOptions } from '../hooks/useProgressActions'
+import type { LectureOpenRequest } from './LectureDrawer'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
 import { PracticeNoteEditor } from './practice/PracticeNoteEditor'
@@ -46,6 +47,7 @@ interface Props {
   syncVisualState?: SyncVisualState
   isOnline?: boolean
   autoAdvanceOnCorrect?: boolean
+  lectureOpen?: boolean
   onToggleAutoAdvance?: () => void
   onSyncNow?: () => void
   onToggleTheme: () => void
@@ -76,6 +78,7 @@ interface Props {
   ) => void
   onRetestWrongFromRun: (run: SettledRun) => void
   onStartRun?: (opts: StartRunOptions) => void
+  onOpenLecture?: (req: LectureOpenRequest) => void
   onExit: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -129,6 +132,7 @@ export function PracticeView({
   syncVisualState,
   isOnline = true,
   autoAdvanceOnCorrect = false,
+  lectureOpen = false,
   onToggleAutoAdvance,
   onSyncNow,
   onToggleTheme,
@@ -144,6 +148,7 @@ export function PracticeView({
   onUpdateMistakeAnnotation,
   onRetestWrongFromRun,
   onStartRun,
+  onOpenLecture,
   onExit,
   onNotify,
 }: Props) {
@@ -304,7 +309,7 @@ export function PracticeView({
   useHorizontalSwipe({
     targetRef: readingPaneRef,
     enabled: Boolean(currentQuestion),
-    blocked: drawerOpen || summaryOpen || optionLightboxOpen,
+    blocked: drawerOpen || summaryOpen || optionLightboxOpen || lectureOpen,
     onSwipeNext: () => {
       if (currentIndexRef.current < questionsLengthRef.current - 1) {
         goToIndexRef.current(currentIndexRef.current + 1)
@@ -429,7 +434,7 @@ export function PracticeView({
   }
 
   usePracticeShortcuts({
-    blocked: drawerOpen || summaryOpen,
+    blocked: drawerOpen || summaryOpen || lectureOpen,
     isSettled,
     hasActiveRun: Boolean(activeRun),
     isStudyMode: activeRun?.mode === 'study',
@@ -623,6 +628,27 @@ export function PracticeView({
               onCancelAutoAdvance={cancelAutoAdvance}
               onCopySingleReview={() => void copyReviewScope('single')}
               onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
+              onOpenLecture={
+                onOpenLecture
+                  ? (kp, triggerEl) => {
+                      cancelAutoAdvance()
+                      const ref = currentQuestion.lectureRef
+                      const matchesRef = Boolean(ref && ref.kpId === kp.id)
+                      onOpenLecture({
+                        subjectCode: pack.subject.code,
+                        kpId: kp.id,
+                        targetPage: matchesRef ? ref!.page : kp.pageStart ?? undefined,
+                        targetSectionId: matchesRef ? ref!.sectionId : undefined,
+                        highlightQuestionId:
+                          matchesRef && ref!.matchType === 'verbatim'
+                            ? currentQuestion.id
+                            : undefined,
+                        matchType: matchesRef ? ref!.matchType : undefined,
+                        triggerEl,
+                      })
+                    }
+                  : undefined
+              }
             />
           )}
 

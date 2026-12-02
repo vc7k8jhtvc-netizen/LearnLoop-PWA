@@ -155,15 +155,21 @@ function outcomeText(outcome: QuestionOutcome, earnedScore: number, maxScore: nu
   }
 }
 
-function formatKpLine(kp: KnowledgePoint): string {
+function formatKpLine(kp: KnowledgePoint, lectureRef?: Question['lectureRef']): string {
   const pages =
     kp.pageStart !== null
       ? kp.pageEnd && kp.pageEnd !== kp.pageStart
-        ? `（P${kp.pageStart}–P${kp.pageEnd}）`
-        : `（P${kp.pageStart}）`
+        ? `P${kp.pageStart}–P${kp.pageEnd}`
+        : `P${kp.pageStart}`
       : ''
+  const anchor =
+    lectureRef && lectureRef.kpId === kp.id
+      ? `定位 P${lectureRef.page}${lectureRef.sectionTitle && lectureRef.sectionTitle !== '本讲要点' ? `「${lectureRef.sectionTitle}」` : ''}`
+      : ''
+  const metaParts = [pages, anchor].filter(Boolean)
+  const metaSuffix = metaParts.length > 0 ? `（${metaParts.join(' · ')}）` : ''
   const source = kp.sourceTitle?.trim() ? `[${kp.sourceTitle.trim()}] ` : ''
-  return `${source}${kp.title}${pages}`
+  return `${source}${kp.title}${metaSuffix}`
 }
 
 export function formatSingleQuestionBlock(
@@ -278,7 +284,7 @@ export function formatSingleQuestionBlock(
   const kpNames = Array.from(new Set(question.kpIds))
     .map((id) => kpById.get(id))
     .filter((k): k is KnowledgePoint => Boolean(k))
-    .map(formatKpLine)
+    .map((kp) => formatKpLine(kp, question.lectureRef))
 
   if (kpNames.length > 0) {
     lines.push(`- **对应讲义考点**：${kpNames.join('；')}`)
