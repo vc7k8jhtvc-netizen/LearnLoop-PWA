@@ -153,6 +153,7 @@
 }
 
 .heroStatBox {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -299,11 +300,13 @@
 
 .resumeList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-bottom: 18px;
 }
 
 .resumeCard {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -686,6 +689,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 34px;
   padding: 0 10px;
   border: 1px solid var(--line);
@@ -696,6 +701,8 @@
 }
 
 .kpSortSelect {
+  min-width: 0;
+  max-width: 100%;
   border: 0;
   background: transparent;
   color: var(--ink-secondary);
@@ -724,6 +731,7 @@
 
 .kpList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
 }
 
@@ -731,6 +739,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -747,6 +757,7 @@
 .kpSelectBtn {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 13px;
@@ -774,11 +785,14 @@
 }
 
 .kpMain {
+  display: block;
   flex: 1;
   min-width: 0;
+  max-width: 100%;
 }
 
 .kpTitle {
+  display: block;
   font-size: 14.5px;
   font-weight: 660;
   line-height: 1.45;
@@ -870,11 +884,14 @@
 /* Wrong & Notes Bank */
 .bankList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 11px;
   margin-top: 14px;
 }
 
 .bankItem {
+  min-width: 0;
+  max-width: 100%;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -897,6 +914,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .bankSource {
@@ -916,12 +935,14 @@
   font-size: calc(14.5px * var(--reading-scale, 1));
   line-height: 1.68;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .bankNotePreview {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  min-width: 0;
   padding: 10px 12px;
   border-radius: 9px;
   background: var(--omission-bg);
@@ -930,6 +951,7 @@
   line-height: 1.6;
   color: var(--ink-secondary);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .bankNoteIcon {
@@ -956,7 +978,7 @@
 
 .mockExamInfo {
   flex: 1;
-  min-width: 200px;
+  min-width: min(200px, 100%);
 }
 
 .mockExamTitleLine {

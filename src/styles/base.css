@@ -18,6 +18,7 @@ body {
 html {
   scroll-padding-top: calc(64px + var(--safe-top));
   scroll-padding-bottom: calc(var(--bottom-nav-h) + 16px + var(--safe-bottom));
+  overflow-x: clip;
 }
 
 body {
@@ -93,6 +94,7 @@ button:not(:disabled):active {
  * ══════════════════════════════════════════════════════════════ */
 
 .appShell {
+  min-width: 0;
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
@@ -372,6 +374,7 @@ button:not(:disabled):active {
 
 .pageWrap {
   width: 100%;
+  min-width: 0;
   max-width: 1020px;
   margin: 0 auto;
   padding: 18px max(16px, var(--safe-right)) calc(var(--bottom-nav-h) + 28px + var(--safe-bottom)) max(16px, var(--safe-left));
@@ -540,6 +543,8 @@ button:not(:disabled):active {
 .scrollPills {
   display: flex;
   gap: 7px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
@@ -572,6 +577,8 @@ button:not(:disabled):active {
 
 .modeSegment {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -606,6 +613,7 @@ button:not(:disabled):active {
 
 /* Progress Tracks */
 .miniTrack {
+  display: block;
   height: 6px;
   border-radius: 999px;
   background: var(--surface-soft);
@@ -613,6 +621,7 @@ button:not(:disabled):active {
 }
 
 .miniFill {
+  display: block;
   height: 100%;
   border-radius: 999px;
   background: var(--brand-grad);

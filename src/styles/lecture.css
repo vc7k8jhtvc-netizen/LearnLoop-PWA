@@ -8,10 +8,12 @@
   color: var(--muted);
   margin-bottom: 2px;
   letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
 }
 
 .kpOutlineHint {
   display: block;
+  max-width: 100%;
   margin-top: 3px;
   font-size: 12px;
   line-height: 1.45;
@@ -102,7 +104,7 @@
 }
 
 .lectureSheet {
-  width: min(720px, 100vw);
+  width: min(720px, 100%);
   height: 100vh;
   height: 100dvh;
   background: var(--surface);
@@ -189,6 +191,7 @@
   margin-top: 4px;
   font-size: 12px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .lectureCloseBtn {
@@ -315,8 +318,10 @@
 /* Scrollable Reading Body */
 .lectureSheetBody {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px 20px 28px;
   scroll-padding-top: 16px;
 }
@@ -347,6 +352,7 @@
 }
 
 .lectureSection {
+  min-width: 0;
   margin-bottom: 22px;
   padding-bottom: 18px;
   border-bottom: 1px dashed var(--line-strong);
@@ -373,12 +379,14 @@
 }
 
 .lectureSectionTitle {
+  min-width: 0;
   margin: 0;
   font-family: var(--font-serif);
   font-size: calc(16px * var(--reading-scale, 1));
   font-weight: 700;
   line-height: 1.45;
   color: var(--brand);
+  overflow-wrap: anywhere;
 }
 
 .lectureSectionPages {
@@ -393,6 +401,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .lectureSubHeading {
@@ -402,6 +411,7 @@
   font-weight: 700;
   color: var(--ink);
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .lecturePara {
@@ -439,6 +449,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .lectureTableBlock .lecturePageMarker {
@@ -454,6 +466,7 @@
   color: var(--ink-secondary);
   font-size: 13px;
   line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .lectureNoteCallout.targeted {
@@ -576,14 +589,20 @@
     align-items: stretch;
   }
 
+  .kpSelectBtn {
+    flex: none;
+    width: 100%;
+  }
+
   .kpRowActions {
     justify-content: flex-end;
-    padding-top: 6px;
+    flex-wrap: wrap;
+    padding-top: 8px;
     border-top: 1px dashed var(--line);
   }
 
   .lectureSheet {
-    width: 100vw;
+    width: 100%;
     border-left: 0;
   }
 

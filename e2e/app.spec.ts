@@ -953,6 +953,31 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     await clickMainNavigation(page, '学习')
     await expect(page.locator('.paperCard').first()).toBeVisible()
+
+    // Mobile 390px KnowledgePointsTab must not overflow horizontally (guards long outline truncation & grid tracks)
+    await page.locator('#home-scope-tab-kp').click()
+    await expect(page.locator('.kpRow').first()).toBeVisible()
+    const kpLayout = await page.evaluate(() => {
+      const vw = window.innerWidth
+      const rows = Array.from(document.querySelectorAll('.kpRow'))
+      const maxRowRight = rows.reduce((max, el) => Math.max(max, el.getBoundingClientRect().right), 0)
+      const firstStartBtn = document.querySelector('.kpRow .kpStartBtn')
+      const firstTrack = document.querySelector('.kpRow .kpMiniTrack')
+      return {
+        vw,
+        docScrollWidth: document.documentElement.scrollWidth,
+        maxRowRight,
+        firstStartBtnRight: firstStartBtn ? firstStartBtn.getBoundingClientRect().right : 0,
+        firstTrackHeight: firstTrack ? firstTrack.getBoundingClientRect().height : 0,
+      }
+    })
+    expect(kpLayout.docScrollWidth).toBeLessThanOrEqual(kpLayout.vw)
+    expect(kpLayout.maxRowRight).toBeLessThanOrEqual(kpLayout.vw + 1)
+    expect(kpLayout.firstStartBtnRight).toBeLessThanOrEqual(kpLayout.vw + 1)
+    expect(kpLayout.firstTrackHeight).toBeGreaterThan(0)
+    await page.locator('#home-scope-tab-annual').click()
+    await expect(page.locator('.paperCard').first()).toBeVisible()
+
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.stemText')).toBeVisible()
 

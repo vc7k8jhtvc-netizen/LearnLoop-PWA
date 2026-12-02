@@ -52,6 +52,20 @@
 
 ## 迭代记录
 
+### 2026-12-02 21:43（UTC+8） · 修复「讲义章节」窄屏横向溢出宽度问题与全站网格/弹性宽度约束加固
+
+- **问题根因**：
+  - [home.css](../src/styles/home.css) 中 `.kpList` 使用 `display: grid` 但未显式指定 `grid-template-columns: minmax(0, 1fr)`，隐式列轨默认按子项 `min-content` 撑宽；而 [lecture.css](../src/styles/lecture.css) 为 `.kpOutlineHint` 设置了 `white-space: nowrap`（单讲大纲最长 65 字约 `780px`），导致整张 `.kpRow` 卡片列表在手机（`360px`/`390px`）乃至平板（`768px`）视口下撑宽至 `772px`–`972px`，把卡片右侧的「讲义 / 刷本讲」按钮挤出屏幕并产生页面横向滚动。
+  - 同时发现 [KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 中位于 `<button>` 内的 `<span className="miniTrack kpMiniTrack">` 因 [base.css](../src/styles/base.css) 未声明 `display: block` 而渲染为 `0×0` 不可见。
+- **修复与全站宽度加固**：
+  - **讲义章节列表与进度条（[home.css](../src/styles/home.css)、[lecture.css](../src/styles/lecture.css)、[base.css](../src/styles/base.css)）**：为 `.kpList` 补齐 `grid-template-columns: minmax(0, 1fr)`，为 `.kpRow` / `.kpSelectBtn` / `.kpMain` / `.kpTitle` / `.kpOutlineHint` 补齐 `min-width: 0`、`max-width: 100%` 与块级盒模型，并在 `@media (max-width: 640px)` 下将 `.kpSelectBtn` 设为 `flex: none; width: 100%`、`.kpRowActions` 允许 `flex-wrap: wrap`；为 `.miniTrack` / `.miniFill` 补充 `display: block` 恢复讲义卡片完成进度条显示。
+  - **全站网格与内嵌宽表格防溢出加固（[base.css](../src/styles/base.css)、[home.css](../src/styles/home.css)、[lecture.css](../src/styles/lecture.css)、[practice.css](../src/styles/practice.css)、[settings.css](../src/styles/settings.css)、[responsive.css](../src/styles/responsive.css)）**：为 `.resumeList`、`.bankList`、`.stemImages`、`.optionsList`、`.explanationImages`、`.mistakeAnnotationHead > div`、`.mobileDockMain`、`.summaryBody`、`.historyList`、`.archiveRetentionPanel`、`.breakdownStackList`、`.weakKpList` 及移动端 `.themeCardGrid`/`.fieldGrid2` 统一补齐 `minmax(0, 1fr)` 轨道与 `min-width: 0` 约束；将 `.lectureSheet` 宽度从 `100vw` 收口为 `100%` 并约束 `.lectureSheetBody`/`.lectureTableBlock`/`.explanationRich`/`.searchExpandPanel`/`.scrollPills`/`.modeSegment` 宽度，同时在 `html` 同步添加 `overflow-x: clip` 纵深防御。
+  - **E2E 回归守护（[e2e/app.spec.ts](../e2e/app.spec.ts)）**：在用例 10（暗夜主题 + `390×844` 手机视口）中新增「讲义章节」横向宽度与 `.kpRow`/`.kpStartBtn`/`.kpMiniTrack` 几何回归断言，防止 Chromium 与 WebKit 端再次发生宽度溢出。
+- **验证记录**：
+  - 无头 Chrome 全视口溢出巡检（`360×800`、`390×844`、`640×800`、`768×1024`、`1280×800` 覆盖首页真题/两科讲义/讲义抽屉/全库检索展开表格/错题笔记/刷题/记录/设置）：全部页面 `scrollWidth === innerWidth`、`0` 个溢出元素；`390×844` 下 `.kpMiniTrack` 恢复为 `220×4px`，大纲单行省略且「讲义 / 刷本讲」按钮完全落在卡片内。
+  - `npm test`：21 个测试文件 / 169 个用例全部通过。
+  - `npm run build`：`data:check`（1,200 题 + 207 讲义包校验通过）、`tsc --noEmit`、`vite build`（77 modules，CSS `93.94 kB` / JS `346.13 kB`）全部通过。
+
 ### 2026-12-02 21:13（UTC+8） · 应用深度审计修复补丁（安全边界、讲义交互、离线媒体缓存与持久化加固）
 
 - **补丁应用（`learnloop-pwa-audit-fixes-20261202.patch`）**：
