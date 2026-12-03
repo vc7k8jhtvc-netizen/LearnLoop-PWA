@@ -104,6 +104,7 @@ def clean_cell_text(raw: str) -> str:
     merged = "\n".join(merged_lines)
     merged = BROKEN_NUM_SPACE_RE.sub("", merged)
     merged = DOUBLE_SEMICOLON_RE.sub("；", merged)
+    merged = merged.replace("％", "%").replace("／", "/")
     merged = re.sub(r"[ \t]{2,}", " ", merged).strip()
     return merged
 
@@ -126,13 +127,15 @@ def find_nearest_index(grid: list[float], value: float) -> int:
 
 
 def is_key_value_table(rows: list[dict[str, Any]]) -> bool:
-    if len(rows) < 2:
+    if not rows:
         return False
+    if len(rows) == 1:
+        return len(rows[0]["cells"]) >= 2
     if not all(len(r["cells"]) == 2 and r["cells"][0].get("colSpan", 1) == 1 for r in rows):
         return False
     first_col_texts = [r["cells"][0]["text"].replace("\n", "").strip() for r in rows]
     second_col_texts = [r["cells"][1]["text"].replace("\n", "").strip() for r in rows]
-    if any(not t or len(t) > 14 for t in first_col_texts):
+    if any(not t or len(t) > 22 for t in first_col_texts):
         return False
     label_hits = sum(1 for t in first_col_texts if t in KEY_VALUE_LABELS)
     avg_right_len = sum(len(t) for t in second_col_texts) / len(second_col_texts)
@@ -150,6 +153,20 @@ def is_key_value_table(rows: list[dict[str, Any]]) -> bool:
     }:
         return True
     return False
+
+
+def _rem_row0_looks_like_header(rem_cells: list[dict[str, Any]], total_rows: int) -> bool:
+    if len(rem_cells) < 2:
+        return False
+    for c in rem_cells:
+        txt = c["text"].replace("\n", "").strip()
+        if int(c.get("rowSpan", 1)) >= total_rows:
+            return False
+        if len(txt) > 18:
+            return False
+        if LIST_ITEM_START_RE.match(txt) or "。" in txt or "；" in txt:
+            return False
+    return True
 
 
 def build_markdown_fallback(table_data: dict[str, Any]) -> str:
@@ -267,27 +284,92 @@ def extract_page_tables(raw_page: Any, page_no: int) -> list[ExtractedTable]:
         ):
             top_title = rows[0]["cells"][0]["text"].replace("\n", " ").strip()
             if top_title:
-                caption = top_title if not caption else f"{caption} {top_title}"
+                if not caption:
+                    caption = top_title
+                elif top_title not in caption and caption not in top_title:
+                    caption = f"{caption} {top_title}"
+                elif len(top_title) > len(caption):
+                    caption = top_title
                 rows = rows[1:]
 
-        kv = is_key_value_table(rows)
+        # Handle full-height column-0 sidebar title (rowSpan == len(rows)) to prevent thead/tbody crossing
+        sidebar_kv = False
+        if (
+            len(rows) >= 2
+            and len(rows[0]["cells"]) >= 2
+            and int(rows[0]["cells"][0].get("rowSpan", 1)) >= len(rows)
+        ):
+            side_title = rows[0]["cells"][0]["text"].replace("\n", " ").strip()
+            rem_row0 = rows[0]["cells"][1:]
+            if side_title and len(side_title) <= 40 and _rem_row0_looks_like_header(rem_row0, len(rows)):
+                if not caption:
+                    caption = side_title
+                elif side_title not in caption:
+                    caption = f"{caption} · {side_title}"
+                rows[0]["cells"] = rem_row0
+                total_cols = max(1, total_cols - int(rows[0]["cells"][0].get("colSpan", 1) if False else 1))
+            else:
+                sidebar_kv = True
+
+        # Detect row-0 data rows (numbered lists or long prose paragraphs in 2-cell/3-cell rows)
+        row0_cells = rows[0]["cells"]
+        row0_is_data = (
+            any(LIST_ITEM_START_RE.match(c["text"].strip()) for c in row0_cells)
+            or (
+                len(row0_cells) == 2
+                and len(row0_cells[1]["text"]) >= 28
+                and any(p in row0_cells[1]["text"] for p in ("。", "；", "，"))
+            )
+            or (
+                not any(int(c.get("colSpan", 1)) > 1 for c in row0_cells)
+                and any(int(c.get("rowSpan", 1)) > 1 for c in row0_cells)
+            )
+        )
+
+        kv = sidebar_kv or row0_is_data or is_key_value_table(rows)
         table_data: dict[str, Any] = {"rows": rows}
         if caption:
             table_data["caption"] = caption
         if kv:
             table_data["keyValue"] = True
-            for r in rows:
-                if r["cells"]:
-                    r["cells"][0]["isHeader"] = True
+            if sidebar_kv:
+                rows[0]["cells"][0]["isHeader"] = True
+            elif row0_is_data and not is_key_value_table(rows):
+                # Mark short non-list leading labels in col 0 as row headers only when appropriate
+                if len(row0_cells) >= 2 and len(row0_cells[0]["text"]) <= 22 and not LIST_ITEM_START_RE.match(row0_cells[0]["text"].strip()):
+                    for r in rows:
+                        if r["cells"] and len(r["cells"][0]["text"]) <= 22 and not LIST_ITEM_START_RE.match(r["cells"][0]["text"].strip()):
+                            r["cells"][0]["isHeader"] = True
+            else:
+                for r in rows:
+                    if r["cells"]:
+                        r["cells"][0]["isHeader"] = True
         else:
-            rows[0]["isHeader"] = True
-            for c in rows[0]["cells"]:
-                c["isHeader"] = True
-            if len(rows) > 2 and any(c.get("colSpan", 1) > 1 or c.get("rowSpan", 1) > 1 for c in rows[0]["cells"]):
+            header_rows = 1
+            # A genuine multi-row column header must have a spanning group header (colSpan > 1) in row 0
+            if len(rows) > 2 and any(int(c.get("colSpan", 1)) > 1 for c in rows[0]["cells"]):
                 max_row0_span = max(int(c.get("rowSpan", 1)) for c in rows[0]["cells"])
-                for extra_r in range(1, min(max_row0_span, len(rows) - 1)):
-                    rows[extra_r]["isHeader"] = True
-                    for c in rows[extra_r]["cells"]:
+                if max_row0_span <= min(3, len(rows) - 1):
+                    header_rows = max(1, max_row0_span)
+            # Ensure no cell inside header_rows crosses into tbody
+            changed = True
+            while changed and header_rows < len(rows):
+                changed = False
+                for ri in range(header_rows):
+                    for c in rows[ri]["cells"]:
+                        end_r = ri + int(c.get("rowSpan", 1))
+                        if end_r > header_rows:
+                            header_rows = end_r
+                            changed = True
+            if header_rows >= len(rows) or header_rows > 3:
+                # Cannot cleanly split thead/tbody without crossing -> render all rows in tbody
+                table_data["keyValue"] = True
+                if rows[0]["cells"]:
+                    rows[0]["cells"][0]["isHeader"] = True
+            else:
+                for ri in range(header_rows):
+                    rows[ri]["isHeader"] = True
+                    for c in rows[ri]["cells"]:
                         c["isHeader"] = True
 
         markdown = build_markdown_fallback(table_data)

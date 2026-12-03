@@ -181,7 +181,7 @@ export const ExplanationText = memo(function ExplanationText({
                         rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
                         colSpan={c.colSpan > 1 ? c.colSpan : undefined}
                       >
-                        {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : '—'}
+                        {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : null}
                       </th>
                     ))}
                   </tr>
@@ -200,7 +200,7 @@ export const ExplanationText = memo(function ExplanationText({
                           rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
                           colSpan={c.colSpan > 1 ? c.colSpan : undefined}
                         >
-                          {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : '—'}
+                          {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : null}
                         </th>
                       ) : (
                         <td
@@ -237,7 +237,7 @@ export const ExplanationText = memo(function ExplanationText({
                   <tr>
                     {block.headers.map((h, hIdx) => (
                       <th key={hIdx} scope="col">
-                        {h ? renderHighlightedContent(h, highlightTokens) : '—'}
+                        {h ? renderHighlightedContent(h, highlightTokens) : null}
                       </th>
                     ))}
                   </tr>

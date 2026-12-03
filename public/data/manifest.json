@@ -21,7 +21,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_technical_lectures.json",
-      "lectureSha": "e0b1890e5fe8"
+      "lectureSha": "a3080a8f4f69"
     },
     {
       "code": "fire_comprehensive",
@@ -42,7 +42,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_comprehensive_lectures.json",
-      "lectureSha": "921ff9db6f41"
+      "lectureSha": "95e3f41c53e4"
     }
   ]
 }

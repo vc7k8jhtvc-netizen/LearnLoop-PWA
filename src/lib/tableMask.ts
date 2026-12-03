@@ -128,6 +128,15 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
     while (headerRowCount < rows.length && isRowMarkedAsColumnHeader(rows[headerRowCount])) {
       headerRowCount += 1
     }
+    const crossesHeaderBoundary = rows.slice(0, headerRowCount).some((r, rIdx) =>
+      r.cells.some((c) => {
+        const rs = typeof c.rowSpan === 'number' && Number.isInteger(c.rowSpan) && c.rowSpan > 1 ? c.rowSpan : 1
+        return rIdx + rs > headerRowCount
+      }),
+    )
+    if (crossesHeaderBoundary || headerRowCount >= rows.length) {
+      headerRowCount = 0
+    }
   }
 
   const occupied: boolean[][] = []

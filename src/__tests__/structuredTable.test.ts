@@ -296,6 +296,10 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     expect(theadBlock).not.toContain('white-space: nowrap')
     expect(css).toContain('.explanationTableCaption')
     expect(css).toContain('.explanationTableKeyValue tbody th')
+    expect(css).toContain('border-style: hidden')
+    expect(css).not.toContain('.explanationTable td:last-child')
+    const expTsx = fs.readFileSync(path.join(ROOT_DIR, 'src/components/ExplanationText.tsx'), 'utf-8')
+    expect(expTsx).not.toContain(": '—'")
   })
 
   it('verifies the 3 exam explanation table fixes in public/data/fire_technical.json', () => {
@@ -339,11 +343,57 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
             expect(blk.text.startsWith('【表】')).toBe(false)
             const tbl = blk.table!
             expect(tbl.rows.length).toBeGreaterThan(0)
+            let hCount = 0
+            while (hCount < tbl.rows.length && tbl.rows[hCount].isHeader) {
+              hCount += 1
+            }
+            expect(hCount).toBeLessThan(tbl.rows.length)
+            // Verify exact rectangular grid geometry (zero overlap, zero rowSpan overflow, zero ragged rows)
+            const grid = new Set<string>()
+            let maxCol = 0
+            for (let ri = 0; ri < tbl.rows.length; ri += 1) {
+              let ci = 0
+              for (const cell of tbl.rows[ri].cells) {
+                while (grid.has(`${ri},${ci}`)) ci += 1
+                const rs = cell.rowSpan ?? 1
+                const cs = cell.colSpan ?? 1
+                expect(ri + rs).toBeLessThanOrEqual(tbl.rows.length)
+                for (let dr = 0; dr < rs; dr += 1) {
+                  for (let dc = 0; dc < cs; dc += 1) {
+                    const key = `${ri + dr},${ci + dc}`
+                    expect(grid.has(key)).toBe(false)
+                    grid.add(key)
+                  }
+                }
+                ci += cs
+                if (ci > maxCol) maxCol = ci
+              }
+            }
+            for (let ri = 0; ri < tbl.rows.length; ri += 1) {
+              for (let ci = 0; ci < maxCol; ci += 1) {
+                expect(grid.has(`${ri},${ci}`)).toBe(true)
+              }
+            }
+            if (!tbl.keyValue && hCount > 0) {
+              const r0Texts = tbl.rows[0].cells.map((c) => c.text)
+              for (const t of r0Texts) {
+                expect(t).not.toMatch(/^(\d+[.．、）)]|（\d+）)/)
+              }
+              if (r0Texts.length === 2 && r0Texts[1].length >= 28) {
+                expect(r0Texts[1]).not.toMatch(/[。；，]/)
+              }
+            }
+            for (let ri = 0; ri < hCount; ri += 1) {
+              for (const cell of tbl.rows[ri].cells) {
+                expect(ri + (cell.rowSpan ?? 1)).toBeLessThanOrEqual(hCount)
+              }
+            }
             for (const row of tbl.rows) {
               for (const cell of row.cells) {
                 expect(cell.text).not.toMatch(/^[、，。；：！？）》】]/)
                 expect(cell.text).not.toMatch(/[；;]{2,}/)
                 expect(cell.text).not.toMatch(/\d\s+\d/)
+                expect(cell.text).not.toMatch(/[％／]/)
               }
             }
           }
