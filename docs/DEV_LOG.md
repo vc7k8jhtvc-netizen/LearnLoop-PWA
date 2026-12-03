@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.4.2`（[package.json](../package.json)） |
+| 应用版本 | `v1.5.0`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -62,6 +62,10 @@
 
 ## 迭代记录
 
+### 2026-12-03 15:32（UTC+8） · 自动版本升级至 v1.5.0
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.0。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-03 15:25（UTC+8） · Issue #16 方案 A 全量落地（结构化表格渲染器 + 611 张讲义表矢量框线重抽 + 真题表修复）
 
 - **前端结构化表格与样式（方案 A 第 1 步）**：扩展 [types.ts](../src/types.ts) `LectureBlock.table`（支持 `caption`、`keyValue` 无列头键值对模式、`rowSpan`/`colSpan` 与 `isHeader`），并在 [packLoader.ts](../src/lib/packLoader.ts) 与 [sync-manifest.mjs](../scripts/sync-manifest.mjs) 增加严格 schema 校验；升级 [ExplanationText.tsx](../src/components/ExplanationText.tsx)、[LectureDrawer.tsx](../src/components/LectureDrawer.tsx) 与 [responsive.css](../src/styles/responsive.css)，移除 `.explanationTable thead th` 的 `white-space: nowrap` 改为自然换行，原生支持 `<caption>`、`<th scope="row">` 与合并单元格渲染；同步适配 [tableMask.ts](../src/lib/tableMask.ts) 与 [search.ts](../src/lib/search.ts) 确保合并单元格列头识别、数字挖空计数与全文检索摘要准确无误。
