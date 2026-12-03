@@ -124,11 +124,11 @@ export const ExplanationText = memo(function ExplanationText({
     )
   }
 
-  function renderTableCell(cell: string, cellKey: string) {
+  function renderTableCell(cell: string, cellKey: string, columnHeader = '') {
     if (!maskTableNumbers || !cell) {
       return renderHighlightedContent(cell, highlightTokens)
     }
-    const segs = splitMaskableTableCell(cell)
+    const segs = splitMaskableTableCell(cell, columnHeader)
     if (!segs.some((s) => s.masked)) {
       return renderHighlightedContent(cell, highlightTokens)
     }
@@ -187,7 +187,13 @@ export const ExplanationText = memo(function ExplanationText({
                 {block.rows.map((row, rIdx) => (
                   <tr key={rIdx}>
                     {row.map((cell, cIdx) => (
-                      <td key={cIdx}>{renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`)}</td>
+                      <td key={cIdx}>
+                         {renderTableCell(
+                          cell,
+                          `${idx}-${rIdx}-${cIdx}`,
+                          block.headers[cIdx] ?? '',
+                        )}
+                      </td>
                     ))}
                   </tr>
                 ))}

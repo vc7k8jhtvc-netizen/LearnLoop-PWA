@@ -567,6 +567,10 @@ export function App() {
   const [statsNowMs, setStatsNowMs] = useState(() => Date.now())
   const refreshStatsNow = useCallback(() => setStatsNowMs(Date.now()), [])
 
+  useEffect(() => {
+    setStatsNowMs(Date.now())
+  }, [progress.settledRuns])
+
   const statsBySubject = useMemo(() => {
     const result: Record<string, Map<number, CanonicalQuestionStat>> = {}
     const settledSnapshot = { ...progressRef.current, settledRuns: progress.settledRuns }

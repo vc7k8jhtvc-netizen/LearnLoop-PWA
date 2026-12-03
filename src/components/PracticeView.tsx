@@ -21,6 +21,7 @@ import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
+import { flushMistakeAnnotation } from './practice/MistakeAnnotationPanel'
 import { PracticeNoteEditor } from './practice/PracticeNoteEditor'
 import { PracticeSidePane } from './practice/PracticeSidePane'
 import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
@@ -461,14 +462,30 @@ export function PracticeView({
     if (!currentQuestion) return
     cancelAutoAdvance()
     flushNote()
+    const flushedAnnotation = flushMistakeAnnotation(`${run.id}:${currentQuestion.id}`)
+    const currentSettledItemForReview =
+      flushedAnnotation && currentSettledItem
+        ? { ...currentSettledItem, mistakeAnnotation: flushedAnnotation }
+        : currentSettledItem
+    const settledRunForReview =
+      flushedAnnotation && settledRun
+        ? {
+            ...settledRun,
+            items: settledRun.items.map((item) =>
+              item.questionId === currentQuestion.id
+                ? { ...item, mistakeAnnotation: flushedAnnotation }
+                : item,
+            ),
+          }
+        : settledRun
 
     const { entries, scopeLabel } = collectPracticeReviewEntries({
       scope,
       currentQuestion,
       currentIndex,
       isSettled,
-      currentSettledItem,
-      settledRun,
+      currentSettledItem: currentSettledItemForReview,
+      settledRun: settledRunForReview,
       shuffleOptions: Boolean(run.shuffleOptions),
       displayedOptions,
       currentSelected,

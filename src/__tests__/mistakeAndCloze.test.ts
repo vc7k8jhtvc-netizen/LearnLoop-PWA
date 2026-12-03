@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { hasQuestionGridNote } from '../components/practice/QuestionGridPanel'
 import { buildNotesMarkdownHandbook } from '../lib/exportNotes'
 import { createEmptyProgress } from '../lib/merge'
 import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
@@ -317,4 +318,131 @@ describe('lecture table numeric cloze masker', () => {
     expect(maskedValues).toEqual(['＜28℃', '≥10％', '36m³'])
     expect(segs.map((s) => s.text).join('')).toBe(cell)
   })
+
+  it('masks variable thresholds, full compound units, fractions, negatives, and double-unit ranges without partial corruption', () => {
+    const masked = (text: string, header = '') =>
+      splitMaskableTableCell(text, header)
+        .filter((segment) => segment.masked)
+        .map((segment) => segment.text)
+
+    expect(masked('h＞54m')).toEqual(['＞54m'])
+    expect(masked('27m＜h≤54m')).toEqual(['27m', '≤54m'])
+    expect(masked('H>6.0')).toEqual(['>6.0'])
+    expect(masked('B<3000')).toEqual(['<3000'])
+    expect(masked('n≥30')).toEqual(['≥30'])
+    expect(masked('500mA')).toEqual(['500mA'])
+    expect(masked('10m/s')).toEqual(['10m/s'])
+    expect(masked('≤1/4')).toEqual(['≤1/4'])
+    expect(masked('15%-30%')).toEqual(['15%-30%'])
+    expect(masked('-0.10MPa')).toEqual(['-0.10MPa'])
+    expect(masked('10kW / 5V / 3N / 2t')).toEqual(['10kW', '5V', '3N', '2t'])
+    expect(masked('1A、21B')).toEqual([])
+    expect(masked('执行GB55037要求', '项目')).toEqual([])
+    expect(masked('2000', '面积（㎡）')).toEqual(['2000'])
+    expect(masked('2000')).toEqual([])
+    expect(masked('12', '序号')).toEqual([])
+  })
+
+
+  it('detects original and settled review notes independently in the question grid', () => {
+    const settled = {
+      questionId: 1,
+      canonicalId: 1,
+      selected: ['A'],
+      correctOptionIds: ['A'],
+      outcome: 'wrong' as const,
+      earnedScore: 0,
+      maxScore: 1,
+      note: '首交笔记',
+      noteUpdatedAt: 1000,
+      reviewNote: '复盘补记',
+      reviewNoteUpdatedAt: 2000,
+    }
+    expect(hasQuestionGridNote(settled, undefined, '', true)).toBe(true)
+    expect(hasQuestionGridNote(settled, undefined, '', false)).toBe(true)
+    expect(
+      hasQuestionGridNote(
+        { ...settled, note: '', reviewNote: '复盘补记' },
+        undefined,
+        '',
+        false,
+      ),
+    ).toBe(true)
+    expect(
+      hasQuestionGridNote(
+        { ...settled, note: '首交笔记', reviewNote: '' },
+        undefined,
+        '',
+        true,
+      ),
+    ).toBe(true)
+    expect(
+      hasQuestionGridNote(
+        {
+          ...settled,
+          note: '',
+          reviewNote: '',
+        },
+        undefined,
+        '当前复盘输入',
+        true,
+      ),
+    ).toBe(true)
+    expect(
+      hasQuestionGridNote({ ...settled, note: '', reviewNote: '' }, undefined, '', false),
+    ).toBe(false)
+  })
+
+
+  it('compares explicit zero annotation timestamps and run IDs by code-point order', () => {
+    const localPack = makePack('fire_technical', '技术实务', 0)
+    const makeRun = (
+      id: string,
+      settledAt: number,
+      reasons: ('memory_error' | 'concept_confused')[],
+      updatedAt: number,
+    ): SettledRun => ({
+      id,
+      subjectCode: 'fire_technical',
+      title: id,
+      subtitle: '',
+      scopeKind: 'adaptive',
+      mode: 'study',
+      questionIds: [101],
+      items: [
+        {
+          questionId: 101,
+          canonicalId: 101,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+          mistakeAnnotation: { reasons, note: '', updatedAt },
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: settledAt - 1,
+      settledAt,
+      updatedAt: settledAt,
+    })
+
+    const zeroOlder = makeRun('a', 1000, ['memory_error'], 0)
+    const newerExplicit = makeRun('B', 2000, ['concept_confused'], 500)
+    const map = buildCanonicalMistakeAnnotations(localPack, [zeroOlder, newerExplicit])
+    expect(map.get(101)?.reasons).toEqual(['concept_confused'])
+
+    const sameTime = makeRun('a', 3000, ['memory_error'], 0)
+    const codePointLater = makeRun('B', 3000, ['concept_confused'], 0)
+    const sameTimeMap = buildCanonicalMistakeAnnotations(localPack, [sameTime, codePointLater])
+    expect(sameTimeMap.get(101)?.reasons).toEqual(['memory_error'])
+  })
+
 })

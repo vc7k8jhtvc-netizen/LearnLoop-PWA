@@ -1,6 +1,7 @@
 import { useCallback } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
 import { pruneSettledRuns } from '../lib/historyArchive'
+import { MISTAKE_REASON_OPTIONS } from '../lib/mistakeAnnotations'
 import {
   type ClearProgressOptions,
   type ClearProgressResult,
@@ -550,12 +551,20 @@ export function useProgressActions({
       commitProgress((prev) => {
         const existing = getOwnRecord(prev.settledRuns, runId)
         if (!existing) return prev
+        const targetItem = existing.items.find((item) => item.questionId === questionId)
+        const originalNote = targetItem?.note.trim() ?? ''
+        const reviewNote = note.trim()
+        const questionNoteText = originalNote || reviewNote
         return {
           ...prev,
           updatedAt: now,
           questionNotes: {
             ...prev.questionNotes,
-            [String(canonicalId)]: { canonicalId, text: note, updatedAt: now },
+            [String(canonicalId)]: {
+              canonicalId,
+              text: questionNoteText,
+              updatedAt: now,
+            },
           },
           settledRuns: {
             ...prev.settledRuns,
@@ -581,8 +590,22 @@ export function useProgressActions({
       commitProgress((prev) => {
         const existing = getOwnRecord(prev.settledRuns, runId)
         if (!existing) return prev
-        const uniqueReasons = Array.from(new Set(reasons)).sort()
+        const selectedReasons = new Set(reasons)
+        const uniqueReasons = MISTAKE_REASON_OPTIONS.filter((option) =>
+          selectedReasons.has(option.value),
+        ).map((option) => option.value)
         const trimmedNote = note.trim()
+        const previousAnnotation = existing.items.find((item) => item.questionId === questionId)
+          ?.mistakeAnnotation
+        if (!previousAnnotation && uniqueReasons.length === 0 && !trimmedNote) return prev
+        if (
+          previousAnnotation &&
+          previousAnnotation.note === trimmedNote &&
+          previousAnnotation.reasons.length === uniqueReasons.length &&
+          previousAnnotation.reasons.every((reason, index) => reason === uniqueReasons[index])
+        ) {
+          return prev
+        }
         const mistakeAnnotation = { reasons: uniqueReasons, note: trimmedNote, updatedAt: now }
         return {
           ...prev,

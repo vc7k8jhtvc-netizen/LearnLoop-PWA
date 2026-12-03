@@ -99,7 +99,9 @@ function buildSubjectStatsFromSortedRuns(
       stat.isDueForReview = true
     } else if ((stat.hasWrong || stat.hasOmission) && stat.consecutiveCorrect < 2) {
       stat.reviewStage = 'consolidating'
-      const nextAt = (stat.latestSettledAt ?? 0) + CONSOLIDATION_INTERVAL_MS
+      const nextAt =
+        (lastCorrectAtByCanonical.get(stat.canonicalId) ?? stat.latestSettledAt ?? 0) +
+        CONSOLIDATION_INTERVAL_MS
       stat.nextReviewAt = nextAt
       stat.isDueForReview = nowMs >= nextAt
     } else if (stat.attemptCount > 0) {
@@ -141,7 +143,11 @@ export function buildSubjectStats(
 ): Map<number, CanonicalQuestionStat> {
   const runs = Object.values(progress.settledRuns)
     .filter((r) => r.subjectCode === pack.subject.code)
-    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+    .sort((a, b) => {
+      if (a.settledAt !== b.settledAt) return a.settledAt - b.settledAt
+      if (a.id === b.id) return 0
+      return a.id < b.id ? -1 : 1
+    })
 
   return buildSubjectStatsFromSortedRuns(pack, runs, nowMs)
 }
@@ -169,7 +175,10 @@ export function selectSmartReviewQuestions(
   const dueConsolidatingQs: Question[] = []
   const futureConsolidatingQs: Question[] = []
 
+  const seenCanonicals = new Set<number>()
   for (const q of eligibleQuestions) {
+    if (seenCanonicals.has(q.canonicalId)) continue
+    seenCanonicals.add(q.canonicalId)
     const st = stats.get(q.canonicalId)
     if (!st) continue
     if (st.reviewStage === 'wrong') {
@@ -332,7 +341,11 @@ export function buildYearSummaries(
         r.subjectCode === pack.subject.code &&
         (r.scopeKind === 'annual' || r.scopeKind === 'wrong'),
     )
-    .sort((a, b) => b.settledAt - a.settledAt || b.id.localeCompare(a.id))
+    .sort((a, b) => {
+      if (a.settledAt !== b.settledAt) return b.settledAt - a.settledAt
+      if (a.id === b.id) return 0
+      return a.id > b.id ? -1 : 1
+    })
 
   const questionsByYear = new Map<string, Question[]>()
   for (const q of pack.questions) {
@@ -360,8 +373,7 @@ export function buildYearSummaries(
 
     const yearRuns = settledRuns.filter((r) => {
       if (r.paperYear) return r.paperYear === year
-      if (r.title.includes(`${year}年`)) return true
-      if (r.scopeKind !== 'annual') return false
+      if (r.title.includes(`${year}年真题`) || r.title.includes(`${year}年考试`)) return true
       return r.questionIds.length > 0 && r.questionIds.every((id) => eligibleYearIds.has(id))
     })
 
@@ -509,11 +521,17 @@ export function buildHistoryDiagnostics(
 ): HistoryDiagnostics {
   const scopedRuns = runs
     .filter((r) => filterSubject === 'all' || r.subjectCode === filterSubject)
-    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+    .sort((a, b) => {
+      if (a.settledAt !== b.settledAt) return a.settledAt - b.settledAt
+      if (a.id === b.id) return 0
+      return a.id < b.id ? -1 : 1
+    })
 
-  const fullCandidates = scopedRuns.filter(
-    (r) => r.isFullPaper === true || r.scopeKind === 'mock' || r.maxScore === 120,
-  )
+  const isFullExamRun = (run: SettledRun) =>
+    run.isFullPaper === true ||
+    run.scopeKind === 'mock' ||
+    (run.maxScore === 120 && run.questionIds.length >= 100 && run.mode === 'exam')
+  const fullCandidates = scopedRuns.filter(isFullExamRun)
   const hasFullExamTrend = fullCandidates.length > 0
   const trendSource = hasFullExamTrend
     ? fullCandidates.slice(-12)
@@ -527,7 +545,7 @@ export function buildHistoryDiagnostics(
     score: r.totalScore,
     maxScore: r.maxScore,
     pct: r.maxScore > 0 ? Math.round((r.totalScore / r.maxScore) * 100) : 0,
-    isFullExam: r.isFullPaper === true || r.scopeKind === 'mock' || r.maxScore === 120,
+    isFullExam: isFullExamRun(r),
   }))
 
   const qTypeBySubject = new Map<string, Map<number, Question['type']>>()
@@ -588,12 +606,19 @@ export function buildHistoryDiagnostics(
   const multiWrongPct = multiTotal > 0 ? Math.max(0, 100 - multiCorrectPct - multiOmissionPct) : 0
 
   const weakKps: WeakKpEntry[] = []
-  const targetPacks =
+  const subjectRank = (code: string) =>
+    code === 'fire_technical' ? 0 : code === 'fire_comprehensive' ? 1 : 2
+  const targetPacks = (
     filterSubject === 'all'
       ? Object.values(packs)
       : packs[filterSubject]
         ? [packs[filterSubject]]
         : []
+  ).sort(
+    (a, b) =>
+      subjectRank(a.subject.code) - subjectRank(b.subject.code) ||
+      (a.subject.code < b.subject.code ? -1 : a.subject.code > b.subject.code ? 1 : 0),
+  )
 
   let annotatedQuestionCount = 0
   const reasonAccum = new Map<
@@ -696,7 +721,11 @@ export function buildHistoryDiagnostics(
         annotatedQuestionCount > 0
           ? Math.round((bucket.questionCount / annotatedQuestionCount) * 100)
           : 0,
-      subjects: Array.from(bucket.subjects.values()),
+      subjects: Array.from(bucket.subjects.values()).sort(
+        (a, b) =>
+          subjectRank(a.subjectCode) - subjectRank(b.subjectCode) ||
+          (a.subjectCode < b.subjectCode ? -1 : a.subjectCode > b.subjectCode ? 1 : 0),
+      ),
     })
   }
   mistakeReasonEntries.sort(

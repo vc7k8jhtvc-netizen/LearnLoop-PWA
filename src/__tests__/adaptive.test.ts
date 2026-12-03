@@ -295,4 +295,61 @@ describe('knowledge-point adaptive scheduling', () => {
     expect(afterSelection.dueKpCount).toBe(1)
     expect(afterSelection.dueQuestionCount).toBe(1)
   })
+
+  it('prioritizes the current wrong question inside a large weak KP and exits weak after its next-day recheck', () => {
+    const q1 = question(1, [11])
+    const q2 = question(2, [11])
+    const q3 = question(3, [11])
+    const p = pack([q1, q2, q3], [kp(11, 'topic')])
+    const wrongOnly = {
+      ...createEmptyProgress(),
+      settledRuns: { r1: run('r1', BASE, [item(1, false)]) },
+    }
+    const before = buildKnowledgePointAdaptiveStats(p, wrongOnly, BASE + DAY)
+    expect(before.get(11)?.status).toBe('weak')
+    const selection = selectAdaptiveReviewQuestions(p, wrongOnly, p.questions, { limit: 1, nowMs: BASE + DAY })
+    expect(selection.questions.map((q) => q.id)).toEqual([1])
+
+    const corrected = {
+      ...wrongOnly,
+      settledRuns: {
+        ...wrongOnly.settledRuns,
+        r2: run('r2', BASE + DAY, [item(1, true)]),
+      },
+    }
+    const after = buildKnowledgePointAdaptiveStats(p, corrected, BASE + DAY + 1)
+    expect(after.get(11)?.status).not.toBe('weak')
+  })
+
+  it('ignores replay history for questions isolated after an earlier wrong attempt', () => {
+    const q1 = { ...question(1, [11]), isolated: true }
+    const q2 = question(2, [11])
+    const p = pack([q1, q2], [kp(11, 'topic')])
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: { r1: run('r1', BASE, [item(1, false)]) },
+    }
+    const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + DAY)
+    expect(stats.get(11)?.attemptCount).toBe(0)
+    expect(stats.get(11)?.status).toBe('unseen')
+  })
+
+  it('advances a single-question KP from a 1-day loop to the 3-day validation interval', () => {
+    const q1 = question(1, [11])
+    const p = pack([q1], [kp(11, 'topic')])
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        r1: run('r1', BASE, [item(1, false)]),
+        r2: run('r2', BASE + DAY, [item(1, true)]),
+        r3: run('r3', BASE + 4 * DAY, [item(1, true)]),
+      },
+    }
+    const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 4 * DAY)
+    const stat = stats.get(11)
+    expect(stat?.intervalDays).toBe(3)
+    expect(stat?.nextReviewAt).toBe(BASE + 7 * DAY)
+    expect(stat?.validationSteps).toBeGreaterThanOrEqual(2)
+  })
+
 })

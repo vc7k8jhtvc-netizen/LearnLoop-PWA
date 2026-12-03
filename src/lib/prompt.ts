@@ -311,16 +311,18 @@ export function buildReviewPrompt(options: {
   kpById: Map<number, KnowledgePoint>
   template?: string
   scopeLabel?: string
+  entryCount?: number
 }): string {
   const header = (options.template?.trim() || DEFAULT_PROMPT_TEMPLATE).trim()
   const trimmedScope = options.scopeLabel?.trim()
+  const entryCount = Math.max(options.entries.length, options.entryCount ?? 0)
   let scopeNote: string
   if (!trimmedScope) {
-    scopeNote = `（共 ${options.entries.length} 题）`
+    scopeNote = `（共 ${entryCount} 题）`
   } else if (/（共\s*\d+\s*题）/.test(trimmedScope) || /^全部\s*\d+\s*题$/.test(trimmedScope)) {
     scopeNote = `｜${trimmedScope}`
   } else {
-    scopeNote = `（${trimmedScope}，共 ${options.entries.length} 题）`
+    scopeNote = `（${trimmedScope}，共 ${entryCount} 题）`
   }
   const meta = `> 科目：${options.subjectName}｜来源：${options.runTitle}${scopeNote}`
   const body = options.entries

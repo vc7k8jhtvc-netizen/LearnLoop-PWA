@@ -85,7 +85,10 @@ export function buildSettledRunFromActive(
   let skippedCount = 0
 
   const items: SettledItem[] = []
+  const seenQuestionIds = new Set<number>()
   for (const qid of active.questionIds) {
+    if (seenQuestionIds.has(qid)) continue
+    seenQuestionIds.add(qid)
     const q = qById.get(qid)
     if (!q) {
       missingQuestionIds.push(qid)

@@ -128,8 +128,8 @@ describe('offline question search', () => {
       scope: 'stem_options',
     })
     expect(matches).toHaveLength(1)
-    // Only options match (+5), no +3 cross-option phrase bonus
-    expect(matches[0].score).toBe(5)
+    // Both tokens match the options field, but no cross-option phrase bonus is awarded.
+    expect(matches[0].score).toBe(8)
   })
 
   it('highlights longest-first case-insensitively without regex injection', () => {

@@ -92,7 +92,11 @@ export function buildNotesMarkdownHandbook(opts: {
     const aggregatedByCanonical = new Map<number, AggregatedNotes>()
     const subjectRuns = Object.values(progress.settledRuns)
       .filter((r) => r.subjectCode === pack.subject.code)
-      .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+      .sort((a, b) => {
+        if (a.settledAt !== b.settledAt) return a.settledAt - b.settledAt
+        if (a.id === b.id) return 0
+        return a.id < b.id ? -1 : 1
+      })
     const mistakeAnnotationsByCanonical = buildCanonicalMistakeAnnotations(pack, subjectRuns)
 
     for (const run of subjectRuns) {
@@ -102,8 +106,9 @@ export function buildNotesMarkdownHandbook(opts: {
 
         const firstText = item.note.trim()
         const reviewText = item.reviewNote?.trim() ?? ''
+        const hasReviewRecord = item.reviewNote !== undefined
 
-        if (!firstText && !reviewText) continue
+        if (!firstText && !hasReviewRecord) continue
 
         let entry = aggregatedByCanonical.get(canonicalId)
         if (!entry) {
@@ -112,14 +117,21 @@ export function buildNotesMarkdownHandbook(opts: {
         }
 
         if (firstText) {
-          const at = item.noteUpdatedAt || run.settledAt
+          const at =
+            typeof item.noteUpdatedAt === 'number' && Number.isFinite(item.noteUpdatedAt)
+              ? item.noteUpdatedAt
+              : run.settledAt
           if (!entry.firstNote || at >= entry.firstNote.at) {
             entry.firstNote = { text: firstText, at }
           }
         }
 
-        if (reviewText) {
-          const at = item.reviewNoteUpdatedAt || run.settledAt
+        if (hasReviewRecord) {
+          const at =
+            typeof item.reviewNoteUpdatedAt === 'number' &&
+            Number.isFinite(item.reviewNoteUpdatedAt)
+              ? item.reviewNoteUpdatedAt
+              : run.settledAt
           if (!entry.reviewNote || at >= entry.reviewNote.at) {
             entry.reviewNote = { text: reviewText, at }
           }
@@ -149,8 +161,10 @@ export function buildNotesMarkdownHandbook(opts: {
       seenCanonicals.add(q.canonicalId)
 
       const agg = aggregatedByCanonical.get(q.canonicalId)
+      const indexedQuestionNote = progress.questionNotes[String(q.canonicalId)]?.text?.trim() || ''
       const firstNote =
-        agg?.firstNote?.text || progress.questionNotes[String(q.canonicalId)]?.text?.trim() || ''
+        agg?.firstNote?.text ||
+        (!agg?.reviewNote ? indexedQuestionNote : '')
       const reviewNote = agg?.reviewNote?.text ?? ''
       const activeAnn = mistakeAnnotationsByCanonical.get(q.canonicalId)
       const mistakeAnnotationText = activeAnn ? formatMistakeAnnotation(activeAnn).trim() : ''

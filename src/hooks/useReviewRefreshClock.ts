@@ -23,6 +23,14 @@ export function computeReviewTimerDelayMs(
  * Refreshes due review state both on a bounded timer toward the earliest
  * upcoming review timestamp and whenever the page returns to the foreground.
  */
+export function resolveReviewTimerDelayMs(
+  nextRefreshAt: number | null,
+  nowMs: number,
+  maxDelayMs = MAX_REVIEW_TIMER_DELAY_MS,
+) : number | null {
+  return computeReviewTimerDelayMs(nextRefreshAt, Math.max(nowMs, Date.now()), maxDelayMs)
+}
+
 export function useReviewRefreshSchedule(
   nextRefreshAt: number | null,
   nowMs: number,
@@ -33,7 +41,7 @@ export function useReviewRefreshSchedule(
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const delayMs = computeReviewTimerDelayMs(nextRefreshAt, nowMs)
+    const delayMs = resolveReviewTimerDelayMs(nextRefreshAt, nowMs)
     if (delayMs === null) return
     const timer = window.setTimeout(() => {
       onRefreshRef.current()

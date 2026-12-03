@@ -1,6 +1,18 @@
 import { useEffect, useRef } from 'preact/hooks'
 import type { DisplayedOption } from '../lib/shuffle'
 
+function hasHorizontallyScrollableAncestor(el: HTMLElement | null): boolean {
+  let node: HTMLElement | null = el
+  while (node) {
+    if (node.scrollWidth > node.clientWidth + 4) {
+      const overflowX = window.getComputedStyle(node).overflowX
+      if (overflowX === 'auto' || overflowX === 'scroll') return true
+    }
+    node = node.parentElement
+  }
+  return false
+}
+
 export interface UsePracticeShortcutsOptions {
   blocked: boolean
   isSettled: boolean
@@ -29,7 +41,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const opts = optionsRef.current
-      if (e.isComposing) return
+      if (e.isComposing || e.keyCode === 229 || e.repeat) return
       if (opts.blocked) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const target = e.target as HTMLElement | null
@@ -45,11 +57,13 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
       if (e.metaKey || e.ctrlKey || e.altKey) return
 
       if (e.key === 'ArrowLeft') {
+        if (hasHorizontallyScrollableAncestor(target)) return
         e.preventDefault()
         opts.onGoToIndex(opts.currentIndex - 1)
         return
       }
       if (e.key === 'ArrowRight') {
+        if (hasHorizontallyScrollableAncestor(target)) return
         e.preventDefault()
         opts.onGoToIndex(opts.currentIndex + 1)
         return

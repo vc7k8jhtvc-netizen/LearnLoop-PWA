@@ -61,12 +61,22 @@ export function useSubjectPacks({
 
       try {
         const pack = await loadSubjectPack(subject.file, subject)
-        if (opts?.isMounted && !opts.isMounted()) return null
+        if (
+          loadTokenRef.current[subject.code] !== token ||
+          (opts?.isMounted && !opts.isMounted())
+        ) {
+          return null
+        }
         packsRef.current = { ...packsRef.current, [subject.code]: pack }
         setPacks((prev) => ({ ...prev, [subject.code]: pack }))
         return pack
       } catch (err) {
-        if (opts?.isMounted && !opts.isMounted()) return null
+        if (
+          loadTokenRef.current[subject.code] !== token ||
+          (opts?.isMounted && !opts.isMounted())
+        ) {
+          return null
+        }
         const msg =
           err instanceof Error ? err.message : `离线题库（${subject.shortName}）加载失败`
         setPackErrors((prev) => ({ ...prev, [subject.code]: msg }))

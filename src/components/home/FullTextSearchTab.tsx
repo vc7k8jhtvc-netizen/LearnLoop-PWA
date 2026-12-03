@@ -833,6 +833,7 @@ export function FullTextSearchTab({
                               targetPage: match.page,
                               targetSectionId: match.sectionId,
                               initialSearchQuery: activeQuery,
+                              initialSearchScope: lectureScope,
                               triggerEl: e.currentTarget,
                             })
                           }

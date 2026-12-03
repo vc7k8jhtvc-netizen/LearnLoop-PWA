@@ -167,11 +167,16 @@ export function buildKnowledgePointAdaptiveStats(
 
   const runs: SettledRun[] = Object.values(progress.settledRuns)
     .filter((run) => run.subjectCode === pack.subject.code)
-    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+    .sort((a, b) => {
+      if (a.settledAt !== b.settledAt) return a.settledAt - b.settledAt
+      if (a.id === b.id) return 0
+      return a.id < b.id ? -1 : 1
+    })
 
   for (const run of runs) {
     for (const item of run.items) {
       const question = questionById.get(item.questionId) ?? questionByCanonical.get(item.canonicalId)
+      if (question?.isolated) continue
       const kpId = question ? getPrimaryKnowledgePointIdFromMap(kpById, question) : undefined
       if (kpId === undefined) continue
       const stat = stats.get(kpId)
@@ -219,7 +224,16 @@ export function buildKnowledgePointAdaptiveStats(
           ) {
             stat.validationQuestionIds = [canonicalId]
             stat.lastValidationDay = dayKey
-            stat.intervalDays = stat.intervalDays > 0 ? stat.intervalDays : intervalForValidation(stat)
+            if (
+              (availableCanonicalsByKp.get(kpId)?.size ?? 0) === 1 ||
+              stat.intervalDays < 3
+            ) {
+              stat.validationSteps += 1
+            }
+            stat.intervalDays = Math.max(
+              3,
+              stat.intervalDays > 0 ? stat.intervalDays : intervalForValidation(stat),
+            )
             stat.nextReviewAt = run.settledAt + stat.intervalDays * DAY_MS
           }
         }
@@ -250,7 +264,16 @@ export function buildKnowledgePointAdaptiveStats(
           ) {
             stat.validationQuestionIds = [canonicalId]
             stat.lastValidationDay = dayKey
-            stat.intervalDays = stat.intervalDays > 0 ? stat.intervalDays : intervalForMaintenance(stat)
+            if (
+              (availableCanonicalsByKp.get(kpId)?.size ?? 0) === 1 ||
+              stat.intervalDays < 3
+            ) {
+              stat.validationSteps += 1
+            }
+            stat.intervalDays = Math.max(
+              3,
+              stat.intervalDays > 0 ? stat.intervalDays : intervalForMaintenance(stat),
+            )
             stat.nextReviewAt = run.settledAt + stat.intervalDays * DAY_MS
           }
         }
@@ -344,16 +367,24 @@ export function selectAdaptiveReviewQuestions(
     const candidates = (questionsByKp.get(kpId) ?? [])
       .filter((q) => qById.has(q.id) && !selectedCanonicalIds.has(q.canonicalId))
       .sort((a, b) => {
+        const currentWrongCanonicals = new Set(
+          Object.entries(stat.latestOutcomeByQuestion)
+            .filter(([, outcome]) => outcome === 'wrong' || outcome === 'omission')
+            .map(([canonicalId]) => Number(canonicalId)),
+        )
+        const aWrong = currentWrongCanonicals.has(a.canonicalId) ? 0 : 1
+        const bWrong = currentWrongCanonicals.has(b.canonicalId) ? 0 : 1
         const aSeen = stat.lastSeenAtByQuestion[a.canonicalId] ?? 0
         const bSeen = stat.lastSeenAtByQuestion[b.canonicalId] ?? 0
         const aUnseen = answeredSet?.has(a.canonicalId) ? 1 : 0
         const bUnseen = answeredSet?.has(b.canonicalId) ? 1 : 0
-        return aUnseen - bUnseen || aSeen - bSeen || a.id - b.id
+        return aWrong - bWrong || aUnseen - bUnseen || aSeen - bSeen || a.id - b.id
       })
     if (candidates.length === 0) return undefined
+    const cooldownMs = stat.status === 'weak' ? DAY_MS : SAME_QUESTION_COOLDOWN_MS
     const freshCandidates = candidates.filter((q) => {
       const seenAt = stat.lastSeenAtByQuestion[q.canonicalId] ?? 0
-      return seenAt === 0 || nowMs - seenAt >= SAME_QUESTION_COOLDOWN_MS
+      return seenAt === 0 || nowMs - seenAt >= cooldownMs
     })
     return (freshCandidates.length > 0 ? freshCandidates : candidates)[0]
   }

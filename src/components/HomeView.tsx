@@ -477,6 +477,7 @@ export function HomeView({
       kpById: new Map(),
       template: header,
       scopeLabel: `${scopeLabel}，实际复制 ${batch.length} 题`,
+      entryCount: batch.length,
     }).trimEnd()
 
     const text = `${basePrompt}\n\n${blocks.join('\n\n---\n\n')}\n`

@@ -77,6 +77,7 @@ export function useFocusTrap({
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
       if (e.key === 'Escape') {
         if (activeTrapStack[activeTrapStack.length - 1] !== handleEscape) return
         e.preventDefault()

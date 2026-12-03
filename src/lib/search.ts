@@ -146,17 +146,19 @@ export function searchQuestions(opts: {
 
     const stemHit = includeStemOptions && tokens.some((tok) => stemLower.includes(tok))
     const optionsHit = includeStemOptions && tokens.some((tok) => optionsLower.includes(tok))
+    const stemAll = includeStemOptions && tokens.every((tok) => stemLower.includes(tok))
+    const optionsAll = includeStemOptions && tokens.every((tok) => optionsLower.includes(tok))
     const noteHit = includeNotes && tokens.some((tok) => noteLower.includes(tok))
     const explanationHit =
       includeExplanation && tokens.some((tok) => explanationLower.includes(tok))
 
     if (stemHit) {
       matchedFields.push('stem')
-      score += 8
+      score += 8 + (stemAll ? 4 : 0)
     }
     if (optionsHit) {
       matchedFields.push('options')
-      score += 5
+      score += 5 + (optionsAll ? 3 : 0)
     }
     if (noteHit) {
       matchedFields.push('note')
@@ -351,11 +353,15 @@ function getLectureIndex(lectures: readonly LectureEntry[]): IndexedLectureEntry
       title: sec.title,
       titleLower: sec.title.toLowerCase(),
       pageStart: sec.pageStart,
-      blocks: sec.blocks.map((block) => ({
-        block,
-        lower: block.text.toLowerCase(),
-        snippetSource: block.kind === 'table' ? formatTableBlockForSnippet(block.text) : block.text,
-      })),
+      blocks: sec.blocks.map((block) => {
+        const searchText =
+          block.kind === 'table' ? formatTableBlockForSnippet(block.text) : block.text
+        return {
+          block,
+          lower: searchText.toLowerCase(),
+          snippetSource: searchText,
+        }
+      }),
     }))
     return { lecture, titleLower, metaLower, sections }
   })

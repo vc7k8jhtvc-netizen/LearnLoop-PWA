@@ -15,6 +15,12 @@ export interface UsePracticeTimerOptions {
 const CHECKPOINT_INTERVAL_MS = 60_000
 const MAX_TICK_DELTA_MS = 30_000
 
+function monotonicNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : monotonicNow()
+}
+
 /**
  * Visibility-aware study & mock exam timer:
  * ticks in memory only while the page is visible, pauses and persists on background/exit,
@@ -38,8 +44,8 @@ export function usePracticeTimer({
 
   const baseElapsedRef = useRef<number>(initialElapsedMs)
   const activeStartRef = useRef<number | null>(null)
-  const lastTickAtRef = useRef<number>(Date.now())
-  const lastPersistedAtRef = useRef<number>(Date.now())
+  const lastTickAtRef = useRef<number>(monotonicNow())
+  const lastPersistedAtRef = useRef<number>(monotonicNow())
   const lastPersistedValueRef = useRef<number>(initialElapsedMs)
 
   const onPersistRef = useRef(onPersistElapsed)
@@ -53,7 +59,7 @@ export function usePracticeTimer({
 
   // Reset timer state when switching runs or when run settles
   useEffect(() => {
-    const now = Date.now()
+    const now = monotonicNow()
     baseElapsedRef.current = initialElapsedMs
     lastPersistedValueRef.current = initialElapsedMs
     lastPersistedAtRef.current = now
@@ -77,12 +83,12 @@ export function usePracticeTimer({
     } else {
       activeStartRef.current = null
     }
-  }, [runId, isSettled, hasLimit, limitMs])
+  }, [runId, isSettled])
 
   // Sync upward if a remote merge advances stored elapsedMs
   useEffect(() => {
     if (isSettled) return
-    const now = Date.now()
+    const now = monotonicNow()
     const current =
       activeStartRef.current !== null
         ? baseElapsedRef.current + Math.max(0, now - activeStartRef.current)
@@ -107,11 +113,33 @@ export function usePracticeTimer({
 
   const readLiveElapsedMs = useCallback((): number => {
     if (activeStartRef.current === null) return baseElapsedRef.current
-    return baseElapsedRef.current + Math.max(0, Date.now() - activeStartRef.current)
+    const now = monotonicNow()
+    if (now - lastTickAtRef.current > MAX_TICK_DELTA_MS) {
+      // A suspend/clock jump between ticks must not be charged as study time.
+      baseElapsedRef.current += Math.max(0, lastTickAtRef.current - activeStartRef.current)
+      activeStartRef.current = now
+      lastTickAtRef.current = now
+      return baseElapsedRef.current
+    }
+    return baseElapsedRef.current + Math.max(0, now - activeStartRef.current)
   }, [])
 
+  useEffect(() => {
+    const latest = readLiveElapsedMs()
+    setDisplayMode(hasLimit ? 'countdown' : 'elapsed')
+    if (hasLimit && limitMs > 0) {
+      const rem = Math.max(0, limitMs - latest)
+      reminded30Ref.current = limitMs <= 30 * 60_000 || rem <= 30 * 60_000
+      reminded10Ref.current = limitMs <= 10 * 60_000 || rem <= 10 * 60_000
+      reminded0Ref.current = rem <= 0
+    } else {
+      reminded30Ref.current = true
+      reminded10Ref.current = true
+      reminded0Ref.current = true
+    }
+  }, [hasLimit, limitMs, readLiveElapsedMs])
   const getLatestElapsedMs = useCallback((): number => {
-    const now = Date.now()
+    const now = monotonicNow()
     const latest = Math.round(readLiveElapsedMs())
     baseElapsedRef.current = latest
     lastPersistedValueRef.current = Math.max(lastPersistedValueRef.current, latest)
@@ -129,7 +157,7 @@ export function usePracticeTimer({
     const effectRunId = runId
 
     const pauseAndPersist = () => {
-      const now = Date.now()
+      const now = monotonicNow()
       const latest = Math.round(readLiveElapsedMs())
       baseElapsedRef.current = latest
       activeStartRef.current = null
@@ -148,7 +176,7 @@ export function usePracticeTimer({
 
     const resumeTimer = () => {
       if (activeStartRef.current === null) {
-        const now = Date.now()
+        const now = monotonicNow()
         activeStartRef.current = now
         lastTickAtRef.current = now
       }
@@ -176,25 +204,17 @@ export function usePracticeTimer({
       else resumeTimer()
     }
 
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('pagehide', pauseAndPersist)
+    document.addEventListener('visibilitychange', onVisibility, true)
+    window.addEventListener('pagehide', pauseAndPersist, true)
 
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      const now = Date.now()
+      const now = monotonicNow()
       if (activeStartRef.current === null) {
         activeStartRef.current = now
-        lastTickAtRef.current = now
-      } else {
-        const tickDelta = now - lastTickAtRef.current
-        if (tickDelta > MAX_TICK_DELTA_MS) {
-          // Guard against system sleep/suspend without visibilitychange firing
-          baseElapsedRef.current += Math.max(0, lastTickAtRef.current - activeStartRef.current)
-          activeStartRef.current = now
-        }
-        lastTickAtRef.current = now
       }
       const latest = Math.round(readLiveElapsedMs())
+      lastTickAtRef.current = monotonicNow()
       setElapsedMs(latest)
       checkReminders(latest)
       if (
@@ -209,8 +229,8 @@ export function usePracticeTimer({
 
     return () => {
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('pagehide', pauseAndPersist)
+      document.removeEventListener('visibilitychange', onVisibility, true)
+      window.removeEventListener('pagehide', pauseAndPersist, true)
       pauseAndPersist()
     }
   }, [runId, isSettled, hasLimit, limitMs, readLiveElapsedMs])

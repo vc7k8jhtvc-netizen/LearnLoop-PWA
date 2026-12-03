@@ -1,9 +1,23 @@
 import { memo } from 'preact/compat'
 import { scoreQuestion } from '../../lib/scoring'
-import type { ActiveRun, Question, SettledItem } from '../../types'
+import type { ActiveRun, DraftItem, Question, SettledItem } from '../../types'
 
 export type GridFilter = 'all' | 'wrong' | 'flagged' | 'notes'
 
+export function hasQuestionGridNote(
+  settledItem: SettledItem | undefined,
+  draft: DraftItem | undefined,
+  noteDraft: string,
+  isCurrent: boolean,
+) : boolean {
+  const originalNote = settledItem?.note ?? (isCurrent ? noteDraft : draft?.note ?? '')
+  const reviewNote = settledItem
+    ? isCurrent
+      ? noteDraft
+      : settledItem.reviewNote ?? ''
+    : ''
+  return Boolean(originalNote.trim() || reviewNote.trim())
+}
 interface Props {
   questions: Question[]
   currentIndex: number
@@ -29,9 +43,12 @@ export const QuestionGridPanel = memo(function QuestionGridPanel({
     .map((q, idx) => {
       const settledItem = settledByQid.get(q.id)
       const draft = activeRun?.drafts[q.id]
-      const noteText =
-        q.id === currentQuestionId ? noteDraft : settledItem?.note ?? draft?.note ?? ''
-      const hasNote = Boolean(noteText.trim())
+      const hasNote = hasQuestionGridNote(
+        settledItem,
+        draft,
+        noteDraft,
+        q.id === currentQuestionId,
+      )
       const isFlagged = Boolean(settledItem?.flagged || draft?.flagged)
 
       if (gridFilter === 'wrong') {

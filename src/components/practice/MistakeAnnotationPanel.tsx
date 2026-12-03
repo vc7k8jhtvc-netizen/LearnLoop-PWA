@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import {
   formatMistakeReasons,
   hasMistakeAnnotationContent,
@@ -12,25 +12,125 @@ interface Props {
   onSave: (reasons: MistakeReason[], note: string) => void
 }
 
+const AUTOSAVE_DELAY_MS = 600
+const flushHandlers = new Map<string, () => MistakeAnnotation | null>()
+
+function normalizeReasons(reasons: readonly MistakeReason[]): MistakeReason[] {
+  const selected = new Set(reasons)
+  return MISTAKE_REASON_OPTIONS.filter((option) => selected.has(option.value)).map(
+    (option) => option.value,
+  )
+}
+
+function normalizeAnnotation(annotation?: MistakeAnnotation): MistakeAnnotation | undefined {
+  if (!annotation) return undefined
+  return {
+    reasons: normalizeReasons(annotation.reasons),
+    note: annotation.note.trim(),
+    updatedAt: annotation.updatedAt,
+  }
+}
+
+function hasSameDraft(
+  annotation: MistakeAnnotation | undefined,
+  reasons: readonly MistakeReason[],
+  note: string,
+): boolean {
+  if (!annotation) return reasons.length === 0 && !note.trim()
+  return (
+    annotation.note === note.trim() &&
+    annotation.reasons.length === reasons.length &&
+    annotation.reasons.every((reason, index) => reason === reasons[index])
+  )
+}
+
+/** Flushes a mounted settled-question annotation editor before copy/export. */
+export function flushMistakeAnnotation(idSuffix: string): MistakeAnnotation | null {
+  return flushHandlers.get(idSuffix)?.() ?? null
+}
+
 export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) {
-  const [reasons, setReasons] = useState<MistakeReason[]>(annotation?.reasons ?? [])
+  const [reasons, setReasons] = useState<MistakeReason[]>(() => normalizeReasons(annotation?.reasons ?? []))
   const [note, setNote] = useState(annotation?.note ?? '')
+  const reasonsRef = useRef(reasons)
+  const noteRef = useRef(note)
+  const onSaveRef = useRef(onSave)
+  const lastSavedRef = useRef<MistakeAnnotation | undefined>(normalizeAnnotation(annotation))
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  onSaveRef.current = onSave
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
+  const flush = useCallback((): MistakeAnnotation | null => {
+    clearTimer()
+    const nextReasons = normalizeReasons(reasonsRef.current)
+    const nextNote = noteRef.current.trim()
+    if (hasSameDraft(lastSavedRef.current, nextReasons, nextNote)) return null
+
+    const next: MistakeAnnotation = {
+      reasons: nextReasons,
+      note: nextNote,
+      updatedAt: Date.now(),
+    }
+    lastSavedRef.current = next
+    reasonsRef.current = nextReasons
+    noteRef.current = nextNote
+    setReasons(nextReasons)
+    setNote(nextNote)
+    onSaveRef.current(nextReasons, nextNote)
+    return next
+  }, [clearTimer])
+
+  const queueSave = useCallback(
+    (nextReasons: MistakeReason[], nextNote: string) => {
+      reasonsRef.current = normalizeReasons(nextReasons)
+      noteRef.current = nextNote
+      clearTimer()
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null
+        flushMistakeAnnotation(idSuffix)
+      }, AUTOSAVE_DELAY_MS)
+    },
+    [clearTimer, idSuffix],
+  )
 
   useEffect(() => {
-    setReasons(annotation?.reasons ?? [])
-    setNote(annotation?.note ?? '')
-  }, [annotation?.updatedAt, annotation?.reasons, annotation?.note])
+    const next = normalizeAnnotation(annotation)
+    reasonsRef.current = next?.reasons ?? []
+    noteRef.current = next?.note ?? ''
+    lastSavedRef.current = next
+    setReasons(next?.reasons ?? [])
+    setNote(next?.note ?? '')
+    clearTimer()
+  }, [annotation?.updatedAt, annotation?.note, annotation?.reasons, clearTimer])
 
-  function save(nextReasons: MistakeReason[], nextNote: string) {
-    onSave(nextReasons, nextNote)
-  }
+  useEffect(() => {
+    flushHandlers.set(idSuffix, flush)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    const onPageHide = () => flush()
+    document.addEventListener('visibilitychange', onVisibilityChange, true)
+    window.addEventListener('pagehide', onPageHide, true)
+    return () => {
+      flush()
+      if (flushHandlers.get(idSuffix) === flush) flushHandlers.delete(idSuffix)
+      document.removeEventListener('visibilitychange', onVisibilityChange, true)
+      window.removeEventListener('pagehide', onPageHide, true)
+    }
+  }, [flush, idSuffix])
 
   function toggleReason(reason: MistakeReason) {
     const nextReasons = reasons.includes(reason)
       ? reasons.filter((item) => item !== reason)
       : [...reasons, reason]
     setReasons(nextReasons)
-    save(nextReasons, note)
+    queueSave(nextReasons, noteRef.current)
   }
 
   return (
@@ -71,8 +171,12 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
         className="mistakeAnnotationTextarea"
         maxLength={2000}
         value={note}
-        onInput={(e) => setNote((e.target as HTMLTextAreaElement).value)}
-        onBlur={() => save(reasons, note)}
+        onInput={(e) => {
+          const nextNote = (e.target as HTMLTextAreaElement).value
+          setNote(nextNote)
+          queueSave(reasonsRef.current, nextNote)
+        }}
+        onBlur={() => flush()}
         placeholder="例如：把防火分区和防火分隔混淆了；下次先抓住题干中的主体和条件…"
       />
       <div className="mistakeAnnotationFoot">
@@ -85,13 +189,15 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
               onClick={() => {
                 setReasons([])
                 setNote('')
-                save([], '')
+                reasonsRef.current = []
+                noteRef.current = ''
+                flush()
               }}
             >
               清除
             </button>
           )}
-          <button type="button" className="btn sm soft" onClick={() => save(reasons, note)}>
+          <button type="button" className="btn sm soft" onClick={() => flush()}>
             保存错因
           </button>
         </div>

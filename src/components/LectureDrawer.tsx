@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { splitLectureExampleContent } from '../lib/lectureLink'
 import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
-import { splitHighlightSegments, tokenizeSearchQuery } from '../lib/search'
+import {
+  splitHighlightSegments,
+  tokenizeSearchQuery,
+  type LectureSearchScope,
+} from '../lib/search'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
@@ -35,6 +39,7 @@ export interface LectureOpenRequest {
   highlightQuestionId?: number
   matchType?: 'verbatim' | 'topic'
   initialSearchQuery?: string
+  initialSearchScope?: LectureSearchScope
   triggerEl?: HTMLElement | null
 }
 
@@ -105,10 +110,18 @@ export interface FilteredLectureSection {
   hitCount: number
 }
 
+function blockAllowedForScope(kind: LectureBlock['kind'], scope: LectureSearchScope): boolean {
+  if (scope === 'all') return true
+  if (scope === 'tables') return kind === 'table'
+  if (scope === 'examples') return kind === 'example'
+  return kind === 'heading' || kind === 'text' || kind === 'note'
+}
+
 export function filterSectionBlocksForSearch(
   sec: LectureSection,
   searchTokens: readonly string[],
   lectureContextLower = '',
+  scope: LectureSearchScope = 'all',
 ): FilteredLectureSection {
   if (searchTokens.length === 0) {
     return {
@@ -130,6 +143,7 @@ export function filterSectionBlocksForSearch(
     : searchTokens.every((t) => lowerTitle.includes(t))
 
   const blockMatches = sec.blocks.map((blk) => {
+    if (!blockAllowedForScope(blk.kind, scope)) return false
     const lower = blk.text.toLowerCase()
     if (!hasContext) {
       return searchTokens.every((t) => lower.includes(t))
@@ -147,11 +161,9 @@ export function filterSectionBlocksForSearch(
   if (sectionTitleHit && matchedBlockCount === 0) {
     return {
       sectionTitleHit: true,
-      visibleBlocks: sec.blocks.map((blk, origIndex) => ({
-        blk,
-        origIndex,
-        isSearchMatch: false,
-      })),
+      visibleBlocks: sec.blocks
+        .map((blk, origIndex) => ({ blk, origIndex, isSearchMatch: false }))
+        .filter(({ blk }) => blockAllowedForScope(blk.kind, scope)),
       hitCount,
     }
   }
@@ -230,6 +242,7 @@ export function LectureDrawer({
     request.targetPage,
     request.highlightQuestionId,
     request.initialSearchQuery,
+    request.initialSearchScope,
   ])
 
   // Load lecture pack on demand with SHA verification
@@ -337,9 +350,14 @@ export function LectureDrawer({
     if (!lecture) return []
     return lecture.sections.map((sec) => ({
       sec,
-      ...filterSectionBlocksForSearch(sec, searchTokens, lectureContextLower),
+      ...filterSectionBlocksForSearch(
+        sec,
+        searchTokens,
+        lectureContextLower,
+        request.initialSearchScope,
+      ),
     }))
-  }, [lecture, searchTokens, lectureContextLower])
+  }, [lecture, searchTokens, lectureContextLower, request.initialSearchScope])
 
   const searchHitCount = useMemo(() => {
     if (searchTokens.length === 0) return 0
@@ -349,7 +367,7 @@ export function LectureDrawer({
   // Auto-scroll to targeted section / page / verbatim example once lecture renders
   useEffect(() => {
     if (!lecture || !bodyRef.current) return
-    const key = `${lecture.kpId}:${request.targetSectionId ?? ''}:${request.targetPage ?? ''}:${request.highlightQuestionId ?? ''}:${request.initialSearchQuery ?? ''}`
+    const key = `${lecture.kpId}:${request.targetSectionId ?? ''}:${request.targetPage ?? ''}:${request.highlightQuestionId ?? ''}:${request.initialSearchQuery ?? ''}:${request.initialSearchScope ?? ''}`
     if (scrolledKeyRef.current === key) return
     scrolledKeyRef.current = key
 
@@ -384,6 +402,7 @@ export function LectureDrawer({
     request.targetPage,
     request.highlightQuestionId,
     request.initialSearchQuery,
+    request.initialSearchScope,
   ])
 
   function handleSwitchLecture(targetKpId: number) {

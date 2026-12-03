@@ -288,4 +288,76 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(groupAMatches).toHaveLength(1)
     expect(result.markdown).toContain('### 分组B')
   })
+
+  it('does not duplicate a review-only note and respects an explicit review-note clear', () => {
+    const makeRun = (reviewNote: string, reviewNoteUpdatedAt: number) => ({
+      id: 'r-review',
+      subjectCode: 'fire_technical',
+      title: '复盘',
+      subtitle: '技术实务',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [101],
+      items: [
+        {
+          questionId: 101,
+          canonicalId: 101,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct' as const,
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+          reviewNote,
+          reviewNoteUpdatedAt,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1000,
+      settledAt: 2000,
+      updatedAt: 2000,
+    })
+
+    const draft = createEmptyProgress()
+    draft.questionNotes['101'] = {
+      canonicalId: 101,
+      text: '复盘补记',
+      updatedAt: 2000,
+    }
+    draft.settledRuns = { r: makeRun('复盘补记', 2000) }
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress: draft,
+      scope: 'notes',
+      nowMs: 3000,
+    })
+    expect(exported.markdown.match(/- \*\*复盘补记\*\*/g) ?? []).toHaveLength(1)
+    expect(exported.markdown.match(/^  > 复盘补记$/gm) ?? []).toHaveLength(1)
+    expect(exported.markdown).toContain('复盘补记')
+
+    const cleared = createEmptyProgress()
+    cleared.questionNotes['101'] = {
+      canonicalId: 101,
+      text: '旧复盘',
+      updatedAt: 1000,
+    }
+    cleared.settledRuns = { r: makeRun('', 3000) }
+    const clearedExport = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress: cleared,
+      scope: 'notes',
+      nowMs: 4000,
+    })
+    expect(clearedExport.markdown).not.toContain('旧复盘')
+    expect(clearedExport.questionCount).toBe(0)
+  })
+
 })

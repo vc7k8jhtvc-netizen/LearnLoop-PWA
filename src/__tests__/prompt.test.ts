@@ -471,4 +471,18 @@ describe('buildReviewPrompt', () => {
       '第29讲 防火分隔构件（设施）（二）（P93–P101 · 定位 P95「三、防火门、防火窗」）',
     )
   })
+
+  it('uses the explicit entry count when cross-subject review batches provide their own question blocks', () => {
+    const prompt = buildReviewPrompt({
+      subjectName: '技术实务 + 综合能力联查',
+      runTitle: '跨科检索',
+      entries: [],
+      kpById: new Map(),
+      scopeLabel: '跨科检索，实际复制 12 题',
+      entryCount: 12,
+    })
+    expect(prompt).toContain('共 12 题')
+    expect(prompt).not.toContain('共 0 题')
+  })
+
 })

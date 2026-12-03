@@ -596,4 +596,96 @@ describe('buildYearSummaries', () => {
     expect(atDue.get(2)?.isDueForReview).toBe(true)
     expect(findNextConsolidationDueAt(atDue, baseTime + 1000 + CONSOLIDATION_INTERVAL_MS)).toBeNull()
   })
+
+describe('Issue #15 Batch 2 statistics correctness', () => {
+  const item = (questionId: number, correct: boolean): SettledItem => ({
+    questionId,
+    canonicalId: questionId,
+    selected: [correct ? 'A' : 'B'],
+    correctOptionIds: ['A'],
+    outcome: correct ? 'correct' : 'wrong',
+    earnedScore: correct ? 1 : 0,
+    maxScore: 1,
+    note: '',
+    noteUpdatedAt: 0,
+  })
+
+  it('does not push a consolidation deadline forward for same-day repeat confirmations', () => {
+    const pack = makePack()
+    const base = Date.UTC(2026, 11, 1)
+    const firstCorrectAt = base + 60 * 60 * 1000
+    const secondCorrectAt = base + 2 * 60 * 60 * 1000
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        wrong: makeSettledRun({
+          id: 'wrong',
+          questionIds: [1],
+          items: [item(1, false)],
+          settledAt: base,
+          updatedAt: base,
+        }),
+        first: makeSettledRun({
+          id: 'first',
+          questionIds: [1],
+          items: [item(1, true)],
+          settledAt: firstCorrectAt,
+          updatedAt: firstCorrectAt,
+        }),
+        second: makeSettledRun({
+          id: 'second',
+          questionIds: [1],
+          items: [item(1, true)],
+          settledAt: secondCorrectAt,
+          updatedAt: secondCorrectAt,
+        }),
+      },
+    }
+
+    const stats = buildSubjectStats(pack, progress, secondCorrectAt)
+    expect(stats.get(1)?.nextReviewAt).toBe(firstCorrectAt + CONSOLIDATION_INTERVAL_MS)
+  })
+
+  it('deduplicates canonical questions in smart review selection', () => {
+    const pack = makePack()
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        wrong: makeSettledRun({
+          id: 'wrong',
+          questionIds: [1],
+          items: [item(1, false)],
+          settledAt: 1000,
+          updatedAt: 1000,
+        }),
+      },
+    }
+    const stats = buildSubjectStats(pack, progress, 2000)
+    const duplicateQuestions = [...pack.questions, makeQuestion(9, '2026', 'single_choice', 1)]
+    const selected = selectSmartReviewQuestions(duplicateQuestions, stats, {
+      limit: 2,
+    })
+    expect(selected.questions.map((q) => q.id)).toEqual([1])
+  })
+
+  it('does not treat 60 multiple-choice questions worth 120 points as a full exam', () => {
+    const questions = Array.from({ length: 60 }, (_, idx) =>
+      makeQuestion(idx + 1, '2026', 'multiple_choice'),
+    )
+    const pack: SubjectPack = { ...makePack(), questions }
+    const run = makeSettledRun({
+      id: 'multi60',
+      mode: 'exam',
+      title: '2026年真题 · 多选专项',
+      questionIds: questions.map((q) => q.id),
+      items: [],
+      maxScore: 120,
+      totalScore: 80,
+    })
+    const diagnostics = buildHistoryDiagnostics([run], { fire_technical: pack }, 'all')
+    expect(diagnostics.hasFullExamTrend).toBe(false)
+    expect(diagnostics.trendPoints[0]?.isFullExam).toBe(false)
+  })
+})
+
 })
