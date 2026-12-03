@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.5.0`（[package.json](../package.json)） |
+| 应用版本 | `v1.5.1`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -62,6 +62,10 @@
 
 ## 迭代记录
 
+### 2026-12-03 16:05（UTC+8） · 自动版本升级至 v1.5.1
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.1。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-03 16:04（UTC+8） · Issue #16 结构化讲义表提取、渲染与质量断言修复
 
 - **讲义表提取与数据修正**：更新 [reextract-lecture-tables.py](../scripts/reextract-lecture-tables.py) 并重新生成 [fire_technical_lectures.json](../public/data/fire_technical_lectures.json)、[fire_comprehensive_lectures.json](../public/data/fire_comprehensive_lectures.json) 与 [manifest.json](../public/data/manifest.json)：统一全角 `％/／` 为半角 `%/ /`；规范单行多列与左侧通高合并栏位处理；新增首行数据行识别（编号列表、长句及无 `colSpan` 仅 `rowSpan` 场景）并限定多行列表头必须含 `colSpan > 1`，彻底消除跨 `thead/tbody` 合并格。当前统计：技术实务 390 张（`keyValue=80`、`caption=37`、含合并格 `236`，`lectureSha: a3080a8f4f69`），综合能力 221 张（`keyValue=26`、`caption=16`、含合并格 `122`，`lectureSha: 95e3f41c53e4`）。
