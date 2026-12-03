@@ -170,7 +170,7 @@ export const ExplanationText = memo(function ExplanationText({
             key={`tbl-${idx}`}
             className="explanationTableWrap"
             role="region"
-            aria-label="解析表格"
+            aria-label={`解析表格 ${idx + 1}`}
             tabIndex={0}
           >
             <table className="explanationTable">

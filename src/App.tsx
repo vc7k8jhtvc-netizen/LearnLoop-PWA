@@ -243,6 +243,14 @@ export function App() {
     })
   }, [navigateRoute, onExternalProgressReset, onLocalProgressMutated, reconcileActiveRouteAfterMerge])
 
+  useEffect(() => {
+    setLectureReq(null)
+  }, [
+    route.view,
+    route.view === 'practice' ? route.runId : null,
+    route.view === 'practice' ? route.settled : null,
+  ])
+
   // Trigger exit-practice sync AFTER PracticeView unmounts and flushes debounced note & timer
   useEffect(() => {
     const prev = prevRouteRef.current
@@ -709,11 +717,18 @@ export function App() {
     />
   ) : null
 
-  const toastNode = toast ? (
-    <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
-      {toast.msg}
-    </div>
-  ) : null
+  const toastNode = (
+    <>
+      <div className="srOnly" role="status" aria-live="polite" aria-atomic="true">
+        {toast?.msg ?? ''}
+      </div>
+      {toast && (
+        <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
+          {toast.msg}
+        </div>
+      )}
+    </>
+  )
 
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {

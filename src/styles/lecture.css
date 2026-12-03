@@ -828,3 +828,14 @@
     padding: 10px 14px calc(10px + var(--safe-bottom));
   }
 }
+
+.lectureOverlay { -webkit-backdrop-filter: blur(3px); }
+.tableClozeChip { min-height: 32px; min-width: 32px; }
+.lectureSearchShowAllBtn { min-height: 32px; }
+@media (pointer: coarse) {
+  .lectureSearchClear { min-width: 44px; min-height: 44px; }
+  .tableClozeChip, .lectureSearchShowAllBtn { min-height: 44px; }
+}
+@media (orientation: landscape) {
+  .lectureSheet { padding-bottom: max(10px, var(--safe-bottom)); }
+}

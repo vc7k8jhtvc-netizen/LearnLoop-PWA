@@ -11,7 +11,8 @@ async function expectNoSeriousAxeViolations(page: Page) {
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze()
   const violations = results.violations.filter(
-    (v) => v.impact === 'critical' || v.impact === 'serious',
+    (v) =>
+      v.impact === 'critical' || v.impact === 'serious' || v.impact === 'moderate',
   )
   expect(
     violations,
@@ -1565,4 +1566,20 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await confirmRegionWithNotes.getByRole('button', { name: '确认永久清除' }).click()
     await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('0')
   })
+
+  test('16. 375px mock countdown header stays inside viewport and passes moderate axe', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto('/')
+    const mockCard = page.locator('.mockExamCard')
+    await expect(mockCard).toBeVisible()
+    await mockCard.getByRole('button', { name: '开始仿真模考' }).click()
+    await expect(page.locator('header.practiceBar')).toBeVisible()
+    await expect(page.locator('.practiceTimerBtn')).toBeVisible()
+    await expectNoSeriousAxeViolations(page)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+  })
+
 })

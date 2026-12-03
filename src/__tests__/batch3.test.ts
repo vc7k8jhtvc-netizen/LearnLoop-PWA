@@ -1,0 +1,52 @@
+import fsSync from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { formatBeijingShortDate } from '../components/history/HistoryDiagnosticsPanel'
+
+const ROOT = path.resolve(__dirname, '../..')
+const read = (rel: string) => fsSync.readFileSync(path.join(ROOT, rel), 'utf8')
+
+describe('Issue #15 Batch 3 accessibility and engineering guards', () => {
+  it('formats chart dates in UTC+8 and applies extra top padding to labels', () => {
+    const ts = Date.UTC(2026, 11, 2, 16, 30)
+    expect(formatBeijingShortDate(ts)).toBe('12/3')
+    expect(read('src/components/history/HistoryDiagnosticsPanel.tsx')).toContain('const padT = 34')
+  })
+
+  it('uses accessible lecture close, focus visibility, and moderate axe gate', () => {
+    expect(read('src/components/LectureDrawer.tsx')).toContain('iconToolBtn sm lectureCloseBtn')
+    const focusTrap = read('src/hooks/useFocusTrap.ts')
+    expect(focusTrap).toContain('getClientRects()')
+    expect(focusTrap).toContain('e.isComposing')
+    expect(read('e2e/app.spec.ts')).toContain("v.impact === 'moderate'")
+  })
+
+  it('keeps Safari backdrop fallbacks, lightbox bounds, touch targets, and narrow practice header compact', () => {
+    expect(read('src/styles/lecture.css')).toContain('-webkit-backdrop-filter: blur(3px)')
+    expect(read('src/styles/practice.css')).toContain('max-height: calc(100vh - 96px)')
+    expect(read('src/styles/settings.css')).toContain('min-height: 44px')
+    expect(read('src/styles/home.css')).toContain('@media (max-width: 480px)')
+    expect(read('src/styles/home.css')).toContain('.bankHeaderCard')
+  })
+
+  it('provides alt text for every explanation image and validates linked lecture questions', () => {
+    for (const file of ['fire_technical.json', 'fire_comprehensive.json']) {
+      const json = JSON.parse(read(`public/data/${file}`)) as {
+        questions: Array<{
+          sourceLabel: string
+          explanationImagePaths?: string[]
+          explanationImageAltTexts?: string[]
+        }>
+      }
+      for (const q of json.questions) {
+        const paths = q.explanationImagePaths ?? []
+        if (paths.length === 0) continue
+        expect(q.explanationImageAltTexts?.length, q.sourceLabel).toBe(paths.length)
+        expect(q.explanationImageAltTexts?.every((alt) => alt.trim().length > 0)).toBe(true)
+      }
+    }
+    expect(read('scripts/sync-manifest.mjs')).toContain('linkedQuestionId')
+    expect(read('scripts/e2e-https-server.mjs')).toContain("'.jpg': 'image/jpeg'")
+    expect(read('.gitignore')).toContain('coverage/')
+  })
+})

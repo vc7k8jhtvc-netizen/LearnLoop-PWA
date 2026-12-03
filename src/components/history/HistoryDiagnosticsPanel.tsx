@@ -16,9 +16,9 @@ interface Props {
   }) => void
 }
 
-function formatShortDate(ts: number): string {
-  const d = new Date(ts)
-  return `${d.getMonth() + 1}/${d.getDate()}`
+export function formatBeijingShortDate(ts: number): string {
+  const d = new Date(ts + 8 * 3600 * 1000)
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`
 }
 
 export function HistoryDiagnosticsPanel({
@@ -55,7 +55,7 @@ export function HistoryDiagnosticsPanel({
   const svgH = 156
   const padL = 34
   const padR = 16
-  const padT = 16
+  const padT = 34
   const padB = 26
   const plotW = svgW - padL - padR
   const plotH = svgH - padT - padB
@@ -138,6 +138,15 @@ export function HistoryDiagnosticsPanel({
 
               {coords.length >= 2 && <path d={pathD} className="trendPathLine" />}
 
+              <p className="srOnly">得分率走势图可用键盘聚焦，以下为各次练习的得分明细。</p>
+              <ol className="srOnly">
+                {coords.map(({ pt }) => (
+                  <li key={`sr-${pt.runId}`}>
+                    {formatBeijingShortDate(pt.settledAt)} {pt.title}：{pt.pct}%
+                  </li>
+                ))}
+              </ol>
+
               {coords.map(({ pt, x, y }, idx) => {
                 const showLabel =
                   coords.length <= 6 || idx === 0 || idx === coords.length - 1 || idx === Math.floor(coords.length / 2)
@@ -160,7 +169,7 @@ export function HistoryDiagnosticsPanel({
                     )}
                     {showLabel && (
                       <text x={x} y={svgH - 6} textAnchor="middle" className="trendAxisText">
-                        {formatShortDate(pt.settledAt)}
+                        {formatBeijingShortDate(pt.settledAt)}
                       </text>
                     )}
                   </g>

@@ -1722,3 +1722,8 @@
   margin-bottom: 14px;
   flex-wrap: wrap;
 }
+
+.drawerBackdrop { -webkit-backdrop-filter: blur(4px); }
+.lightbox img { max-width: 100%; max-height: calc(100vh - 96px); object-fit: contain; }
+.prevNoteHint button { min-height: 32px; }
+@media (pointer: coarse) { .prevNoteHint button { min-height: 44px; } }

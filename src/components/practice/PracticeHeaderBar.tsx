@@ -82,7 +82,7 @@ export function PracticeHeaderBar({
   onNotify,
 }: Props) {
   return (
-    <header className="practiceBar">
+    <header className="practiceBar" role="presentation">
       <div className="practiceBarInner">
         <button
           type="button"

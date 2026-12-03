@@ -1552,7 +1552,10 @@
         "sectionId": "s1",
         "sectionTitle": "第二节 系统检查、检测",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第1题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903163,
@@ -2997,7 +3000,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、挡烟设施",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第36题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903198,
@@ -3623,7 +3629,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第51题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903213,
@@ -3668,7 +3677,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第52题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903214,
@@ -5226,7 +5238,10 @@
         "sectionId": "s5",
         "sectionTitle": "三、大型商业综合体的灭火应急救援组织",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第88题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903250,
@@ -6638,7 +6653,10 @@
         "sectionId": "s2",
         "sectionTitle": "一、检查内容",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第20题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903282,
@@ -7138,7 +7156,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、安全出口的宽度",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第32题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903294,
@@ -7379,7 +7400,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、疏散距离",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第38题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903300,
@@ -7466,7 +7490,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第40题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903302,
@@ -8218,7 +8245,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第58题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903320,
@@ -8306,7 +8336,11 @@
         "sectionId": "s1",
         "sectionTitle": "一、《关于深化消防执法改革的意见》",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第60题 原卷解析图示/对照表（第 1 张）",
+        "2022年真题 第60题 原卷解析图示/对照表（第 2 张）"
+      ]
     },
     {
       "id": 903322,
@@ -8722,7 +8756,10 @@
         "sectionId": "s3",
         "sectionTitle": "二、灭火器配置验收检查",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第70题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903332,
@@ -9132,7 +9169,11 @@
         "sectionId": "s2",
         "sectionTitle": "二、挡烟设施",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第80题 原卷解析图示/对照表（第 1 张）",
+        "2022年真题 第80题 原卷解析图示/对照表（第 2 张）"
+      ]
     },
     {
       "id": 903342,
@@ -9861,7 +9902,10 @@
         "sectionId": "s1",
         "sectionTitle": "四、系统检测验收",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第95题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903357,
@@ -10645,7 +10689,10 @@
         "sectionId": "s5",
         "sectionTitle": "三、大型商业综合体的灭火应急救援组织",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2023年真题 第13题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903375,
@@ -10775,7 +10822,11 @@
         "sectionId": "s1",
         "sectionTitle": "一、防火卷帘的分类与构成",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2023年真题 第16题 原卷解析图示/对照表（第 1 张）",
+        "2023年真题 第16题 原卷解析图示/对照表（第 2 张）"
+      ]
     },
     {
       "id": 903378,
@@ -10862,7 +10913,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、灭火器安装设置检查",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2023年真题 第18题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903380,
@@ -11103,6 +11157,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_comprehensive/2023_q24_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2023年真题 第24题 原卷解析图示/对照表"
       ]
     },
     {
@@ -11428,7 +11485,10 @@
         "sectionId": "s2",
         "sectionTitle": "一、检查内容",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2023年真题 第32题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903394,
@@ -11879,7 +11939,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、疏散距离",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2023年真题 第43题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903405,
@@ -12463,7 +12526,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、安全出口的宽度",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2023年真题 第57题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903419,
@@ -12585,6 +12651,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_comprehensive/2023_q60_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2023年真题 第60题 原卷解析图示/对照表"
       ]
     },
     {
@@ -13758,7 +13827,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2023年真题 第87题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903449,
@@ -15268,7 +15340,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、疏散距离",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2024年真题 第21题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903483,
@@ -15936,6 +16011,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_comprehensive/2024_q37_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2024年真题 第37题 原卷解析图示/对照表"
       ]
     },
     {
@@ -16289,7 +16367,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、灭火器维修与报废",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2024年真题 第46题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903508,
@@ -16789,6 +16870,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_comprehensive/2024_q58_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2024年真题 第58题 原卷解析图示/对照表"
       ]
     },
     {
@@ -18091,7 +18175,10 @@
         "sectionId": "s2",
         "sectionTitle": "七、系统故障分析及处理",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2024年真题 第88题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903550,
@@ -18873,7 +18960,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第5题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903567,
@@ -18918,7 +19008,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第6题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903568,
@@ -20130,6 +20223,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_comprehensive/2025_q35_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2025年真题 第35题 原卷解析图示/对照表"
       ]
     },
     {
@@ -20175,7 +20271,10 @@
         "sectionId": "s5",
         "sectionTitle": "二、系统的定期检查",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第36题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903598,
@@ -20262,7 +20361,10 @@
         "sectionId": "s5",
         "sectionTitle": "三、大型商业综合体的灭火应急救援组织",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第38题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903600,
@@ -21049,7 +21151,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、挡烟设施",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第57题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903619,
@@ -21290,7 +21395,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、安全出口的宽度",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第63题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903625,

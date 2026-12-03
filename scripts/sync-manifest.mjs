@@ -463,6 +463,23 @@ export function runSyncManifest(options = {}) {
           new Set(lec.sections.map((s) => s.id)),
         )
       }
+      const questionIds = new Set(pack.questions.map((q) => q.id))
+      for (const lecture of lecturePack.lectures) {
+        for (const section of lecture.sections) {
+          for (const block of section.blocks) {
+            if (block.linkedQuestionId === undefined) continue
+            if (
+              !Number.isInteger(block.linkedQuestionId) ||
+              block.linkedQuestionId <= 0 ||
+              !questionIds.has(block.linkedQuestionId)
+            ) {
+              throw new Error(
+                `${sub.code}: 讲义随堂例题 linkedQuestionId (${String(block.linkedQuestionId)}) 在题库中不存在`,
+              )
+            }
+          }
+        }
+      }
       for (const q of pack.questions) {
         if (q.lectureRef) {
           const secIds = lectureKpMap.get(q.lectureRef.kpId)

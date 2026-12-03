@@ -377,18 +377,22 @@ export function LectureDrawer({
     }
 
     const container = bodyRef.current
+    const targetedSection = request.targetSectionId
+      ? container.querySelector<HTMLElement>(
+          `[data-lecture-sec="${escapeAttrValue(request.targetSectionId)}"]`,
+        ) ?? null
+      : null
     const targetEl =
       (request.highlightQuestionId
         ? container.querySelector<HTMLElement>(`[data-linked-qid="${request.highlightQuestionId}"]`)
         : null) ??
       (request.targetPage
-        ? container.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`)
+        ? (targetedSection?.querySelector<HTMLElement>(
+            `[data-lecture-page="${request.targetPage}"]`,
+          ) ??
+          container.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`))
         : null) ??
-      (request.targetSectionId
-        ? container.querySelector<HTMLElement>(
-            `[data-lecture-sec="${escapeAttrValue(request.targetSectionId)}"]`,
-          )
-        : null)
+      targetedSection
 
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       targetEl.scrollIntoView({ block: 'start', behavior: 'auto' })
@@ -417,9 +421,21 @@ export function LectureDrawer({
   }
 
   function scrollToSection(sectionId: string) {
-    const el = bodyRef.current?.querySelector<HTMLElement>(
-      `[data-lecture-sec="${escapeAttrValue(sectionId)}"]`,
-    )
+    const findSection = () =>
+      bodyRef.current?.querySelector<HTMLElement>(
+        `[data-lecture-sec="${escapeAttrValue(sectionId)}"]`,
+      ) ?? null
+    let el = findSection()
+    if (!el && searchTokens.length > 0) {
+      setSearchQuery('')
+      requestAnimationFrame(() => {
+        const revealed = findSection()
+        if (revealed && typeof revealed.scrollIntoView === 'function') {
+          revealed.scrollIntoView({ block: 'start', behavior: 'smooth' })
+        }
+      })
+      return
+    }
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ block: 'start', behavior: 'smooth' })
     }
@@ -680,7 +696,7 @@ export function LectureDrawer({
           <button
             ref={closeBtnRef}
             type="button"
-            className="iconBtn lectureCloseBtn"
+            className="iconToolBtn sm lectureCloseBtn"
             aria-label="关闭讲义面板"
             onClick={onClose}
           >

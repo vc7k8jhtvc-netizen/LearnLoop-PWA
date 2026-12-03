@@ -1,3 +1,4 @@
+import type { RefObject } from 'preact'
 import { formatDurationHuman } from '../../lib/stats'
 import type { SettledRun } from '../../types'
 import { AwardIcon, ClockIcon, FlagIcon, RotateCcwIcon, SparklesIcon, TargetIcon } from '../Icons'
@@ -14,6 +15,7 @@ interface Props {
   wrongAndFlaggedCount: number
   onCopyReviewScope: (scope: 'wrong' | 'wrong_or_flagged' | 'all') => void
   onRetestWrongFromRun: (run: SettledRun) => void
+  titleRef?: RefObject<HTMLHeadingElement>
 }
 
 export function SettledOverviewCard({
@@ -24,6 +26,7 @@ export function SettledOverviewCard({
   wrongAndFlaggedCount,
   onCopyReviewScope,
   onRetestWrongFromRun,
+  titleRef,
 }: Props) {
   // Settled overview ring & 60% passing-line feedback (72/120 official exam vs scoped reference line)
   const settledRatio = settledRun.maxScore > 0 ? settledRun.totalScore / settledRun.maxScore : 0
@@ -56,6 +59,7 @@ export function SettledOverviewCard({
       className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`}
       aria-label="本轮成绩报告"
     >
+      <h2 ref={titleRef} tabIndex={-1} className="srOnly">本轮成绩报告</h2>
       <div className="settledTopRow">
         <div className="settledRingWrap">
           <svg width="92" height="92" viewBox="0 0 92 92" className="progressRingSvg" aria-hidden="true">

@@ -7,9 +7,16 @@ const FOCUSABLE_SELECTOR =
 const activeTrapStack: Array<() => void> = []
 let savedBodyOverflow: string | null = null
 
+function isVisibleFocusTarget(el: HTMLElement | null | undefined): el is HTMLElement {
+  if (!el) return false
+  const style = getComputedStyle(el)
+  if (style.display === 'none' || style.visibility === 'hidden' || el.hidden) return false
+  return el.getClientRects().length > 0
+}
+
 function getVisibleFocusableElements(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden',
+    isVisibleFocusTarget,
   )
 }
 
@@ -17,7 +24,7 @@ function isRestorableFocusTarget(el: HTMLElement | null | undefined): el is HTML
   if (!el || !el.isConnected) return false
   if (el === document.body || el === document.documentElement) return false
   if ('disabled' in el && Boolean((el as HTMLButtonElement).disabled)) return false
-  return true
+  return isVisibleFocusTarget(el)
 }
 
 export interface UseFocusTrapOptions {

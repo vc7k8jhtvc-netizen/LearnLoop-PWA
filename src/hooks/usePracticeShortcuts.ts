@@ -24,6 +24,7 @@ export interface UsePracticeShortcutsOptions {
   questionsLength: number
   displayedOptions: DisplayedOption[]
   hasSelected: boolean
+  isTimedRun: boolean
   onGoToIndex: (index: number) => void
   onToggleFlag?: () => void
   onCheckStudyAnswer: () => void
@@ -96,6 +97,21 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
           opts.onGoToIndex(opts.currentIndex + 1)
         }
         return
+      }
+
+      if (
+        !opts.isTimedRun &&
+        e.shiftKey &&
+        !opts.isRevealed &&
+        opts.hasCurrentQuestion
+      ) {
+        const keyUpper = e.key.toUpperCase()
+        const match = opts.displayedOptions.find((d) => d.displayLetter === keyUpper)
+        if (match) {
+          e.preventDefault()
+          opts.onSelectOption(match.originalId)
+          return
+        }
       }
 
       if (!opts.isRevealed && opts.hasCurrentQuestion) {

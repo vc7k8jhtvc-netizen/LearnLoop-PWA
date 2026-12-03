@@ -69,6 +69,13 @@ export function CloudSyncSettingsCard({
   const [showAdvancedRepo, setShowAdvancedRepo] = useState(false)
   const [showTokenGuide, setShowTokenGuide] = useState(false)
   const [testing, setTesting] = useState(false)
+  const testMountedRef = useRef(true)
+  useEffect(() => {
+    testMountedRef.current = true
+    return () => {
+      testMountedRef.current = false
+    }
+  }, [])
 
   function markSyncDirty(dirty: boolean) {
     syncDirtyRef.current = dirty
@@ -170,11 +177,13 @@ export function CloudSyncSettingsCard({
     setTesting(true)
     try {
       const msg = await testGitHubConnection(candidateSettings, candidateCreds)
+      if (!testMountedRef.current) return
       onNotify(`${msg}（如需生效请点击「保存配置」）`, 'success')
     } catch (err) {
+      if (!testMountedRef.current) return
       onNotify(err instanceof Error ? err.message : '连接测试失败', 'error')
     } finally {
-      setTesting(false)
+      if (testMountedRef.current) setTesting(false)
     }
   }
 

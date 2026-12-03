@@ -155,6 +155,7 @@ export function PracticeView({
 }: Props) {
   const [settledIdx, setSettledIdx] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const reportTitleRef = useRef<HTMLHeadingElement | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
   const [keyboardOpen, setKeyboardOpen] = useState(false)
@@ -243,6 +244,15 @@ export function PracticeView({
     if (!saved || saved === noteDraft.trim()) return ''
     return saved
   }, [currentQuestion, progress.questionNotes, noteDraft])
+
+  useEffect(() => {
+    if (isDesktop && drawerOpen) setDrawerOpen(false)
+  }, [drawerOpen, isDesktop])
+
+  useEffect(() => {
+    if (!isSettled || !settledRun) return
+    requestAnimationFrame(() => reportTitleRef.current?.focus())
+  }, [isSettled, settledRun])
 
   // Reset transient per-run UI state when switching runs or transitioning active -> settled
   useEffect(() => {
@@ -445,6 +455,7 @@ export function PracticeView({
     questionsLength: questions.length,
     displayedOptions,
     hasSelected: currentSelected.length > 0,
+    isTimedRun: Boolean(run.timerLimitSec && run.timerLimitSec > 0),
     onGoToIndex: goToIndex,
     onToggleFlag:
       !isSettled && activeRun && currentQuestion && onToggleFlag
@@ -575,6 +586,7 @@ export function PracticeView({
         <main ref={readingPaneRef} className="readingPane">
           {settledRun && (
             <SettledOverviewCard
+              titleRef={reportTitleRef}
               settledRun={settledRun}
               settledMixedCount={settledMixedCount}
               wrongOrSkipCount={wrongOrSkipCount}

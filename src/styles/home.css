@@ -1272,3 +1272,26 @@
 .sidePane {
   display: none;
 }
+
+.bankHeaderCard {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.kpMetaChip.adaptive {
+  border: 1px solid var(--input-border);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+}
+.kpMetaChip.adaptive.weak { color: var(--wrong); border-color: var(--wrong-border); }
+.kpMetaChip.adaptive.due { color: var(--seal); border-color: var(--brand-border); }
+.kpMetaChip.adaptive.coverage { color: var(--ink-secondary); }
+.searchInput, .archivePolicySelect { border-color: var(--input-border); }
+@media (max-width: 480px) {
+  .practiceBarInner { height: 54px; gap: 6px; padding-inline: 10px; }
+  .practiceBackBtn span { display: none; }
+  .practiceBackBtn { padding: 0 6px; }
+  .practiceBarRight { gap: 4px; }
+  .practiceBarRight .iconToolBtn.sm { width: 40px; height: 44px; }
+}

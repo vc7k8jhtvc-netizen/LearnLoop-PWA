@@ -206,3 +206,8 @@
   --note-dot: #e2b25c;
   --input-border: #7a6e5c;
 }
+
+:root[data-theme="dark"] {
+  --seal: #f08a72;
+  --wrong: #ff9e91;
+}

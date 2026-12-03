@@ -2059,6 +2059,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2021_q3_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2021年真题 第3题 原卷解析图示/对照表"
       ]
     },
     {
@@ -2947,7 +2950,10 @@
         "sectionId": "s1",
         "sectionTitle": "二、排烟系统",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第25题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 902681,
@@ -3034,7 +3040,10 @@
         "sectionId": "s3",
         "sectionTitle": "一、系统设计要求",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第27题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 902683,
@@ -3121,7 +3130,10 @@
         "sectionId": "s3",
         "sectionTitle": "第二节 建筑装修的防火要求",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第29题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 902685,
@@ -3761,6 +3773,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2021_q45_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2021年真题 第45题 原卷解析图示/对照表"
       ]
     },
     {
@@ -3970,7 +3985,10 @@
         "sectionId": "s1",
         "sectionTitle": "二、系统主要组件的设置要求",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第50题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 902706,
@@ -4295,6 +4313,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2021_q58_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2021年真题 第58题 原卷解析图示/对照表"
       ]
     },
     {
@@ -5283,7 +5304,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第82题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 902738,
@@ -5716,7 +5740,10 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2021年真题 第91题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 902747,
@@ -5760,6 +5787,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2021_q92_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2021年真题 第92题 原卷解析图示/对照表"
       ]
     },
     {
@@ -6563,7 +6593,10 @@
         "sectionId": "s1",
         "sectionTitle": "一、系统分类",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2022年真题 第10题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 902772,
@@ -8631,6 +8664,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2022_q62_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2022年真题 第62题 原卷解析图示/对照表"
       ]
     },
     {
@@ -18865,7 +18901,10 @@
         "sectionId": "s1",
         "sectionTitle": "第一节 生产的火灾危险性分类",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第4题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903066,
@@ -19897,6 +19936,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2025_q29_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2025年真题 第29题 原卷解析图示/对照表"
       ]
     },
     {
@@ -19977,7 +20019,10 @@
         "sectionId": "s1",
         "sectionTitle": "三、室外消火栓系统的设置要求",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第31题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903093,
@@ -20771,7 +20816,10 @@
         "sectionId": "s1",
         "sectionTitle": "八、系统的布线",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第50题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903112,
@@ -21019,7 +21067,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、系统的组成",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第56题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903118,
@@ -21463,7 +21514,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、灭火器的构造及使用",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第67题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903129,
@@ -21571,6 +21625,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2025_q70_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2025年真题 第70题 原卷解析图示/对照表"
       ]
     },
     {
@@ -21609,6 +21666,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2025_q71_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2025年真题 第71题 原卷解析图示/对照表"
       ]
     },
     {
@@ -21682,6 +21742,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2025_q73_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2025年真题 第73题 原卷解析图示/对照表"
       ]
     },
     {
@@ -21720,6 +21783,9 @@
       ],
       "explanationImagePaths": [
         "data/images/fire_technical/2025_q74_exp1.jpg"
+      ],
+      "explanationImageAltTexts": [
+        "2025年真题 第74题 原卷解析图示/对照表"
       ]
     },
     {
@@ -22052,7 +22118,10 @@
         "sectionId": "s3",
         "sectionTitle": "三、厂房的防火分区",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第82题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903144,
@@ -22297,7 +22366,10 @@
         "sectionId": "s1",
         "sectionTitle": "一、系统设计",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第87题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903149,
@@ -22348,7 +22420,10 @@
         "sectionId": "s2",
         "sectionTitle": "二、细水雾灭火系统的工作原理",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第88题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903150,
@@ -22588,7 +22663,10 @@
         "sectionId": "s1",
         "sectionTitle": "二、系统的性能要求",
         "matchType": "topic"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第93题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903155,
@@ -22834,7 +22912,10 @@
         "sectionId": "s1",
         "sectionTitle": "二、系统主要组件的设置要求",
         "matchType": "verbatim"
-      }
+      },
+      "explanationImageAltTexts": [
+        "2025年真题 第98题 原卷解析图示/对照表"
+      ]
     },
     {
       "id": 903160,

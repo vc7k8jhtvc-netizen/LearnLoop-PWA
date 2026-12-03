@@ -4,4 +4,4 @@ dist
 *.local
 playwright-report
 test-results
-
+coverage/

@@ -134,6 +134,8 @@ export function FullTextSearchTab({
   const lecturePacksRef = useRef(lecturePacks)
   lecturePacksRef.current = lecturePacks
   const [loadingLectures, setLoadingLectures] = useState<Record<string, boolean>>({})
+  const loadingLecturesRef = useRef(loadingLectures)
+  loadingLecturesRef.current = loadingLectures
   const [lectureErrors, setLectureErrors] = useState<Record<string, string>>({})
   const [lectureReloadNonce, setLectureReloadNonce] = useState(0)
 
@@ -215,6 +217,16 @@ export function FullTextSearchTab({
 
     return () => {
       cancelled = true
+      const pending = Object.keys(loadingLecturesRef.current).filter(
+        (code) => loadingLecturesRef.current[code],
+      )
+      if (pending.length > 0) {
+        setLoadingLectures((prev) => {
+          const next = { ...prev }
+          for (const code of pending) next[code] = false
+          return next
+        })
+      }
     }
   }, [searchTarget, targetLectureSubjects, lectureReloadNonce])
 
