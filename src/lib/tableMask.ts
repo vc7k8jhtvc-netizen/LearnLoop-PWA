@@ -3,8 +3,7 @@ export interface TableMaskSegment {
   masked: boolean
 }
 
-const PURE_NUMERIC_CELL_RE =
-  /^[≤≥＜＞<>约]?\s*\d+(?:\.\d+)?(?:\s*[~～\-—/]\s*\d+(?:\.\d+)?)?\s*(?:%|％)?$/
+const PURE_NUMERIC_CELL_RE = /^[≤≥＜＞<>约]?\s*\d+(?:\.\d+)?(?:\s*[~～\-—/]\s*\d+(?:\.\d+)?)?\s*(?:%|％)?$/
 
 const FOUR_DIGIT_YEAR_RE = /^(?:19|20)\d{2}$/
 

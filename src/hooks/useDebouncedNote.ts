@@ -71,12 +71,7 @@ export function useDebouncedNote({
     }
     setNoteDirty(false)
     if (pending.isSettled) {
-      onCommitSettledRef.current(
-        pending.runId,
-        pending.questionId,
-        pending.canonicalId,
-        pending.value,
-      )
+      onCommitSettledRef.current(pending.runId, pending.questionId, pending.canonicalId, pending.value)
     } else {
       onCommitActiveRef.current(pending.runId, pending.questionId, pending.value)
     }

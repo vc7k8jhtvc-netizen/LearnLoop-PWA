@@ -29,10 +29,7 @@ import { QuestionReadingCard } from './practice/QuestionReadingCard'
 import { ResultExplanationPanel } from './practice/ResultExplanationPanel'
 import { SettledOverviewCard } from './practice/SettledOverviewCard'
 import { SubmitSummaryModal } from './practice/SubmitSummaryModal'
-import {
-  collectPracticeReviewEntries,
-  type PracticeReviewScope,
-} from './practice/practiceReviewHelper'
+import { collectPracticeReviewEntries, type PracticeReviewScope } from './practice/practiceReviewHelper'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
 
 interface Props {
@@ -70,12 +67,7 @@ interface Props {
   onChangeIndex: (runId: string, index: number) => void
   onSubmitRun: (runId: string, finalElapsedMs?: number) => void
   onUpdateSettledReviewNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
-  onUpdateMistakeAnnotation: (
-    runId: string,
-    questionId: number,
-    reasons: MistakeReason[],
-    note: string,
-  ) => void
+  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
   onRetestWrongFromRun: (run: SettledRun) => void
   onStartRun?: (opts: StartRunOptions) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
@@ -217,7 +209,12 @@ export function PracticeView({
     settledIdx,
   })
 
-  const { noteDraft, noteDirty, handleNoteInput: commitDebouncedNoteInput, flushNote } = useDebouncedNote({
+  const {
+    noteDraft,
+    noteDirty,
+    handleNoteInput: commitDebouncedNoteInput,
+    flushNote,
+  } = useDebouncedNote({
     runId: run.id,
     questionId: currentQuestion?.id,
     canonicalId: currentQuestion?.canonicalId,
@@ -231,7 +228,7 @@ export function PracticeView({
     if (settledRun) return settledRun.items.filter((item) => item.note.trim().length > 0).length
     if (!activeRun) return 0
     return questions.reduce((count, q) => {
-      const note = q.id === currentQuestion?.id ? noteDraft : activeRun.drafts[q.id]?.note ?? ''
+      const note = q.id === currentQuestion?.id ? noteDraft : (activeRun.drafts[q.id]?.note ?? '')
       return note.trim().length > 0 ? count + 1 : count
     }, 0)
   }, [settledRun, activeRun, questions, currentQuestion?.id, noteDraft])
@@ -350,11 +347,7 @@ export function PracticeView({
     const checkRes = scoreQuestion(currentQuestion, currentSelected)
     onUpdateDraft(activeRun.id, currentQuestion.id, { revealed: true })
     cancelAutoAdvance()
-    if (
-      autoAdvanceOnCorrect &&
-      checkRes.outcome === 'correct' &&
-      currentIndex < questions.length - 1
-    ) {
+    if (autoAdvanceOnCorrect && checkRes.outcome === 'correct' && currentIndex < questions.length - 1) {
       const targetIdx = currentIndex + 1
       setAutoAdvancePending(true)
       autoAdvanceTimerRef.current = window.setTimeout(() => {
@@ -415,8 +408,7 @@ export function PracticeView({
       if (q.isolated || !q.kpIds.includes(kp.id)) return false
       const st = stats.get(q.canonicalId)
       if (mode === 'unseen') return !st || st.attemptCount === 0
-      if (mode === 'wrong')
-        return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
+      if (mode === 'wrong') return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
       return true
     })
     if (qs.length === 0) {
@@ -494,9 +486,7 @@ export function PracticeView({
     })
     const ok = await copyTextToClipboard(text)
     onNotify(
-      ok
-        ? `已复制 ${entries.length} 题 AI 复盘内容，直接粘贴给任意 AI 即可`
-        : '复制失败，请检查浏览器剪贴板权限',
+      ok ? `已复制 ${entries.length} 题 AI 复盘内容，直接粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
       ok ? 'success' : 'error',
     )
   }
@@ -637,12 +627,10 @@ export function PracticeView({
                       onOpenLecture({
                         subjectCode: pack.subject.code,
                         kpId: kp.id,
-                        targetPage: matchesRef ? ref!.page : kp.pageStart ?? undefined,
+                        targetPage: matchesRef ? ref!.page : (kp.pageStart ?? undefined),
                         targetSectionId: matchesRef ? ref!.sectionId : undefined,
                         highlightQuestionId:
-                          matchesRef && ref!.matchType === 'verbatim'
-                            ? currentQuestion.id
-                            : undefined,
+                          matchesRef && ref!.matchType === 'verbatim' ? currentQuestion.id : undefined,
                         matchType: matchesRef ? ref!.matchType : undefined,
                         triggerEl,
                       })
@@ -728,9 +716,7 @@ export function PracticeView({
         onGoToIndex={goToIndex}
         onSubmitClick={handleSubmitClick}
         onCopySingleReview={() => void copyReviewScope('single')}
-        onCopyDockSettledReview={() =>
-          void copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single')
-        }
+        onCopyDockSettledReview={() => void copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single')}
       />
 
       <SubmitSummaryModal

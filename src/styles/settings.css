@@ -136,7 +136,10 @@
   border-radius: 12px;
   background: var(--surface-soft);
   text-align: left;
-  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
 }
 
 .themeChoiceCard.active {
@@ -293,7 +296,10 @@
   background: var(--surface-soft);
   color: var(--ink);
   font-size: 14px;
-  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
 }
 
 .textInput:focus {
@@ -302,6 +308,86 @@
   outline: 2px solid transparent;
   outline-offset: 1px;
   box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.passphraseStrength {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-soft-subtle);
+  color: var(--ink-secondary);
+}
+
+.passphraseStrengthHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.passphraseStrengthHead strong {
+  font-size: 12px;
+}
+
+.passphraseStrengthTrack {
+  height: 5px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.passphraseStrengthTrack span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--wrong);
+  transition:
+    width 0.18s ease,
+    background 0.18s ease;
+}
+
+.passphraseStrength p {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.passphraseStrength.strength-2 .passphraseStrengthTrack span {
+  background: var(--omission);
+}
+
+.passphraseStrength.strength-3 .passphraseStrengthTrack span {
+  background: var(--brand);
+}
+
+.passphraseStrength.strength-4 {
+  border-color: var(--correct-border);
+  background: var(--correct-bg);
+}
+
+.passphraseStrength.strength-4 .passphraseStrengthTrack span {
+  background: var(--correct);
+}
+
+.passphraseStrength.strength-4 .passphraseStrengthHead strong {
+  color: var(--correct);
+}
+
+.passphraseRotationPanel {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+}
+
+.passphraseRotationPanel > strong {
+  color: var(--brand);
+}
+
+.rotationFieldGrid .fieldGroup {
+  margin-top: 0;
 }
 
 .checkboxRow {
@@ -860,7 +946,6 @@
   line-height: 1.65;
 }
 
-
 .emptyState strong {
   font-family: var(--font-serif);
 }
@@ -1156,7 +1241,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .fontScaleCard.active {

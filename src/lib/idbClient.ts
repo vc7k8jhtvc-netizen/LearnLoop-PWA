@@ -14,12 +14,7 @@ let dbPromise: Promise<IDBDatabase> | null = null
 export function isEnvelope<T>(raw: unknown): raw is StorageEnvelope<T> {
   if (!raw || typeof raw !== 'object') return false
   const obj = raw as Record<string, unknown>
-  return (
-    obj.__v === 1 &&
-    typeof obj.revision === 'number' &&
-    typeof obj.savedAt === 'number' &&
-    'data' in obj
-  )
+  return obj.__v === 1 && typeof obj.revision === 'number' && typeof obj.savedAt === 'number' && 'data' in obj
 }
 
 export function unwrapEnvelope<T>(raw: unknown): {

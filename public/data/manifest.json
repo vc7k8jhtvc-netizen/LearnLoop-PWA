@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-02",
+  "updatedAt": "2026-12-03",
   "subjects": [
     {
       "code": "fire_technical",
@@ -8,7 +8,7 @@
       "shortName": "技术实务",
       "exam": "一级注册消防工程师",
       "file": "data/fire_technical.json",
-      "sha": "7c1f606c6fa6",
+      "sha": "acf0c7506278",
       "questionCount": 600,
       "eligibleCount": 600,
       "kpCount": 135,
@@ -29,7 +29,7 @@
       "shortName": "综合能力",
       "exam": "一级注册消防工程师",
       "file": "data/fire_comprehensive.json",
-      "sha": "3c55f7560c4c",
+      "sha": "bea1907bb5c9",
       "questionCount": 600,
       "eligibleCount": 600,
       "kpCount": 97,

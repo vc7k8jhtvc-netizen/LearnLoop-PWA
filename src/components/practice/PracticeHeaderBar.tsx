@@ -1,20 +1,7 @@
 import type { MutableRef } from 'preact/hooks'
 import type { SyncVisualMeta } from '../../lib/autoSync'
-import type {
-  ActiveRun,
-  SettledRun,
-  SyncVisualState,
-  ThemeMode,
-} from '../../types'
-import {
-  ChevronLeftIcon,
-  CloudIcon,
-  CloudOffIcon,
-  MoonIcon,
-  RefreshIcon,
-  SparklesIcon,
-  SunIcon,
-} from '../Icons'
+import type { ActiveRun, SettledRun, SyncVisualState, ThemeMode } from '../../types'
+import { ChevronLeftIcon, CloudIcon, CloudOffIcon, MoonIcon, RefreshIcon, SparklesIcon, SunIcon } from '../Icons'
 import { PracticeTimerButton, type PracticeTimerHandle } from './PracticeTimerButton'
 import { formatScoreValue } from './SettledOverviewCard'
 
@@ -84,12 +71,7 @@ export function PracticeHeaderBar({
   return (
     <header className="practiceBar">
       <div className="practiceBarInner">
-        <button
-          type="button"
-          className="practiceBackBtn"
-          aria-label="返回"
-          onClick={onExit}
-        >
+        <button type="button" className="practiceBackBtn" aria-label="返回" onClick={onExit}>
           <ChevronLeftIcon size={18} />
           <span>返回</span>
         </button>
@@ -100,11 +82,7 @@ export function PracticeHeaderBar({
             {isSettled
               ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分`
               : `已答 ${answeredCount} / ${questionsLength} · 留空 ${unansweredCount}${flaggedCount > 0 ? ` · 存疑 ${flaggedCount}` : ''} · 笔记 ${noteCount} · ${activeRun!.mode === 'study' ? '逐题即看' : '模考交卷'}`}
-            {resolvedSyncState === 'offline_dirty'
-              ? ' · 离线暂存'
-              : !isOnline
-                ? ' · 离线'
-                : ''}
+            {resolvedSyncState === 'offline_dirty' ? ' · 离线暂存' : !isOnline ? ' · 离线' : ''}
           </span>
         </div>
 
@@ -160,12 +138,7 @@ export function PracticeHeaderBar({
             </button>
           )}
           {isSettled && wrongOrSkipCount > 0 && (
-            <button
-              type="button"
-              className="btn sm ai"
-              title="错题复盘"
-              onClick={onCopyWrongReview}
-            >
+            <button type="button" className="btn sm ai" title="错题复盘" onClick={onCopyWrongReview}>
               <SparklesIcon size={14} />
               <span className="hideOnTiny">错题复盘</span>
             </button>
@@ -179,7 +152,9 @@ export function PracticeHeaderBar({
         aria-valuemin={0}
         aria-valuemax={questionsLength}
         aria-valuenow={progressAnswered}
-        aria-valuetext={isSettled ? `本轮已结算，共 ${questionsLength} 题` : `已答 ${answeredCount} / ${questionsLength} 题`}
+        aria-valuetext={
+          isSettled ? `本轮已结算，共 ${questionsLength} 题` : `已答 ${answeredCount} / ${questionsLength} 题`
+        }
       >
         <i style={{ width: `${progressPct}%` }} />
       </div>

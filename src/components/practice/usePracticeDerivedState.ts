@@ -1,9 +1,5 @@
 import { useMemo } from 'preact/hooks'
-import {
-  classifyAnswer,
-  formatAnswerMatchLabel,
-  scoreQuestion,
-} from '../../lib/scoring'
+import { classifyAnswer, formatAnswerMatchLabel, scoreQuestion } from '../../lib/scoring'
 import { buildDisplayedOptions } from '../../lib/shuffle'
 import type {
   ActiveRun,
@@ -53,8 +49,7 @@ export function usePracticeDerivedState({
   )
 
   const rawIndex = isSettled ? settledIdx : activeRun!.currentIndex
-  const currentIndex =
-    questions.length > 0 ? Math.max(0, Math.min(rawIndex, questions.length - 1)) : 0
+  const currentIndex = questions.length > 0 ? Math.max(0, Math.min(rawIndex, questions.length - 1)) : 0
 
   const settledByQid = useMemo(() => {
     const map = new Map<number, SettledItem>()
@@ -82,53 +77,32 @@ export function usePracticeDerivedState({
   const currentSettledItem: SettledItem | undefined =
     isSettled && currentQuestion ? settledByQid.get(currentQuestion.id) : undefined
 
-  const currentSelected = isSettled
-    ? currentSettledItem?.selected ?? []
-    : currentDraft?.selected ?? []
-  const currentExcluded = isSettled ? [] : currentDraft?.excluded ?? []
-  const currentFlagged = Boolean(
-    isSettled ? currentSettledItem?.flagged : currentDraft?.flagged,
-  )
+  const currentSelected = isSettled ? (currentSettledItem?.selected ?? []) : (currentDraft?.selected ?? [])
+  const currentExcluded = isSettled ? [] : (currentDraft?.excluded ?? [])
+  const currentFlagged = Boolean(isSettled ? currentSettledItem?.flagged : currentDraft?.flagged)
   const currentStarred = Boolean(
     currentQuestion && progress.starredQuestions?.[String(currentQuestion.canonicalId)]?.starred,
   )
-  const originalSettledNote = isSettled ? currentSettledItem?.note ?? '' : ''
-  const committedNote = isSettled
-    ? currentSettledItem?.reviewNote ?? ''
-    : currentDraft?.note ?? ''
+  const originalSettledNote = isSettled ? (currentSettledItem?.note ?? '') : ''
+  const committedNote = isSettled ? (currentSettledItem?.reviewNote ?? '') : (currentDraft?.note ?? '')
 
   const isRevealed = isSettled || Boolean(activeRun?.mode === 'study' && currentDraft?.revealed)
 
   const effectiveCorrectOptionIds = useMemo(
     () =>
-      isSettled && currentSettledItem
-        ? currentSettledItem.correctOptionIds
-        : (currentQuestion?.correctOptionIds ?? []),
+      isSettled && currentSettledItem ? currentSettledItem.correctOptionIds : (currentQuestion?.correctOptionIds ?? []),
     [isSettled, currentSettledItem, currentQuestion],
   )
   const effectiveAcceptedAnswerSets = useMemo(
     () =>
-      isSettled && currentSettledItem
-        ? currentSettledItem.acceptedAnswerSets
-        : currentQuestion?.acceptedAnswerSets,
+      isSettled && currentSettledItem ? currentSettledItem.acceptedAnswerSets : currentQuestion?.acceptedAnswerSets,
     [isSettled, currentSettledItem, currentQuestion],
   )
 
   const currentMatchType = useMemo(() => {
     if (!currentQuestion || !isRevealed) return null
-    return classifyAnswer(
-      currentQuestion.type,
-      currentSelected,
-      effectiveCorrectOptionIds,
-      effectiveAcceptedAnswerSets,
-    )
-  }, [
-    currentQuestion,
-    isRevealed,
-    currentSelected,
-    effectiveCorrectOptionIds,
-    effectiveAcceptedAnswerSets,
-  ])
+    return classifyAnswer(currentQuestion.type, currentSelected, effectiveCorrectOptionIds, effectiveAcceptedAnswerSets)
+  }, [currentQuestion, isRevealed, currentSelected, effectiveCorrectOptionIds, effectiveAcceptedAnswerSets])
 
   const currentScore = useMemo(() => {
     if (!currentQuestion || !isRevealed) return null
@@ -176,12 +150,7 @@ export function usePracticeDerivedState({
     return settledRun.items.reduce((count, item) => {
       const question = qById.get(item.questionId)
       if (!question) return count
-      return classifyAnswer(
-        question.type,
-        item.selected,
-        item.correctOptionIds,
-        item.acceptedAnswerSets,
-      ) === 'mixed'
+      return classifyAnswer(question.type, item.selected, item.correctOptionIds, item.acceptedAnswerSets) === 'mixed'
         ? count + 1
         : count
     }, 0)
@@ -192,18 +161,14 @@ export function usePracticeDerivedState({
     return settledRun.items.filter((it) => it.outcome !== 'correct' || Boolean(it.flagged)).length
   }, [settledRun])
 
-  const wrongOrSkipCount = settledRun
-    ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount
-    : 0
+  const wrongOrSkipCount = settledRun ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount : 0
   const progressAnswered = isSettled ? questions.length : answeredCount
   const progressPct = questions.length > 0 ? Math.round((progressAnswered / questions.length) * 100) : 0
   const qStat = currentQuestion ? stats.get(currentQuestion.canonicalId) : undefined
   const linkedKps = useMemo(
     () =>
       currentQuestion
-        ? currentQuestion.kpIds
-            .map((id) => kpById.get(id))
-            .filter((k): k is NonNullable<typeof k> => Boolean(k))
+        ? currentQuestion.kpIds.map((id) => kpById.get(id)).filter((k): k is NonNullable<typeof k> => Boolean(k))
         : [],
     [currentQuestion, kpById],
   )

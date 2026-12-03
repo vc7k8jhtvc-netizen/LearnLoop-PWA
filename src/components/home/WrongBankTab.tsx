@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { resolveQuestionLectureLink } from '../../lib/lectureLink'
-import {
-  formatMistakeReasons,
-  getMistakeReasonLabel,
-  MISTAKE_REASON_OPTIONS,
-} from '../../lib/mistakeAnnotations'
+import { formatMistakeReasons, getMistakeReasonLabel, MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import { sliceReviewBatch } from '../../lib/prompt'
 import type {
   CanonicalQuestionStat,
@@ -17,23 +13,10 @@ import type {
   SubjectPack,
 } from '../../types'
 import type { LectureOpenRequest } from '../LectureDrawer'
-import {
-  AlertTriangleIcon,
-  BookOpenIcon,
-  EditNoteIcon,
-  PlayIcon,
-  SparklesIcon,
-  StarIcon,
-} from '../Icons'
+import { AlertTriangleIcon, BookOpenIcon, EditNoteIcon, PlayIcon, SparklesIcon, StarIcon } from '../Icons'
 
 export type BankFilterMode =
-  | 'current_wrong'
-  | 'due_review'
-  | 'all_wrong'
-  | 'wrong_only'
-  | 'omission_only'
-  | 'with_notes'
-  | 'starred'
+  'current_wrong' | 'due_review' | 'all_wrong' | 'wrong_only' | 'omission_only' | 'with_notes' | 'starred'
 
 type WrongSubFilterMode = Exclude<BankFilterMode, 'with_notes' | 'starred'>
 
@@ -99,10 +82,7 @@ export function WrongBankTab({
     isWrongSubFilter(bankFilter) ? bankFilter : 'current_wrong',
   )
 
-  const kpById = useMemo(
-    () => new Map(pack.knowledgePoints.map((kp) => [kp.id, kp])),
-    [pack],
-  )
+  const kpById = useMemo(() => new Map(pack.knowledgePoints.map((kp) => [kp.id, kp])), [pack])
 
   useEffect(() => {
     setVisibleLimit(60)
@@ -131,9 +111,7 @@ export function WrongBankTab({
           return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
         case 'due_review':
           return Boolean(
-            st &&
-              (st.reviewStage === 'wrong' ||
-                (st.reviewStage === 'consolidating' && st.isDueForReview)),
+            st && (st.reviewStage === 'wrong' || (st.reviewStage === 'consolidating' && st.isDueForReview)),
           )
         case 'all_wrong':
           return Boolean(st && (st.hasWrong || st.hasOmission))
@@ -166,9 +144,7 @@ export function WrongBankTab({
   }, [baseBankQuestions, mistakeAnnotations])
 
   const activeReasonFilter: MistakeReason | 'all' =
-    reasonFilter !== 'all' && availableReasonCounts.some((item) => item.value === reasonFilter)
-      ? reasonFilter
-      : 'all'
+    reasonFilter !== 'all' && availableReasonCounts.some((item) => item.value === reasonFilter) ? reasonFilter : 'all'
 
   const bankQuestions = useMemo(() => {
     if (activeReasonFilter === 'all' || !mistakeAnnotations) return baseBankQuestions
@@ -190,8 +166,7 @@ export function WrongBankTab({
       with_notes: '笔记题回顾',
       starred: '收藏夹专项',
     }
-    const reasonSuffix =
-      activeReasonFilter !== 'all' ? ` · ${getMistakeReasonLabel(activeReasonFilter)}` : ''
+    const reasonSuffix = activeReasonFilter !== 'all' ? ` · ${getMistakeReasonLabel(activeReasonFilter)}` : ''
     onStartRun({
       subjectCode: pack.subject.code,
       title: `${labelMap[bankFilter]}${reasonSuffix}${limit && bankQuestions.length > limit ? `（前 ${limit} 题）` : ''}`,
@@ -204,9 +179,7 @@ export function WrongBankTab({
   async function handleCopyBankReview(batchIndex = 0) {
     const sliced = sliceReviewBatch(bankQuestions, batchIndex, 30)
     const runTitle =
-      activeReasonFilter !== 'all'
-        ? `错题与笔记集 · ${getMistakeReasonLabel(activeReasonFilter)}`
-        : '错题与笔记集'
+      activeReasonFilter !== 'all' ? `错题与笔记集 · ${getMistakeReasonLabel(activeReasonFilter)}` : '错题与笔记集'
     await onCopyQuestionsForReview(bankQuestions, runTitle, sliced.scopeLabel, {
       batchIndex,
       targetPack: pack,
@@ -305,20 +278,12 @@ export function WrongBankTab({
             <span>全部重练（{bankQuestions.length} 题）</span>
           </button>
           {bankQuestions.length > 10 && (
-            <button
-              type="button"
-              className="btn sm soft"
-              onClick={() => startBankPractice(10)}
-            >
+            <button type="button" className="btn sm soft" onClick={() => startBankPractice(10)}>
               先练 10 题
             </button>
           )}
           {bankQuestions.length > 20 && (
-            <button
-              type="button"
-              className="btn sm soft"
-              onClick={() => startBankPractice(20)}
-            >
+            <button type="button" className="btn sm soft" onClick={() => startBankPractice(20)}>
               先练 20 题
             </button>
           )}
@@ -338,12 +303,7 @@ export function WrongBankTab({
             {Array.from({ length: totalBatches }, (_, idx) => {
               const info = sliceReviewBatch(bankQuestions, idx, 30)
               return (
-                <button
-                  key={idx}
-                  type="button"
-                  className="btn sm soft"
-                  onClick={() => handleCopyBankReview(idx)}
-                >
+                <button key={idx} type="button" className="btn sm soft" onClick={() => handleCopyBankReview(idx)}>
                   第 {idx + 1} 批（{info.start}–{info.end}）
                 </button>
               )
@@ -363,25 +323,19 @@ export function WrongBankTab({
               const st = stats.get(q.canonicalId)
               const note = questionNotes[String(q.canonicalId)]?.text?.trim()
               const annotation = mistakeAnnotations?.get(q.canonicalId)
-              const annotationReasonsLabel = annotation
-                ? formatMistakeReasons(annotation.reasons)
-                : ''
+              const annotationReasonsLabel = annotation ? formatMistakeReasons(annotation.reasons) : ''
               const isStarred = Boolean(starredQuestions?.[String(q.canonicalId)]?.starred)
               const lectureLink = onOpenLecture ? resolveQuestionLectureLink(q, kpById) : null
               return (
                 <article key={q.id} className="bankItem">
                   <div className="bankItemHead">
                     <div className="bankHeadLeft">
-                      <span
-                        className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}
-                      >
+                      <span className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}>
                         {q.type === 'multiple_choice' ? '多选' : '单选'}
                       </span>
                       <span className="bankSource">{q.sourceLabel}</span>
                       {st?.reviewStage === 'consolidating' && (
-                        <span className="bankReviewStatusTag">
-                          {st.isDueForReview ? '到期二刷' : '巩固期'}
-                        </span>
+                        <span className="bankReviewStatusTag">{st.isDueForReview ? '到期二刷' : '巩固期'}</span>
                       )}
                       {st?.reviewStage === 'mastered' && (
                         <span className="bankReviewStatusTag mastered">已连对掌握</span>
@@ -402,9 +356,7 @@ export function WrongBankTab({
                         {annotationReasonsLabel && (
                           <strong className="bankMistakeReasons">{annotationReasonsLabel}</strong>
                         )}
-                        {annotation.note && (
-                          <span className="bankMistakeNote">{annotation.note}</span>
-                        )}
+                        {annotation.note && <span className="bankMistakeNote">{annotation.note}</span>}
                       </div>
                     </div>
                   )}
@@ -474,11 +426,7 @@ export function WrongBankTab({
           </div>
           {bankQuestions.length > visibleLimit && (
             <div className="loadMoreWrap">
-              <button
-                type="button"
-                className="btn sm soft"
-                onClick={() => setVisibleLimit((v) => v + 60)}
-              >
+              <button type="button" className="btn sm soft" onClick={() => setVisibleLimit((v) => v + 60)}>
                 加载更多（还有 {bankQuestions.length - visibleLimit} 题）
               </button>
             </div>

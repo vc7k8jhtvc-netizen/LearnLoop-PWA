@@ -76,9 +76,7 @@ export function App() {
   const [hydrated, setHydrated] = useState(false)
 
   const { route, routeRef, navigateRoute } = useHashRoute()
-  const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'success' | 'error' } | null>(
-    null,
-  )
+  const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'success' | 'error' } | null>(null)
 
   const toastTimerRef = useRef<number | null>(null)
   const hydratedRef = useRef(hydrated)
@@ -114,14 +112,11 @@ export function App() {
     document.documentElement.dataset.fontScale = settings.fontScale ?? 'normal'
   }, [settings.fontScale])
 
-  const notify = useCallback(
-    (msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
-      setToast({ msg, tone })
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-      toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs)
-    },
-    [],
-  )
+  const notify = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
+    setToast({ msg, tone })
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -271,11 +266,7 @@ export function App() {
         setSwUpdateDismissed(false)
       } else if (next.state === 'failed' && notifiedSwFailureRef.current !== next.reason) {
         notifiedSwFailureRef.current = next.reason
-        notify(
-          '离线缓存不可用：当前仍可在线刷题，但断网后无法离线使用（详情见设置）',
-          'error',
-          6000,
-        )
+        notify('离线缓存不可用：当前仍可在线刷题，但断网后无法离线使用（详情见设置）', 'error', 6000)
       } else if (next.state === 'registered') {
         notifiedSwFailureRef.current = null
       }
@@ -451,8 +442,7 @@ export function App() {
 
   const handleNavigateToPractice = useCallback(
     (runId: string, settled: boolean) => {
-      const isSettlingSameRun =
-        routeRef.current.view === 'practice' && routeRef.current.runId === runId && settled
+      const isSettlingSameRun = routeRef.current.view === 'practice' && routeRef.current.runId === runId && settled
       navigateRoute({ view: 'practice', runId, settled }, { replace: isSettlingSameRun })
     },
     [navigateRoute],
@@ -475,6 +465,7 @@ export function App() {
     handleRetestWrongFromRun,
     handleUpdatePromptTemplate,
     handleImportProgress,
+    handleRestoreHistoryArchive,
     handleClearLearningRecords,
     handleArchiveSettledRuns,
   } = useProgressActions({
@@ -497,11 +488,7 @@ export function App() {
         if (isOnline) {
           await runSync(false, false, 0, undefined, { clearOptions: options })
         } else {
-          notify(
-            '已清除本机学习记录；当前离线，恢复联网后将自动同步清除云端对应记录',
-            'info',
-            4500,
-          )
+          notify('已清除本机学习记录；当前离线，恢复联网后将自动同步清除云端对应记录', 'info', 4500)
         }
         return
       }
@@ -511,14 +498,7 @@ export function App() {
         notify('当前暂无可清除的学习记录', 'info')
       }
     },
-    [
-      handleClearLearningRecords,
-      isOnline,
-      notify,
-      registerPendingCloudClear,
-      runSync,
-      syncConnected,
-    ],
+    [handleClearLearningRecords, isOnline, notify, registerPendingCloudClear, runSync, syncConnected],
   )
 
   const [statsNowMs, setStatsNowMs] = useState(() => Date.now())
@@ -560,8 +540,7 @@ export function App() {
     Object.prototype.hasOwnProperty.call(progress.settledRuns, route.runId)
       ? progress.settledRuns[route.runId]
       : undefined
-  const practiceSubjectCode =
-    practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? currentSubjectCode
+  const practiceSubjectCode = practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? currentSubjectCode
   const practicePack = packs[practiceSubjectCode] ?? null
   const practiceStats = statsBySubject[practiceSubjectCode] ?? EMPTY_STATS
 
@@ -715,8 +694,7 @@ export function App() {
 
     const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
     const missingPackMsg = packErrors[practiceSubjectCode] ?? null
-    const loadingPracticePack =
-      !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
+    const loadingPracticePack = !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
 
     return (
       <>
@@ -731,20 +709,12 @@ export function App() {
             </p>
             <div className="errorStateActions">
               {hasRun && !practicePack && !loadingPracticePack && (
-                <button
-                  type="button"
-                  className="btn soft"
-                  onClick={() => handleRetrySubject(practiceSubjectCode)}
-                >
+                <button type="button" className="btn soft" onClick={() => handleRetrySubject(practiceSubjectCode)}>
                   <RefreshIcon size={15} />
                   <span>重新加载题库</span>
                 </button>
               )}
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => navigateRoute({ view: 'home' })}
-              >
+              <button type="button" className="btn primary" onClick={() => navigateRoute({ view: 'home' })}>
                 返回学习主页
               </button>
             </div>
@@ -772,10 +742,7 @@ export function App() {
       />
 
       {swStatus.state === 'update_available' && !swUpdateDismissed && (
-        <AppUpdateBanner
-          onApply={handleApplySwUpdate}
-          onDismiss={() => setSwUpdateDismissed(true)}
-        />
+        <AppUpdateBanner onApply={handleApplySwUpdate} onDismiss={() => setSwUpdateDismissed(true)} />
       )}
 
       {!hydrated ? (
@@ -792,11 +759,7 @@ export function App() {
                 <RefreshIcon size={15} />
                 <span>重新加载题库</span>
               </button>
-              <button
-                type="button"
-                className="btn soft"
-                onClick={() => navigateRoute({ view: 'settings' })}
-              >
+              <button type="button" className="btn soft" onClick={() => navigateRoute({ view: 'settings' })}>
                 前往设置导出本地备份
               </button>
             </div>
@@ -861,6 +824,7 @@ export function App() {
           onSyncNow={() => void runSync(false)}
           onUpdatePromptTemplate={handleUpdatePromptTemplate}
           onImportProgress={handleImportProgress}
+          onRestoreHistoryArchive={handleRestoreHistoryArchive}
           onClearProgress={handleClearProgress}
           onArchiveSettledRuns={handleArchiveSettledRuns}
           onNotify={notify}

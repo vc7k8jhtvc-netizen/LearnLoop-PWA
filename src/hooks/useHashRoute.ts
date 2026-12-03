@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 export type AppRoute =
-  | { view: 'home' }
-  | { view: 'history' }
-  | { view: 'settings' }
-  | { view: 'practice'; runId: string; settled: boolean }
+  { view: 'home' } | { view: 'history' } | { view: 'settings' } | { view: 'practice'; runId: string; settled: boolean }
 
 export function routeToHash(route: AppRoute): string {
   if (route.view === 'history') return '#/history'

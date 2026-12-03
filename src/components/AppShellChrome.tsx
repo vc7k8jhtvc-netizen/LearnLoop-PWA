@@ -47,11 +47,7 @@ export function AppTopBar({
   return (
     <header className="topbar">
       <div className="topbarInner">
-        <button
-          type="button"
-          className="brandBtn"
-          onClick={() => onNavigate({ view: 'home' })}
-        >
+        <button type="button" className="brandBtn" onClick={() => onNavigate({ view: 'home' })}>
           <span className="brandMark" aria-hidden="true">
             <BrandLogoIcon size={20} />
           </span>

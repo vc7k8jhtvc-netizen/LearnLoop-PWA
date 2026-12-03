@@ -35,7 +35,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -47,11 +47,17 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
       - name: Validate question banks
         run: npm run data:check
 
-      - name: Run unit tests
-        run: npm test
+      - name: Run unit tests with coverage thresholds
+        run: npm run test:coverage
 
       - name: Build PWA
         run: npx vite build
@@ -84,6 +90,17 @@ jobs:
 
       - name: Run E2E and accessibility tests
         run: npm run test:e2e
+
+      - name: Upload Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-diagnostics-${{ github.run_attempt }}
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

@@ -2,11 +2,7 @@
  * Triggers a text or JSON file download with Safari/iOS-safe DOM attachment
  * and deferred Blob URL revocation so asynchronous reads are never aborted.
  */
-export function downloadTextFile(
-  filename: string,
-  content: string,
-  mimeType = 'text/plain;charset=utf-8',
-): void {
+export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
   const safeName =
     filename
       .trim()

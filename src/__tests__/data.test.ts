@@ -25,9 +25,7 @@ describe('question bank and manifest integrity', () => {
       const packRel = subject.file.replace(/^data\//, '')
       const packPath = path.join(DATA_DIR, packRel)
       const rawBytes = fs.readFileSync(packPath)
-      expect(rawBytes.includes(0x0d), `${subject.code} must use LF line endings on disk`).toBe(
-        false,
-      )
+      expect(rawBytes.includes(0x0d), `${subject.code} must use LF line endings on disk`).toBe(false)
       const normalizedBytes = normalizeLineEndingsToLfBytes(rawBytes)
       const actualSha = crypto.createHash('sha256').update(normalizedBytes).digest('hex').slice(0, 12)
       expect(actualSha, `${subject.code} SHA mismatch`).toBe(subject.sha)
@@ -142,8 +140,8 @@ describe('question bank and manifest integrity', () => {
         if (mentionsMissingTable && !q.explanation.includes('| --- |')) {
           const hasFallback = Boolean(
             q.notice ||
-              (q.imagePaths && q.imagePaths.length > 0) ||
-              (q.explanationImagePaths && q.explanationImagePaths.length > 0),
+            (q.imagePaths && q.imagePaths.length > 0) ||
+            (q.explanationImagePaths && q.explanationImagePaths.length > 0),
           )
           expect(hasFallback, `question ${q.id} references table without table/image/notice`).toBe(true)
         }
@@ -154,9 +152,7 @@ describe('question bank and manifest integrity', () => {
   })
 
   it('guards deep-audit source fixes and limits unresolved notices to historical-standard cases', () => {
-    const manifest = validateManifest(
-      JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')),
-    )
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
     const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
     for (const subject of manifest.subjects) {
       const pack = validateSubjectPack(
@@ -167,9 +163,7 @@ describe('question bank and manifest integrity', () => {
     }
 
     const technical = new Map(packs.get('fire_technical')!.questions.map((q) => [q.id, q]))
-    const comprehensive = new Map(
-      packs.get('fire_comprehensive')!.questions.map((q) => [q.id, q]),
-    )
+    const comprehensive = new Map(packs.get('fire_comprehensive')!.questions.map((q) => [q.id, q]))
 
     expect(technical.get(902804)?.stem).toContain('L/(min·m²)')
     expect(technical.get(902867)?.stem).toContain('0.16m²/m³')
@@ -182,14 +176,10 @@ describe('question bank and manifest integrity', () => {
     expect(technical.get(903126)?.options.find((o) => o.id === 'B')?.text).toContain('(min·㎡)')
 
     expect(comprehensive.get(903170)?.stem).toContain('3200m²')
-    expect(comprehensive.get(903178)?.options.find((o) => o.id === 'D')?.text).toBe(
-      '演练的最佳顺序建议',
-    )
+    expect(comprehensive.get(903178)?.options.find((o) => o.id === 'D')?.text).toBe('演练的最佳顺序建议')
     expect(comprehensive.get(903179)?.stem).toContain('950m²')
     expect(comprehensive.get(903211)?.stem).toContain('20000m²')
-    expect(comprehensive.get(903211)?.options.find((o) => o.id === 'D')?.text).toContain(
-      '75m²',
-    )
+    expect(comprehensive.get(903211)?.options.find((o) => o.id === 'D')?.text).toContain('75m²')
     expect(comprehensive.get(903212)?.stem).toContain('2000m²')
     expect(comprehensive.get(903444)?.stem).toContain('3500m²')
     expect(comprehensive.get(903516)?.explanation).toContain('GFC是钢质防火窗')
@@ -212,9 +202,10 @@ describe('question bank and manifest integrity', () => {
         expect(q.explanation.trim(), `${pack.subject.code} ${q.id} explanation suffix`).not.toMatch(/[，,；;、：:]$/)
         const texts = [q.stem, q.explanation, ...q.options.map((o) => o.text)]
         for (const fragment of bannedFragments) {
-          expect(texts.some((text) => fragment.test(text)), `${pack.subject.code} ${q.id}`).toBe(
-            false,
-          )
+          expect(
+            texts.some((text) => fragment.test(text)),
+            `${pack.subject.code} ${q.id}`,
+          ).toBe(false)
         }
       }
     }
@@ -240,16 +231,12 @@ describe('question bank and manifest integrity', () => {
     for (const sub of manifest.subjects) {
       const isolatedCount = sub.questionCount - sub.eligibleCount
       const expectedSummary = `《${sub.name}》（${sub.questionCount} 题，${sub.eligibleCount} 可出题 / ${isolatedCount} 题隔离，${sub.kpCount} 讲义考点）`
-      expect(readmeText, `README.md missing synced summary for ${sub.code}`).toContain(
-        expectedSummary,
-      )
+      expect(readmeText, `README.md missing synced summary for ${sub.code}`).toContain(expectedSummary)
     }
   })
 
   it('verifies 2026 lecture packs SHA/LF/schema and pinpoint question lectureRef linkage', () => {
-    const manifest = validateManifest(
-      JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')),
-    )
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
     const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
 
     for (const sub of manifest.subjects) {
@@ -266,10 +253,7 @@ describe('question bank and manifest integrity', () => {
       expect(actualSha, `${sub.code} lectureSha mismatch`).toBe(sub.lectureSha)
 
       const lecturePack = validateLecturePack(JSON.parse(rawBytes.toString('utf-8')), sub.code)
-      const pack = validateSubjectPack(
-        JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, sub.file), 'utf-8')),
-        sub,
-      )
+      const pack = validateSubjectPack(JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, sub.file), 'utf-8')), sub)
       packs.set(sub.code, pack)
 
       const lectureByKpId = new Map(lecturePack.lectures.map((l) => [l.kpId, l]))
@@ -313,7 +297,8 @@ describe('question bank and manifest integrity', () => {
     expect(tech.get(903671)?.kpIds).toEqual([704])
     expect(tech.get(903671)?.lectureRef?.page).toBe(95)
     expect(
-      packs.get('fire_technical')!.knowledgePoints.find((kp) => kp.code === 'fire_technical.lecture2026.lesson097')?.title,
+      packs.get('fire_technical')!.knowledgePoints.find((kp) => kp.code === 'fire_technical.lecture2026.lesson097')
+        ?.title,
     ).toBe('第97讲 消防应急照明和疏散指示系统的分类、组成、工作原理及产品性能要求')
 
     expect(comp.get(903171)?.kpIds).toEqual([601])

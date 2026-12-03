@@ -1,9 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import {
-  formatMistakeReasons,
-  hasMistakeAnnotationContent,
-  MISTAKE_REASON_OPTIONS,
-} from '../../lib/mistakeAnnotations'
+import { formatMistakeReasons, hasMistakeAnnotationContent, MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import type { MistakeAnnotation, MistakeReason } from '../../types'
 
 interface Props {
@@ -26,9 +22,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
   }
 
   function toggleReason(reason: MistakeReason) {
-    const nextReasons = reasons.includes(reason)
-      ? reasons.filter((item) => item !== reason)
-      : [...reasons, reason]
+    const nextReasons = reasons.includes(reason) ? reasons.filter((item) => item !== reason) : [...reasons, reason]
     setReasons(nextReasons)
     save(nextReasons, note)
   }

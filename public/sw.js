@@ -154,6 +154,25 @@ async function precacheMediaAssets() {
   )
 }
 
+function shouldAutoPrecacheMedia() {
+  const connection = self.navigator && self.navigator.connection
+  const mobileUserAgent =
+    typeof self.navigator?.userAgent === 'string' && /Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator.userAgent)
+
+  // When the Network Information API is unavailable, keep mobile first visits light and
+  // let images populate on demand. Desktop/unknown environments retain full offline media.
+  if (!connection) return !mobileUserAgent
+  if (connection.saveData) return false
+  if (connection.type === 'cellular' || connection.type === 'none') return false
+  if (['slow-2g', '2g', '3g'].includes(connection.effectiveType)) return false
+  return true
+}
+
+async function maybePrecacheMediaAssets() {
+  if (!shouldAutoPrecacheMedia()) return
+  await precacheMediaAssets()
+}
+
 self.addEventListener('message', (event) => {
   const data = event.data
   if (!data || typeof data !== 'object') return
@@ -195,17 +214,13 @@ self.addEventListener('activate', (event) => {
         Promise.all(
           keys
             .filter(
-              (k) =>
-                k.startsWith(CACHE_PREFIX) &&
-                k !== CACHE_NAME &&
-                k !== DATA_CACHE_NAME &&
-                k !== MEDIA_CACHE_NAME,
+              (k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME && k !== MEDIA_CACHE_NAME,
             )
             .map((k) => caches.delete(k)),
         ),
       )
       .then(() => self.clients.claim())
-      .then(() => precacheMediaAssets()),
+      .then(() => maybePrecacheMediaAssets()),
   )
 })
 
@@ -257,9 +272,7 @@ self.addEventListener('fetch', (event) => {
             .then((res) => {
               if (isCacheableResponse(res)) {
                 const clone = res.clone()
-                event.waitUntil(
-                  cache.put(request, clone).then(() => trimMediaCache(cache)),
-                )
+                event.waitUntil(cache.put(request, clone).then(() => trimMediaCache(cache)))
               }
               return res
             })

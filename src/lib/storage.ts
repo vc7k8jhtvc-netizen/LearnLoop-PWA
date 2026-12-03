@@ -23,11 +23,7 @@ import {
   withDbRetry,
   writeLocalStorageRaw,
 } from './idbClient'
-import {
-  createEmptyProgress,
-  mergeProgress,
-  sanitizeProgressWithReport,
-} from './merge'
+import { createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from './merge'
 
 export { parseImportedBackupWithReport }
 
@@ -154,9 +150,7 @@ function cancelPendingProgressWrites(): void {
   }
 }
 
-export function subscribeProgressChanges(
-  onExternalChange: (kind: ProgressChangeKind) => void,
-): () => void {
+export function subscribeProgressChanges(onExternalChange: (kind: ProgressChangeKind) => void): () => void {
   const cleanups: Array<() => void> = []
   if (typeof BroadcastChannel !== 'undefined') {
     try {
@@ -283,10 +277,7 @@ async function idbPutProgressMerged(
                 mergedExternal = true
               }
             }
-            const finalRevision = Math.max(
-              existingUnwrapped ? existingUnwrapped.revision + 1 : 0,
-              minNextRev,
-            )
+            const finalRevision = Math.max(existingUnwrapped ? existingUnwrapped.revision + 1 : 0, minNextRev)
             const savedAt = Date.now()
             const envelope: StorageEnvelope<SyncableProgress> = {
               __v: 1,
@@ -360,9 +351,7 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
         ? obj.githubPath.trim()
         : DEFAULT_LOCAL_SETTINGS.githubPath,
     autoSyncOnSubmit:
-      typeof obj.autoSyncOnSubmit === 'boolean'
-        ? obj.autoSyncOnSubmit
-        : DEFAULT_LOCAL_SETTINGS.autoSyncOnSubmit,
+      typeof obj.autoSyncOnSubmit === 'boolean' ? obj.autoSyncOnSubmit : DEFAULT_LOCAL_SETTINGS.autoSyncOnSubmit,
     defaultMode,
     theme,
     ...(fontScale ? { fontScale } : {}),
@@ -506,9 +495,7 @@ async function flushWriteQueue(): Promise<void> {
     while (pendingWrites.size > 0) {
       const entries = Array.from(pendingWrites.entries())
       pendingWrites.clear()
-      if (
-        entries.some(([k, b]) => k === PROGRESS_KEY && b[b.length - 1]?.value !== DELETE_SENTINEL)
-      ) {
+      if (entries.some(([k, b]) => k === PROGRESS_KEY && b[b.length - 1]?.value !== DELETE_SENTINEL)) {
         progressWriteInFlight = true
       }
       for (const [key, batch] of entries) {
@@ -590,16 +577,10 @@ async function flushWriteQueue(): Promise<void> {
           } else {
             if (!idbSaved) {
               const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
-              if (
-                existingLocal &&
-                (!hasApplied || existingLocal.revision > baseAppliedRev)
-              ) {
+              if (existingLocal && (!hasApplied || existingLocal.revision > baseAppliedRev)) {
                 const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
                 if (existingLocalProgress) {
-                  effectiveValue = mergeProgress(
-                    existingLocalProgress,
-                    effectiveValue as SyncableProgress,
-                  )
+                  effectiveValue = mergeProgress(existingLocalProgress, effectiveValue as SyncableProgress)
                   mergedExternal = true
                 }
                 revision = Math.max(existingLocal.revision + 1, revision)
@@ -677,9 +658,7 @@ async function flushWriteQueue(): Promise<void> {
 
         if (!succeeded) {
           const detail =
-            idbError instanceof Error && idbError.message !== 'IndexedDB unavailable'
-              ? `：${idbError.message}`
-              : ''
+            idbError instanceof Error && idbError.message !== 'IndexedDB unavailable' ? `：${idbError.message}` : ''
           const err = new Error(
             key === SYNC_CREDS_KEY
               ? `当前浏览器环境不支持或禁止访问 IndexedDB，无法在本机持久化同步密钥${detail}`
@@ -800,10 +779,7 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
   let mergedExternal = false
   const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
   let nextRevision = bumpRevision(PROGRESS_KEY)
-  if (
-    existingLocal &&
-    (!hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)
-  ) {
+  if (existingLocal && (!hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)) {
     const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
     if (existingLocalProgress) {
       effectiveProgress = mergeProgress(existingLocalProgress, progress)
@@ -819,12 +795,7 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
     data: effectiveProgress,
   }
   const ok = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
-  if (
-    ok &&
-    !mergedExternal &&
-    hasAppliedProgressRevision &&
-    prevObservedRev <= appliedProgressRevision
-  ) {
+  if (ok && !mergedExternal && hasAppliedProgressRevision && prevObservedRev <= appliedProgressRevision) {
     appliedProgressRevision = nextRevision
   }
   return ok
@@ -963,12 +934,9 @@ export async function loadSettings(): Promise<LocalSettings> {
     const unwrapped = unwrapEnvelope<Record<string, unknown>>(idbRaw)
     if (unwrapped) {
       const rawObj = unwrapped.data
-      const legacyToken =
-        rawObj && typeof rawObj.githubToken === 'string' ? rawObj.githubToken.trim() : ''
+      const legacyToken = rawObj && typeof rawObj.githubToken === 'string' ? rawObj.githubToken.trim() : ''
       const hasLegacySecrets =
-        rawObj &&
-        typeof rawObj === 'object' &&
-        ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
+        rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
 
       let migratedOk = true
       if (legacyToken) {
@@ -1005,11 +973,7 @@ export async function loadSettings(): Promise<LocalSettings> {
   if (prefsUnwrapped) {
     const rawObj = prefsUnwrapped.data
     const cleanLocal = sanitizeSettingsForStorage(rawObj)
-    if (
-      rawObj &&
-      typeof rawObj === 'object' &&
-      ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
-    ) {
+    if (rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)) {
       localNeedsScrub = true
     }
     candidates.push({

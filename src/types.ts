@@ -143,14 +143,7 @@ export interface MistakeAnnotation {
   note: string
   updatedAt: number
 }
-export type SyncVisualState =
-  | 'disconnected'
-  | 'syncing'
-  | 'offline_dirty'
-  | 'offline'
-  | 'error'
-  | 'pending'
-  | 'synced'
+export type SyncVisualState = 'disconnected' | 'syncing' | 'offline_dirty' | 'offline' | 'error' | 'pending' | 'synced'
 
 export interface DraftItem {
   selected: string[]
@@ -243,6 +236,8 @@ export interface SyncableProgress {
   activeRuns: Record<string, ActiveRun>
   settledRuns: Record<string, SettledRun>
   deletedRunIds: Record<string, number>
+  /** Explicit archive-restoration timestamps used to outrank older deletion tombstones. */
+  restoredRunIds?: Record<string, number>
   questionNotes: Record<string, QuestionNoteRecord>
   starredQuestions?: Record<string, StarredQuestionRecord>
   promptTemplate?: {
@@ -301,13 +296,7 @@ export interface CanonicalQuestionStat {
   hasOmission: boolean
 }
 
-
-export type KnowledgePointAdaptiveStage =
-  | 'unseen'
-  | 'weak'
-  | 'due'
-  | 'insufficient'
-  | 'stable'
+export type KnowledgePointAdaptiveStage = 'unseen' | 'weak' | 'due' | 'insufficient' | 'stable'
 
 export interface KnowledgePointAdaptiveStat {
   kpId: number

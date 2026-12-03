@@ -125,9 +125,7 @@ export function searchQuestions(opts: {
     const optionsLower = includeStemOptions
       ? (indexed?.optionsLower ?? q.options.map((o) => o.text.toLowerCase()).join('\n'))
       : ''
-    const explanationLower = includeExplanation
-      ? (indexed?.explanationLower ?? q.explanation.toLowerCase())
-      : ''
+    const explanationLower = includeExplanation ? (indexed?.explanationLower ?? q.explanation.toLowerCase()) : ''
     const noteLower = includeNotes ? noteText.toLowerCase() : ''
 
     if (
@@ -147,8 +145,7 @@ export function searchQuestions(opts: {
     const stemHit = includeStemOptions && tokens.some((tok) => stemLower.includes(tok))
     const optionsHit = includeStemOptions && tokens.some((tok) => optionsLower.includes(tok))
     const noteHit = includeNotes && tokens.some((tok) => noteLower.includes(tok))
-    const explanationHit =
-      includeExplanation && tokens.some((tok) => explanationLower.includes(tok))
+    const explanationHit = includeExplanation && tokens.some((tok) => explanationLower.includes(tok))
 
     if (stemHit) {
       matchedFields.push('stem')
@@ -166,10 +163,7 @@ export function searchQuestions(opts: {
       matchedFields.push('explanation')
       score += 2
     }
-    if (
-      includeStemOptions &&
-      (stemLower.includes(normalizedPhrase) || optionsLower.includes(normalizedPhrase))
-    ) {
+    if (includeStemOptions && (stemLower.includes(normalizedPhrase) || optionsLower.includes(normalizedPhrase))) {
       score += 3
     }
 
@@ -221,14 +215,9 @@ const MAX_HIGHLIGHT_TOKENS = 16
  * Splits `text` into plain and highlighted segments without RegExp or HTML injection.
  * Uses longest-first matching so multi-character terms take precedence over prefixes.
  */
-export function splitHighlightSegments(
-  text: string,
-  tokens: readonly string[],
-): HighlightSegment[] {
+export function splitHighlightSegments(text: string, tokens: readonly string[]): HighlightSegment[] {
   if (!text) return []
-  const ordered = Array.from(
-    new Set(tokens.map((t) => t.trim().toLowerCase()).filter(Boolean)),
-  )
+  const ordered = Array.from(new Set(tokens.map((t) => t.trim().toLowerCase()).filter(Boolean)))
     .sort((a, b) => b.length - a.length)
     .slice(0, MAX_HIGHLIGHT_TOKENS)
 
@@ -251,11 +240,7 @@ export function splitHighlightSegments(
         if (idx === -1) continue
       }
       const end = idx + ordered[i].length
-      if (
-        bestStart === -1 ||
-        idx < bestStart ||
-        (idx === bestStart && end > bestEnd)
-      ) {
+      if (bestStart === -1 || idx < bestStart || (idx === bestStart && end > bestEnd)) {
         bestStart = idx
         bestEnd = end
       }
@@ -378,14 +363,7 @@ function blockMatchesScope(kind: LectureBlock['kind'], scope: LectureSearchScope
   return kind === 'heading' || kind === 'text' || kind === 'note'
 }
 
-const LECTURE_KIND_ORDER: readonly LectureSearchBlockKind[] = [
-  'table',
-  'text',
-  'example',
-  'section',
-  'title',
-  'note',
-]
+const LECTURE_KIND_ORDER: readonly LectureSearchBlockKind[] = ['table', 'text', 'example', 'section', 'title', 'note']
 
 interface LectureHitCandidate {
   score: number
@@ -451,9 +429,7 @@ export function searchLectures(opts: {
     }
 
     for (const sec of entry.sections) {
-      const secAllInContext = tokens.every(
-        (tok) => entry.metaLower.includes(tok) || sec.titleLower.includes(tok),
-      )
+      const secAllInContext = tokens.every((tok) => entry.metaLower.includes(tok) || sec.titleLower.includes(tok))
       const secDirectAny = tokens.some((tok) => sec.titleLower.includes(tok))
 
       if ((scope === 'all' || scope === 'content') && secAllInContext && secDirectAny) {
@@ -477,10 +453,7 @@ export function searchLectures(opts: {
         if (!blockMatchesScope(blk.block.kind, scope)) continue
 
         const allInContext = tokens.every(
-          (tok) =>
-            entry.metaLower.includes(tok) ||
-            sec.titleLower.includes(tok) ||
-            blk.lower.includes(tok),
+          (tok) => entry.metaLower.includes(tok) || sec.titleLower.includes(tok) || blk.lower.includes(tok),
         )
         if (!allInContext) continue
 
@@ -543,4 +516,3 @@ export function searchLectures(opts: {
 
   return results
 }
-

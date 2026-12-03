@@ -17,12 +17,7 @@ import {
   sanitizeProgressWithReport,
 } from './progressSanitize'
 
-export {
-  type SanitizeReport,
-  createEmptyProgress,
-  sanitizeImportedProgress,
-  sanitizeProgressWithReport,
-}
+export { type SanitizeReport, createEmptyProgress, sanitizeImportedProgress, sanitizeProgressWithReport }
 
 function compareStrings(a: string, b: string): number {
   if (a === b) return 0
@@ -77,12 +72,8 @@ function cloneSettledRun(run: SettledRun): SettledRun {
       ...item,
       selected: [...item.selected],
       correctOptionIds: [...item.correctOptionIds],
-      ...(item.acceptedAnswerSets
-        ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) }
-        : {}),
-      ...(item.mistakeAnnotation
-        ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) }
-        : {}),
+      ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
+      ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
     })),
   }
 }
@@ -103,6 +94,11 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     const ts = getOwn(progress.deletedRunIds, key)
     if (typeof ts === 'number') deletedRunIds[key] = ts
   }
+  const restoredRunIds: Record<string, number> = {}
+  for (const key of Object.keys(progress.restoredRunIds || {})) {
+    const ts = getOwn(progress.restoredRunIds, key)
+    if (typeof ts === 'number') restoredRunIds[key] = ts
+  }
   const questionNotes: Record<string, QuestionNoteRecord> = {}
   for (const key of Object.keys(progress.questionNotes || {})) {
     const note = getOwn(progress.questionNotes, key)
@@ -120,6 +116,7 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     activeRuns,
     settledRuns,
     deletedRunIds,
+    ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
     questionNotes,
     ...(hasStarred ? { starredQuestions } : {}),
     ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
@@ -134,6 +131,9 @@ export function canonicalProgressFingerprint(progress: SyncableProgress): string
     activeRuns: progress.activeRuns,
     settledRuns: progress.settledRuns,
     deletedRunIds: progress.deletedRunIds,
+    ...(progress.restoredRunIds && Object.keys(progress.restoredRunIds).length > 0
+      ? { restoredRunIds: progress.restoredRunIds }
+      : {}),
     questionNotes: progress.questionNotes,
     ...(hasStarred ? { starredQuestions: starred } : {}),
     ...(progress.promptTemplate ? { promptTemplate: progress.promptTemplate } : {}),
@@ -232,10 +232,7 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
   }
 
   const allDraftKeys = Array.from(
-    new Set<number>([
-      ...Object.keys(a.drafts).map(Number),
-      ...Object.keys(b.drafts).map(Number),
-    ]),
+    new Set<number>([...Object.keys(a.drafts).map(Number), ...Object.keys(b.drafts).map(Number)]),
   ).sort((x, y) => x - y)
 
   const drafts: Record<number, DraftItem> = {}
@@ -301,8 +298,7 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
   if (a.settledAt !== b.settledAt) {
     base = a.settledAt < b.settledAt ? a : b
   } else {
-    base =
-      compareStrings(settledRunImmutableKey(a), settledRunImmutableKey(b)) <= 0 ? a : b
+    base = compareStrings(settledRunImmutableKey(a), settledRunImmutableKey(b)) <= 0 ? a : b
   }
   const other = base === a ? b : a
   const otherByQid = new Map<number, SettledItem>(other.items.map((it) => [it.questionId, it]))
@@ -311,16 +307,10 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
       ...item,
       selected: [...item.selected],
       correctOptionIds: [...item.correctOptionIds],
-      ...(item.acceptedAnswerSets
-        ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) }
-        : {}),
+      ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
       ...(item.reviewNote !== undefined ? { reviewNote: item.reviewNote } : {}),
-      ...(item.reviewNoteUpdatedAt !== undefined
-        ? { reviewNoteUpdatedAt: item.reviewNoteUpdatedAt }
-        : {}),
-      ...(item.mistakeAnnotation
-        ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) }
-        : {}),
+      ...(item.reviewNoteUpdatedAt !== undefined ? { reviewNoteUpdatedAt: item.reviewNoteUpdatedAt } : {}),
+      ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
     }
     const peer = otherByQid.get(item.questionId)
     if (!peer) return clonedItem
@@ -369,10 +359,7 @@ function mergeStarredQuestion(
   return b.starred ? { ...b } : { ...a }
 }
 
-function mergeQuestionNote(
-  a: QuestionNoteRecord | undefined,
-  b: QuestionNoteRecord | undefined,
-): QuestionNoteRecord {
+function mergeQuestionNote(a: QuestionNoteRecord | undefined, b: QuestionNoteRecord | undefined): QuestionNoteRecord {
   if (!a) return { ...b! }
   if (!b) return { ...a }
   if (b.updatedAt !== a.updatedAt) {
@@ -420,6 +407,14 @@ function clearProgressRecordsInternal(
       deletedRunIds[runId] = ts
     }
   }
+  const restoredRunIds: Record<string, number> = {}
+  for (const runId of Object.keys(progress.restoredRunIds || {})) {
+    if (!isSafeObjectKey(runId)) continue
+    const ts = getOwn(progress.restoredRunIds, runId)
+    if (typeof ts === 'number' && Number.isFinite(ts) && ts >= 0) {
+      restoredRunIds[runId] = ts
+    }
+  }
 
   const settledRuns: Record<string, SettledRun> = {}
   for (const runId of Object.keys(progress.settledRuns || {})) {
@@ -434,6 +429,7 @@ function clearProgressRecordsInternal(
     changed = true
     deletedRunIds[runId] = Math.max(
       deletedRunIds[runId] ?? 0,
+      (restoredRunIds[runId] ?? 0) + 1,
       effectiveNow,
       (Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
     )
@@ -452,6 +448,7 @@ function clearProgressRecordsInternal(
     changed = true
     deletedRunIds[runId] = Math.max(
       deletedRunIds[runId] ?? 0,
+      (restoredRunIds[runId] ?? 0) + 1,
       effectiveNow,
       (Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
     )
@@ -462,8 +459,7 @@ function clearProgressRecordsInternal(
     if (!isSafeObjectKey(key)) continue
     const note = getOwn(progress.questionNotes, key)
     if (!note) continue
-    const withinCutoff =
-      cutoff === null || !Number.isFinite(note.updatedAt) || note.updatedAt <= cutoff
+    const withinCutoff = cutoff === null || !Number.isFinite(note.updatedAt) || note.updatedAt <= cutoff
     if (options.includeNotes && note.text.length > 0 && withinCutoff) {
       if (note.text.trim().length > 0) {
         clearedNoteCount += 1
@@ -472,10 +468,7 @@ function clearProgressRecordsInternal(
       questionNotes[key] = {
         canonicalId: note.canonicalId,
         text: '',
-        updatedAt: Math.max(
-          effectiveNow,
-          (Number.isFinite(note.updatedAt) ? note.updatedAt : 0) + 1,
-        ),
+        updatedAt: Math.max(effectiveNow, (Number.isFinite(note.updatedAt) ? note.updatedAt : 0) + 1),
       }
     } else {
       questionNotes[key] = { ...note }
@@ -487,18 +480,14 @@ function clearProgressRecordsInternal(
     if (!isSafeObjectKey(key)) continue
     const star = getOwn(progress.starredQuestions, key)
     if (!star) continue
-    const withinCutoff =
-      cutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= cutoff
+    const withinCutoff = cutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= cutoff
     if (options.includeStarred && star.starred === true && withinCutoff) {
       clearedStarredCount += 1
       changed = true
       starredQuestions[key] = {
         canonicalId: star.canonicalId,
         starred: false,
-        updatedAt: Math.max(
-          effectiveNow,
-          (Number.isFinite(star.updatedAt) ? star.updatedAt : 0) + 1,
-        ),
+        updatedAt: Math.max(effectiveNow, (Number.isFinite(star.updatedAt) ? star.updatedAt : 0) + 1),
       }
     } else {
       starredQuestions[key] = { ...star }
@@ -524,6 +513,7 @@ function clearProgressRecordsInternal(
       activeRuns,
       settledRuns,
       deletedRunIds,
+      ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
       questionNotes,
       ...(hasStarred ? { starredQuestions } : {}),
       ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
@@ -564,15 +554,9 @@ export function clearProgressRecordsUpTo(
  * Deterministically merges two SyncableProgress snapshots without losing runs or notes.
  * Commutative, associative & idempotent across multi-device merges.
  */
-export function mergeProgress(
-  local: SyncableProgress,
-  remote: SyncableProgress,
-): SyncableProgress {
+export function mergeProgress(local: SyncableProgress, remote: SyncableProgress): SyncableProgress {
   const deletedKeys = Array.from(
-    new Set([
-      ...Object.keys(local.deletedRunIds || {}),
-      ...Object.keys(remote.deletedRunIds || {}),
-    ]),
+    new Set([...Object.keys(local.deletedRunIds || {}), ...Object.keys(remote.deletedRunIds || {})]),
   )
     .filter(isSafeObjectKey)
     .sort(compareStrings)
@@ -585,12 +569,23 @@ export function mergeProgress(
     deletedRunIds[runId] = Math.max(a, b)
   }
 
+  const restoredKeys = Array.from(
+    new Set([...Object.keys(local.restoredRunIds || {}), ...Object.keys(remote.restoredRunIds || {})]),
+  )
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
+  const restoredRunIds: Record<string, number> = {}
+  for (const runId of restoredKeys) {
+    const localTs = getOwn(local.restoredRunIds, runId)
+    const remoteTs = getOwn(remote.restoredRunIds, runId)
+    const a = typeof localTs === 'number' && Number.isFinite(localTs) ? localTs : 0
+    const b = typeof remoteTs === 'number' && Number.isFinite(remoteTs) ? remoteTs : 0
+    restoredRunIds[runId] = Math.max(a, b)
+  }
+
   const settledRuns: Record<string, SettledRun> = {}
   const settledIds = Array.from(
-    new Set([
-      ...Object.keys(local.settledRuns || {}),
-      ...Object.keys(remote.settledRuns || {}),
-    ]),
+    new Set([...Object.keys(local.settledRuns || {}), ...Object.keys(remote.settledRuns || {})]),
   )
     .filter(isSafeObjectKey)
     .sort(compareStrings)
@@ -601,16 +596,14 @@ export function mergeProgress(
     if (!a && !b) continue
     const merged = a && b ? mergeSettledRun(a, b) : cloneSettledRun((a ?? b)!)
     const deletedAt = getOwn(deletedRunIds, runId) ?? 0
-    if (deletedAt > 0) continue
+    const restoredAt = getOwn(restoredRunIds, runId) ?? 0
+    if (deletedAt > 0 && deletedAt >= restoredAt) continue
     settledRuns[runId] = merged
   }
 
   const activeRuns: Record<string, ActiveRun> = {}
   const activeIds = Array.from(
-    new Set([
-      ...Object.keys(local.activeRuns || {}),
-      ...Object.keys(remote.activeRuns || {}),
-    ]),
+    new Set([...Object.keys(local.activeRuns || {}), ...Object.keys(remote.activeRuns || {})]),
   )
     .filter(isSafeObjectKey)
     .sort(compareStrings)
@@ -622,16 +615,14 @@ export function mergeProgress(
     if (!a && !b) continue
     const merged = a && b ? mergeActiveRun(a, b) : cloneActiveRun((a ?? b)!)
     const deletedAt = getOwn(deletedRunIds, runId) ?? 0
-    if (deletedAt > 0) continue
+    const restoredAt = getOwn(restoredRunIds, runId) ?? 0
+    if (deletedAt > 0 && deletedAt >= restoredAt) continue
     activeRuns[runId] = merged
   }
 
   const questionNotes: Record<string, QuestionNoteRecord> = {}
   const noteKeys = Array.from(
-    new Set([
-      ...Object.keys(local.questionNotes || {}),
-      ...Object.keys(remote.questionNotes || {}),
-    ]),
+    new Set([...Object.keys(local.questionNotes || {}), ...Object.keys(remote.questionNotes || {})]),
   )
     .filter(isSafeObjectKey)
     .sort(compareStrings)
@@ -644,10 +635,7 @@ export function mergeProgress(
 
   const starredQuestions: Record<string, StarredQuestionRecord> = {}
   const starredKeys = Array.from(
-    new Set([
-      ...Object.keys(local.starredQuestions || {}),
-      ...Object.keys(remote.starredQuestions || {}),
-    ]),
+    new Set([...Object.keys(local.starredQuestions || {}), ...Object.keys(remote.starredQuestions || {})]),
   )
     .filter(isSafeObjectKey)
     .sort(compareStrings)
@@ -665,8 +653,7 @@ export function mergeProgress(
     if (bTpl.updatedAt !== aTpl.updatedAt) {
       promptTemplate = bTpl.updatedAt > aTpl.updatedAt ? { ...bTpl } : { ...aTpl }
     } else {
-      promptTemplate =
-        compareStrings(bTpl.text, aTpl.text) >= 0 ? { ...bTpl } : { ...aTpl }
+      promptTemplate = compareStrings(bTpl.text, aTpl.text) >= 0 ? { ...bTpl } : { ...aTpl }
     }
   } else if (aTpl || bTpl) {
     promptTemplate = { ...(aTpl ?? bTpl)! }
@@ -678,6 +665,7 @@ export function mergeProgress(
     activeRuns,
     settledRuns,
     deletedRunIds,
+    ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
     questionNotes,
     ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
     ...(promptTemplate ? { promptTemplate } : {}),

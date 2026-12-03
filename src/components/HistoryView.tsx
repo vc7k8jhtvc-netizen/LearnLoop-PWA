@@ -6,15 +6,7 @@ import { buildHistoryDiagnostics, formatDurationHuman, type WeakKpEntry } from '
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
-import {
-  AwardIcon,
-  BookOpenIcon,
-  ClockIcon,
-  FlagIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-  TrashIcon,
-} from './Icons'
+import { AwardIcon, BookOpenIcon, ClockIcon, FlagIcon, RotateCcwIcon, SparklesIcon, TrashIcon } from './Icons'
 
 interface Props {
   subjects: ManifestSubject[]
@@ -70,10 +62,7 @@ export function HistoryView({
     return { count: runs.length, totalAnswered, passedCount, avgPct }
   }, [runs])
 
-  const diagnostics = useMemo(
-    () => buildHistoryDiagnostics(runs, packs, filterSubject),
-    [runs, packs, filterSubject],
-  )
+  const diagnostics = useMemo(() => buildHistoryDiagnostics(runs, packs, filterSubject), [runs, packs, filterSubject])
 
   function handleStartWeakKpDrill(entry: WeakKpEntry) {
     onStartRun?.({
@@ -93,9 +82,7 @@ export function HistoryView({
     }
     const qById = new Map(pack.questions.map((q) => [q.id, q]))
     const kpById = new Map(pack.knowledgePoints.map((k) => [k.id, k]))
-    const targetItems = run.items
-      .map((item, idx) => ({ item, idx }))
-      .filter(({ item }) => item.outcome !== 'correct')
+    const targetItems = run.items.map((item, idx) => ({ item, idx })).filter(({ item }) => item.outcome !== 'correct')
 
     if (targetItems.length === 0) {
       onNotify('本轮全部答对，没有错题需要复盘', 'info')
@@ -133,10 +120,7 @@ export function HistoryView({
       scopeLabel: '错题与未全对题',
     })
     const ok = await copyTextToClipboard(text)
-    onNotify(
-      ok ? `已复制本轮 ${entries.length} 道错题复盘内容` : '复制失败',
-      ok ? 'success' : 'error',
-    )
+    onNotify(ok ? `已复制本轮 ${entries.length} 道错题复盘内容` : '复制失败', ok ? 'success' : 'error')
   }
 
   return (
@@ -272,9 +256,7 @@ export function HistoryView({
 
                 <div className="metricChips">
                   <span className="chip correct">正确 {run.correctCount}</span>
-                  {run.omissionCount > 0 && (
-                    <span className="chip omission">少选 {run.omissionCount}</span>
-                  )}
+                  {run.omissionCount > 0 && <span className="chip omission">少选 {run.omissionCount}</span>}
                   {run.wrongCount > 0 && <span className="chip wrong">错选 {run.wrongCount}</span>}
                   {run.skippedCount > 0 && <span className="chip">跳过 {run.skippedCount}</span>}
                   {flaggedCount > 0 && (
@@ -286,30 +268,18 @@ export function HistoryView({
 
                 <div className="historyFooterRow">
                   <div className="paperActions">
-                    <button
-                      type="button"
-                      className="btn sm primary"
-                      onClick={() => onOpenSettledRun(run.id)}
-                    >
+                    <button type="button" className="btn sm primary" onClick={() => onOpenSettledRun(run.id)}>
                       <BookOpenIcon size={14} />
                       <span>查看解析</span>
                     </button>
                     {wrongOrSkip > 0 && (
-                      <button
-                        type="button"
-                        className="btn sm ai"
-                        onClick={() => handleCopyWrong(run)}
-                      >
+                      <button type="button" className="btn sm ai" onClick={() => handleCopyWrong(run)}>
                         <SparklesIcon size={14} />
                         <span>AI 复盘 ({wrongOrSkip})</span>
                       </button>
                     )}
                     {wrongOrSkip > 0 && (
-                      <button
-                        type="button"
-                        className="btn sm soft"
-                        onClick={() => onRetestWrongFromRun(run)}
-                      >
+                      <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(run)}>
                         <RotateCcwIcon size={13} />
                         <span>重练错题</span>
                       </button>

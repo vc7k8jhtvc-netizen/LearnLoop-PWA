@@ -115,30 +115,43 @@ describe('classifyAnswer', () => {
   it('distinguishes omission-only, wrong-selection-only, mixed, and skipped answers', () => {
     expect(classifyAnswer('multiple_choice', [], ['A', 'C', 'E'])).toBe('skipped')
     expect(classifyAnswer('multiple_choice', ['A', 'C'], ['A', 'C', 'E'])).toBe('omission_only')
-    expect(classifyAnswer('multiple_choice', ['A', 'B', 'C', 'E'], ['A', 'C', 'E'])).toBe(
-      'wrong_selection_only',
-    )
+    expect(classifyAnswer('multiple_choice', ['A', 'B', 'C', 'E'], ['A', 'C', 'E'])).toBe('wrong_selection_only')
     expect(classifyAnswer('multiple_choice', ['A', 'B'], ['A', 'C', 'E'])).toBe('mixed')
     expect(classifyAnswer('single_choice', ['B'], ['A'])).toBe('wrong_selection_only')
     expect(classifyAnswer('single_choice', ['D'], ['A'], [['A'], ['D']])).toBe('correct')
     // Multiple-choice acceptedAnswerSets support
     expect(
-      classifyAnswer('multiple_choice', ['B', 'C'], ['A', 'B'], [
+      classifyAnswer(
+        'multiple_choice',
+        ['B', 'C'],
         ['A', 'B'],
-        ['B', 'C', 'D'],
-      ]),
+        [
+          ['A', 'B'],
+          ['B', 'C', 'D'],
+        ],
+      ),
     ).toBe('omission_only')
     expect(
-      classifyAnswer('multiple_choice', ['A', 'B', 'C', 'D'], ['A', 'B'], [
+      classifyAnswer(
+        'multiple_choice',
+        ['A', 'B', 'C', 'D'],
         ['A', 'B'],
-        ['B', 'C', 'D'],
-      ]),
+        [
+          ['A', 'B'],
+          ['B', 'C', 'D'],
+        ],
+      ),
     ).toBe('wrong_selection_only')
     expect(
-      classifyAnswer('multiple_choice', ['A', 'E'], ['A', 'B'], [
+      classifyAnswer(
+        'multiple_choice',
+        ['A', 'E'],
         ['A', 'B'],
-        ['B', 'C', 'D'],
-      ]),
+        [
+          ['A', 'B'],
+          ['B', 'C', 'D'],
+        ],
+      ),
     ).toBe('mixed')
   })
 

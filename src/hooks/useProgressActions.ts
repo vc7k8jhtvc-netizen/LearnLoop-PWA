@@ -1,12 +1,7 @@
 import { useCallback } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
-import { pruneSettledRuns } from '../lib/historyArchive'
-import {
-  type ClearProgressOptions,
-  type ClearProgressResult,
-  clearProgressRecords,
-  mergeProgress,
-} from '../lib/merge'
+import { pruneSettledRuns, restoreHistoryArchive } from '../lib/historyArchive'
+import { type ClearProgressOptions, type ClearProgressResult, clearProgressRecords, mergeProgress } from '../lib/merge'
 import {
   type StartRunOptions,
   buildSettledRunFromActive,
@@ -26,12 +21,7 @@ import type {
   SyncableProgress,
 } from '../types'
 
-export {
-  type StartRunOptions,
-  buildSettledRunFromActive,
-  filterEligibleQuestionIds,
-  normalizeSubtitleQuestionCount,
-}
+export { type StartRunOptions, buildSettledRunFromActive, filterEligibleQuestionIds, normalizeSubtitleQuestionCount }
 
 export interface UseProgressActionsOptions {
   currentSubjectCode: string
@@ -79,10 +69,7 @@ export function useProgressActions({
       let subtitle = opts.subtitle
 
       if (pack) {
-        const { eligibleIds, isolatedIds, missingIds } = filterEligibleQuestionIds(
-          pack,
-          opts.questionIds,
-        )
+        const { eligibleIds, isolatedIds, missingIds } = filterEligibleQuestionIds(pack, opts.questionIds)
         if (eligibleIds.length === 0) {
           if (isolatedIds.length > 0 && missingIds.length === 0) {
             notify('所选题目均已被隔离，当前无法创建练习', 'info')
@@ -100,12 +87,7 @@ export function useProgressActions({
           subtitle = normalizeSubtitleQuestionCount(opts.subtitle, eligibleIds.length)
           if (!opts.suppressValidationNotice) {
             notify(
-              formatSkippedQuestionsNotice(
-                isolatedIds.length,
-                missingIds.length,
-                eligibleIds.length,
-                '本次实练',
-              ),
+              formatSkippedQuestionsNotice(isolatedIds.length, missingIds.length, eligibleIds.length, '本次实练'),
               'info',
               4500,
             )
@@ -118,8 +100,7 @@ export function useProgressActions({
 
       const now = Date.now()
       const runId = generateRunId()
-      const useShuffleQuestions =
-        opts.shuffleQuestions ?? Boolean(settingsRef.current.shuffleQuestions)
+      const useShuffleQuestions = opts.shuffleQuestions ?? Boolean(settingsRef.current.shuffleQuestions)
       const useShuffleOptions = opts.shuffleOptions ?? Boolean(settingsRef.current.shuffleOptions)
       const questionIds =
         useShuffleQuestions && rawQuestionIds.length > 1
@@ -129,8 +110,7 @@ export function useProgressActions({
       const defaultTimerLimit =
         opts.timerLimitSec !== undefined
           ? opts.timerLimitSec
-          : settingsRef.current.defaultMode === 'exam' &&
-              (opts.isFullPaper || opts.scopeKind === 'mock')
+          : settingsRef.current.defaultMode === 'exam' && (opts.isFullPaper || opts.scopeKind === 'mock')
             ? 9000
             : undefined
 
@@ -144,9 +124,7 @@ export function useProgressActions({
         ...(opts.isFullPaper !== undefined ? { isFullPaper: opts.isFullPaper } : {}),
         ...(useShuffleQuestions ? { shuffleQuestions: true } : {}),
         ...(useShuffleOptions ? { shuffleOptions: true } : {}),
-        ...(defaultTimerLimit && defaultTimerLimit > 0
-          ? { timerLimitSec: defaultTimerLimit }
-          : {}),
+        ...(defaultTimerLimit && defaultTimerLimit > 0 ? { timerLimitSec: defaultTimerLimit } : {}),
         mode: settingsRef.current.defaultMode,
         questionIds,
         currentIndex: 0,
@@ -162,15 +140,7 @@ export function useProgressActions({
       setCurrentSubjectCode(subjectCode)
       onNavigateToPractice(runId, false)
     },
-    [
-      commitProgress,
-      currentSubjectCode,
-      notify,
-      onNavigateToPractice,
-      packsRef,
-      setCurrentSubjectCode,
-      settingsRef,
-    ],
+    [commitProgress, currentSubjectCode, notify, onNavigateToPractice, packsRef, setCurrentSubjectCode, settingsRef],
   )
 
   const handleUpdateDraft = useCallback(
@@ -253,12 +223,7 @@ export function useProgressActions({
   )
 
   const handleToggleOption = useCallback(
-    (
-      runId: string,
-      questionId: number,
-      questionType: 'single_choice' | 'multiple_choice',
-      optionId: string,
-    ) => {
+    (runId: string, questionId: number, questionType: 'single_choice' | 'multiple_choice', optionId: string) => {
       const now = Date.now()
       commitProgress((prev) => {
         const existingRun = getOwnRecord(prev.activeRuns, runId)
@@ -339,9 +304,7 @@ export function useProgressActions({
           nextExcluded = alreadyExcluded
             ? oldDraft.excluded.filter((id) => id !== optionId)
             : [...oldDraft.excluded, optionId]
-          nextSelected = alreadyExcluded
-            ? oldDraft.selected
-            : oldDraft.selected.filter((id) => id !== optionId)
+          nextSelected = alreadyExcluded ? oldDraft.selected : oldDraft.selected.filter((id) => id !== optionId)
         }
 
         return {
@@ -405,9 +368,7 @@ export function useProgressActions({
           selected: [...oldDraft.selected],
           excluded: [...oldDraft.excluded],
           note: oldDraft.note,
-          ...(oldDraft.noteUpdatedAt !== undefined
-            ? { noteUpdatedAt: oldDraft.noteUpdatedAt }
-            : {}),
+          ...(oldDraft.noteUpdatedAt !== undefined ? { noteUpdatedAt: oldDraft.noteUpdatedAt } : {}),
           ...(oldDraft.revealed !== undefined ? { revealed: oldDraft.revealed } : {}),
           ...(nextFlagged ? { flagged: true } : {}),
           updatedAt: now,
@@ -443,9 +404,7 @@ export function useProgressActions({
             ? Math.max(existingRun.elapsedMs ?? 0, Math.round(patch.elapsedMs))
             : existingRun.elapsedMs
         const nextLimit =
-          patch.timerLimitSec !== undefined &&
-          Number.isFinite(patch.timerLimitSec) &&
-          patch.timerLimitSec >= 0
+          patch.timerLimitSec !== undefined && Number.isFinite(patch.timerLimitSec) && patch.timerLimitSec >= 0
             ? patch.timerLimitSec > 0
               ? patch.timerLimitSec
               : undefined
@@ -560,9 +519,7 @@ export function useProgressActions({
               ...existing,
               updatedAt: now,
               items: existing.items.map((it) =>
-                it.questionId === questionId
-                  ? { ...it, reviewNote: note, reviewNoteUpdatedAt: now }
-                  : it,
+                it.questionId === questionId ? { ...it, reviewNote: note, reviewNoteUpdatedAt: now } : it,
               ),
             },
           },
@@ -660,12 +617,7 @@ export function useProgressActions({
       }
       if (isolatedIds.length > 0 || missingIds.length > 0) {
         notify(
-          formatSkippedQuestionsNotice(
-            isolatedIds.length,
-            missingIds.length,
-            eligibleIds.length,
-            '将重练其余',
-          ),
+          formatSkippedQuestionsNotice(isolatedIds.length, missingIds.length, eligibleIds.length, '将重练其余'),
           'info',
           4500,
         )
@@ -701,6 +653,25 @@ export function useProgressActions({
         return { ...merged, updatedAt: Math.max(merged.updatedAt, Date.now()) }
       })
       notify('已合并导入本地进度备份', 'success')
+    },
+    [commitProgress, notify],
+  )
+
+  const handleRestoreHistoryArchive = useCallback(
+    (imported: SyncableProgress): number => {
+      let restoredCount = 0
+      commitProgress((prev) => {
+        const restored = restoreHistoryArchive(prev, imported)
+        restoredCount = restored.restoredCount
+        return restoredCount > 0 ? restored.progress : prev
+      })
+      notify(
+        restoredCount > 0
+          ? `已从历史归档恢复 ${restoredCount} 轮记录，并将恢复状态同步到云端合并逻辑`
+          : '归档中没有可恢复的历史轮次',
+        restoredCount > 0 ? 'success' : 'info',
+      )
+      return restoredCount
     },
     [commitProgress, notify],
   )
@@ -754,6 +725,7 @@ export function useProgressActions({
     handleRetestWrongFromRun,
     handleUpdatePromptTemplate,
     handleImportProgress,
+    handleRestoreHistoryArchive,
     handleClearLearningRecords,
     handleArchiveSettledRuns,
   }

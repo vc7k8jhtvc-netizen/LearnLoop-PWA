@@ -79,20 +79,10 @@ export function scoreAnswer(
 }
 
 export function scoreQuestion(question: Question, selectedRaw: readonly string[]): ScoreResult {
-  return scoreAnswer(
-    question.type,
-    selectedRaw,
-    question.correctOptionIds,
-    question.acceptedAnswerSets,
-  )
+  return scoreAnswer(question.type, selectedRaw, question.correctOptionIds, question.acceptedAnswerSets)
 }
 
-export type AnswerMatchType =
-  | 'correct'
-  | 'omission_only'
-  | 'wrong_selection_only'
-  | 'mixed'
-  | 'skipped'
+export type AnswerMatchType = 'correct' | 'omission_only' | 'wrong_selection_only' | 'mixed' | 'skipped'
 
 /**
  * Classifies an answer beyond the coarse scoring outcome. This is presentation
@@ -116,18 +106,12 @@ export function classifyAnswer(
     normalizedAccepted.length > 0 ? normalizedAccepted : [normalizeOptionIds(correctRaw)]
 
   if (type === 'single_choice') {
-    return candidateSets.some((set) => arraysEqual(selected, set))
-      ? 'correct'
-      : 'wrong_selection_only'
+    return candidateSets.some((set) => arraysEqual(selected, set)) ? 'correct' : 'wrong_selection_only'
   }
 
   if (candidateSets.some((set) => arraysEqual(selected, set))) return 'correct'
 
-  if (
-    candidateSets.some(
-      (set) => selected.length < set.length && selected.every((id) => set.includes(id)),
-    )
-  ) {
+  if (candidateSets.some((set) => selected.length < set.length && selected.every((id) => set.includes(id)))) {
     return 'omission_only'
   }
 
@@ -138,10 +122,7 @@ export function classifyAnswer(
   return 'mixed'
 }
 
-export function formatAnswerMatchLabel(
-  matchType: AnswerMatchType,
-  questionType: QuestionType,
-): string {
+export function formatAnswerMatchLabel(matchType: AnswerMatchType, questionType: QuestionType): string {
   if (matchType === 'correct') {
     return questionType === 'multiple_choice' ? '全对' : '回答正确'
   }

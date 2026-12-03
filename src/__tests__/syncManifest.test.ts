@@ -116,7 +116,7 @@ describe('scripts/sync-manifest.mjs', () => {
     fs.mkdirSync(dataDir, { recursive: true })
 
     const packLf = JSON.stringify(makeSamplePack(), null, 2) + '\n'
-    const packCrlf = packLf.replace(/\n/g, '\r\n')
+    const packCrlf = packLf.replace(/\n/g, '\r\r\n')
     const packPath = path.join(dataDir, 'fire_technical.json')
     fs.writeFileSync(packPath, packCrlf, 'utf-8')
 
@@ -154,11 +154,7 @@ describe('scripts/sync-manifest.mjs', () => {
 
     const fixedPackBytes = fs.readFileSync(packPath)
     expect(fixedPackBytes.includes(0x0d)).toBe(false)
-    const expectedSha = crypto
-      .createHash('sha256')
-      .update(fixedPackBytes)
-      .digest('hex')
-      .slice(0, 12)
+    const expectedSha = crypto.createHash('sha256').update(fixedPackBytes).digest('hex').slice(0, 12)
 
     const fixedManifestBytes = fs.readFileSync(manifestPath)
     expect(fixedManifestBytes.includes(0x0d)).toBe(false)
@@ -211,14 +207,25 @@ describe('scripts/sync-manifest.mjs', () => {
       ...missingImgPack.questions[0],
       imagePaths: ['./data/images/missing.webp'],
     }
-    fs.writeFileSync(
-      path.join(dataDir, 'fire_technical.json'),
-      JSON.stringify(missingImgPack, null, 2) + '\n',
-    )
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(missingImgPack, null, 2) + '\n')
     fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(manifestObj, null, 2) + '\n')
     const missingImgRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(missingImgRes.ok).toBe(false)
     expect(missingImgRes.stderr).toContain('题图文件不存在')
+
+    // 1a) Existing stem image with generic fallback alt is a hard error
+    fs.mkdirSync(path.join(tmp, 'data', 'images'), { recursive: true })
+    fs.writeFileSync(path.join(tmp, 'data', 'images', 'stem.jpg'), 'image')
+    const genericStemAltPack = makeSamplePack()
+    genericStemAltPack.questions[0] = {
+      ...genericStemAltPack.questions[0],
+      imagePaths: ['data/images/stem.jpg'],
+      imageAltTexts: ['题图 1'],
+    }
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(genericStemAltPack, null, 2) + '\n')
+    const genericStemAltRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(genericStemAltRes.ok).toBe(false)
+    expect(genericStemAltRes.stderr).toContain('题图缺少具体替代文本')
 
     // 1b) Missing explanation image file
     const missingExpImgPack = makeSamplePack()
@@ -226,13 +233,24 @@ describe('scripts/sync-manifest.mjs', () => {
       ...missingExpImgPack.questions[0],
       explanationImagePaths: ['data/images/missing_exp.jpg'],
     }
-    fs.writeFileSync(
-      path.join(dataDir, 'fire_technical.json'),
-      JSON.stringify(missingExpImgPack, null, 2) + '\n',
-    )
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(missingExpImgPack, null, 2) + '\n')
     const missingExpImgRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(missingExpImgRes.ok).toBe(false)
     expect(missingExpImgRes.stderr).toContain('解析配图文件不存在')
+
+    // 1c) Pure-image explanation without specific alt is a hard error
+    fs.writeFileSync(path.join(tmp, 'data', 'images', 'exp.jpg'), 'image')
+    const missingExpAltPack = makeSamplePack()
+    missingExpAltPack.questions[0] = {
+      ...missingExpAltPack.questions[0],
+      explanation: '详见下方原卷解析图示/对照表。',
+      explanationImagePaths: ['data/images/exp.jpg'],
+      explanationImageAltTexts: ['解析配图 1'],
+    }
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(missingExpAltPack, null, 2) + '\n')
+    const missingExpAltRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(missingExpAltRes.ok).toBe(false)
+    expect(missingExpAltRes.stderr).toContain('纯图解析缺少具体替代文本')
 
     // 2) substantive_issue without isolated: true
     const unisolatedPack = makeSamplePack()
@@ -240,25 +258,16 @@ describe('scripts/sync-manifest.mjs', () => {
       ...unisolatedPack.questions[0],
       notice: { level: 'substantive_issue', label: '原题争议', detail: '缺条件' },
     }
-    fs.writeFileSync(
-      path.join(dataDir, 'fire_technical.json'),
-      JSON.stringify(unisolatedPack, null, 2) + '\n',
-    )
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(unisolatedPack, null, 2) + '\n')
     const unisolatedRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(unisolatedRes.ok).toBe(false)
     expect(unisolatedRes.stderr).toContain('isolated: true')
 
     // 3) Duplicate canonicalId
     const dupCanonicalPack = makeSamplePack({
-      questions: [
-        basePack.questions[0],
-        { ...basePack.questions[1], canonicalId: 101 },
-      ],
+      questions: [basePack.questions[0], { ...basePack.questions[1], canonicalId: 101 }],
     })
-    fs.writeFileSync(
-      path.join(dataDir, 'fire_technical.json'),
-      JSON.stringify(dupCanonicalPack, null, 2) + '\n',
-    )
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(dupCanonicalPack, null, 2) + '\n')
     const dupRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(dupRes.ok).toBe(false)
     expect(dupRes.stderr).toContain('canonicalId')
@@ -269,10 +278,7 @@ describe('scripts/sync-manifest.mjs', () => {
       ...dupCorrectPack.questions[1],
       correctOptionIds: ['A', 'a'],
     }
-    fs.writeFileSync(
-      path.join(dataDir, 'fire_technical.json'),
-      JSON.stringify(dupCorrectPack, null, 2) + '\n',
-    )
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(dupCorrectPack, null, 2) + '\n')
     const dupCorrectRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(dupCorrectRes.ok).toBe(false)
     expect(dupCorrectRes.stderr).toContain('重复答案')

@@ -1,10 +1,4 @@
-import type {
-  MistakeAnnotation,
-  MistakeReason,
-  Question,
-  SettledRun,
-  SubjectPack,
-} from '../types'
+import type { MistakeAnnotation, MistakeReason, Question, SettledRun, SubjectPack } from '../types'
 
 export const MISTAKE_REASON_OPTIONS: ReadonlyArray<{ value: MistakeReason; label: string; short: string }> = [
   { value: 'concept_unclear', label: '概念未掌握', short: '概念' },
@@ -16,13 +10,9 @@ export const MISTAKE_REASON_OPTIONS: ReadonlyArray<{ value: MistakeReason; label
   { value: 'other', label: '其他原因', short: '其他' },
 ]
 
-const MISTAKE_REASON_LABELS = new Map(
-  MISTAKE_REASON_OPTIONS.map((option) => [option.value, option.label]),
-)
+const MISTAKE_REASON_LABELS = new Map(MISTAKE_REASON_OPTIONS.map((option) => [option.value, option.label]))
 
-const MISTAKE_REASON_SHORTS = new Map(
-  MISTAKE_REASON_OPTIONS.map((option) => [option.value, option.short]),
-)
+const MISTAKE_REASON_SHORTS = new Map(MISTAKE_REASON_OPTIONS.map((option) => [option.value, option.short]))
 
 export function isMistakeReason(value: unknown): value is MistakeReason {
   return typeof value === 'string' && MISTAKE_REASON_LABELS.has(value as MistakeReason)
@@ -51,10 +41,7 @@ export function formatMistakeAnnotation(annotation: MistakeAnnotation): string {
 }
 
 export function hasMistakeAnnotationContent(annotation: MistakeAnnotation | undefined): boolean {
-  return Boolean(
-    annotation &&
-      (annotation.reasons.some((reason) => isMistakeReason(reason)) || annotation.note.trim()),
-  )
+  return Boolean(annotation && (annotation.reasons.some((reason) => isMistakeReason(reason)) || annotation.note.trim()))
 }
 
 /**
@@ -104,9 +91,7 @@ export function buildCanonicalMistakeAnnotations(
             (run.settledAt === prev.settledAt && run.id.localeCompare(prev.runId) >= 0)))
 
       if (shouldReplace) {
-        const cleanReasons = Array.from(
-          new Set(ann.reasons.filter((r): r is MistakeReason => isMistakeReason(r))),
-        )
+        const cleanReasons = Array.from(new Set(ann.reasons.filter((r): r is MistakeReason => isMistakeReason(r))))
         latestRaw.set(canonicalId, {
           annotation: {
             reasons: cleanReasons,
@@ -129,4 +114,3 @@ export function buildCanonicalMistakeAnnotations(
   }
   return active
 }
-

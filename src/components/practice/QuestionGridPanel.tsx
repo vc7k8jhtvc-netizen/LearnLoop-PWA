@@ -29,15 +29,12 @@ export const QuestionGridPanel = memo(function QuestionGridPanel({
     .map((q, idx) => {
       const settledItem = settledByQid.get(q.id)
       const draft = activeRun?.drafts[q.id]
-      const noteText =
-        q.id === currentQuestionId ? noteDraft : settledItem?.note ?? draft?.note ?? ''
+      const noteText = q.id === currentQuestionId ? noteDraft : (settledItem?.note ?? draft?.note ?? '')
       const hasNote = Boolean(noteText.trim())
       const isFlagged = Boolean(settledItem?.flagged || draft?.flagged)
 
       if (gridFilter === 'wrong') {
-        const out =
-          settledItem?.outcome ??
-          (draft?.revealed ? scoreQuestion(q, draft.selected).outcome : undefined)
+        const out = settledItem?.outcome ?? (draft?.revealed ? scoreQuestion(q, draft.selected).outcome : undefined)
         if (!out || out === 'correct') return null
       }
       if (gridFilter === 'flagged' && !isFlagged) return null

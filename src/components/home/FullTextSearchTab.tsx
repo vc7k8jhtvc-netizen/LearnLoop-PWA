@@ -159,17 +159,12 @@ export function FullTextSearchTab({
 
   const canCrossSearch = loadedCrossPacks.length > 1
 
-  const lectureCapableSubjects = useMemo(
-    () => subjects.filter((s) => Boolean(s.lectureFile)),
-    [subjects],
-  )
+  const lectureCapableSubjects = useMemo(() => subjects.filter((s) => Boolean(s.lectureFile)), [subjects])
   const currentSubjectMeta = useMemo(
     () => subjects.find((s) => s.code === pack.subject.code),
     [subjects, pack.subject.code],
   )
-  const canSearchLectures = Boolean(
-    currentSubjectMeta?.lectureFile || lectureCapableSubjects.length > 0,
-  )
+  const canSearchLectures = Boolean(currentSubjectMeta?.lectureFile || lectureCapableSubjects.length > 0)
 
   const targetLectureSubjects = useMemo(() => {
     if (crossSubject && canCrossSearch) {
@@ -240,10 +235,7 @@ export function FullTextSearchTab({
     return Array.from(set).sort((a, b) => (Number(b) || 0) - (Number(a) || 0))
   }, [crossSubject, canCrossSearch, pack.years, loadedCrossPacks])
 
-  const searchTokens = useMemo(
-    () => tokenizeSearchQuery(debouncedSearchQuery),
-    [debouncedSearchQuery],
-  )
+  const searchTokens = useMemo(() => tokenizeSearchQuery(debouncedSearchQuery), [debouncedSearchQuery])
 
   const searchMatches: CrossSubjectSearchHit[] = useMemo(() => {
     if (searchTokens.length === 0) return []
@@ -299,8 +291,7 @@ export function FullTextSearchTab({
     for (const sub of targetLectureSubjects) {
       const lecPack = lecturePacks[sub.code]
       if (!lecPack) continue
-      const targetPack =
-        packs?.[sub.code] ?? (pack.subject.code === sub.code ? pack : undefined)
+      const targetPack = packs?.[sub.code] ?? (pack.subject.code === sub.code ? pack : undefined)
       const hits = searchLectures({
         lectures: lecPack.lectures,
         query: debouncedSearchQuery,
@@ -382,25 +373,20 @@ export function FullTextSearchTab({
   async function handleCopySearchReview(batchIndex = 0, useCompareTemplate = false) {
     const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
     const sliced = sliceReviewBatch(searchMatches, batchIndex, 30)
-    const template = useCompareTemplate
-      ? PROMPT_PRESETS.find((p) => p.id === 'compare_table')?.text
-      : undefined
+    const template = useCompareTemplate ? PROMPT_PRESETS.find((p) => p.id === 'compare_table')?.text : undefined
     if (crossSubject && canCrossSearch && onCopyCrossSubjectReview) {
-      await onCopyCrossSubjectReview(
-        searchMatches,
-        `跨科检索「${activeQuery}」`,
-        sliced.scopeLabel,
-        { batchIndex, template },
-      )
+      await onCopyCrossSubjectReview(searchMatches, `跨科检索「${activeQuery}」`, sliced.scopeLabel, {
+        batchIndex,
+        template,
+      })
       return
     }
     const qs = searchMatches.map((m) => m.question)
-    await onCopyQuestionsForReview(
-      qs,
-      `关键词检索「${activeQuery}」`,
-      sliced.scopeLabel,
-      { batchIndex, targetPack: pack, template },
-    )
+    await onCopyQuestionsForReview(qs, `关键词检索「${activeQuery}」`, sliced.scopeLabel, {
+      batchIndex,
+      targetPack: pack,
+      template,
+    })
   }
 
   function renderHighlighted(text: string) {
@@ -494,9 +480,7 @@ export function FullTextSearchTab({
                   onClick={() => setSearchTarget('lectures')}
                 >
                   2026 讲义
-                  {hasLoadedTargetLectures && searchTokens.length > 0
-                    ? ` (${lectureMatches.length})`
-                    : ''}
+                  {hasLoadedTargetLectures && searchTokens.length > 0 ? ` (${lectureMatches.length})` : ''}
                 </button>
               </div>
             )}
@@ -647,9 +631,7 @@ export function FullTextSearchTab({
                         key={subCode}
                         type="button"
                         className="btn sm primary"
-                        onClick={() =>
-                          startSearchPracticeForHits(group.hits, subCode, group.shortName)
-                        }
+                        onClick={() => startSearchPracticeForHits(group.hits, subCode, group.shortName)}
                       >
                         <PlayIcon size={13} />
                         <span>
@@ -670,11 +652,7 @@ export function FullTextSearchTab({
                   </button>
 
                   {searchMatches.length >= 2 && (
-                    <button
-                      type="button"
-                      className="btn sm soft"
-                      onClick={() => handleCopySearchReview(0, true)}
-                    >
+                    <button type="button" className="btn sm soft" onClick={() => handleCopySearchReview(0, true)}>
                       生成规范对比表
                     </button>
                   )}
@@ -744,7 +722,8 @@ export function FullTextSearchTab({
           </div>
         ) : searchTokens.length === 0 ? (
           <div className="emptyState" style={{ marginTop: 14 }}>
-            输入规范参数或系统关键词（如「防火间距 12」「高位消防水箱」「稳压泵」），可离线速查 207 讲 2026 精讲正文与 611 张规范表格，并一键跳至对应页码。
+            输入规范参数或系统关键词（如「防火间距 12」「高位消防水箱」「稳压泵」），可离线速查 207 讲 2026 精讲正文与
+            611 张规范表格，并一键跳至对应页码。
           </div>
         ) : lectureMatches.length === 0 ? (
           <div className="emptyState" style={{ marginTop: 14 }}>
@@ -757,9 +736,7 @@ export function FullTextSearchTab({
             {targetLectureErrors.length > 0 && (
               <div className="noticePanel" style={{ marginTop: 12 }} role="alert">
                 <AlertTriangleIcon size={14} />
-                <span>
-                  部分科目讲义未加载（{targetLectureErrors.map((e) => e.sub.shortName).join('、')}），
-                </span>
+                <span>部分科目讲义未加载（{targetLectureErrors.map((e) => e.sub.shortName).join('、')}），</span>
                 <button type="button" className="btn sm ghost" onClick={handleRetryLectures}>
                   重试
                 </button>
@@ -769,9 +746,7 @@ export function FullTextSearchTab({
               {lectureMatches.slice(0, visibleLimit).map((match) => {
                 const hitKey = `${match.subjectCode}:lec:${match.lecture.kpId}`
                 const kpQuestions = match.pack
-                  ? match.pack.questions.filter(
-                      (q) => !q.isolated && q.kpIds.includes(match.lecture.kpId),
-                    )
+                  ? match.pack.questions.filter((q) => !q.isolated && q.kpIds.includes(match.lecture.kpId))
                   : []
                 const chapterShort = match.lecture.chapter.includes('·')
                   ? match.lecture.chapter.split('·').slice(-1)[0].trim()
@@ -800,16 +775,12 @@ export function FullTextSearchTab({
                     </div>
 
                     <div className="lectureHitHeading">
-                      <div className="bankStem lectureHitTitle">
-                        {renderHighlighted(match.lecture.title)}
-                      </div>
+                      <div className="bankStem lectureHitTitle">{renderHighlighted(match.lecture.title)}</div>
                       {(chapterShort || match.sectionTitle) && (
                         <div className="lectureHitMeta">
                           {chapterShort && <span>{chapterShort}</span>}
                           {chapterShort && match.sectionTitle && <span> · </span>}
-                          {match.sectionTitle && (
-                            <span>{renderHighlighted(match.sectionTitle)}</span>
-                          )}
+                          {match.sectionTitle && <span>{renderHighlighted(match.sectionTitle)}</span>}
                         </div>
                       )}
                     </div>
@@ -866,11 +837,7 @@ export function FullTextSearchTab({
             </div>
             {lectureMatches.length > visibleLimit && (
               <div className="loadMoreWrap">
-                <button
-                  type="button"
-                  className="btn sm soft"
-                  onClick={() => setVisibleLimit((v) => v + 60)}
-                >
+                <button type="button" className="btn sm soft" onClick={() => setVisibleLimit((v) => v + 60)}>
                   加载更多（还有 {lectureMatches.length - visibleLimit} 讲）
                 </button>
               </div>
@@ -896,17 +863,12 @@ export function FullTextSearchTab({
               const expanded = Boolean(searchExpandedIds[expandKey])
               const isStarred = Boolean(starredQuestions?.[String(q.canonicalId)]?.starred)
               const subjectKpMap = kpMapBySubject.get(match.subjectCode)
-              const lectureLink =
-                onOpenLecture && subjectKpMap
-                  ? resolveQuestionLectureLink(q, subjectKpMap)
-                  : null
+              const lectureLink = onOpenLecture && subjectKpMap ? resolveQuestionLectureLink(q, subjectKpMap) : null
               return (
                 <article key={expandKey} className="bankItem">
                   <div className="bankItemHead">
                     <div className="bankHeadLeft">
-                      <span
-                        className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}
-                      >
+                      <span className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}>
                         {q.type === 'multiple_choice' ? '多选' : '单选'}
                       </span>
                       {crossSubject && canCrossSearch && (
@@ -942,9 +904,7 @@ export function FullTextSearchTab({
                       type="button"
                       className="btn sm soft"
                       aria-expanded={expanded}
-                      onClick={() =>
-                        setSearchExpandedIds((prev) => ({ ...prev, [expandKey]: !prev[expandKey] }))
-                      }
+                      onClick={() => setSearchExpandedIds((prev) => ({ ...prev, [expandKey]: !prev[expandKey] }))}
                     >
                       <span>{expanded ? '收起解析' : '查看答案与解析'}</span>
                       <ChevronDownIcon size={14} className={expanded ? 'rotated' : undefined} />
@@ -1074,11 +1034,7 @@ export function FullTextSearchTab({
           </div>
           {searchMatches.length > visibleLimit && (
             <div className="loadMoreWrap">
-              <button
-                type="button"
-                className="btn sm soft"
-                onClick={() => setVisibleLimit((v) => v + 60)}
-              >
+              <button type="button" className="btn sm soft" onClick={() => setVisibleLimit((v) => v + 60)}>
                 加载更多（还有 {searchMatches.length - visibleLimit} 题）
               </button>
             </div>

@@ -12,14 +12,8 @@ interface Props {
  * Settings section for choosing built-in AI review prompt presets or editing
  * and persisting a custom review prompt template.
  */
-export function PromptTemplateCard({
-  committedTemplate,
-  onUpdatePromptTemplate,
-  onNotify,
-}: Props) {
-  const [promptDraft, setPromptDraft] = useState(
-    committedTemplate ?? DEFAULT_PROMPT_TEMPLATE,
-  )
+export function PromptTemplateCard({ committedTemplate, onUpdatePromptTemplate, onNotify }: Props) {
+  const [promptDraft, setPromptDraft] = useState(committedTemplate ?? DEFAULT_PROMPT_TEMPLATE)
   const promptDirtyRef = useRef(false)
 
   function markPromptDirty(dirty: boolean) {

@@ -1,11 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  escapeAttrValue,
-  filterSectionBlocksForSearch,
-  resolveExampleExpanded,
-} from '../components/LectureDrawer'
+import { escapeAttrValue, filterSectionBlocksForSearch, resolveExampleExpanded } from '../components/LectureDrawer'
 import { MAX_SYNC_CHAIN_DEPTH } from '../hooks/useCloudSync'
 import { validateLecturePack } from '../lib/packLoader'
 import { MAX_ENCRYPTED_ENVELOPE_B64_CHARS, decryptProgress } from '../lib/crypto'
@@ -178,7 +174,7 @@ describe('2026-12-02 deep audit regression tests', () => {
   })
 
   it('narrows 422 retry classification to missing-SHA or concurrent-create conflicts only', () => {
-    expect(isMissingSha422Conflict('{"message":"Invalid request. \"sha\" wasn\'t supplied."}')).toBe(true)
+    expect(isMissingSha422Conflict("Invalid request. sha wasn't supplied.")).toBe(true)
     expect(isMissingSha422Conflict('file already exists')).toBe(true)
     expect(isMissingSha422Conflict('{"message":"path contains invalid characters"}')).toBe(false)
     expect(isMissingSha422Conflict('')).toBe(false)
@@ -224,10 +220,7 @@ describe('2026-12-02 deep audit regression tests', () => {
         text: '来自另一标签页的笔记',
         updatedAt: 2000,
       }
-      store.set(
-        'learnloop:progress-v1',
-        JSON.stringify({ __v: 1, revision: 5, savedAt: 2000, data: external }),
-      )
+      store.set('learnloop:progress-v1', JSON.stringify({ __v: 1, revision: 5, savedAt: 2000, data: external }))
 
       const local = createEmptyProgress()
       local.questionNotes['903663'] = {

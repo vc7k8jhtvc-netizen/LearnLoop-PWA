@@ -34,8 +34,7 @@ export interface AutoSyncSchedulerOptions {
   clearTimer?: (id: number) => void
 }
 
-const defaultSetTimer = (fn: () => void, ms: number): number =>
-  globalThis.setTimeout(fn, ms) as unknown as number
+const defaultSetTimer = (fn: () => void, ms: number): number => globalThis.setTimeout(fn, ms) as unknown as number
 
 const defaultClearTimer = (id: number): void => {
   globalThis.clearTimeout(id)
@@ -90,9 +89,7 @@ export class AutoSyncScheduler {
     this.clearTimer = options.clearTimer ?? defaultClearTimer
   }
 
-  private clearTimerField(
-    field: 'debounceTimer' | 'maxWaitTimer' | 'immediateTimer' | 'backoffRetryTimer',
-  ): void {
+  private clearTimerField(field: 'debounceTimer' | 'maxWaitTimer' | 'immediateTimer' | 'backoffRetryTimer'): void {
     const id = this[field]
     if (id !== null) {
       this.clearTimer(id)
@@ -147,22 +144,24 @@ export class AutoSyncScheduler {
     const earliestPushAt = this.lastPushAt > 0 ? this.lastPushAt + this.minPushIntervalMs : 0
     const debounceTarget = Math.max(t + this.editDebounceMs, earliestPushAt, this.backoffUntil)
 
-    this.debounceTimer = this.setTimer(() => {
-      this.debounceTimer = null
-      this.fireTrigger('edit_debounced')
-    }, Math.max(0, debounceTarget - t))
+    this.debounceTimer = this.setTimer(
+      () => {
+        this.debounceTimer = null
+        this.fireTrigger('edit_debounced')
+      },
+      Math.max(0, debounceTarget - t),
+    )
 
     if (this.maxWaitTimer === null) {
       const origin = this.firstDirtyAt ?? t
-      const maxWaitTarget = Math.max(
-        origin + this.editMaxWaitMs,
-        earliestPushAt,
-        this.backoffUntil,
+      const maxWaitTarget = Math.max(origin + this.editMaxWaitMs, earliestPushAt, this.backoffUntil)
+      this.maxWaitTimer = this.setTimer(
+        () => {
+          this.maxWaitTimer = null
+          this.fireTrigger('edit_max_wait')
+        },
+        Math.max(0, maxWaitTarget - t),
       )
-      this.maxWaitTimer = this.setTimer(() => {
-        this.maxWaitTimer = null
-        this.fireTrigger('edit_max_wait')
-      }, Math.max(0, maxWaitTarget - t))
     }
   }
 
@@ -201,13 +200,7 @@ export class AutoSyncScheduler {
   }
 
   onExitPractice(): void {
-    if (
-      this.disposed ||
-      this.permanentError ||
-      !this.dirty ||
-      !this.isEnabled() ||
-      !this.isOnline()
-    ) {
+    if (this.disposed || this.permanentError || !this.dirty || !this.isEnabled() || !this.isOnline()) {
       return
     }
     const t = this.now()
@@ -220,14 +213,7 @@ export class AutoSyncScheduler {
   }
 
   onVisibilityHidden(): void {
-    if (
-      this.disposed ||
-      this.permanentError ||
-      this.inFlight ||
-      !this.dirty ||
-      !this.isEnabled() ||
-      !this.isOnline()
-    ) {
+    if (this.disposed || this.permanentError || this.inFlight || !this.dirty || !this.isEnabled() || !this.isOnline()) {
       return
     }
     const t = this.now()
@@ -245,11 +231,7 @@ export class AutoSyncScheduler {
       }
       return
     }
-    if (
-      this.dirty ||
-      this.lastSuccessAt === 0 ||
-      t - this.lastSuccessAt >= this.foregroundCooldownMs
-    ) {
+    if (this.dirty || this.lastSuccessAt === 0 || t - this.lastSuccessAt >= this.foregroundCooldownMs) {
       this.clearAllTimers()
       this.scheduleImmediate('foreground_resume')
     }
@@ -262,11 +244,7 @@ export class AutoSyncScheduler {
     this.clearTimerField('backoffRetryTimer')
     if (!this.isEnabled()) return
     const t = this.now()
-    if (
-      this.dirty ||
-      this.lastSuccessAt === 0 ||
-      t - this.lastSuccessAt >= this.foregroundCooldownMs
-    ) {
+    if (this.dirty || this.lastSuccessAt === 0 || t - this.lastSuccessAt >= this.foregroundCooldownMs) {
       this.clearAllTimers()
       this.scheduleImmediate('online_reconnect')
     }
@@ -278,11 +256,7 @@ export class AutoSyncScheduler {
     this.clearAllTimers()
   }
 
-  onSyncSucceeded(info: {
-    pushed: boolean
-    stillDirty: boolean
-    hasPendingResync: boolean
-  }): void {
+  onSyncSucceeded(info: { pushed: boolean; stillDirty: boolean; hasPendingResync: boolean }): void {
     if (this.disposed) return
     this.inFlight = false
     this.permanentError = false
@@ -302,9 +276,7 @@ export class AutoSyncScheduler {
     }
   }
 
-  onSyncFailed(
-    info: { retryable?: boolean; retryAfterMs?: number; skipBackoff?: boolean } = {},
-  ): void {
+  onSyncFailed(info: { retryable?: boolean; retryAfterMs?: number; skipBackoff?: boolean } = {}): void {
     if (this.disposed) return
     this.inFlight = false
     this.clearAllTimers()
