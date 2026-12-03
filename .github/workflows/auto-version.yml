@@ -55,7 +55,7 @@ jobs:
           echo "changed=${CHANGED}" >> "$GITHUB_OUTPUT"
           echo "next_version=${NEXT}" >> "$GITHUB_OUTPUT"
 
-      - name: Commit bumped version and push git tag
+      - name: Commit bumped version
         if: steps.bump.outputs.changed == 'true'
         run: |
           NEXT="${{ steps.bump.outputs.next_version }}"
@@ -63,6 +63,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json package-lock.json docs/DEV_LOG.md
           git commit -m "chore(release): v${NEXT} [skip ci]"
-          git tag -a "v${NEXT}" -m "Release v${NEXT}"
           git push origin HEAD:main
-          git push origin "v${NEXT}"

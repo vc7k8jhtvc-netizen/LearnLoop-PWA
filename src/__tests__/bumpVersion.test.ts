@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,7 @@ import {
   checkVersionConsistency,
   classifyCommits,
   parseSemver,
+  readGitCommitsSinceLastRelease,
   syncVersionFiles,
 } from '../../scripts/bump-version.mjs'
 
@@ -26,6 +28,31 @@ describe('automatic version bumping script', () => {
     expect(classifyCommits(['fix: small bug', 'feat(lecture): hide empty cloze toggle'])).toBe('minor')
     expect(classifyCommits(['feat!: redesign storage schema', 'fix: minor'])).toBe('major')
     expect(classifyCommits(['refactor: clean up\n\nBREAKING CHANGE: drop v1 format'])).toBe('major')
+  })
+
+  it('classifies commits since the previous version commit without creating or requiring tags', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-history-'))
+    try {
+      execFileSync('git', ['init'], { cwd: tmpDir, stdio: 'ignore' })
+      execFileSync('git', ['config', 'user.name', 'LearnLoop Test'], { cwd: tmpDir, stdio: 'ignore' })
+      execFileSync('git', ['config', 'user.email', 'learnloop-test@example.com'], { cwd: tmpDir, stdio: 'ignore' })
+      const commit = (message: string, content: string) => {
+        fs.writeFileSync(path.join(tmpDir, 'history.txt'), content)
+        execFileSync('git', ['add', 'history.txt'], { cwd: tmpDir, stdio: 'ignore' })
+        execFileSync('git', ['commit', '-m', message], { cwd: tmpDir, stdio: 'ignore' })
+      }
+      commit('fix: old change', 'old')
+      commit('chore(release): v1.4.0 [skip ci]', 'release')
+      commit('fix: recent fix', 'fix')
+      commit('feat: recent feature', 'feature')
+
+      const messages = readGitCommitsSinceLastRelease(tmpDir)
+      expect(messages).toEqual(['feat: recent feature', 'fix: recent fix'])
+      expect(classifyCommits(messages)).toBe('minor')
+      expect(execFileSync('git', ['tag', '--list'], { cwd: tmpDir, encoding: 'utf-8' })).toBe('')
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 
   it('synchronizes package.json and package-lock.json and validates consistency', () => {

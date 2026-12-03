@@ -60,30 +60,24 @@ export function classifyCommits(messages) {
   return bump
 }
 
-function readGitCommitsSinceLastTag(rootDir) {
+export function readGitCommitsSinceLastRelease(rootDir) {
   try {
-    let range = 'HEAD'
-    try {
-      const lastTag = execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*'], {
-        cwd: rootDir,
-        encoding: 'utf-8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }).trim()
-      if (lastTag) range = `${lastTag}..HEAD`
-    } catch {
-      // No prior v* tag; inspect latest commit only so initial bootstrap is safe
-      range = '-n1'
-    }
-    const args = range === '-n1' ? ['log', '-n', '1', '--format=%B%x1e'] : ['log', range, '--format=%B%x1e']
-    const raw = execFileSync('git', args, {
+    const raw = execFileSync('git', ['log', 'HEAD', '--format=%B%x1e'], {
       cwd: rootDir,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
     })
-    return raw
+    const messages = raw
       .split('\x1e')
       .map((item) => item.trim())
       .filter(Boolean)
+    const sinceLastRelease = []
+    for (const message of messages) {
+      const firstLine = message.split(/\r?\n/)[0] ?? ''
+      if (/^chore\(release\):/i.test(firstLine)) break
+      sinceLastRelease.push(message)
+    }
+    return sinceLastRelease
   } catch {
     return []
   }
@@ -133,7 +127,7 @@ function updateDevLogVersion(rootDir, prevVersion, nextVersion) {
     '### ' + formatBeijingTimestamp() + '（UTC+8） · 自动版本升级至 v' + nextVersion,
     '',
     '- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v' + nextVersion + '。',
-    '- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；推送后自动版本工作流创建对应版本标签。',
+    '- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。',
     '',
   ].join('\n')
   content = content.replace(marker, marker + entry)
@@ -217,8 +211,8 @@ function runCli(argv) {
     level = 'patch'
     nextVersion = bumpSemver(currentVersion, 'patch')
   } else {
-    // Default / --auto: infer from Conventional Commits since last v* tag
-    const commits = readGitCommitsSinceLastTag(ROOT_DIR)
+    // Default / --auto: infer from Conventional Commits since the last version-only release commit
+    const commits = readGitCommitsSinceLastRelease(ROOT_DIR)
     level = classifyCommits(commits)
     nextVersion = bumpSemver(currentVersion, level)
   }
