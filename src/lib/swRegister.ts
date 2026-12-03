@@ -1,3 +1,5 @@
+import { getManifestDataStamp, loadManifest } from './packLoader'
+
 export type SwStatus =
   | { state: 'idle' }
   | { state: 'preparing' }
@@ -133,6 +135,40 @@ export interface MediaCacheStatus {
   caching: boolean
 }
 
+async function readMediaCacheStatus(): Promise<MediaCacheStatus | null> {
+  if (typeof caches === 'undefined' || typeof document === 'undefined') return null
+  const { cacheName, paths } = __OFFLINE_MEDIA__
+  try {
+    const cache = (await caches.has(cacheName)) ? await caches.open(cacheName) : null
+    const cachedUrls = new Set(((await cache?.keys()) ?? []).map(({ url }) => url))
+    const cached = paths.filter((path) => cachedUrls.has(new URL(path, document.baseURI).href)).length
+    return { cached, total: paths.length, caching: false }
+  } catch {
+    return null
+  }
+}
+
+async function hasOfflineData(): Promise<boolean> {
+  if (typeof caches === 'undefined' || typeof document === 'undefined') return false
+  try {
+    const manifest = await loadManifest()
+    const stamp = getManifestDataStamp()
+    const cacheName = `learnloop-pwa-data-${stamp}`
+    if (!stamp || !(await caches.has(cacheName))) return false
+    const cache = await caches.open(cacheName)
+    const paths = [
+      'data/manifest.json',
+      ...manifest.subjects.flatMap(({ file, lectureFile }) => (lectureFile ? [file, lectureFile] : [file])),
+    ]
+    const hits = await Promise.all(
+      paths.map((path) => cache.match(new URL(path, document.baseURI).href, { ignoreVary: true })),
+    )
+    return hits.every(Boolean)
+  } catch {
+    return false
+  }
+}
+
 async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'): Promise<MediaCacheStatus | null> {
   const controller =
     typeof navigator !== 'undefined' && 'serviceWorker' in navigator
@@ -169,7 +205,9 @@ async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'
   })
 }
 
-export const getMediaCacheStatus = () => queryMediaCache('GET_MEDIA_CACHE_STATUS')
+export async function getMediaCacheStatus(): Promise<MediaCacheStatus | null> {
+  return (await queryMediaCache('GET_MEDIA_CACHE_STATUS')) ?? readMediaCacheStatus()
+}
 export const requestMediaPrecache = () => queryMediaCache('PRECACHE_MEDIA')
 
 /**
@@ -412,6 +450,9 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
         attachInstallingListener(installing, reg, container)
       }
       const active = reg.active ?? container.controller
+      if (container.controller && (await hasOfflineData()) && !reg.waiting) {
+        return updateStatus({ state: 'registered' })
+      }
       if (active || !installing) return reportActiveWorker(reg, active)
       return updateStatus({ state: 'preparing' })
     } catch (err) {

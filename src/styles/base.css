@@ -369,6 +369,10 @@ button:not(:disabled):active {
     position: sticky;
     top: 0;
   }
+  .settingsShell .topbar {
+    position: relative;
+    top: auto;
+  }
   .desktopNav {
     display: inline-flex;
   }

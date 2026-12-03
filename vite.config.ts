@@ -204,11 +204,15 @@ function stampServiceWorker(): Plugin {
 
 const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')) as { version?: string }
 const APP_VERSION = pkgJson.version ?? '0.0.0'
+const publicDir = path.resolve(__dirname, 'public')
+const mediaPaths = collectMediaAssets(publicDir)
+const mediaCacheName = `learnloop-pwa-media-${computeMediaStamp(publicDir, mediaPaths)}`
 
 export default defineConfig({
   base: './',
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __OFFLINE_MEDIA__: JSON.stringify({ cacheName: mediaCacheName, paths: mediaPaths }),
   },
   plugins: [preact(), stampServiceWorker()],
   test: {

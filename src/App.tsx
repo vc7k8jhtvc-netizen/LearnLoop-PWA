@@ -724,7 +724,7 @@ export function App() {
   }
 
   return (
-    <div className="appShell">
+    <div className={route.view === 'settings' ? 'appShell settingsShell' : 'appShell'}>
       <AppTopBar
         activeView={route.view}
         hydrated={hydrated}

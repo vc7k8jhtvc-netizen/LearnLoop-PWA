@@ -51,7 +51,7 @@
 9. **知识点级自适应与复盘证据链**：新增 [adaptive.ts](../src/lib/adaptive.ts)，从既有结算流水派生知识点级状态，使用主调度知识点归属、跨天不同题验证、7 天同题冷却、1/3/7/14/30 天节奏与薄弱/到期/交错/维护配额生成自适应题集；配合 [useReviewRefreshClock.ts](../src/hooks/useReviewRefreshClock.ts) 基于有界定时器（1 小时上限防 32 位延迟溢出）及 `visibilitychange`/`pageshow` 回前台事件，在页面长期保持打开跨越复习时间边界时自动刷新自适应与单题巩固到期状态。原 [stats.ts](../src/lib/stats.ts) 的单题历史仍用于记录、错题本和诊断，不替代知识点调度。新增 [MistakeAnnotationPanel.tsx](../src/components/practice/MistakeAnnotationPanel.tsx)、[mistakeAnnotations.ts](../src/lib/mistakeAnnotations.ts) 与 `SettledItem.reviewNote` / `mistakeAnnotation`：交卷时的 `note` 作为只读证据保留，交卷后的补记与结构化错因独立合并，并经 `buildCanonicalMistakeAnnotations` 统一聚合至历史记录「错因画像」、错题本按错因筛选/预览、笔记手册导出及首页/检索 AI 复盘 Markdown 复制；继续使用 `schemaVersion: 1` 的可选字段兼容旧备份。
 
 10. **数据恢复与 SW 媒体预缓存边界（Issue #15 Batch 1）**：云同步配置以目标绑定（owner/repo/branch/path）+ epoch 双重复核，待清库意图必须 IndexedDB 与 localStorage 双端删除成功后才可移除；用户显式导入备份时采用“保留墓碑的 CRDT 合并”之外的独立恢复路径，对冲突轮次生成新 runId 并推进笔记/收藏时间戳。Service Worker 的 68 张题图不再阻塞 activate，改由前端空闲消息触发、5 个并发 worker 与 12 秒单请求超时保护。
-    设置页单独查询当前发布的题图缓存数量。手动下载与自动预缓存复用同一次任务，下载结束后回报实际缓存结果。
+    设置页单独查询当前发布的题图缓存数量。手动下载与自动预缓存复用同一次任务，下载结束后回报实际缓存结果。离线重开时可直接通过 Cache Storage 检查当前数据包和题图缓存。
 
 11. **学习状态与输入边界（Issue #15 Batch 2）**：错因补充说明使用 600ms 防抖并在切题、卸载、切后台与复制复盘前显式刷盘；显式空写不再生成墓碑。知识点自适应对当前错题优先重考并以 1 天冷却替代 7 天死锁，隔离题流水不再参与调度；巩固期 deadline 基于首次有效答对时间。计时器统一采用 performance.now 单调时钟，并在每次读取耗时时对休眠gap封顶。
 
@@ -63,6 +63,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-03 19:53（UTC+8） · WebKit 离线状态与设置页点击区域
+
+- 已受 Service Worker 控制的页面直接核对当前发布的题库和讲义缓存；题图状态查询未收到 Worker 回执时，从当前版本的配图缓存统计。
+- 桌面设置页顶栏随文档滚动，解决 WebKit 下「保存模板」按钮被吸顶栏部分遮挡的 axe 点击区域失败。
+- 244 项单测和生产构建通过，CI 中失败的两条用例已在本地 WebKit 定向复测通过。
 
 ### 2026-12-03 19:43（UTC+8） · 自动版本升级至 v1.5.3
 
