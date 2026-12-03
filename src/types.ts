@@ -73,10 +73,29 @@ export interface SubjectPack {
   questions: Question[]
 }
 
+export interface LectureTableCell {
+  text: string
+  rowSpan?: number
+  colSpan?: number
+  isHeader?: boolean
+}
+
+export interface LectureTableRow {
+  cells: LectureTableCell[]
+  isHeader?: boolean
+}
+
+export interface LectureTableData {
+  caption?: string
+  keyValue?: boolean
+  rows: LectureTableRow[]
+}
+
 export interface LectureBlock {
   kind: 'heading' | 'text' | 'table' | 'example' | 'note'
   page: number
   text: string
+  table?: LectureTableData
   linkedQuestionId?: number
 }
 

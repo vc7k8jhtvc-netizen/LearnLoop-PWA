@@ -1,7 +1,8 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { splitHighlightSegments } from '../lib/search'
-import { splitMaskableTableCell } from '../lib/tableMask'
+import { resolveStructuredTable, splitMaskableTableCell } from '../lib/tableMask'
+import type { LectureTableData } from '../types'
 import { ImageLightbox } from './ImageLightbox'
 
 interface TableBlock {
@@ -85,12 +86,14 @@ function renderHighlightedContent(value: string, highlightTokens?: readonly stri
 
 export const ExplanationText = memo(function ExplanationText({
   text,
+  structuredTable,
   highlightTokens,
   imagePaths,
   imageAltTexts,
   maskTableNumbers = false,
 }: {
   text: string
+  structuredTable?: LectureTableData
   highlightTokens?: readonly string[]
   imagePaths?: string[]
   imageAltTexts?: string[]
@@ -101,16 +104,20 @@ export const ExplanationText = memo(function ExplanationText({
 
   useEffect(() => {
     setZoom(null)
-  }, [text, imagePaths])
+  }, [text, structuredTable, imagePaths])
 
   useEffect(() => {
     setRevealedMasks({})
-  }, [text, maskTableNumbers])
+  }, [text, structuredTable, maskTableNumbers])
 
-  const blocks = useMemo(() => parseExplanationBlocks(text), [text])
+  const resolvedTable = useMemo(
+    () => (structuredTable && structuredTable.rows.length > 0 ? resolveStructuredTable(structuredTable) : null),
+    [structuredTable],
+  )
+  const blocks = useMemo(() => (resolvedTable ? [] : parseExplanationBlocks(text)), [resolvedTable, text])
   const hasImages = Boolean(imagePaths && imagePaths.length > 0)
 
-  if (blocks.length === 1 && blocks[0].kind === 'text' && !hasImages) {
+  if (!resolvedTable && blocks.length === 1 && blocks[0].kind === 'text' && !hasImages) {
     return <p className="explanationText">{renderHighlightedContent(blocks[0].text, highlightTokens)}</p>
   }
 
@@ -150,41 +157,104 @@ export const ExplanationText = memo(function ExplanationText({
 
   return (
     <div className="explanationRich">
-      {blocks.map((block, idx) =>
-        block.kind === 'text' ? (
-          <p key={`t-${idx}`} className="explanationText">
-            {renderHighlightedContent(block.text, highlightTokens)}
-          </p>
-        ) : (
-          <div
-            key={`tbl-${idx}`}
-            className="explanationTableWrap"
-            role="region"
-            aria-label={`解析表格 ${idx + 1}`}
-            tabIndex={0}
-          >
-            <table className="explanationTable">
+      {resolvedTable ? (
+        <div
+          className="explanationTableWrap"
+          role="region"
+          aria-label={resolvedTable.caption || '讲义表格'}
+          tabIndex={0}
+        >
+          <table className={`explanationTable${resolvedTable.keyValue ? ' explanationTableKeyValue' : ''}`}>
+            {resolvedTable.caption && (
+              <caption className="explanationTableCaption">
+                {renderHighlightedContent(resolvedTable.caption, highlightTokens)}
+              </caption>
+            )}
+            {resolvedTable.headRows.length > 0 && (
               <thead>
-                <tr>
-                  {block.headers.map((h, hIdx) => (
-                    <th key={hIdx} scope="col">
-                      {h ? renderHighlightedContent(h, highlightTokens) : '—'}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {block.rows.map((row, rIdx) => (
-                  <tr key={rIdx}>
-                    {row.map((cell, cIdx) => (
-                      <td key={cIdx}>{renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`, block.headers[cIdx] ?? '')}</td>
+                {resolvedTable.headRows.map((row) => (
+                  <tr key={row.rowIndex}>
+                    {row.cells.map((c) => (
+                      <th
+                        key={c.cellIndex}
+                        scope={c.colSpan > 1 ? 'colgroup' : 'col'}
+                        rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
+                        colSpan={c.colSpan > 1 ? c.colSpan : undefined}
+                      >
+                        {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : '—'}
+                      </th>
                     ))}
                   </tr>
                 ))}
+              </thead>
+            )}
+            {resolvedTable.bodyRows.length > 0 && (
+              <tbody>
+                {resolvedTable.bodyRows.map((row) => (
+                  <tr key={row.rowIndex}>
+                    {row.cells.map((c) =>
+                      c.isHeaderCell ? (
+                        <th
+                          key={c.cellIndex}
+                          scope={c.rowSpan > 1 ? 'rowgroup' : 'row'}
+                          rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
+                          colSpan={c.colSpan > 1 ? c.colSpan : undefined}
+                        >
+                          {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : '—'}
+                        </th>
+                      ) : (
+                        <td
+                          key={c.cellIndex}
+                          rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
+                          colSpan={c.colSpan > 1 ? c.colSpan : undefined}
+                        >
+                          {renderTableCell(c.cell.text, `st-${row.rowIndex}-${c.cellIndex}`, c.columnHeader)}
+                        </td>
+                      ),
+                    )}
+                  </tr>
+                ))}
               </tbody>
-            </table>
-          </div>
-        ),
+            )}
+          </table>
+        </div>
+      ) : (
+        blocks.map((block, idx) =>
+          block.kind === 'text' ? (
+            <p key={`t-${idx}`} className="explanationText">
+              {renderHighlightedContent(block.text, highlightTokens)}
+            </p>
+          ) : (
+            <div
+              key={`tbl-${idx}`}
+              className="explanationTableWrap"
+              role="region"
+              aria-label={`解析表格 ${idx + 1}`}
+              tabIndex={0}
+            >
+              <table className="explanationTable">
+                <thead>
+                  <tr>
+                    {block.headers.map((h, hIdx) => (
+                      <th key={hIdx} scope="col">
+                        {h ? renderHighlightedContent(h, highlightTokens) : '—'}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rIdx) => (
+                    <tr key={rIdx}>
+                      {row.map((cell, cIdx) => (
+                        <td key={cIdx}>{renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`, block.headers[cIdx] ?? '')}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ),
+        )
       )}
       {imagePaths && imagePaths.length > 0 && (
         <div className="explanationImages">

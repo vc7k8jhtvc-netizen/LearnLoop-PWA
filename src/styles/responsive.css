@@ -444,6 +444,19 @@
   text-align: left;
 }
 
+.explanationTableCaption {
+  caption-side: top;
+  padding: 8px 10px 6px;
+  text-align: left;
+  font-weight: 660;
+  font-size: calc(13.5px * var(--reading-scale, 1));
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--surface-soft-subtle);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
 .explanationTable th,
 .explanationTable td {
   padding: 8px 10px;
@@ -451,6 +464,9 @@
   border-right: 1px solid var(--line);
   vertical-align: top;
   color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .explanationTable th:last-child,
@@ -462,10 +478,25 @@
   background: var(--surface-soft);
   font-weight: 600;
   color: var(--ink);
-  white-space: nowrap;
+  white-space: normal;
+  vertical-align: middle;
 }
 
-.explanationTable tbody tr:last-child td {
+.explanationTable tbody th {
+  background: var(--surface-soft-subtle);
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+}
+
+.explanationTableKeyValue tbody th {
+  width: 24%;
+  min-width: 72px;
+  max-width: 150px;
+}
+
+.explanationTable tbody tr:last-child > td,
+.explanationTable tbody tr:last-child > th {
   border-bottom: none;
 }
 

@@ -68,6 +68,26 @@ function sortYearsDesc(years) {
   })
 }
 
+function isValidLectureTableData(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  if (raw.caption !== undefined && typeof raw.caption !== 'string') return false
+  if (raw.keyValue !== undefined && typeof raw.keyValue !== 'boolean') return false
+  if (!Array.isArray(raw.rows) || raw.rows.length === 0) return false
+  for (const row of raw.rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+    if (row.isHeader !== undefined && typeof row.isHeader !== 'boolean') return false
+    if (!Array.isArray(row.cells) || row.cells.length === 0) return false
+    for (const cell of row.cells) {
+      if (!cell || typeof cell !== 'object' || Array.isArray(cell)) return false
+      if (typeof cell.text !== 'string') return false
+      if (cell.isHeader !== undefined && typeof cell.isHeader !== 'boolean') return false
+      if (cell.rowSpan !== undefined && (!Number.isInteger(cell.rowSpan) || cell.rowSpan < 1)) return false
+      if (cell.colSpan !== undefined && (!Number.isInteger(cell.colSpan) || cell.colSpan < 1)) return false
+    }
+  }
+  return true
+}
+
 function arraysEqual(a, b) {
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i])
 }
@@ -457,6 +477,11 @@ export function runSyncManifest(options = {}) {
       for (const lecture of lecturePack.lectures) {
         for (const section of lecture.sections) {
           for (const block of section.blocks) {
+            if (block.table !== undefined && !isValidLectureTableData(block.table)) {
+              throw new Error(
+                `${sub.code}: 讲义 ${lecture.kpId} 小节 ${section.id} 存在格式无效的结构化表格 table 字段`,
+              )
+            }
             if (block.linkedQuestionId === undefined) continue
             if (
               !Number.isInteger(block.linkedQuestionId) ||

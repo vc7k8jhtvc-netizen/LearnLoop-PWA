@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { splitLectureExampleContent } from '../lib/lectureLink'
-import { countMaskableTableCellsInMarkdown } from '../lib/tableMask'
+import { countMaskableLectureTableBlock } from '../lib/tableMask'
 import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
-import { splitHighlightSegments, tokenizeSearchQuery, type LectureSearchScope } from '../lib/search'
+import {
+  getLectureBlockSearchText,
+  splitHighlightSegments,
+  tokenizeSearchQuery,
+  type LectureSearchScope,
+} from '../lib/search'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
@@ -141,7 +146,7 @@ export function filterSectionBlocksForSearch(
 
   const blockMatches = sec.blocks.map((blk) => {
     if (!blockAllowedForScope(blk.kind, scope)) return false
-    const lower = blk.text.toLowerCase()
+    const lower = getLectureBlockSearchText(blk).toLowerCase()
     if (!hasContext) {
       return searchTokens.every((t) => lower.includes(t))
     }
@@ -327,7 +332,7 @@ export function LectureDrawer({
     for (const sec of lecture.sections) {
       for (const blk of sec.blocks) {
         if (blk.kind === 'example') examples += 1
-        else if (blk.kind === 'table') maskableCells += countMaskableTableCellsInMarkdown(blk.text)
+        else if (blk.kind === 'table') maskableCells += countMaskableLectureTableBlock(blk)
       }
     }
     return { exampleCount: examples, maskableTableCellCount: maskableCells }
@@ -471,7 +476,12 @@ export function LectureDrawer({
           data-lecture-page={showPageBadge ? blk.page : undefined}
         >
           {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}
-          <ExplanationText text={blk.text} highlightTokens={searchTokens} maskTableNumbers={maskTableNumbers} />
+          <ExplanationText
+            text={blk.text}
+            structuredTable={blk.table}
+            highlightTokens={searchTokens}
+            maskTableNumbers={maskTableNumbers}
+          />
         </div>
       )
     }

@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+"""
+Issue #16 (Plan A): Geometry-based 2026 lecture PDF table re-extractor.
+
+Uses pdfplumber vector ruling lines, fake-bold char deduplication, and
+cell bounding boxes to rebuild structured tables (`LectureBlock.table`)
+and clean backward-compatible Markdown (`LectureBlock.text`) for
+`fire_technical_lectures.json` and `fire_comprehensive_lectures.json`,
+while guaranteeing zero drift on `kpId`, `section.id`, `page`, and
+`linkedQuestionId`.
+
+Usage:
+  pip install pdfplumber
+  python3 scripts/reextract-lecture-tables.py \
+    --technical-pdf "/path/to/2026-《消防安全技术实务》教材精讲班-黄明峰-.pdf" \
+    --comprehensive-pdf "/path/to/2026-《消防安全技术综合能力》教材精讲班-黄明峰-.pdf"
+  npm run data:sync
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Any
+
+KEY_VALUE_LABELS = {
+    "定义",
+    "意义",
+    "概念",
+    "原理",
+    "特点",
+    "特征",
+    "分类",
+    "应用",
+    "作用",
+    "组成",
+    "要求",
+    "条件",
+    "方法",
+    "措施",
+    "规定",
+    "原则",
+    "设置位置",
+    "设置要求",
+    "数量",
+    "间距",
+    "举例",
+    "备注",
+    "说明",
+    "范围",
+    "适用范围",
+    "检查内容",
+    "检查方法",
+    "安装要求",
+    "调试要求",
+    "维护管理",
+}
+
+CAPTION_RE = re.compile(r"^(?:表\s*\d+[-—.]\d+(?:[-—.]\d+)?|附表\s*\d+)")
+LIST_ITEM_START_RE = re.compile(r"^(?:\d+[.．、）)]|[（(]\d+[)）]|[①-⑩]|[A-Za-z][.．、])")
+BROKEN_NUM_SPACE_RE = re.compile(r"(?<=\d)\s+(?=\d)")
+CJK_SPACE_RE = re.compile(r"(?<=[\u4e00-\u9fff，。；：、（）《》【】])\s+(?=[\u4e00-\u9fff，。；：、（）《》【】])")
+DOUBLE_SEMICOLON_RE = re.compile(r"[；;]{2,}")
+LEADING_PUNCT_RE = re.compile(r"^[、，。；：！？）》】]")
+
+
+@dataclass
+class ExtractedTable:
+    page: int
+    bbox: tuple[float, float, float, float]
+    caption: str
+    table_data: dict[str, Any]
+    markdown: str
+    plain_text: str
+
+
+def clean_cell_text(raw: str) -> str:
+    if not raw:
+        return ""
+    lines = [ln.strip() for ln in raw.replace("\r\n", "\n").split("\n") if ln.strip()]
+    if not lines:
+        return ""
+    merged_lines: list[str] = []
+    for ln in lines:
+        ln = CJK_SPACE_RE.sub("", ln)
+        ln = BROKEN_NUM_SPACE_RE.sub("", ln)
+        if not merged_lines:
+            merged_lines.append(ln)
+            continue
+        if LIST_ITEM_START_RE.match(ln):
+            merged_lines.append(ln)
+            continue
+        prev = merged_lines[-1]
+        if re.search(r"[A-Za-z0-9]$", prev) and re.match(r"^[A-Za-z]", ln):
+            merged_lines[-1] = prev + " " + ln
+        else:
+            merged_lines[-1] = prev + ln
+
+    merged = "\n".join(merged_lines)
+    merged = BROKEN_NUM_SPACE_RE.sub("", merged)
+    merged = DOUBLE_SEMICOLON_RE.sub("；", merged)
+    merged = re.sub(r"[ \t]{2,}", " ", merged).strip()
+    return merged
+
+
+def cluster_coords(values: list[float], tol: float = 2.5) -> list[float]:
+    if not values:
+        return []
+    sorted_vals = sorted(values)
+    clusters: list[list[float]] = [[sorted_vals[0]]]
+    for v in sorted_vals[1:]:
+        if v - clusters[-1][-1] <= tol:
+            clusters[-1].append(v)
+        else:
+            clusters.append([v])
+    return [sum(c) / len(c) for c in clusters]
+
+
+def find_nearest_index(grid: list[float], value: float) -> int:
+    return min(range(len(grid)), key=lambda i: abs(grid[i] - value))
+
+
+def is_key_value_table(rows: list[dict[str, Any]]) -> bool:
+    if len(rows) < 2:
+        return False
+    if not all(len(r["cells"]) == 2 and r["cells"][0].get("colSpan", 1) == 1 for r in rows):
+        return False
+    first_col_texts = [r["cells"][0]["text"].replace("\n", "").strip() for r in rows]
+    second_col_texts = [r["cells"][1]["text"].replace("\n", "").strip() for r in rows]
+    if any(not t or len(t) > 14 for t in first_col_texts):
+        return False
+    label_hits = sum(1 for t in first_col_texts if t in KEY_VALUE_LABELS)
+    avg_right_len = sum(len(t) for t in second_col_texts) / len(second_col_texts)
+    if label_hits >= 1 and (len(second_col_texts[0]) >= 14 or avg_right_len >= 16):
+        return True
+    if len(second_col_texts[0]) >= 22 and first_col_texts[0] not in {
+        "类型",
+        "分类",
+        "类别",
+        "名称",
+        "项目",
+        "序号",
+        "构件名称",
+        "场所",
+    }:
+        return True
+    return False
+
+
+def build_markdown_fallback(table_data: dict[str, Any]) -> str:
+    rows = table_data["rows"]
+    if not rows:
+        return ""
+    occupied: dict[tuple[int, int], str] = {}
+    max_cols = 0
+    for r_idx, row in enumerate(rows):
+        c_cursor = 0
+        for cell in row["cells"]:
+            while (r_idx, c_cursor) in occupied:
+                c_cursor += 1
+            rs = int(cell.get("rowSpan", 1))
+            cs = int(cell.get("colSpan", 1))
+            txt = cell["text"].replace("|", "｜").replace("\n", " ").strip()
+            for dr in range(rs):
+                for dc in range(cs):
+                    occupied[(r_idx + dr, c_cursor + dc)] = txt if (dr == 0 and dc == 0) else ""
+            c_cursor += cs
+            max_cols = max(max_cols, c_cursor)
+
+    lines: list[str] = []
+    if table_data.get("caption"):
+        lines.append(table_data["caption"])
+        lines.append("")
+    if max_cols == 0:
+        return "\n".join(lines).strip()
+
+    for r_idx in range(len(rows)):
+        vals = [occupied.get((r_idx, c), "") for c in range(max_cols)]
+        lines.append("| " + " | ".join(vals) + " |")
+        if r_idx == 0:
+            lines.append("| " + " | ".join(["---"] * max_cols) + " |")
+    return "\n".join(lines).strip()
+
+
+def extract_caption_above(page: Any, table_bbox: tuple[float, float, float, float]) -> str:
+    _, top, _, _ = table_bbox
+    search_top = max(0.0, top - 28.0)
+    if search_top >= top:
+        return ""
+    crop = page.crop((0, search_top, page.width, top))
+    text = (crop.extract_text() or "").strip()
+    if not text:
+        return ""
+    lines = [clean_cell_text(ln) for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    last_line = lines[-1]
+    if CAPTION_RE.match(last_line) and len(last_line) <= 60:
+        return last_line
+    return ""
+
+
+def extract_page_tables(raw_page: Any, page_no: int) -> list[ExtractedTable]:
+    page = raw_page.dedupe_chars(tolerance=1.2)
+    results: list[ExtractedTable] = []
+    found = page.find_tables(
+        table_settings={
+            "vertical_strategy": "lines",
+            "horizontal_strategy": "lines",
+            "snap_tolerance": 3,
+            "join_tolerance": 3,
+            "intersection_tolerance": 3,
+        }
+    )
+    for tbl in found:
+        cell_bboxes = [c for c in tbl.cells if c is not None]
+        if not cell_bboxes:
+            continue
+        xs = cluster_coords([c[0] for c in cell_bboxes] + [c[2] for c in cell_bboxes])
+        ys = cluster_coords([c[1] for c in cell_bboxes] + [c[3] for c in cell_bboxes])
+        if len(xs) < 2 or len(ys) < 2:
+            continue
+        total_cols = len(xs) - 1
+
+        grid_rows: dict[int, list[tuple[int, dict[str, Any]]]] = {}
+        seen_anchors: set[tuple[int, int]] = set()
+        for cx0, ctop, cx1, cbot in cell_bboxes:
+            r0 = find_nearest_index(ys, ctop)
+            r1 = find_nearest_index(ys, cbot)
+            c0 = find_nearest_index(xs, cx0)
+            c1 = find_nearest_index(xs, cx1)
+            row_span = max(1, r1 - r0)
+            col_span = max(1, c1 - c0)
+            if (r0, c0) in seen_anchors:
+                continue
+            seen_anchors.add((r0, c0))
+            cell_crop = page.crop((cx0, ctop, cx1, cbot))
+            txt = clean_cell_text(cell_crop.extract_text() or "")
+            cell_obj: dict[str, Any] = {"text": txt}
+            if row_span > 1:
+                cell_obj["rowSpan"] = row_span
+            if col_span > 1:
+                cell_obj["colSpan"] = col_span
+            grid_rows.setdefault(r0, []).append((c0, cell_obj))
+
+        rows: list[dict[str, Any]] = []
+        for r_idx in sorted(grid_rows.keys()):
+            ordered_cells = [cell for _, cell in sorted(grid_rows[r_idx], key=lambda item: item[0])]
+            if any(c["text"] for c in ordered_cells):
+                rows.append({"cells": ordered_cells})
+
+        if not rows:
+            continue
+
+        caption = extract_caption_above(page, tbl.bbox)
+        # Lift full-width top merged title row into caption (e.g. "表3-3-15 洒水喷头类型和场所净空高度")
+        if (
+            len(rows) >= 2
+            and len(rows[0]["cells"]) == 1
+            and rows[0]["cells"][0].get("colSpan", 1) >= total_cols
+            and len(rows[0]["cells"][0]["text"]) <= 60
+        ):
+            top_title = rows[0]["cells"][0]["text"].replace("\n", " ").strip()
+            if top_title:
+                caption = top_title if not caption else f"{caption} {top_title}"
+                rows = rows[1:]
+
+        kv = is_key_value_table(rows)
+        table_data: dict[str, Any] = {"rows": rows}
+        if caption:
+            table_data["caption"] = caption
+        if kv:
+            table_data["keyValue"] = True
+            for r in rows:
+                if r["cells"]:
+                    r["cells"][0]["isHeader"] = True
+        else:
+            rows[0]["isHeader"] = True
+            for c in rows[0]["cells"]:
+                c["isHeader"] = True
+            if len(rows) > 2 and any(c.get("colSpan", 1) > 1 or c.get("rowSpan", 1) > 1 for c in rows[0]["cells"]):
+                max_row0_span = max(int(c.get("rowSpan", 1)) for c in rows[0]["cells"])
+                for extra_r in range(1, min(max_row0_span, len(rows) - 1)):
+                    rows[extra_r]["isHeader"] = True
+                    for c in rows[extra_r]["cells"]:
+                        c["isHeader"] = True
+
+        markdown = build_markdown_fallback(table_data)
+        plain_text = " ".join(c["text"] for r in rows for c in r["cells"] if c["text"])
+        results.append(
+            ExtractedTable(
+                page=page_no,
+                bbox=tbl.bbox,
+                caption=caption,
+                table_data=table_data,
+                markdown=markdown,
+                plain_text=plain_text,
+            )
+        )
+    return results
+
+
+def normalize_for_similarity(text: str) -> str:
+    return re.sub(r"[\s|—\-:：【】表]+", "", text)
+
+
+def token_overlap_score(target: str, cand: str) -> float:
+    if not target or not cand:
+        return 0.0
+    # Use both SequenceMatcher on prefix and bigram Jaccard for robustness on long / multi-page tables
+    seq = SequenceMatcher(None, target[:350], cand[:350]).ratio()
+    t_bi = {target[i : i + 2] for i in range(max(0, len(target) - 1))}
+    c_bi = {cand[i : i + 2] for i in range(max(0, len(cand) - 1))}
+    if not t_bi or not c_bi:
+        return seq
+    inter = len(t_bi & c_bi)
+    contain = inter / min(len(t_bi), len(c_bi))
+    return max(seq, 0.55 * contain + 0.45 * (inter / len(t_bi | c_bi)))
+
+
+def merge_extracted_tables(tables: list[ExtractedTable]) -> ExtractedTable:
+    if len(tables) == 1:
+        return tables[0]
+    first = tables[0]
+    merged_rows = [dict(r) for r in first.table_data["rows"]]
+    # Append continuation table rows, skipping duplicated header rows if identical to row 0
+    first_hdr_texts = [c["text"] for c in merged_rows[0]["cells"]] if merged_rows else []
+    for nxt in tables[1:]:
+        nxt_rows = nxt.table_data["rows"]
+        start_idx = 0
+        if nxt_rows and [c["text"] for c in nxt_rows[0]["cells"]] == first_hdr_texts:
+            start_idx = 1
+        for r in nxt_rows[start_idx:]:
+            r_copy = dict(r)
+            if not first.table_data.get("keyValue"):
+                r_copy.pop("isHeader", None)
+                r_copy["cells"] = [
+                    {k: v for k, v in c.items() if k != "isHeader"} for c in r_copy["cells"]
+                ]
+            merged_rows.append(r_copy)
+    merged_data: dict[str, Any] = {"rows": merged_rows}
+    if first.table_data.get("caption"):
+        merged_data["caption"] = first.table_data["caption"]
+    if first.table_data.get("keyValue"):
+        merged_data["keyValue"] = True
+    return ExtractedTable(
+        page=first.page,
+        bbox=first.bbox,
+        caption=first.caption,
+        table_data=merged_data,
+        markdown=build_markdown_fallback(merged_data),
+        plain_text=" ".join(t.plain_text for t in tables),
+    )
+
+
+def match_and_update_lecture_pack(pack_path: Path, pdf_path: Path, dry_run: bool = False) -> dict[str, int]:
+    try:
+        import pdfplumber  # type: ignore
+    except ImportError as exc:
+        raise SystemExit("缺少依赖 pdfplumber，请先执行: pip install pdfplumber") from exc
+
+    pack = json.loads(pack_path.read_text(encoding="utf-8"))
+    table_blocks: list[tuple[int, str, dict[str, Any]]] = []
+    pages_needed: set[int] = set()
+    for lec in pack["lectures"]:
+        for sec in lec["sections"]:
+            for blk in sec["blocks"]:
+                if blk.get("kind") == "table":
+                    table_blocks.append((lec["kpId"], sec["id"], blk))
+                    p = int(blk["page"])
+                    for dp in (-1, 0, 1, 2):
+                        if p + dp >= 1:
+                            pages_needed.add(p + dp)
+
+    extracted_by_page: dict[int, list[ExtractedTable]] = {}
+    with pdfplumber.open(str(pdf_path)) as pdf:
+        total_pages = len(pdf.pages)
+        for pno in sorted(pages_needed):
+            if 1 <= pno <= total_pages:
+                extracted_by_page[pno] = extract_page_tables(pdf.pages[pno - 1], pno)
+
+    used: set[tuple[int, int]] = set()
+    matched = 0
+    unmatched = 0
+    quality_warnings = 0
+
+    for kp_id, sec_id, blk in table_blocks:
+        pno = int(blk["page"])
+        target_norm = normalize_for_similarity(blk["text"])
+        best_score = 0.0
+        best_key: tuple[int, int] | None = None
+        best_ext: ExtractedTable | None = None
+
+        for cand_page in (pno, pno + 1, pno - 1):
+            for idx, ext in enumerate(extracted_by_page.get(cand_page, [])):
+                if (cand_page, idx) in used:
+                    continue
+                cand_norm = normalize_for_similarity(ext.plain_text)
+                if not cand_norm:
+                    continue
+                score = token_overlap_score(target_norm, cand_norm)
+                if cand_page == pno:
+                    score += 0.05
+                if score > best_score:
+                    best_score = score
+                    best_key = (cand_page, idx)
+                    best_ext = ext
+
+        if best_ext is not None and best_key is not None and best_score >= 0.42:
+            used.add(best_key)
+            # Check if this table continues onto the top of the next page and overlaps with target_norm
+            chosen = [best_ext]
+            next_p = best_key[0] + 1
+            if len(target_norm) > len(normalize_for_similarity(best_ext.plain_text)) * 1.25:
+                next_list = extracted_by_page.get(next_p, [])
+                if next_list and (next_p, 0) not in used:
+                    cont_norm = normalize_for_similarity(next_list[0].plain_text)
+                    if cont_norm and token_overlap_score(target_norm, cont_norm) >= 0.55:
+                        used.add((next_p, 0))
+                        chosen.append(next_list[0])
+            final_ext = merge_extracted_tables(chosen)
+            blk["table"] = final_ext.table_data
+            blk["text"] = final_ext.markdown
+            matched += 1
+            for r in final_ext.table_data["rows"]:
+                for c in r["cells"]:
+                    if LEADING_PUNCT_RE.match(c["text"]) or DOUBLE_SEMICOLON_RE.search(c["text"]):
+                        quality_warnings += 1
+        else:
+            unmatched += 1
+            print(f"[WARN] 未匹配表格: kpId={kp_id} sec={sec_id} page=P{pno} best_score={best_score:.2f}")
+
+    if not dry_run:
+        pack_path.write_text(json.dumps(pack, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    return {
+        "total": len(table_blocks),
+        "matched": matched,
+        "unmatched": unmatched,
+        "quality_warnings": quality_warnings,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="基于 2026 原讲义 PDF 矢量框线全量重抽讲义结构化表格")
+    parser.add_argument("--technical-pdf", type=Path, help="《消防安全技术实务》2026 教材精讲班 PDF 路径")
+    parser.add_argument("--comprehensive-pdf", type=Path, help="《消防安全技术综合能力》2026 教材精讲班 PDF 路径")
+    parser.add_argument("--data-dir", type=Path, default=Path("public/data"), help="数据目录（默认 public/data）")
+    parser.add_argument("--dry-run", action="store_true", help="仅检测匹配率，不回写 JSON")
+    args = parser.parse_args()
+
+    if not args.technical_pdf and not args.comprehensive_pdf:
+        parser.error("请至少提供 --technical-pdf 或 --comprehensive-pdf 之一")
+
+    jobs = []
+    if args.technical_pdf:
+        jobs.append(("fire_technical", args.data_dir / "fire_technical_lectures.json", args.technical_pdf))
+    if args.comprehensive_pdf:
+        jobs.append(("fire_comprehensive", args.data_dir / "fire_comprehensive_lectures.json", args.comprehensive_pdf))
+
+    for code, pack_path, pdf_path in jobs:
+        if not pdf_path.is_file():
+            print(f"[ERROR] 未找到 PDF 文件: {pdf_path}", file=sys.stderr)
+            return 1
+        if not pack_path.is_file():
+            print(f"[ERROR] 未找到讲义包文件: {pack_path}", file=sys.stderr)
+            return 1
+        stats = match_and_update_lecture_pack(pack_path, pdf_path, dry_run=args.dry_run)
+        print(
+            f"[{code}] 共 {stats['total']} 张表：成功重抽 {stats['matched']} 张，未匹配 {stats['unmatched']} 张，质量告警 {stats['quality_warnings']} 处"
+            + (" (dry-run)" if args.dry_run else "")
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

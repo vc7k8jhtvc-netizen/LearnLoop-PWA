@@ -1,4 +1,4 @@
-import type { LectureBlock, LectureEntry, Question, QuestionNoteRecord } from '../types'
+import type { LectureBlock, LectureEntry, LectureTableData, Question, QuestionNoteRecord } from '../types'
 
 export type SearchFieldScope = 'all' | 'stem_options' | 'explanation' | 'notes'
 export type SearchTypeFilter = 'all' | 'single_choice' | 'multiple_choice'
@@ -304,6 +304,27 @@ interface IndexedLectureEntry {
 
 const lectureIndexCache = new WeakMap<readonly LectureEntry[], IndexedLectureEntry[]>()
 
+export function formatStructuredTableForSnippet(table: LectureTableData): string {
+  const parts: string[] = []
+  const caption = table.caption?.trim()
+  if (caption) parts.push(caption)
+  for (const row of table.rows) {
+    const cells = row.cells.map((c) => c.text.replace(/\s+/g, ' ').trim()).filter((c) => c && c !== '—' && c !== '-')
+    if (cells.length > 0) {
+      parts.push(cells.join(' · '))
+    }
+  }
+  return parts.join('；')
+}
+
+export function getLectureBlockSearchText(block: LectureBlock): string {
+  if (block.kind !== 'table') return block.text
+  if (block.table && block.table.rows.length > 0) {
+    return formatStructuredTableForSnippet(block.table) || formatTableBlockForSnippet(block.text)
+  }
+  return formatTableBlockForSnippet(block.text)
+}
+
 function formatTableBlockForSnippet(text: string): string {
   const cleanedLines: string[] = []
   for (const rawLine of text.split(/\r?\n/)) {
@@ -339,7 +360,7 @@ function getLectureIndex(lectures: readonly LectureEntry[]): IndexedLectureEntry
       titleLower: sec.title.toLowerCase(),
       pageStart: sec.pageStart,
       blocks: sec.blocks.map((block) => {
-        const searchText = block.kind === 'table' ? formatTableBlockForSnippet(block.text) : block.text
+        const searchText = getLectureBlockSearchText(block)
         return {
           block,
           lower: searchText.toLowerCase(),

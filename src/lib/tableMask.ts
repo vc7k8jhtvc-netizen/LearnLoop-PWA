@@ -1,6 +1,33 @@
+import type { LectureBlock, LectureTableCell, LectureTableData, LectureTableRow } from '../types'
+
 export interface TableMaskSegment {
   text: string
   masked: boolean
+}
+
+export interface ResolvedStructuredTableCell {
+  cell: LectureTableCell
+  rowIndex: number
+  cellIndex: number
+  gridCol: number
+  rowSpan: number
+  colSpan: number
+  isHeaderCell: boolean
+  columnHeader: string
+}
+
+export interface ResolvedStructuredTableRow {
+  rowIndex: number
+  isHeaderRow: boolean
+  cells: ResolvedStructuredTableCell[]
+}
+
+export interface ResolvedStructuredTable {
+  caption: string
+  keyValue: boolean
+  headRows: ResolvedStructuredTableRow[]
+  bodyRows: ResolvedStructuredTableRow[]
+  columnHeaders: string[]
 }
 
 const SIGNED_NUMBER_SOURCE = '-?\\d+(?:\\.\\d+)?(?:\\s*[／/]\\s*\\d+(?:\\.\\d+)?)?'
@@ -29,7 +56,7 @@ function isStandardCodePrefix(cellText: string, start: number): boolean {
 }
 
 /**
- * Splits a Markdown table cell into plain and maskable fire-code numeric parameter segments.
+ * Splits a Markdown or structured table cell into plain and maskable fire-code numeric parameter segments.
  * Preserves numbered list markers, years, and standards such as GB 55037.
  */
 export function splitMaskableTableCell(cellText: string, columnHeader = ''): TableMaskSegment[] {
@@ -81,6 +108,139 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
   return segments
 }
 
+function isRowMarkedAsColumnHeader(row: LectureTableRow): boolean {
+  if (row.isHeader === true) return true
+  if (row.isHeader === false) return false
+  return row.cells.length > 0 && row.cells.every((cell) => cell.isHeader === true)
+}
+
+/**
+ * Resolves rowSpan/colSpan grid coordinates, thead/tbody split, and per-column
+ * header labels for a structured lecture table.
+ */
+export function resolveStructuredTable(table: LectureTableData): ResolvedStructuredTable {
+  const keyValue = Boolean(table.keyValue)
+  const caption = table.caption?.trim() ?? ''
+  const rows = table.rows ?? []
+
+  let headerRowCount = 0
+  if (!keyValue) {
+    while (headerRowCount < rows.length && isRowMarkedAsColumnHeader(rows[headerRowCount])) {
+      headerRowCount += 1
+    }
+  }
+
+  const occupied: boolean[][] = []
+  const columnHeaderParts: string[][] = []
+  const resolvedRows: ResolvedStructuredTableRow[] = []
+
+  const ensureRow = (r: number) => {
+    while (occupied.length <= r) occupied.push([])
+  }
+
+  for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
+    const row = rows[rIdx]
+    const isHeaderRow = rIdx < headerRowCount
+    ensureRow(rIdx)
+    let colCursor = 0
+    const resolvedCells: ResolvedStructuredTableCell[] = []
+
+    for (let cIdx = 0; cIdx < row.cells.length; cIdx += 1) {
+      const cell = row.cells[cIdx]
+      while (occupied[rIdx][colCursor]) {
+        colCursor += 1
+      }
+      const gridCol = colCursor
+      const rowSpan =
+        typeof cell.rowSpan === 'number' && Number.isInteger(cell.rowSpan) && cell.rowSpan > 1 ? cell.rowSpan : 1
+      const colSpan =
+        typeof cell.colSpan === 'number' && Number.isInteger(cell.colSpan) && cell.colSpan > 1 ? cell.colSpan : 1
+
+      for (let dr = 0; dr < rowSpan; dr += 1) {
+        ensureRow(rIdx + dr)
+        for (let dc = 0; dc < colSpan; dc += 1) {
+          occupied[rIdx + dr][gridCol + dc] = true
+        }
+      }
+
+      if (isHeaderRow) {
+        const label = cell.text.trim()
+        if (label) {
+          for (let dc = 0; dc < colSpan; dc += 1) {
+            const targetCol = gridCol + dc
+            if (!columnHeaderParts[targetCol]) columnHeaderParts[targetCol] = []
+            const existing = columnHeaderParts[targetCol]
+            if (existing[existing.length - 1] !== label) {
+              existing.push(label)
+            }
+          }
+        }
+      }
+
+      const isHeaderCell = isHeaderRow || cell.isHeader === true || (keyValue && cIdx === 0 && cell.isHeader !== false)
+
+      resolvedCells.push({
+        cell,
+        rowIndex: rIdx,
+        cellIndex: cIdx,
+        gridCol,
+        rowSpan,
+        colSpan,
+        isHeaderCell,
+        columnHeader: '',
+      })
+      colCursor = gridCol + colSpan
+    }
+
+    resolvedRows.push({
+      rowIndex: rIdx,
+      isHeaderRow,
+      cells: resolvedCells,
+    })
+  }
+
+  const columnHeaders = columnHeaderParts.map((parts) => (parts ? parts.join(' / ') : ''))
+
+  for (const r of resolvedRows) {
+    if (r.isHeaderRow) continue
+    for (const c of r.cells) {
+      const parts: string[] = []
+      for (let dc = 0; dc < c.colSpan; dc += 1) {
+        const h = columnHeaders[c.gridCol + dc]
+        if (h && !parts.includes(h)) parts.push(h)
+      }
+      c.columnHeader = parts.join(' / ')
+    }
+  }
+
+  return {
+    caption,
+    keyValue,
+    headRows: resolvedRows.slice(0, headerRowCount),
+    bodyRows: resolvedRows.slice(headerRowCount),
+    columnHeaders,
+  }
+}
+
+/**
+ * Counts how many non-header body cells in a structured table contain at least one
+ * maskable fire-code numeric parameter.
+ */
+export function countMaskableTableCellsInStructuredTable(table: LectureTableData): number {
+  const resolved = resolveStructuredTable(table)
+  let maskableCount = 0
+  for (const row of resolved.bodyRows) {
+    for (const cell of row.cells) {
+      if (cell.isHeaderCell) continue
+      const segs = splitMaskableTableCell(cell.cell.text, cell.columnHeader)
+      if (segs.some((s) => s.masked)) {
+        maskableCount += 1
+      }
+    }
+  }
+  return maskableCount
+}
+
 const MD_TABLE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/
 
 function splitMarkdownTableRow(line: string): string[] {
@@ -117,4 +277,15 @@ export function countMaskableTableCellsInMarkdown(markdown: string): number {
     i = j - 1
   }
   return maskableCount
+}
+
+/**
+ * Counts maskable numeric cells for a lecture table block, preferring its structured
+ * representation when present and falling back to Markdown parsing.
+ */
+export function countMaskableLectureTableBlock(block: Pick<LectureBlock, 'text' | 'table'>): number {
+  if (block.table && block.table.rows.length > 0) {
+    return countMaskableTableCellsInStructuredTable(block.table)
+  }
+  return countMaskableTableCellsInMarkdown(block.text)
 }

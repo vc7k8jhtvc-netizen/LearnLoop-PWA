@@ -408,6 +408,33 @@ export async function loadSubjectPack(file: string, expected?: ManifestSubject):
 
 const VALID_LECTURE_BLOCK_KINDS = new Set(['heading', 'text', 'table', 'example', 'note'])
 
+function isValidLectureTableData(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  const tbl = raw as Record<string, unknown>
+  if (tbl.caption !== undefined && typeof tbl.caption !== 'string') return false
+  if (tbl.keyValue !== undefined && typeof tbl.keyValue !== 'boolean') return false
+  if (!Array.isArray(tbl.rows) || tbl.rows.length === 0) return false
+  for (const row of tbl.rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return false
+    const r = row as Record<string, unknown>
+    if (r.isHeader !== undefined && typeof r.isHeader !== 'boolean') return false
+    if (!Array.isArray(r.cells) || r.cells.length === 0) return false
+    for (const cell of r.cells) {
+      if (!cell || typeof cell !== 'object' || Array.isArray(cell)) return false
+      const c = cell as Record<string, unknown>
+      if (typeof c.text !== 'string') return false
+      if (c.isHeader !== undefined && typeof c.isHeader !== 'boolean') return false
+      if (c.rowSpan !== undefined && (typeof c.rowSpan !== 'number' || !Number.isInteger(c.rowSpan) || c.rowSpan < 1)) {
+        return false
+      }
+      if (c.colSpan !== undefined && (typeof c.colSpan !== 'number' || !Number.isInteger(c.colSpan) || c.colSpan < 1)) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
 export function validateLecturePack(raw: unknown, expectedSubjectCode?: string): SubjectLecturePack {
   assertCondition(raw && typeof raw === 'object', '讲义包格式无效：不是 JSON 对象')
   const pack = raw as Partial<SubjectLecturePack>
@@ -458,6 +485,7 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
               typeof b.page === 'number' &&
               Number.isFinite(b.page) &&
               typeof b.text === 'string' &&
+              (b.table === undefined || isValidLectureTableData(b.table)) &&
               (b.linkedQuestionId === undefined ||
                 (typeof b.linkedQuestionId === 'number' &&
                   Number.isInteger(b.linkedQuestionId) &&
