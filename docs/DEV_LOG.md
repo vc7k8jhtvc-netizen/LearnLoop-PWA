@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-02）
+## 当前基线（截至 2026-12-03）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -48,9 +48,27 @@
    - [App.tsx](../src/App.tsx) 采用纯 Hash 路由（`#/home`、`#/history`、`#/settings`、`#/practice/<runId>`）绑定 `popstate`/`hashchange` 响应系统/浏览器返回并自动触发交卷前退出异步同步，严禁改写 `location.pathname`，保护静态相对 `./data/*.json` 资源寻址与 GitHub Pages 子路径部署；阅读字号通过 `document.documentElement.dataset.fontScale`（`normal`/`large`/`xlarge`）局部放大题目与解析字号而不挤压顶/底导航栏。
 9. **知识点级自适应与复盘证据链**：新增 [adaptive.ts](../src/lib/adaptive.ts)，从既有结算流水派生知识点级状态，使用主调度知识点归属、跨天不同题验证、7 天同题冷却、1/3/7/14/30 天节奏与薄弱/到期/交错/维护配额生成自适应题集；配合 [useReviewRefreshClock.ts](../src/hooks/useReviewRefreshClock.ts) 基于有界定时器（1 小时上限防 32 位延迟溢出）及 `visibilitychange`/`pageshow` 回前台事件，在页面长期保持打开跨越复习时间边界时自动刷新自适应与单题巩固到期状态。原 [stats.ts](../src/lib/stats.ts) 的单题历史仍用于记录、错题本和诊断，不替代知识点调度。新增 [MistakeAnnotationPanel.tsx](../src/components/practice/MistakeAnnotationPanel.tsx)、[mistakeAnnotations.ts](../src/lib/mistakeAnnotations.ts) 与 `SettledItem.reviewNote` / `mistakeAnnotation`：交卷时的 `note` 作为只读证据保留，交卷后的补记与结构化错因独立合并，并经 `buildCanonicalMistakeAnnotations` 统一聚合至历史记录「错因画像」、错题本按错因筛选/预览、笔记手册导出及首页/检索 AI 复盘 Markdown 复制；继续使用 `schemaVersion: 1` 的可选字段兼容旧备份。
 
+10. **数据恢复与 SW 媒体预缓存边界（Issue #15 Batch 1）**：云同步配置以目标绑定（owner/repo/branch/path）+ epoch 双重复核，待清库意图必须 IndexedDB 与 localStorage 双端删除成功后才可移除；用户显式导入备份时采用“保留墓碑的 CRDT 合并”之外的独立恢复路径，对冲突轮次生成新 runId 并推进笔记/收藏时间戳。Service Worker 的 68 张题图不再阻塞 activate，改由前端空闲消息触发、5 个并发 worker 与 12 秒单请求超时保护。
+
 ---
 
 ## 迭代记录
+
+### 2026-12-03 11:51（UTC+8） · Issue #15 Batch 1：数据零丢失、云同步与 PWA/SW 稳定性
+
+- **云同步数据安全（H1–H5、M1、M6、M8、L1–L2）**：
+  - [githubSync.ts](../src/lib/githubSync.ts) 仅在 x-ratelimit-remaining === 0 时解析限流重置时间，403 权限错误不再被误判为可重试；新增 PAT 可打印 ASCII、owner/repo/branch 路径卫生及 40 位 data.sha 校验，并在清库合并前提升清除后离线新建笔记/收藏的 LWW 时间戳。
+  - [useCloudSync.ts](../src/hooks/useCloudSync.ts) 统一处理配置切换后的续传收尾，切换目标时丢弃旧目标的 pendingResync；同步使用启动时设置/凭证快照并在每个 await 后复核 epoch，待清库标记删除失败不再静默吞错，保留内存意图并安排重试。
+  - [storage.ts](../src/lib/storage.ts) 将待清库删除改为 IndexedDB + localStorage 双端成功门禁；[CloudSyncSettingsCard.tsx](../src/components/settings/CloudSyncSettingsCard.tsx) 同步配置与凭证改为顺序提交、失败回滚，消除 Promise.all 半提交。
+- **本地恢复与并发持久化（H3、H7、H8、M2–M5、M7、M9）**：
+  - 新增显式备份恢复路径：墓碑不再静默吞掉归档/清前备份，恢复轮次自动生成新 ID，笔记/收藏时间戳越过墓碑，并明确汇报恢复/跳过数量；历史归档精简改为“先导出、确认文件保存、再精简”的两步确认。
+  - 修复 flushWriteQueue 旧 IDB 回调回写覆盖 pagehide 新镜像、每轮写入前重新等待 reset、loadProgress/启动 hydration 与跨标签重置竞态、活动练习越界草稿键、纯笔记/看答案错误推进草稿版本、恢复导出空快照及 CRDT 零值规范化口径。
+- **PWA/SW 与题库缓存（H6、H9–H10）**：
+  - [sw.js](../public/sw.js) 将媒体预缓存移出 activate.waitUntil，改为空闲 PRECACHE_MEDIA、最多 5 并发与 12 秒超时；JSON 入桶强校验 Content-Type。
+  - [swRegister.ts](../src/lib/swRegister.ts) 首次 clients.claim() 正确记录初始 controller、仅将 installing → redundant 判为安装失败，并在激活后空闲期请求媒体预热；[packLoader.ts](../src/lib/packLoader.ts) 对损坏/错误 MIME 的 manifest 缓存执行驱逐 + cache: 'reload' 单次重试。
+- **验证记录**：
+  - npm test：23 个测试文件 / 197 个用例全部通过（新增 GitHub 403/配置卫生、墓碑恢复、SW 并发媒体预热、controller 首次 claim、manifest 损坏恢复、存储镜像/待清库双端删除等回归）。
+  - npm run build：data:check（1,200 题、207 讲、1,200/1,200 可出题）、tsc --noEmit、vite build（79 modules）全部通过。纯图解析替代文本告警仍为 Batch 3 范围（12 + 13）。
 
 ### 2026-12-02 23:32（UTC+8） · 修复讲义直达按钮 WCAG 2.5.3（`label-content-name-mismatch`）无障碍门禁报错
 

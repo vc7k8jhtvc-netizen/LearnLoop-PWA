@@ -1138,4 +1138,60 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
       vi.useRealTimers()
     }
   })
+
+  it('keeps the pending clear active and surfaces an error when marker deletion fails', async () => {
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS }
+    const progress = createEmptyProgress()
+    const pending: PendingCloudClear = {
+      target: buildSyncTargetBinding(settings)!,
+      includeNotes: true,
+      includeStarred: false,
+      requestedAt: 5000,
+    }
+    const notifications: Array<{ msg: string; tone?: string }> = []
+    const controller = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: () => {},
+      getSettings: () => settings,
+      getCredentials: () => creds,
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: (msg, tone) => notifications.push({ msg, tone }),
+      isOfflineFn: () => false,
+      isHiddenFn: () => false,
+      loadPendingCloudClearFn: async () => pending,
+      savePendingCloudClearFn: async () => {},
+      clearPendingCloudClearFn: async () => {
+        throw new Error('localStorage blocked')
+      },
+      saveProgressFn: async () => undefined,
+      syncWithGitHubFn: async (local): Promise<SyncResult> => ({
+        progress: local,
+        pulled: false,
+        pushed: true,
+        syncedAt: 7000,
+        summary: 'ok',
+      }),
+    })
+    const scheduler = new AutoSyncScheduler({
+      isEnabled: () => true,
+      isOnline: () => true,
+      onTrigger: () => {},
+    })
+    controller.attachScheduler(scheduler)
+    controller.hydratePendingCloudClear(pending)
+
+    await controller.runSync(true)
+    expect(controller.hasActivePendingCloudClear()).toBe(true)
+    expect(scheduler.isDirty()).toBe(true)
+    expect(controller.getState().syncPending).toBe(true)
+    expect(
+      notifications.some(
+        (entry) => entry.tone === 'error' && entry.msg.includes('待清除标记未能安全删除'),
+      ),
+    ).toBe(true)
+    scheduler.dispose()
+  })
+
 })

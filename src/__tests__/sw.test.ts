@@ -110,7 +110,20 @@ function createMockSwHarness(
     fetch: async (reqOrUrl: string | Request, init?: RequestInit) => {
       const req =
         typeof reqOrUrl === 'string' ? new SandboxRequest(resolveKey(reqOrUrl)) : reqOrUrl
-      const res = await fetchImpl(req, init)
+      let res = await fetchImpl(req, init)
+      if (
+        res &&
+        /\.json$/i.test(new URL(req.url).pathname) &&
+        (!res.headers.get('content-type') || res.headers.get('content-type')?.startsWith('text/plain'))
+      ) {
+        const headers = new Headers(res.headers)
+        headers.set('Content-Type', 'application/json; charset=utf-8')
+        res = new Response(res.body, {
+          status: res.status,
+          statusText: res.statusText,
+          headers,
+        })
+      }
       if (res && res.type === 'default') {
         Object.defineProperty(res, 'type', { value: 'basic', configurable: true })
       }
@@ -182,7 +195,9 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toContain('k !== CACHE_NAME')
     expect(swText).toContain('k !== DATA_CACHE_NAME')
     expect(swText).toContain('__DATA_STAMP__')
-    expect(swText).toContain("res.status === 200 && res.type === 'basic' && !res.redirected")
+    expect(swText).toContain("res.status !== 200")
+    expect(swText).toContain("content-type")
+    expect(swText).toContain('/application\\/(?:[^;]+\\+)?json/i')
     expect(swText).toContain("cache: 'reload'")
     expect(swText).toContain('EVICT_DATA_CACHE')
     expect(swText).toContain('ignoreVary: true')
@@ -627,4 +642,44 @@ describe('service worker and CSP security configuration', () => {
     expect(await offlineV2Nav?.text()).toContain('v2')
     expect(await offlineV2Data?.text()).toContain('v2')
   })
+
+  it('defers media precache until an idle message and limits network concurrency', async () => {
+    const mediaAssets = Array.from(
+      { length: 8 },
+      (_, index) => './data/images/fire_technical/precache-' + index + '.webp',
+    )
+    let active = 0
+    let maxActive = 0
+    let mediaFetches = 0
+    const harness = createMockSwHarness(
+      async (req) => {
+        if (req.url.includes('/data/images/')) {
+          mediaFetches += 1
+          active += 1
+          maxActive = Math.max(maxActive, active)
+          await new Promise((resolve) => setTimeout(resolve, 5))
+          active -= 1
+          return new Response('media', { status: 200 })
+        }
+        if (req.url.endsWith('.json')) {
+          return new Response('{}', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response('asset', { status: 200 })
+      },
+      { mediaAssets },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+    expect(mediaFetches).toBe(0)
+
+    await harness.dispatchMessage({ type: 'PRECACHE_MEDIA' })
+    expect(mediaFetches).toBe(mediaAssets.length)
+    expect(maxActive).toBeLessThanOrEqual(5)
+    expect(harness.cacheStore.get('learnloop-pwa-media-v1')?.size).toBe(mediaAssets.length)
+  })
+
 })

@@ -240,4 +240,62 @@ describe('swRegister status and failure reporting', () => {
       vi.useRealTimers()
     }
   })
+
+  it('ignores normal retirement of an installed worker without reporting a failed update', async () => {
+    const listeners = new Map<string, () => void>()
+    const remove = vi.fn((type: string) => {
+      if (type === 'statechange') listeners.delete(type)
+    })
+    const installedWorker: SwWorkerLike = {
+      state: 'installed',
+      addEventListener: (type: string, fn: () => void) => listeners.set(type, fn),
+      removeEventListener: remove,
+    }
+    const status = await registerAppServiceWorker({
+      container: {
+        controller: {},
+        register: vi.fn(async () => ({ installing: installedWorker, active: {} })),
+      },
+    })
+    expect(status).toEqual({ state: 'registered' })
+
+    installedWorker.state = 'redundant'
+    listeners.get('statechange')?.()
+    expect(getSwStatus()).toEqual({ state: 'registered' })
+    expect(remove).toHaveBeenCalledWith('statechange', expect.any(Function))
+  })
+
+  it('records the first claimed controller so a later controllerchange reloads long-lived tabs', async () => {
+    const controllerListeners = new Set<() => void>()
+    const postMessage = vi.fn()
+    const container: Parameters<typeof registerAppServiceWorker>[0] extends infer _T
+      ? {
+          controller: object | null
+          register: () => Promise<{ active: object }>
+          addEventListener: (type: string, fn: () => void) => void
+          removeEventListener: (type: string, fn: () => void) => void
+        }
+      : never = {
+      controller: null,
+      register: vi.fn(async () => ({ active: {} })),
+      addEventListener: (type, fn) => {
+        if (type === 'controllerchange') controllerListeners.add(fn)
+      },
+      removeEventListener: (type, fn) => {
+        if (type === 'controllerchange') controllerListeners.delete(fn)
+      },
+    }
+    const onReload = vi.fn()
+    await registerAppServiceWorker({ container, onReload })
+
+    container.controller = { postMessage }
+    for (const fn of Array.from(controllerListeners)) fn()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(onReload).not.toHaveBeenCalled()
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PRECACHE_MEDIA' })
+
+    for (const fn of Array.from(controllerListeners)) fn()
+    expect(onReload).toHaveBeenCalledTimes(1)
+  })
+
 })

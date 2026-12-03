@@ -394,4 +394,49 @@ describe('packLoader validation and integrity recovery', () => {
     expect(calls).toBe(2)
     expect(cached).toBe(loaded)
   })
+
+  it('evicts malformed manifest cache and retries once with cache reload', async () => {
+    const validManifest = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-03',
+      subjects: [
+        {
+          code: 'fire_technical',
+          name: '消防安全技术实务',
+          shortName: '技术实务',
+          exam: '一级注册消防工程师',
+          file: 'data/fire_technical.json',
+          sha: 'abcdef123456',
+          questionCount: 1,
+          eligibleCount: 1,
+          kpCount: 1,
+          years: ['2026'],
+        },
+      ],
+    }
+    const calls: Array<RequestCache | undefined> = []
+    let attempt = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        calls.push(init?.cache)
+        attempt += 1
+        if (attempt === 1) {
+          return new Response('{not-json', {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify(validManifest), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+
+    const manifest = await loadManifest()
+    expect(manifest.subjects[0].code).toBe('fire_technical')
+    expect(calls).toEqual(['no-cache', 'reload'])
+  })
+
 })

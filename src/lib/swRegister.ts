@@ -8,6 +8,7 @@ export type SwStatus =
 export interface SwWorkerLike {
   state?: string
   addEventListener?: (type: string, listener: () => void) => void
+  removeEventListener?: (type: string, listener: () => void) => void
   onstatechange?: (() => void) | null
   postMessage?: (msg: unknown) => void
 }
@@ -64,6 +65,20 @@ let hadInitialController = false
 let globalReloadTriggered = false
 let applyUpdateInProgress = false
 let lastUpdateCheckAt = 0
+
+function requestIdleMediaPrecache(container: SwContainerLike): void {
+  const controller = container.controller as SwWorkerLike | null | undefined
+  if (!controller || typeof controller.postMessage !== 'function') return
+  const send = () => controller.postMessage?.({ type: 'PRECACHE_MEDIA' })
+  const idleWindow = globalThis as typeof globalThis & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number
+  }
+  if (typeof idleWindow.requestIdleCallback === 'function') {
+    idleWindow.requestIdleCallback(send, { timeout: 5000 })
+  } else {
+    globalThis.setTimeout(send, 0)
+  }
+}
 
 function defaultReload(): void {
   if (typeof window !== 'undefined') {
@@ -211,7 +226,12 @@ function bindGlobalControllerChange(container: SwContainerLike, onReload: () => 
     return
   }
   boundControllerChangeHandler = () => {
-    if (!hadInitialController || applyUpdateInProgress || globalReloadTriggered) return
+    if (!hadInitialController) {
+      hadInitialController = Boolean(container.controller)
+      requestIdleMediaPrecache(container)
+      return
+    }
+    if (applyUpdateInProgress || globalReloadTriggered) return
     globalReloadTriggered = true
     onReload()
   }
@@ -225,8 +245,22 @@ function attachInstallingListener(
 ): void {
   if (observedWorkers.has(worker)) return
   observedWorkers.add(worker)
+  let prevState = worker.state
+  let detached = false
+  const detach = () => {
+    if (detached) return
+    detached = true
+    if (typeof worker.removeEventListener === 'function') {
+      worker.removeEventListener('statechange', handleStateChange)
+    }
+  }
   const handleStateChange = () => {
-    if (worker.state === 'redundant') {
+    const state = worker.state
+    const previous = prevState
+    prevState = state
+    if (state === 'redundant') {
+      detach()
+      if (previous !== 'installing') return
       if (!reg.active && !container.controller) {
         updateStatus({
           state: 'failed',
@@ -238,13 +272,14 @@ function attachInstallingListener(
           reason: '新版本离线缓存更新失败，当前仍使用旧缓存，请稍后重试',
         })
       }
-    } else if (worker.state === 'installed') {
+    } else if (state === 'installed') {
       if (container.controller) {
         updateStatus({ state: 'update_available' })
       } else {
         updateStatus({ state: 'registered' })
       }
-    } else if (worker.state === 'activated') {
+    } else if (state === 'activated') {
+      detach()
       updateStatus({ state: 'registered' })
     }
   }
@@ -290,6 +325,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
     try {
       const reg = await container.register(swUrl, { updateViaCache: 'none' })
       activeRegistration = reg
+      requestIdleMediaPrecache(container)
       if (reg && typeof reg.addEventListener === 'function' && !observedRegistrations.has(reg)) {
         observedRegistrations.add(reg)
         reg.addEventListener('updatefound', () => {

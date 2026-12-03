@@ -39,10 +39,8 @@ interface Props {
   syncCredentials: SyncCredentials
   syncing: boolean
   syncVisualState?: SyncVisualState
-  onUpdateSettings: (
-    updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
-  ) => Promise<boolean>
   onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
+  onUpdateSyncConfig: (settings: LocalSettings, credentials: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -56,8 +54,8 @@ export function CloudSyncSettingsCard({
   syncCredentials,
   syncing,
   syncVisualState,
-  onUpdateSettings,
   onUpdateCredentials,
+  onUpdateSyncConfig,
   onSyncNow,
   onNotify,
 }: Props) {
@@ -124,23 +122,12 @@ export function CloudSyncSettingsCard({
       syncPassphrase: normalizeSyncPassphrase(credForm.syncPassphrase),
     }
 
-    const [settingsOk, credsOk] = await Promise.all([
-      onUpdateSettings((prev) => ({ ...prev, ...patch })),
-      onUpdateCredentials(cleanCreds),
-    ])
-
-    if (settingsOk) {
-      setSyncForm(patch)
-      markSyncDirty(false)
-    }
-    if (credsOk) {
-      setCredForm(cleanCreds)
-      markCredDirty(false)
-    }
-
-    if (!settingsOk || !credsOk) {
-      return
-    }
+    const ok = await onUpdateSyncConfig({ ...settings, ...patch }, cleanCreds)
+    if (!ok) return
+    setSyncForm(patch)
+    setCredForm(cleanCreds)
+    markSyncDirty(false)
+    markCredDirty(false)
 
     if (cleanCreds.githubToken && cleanCreds.syncPassphrase) {
       onNotify('配置与加密密钥已保存到本机 IndexedDB，后续无需重复输入', 'success')

@@ -290,16 +290,19 @@ export function App() {
     async function hydrateLocal() {
       try {
         const storedSettings = await loadSettings()
+        const progressSeq = externalSyncSeqRef.current
         const [storedProgress, storedCreds, storedPendingClear] = await Promise.all([
           loadProgress(),
           loadSyncCredentials(),
           loadPendingCloudClear(),
         ])
         if (cancelled) return
-        progressRef.current = storedProgress
+        if (externalSyncSeqRef.current === progressSeq) {
+          progressRef.current = storedProgress
+          setProgress(storedProgress)
+        }
         settingsRef.current = storedSettings
         syncCredsRef.current = storedCreds
-        setProgress(storedProgress)
         setSettings(storedSettings)
         setSyncCreds(storedCreds)
         hydratePendingCloudClear(storedPendingClear)
@@ -420,6 +423,46 @@ export function App() {
       return true
     },
     [onSyncConfigChanged, persistSettingsWithSnapshot],
+  )
+
+  const updateSyncConfigBundle = useCallback(
+    async (nextSettings: LocalSettings, nextCreds: SyncCredentials): Promise<boolean> => {
+      const prevSettings = settingsRef.current
+      const prevCreds = syncCredsRef.current
+      const cleanSettings = sanitizeSettingsForStorage(nextSettings)
+      const cleanCreds: SyncCredentials = {
+        githubToken: nextCreds.githubToken.trim(),
+        syncPassphrase: normalizeSyncPassphrase(nextCreds.syncPassphrase),
+      }
+      try {
+        await saveSettings(cleanSettings)
+        await saveSyncCredentials(cleanCreds)
+      } catch (err) {
+        await Promise.allSettled([
+          saveSettings(prevSettings),
+          saveSyncCredentials(prevCreds),
+        ])
+        settingsRef.current = prevSettings
+        syncCredsRef.current = prevCreds
+        setSettings(prevSettings)
+        setSyncCreds(prevCreds)
+        onSyncConfigChanged(true)
+        notify(
+          err instanceof Error
+            ? `同步配置保存失败，已回滚原有配置：${err.message}`
+            : '同步配置保存失败，已回滚原有配置',
+          'error',
+        )
+        return false
+      }
+      settingsRef.current = cleanSettings
+      syncCredsRef.current = cleanCreds
+      setSettings(cleanSettings)
+      setSyncCreds(cleanCreds)
+      onSyncConfigChanged(true)
+      return true
+    },
+    [notify, onSyncConfigChanged],
   )
 
   const updateSyncCreds = useCallback(
@@ -858,6 +901,7 @@ export function App() {
           onApplySwUpdate={handleApplySwUpdate}
           onUpdateSettings={commitSettings}
           onUpdateCredentials={updateSyncCreds}
+          onUpdateSyncConfig={updateSyncConfigBundle}
           onSyncNow={() => void runSync(false)}
           onUpdatePromptTemplate={handleUpdatePromptTemplate}
           onImportProgress={handleImportProgress}

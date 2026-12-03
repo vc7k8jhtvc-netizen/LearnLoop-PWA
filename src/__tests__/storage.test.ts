@@ -11,6 +11,7 @@ import {
   clearPendingCloudClear,
   clearSyncCredentials,
   exportRawStorageSnapshot,
+  flushProgressMirrorSync,
   isSameSyncTarget,
   loadPendingCloudClear,
   loadProgress,
@@ -28,6 +29,7 @@ import {
   saveSyncCredentials,
   subscribeProgressChanges,
 } from '../lib/storage'
+import type { PendingCloudClear, SyncableProgress } from '../types'
 
 function createMockLocalStorage() {
   const store = new Map<string, string>()
@@ -1168,4 +1170,161 @@ describe('storage security and durability', () => {
     expect(await loadPendingCloudClear()).toBeNull()
     expect(localStorageMock.getItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)).toBeNull()
   })
+
+  it('does not let a delayed older IndexedDB write overwrite a newer pagehide localStorage mirror', async () => {
+    const localStorageMock = createMockLocalStorage()
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('localStorage', localStorageMock)
+    vi.stubGlobal('indexedDB', mockIdb)
+
+    const first = createEmptyProgress()
+    first.questionNotes['1'] = { canonicalId: 1, text: '旧版本', updatedAt: 1000 }
+    await saveProgress(first)
+
+    const pagehideProgress = createEmptyProgress()
+    pagehideProgress.questionNotes['1'] = {
+      canonicalId: 1,
+      text: 'pagehide 刚刷入的最新编辑',
+      updatedAt: 2000,
+    }
+    localStorageMock.setItem(
+      'learnloop:progress-v1',
+      JSON.stringify({ __v: 1, revision: 50, savedAt: 2000, data: pagehideProgress }),
+    )
+
+    await saveProgress(first)
+    const mirrored = JSON.parse(localStorageMock.getItem('learnloop:progress-v1')!) as {
+      revision: number
+      data: SyncableProgress
+    }
+    expect(mirrored.revision).toBe(50)
+    expect(mirrored.data.questionNotes['1']?.text).toBe('pagehide 刚刷入的最新编辑')
+  })
+
+  it('rejects PendingCloudClear deletion unless both IndexedDB and localStorage removal succeed', async () => {
+    const localStorageMock = createMockLocalStorage()
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('localStorage', localStorageMock)
+    vi.stubGlobal('indexedDB', mockIdb)
+    const intent: PendingCloudClear = {
+      target: buildSyncTargetBinding(DEFAULT_LOCAL_SETTINGS)!,
+      includeNotes: true,
+      includeStarred: false,
+      requestedAt: 5000,
+    }
+    await savePendingCloudClear(intent)
+
+    const originalRemove = localStorageMock.removeItem
+    localStorageMock.removeItem = (key: string) => {
+      if (key === PENDING_CLOUD_CLEAR_LOCAL_KEY) throw new Error('localStorage blocked')
+      originalRemove(key)
+    }
+
+    await expect(clearPendingCloudClear()).rejects.toThrow(/无法将学习数据保存|存储/)
+    expect(localStorageMock.getItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)).not.toBeNull()
+  })
+
+  it('throws recovery export instead of creating an empty backup when IDB is unreadable and no mirror exists', async () => {
+    const localStorageMock = createMockLocalStorage()
+    vi.stubGlobal('localStorage', localStorageMock)
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const request = {
+          result: undefined,
+          error: new Error('IDB read denied'),
+          onupgradeneeded: null as (() => void) | null,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+        }
+        queueMicrotask(() => request.onerror?.())
+        return request
+      },
+    })
+
+    await expect(exportRawStorageSnapshot()).rejects.toThrow(/没有有效的本地镜像可备份/)
+  })
+
+  it('rejects unsafe owner, repo, and branch coordinates when binding cloud-clear targets', () => {
+    expect(
+      buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubOwner: '../owner' }),
+    ).toBeNull()
+    expect(
+      buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'repo/../other' }),
+    ).toBeNull()
+    expect(
+      buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubBranch: 'sync//main' }),
+    ).toBeNull()
+  })
+
+
+  it('does not advance applied IDB revision from a localStorage-only pagehide flush', async () => {
+    const localStorageMock = createMockLocalStorage()
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('localStorage', localStorageMock)
+    vi.stubGlobal('indexedDB', mockIdb)
+
+    class MockBroadcastChannel {
+      onmessage: ((event: MessageEvent) => void) | null = null
+      postMessage() {}
+      close() {}
+    }
+    const channels: MockBroadcastChannel[] = []
+    class TrackingBc extends MockBroadcastChannel {
+      constructor() {
+        super()
+        channels.push(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', TrackingBc)
+
+    await loadProgress()
+    const unsub = subscribeProgressChanges(() => {})
+    try {
+      const external = createEmptyProgress()
+      external.updatedAt = 10_000
+      external.questionNotes['101'] = {
+        canonicalId: 101,
+        text: '另一标签页已写入 IDB',
+        updatedAt: 10_000,
+      }
+      mockIdb._rawStore.set('progress-v1', {
+        __v: 1,
+        revision: 10,
+        savedAt: 10_000,
+        data: external,
+      })
+      localStorageMock.setItem(
+        'learnloop:progress-v1',
+        JSON.stringify({
+          __v: 1,
+          revision: 2,
+          savedAt: 2000,
+          data: createEmptyProgress(),
+        }),
+      )
+      for (const ch of channels) {
+        ch.onmessage?.({
+          data: { type: 'progress-updated', revision: 10, senderId: 'tab-a' },
+        } as MessageEvent)
+      }
+
+      const local = createEmptyProgress()
+      local.updatedAt = 11_000
+      local.questionNotes['202'] = {
+        canonicalId: 202,
+        text: '当前页 pagehide 编辑',
+        updatedAt: 11_000,
+      }
+      expect(flushProgressMirrorSync(local)).toBe(true)
+
+      const saved = await saveProgress(local)
+      expect(saved.mergedExternal).toBe(true)
+      expect(saved.data?.questionNotes['101']?.text).toBe('另一标签页已写入 IDB')
+      expect(saved.data?.questionNotes['202']?.text).toBe('当前页 pagehide 编辑')
+    } finally {
+      unsub()
+    }
+  })
+
 })

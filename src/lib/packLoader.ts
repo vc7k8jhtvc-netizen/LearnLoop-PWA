@@ -231,9 +231,10 @@ export async function loadManifest(): Promise<PackManifest> {
   if (manifestCache) return manifestCache
   if (inFlightManifest) return inFlightManifest
 
+  const manifestUrl = './data/manifest.json'
   const startEpoch = cacheEpoch
-  inFlightManifest = (async () => {
-    const res = await fetch('./data/manifest.json')
+  const fetchAndValidate = async (cacheMode: RequestCache) => {
+    const res = await fetch(manifestUrl, { cache: cacheMode })
     if (!res.ok) {
       throw new Error(`无法加载题库索引（HTTP ${res.status}）`)
     }
@@ -241,18 +242,42 @@ export async function loadManifest(): Promise<PackManifest> {
     const stamp = await computeShortSha256(buf)
     const rawText = new TextDecoder('utf-8').decode(buf)
     const raw: unknown = JSON.parse(rawText)
-    const validated = validateManifest(raw)
-    if (startEpoch === cacheEpoch) {
-      await seedDataCache('./data/manifest.json', buf, false, stamp)
-      manifestDataStamp = stamp
-      manifestCache = validated
+    return { buffer: buf, stamp, manifest: validateManifest(raw) }
+  }
+
+  const promise = (async () => {
+    const controlled = Boolean(
+      typeof navigator !== 'undefined' && navigator.serviceWorker?.controller,
+    )
+    let usedReload = false
+    let result: Awaited<ReturnType<typeof fetchAndValidate>>
+    try {
+      result = await fetchAndValidate(controlled ? 'default' : 'no-cache')
+    } catch (firstError) {
+      // A malformed or content-type-poisoned JSON response can otherwise remain
+      // permanently pinned in the Cache Storage bucket. Evict and bypass HTTP cache once.
+      await deleteFromDataCache(manifestUrl, manifestDataStamp)
+      usedReload = true
+      try {
+        result = await fetchAndValidate('reload')
+      } catch {
+        throw firstError
+      }
     }
-    return validated
+    if (startEpoch === cacheEpoch) {
+      await seedDataCache(manifestUrl, result.buffer, usedReload, result.stamp)
+      manifestDataStamp = result.stamp
+      manifestCache = result.manifest
+    }
+    return result.manifest
   })().finally(() => {
-    inFlightManifest = null
+    if (inFlightManifest === promise) {
+      inFlightManifest = null
+    }
   })
 
-  return inFlightManifest
+  inFlightManifest = promise
+  return promise
 }
 
 async function fetchPackBuffer(

@@ -231,12 +231,15 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     newer = compareStrings(metaB, metaA) >= 0 ? b : a
   }
 
+  const allowedQuestionIds = new Set(newer.questionIds)
   const allDraftKeys = Array.from(
     new Set<number>([
       ...Object.keys(a.drafts).map(Number),
       ...Object.keys(b.drafts).map(Number),
     ]),
-  ).sort((x, y) => x - y)
+  )
+    .filter((qid) => allowedQuestionIds.has(qid))
+    .sort((x, y) => x - y)
 
   const drafts: Record<number, DraftItem> = {}
   for (const qid of allDraftKeys) {
@@ -245,14 +248,19 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     drafts[qid] = mergeDraftItem(da, db)
   }
   const mergedElapsed = Math.max(a.elapsedMs ?? 0, b.elapsedMs ?? 0)
-  return {
+  const mergedRun: ActiveRun = {
     ...newer,
-    ...(mergedElapsed > 0 ? { elapsedMs: mergedElapsed } : {}),
     questionIds: [...newer.questionIds],
     drafts,
     createdAt: Math.min(a.createdAt, b.createdAt),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   }
+  if (mergedElapsed > 0) {
+    mergedRun.elapsedMs = mergedElapsed
+  } else {
+    delete mergedRun.elapsedMs
+  }
+  return mergedRun
 }
 
 function settledRunImmutableKey(run: SettledRun): string {
@@ -335,6 +343,13 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
       clonedItem.reviewNote = peer.reviewNote ?? ''
     }
 
+    if (
+      typeof clonedItem.reviewNoteUpdatedAt !== 'number' ||
+      clonedItem.reviewNoteUpdatedAt <= 0
+    ) {
+      delete clonedItem.reviewNoteUpdatedAt
+    }
+
     if (peer.mistakeAnnotation) {
       const peerAnnotation = peer.mistakeAnnotation
       const currentAnnotation = clonedItem.mistakeAnnotation
@@ -379,6 +394,184 @@ function mergeQuestionNote(
     return b.updatedAt > a.updatedAt ? { ...b } : { ...a }
   }
   return compareStrings(b.text, a.text) >= 0 ? { ...b } : { ...a }
+}
+
+export interface RestoreProgressReport {
+  progress: SyncableProgress
+  importedSettledCount: number
+  restoredSettledCount: number
+  skippedSettledCount: number
+  importedActiveCount: number
+  restoredActiveCount: number
+  skippedActiveCount: number
+  importedNoteCount: number
+  restoredNoteCount: number
+  skippedNoteCount: number
+  importedStarredCount: number
+  restoredStarredCount: number
+  skippedStarredCount: number
+}
+
+/**
+ * Explicit user backup restore. Unlike cloud CRDT merge, this intentionally revives
+ * tombstoned records while assigning fresh run IDs so the old deletion tombstones
+ * cannot immediately suppress the recovered history again.
+ */
+export function restoreProgressFromBackup(
+  current: SyncableProgress,
+  imported: SyncableProgress,
+  now = Date.now(),
+): RestoreProgressReport {
+  const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
+  const occupiedRunIds = new Set<string>([
+    ...Object.keys(current.activeRuns),
+    ...Object.keys(current.settledRuns),
+    ...Object.keys(current.deletedRunIds),
+  ])
+  let restoreSequence = 0
+  const newRestoredId = (baseId: string) => {
+    let candidate = `${baseId}-restored-${effectiveNow}`
+    while (!isSafeObjectKey(candidate) || occupiedRunIds.has(candidate)) {
+      restoreSequence += 1
+      candidate = `${baseId}-restored-${effectiveNow}-${restoreSequence}`
+    }
+    occupiedRunIds.add(candidate)
+    return candidate
+  }
+
+  const settledContent = new Set(
+    Object.values(current.settledRuns).map((run) =>
+      settledRunImmutableKey({ ...run, id: '' }),
+    ),
+  )
+  const settledRuns: Record<string, SettledRun> = {}
+  let importedSettledCount = 0
+  let restoredSettledCount = 0
+  let skippedSettledCount = 0
+  for (const runId of Object.keys(imported.settledRuns).filter(isSafeObjectKey)) {
+    const source = getOwn(imported.settledRuns, runId)
+    if (!source) continue
+    const contentKey = settledRunImmutableKey({ ...source, id: '' })
+    if (settledContent.has(contentKey)) {
+      skippedSettledCount += 1
+      continue
+    }
+    settledContent.add(contentKey)
+    const cloned = cloneSettledRun(source)
+    if (occupiedRunIds.has(runId)) {
+      cloned.id = newRestoredId(runId)
+      restoredSettledCount += 1
+    } else {
+      occupiedRunIds.add(runId)
+      importedSettledCount += 1
+    }
+    settledRuns[cloned.id] = cloned
+  }
+
+  const activeContent = new Set(
+    Object.values(current.activeRuns).map((run) => stableJson({ ...run, id: '' })),
+  )
+  const activeRuns: Record<string, ActiveRun> = {}
+  let importedActiveCount = 0
+  let restoredActiveCount = 0
+  let skippedActiveCount = 0
+  for (const runId of Object.keys(imported.activeRuns).filter(isSafeObjectKey)) {
+    const source = getOwn(imported.activeRuns, runId)
+    if (!source) continue
+    const contentKey = stableJson({ ...source, id: '' })
+    if (activeContent.has(contentKey)) {
+      skippedActiveCount += 1
+      continue
+    }
+    activeContent.add(contentKey)
+    const cloned = cloneActiveRun(source)
+    if (occupiedRunIds.has(runId)) {
+      cloned.id = newRestoredId(runId)
+      restoredActiveCount += 1
+    } else {
+      occupiedRunIds.add(runId)
+      importedActiveCount += 1
+    }
+    activeRuns[cloned.id] = cloned
+  }
+
+  const questionNotes: Record<string, QuestionNoteRecord> = {}
+  let importedNoteCount = 0
+  let restoredNoteCount = 0
+  let skippedNoteCount = 0
+  for (const key of Object.keys(imported.questionNotes).filter(isSafeObjectKey)) {
+    const source = getOwn(imported.questionNotes, key)
+    if (!source) continue
+    if (!source.text.trim()) {
+      skippedNoteCount += 1
+      continue
+    }
+    const existing = getOwn(current.questionNotes, key)
+    if (existing?.text.trim() === source.text.trim()) {
+      skippedNoteCount += 1
+      continue
+    }
+    importedNoteCount += 1
+    if (!existing || !existing.text.trim() || existing.updatedAt < source.updatedAt) {
+      restoredNoteCount += 1
+      questionNotes[key] = {
+        ...source,
+        updatedAt: Math.max(source.updatedAt, existing?.updatedAt ?? 0, effectiveNow),
+      }
+    } else {
+      skippedNoteCount += 1
+    }
+  }
+
+  const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  let importedStarredCount = 0
+  let restoredStarredCount = 0
+  let skippedStarredCount = 0
+  for (const key of Object.keys(imported.starredQuestions ?? {}).filter(isSafeObjectKey)) {
+    const source = getOwn(imported.starredQuestions, key)
+    if (!source || !source.starred) {
+      skippedStarredCount += 1
+      continue
+    }
+    const existing = getOwn(current.starredQuestions, key)
+    if (existing?.starred) {
+      skippedStarredCount += 1
+      continue
+    }
+    importedStarredCount += 1
+    restoredStarredCount += 1
+    starredQuestions[key] = {
+      ...source,
+      starred: true,
+      updatedAt: Math.max(source.updatedAt, existing?.updatedAt ?? 0, effectiveNow),
+    }
+  }
+
+  const revivedImport: SyncableProgress = {
+    ...imported,
+    updatedAt: effectiveNow,
+    settledRuns,
+    activeRuns,
+    deletedRunIds: {},
+    questionNotes,
+    starredQuestions,
+  }
+  const merged = mergeProgress(current, revivedImport)
+  return {
+    progress: { ...merged, updatedAt: Math.max(merged.updatedAt, effectiveNow) },
+    importedSettledCount,
+    restoredSettledCount,
+    skippedSettledCount,
+    importedActiveCount,
+    restoredActiveCount,
+    skippedActiveCount,
+    importedNoteCount,
+    restoredNoteCount,
+    skippedNoteCount,
+    importedStarredCount,
+    restoredStarredCount,
+    skippedStarredCount,
+  }
 }
 
 export interface ClearProgressOptions {
@@ -582,7 +775,10 @@ export function mergeProgress(
     const remoteTs = getOwn(remote.deletedRunIds, runId)
     const a = typeof localTs === 'number' && Number.isFinite(localTs) ? localTs : 0
     const b = typeof remoteTs === 'number' && Number.isFinite(remoteTs) ? remoteTs : 0
-    deletedRunIds[runId] = Math.max(a, b)
+    const deletedAt = Math.max(a, b)
+    if (deletedAt > 0) {
+      deletedRunIds[runId] = deletedAt
+    }
   }
 
   const settledRuns: Record<string, SettledRun> = {}

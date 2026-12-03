@@ -4,8 +4,9 @@ import { pruneSettledRuns } from '../lib/historyArchive'
 import {
   type ClearProgressOptions,
   type ClearProgressResult,
+  type RestoreProgressReport,
   clearProgressRecords,
-  mergeProgress,
+  restoreProgressFromBackup,
 } from '../lib/merge'
 import {
   type StartRunOptions,
@@ -218,11 +219,13 @@ export function useProgressActions({
           note: '',
           updatedAt: 0,
         }
+        const answerChanged =
+          patch.selected !== undefined || patch.excluded !== undefined || patch.flagged !== undefined
         const nextDraft: DraftItem = {
           ...oldDraft,
           ...patch,
           noteUpdatedAt: patch.note !== undefined ? now : oldDraft.noteUpdatedAt,
-          updatedAt: now,
+          updatedAt: answerChanged ? now : oldDraft.updatedAt,
         }
         const nextNotes = { ...prev.questionNotes }
         if (patch.note !== undefined) {
@@ -695,14 +698,18 @@ export function useProgressActions({
   )
 
   const handleImportProgress = useCallback(
-    (imported: SyncableProgress) => {
+    (imported: SyncableProgress): RestoreProgressReport => {
+      let report: RestoreProgressReport | null = null
       commitProgress((prev) => {
-        const merged = mergeProgress(prev, imported)
-        return { ...merged, updatedAt: Math.max(merged.updatedAt, Date.now()) }
+        report = restoreProgressFromBackup(prev, imported)
+        return report.progress
       })
-      notify('已合并导入本地进度备份', 'success')
+      if (!report) {
+        throw new Error('导入进度失败，请重试')
+      }
+      return report
     },
-    [commitProgress, notify],
+    [commitProgress],
   )
 
   const handleClearLearningRecords = useCallback(

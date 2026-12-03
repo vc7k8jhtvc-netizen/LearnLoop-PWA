@@ -9,7 +9,7 @@ import {
   inspectProgressStorageHealth,
   previewSettledRunArchive,
 } from '../../lib/historyArchive'
-import type { ClearProgressOptions } from '../../lib/merge'
+import type { ClearProgressOptions, RestoreProgressReport } from '../../lib/merge'
 import { parseImportedBackupWithReport } from '../../lib/storage'
 import type { SwStatus } from '../../lib/swRegister'
 import type { ManifestSubject, SubjectPack, SyncableProgress } from '../../types'
@@ -34,7 +34,7 @@ interface Props {
   hasPendingCloudClear?: boolean
   onRetrySw?: () => void
   onApplySwUpdate?: () => void
-  onImportProgress: (imported: SyncableProgress) => void
+  onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
   onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -73,6 +73,13 @@ export function LocalBackupCacheCard({
   const [confirmChecked, setConfirmChecked] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [retentionPresetId, setRetentionPresetId] = useState<HistoryRetentionPresetId>('keep_100')
+  const [pendingArchive, setPendingArchive] = useState<{
+    runIds: string[]
+    archivedCount: number
+    savedBytes: number
+    keptRunCount: number
+  } | null>(null)
+  const [archiveBackupConfirmed, setArchiveBackupConfirmed] = useState(false)
 
   const storageHealth = useMemo(() => inspectProgressStorageHealth(progress), [progress])
   const [archiveExpanded, setArchiveExpanded] = useState(() => storageHealth.status !== 'healthy')
@@ -186,7 +193,7 @@ export function LocalBackupCacheCard({
     }
   }
 
-  function handleExportAndPruneArchive() {
+  function handlePrepareArchiveExport() {
     const now = Date.now()
     const result = buildSettledRunArchive(progress, selectedPolicy, now)
     if (result.archivedRunIds.length === 0) {
@@ -202,11 +209,25 @@ export function LocalBackupCacheCard({
       )
       return
     }
-    const prunedCount = onArchiveSettledRuns(result.archivedRunIds, now)
+    setPendingArchive({
+      runIds: result.archivedRunIds,
+      archivedCount: result.archivedRunIds.length,
+      savedBytes: result.savedBytes,
+      keptRunCount: result.keptRunCount,
+    })
+    setArchiveBackupConfirmed(false)
+    onNotify('归档文件下载已触发；请确认文件已保存，再执行第二步精简。', 'info')
+  }
+
+  function handleConfirmArchivePrune() {
+    if (!pendingArchive || !archiveBackupConfirmed) return
+    const prunedCount = onArchiveSettledRuns(pendingArchive.runIds, Date.now())
     onNotify(
-      `已导出并归档 ${prunedCount} 轮早期记录（释放约 ${formatByteSize(result.savedBytes)}，保留最近 ${result.keptRunCount} 轮）`,
+      `已精简 ${prunedCount} 轮早期记录（释放约 ${formatByteSize(pendingArchive.savedBytes)}，保留最近 ${pendingArchive.keptRunCount} 轮）`,
       'success',
     )
+    setPendingArchive(null)
+    setArchiveBackupConfirmed(false)
   }
 
   return (
@@ -352,9 +373,11 @@ export function LocalBackupCacheCard({
               id="history-retention-policy"
               className="archivePolicySelect"
               value={retentionPresetId}
-              onChange={(e) =>
+              onChange={(e) => {
                 setRetentionPresetId((e.target as HTMLSelectElement).value as HistoryRetentionPresetId)
-              }
+                setPendingArchive(null)
+                setArchiveBackupConfirmed(false)
+              }}
             >
               {HISTORY_RETENTION_PRESETS.map((preset) => (
                 <option key={preset.id} value={preset.id}>
@@ -373,12 +396,53 @@ export function LocalBackupCacheCard({
               type="button"
               className="btn sm soft"
               disabled={archivePreview.archivedRunCount === 0}
-              onClick={handleExportAndPruneArchive}
+              onClick={handlePrepareArchiveExport}
             >
               <DownloadIcon size={14} />
-              <span>导出归档并精简记录</span>
+              <span>第一步：导出归档文件</span>
             </button>
           </div>
+          {pendingArchive && (
+            <div
+              className="securityCallout dangerCallout"
+              role="region"
+              aria-label="归档精简二次确认"
+            >
+              <div>
+                <strong>归档精简二次确认：</strong>
+                已请求下载 {pendingArchive.archivedCount} 轮早期记录。请先确认归档文件已经保存到你信任的位置；确认后将删除本机对应轮次并写入同步墓碑。
+              </div>
+              <label className="checkboxRow dangerConfirmCheckbox">
+                <input
+                  type="checkbox"
+                  checked={archiveBackupConfirmed}
+                  onChange={(e) => setArchiveBackupConfirmed((e.target as HTMLInputElement).checked)}
+                />
+                <span>我已确认归档文件保存成功，同意继续精简这 {pendingArchive.archivedCount} 轮记录</span>
+              </label>
+              <div className="settingsActions">
+                <button
+                  type="button"
+                  className="btn sm ghost"
+                  onClick={() => {
+                    setPendingArchive(null)
+                    setArchiveBackupConfirmed(false)
+                  }}
+                >
+                  取消归档精简
+                </button>
+                <button
+                  type="button"
+                  className="btn sm danger"
+                  disabled={!archiveBackupConfirmed}
+                  onClick={handleConfirmArchivePrune}
+                >
+                  <TrashIcon size={14} />
+                  <span>第二步：确认精简本地记录</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

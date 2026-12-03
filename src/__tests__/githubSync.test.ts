@@ -42,6 +42,10 @@ const TEST_CREDS: SyncCredentials = {
   syncPassphrase: 'TestSyncPassword#2026',
 }
 
+function fakeSha(seed: number): string {
+  return seed.toString(16).padStart(2, '0').repeat(20).slice(0, 40)
+}
+
 describe('githubSync integration', () => {
   afterEach(() => {
     clearGitHubSyncCache()
@@ -66,7 +70,7 @@ describe('githubSync integration', () => {
           return jsonResponse({ message: 'Not Found' }, 404)
         }
         return jsonResponse({
-          sha: 'remote-sha-1',
+          sha: fakeSha(1),
           encoding: 'base64',
           content: encodeUtf8Base64(uploadedRaw),
         })
@@ -77,7 +81,7 @@ describe('githubSync integration', () => {
       if (init?.method === 'PUT' && url.includes('/contents/')) {
         const payload = JSON.parse(String(init.body)) as { content: string }
         uploadedRaw = decodeUtf8Base64(payload.content)
-        return jsonResponse({ content: { sha: 'remote-sha-1' } }, 200)
+        return jsonResponse({ content: { sha: fakeSha(1) } }, 200)
       }
       throw new Error(`Unexpected fetch: ${init?.method ?? 'GET'} ${url}`)
     })
@@ -129,7 +133,7 @@ describe('githubSync integration', () => {
       if (!init?.method || init.method === 'GET') {
         getCount += 1
         return jsonResponse({
-          sha: getCount === 1 ? 'sha-1' : 'sha-2',
+          sha: getCount === 1 ? fakeSha(2) : fakeSha(3),
           encoding: 'base64',
           content: encodeUtf8Base64(getCount === 1 ? envV1 : envV2),
         })
@@ -141,7 +145,7 @@ describe('githubSync integration', () => {
         }
         const body = JSON.parse(String(init.body)) as { content: string }
         finalUploadedText = decodeUtf8Base64(body.content)
-        return jsonResponse({ content: { sha: 'sha-3' } }, 200)
+        return jsonResponse({ content: { sha: fakeSha(4) } }, 200)
       }
       throw new Error('Unexpected request')
     })
@@ -170,7 +174,7 @@ describe('githubSync integration', () => {
       vi.fn(async (_input: string | URL, init?: RequestInit) => {
         if (!init?.method || init.method === 'GET') {
           return jsonResponse({
-            sha: 'legacy-sha',
+            sha: fakeSha(5),
             encoding: 'base64',
             content: encodeUtf8Base64(JSON.stringify(legacyRemote)),
           })
@@ -178,7 +182,7 @@ describe('githubSync integration', () => {
         if (init.method === 'PUT') {
           const body = JSON.parse(String(init.body)) as { content: string }
           uploadedRaw = decodeUtf8Base64(body.content)
-          return jsonResponse({ content: { sha: 'encrypted-sha' } }, 200)
+          return jsonResponse({ content: { sha: fakeSha(6) } }, 200)
         }
         throw new Error('Unexpected request')
       }),
@@ -232,7 +236,7 @@ describe('githubSync integration', () => {
           return jsonResponse({}, 200)
         }
         return jsonResponse({
-          sha: 'same-sha',
+          sha: fakeSha(7),
           encoding: 'base64',
           content: encodeUtf8Base64(env),
         })
@@ -264,7 +268,7 @@ describe('githubSync integration', () => {
           return jsonResponse({}, 200)
         }
         return jsonResponse({
-          sha: 'remote-sha',
+          sha: fakeSha(8),
           encoding: 'base64',
           content: encodeUtf8Base64(env),
         })
@@ -341,7 +345,7 @@ describe('githubSync integration', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
-        jsonResponse({ sha: 'bad-b64', encoding: 'base64', content: '!!!not-base64!!!' }, 200),
+        jsonResponse({ sha: fakeSha(9), encoding: 'base64', content: '!!!not-base64!!!' }, 200),
       ),
     )
     await expect(
@@ -369,7 +373,7 @@ describe('githubSync integration', () => {
           getAttempt += 1
           if (getAttempt === 1) return jsonResponse({ message: 'Not Found' }, 404)
           return jsonResponse({
-            sha: 'created-by-peer',
+            sha: fakeSha(10),
             encoding: 'base64',
             content: encodeUtf8Base64(envCreated),
           })
@@ -377,7 +381,7 @@ describe('githubSync integration', () => {
         if (init.method === 'PUT') {
           putAttempt += 1
           if (putAttempt === 1) return jsonResponse({ message: 'sha wasn\'t supplied' }, 422)
-          return jsonResponse({ content: { sha: 'merged-sha' } }, 200)
+          return jsonResponse({ content: { sha: fakeSha(11) } }, 200)
         }
         throw new Error('Unexpected fetch')
       }),
@@ -426,7 +430,7 @@ describe('githubSync integration', () => {
         if (mode === 'initial') {
           return new Response(
             JSON.stringify({
-              sha: 'sha-v1',
+              sha: fakeSha(12),
               encoding: 'base64',
               content: encodeUtf8Base64(envV1),
             }),
@@ -443,7 +447,7 @@ describe('githubSync integration', () => {
         if (mode === 'same-sha') {
           return new Response(
             JSON.stringify({
-              sha: 'sha-v1',
+              sha: fakeSha(12),
               encoding: 'base64',
               content: encodeUtf8Base64(envV1),
             }),
@@ -458,7 +462,7 @@ describe('githubSync integration', () => {
           }
           return new Response(
             JSON.stringify({
-              sha: 'sha-v2',
+              sha: fakeSha(13),
               encoding: 'base64',
               content: encodeUtf8Base64(envV2),
             }),
@@ -470,7 +474,7 @@ describe('githubSync integration', () => {
           if (racePut === 1) {
             return jsonResponse({ message: 'Conflict' }, 409)
           }
-          return jsonResponse({ content: { sha: 'sha-v3' } }, 200)
+          return jsonResponse({ content: { sha: fakeSha(14) } }, 200)
         }
         throw new Error('Unexpected fetch')
       }),
@@ -623,7 +627,7 @@ describe('githubSync integration', () => {
 
     const remoteEnv = await encryptProgress(remoteOnlyRun, TEST_CREDS.syncPassphrase)
     let currentRemoteContent = encodeUtf8Base64(JSON.stringify(remoteEnv))
-    let currentSha = 'sha_remote_1'
+    let currentSha = fakeSha(15)
     let putCount = 0
 
     vi.stubGlobal(
@@ -644,7 +648,7 @@ describe('githubSync integration', () => {
           const body = JSON.parse(String(init?.body)) as { content: string; sha?: string }
           expect(body.sha).toBe(currentSha)
           currentRemoteContent = body.content
-          currentSha = 'sha_remote_cleared'
+          currentSha = fakeSha(16)
           return jsonResponse({ content: { sha: currentSha } }, 200)
         }
         throw new Error(`Unexpected fetch: ${method} ${url}`)
@@ -709,7 +713,7 @@ describe('githubSync integration', () => {
         if (url.includes('/contents/') && method === 'GET') {
           return jsonResponse({
             type: 'file',
-            sha: 'sha_skewed',
+            sha: fakeSha(17),
             encoding: 'base64',
             content: encodeUtf8Base64(JSON.stringify(remoteEnv)),
           })
@@ -719,7 +723,7 @@ describe('githubSync integration', () => {
           const env = JSON.parse(decodeUtf8Base64(body.content))
           const { decryptProgress } = await import('../lib/crypto')
           uploadedPlaintext = await decryptProgress(env, TEST_CREDS.syncPassphrase)
-          return jsonResponse({ content: { sha: 'sha_after' } }, 200)
+          return jsonResponse({ content: { sha: fakeSha(18) } }, 200)
         }
         throw new Error(`Unexpected fetch: ${method} ${url}`)
       }),
@@ -768,7 +772,7 @@ describe('githubSync integration', () => {
         }
         if (url.includes('/contents/') && method === 'PUT') {
           putAttempted = true
-          return jsonResponse({ content: { sha: 'never' } }, 200)
+          return jsonResponse({ content: { sha: fakeSha(19) } }, 200)
         }
         throw new Error(`Unexpected fetch: ${method} ${url}`)
       }),
@@ -786,4 +790,80 @@ describe('githubSync integration', () => {
     expect((caught as GitHubSyncError).retryable).toBe(false)
     expect((caught as Error).message).toMatch(/上传上限|归档/)
   })
+
+  it('treats authenticated 403 with a positive rate-limit remaining as a non-retryable permission error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ message: 'Resource not accessible by integration' }), {
+          status: 403,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-ratelimit-remaining': '42',
+            'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600),
+          },
+        }),
+      ),
+    )
+
+    let caught: unknown
+    try {
+      await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeInstanceOf(GitHubSyncError)
+    expect((caught as GitHubSyncError).retryable).toBe(false)
+    expect((caught as Error).message).toMatch(/权限不足/)
+  })
+
+  it('rejects control characters in PAT and unsafe owner/repo/branch values before network access', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, {
+        ...TEST_CREDS,
+        githubToken: 'github_pat_ok\ninjected',
+      }),
+    ).rejects.toThrow(/Token.*非法字符/)
+    await expect(
+      syncWithGitHub(
+        createEmptyProgress(),
+        { ...DEFAULT_LOCAL_SETTINGS, githubOwner: '../owner' },
+        TEST_CREDS,
+      ),
+    ).rejects.toThrow(/用户名/)
+    await expect(
+      syncWithGitHub(
+        createEmptyProgress(),
+        { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'repo/../other' },
+        TEST_CREDS,
+      ),
+    ).rejects.toThrow(/仓库名/)
+    await expect(
+      syncWithGitHub(
+        createEmptyProgress(),
+        { ...DEFAULT_LOCAL_SETTINGS, githubBranch: 'sync//main' },
+        TEST_CREDS,
+      ),
+    ).rejects.toThrow(/分支名/)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed remote data.sha before using it in a blob URL', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(
+          { sha: '../../../etc/passwd', encoding: 'base64', content: '' },
+          200,
+        ),
+      ),
+    )
+    await expect(
+      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
+    ).rejects.toThrow(/SHA 格式无效/)
+  })
+
 })

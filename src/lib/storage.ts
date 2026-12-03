@@ -411,7 +411,17 @@ export function buildSyncTargetBinding(
   const repo = typeof settings.githubRepo === 'string' ? settings.githubRepo.trim() : ''
   const branch = typeof settings.githubBranch === 'string' ? settings.githubBranch.trim() : ''
   const normalizedPath = normalizeStrictSyncPath(settings.githubPath)
-  if (!owner || !repo || !branch || !normalizedPath) return null
+  if (!owner || !/^[A-Za-z0-9-]+$/.test(owner)) return null
+  if (!repo || !/^[A-Za-z0-9._-]+$/.test(repo) || repo === '.' || repo === '..') return null
+  if (
+    !branch ||
+    branch.includes('\\') ||
+    /[\x00-\x20\x7f~^:?*\[\]]/.test(branch) ||
+    branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
+  ) {
+    return null
+  }
+  if (!normalizedPath) return null
   return {
     owner,
     repo,
@@ -496,14 +506,18 @@ async function flushWriteQueue(): Promise<void> {
   if (writeLoopRunning) return
   writeLoopRunning = true
   const loopPromise = (async () => {
-    if (activeResetPromise) {
-      try {
-        await activeResetPromise
-      } catch {
-        // Proceed with subsequent writes even if a prior reset threw
-      }
-    }
     while (pendingWrites.size > 0) {
+      // A reset can start after an earlier batch completes. Reconcile before every
+      // progress-bearing batch so queued writes never race the reset transaction.
+      while (activeResetPromise) {
+        const resetPromise = activeResetPromise
+        try {
+          await resetPromise
+        } catch {
+          // Proceed with subsequent writes even if a prior reset threw
+        }
+        if (activeResetPromise === resetPromise) break
+      }
       const entries = Array.from(pendingWrites.entries())
       pendingWrites.clear()
       if (
@@ -529,6 +543,7 @@ async function flushWriteQueue(): Promise<void> {
 
         let idbSaved = false
         let localSaved = false
+        let attemptedLocalMirrorWrite = false
         let idbError: unknown = null
 
         try {
@@ -606,15 +621,28 @@ async function flushWriteQueue(): Promise<void> {
                 observeRevision(PROGRESS_KEY, revision)
               }
             }
-            const envelope: StorageEnvelope<unknown> = {
-              __v: 1,
-              revision,
-              savedAt: effectiveSavedAt,
-              data: effectiveValue,
+            const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+            const shouldWriteLocalMirror =
+              !idbSaved ||
+              (!pendingWrites.has(PROGRESS_KEY) &&
+                !(existingLocal && existingLocal.revision >= revision))
+            if (shouldWriteLocalMirror) {
+              attemptedLocalMirrorWrite = true
+              const envelope: StorageEnvelope<unknown> = {
+                __v: 1,
+                revision,
+                savedAt: effectiveSavedAt,
+                data: effectiveValue,
+              }
+              localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
             }
-            localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
             // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
-            if (idbSaved && !localSaved && typeof localStorage !== 'undefined') {
+            if (
+              idbSaved &&
+              attemptedLocalMirrorWrite &&
+              !localSaved &&
+              typeof localStorage !== 'undefined'
+            ) {
               try {
                 localStorage.removeItem(PROGRESS_LOCAL_KEY)
               } catch {
@@ -667,7 +695,8 @@ async function flushWriteQueue(): Promise<void> {
               ? idbSaved || localSaved
               : key === PENDING_CLOUD_CLEAR_KEY
                 ? isDelete
-                  ? idbSaved || (idbUnavailable && (typeof localStorage === 'undefined' || localSaved))
+                  ? (idbSaved || idbUnavailable) &&
+                    (typeof localStorage === 'undefined' || localSaved)
                   : idbSaved || localSaved
                 : key === SYNC_CREDS_KEY
                   ? isDelete
@@ -738,6 +767,7 @@ function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> 
 }
 
 export async function loadProgress(): Promise<SyncableProgress> {
+  const startEpoch = progressResetEpoch
   const candidates: Array<{
     data: SyncableProgress
     revision: number
@@ -777,6 +807,12 @@ export async function loadProgress(): Promise<SyncableProgress> {
     }
   }
 
+  if (progressResetEpoch !== startEpoch) {
+    // A reset completed while IndexedDB was being read. Do not acknowledge or
+    // revive the pre-reset snapshot; restart against the post-reset stores.
+    return loadProgress()
+  }
+
   const winner = pickNewerCandidate(candidates)
   if (winner) {
     observeRevision(PROGRESS_KEY, winner.revision)
@@ -795,9 +831,7 @@ export async function loadProgress(): Promise<SyncableProgress> {
  */
 export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
   if (typeof localStorage === 'undefined' || activeResetPromise) return false
-  const prevObservedRev = revisionsByKey.get(PROGRESS_KEY) ?? 0
   let effectiveProgress = progress
-  let mergedExternal = false
   const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
   let nextRevision = bumpRevision(PROGRESS_KEY)
   if (
@@ -807,7 +841,6 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
     const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
     if (existingLocalProgress) {
       effectiveProgress = mergeProgress(existingLocalProgress, progress)
-      mergedExternal = true
     }
     nextRevision = Math.max(existingLocal.revision + 1, nextRevision)
     observeRevision(PROGRESS_KEY, nextRevision)
@@ -818,16 +851,7 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
     savedAt: Date.now(),
     data: effectiveProgress,
   }
-  const ok = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
-  if (
-    ok &&
-    !mergedExternal &&
-    hasAppliedProgressRevision &&
-    prevObservedRev <= appliedProgressRevision
-  ) {
-    appliedProgressRevision = nextRevision
-  }
-  return ok
+  return writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
 }
 
 export async function saveProgress(progress: SyncableProgress): Promise<SaveProgressResult> {
@@ -1060,10 +1084,12 @@ export function requestPersistentStorage(): void {
 export async function exportRawStorageSnapshot(): Promise<string> {
   let idbProgress: unknown = null
   let idbSettings: unknown = null
+  let idbProgressError: unknown = null
   try {
     idbProgress = (await idbGetRaw(PROGRESS_KEY)) ?? null
-  } catch {
+  } catch (err) {
     idbProgress = null
+    idbProgressError = err
   }
   try {
     idbSettings = (await idbGetRaw(SETTINGS_KEY)) ?? null
@@ -1071,6 +1097,17 @@ export async function exportRawStorageSnapshot(): Promise<string> {
     idbSettings = null
   }
   const localProgress = readLocalStorageRaw(PROGRESS_LOCAL_KEY) ?? null
+  const localUnwrapped = unwrapEnvelope<unknown>(localProgress)
+  const hasLocalProgressFallback = Boolean(
+    localUnwrapped && sanitizeProgressSnapshot(localUnwrapped.data),
+  )
+  if (idbProgressError && !hasLocalProgressFallback) {
+    const detail =
+      idbProgressError instanceof Error && idbProgressError.message
+        ? `：${idbProgressError.message}`
+        : ''
+    throw new Error(`无法读取 IndexedDB 学习进度，且没有有效的本地镜像可备份${detail}`)
+  }
 
   // Explicitly exclude sync-creds-v1 so PAT & passphrase never appear in recovery exports
   return formatRecoverySnapshotJson({

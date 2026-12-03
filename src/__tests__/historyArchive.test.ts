@@ -9,7 +9,7 @@ import {
   selectRunsToArchive,
 } from '../lib/historyArchive'
 import { MAX_ENCRYPT_PLAINTEXT_BYTES, SYNC_PAYLOAD_WARN_BYTES } from '../lib/crypto'
-import { createEmptyProgress, mergeProgress } from '../lib/merge'
+import { createEmptyProgress, mergeProgress, restoreProgressFromBackup } from '../lib/merge'
 import { parseImportedBackupWithReport } from '../lib/storage'
 import type { SettledRun, SyncableProgress } from '../types'
 
@@ -172,4 +172,47 @@ describe('historyArchive retention & size health', () => {
     expect(noop.prunedCount).toBe(0)
     expect(noop.progress).toBe(progress)
   })
+
+  it('explicitly restores tombstoned archive runs, notes, and stars with fresh run IDs', () => {
+    const archived = createEmptyProgress()
+    archived.settledRuns.old_1 = makeSettledRun('old_1', 1000, '归档原始笔记')
+    archived.questionNotes['903662'] = {
+      canonicalId: 903662,
+      text: '归档笔记',
+      updatedAt: 1000,
+    }
+    archived.starredQuestions = {
+      '903662': { canonicalId: 903662, starred: true, updatedAt: 1000 },
+    }
+
+    const current = createEmptyProgress()
+    current.updatedAt = 9000
+    current.deletedRunIds.old_1 = 9000
+    current.questionNotes['903662'] = { canonicalId: 903662, text: '', updatedAt: 9500 }
+    current.starredQuestions = {
+      '903662': { canonicalId: 903662, starred: false, updatedAt: 9500 },
+    }
+
+    // Ordinary CRDT merge still honors the tombstones.
+    expect(mergeProgress(current, archived).settledRuns.old_1).toBeUndefined()
+
+    const restored = restoreProgressFromBackup(current, archived, 10_000)
+    const restoredId = Object.keys(restored.progress.settledRuns).find((id) =>
+      id.startsWith('old_1-restored-10000'),
+    )
+    expect(restoredId).toBeTruthy()
+    expect(restored.progress.settledRuns[restoredId!]?.id).toBe(restoredId)
+    expect(restored.restoredSettledCount).toBe(1)
+    expect(restored.progress.questionNotes['903662']?.text).toBe('归档笔记')
+    expect(restored.progress.questionNotes['903662']?.updatedAt).toBeGreaterThan(9500)
+    expect(restored.progress.starredQuestions?.['903662']?.starred).toBe(true)
+    expect(restored.progress.starredQuestions?.['903662']?.updatedAt).toBeGreaterThan(9500)
+
+    const repeated = restoreProgressFromBackup(restored.progress, archived, 11_000)
+    expect(repeated.progress.settledRuns[restoredId!]).toBeDefined()
+    expect(repeated.skippedSettledCount).toBe(1)
+    expect(repeated.skippedNoteCount).toBeGreaterThanOrEqual(1)
+    expect(repeated.skippedStarredCount).toBeGreaterThanOrEqual(1)
+  })
+
 })

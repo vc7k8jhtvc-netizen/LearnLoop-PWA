@@ -1231,4 +1231,105 @@ describe('mergeProgress', () => {
     expect(sanitized.droppedNotes).toBe(0)
     expect(sanitized.droppedStarred).toBe(0)
   })
+
+  it('filters merged active-run drafts to the winning questionIds set', () => {
+    const base = createEmptyProgress()
+    const active = {
+      id: 'run1',
+      subjectCode: 'fire_technical',
+      title: '边界草稿',
+      subtitle: '',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [1],
+      currentIndex: 0,
+      drafts: {
+        1: { selected: ['A'], excluded: [], note: '', updatedAt: 100 },
+        2: { selected: ['B'], excluded: [], note: '越界', updatedAt: 200 },
+      },
+      createdAt: 10,
+      updatedAt: 200,
+    }
+    const merged = mergeProgress(
+      { ...base, activeRuns: { run1: active } },
+      { ...base, activeRuns: { run1: { ...active, updatedAt: 300 } } },
+    )
+    expect(Object.keys(merged.activeRuns.run1.drafts)).toEqual(['1'])
+  })
+
+  it('normalizes zero tombstones, elapsedMs, revealed flags, and review timestamps before CRDT comparison', () => {
+    const raw: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      deletedRunIds: { gone: 0 },
+      activeRuns: {
+        run1: {
+          id: 'run1',
+          subjectCode: 'fire_technical',
+          title: '零值',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          currentIndex: 0,
+          elapsedMs: 0,
+          drafts: {
+            1: { selected: [], excluded: [], note: '', revealed: false, updatedAt: 100 },
+          },
+          createdAt: 100,
+          updatedAt: 200,
+        },
+      },
+      settledRuns: {
+        settled1: {
+          id: 'settled1',
+          subjectCode: 'fire_technical',
+          title: '零时间',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [
+            {
+              questionId: 1,
+              canonicalId: 1,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+              reviewNote: '',
+              reviewNoteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+      },
+    }
+
+    const normalized = sanitizeProgressWithReport(raw).progress
+    expect(normalized.deletedRunIds.gone).toBeUndefined()
+    expect(normalized.activeRuns.run1.elapsedMs).toBeUndefined()
+    expect(normalized.activeRuns.run1.drafts[1].revealed).toBeUndefined()
+    expect(normalized.settledRuns.settled1.items[0].reviewNoteUpdatedAt).toBeUndefined()
+
+    const merged = mergeProgress(normalized, normalized)
+    expect(canonicalProgressFingerprint(merged)).toBe(
+      canonicalProgressFingerprint(normalized),
+    )
+    expect(canonicalProgressFingerprint(mergeProgress(normalized, raw))).toBe(
+      canonicalProgressFingerprint(mergeProgress(raw, normalized)),
+    )
+  })
+
 })

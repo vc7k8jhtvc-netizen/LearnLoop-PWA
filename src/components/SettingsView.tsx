@@ -1,4 +1,4 @@
-import type { ClearProgressOptions } from '../lib/merge'
+import type { ClearProgressOptions, RestoreProgressReport } from '../lib/merge'
 import type { SwStatus } from '../lib/swRegister'
 import type {
   LocalSettings,
@@ -31,9 +31,10 @@ interface Props {
     updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
   ) => Promise<boolean>
   onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
+  onUpdateSyncConfig: (settings: LocalSettings, credentials: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
   onUpdatePromptTemplate: (text: string) => void
-  onImportProgress: (imported: SyncableProgress) => void
+  onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
   onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -55,6 +56,7 @@ export function SettingsView({
   onApplySwUpdate,
   onUpdateSettings,
   onUpdateCredentials,
+  onUpdateSyncConfig,
   onSyncNow,
   onUpdatePromptTemplate,
   onImportProgress,
@@ -82,8 +84,8 @@ export function SettingsView({
         syncCredentials={syncCredentials}
         syncing={syncing}
         syncVisualState={syncVisualState}
-        onUpdateSettings={onUpdateSettings}
         onUpdateCredentials={onUpdateCredentials}
+        onUpdateSyncConfig={onUpdateSyncConfig}
         onSyncNow={onSyncNow}
         onNotify={onNotify}
       />

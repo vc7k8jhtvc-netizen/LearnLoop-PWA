@@ -104,7 +104,7 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     excluded: sanitizeOptionIds(raw.excluded),
     note: raw.note,
     ...(raw.noteUpdatedAt !== undefined ? { noteUpdatedAt: raw.noteUpdatedAt } : {}),
-    ...(raw.revealed !== undefined ? { revealed: raw.revealed } : {}),
+    ...(raw.revealed === true ? { revealed: true } : {}),
     ...(raw.flagged === true ? { flagged: true } : {}),
     updatedAt: raw.updatedAt,
   }
@@ -158,7 +158,7 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
       ? { shuffleQuestions: raw.shuffleQuestions }
       : {}),
     ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
-    ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs >= 0 ? { elapsedMs: raw.elapsedMs } : {}),
+    ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs > 0 ? { elapsedMs: raw.elapsedMs } : {}),
     ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0
       ? { timerLimitSec: raw.timerLimitSec }
       : {}),
@@ -248,10 +248,8 @@ function validateSettledItem(raw: unknown): SettledItem | null {
 
   const reviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
   const reviewNoteUpdatedAt =
-    reviewNote !== undefined
-      ? isNonNegativeNum(raw.reviewNoteUpdatedAt)
-        ? raw.reviewNoteUpdatedAt
-        : 0
+    reviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
+      ? raw.reviewNoteUpdatedAt
       : undefined
   const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
   return {
@@ -427,7 +425,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const deletedRunIds: Record<string, number> = {}
   if (isPlainObject(raw.deletedRunIds)) {
     for (const [key, val] of Object.entries(raw.deletedRunIds)) {
-      if (isSafeObjectKey(key) && isFiniteNum(val) && val >= 0) {
+      if (isSafeObjectKey(key) && isFiniteNum(val) && val > 0) {
         deletedRunIds[key] = val
       } else {
         droppedDeletedIds += 1

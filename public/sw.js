@@ -4,6 +4,8 @@ const DATA_CACHE_NAME = 'learnloop-pwa-data-__DATA_STAMP__'
 const MEDIA_CACHE_NAME = 'learnloop-pwa-media-__MEDIA_STAMP__'
 const MAX_MEDIA_CACHE_ENTRIES = 200
 const NAVIGATE_TIMEOUT_MS = 3500
+const MEDIA_PRECACHE_TIMEOUT_MS = 12_000
+const MEDIA_PRECACHE_CONCURRENCY = 5
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -39,8 +41,19 @@ function offlineResponse(isNavigate = false) {
   })
 }
 
-function isCacheableResponse(res) {
-  return Boolean(res && res.status === 200 && res.type === 'basic' && !res.redirected)
+function isCacheableResponse(res, requestUrl) {
+  if (!res || res.status !== 200 || res.type !== 'basic' || res.redirected) return false
+  let pathname = ''
+  try {
+    pathname = new URL(typeof requestUrl === 'string' ? requestUrl : requestUrl?.url).pathname
+  } catch {
+    pathname = typeof requestUrl === 'string' ? requestUrl : ''
+  }
+  if (/\.json$/i.test(pathname)) {
+    const contentType = res.headers.get('content-type') || ''
+    if (!/application\/(?:[^;]+\+)?json/i.test(contentType)) return false
+  }
+  return true
 }
 
 function resolveAssetUrl(asset) {
@@ -55,9 +68,10 @@ function resolveAssetUrl(asset) {
 }
 
 async function fetchForPrecache(asset) {
-  const req = new Request(resolveAssetUrl(asset), { cache: 'reload' })
+  const assetUrl = resolveAssetUrl(asset)
+  const req = new Request(assetUrl, { cache: 'reload' })
   const res = await fetch(req)
-  if (!isCacheableResponse(res)) {
+  if (!isCacheableResponse(res, assetUrl)) {
     throw new Error(
       `Precache rejected for ${asset}: status=${res ? res.status : 'none'}, type=${res ? res.type : 'none'}, redirected=${Boolean(res && res.redirected)}`,
     )
@@ -143,15 +157,27 @@ async function precacheDataPacks() {
 async function precacheMediaAssets() {
   if (!Array.isArray(MEDIA_ASSETS) || MEDIA_ASSETS.length === 0) return
   const mediaCache = await caches.open(MEDIA_CACHE_NAME)
-  await Promise.allSettled(
-    MEDIA_ASSETS.map(async (asset) => {
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < MEDIA_ASSETS.length) {
+      const asset = MEDIA_ASSETS[cursor++]
       const existing = await mediaCache.match(asset, { ignoreVary: true })
-      if (!existing) {
-        const res = await fetchForPrecache(asset)
+      if (existing) continue
+      try {
+        const assetUrl = resolveAssetUrl(asset)
+        const res = await fetchWithTimeout(
+          new Request(assetUrl, { cache: 'reload' }),
+          MEDIA_PRECACHE_TIMEOUT_MS,
+        )
+        if (!isCacheableResponse(res, assetUrl)) continue
         await mediaCache.put(asset, res)
+      } catch {
+        // Best-effort media warmup; runtime fetch will retry individual misses.
       }
-    }),
-  )
+    }
+  }
+  const workers = Math.min(MEDIA_PRECACHE_CONCURRENCY, MEDIA_ASSETS.length)
+  await Promise.all(Array.from({ length: workers }, () => worker()))
 }
 
 self.addEventListener('message', (event) => {
@@ -204,8 +230,7 @@ self.addEventListener('activate', (event) => {
             .map((k) => caches.delete(k)),
         ),
       )
-      .then(() => self.clients.claim())
-      .then(() => precacheMediaAssets()),
+      .then(() => self.clients.claim()),
   )
 })
 
@@ -255,7 +280,7 @@ self.addEventListener('fetch', (event) => {
           }
           return fetch(request)
             .then((res) => {
-              if (isCacheableResponse(res)) {
+              if (isCacheableResponse(res, request.url)) {
                 const clone = res.clone()
                 event.waitUntil(
                   cache.put(request, clone).then(() => trimMediaCache(cache)),
@@ -282,7 +307,7 @@ self.addEventListener('fetch', (event) => {
           }
           return fetch(request)
             .then((res) => {
-              if (isCacheableResponse(res)) {
+              if (isCacheableResponse(res, request.url)) {
                 const clone = res.clone()
                 event.waitUntil(cache.put(request, clone))
               }
@@ -302,7 +327,7 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached
         return fetch(request)
           .then((res) => {
-            if (isCacheableResponse(res)) {
+            if (isCacheableResponse(res, request.url)) {
               const clone = res.clone()
               event.waitUntil(cache.put(request, clone))
             }

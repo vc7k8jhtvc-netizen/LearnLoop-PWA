@@ -77,7 +77,11 @@ export function buildCanonicalMistakeAnnotations(
 
   const subjectRuns = runs
     .filter((r) => r.subjectCode === pack.subject.code)
-    .sort((a, b) => a.settledAt - b.settledAt || a.id.localeCompare(b.id))
+    .sort((a, b) => {
+      if (a.settledAt !== b.settledAt) return a.settledAt - b.settledAt
+      if (a.id === b.id) return 0
+      return a.id < b.id ? -1 : 1
+    })
 
   interface Candidate {
     annotation: MistakeAnnotation
@@ -94,14 +98,17 @@ export function buildCanonicalMistakeAnnotations(
       const resolvedQ = qById.get(item.questionId) ?? qByCanonical.get(item.canonicalId)
       const canonicalId = resolvedQ?.canonicalId ?? item.canonicalId
       const ann = item.mistakeAnnotation
-      const at = ann.updatedAt || run.settledAt
+      const at =
+        typeof ann.updatedAt === 'number' && Number.isFinite(ann.updatedAt) && ann.updatedAt >= 0
+          ? ann.updatedAt
+          : run.settledAt
       const prev = latestRaw.get(canonicalId)
       const shouldReplace =
         !prev ||
         at > prev.at ||
         (at === prev.at &&
           (run.settledAt > prev.settledAt ||
-            (run.settledAt === prev.settledAt && run.id.localeCompare(prev.runId) >= 0)))
+            (run.settledAt === prev.settledAt && run.id >= prev.runId)))
 
       if (shouldReplace) {
         const cleanReasons = Array.from(

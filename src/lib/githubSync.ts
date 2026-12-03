@@ -180,6 +180,57 @@ function encodeBranchRefPath(rawBranch: string): string {
   return encoded
 }
 
+/**
+ * Protects local note/star mutations made after a cloud-clear request from a
+ * clock-skewed remote tombstone that was created with a later timestamp.
+ */
+function promotePostClearLocalRecords(
+  local: SyncableProgress,
+  remote: SyncableProgress,
+  clearRequestedAt: number,
+): SyncableProgress {
+  let changed = false
+  const questionNotes = { ...local.questionNotes }
+  for (const [key, note] of Object.entries(local.questionNotes)) {
+    if (note.updatedAt <= clearRequestedAt) continue
+    const remoteNote = Object.prototype.hasOwnProperty.call(remote.questionNotes, key)
+      ? remote.questionNotes[key]
+      : undefined
+    const remoteUpdatedAt = remoteNote?.updatedAt
+    if (typeof remoteUpdatedAt !== 'number' || !Number.isFinite(remoteUpdatedAt)) continue
+    const promotedAt = Math.max(note.updatedAt, remoteUpdatedAt + 1)
+    if (promotedAt !== note.updatedAt) {
+      questionNotes[key] = { ...note, updatedAt: promotedAt }
+      changed = true
+    }
+  }
+
+  const starredSource = local.starredQuestions
+  const starredQuestions = starredSource ? { ...starredSource } : undefined
+  if (starredSource && remote.starredQuestions) {
+    for (const [key, star] of Object.entries(starredSource)) {
+      if (star.updatedAt <= clearRequestedAt) continue
+      const remoteStar = Object.prototype.hasOwnProperty.call(remote.starredQuestions, key)
+        ? remote.starredQuestions[key]
+        : undefined
+      const remoteUpdatedAt = remoteStar?.updatedAt
+      if (typeof remoteUpdatedAt !== 'number' || !Number.isFinite(remoteUpdatedAt)) continue
+      const promotedAt = Math.max(star.updatedAt, remoteUpdatedAt + 1)
+      if (promotedAt !== star.updatedAt) {
+        starredQuestions![key] = { ...star, updatedAt: promotedAt }
+        changed = true
+      }
+    }
+  }
+
+  if (!changed) return local
+  return {
+    ...local,
+    questionNotes,
+    ...(starredQuestions ? { starredQuestions } : {}),
+  }
+}
+
 const API_BASE = 'https://api.github.com'
 const FETCH_TIMEOUT_MS = 20_000
 
@@ -237,16 +288,37 @@ function validateSyncConfig(
   credentials: SyncCredentials,
   requirePassphrase: boolean,
 ): void {
-  if (!settings.githubOwner.trim() || !settings.githubRepo.trim()) {
+  const owner = settings.githubOwner.trim()
+  const repo = settings.githubRepo.trim()
+  const branch = settings.githubBranch.trim()
+  if (!owner || !repo) {
     throw new GitHubSyncError('请先填写 GitHub 用户名和仓库名', { retryable: false })
   }
-  if (!settings.githubBranch.trim() || !settings.githubPath.trim()) {
+  if (!/^[A-Za-z0-9-]+$/.test(owner)) {
+    throw new GitHubSyncError('GitHub 用户名只能包含字母、数字与连字符', { retryable: false })
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(repo) || repo === '.' || repo === '..') {
+    throw new GitHubSyncError('GitHub 仓库名包含非法字符', { retryable: false })
+  }
+  if (!branch || !settings.githubPath.trim()) {
     throw new GitHubSyncError('请先填写同步分支名和文件路径', { retryable: false })
+  }
+  if (
+    branch.includes('\\') ||
+    /[\x00-\x20\x7f~^:?*\[\]]/.test(branch) ||
+    branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
+  ) {
+    throw new GitHubSyncError('GitHub 分支名包含非法路径字符', { retryable: false })
   }
   encodeBranchRefPath(settings.githubBranch)
   normalizeGitHubPath(settings.githubPath)
   if (!credentials.githubToken.trim()) {
     throw new GitHubSyncError('请先在设置中填写 GitHub Fine-grained Token', { retryable: false })
+  }
+  if (!/^[\x21-\x7e]+$/.test(credentials.githubToken)) {
+    throw new GitHubSyncError('GitHub Token 包含空格、换行或其他非法字符，请重新粘贴', {
+      retryable: false,
+    })
   }
   if (requirePassphrase && !isValidSyncPassphrase(credentials.syncPassphrase)) {
     throw new GitHubSyncError(
@@ -270,7 +342,7 @@ function parseRetryAfterMs(headers?: Headers | null): number | undefined {
     }
   }
   const reset = headers.get('x-ratelimit-reset')
-  if (reset) {
+  if (reset && headers.get('x-ratelimit-remaining') === '0') {
     const resetSec = Number(reset.trim())
     if (Number.isFinite(resetSec) && resetSec > 0) {
       const delta = resetSec * 1000 - Date.now()
@@ -285,6 +357,7 @@ function createGitHubHttpError(
   detail?: string,
   rateLimitRemaining?: string | null,
   retryAfterMs?: number,
+  explicitRetryAfter = false,
 ): GitHubSyncError {
   if (status === 401) {
     return new GitHubSyncError('Token 无效或已过期，请检查 GitHub Fine-grained PAT（HTTP 401）', {
@@ -295,7 +368,7 @@ function createGitHubHttpError(
   if (status === 403) {
     const isRateLimit =
       rateLimitRemaining === '0' ||
-      typeof retryAfterMs === 'number' ||
+      explicitRetryAfter ||
       Boolean(detail && /rate\s*limit|abuse\s*detection/i.test(detail))
     if (isRateLimit) {
       return new GitHubSyncError('GitHub API 触发频率限制，稍后将自动重试（HTTP 403）', {
@@ -411,7 +484,7 @@ async function fetchRemoteProgress(
         refRes.status,
         refErrText.slice(0, 200),
         refRes.headers?.get?.('x-ratelimit-remaining'),
-        parseRetryAfterMs(refRes.headers),
+        parseRetryAfterMs(refRes.headers),        Boolean(refRes.headers?.get?.('retry-after')),
       )
     }
     return { progress: createEmptyProgress(), sha: undefined, wasPlaintext: false }
@@ -423,7 +496,7 @@ async function fetchRemoteProgress(
       res.status,
       errText.slice(0, 200),
       res.headers?.get?.('x-ratelimit-remaining'),
-      parseRetryAfterMs(res.headers),
+      parseRetryAfterMs(res.headers),      Boolean(res.headers?.get?.('retry-after')),
     )
   }
 
@@ -442,6 +515,9 @@ async function fetchRemoteProgress(
       `远端同步路径类型为 "${data.type}" 而非普通文件，请检查同步文件路径`,
       { retryable: false },
     )
+  }
+  if (data.sha !== undefined && (typeof data.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(data.sha))) {
+    throw new GitHubSyncError('远端文件 SHA 格式无效，已拒绝继续同步', { retryable: false })
   }
 
   // Fast path: if GitHub reports identical git blob SHA and passphrase matches cache, skip PBKDF2 decrypt
@@ -479,7 +555,7 @@ async function fetchRemoteProgress(
         blobRes.status,
         blobErrText.slice(0, 200),
         blobRes.headers?.get?.('x-ratelimit-remaining'),
-        parseRetryAfterMs(blobRes.headers),
+        parseRetryAfterMs(blobRes.headers),        Boolean(blobRes.headers?.get?.('retry-after')),
       )
     }
     const blob = (await blobRes.json()) as { content?: string; size?: number }
@@ -567,6 +643,7 @@ async function putRemoteProgress(
   errorText?: string
   rateLimitRemaining?: string | null
   retryAfterMs?: number
+  explicitRetryAfter?: boolean
 }> {
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
@@ -615,7 +692,8 @@ async function putRemoteProgress(
   const errorText = await res.text().catch(() => '')
   const rateLimitRemaining = res.headers?.get?.('x-ratelimit-remaining') ?? null
   const retryAfterMs = parseRetryAfterMs(res.headers)
-  return { status: res.status, errorText, rateLimitRemaining, retryAfterMs }
+  const explicitRetryAfter = Boolean(res.headers?.get?.('retry-after'))
+  return { status: res.status, errorText, rateLimitRemaining, retryAfterMs, explicitRetryAfter }
 }
 
 export async function syncWithGitHub(
@@ -654,7 +732,12 @@ export async function syncWithGitHub(
           options.clearOptions,
           options.clearRequestedAt,
         ).progress
-        merged = mergeProgress(clearedLocal, clearedRemote)
+        const promotedLocal = promotePostClearLocalRecords(
+          clearedLocal,
+          clearedRemote,
+          options.clearRequestedAt,
+        )
+        merged = mergeProgress(promotedLocal, clearedRemote)
       } else {
         merged = clearProgressRecords(
           mergeProgress(local, remoteState.progress),
@@ -735,6 +818,7 @@ export async function syncWithGitHub(
       put.errorText?.slice(0, 200),
       put.rateLimitRemaining,
       put.retryAfterMs,
+      put.explicitRetryAfter,
     )
     const putError =
       isRetryableConflict && !basePutError.retryable
@@ -774,7 +858,7 @@ export async function testGitHubConnection(
       repoRes.status,
       errText.slice(0, 200),
       repoRes.headers?.get?.('x-ratelimit-remaining'),
-      parseRetryAfterMs(repoRes.headers),
+      parseRetryAfterMs(repoRes.headers),      Boolean(repoRes.headers?.get?.('retry-after')),
     )
   }
   const repoJson = (await repoRes.json()) as { private?: boolean; permissions?: { push?: boolean } }
@@ -804,7 +888,7 @@ export async function testGitHubConnection(
       branchRes.status,
       errText.slice(0, 200),
       branchRes.headers?.get?.('x-ratelimit-remaining'),
-      parseRetryAfterMs(branchRes.headers),
+      parseRetryAfterMs(branchRes.headers),      Boolean(branchRes.headers?.get?.('retry-after')),
     )
   }
 
