@@ -649,7 +649,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
           lastUploadedRaw = Buffer.from(body.content ?? '', 'base64').toString('utf-8')
           remoteContent = lastUploadedRaw
           putCount += 1
-          remoteSha = `e2e-sha-${putCount}`
+          remoteSha = putCount.toString(16).padStart(40, '0')
           remoteEtag = `"e2e-etag-${putCount}"`
           await route.fulfill({
             status: 200,
@@ -1329,7 +1329,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       mimeType: 'application/json',
       buffer: Buffer.from(exportedRaw, 'utf-8'),
     })
-    await expect(page.locator('.toast')).toContainText('已合并导入本地进度备份')
+    await expect(page.locator('.toast')).toContainText('备份恢复完成：恢复 2 条有效内容，跳过 0 条重复或无效记录。')
 
     // Verify note & active draft are fully restored
     await clickMainNavigation(page, '学习')
@@ -1399,8 +1399,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     const [archiveDownload] = await Promise.all([
       page.waitForEvent('download'),
-      archiveRegion.getByRole('button', { name: '导出归档并精简记录' }).click(),
+      archiveRegion.getByRole('button', { name: '第一步：导出归档文件' }).click(),
     ])
+    const confirmArchiveRegion = page.getByRole('region', { name: '归档精简二次确认' })
+    await expect(confirmArchiveRegion).toBeVisible()
+    await confirmArchiveRegion.getByRole('checkbox').check()
+    await confirmArchiveRegion.getByRole('button', { name: '第二步：确认精简本地记录' }).click()
     const archivePath = await archiveDownload.path()
     expect(archivePath).toBeTruthy()
     const archiveRaw = await fs.readFile(archivePath!, 'utf-8')
@@ -1413,7 +1417,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       mimeType: 'application/json',
       buffer: Buffer.from(archiveRaw, 'utf-8'),
     })
-    await expect(page.locator('.toast')).toContainText('已从历史归档恢复 1 轮记录')
+    await expect(page.locator('.toast')).toContainText('历史归档已恢复 1 轮记录')
     await expect(page.locator('.dataStatChip', { hasText: '已结算轮次' }).locator('strong')).toHaveText('1')
 
     await clickMainNavigation(page, '记录')

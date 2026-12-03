@@ -60,6 +60,13 @@
 
 ## 迭代记录
 
+### 2026-12-03 13:04（UTC+8） · Issue #15 CI 失败修复：E2E 夹具与归档/恢复交互对齐
+
+- **CI 失败**：推送后的 `Deploy LearnLoop-PWA to GitHub Pages` run `47037249107` 在 `Run E2E and accessibility tests` 失败，6 个用例（3 个场景 × Chromium/WebKit）未通过；前序 typecheck、lint、format、题库校验、单测与 PWA 构建均通过。
+- **GitHub 同步夹具**：Issue #15 Batch 1 新增远端 `data.sha` 40 位十六进制强校验后，E2E 原先返回的 `e2e-sha-N` 在第二次同步 GET 时被拒绝（「远端文件 SHA 格式无效，已拒绝继续同步」），导致退出练习未产生第二次 PUT。测试夹具改为 `putCount.toString(16).padStart(40, "0")`，保持真实 GitHub blob SHA 格式；应用侧强校验不变。
+- **ErrorBoundary 恢复提示**：Batch 1 将备份恢复改为显式汇报「恢复 N 条有效内容 / 跳过 M 条重复或无效记录」，E2E 断言同步更新为新提示，不再期待旧的「已合并导入本地进度备份」。
+- **历史归档两步精简**：Batch 1 将归档导出与本地精简拆成两步确认，E2E 依次点击「第一步：导出归档文件」、勾选归档保存确认、点击「第二步：确认精简本地记录」；归档导入提示同步对齐为「历史归档已恢复 N 轮记录」。
+- **定向验证**：CI 失败排查范围内，在本地定向运行上述 3 个场景：Chromium 3/3 通过、WebKit 3/3 通过；未在本地运行全量 Playwright/WebKit E2E，仍由 GitHub Actions 完成全量门禁。
 ### 2026-12-03 12:42（UTC+8） · Issue #15 × Issue #13 合并收口与最终门禁
 
 - **合并策略**：将 `origin/main` 的 Issue #13 修复合入 Issue #15 三批提交；保留 Issue #15 的数据安全、学习逻辑与无障碍主改动，同时恢复 Issue #13 的口令强度与轮换 UI、归档恢复入口、更具体的 25 道纯图替代文本、SW 自动预缓存网络判断与 E2E axe moderate 严格门禁。
