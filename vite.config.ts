@@ -190,8 +190,14 @@ function stampServiceWorker(): Plugin {
   }
 }
 
+const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')) as { version?: string }
+const APP_VERSION = pkgJson.version ?? '0.0.0'
+
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
   plugins: [preact(), stampServiceWorker()],
   test: {
     include: ['src/**/*.test.ts'],

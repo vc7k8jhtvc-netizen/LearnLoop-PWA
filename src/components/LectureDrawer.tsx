@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { splitLectureExampleContent } from '../lib/lectureLink'
+import { countMaskableTableCellsInMarkdown } from '../lib/tableMask'
 import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
 import { splitHighlightSegments, tokenizeSearchQuery, type LectureSearchScope } from '../lib/search'
 import type {
@@ -319,17 +320,17 @@ export function LectureDrawer({
     return searchTokens.every((tok) => lectureContextLower.includes(tok))
   }, [searchTokens, lectureContextLower])
 
-  const { exampleCount, tableCount } = useMemo(() => {
-    if (!lecture) return { exampleCount: 0, tableCount: 0 }
+  const { exampleCount, maskableTableCellCount } = useMemo(() => {
+    if (!lecture) return { exampleCount: 0, maskableTableCellCount: 0 }
     let examples = 0
-    let tables = 0
+    let maskableCells = 0
     for (const sec of lecture.sections) {
       for (const blk of sec.blocks) {
         if (blk.kind === 'example') examples += 1
-        else if (blk.kind === 'table') tables += 1
+        else if (blk.kind === 'table') maskableCells += countMaskableTableCellsInMarkdown(blk.text)
       }
     }
-    return { exampleCount: examples, tableCount: tables }
+    return { exampleCount: examples, maskableTableCellCount: maskableCells }
   }, [lecture])
 
   const filteredSections = useMemo(() => {
@@ -679,7 +680,7 @@ export function LectureDrawer({
               )}
             </div>
             <div className="lectureToolsActions">
-              {tableCount > 0 && (
+              {maskableTableCellCount > 0 && (
                 <button
                   type="button"
                   className={`btn sm ghost lectureExToggleBtn${maskTableNumbers ? ' active' : ''}`}
@@ -751,7 +752,7 @@ export function LectureDrawer({
             </div>
           ) : (
             <>
-              {maskTableNumbers && tableCount > 0 && (
+              {maskTableNumbers && maskableTableCellCount > 0 && (
                 <div className="lectureClozeBanner" role="status">
                   <span>数字挖空背诵已开启：点击表格中的「···」逐个揭晓规范数值</span>
                   <button type="button" className="lectureSearchShowAllBtn" onClick={() => setMaskTableNumbers(false)}>

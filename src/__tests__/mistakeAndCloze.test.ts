@@ -4,7 +4,7 @@ import { buildNotesMarkdownHandbook } from '../lib/exportNotes'
 import { createEmptyProgress } from '../lib/merge'
 import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
 import { buildHistoryDiagnostics } from '../lib/stats'
-import { splitMaskableTableCell } from '../lib/tableMask'
+import { countMaskableTableCellsInMarkdown, splitMaskableTableCell } from '../lib/tableMask'
 import type { ManifestSubject, SettledRun, SubjectPack } from '../types'
 
 function makePack(code: string, shortName: string, idOffset: number): SubjectPack {
@@ -425,5 +425,25 @@ describe('lecture table numeric cloze masker', () => {
     const codePointLater = makeRun('B', 3000, ['concept_confused'], 0)
     const sameTimeMap = buildCanonicalMistakeAnnotations(localPack, [sameTime, codePointLater])
     expect(sameTimeMap.get(101)?.reasons).toEqual(['memory_error'])
+  })
+})
+
+describe('countMaskableTableCellsInMarkdown', () => {
+  it('returns 0 for text-only conceptual tables and positive count for numeric fire-code tables', () => {
+    const textOnlyTable = [
+      '| 燃烧类型 | 特点 |',
+      '| --- | --- |',
+      '| 闪燃 | 液体表面产生一闪即灭的燃烧 |',
+      '| 阴燃 | 固体无可见光的缓慢燃烧 |',
+    ].join('\n')
+    expect(countMaskableTableCellsInMarkdown(textOnlyTable)).toBe(0)
+
+    const numericTable = [
+      '| 建筑类别 | 防火间距 |',
+      '| --- | --- |',
+      '| 高层民用建筑 | ≥13m |',
+      '| 单多层民用建筑 | ≥6m |',
+    ].join('\n')
+    expect(countMaskableTableCellsInMarkdown(numericTable)).toBe(2)
   })
 })

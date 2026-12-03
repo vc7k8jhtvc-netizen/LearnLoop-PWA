@@ -77,7 +77,10 @@ export function usePracticeDerivedState({
   const currentSettledItem: SettledItem | undefined =
     isSettled && currentQuestion ? settledByQid.get(currentQuestion.id) : undefined
 
-  const currentSelected = isSettled ? (currentSettledItem?.selected ?? []) : (currentDraft?.selected ?? [])
+  const currentSelected = useMemo(
+    () => (isSettled ? (currentSettledItem?.selected ?? []) : (currentDraft?.selected ?? [])),
+    [isSettled, currentSettledItem?.selected, currentDraft?.selected],
+  )
   const currentExcluded = isSettled ? [] : (currentDraft?.excluded ?? [])
   const currentFlagged = Boolean(isSettled ? currentSettledItem?.flagged : currentDraft?.flagged)
   const currentStarred = Boolean(

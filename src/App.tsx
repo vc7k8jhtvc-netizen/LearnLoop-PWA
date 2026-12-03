@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type {
   CanonicalQuestionStat,
@@ -47,10 +48,12 @@ import {
 } from './lib/swRegister'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
-import { LectureDrawer, type LectureOpenRequest } from './components/LectureDrawer'
+import type { LectureOpenRequest } from './components/LectureDrawer'
 import { PracticeView } from './components/PracticeView'
-import { HistoryView } from './components/HistoryView'
-import { SettingsView } from './components/SettingsView'
+
+const LectureDrawer = lazy(() => import('./components/LectureDrawer').then((m) => ({ default: m.LectureDrawer })))
+const HistoryView = lazy(() => import('./components/HistoryView').then((m) => ({ default: m.HistoryView })))
+const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })))
 import { RefreshIcon } from './components/Icons'
 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
@@ -140,7 +143,7 @@ export function App() {
         notify(`该练习已在${sourceLabel}交卷，已自动切换为成绩报告`, 'info')
       }
     },
-    [navigateRoute, notify],
+    [navigateRoute, notify, routeRef],
   )
 
   const persistSettingsWithSnapshot = useCallback(
@@ -236,11 +239,13 @@ export function App() {
         })
         .catch(() => {})
     })
-  }, [navigateRoute, onExternalProgressReset, onLocalProgressMutated, reconcileActiveRouteAfterMerge])
+  }, [navigateRoute, onExternalProgressReset, onLocalProgressMutated, reconcileActiveRouteAfterMerge, routeRef])
 
+  const routeRunId = route.view === 'practice' ? route.runId : null
+  const routeSettled = route.view === 'practice' ? route.settled : null
   useEffect(() => {
     setLectureReq(null)
-  }, [route.view, route.view === 'practice' ? route.runId : null, route.view === 'practice' ? route.settled : null])
+  }, [route.view, routeRunId, routeSettled])
 
   // Trigger exit-practice sync AFTER PracticeView unmounts and flushes debounced note & timer
   useEffect(() => {
@@ -489,7 +494,7 @@ export function App() {
       const isSettlingSameRun = routeRef.current.view === 'practice' && routeRef.current.runId === runId && settled
       navigateRoute({ view: 'practice', runId, settled }, { replace: isSettlingSameRun })
     },
-    [navigateRoute],
+    [navigateRoute, routeRef],
   )
 
   const {
@@ -678,15 +683,17 @@ export function App() {
   }
 
   const lectureDrawerNode = lectureReq ? (
-    <LectureDrawer
-      request={lectureReq}
-      subject={subjects.find((s) => s.code === lectureReq.subjectCode)}
-      pack={packs[lectureReq.subjectCode] ?? null}
-      stats={statsBySubject[lectureReq.subjectCode]}
-      onClose={() => setLectureReq(null)}
-      onStartKpPractice={handleStartLectureKpPractice}
-      onStartQuestionPractice={handleStartLectureQuestionPractice}
-    />
+    <Suspense fallback={null}>
+      <LectureDrawer
+        request={lectureReq}
+        subject={subjects.find((s) => s.code === lectureReq.subjectCode)}
+        pack={packs[lectureReq.subjectCode] ?? null}
+        stats={statsBySubject[lectureReq.subjectCode]}
+        onClose={() => setLectureReq(null)}
+        onStartKpPractice={handleStartLectureKpPractice}
+        onStartQuestionPractice={handleStartLectureQuestionPractice}
+      />
+    </Suspense>
   ) : null
 
   const toastNode = (
@@ -847,44 +854,60 @@ export function App() {
           onNotify={notify}
         />
       ) : route.view === 'history' ? (
-        <HistoryView
-          subjects={subjects}
-          packs={packs}
-          progress={progress}
-          statsBySubject={statsBySubject}
-          onOpenSettledRun={(runId) => navigateRoute({ view: 'practice', runId, settled: true })}
-          onRetestWrongFromRun={handleRetestWrongFromRun}
-          onStartRun={handleStartRun}
-          onOpenLecture={setLectureReq}
-          onDeleteRun={handleDeleteSettledRun}
-          onNotify={notify}
-        />
+        <Suspense
+          fallback={
+            <main className="pageWrap">
+              <div className="emptyState">正在加载学习记录…</div>
+            </main>
+          }
+        >
+          <HistoryView
+            subjects={subjects}
+            packs={packs}
+            progress={progress}
+            statsBySubject={statsBySubject}
+            onOpenSettledRun={(runId) => navigateRoute({ view: 'practice', runId, settled: true })}
+            onRetestWrongFromRun={handleRetestWrongFromRun}
+            onStartRun={handleStartRun}
+            onOpenLecture={setLectureReq}
+            onDeleteRun={handleDeleteSettledRun}
+            onNotify={notify}
+          />
+        </Suspense>
       ) : (
-        <SettingsView
-          settings={settings}
-          syncCredentials={syncCreds}
-          progress={progress}
-          subjects={subjects}
-          packs={packs}
-          syncing={syncing}
-          syncConnected={syncConnected}
-          isOnline={isOnline}
-          hasPendingCloudClear={hasPendingCloudClear}
-          syncVisualState={syncVisualState}
-          swStatus={swStatus}
-          onRetrySw={() => void handleRetrySw()}
-          onApplySwUpdate={handleApplySwUpdate}
-          onUpdateSettings={commitSettings}
-          onUpdateCredentials={updateSyncCreds}
-          onUpdateSyncConfig={updateSyncConfigBundle}
-          onSyncNow={() => void runSync(false)}
-          onUpdatePromptTemplate={handleUpdatePromptTemplate}
-          onImportProgress={handleImportProgress}
-          onRestoreHistoryArchive={handleRestoreHistoryArchive}
-          onClearProgress={handleClearProgress}
-          onArchiveSettledRuns={handleArchiveSettledRuns}
-          onNotify={notify}
-        />
+        <Suspense
+          fallback={
+            <main className="pageWrap">
+              <div className="emptyState">正在加载设置…</div>
+            </main>
+          }
+        >
+          <SettingsView
+            settings={settings}
+            syncCredentials={syncCreds}
+            progress={progress}
+            subjects={subjects}
+            packs={packs}
+            syncing={syncing}
+            syncConnected={syncConnected}
+            isOnline={isOnline}
+            hasPendingCloudClear={hasPendingCloudClear}
+            syncVisualState={syncVisualState}
+            swStatus={swStatus}
+            onRetrySw={() => void handleRetrySw()}
+            onApplySwUpdate={handleApplySwUpdate}
+            onUpdateSettings={commitSettings}
+            onUpdateCredentials={updateSyncCreds}
+            onUpdateSyncConfig={updateSyncConfigBundle}
+            onSyncNow={() => void runSync(false)}
+            onUpdatePromptTemplate={handleUpdatePromptTemplate}
+            onImportProgress={handleImportProgress}
+            onRestoreHistoryArchive={handleRestoreHistoryArchive}
+            onClearProgress={handleClearProgress}
+            onArchiveSettledRuns={handleArchiveSettledRuns}
+            onNotify={notify}
+          />
+        </Suspense>
       )}
 
       <AppBottomTabBar activeView={route.view} onNavigate={(next) => navigateRoute(next)} />

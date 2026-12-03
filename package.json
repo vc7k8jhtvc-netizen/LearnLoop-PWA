@@ -16,7 +16,12 @@
     "test:e2e": "playwright test",
     "test:e2e:webkit": "playwright test --project=webkit",
     "data:check": "node scripts/sync-manifest.mjs --check",
-    "data:sync": "node scripts/sync-manifest.mjs --write"
+    "data:sync": "node scripts/sync-manifest.mjs --write",
+    "version:auto": "node scripts/bump-version.mjs --auto",
+    "version:patch": "node scripts/bump-version.mjs --patch",
+    "version:minor": "node scripts/bump-version.mjs --minor",
+    "version:major": "node scripts/bump-version.mjs --major",
+    "version:check": "node scripts/bump-version.mjs --check"
   },
   "dependencies": {
     "preact": "^10.25.4"

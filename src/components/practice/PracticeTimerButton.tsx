@@ -29,12 +29,13 @@ export const PracticeTimerButton = forwardRef<PracticeTimerHandle, Props>(functi
     onNotify,
   })
 
+  const { getLatestElapsedMs } = timer
   useImperativeHandle(
     ref,
     () => ({
-      flush: () => timer.getLatestElapsedMs(),
+      flush: () => getLatestElapsedMs(),
     }),
-    [timer.getLatestElapsedMs],
+    [getLatestElapsedMs],
   )
 
   if (isSettled) return null

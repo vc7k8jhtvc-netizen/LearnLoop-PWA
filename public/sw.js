@@ -67,9 +67,14 @@ function resolveAssetUrl(asset) {
   return asset
 }
 
+function isImmutableHashedAsset(asset) {
+  return typeof asset === 'string' && /^\.\/assets\//.test(asset)
+}
+
 async function fetchForPrecache(asset) {
   const assetUrl = resolveAssetUrl(asset)
-  const req = new Request(assetUrl, { cache: 'reload' })
+  const cacheMode = isImmutableHashedAsset(asset) ? 'default' : 'reload'
+  const req = new Request(assetUrl, { cache: cacheMode })
   const res = await fetch(req)
   if (!isCacheableResponse(res, assetUrl)) {
     throw new Error(
@@ -137,10 +142,23 @@ async function precacheAppShell() {
   )
 }
 
+async function precacheDataManifest() {
+  const dataCache = await caches.open(DATA_CACHE_NAME)
+  const existing = await dataCache.match('./data/manifest.json', { ignoreVary: true })
+  if (!existing) {
+    try {
+      const res = await fetchForPrecache('./data/manifest.json')
+      await dataCache.put('./data/manifest.json', res)
+    } catch {
+      // Best-effort manifest precache; packLoader.ts fetches on demand.
+    }
+  }
+}
+
 async function precacheDataPacks() {
   const targets = Array.from(new Set(['./data/manifest.json', ...DATA_ASSETS]))
   const dataCache = await caches.open(DATA_CACHE_NAME)
-  // Best-effort data precache so a transient single-pack network error never aborts App Shell install;
+  // Warm data packs after activation so cold-start install never blocks on multi-MB JSON downloads;
   // packLoader.ts fetches and seeds any uncached pack on demand.
   await Promise.allSettled(
     targets.map(async (asset) => {
@@ -222,15 +240,26 @@ self.addEventListener('message', (event) => {
   }
 })
 
+async function hasExistingAppCaches() {
+  try {
+    const keys = await caches.keys()
+    return keys.some((key) => key.startsWith(CACHE_PREFIX))
+  } catch {
+    return false
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    Promise.all([precacheAppShell(), precacheDataPacks()]).then(() => {
+    (async () => {
+      const isReleaseUpgrade = Boolean(self.registration && self.registration.active) || (await hasExistingAppCaches())
+      await Promise.all([precacheAppShell(), isReleaseUpgrade ? precacheDataPacks() : precacheDataManifest()])
       // Only skip waiting automatically on first install (no active controller) to prevent
       // tearing manifest/pack versions for already-open tabs during release upgrades.
       if (!self.registration || !self.registration.active) {
         return self.skipWaiting()
       }
-    }),
+    })(),
   )
 })
 
@@ -247,7 +276,8 @@ self.addEventListener('activate', (event) => {
             .map((k) => caches.delete(k)),
         ),
       )
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      .then(() => precacheDataPacks()),
   )
 })
 

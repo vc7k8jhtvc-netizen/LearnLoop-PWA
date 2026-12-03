@@ -94,15 +94,25 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
     [clearTimer, idSuffix],
   )
 
+  const annUpdatedAt = annotation?.updatedAt
+  const annNote = annotation?.note
+  const annReasons = annotation?.reasons
   useEffect(() => {
-    const next = normalizeAnnotation(annotation)
+    const next =
+      annReasons || annNote !== undefined
+        ? normalizeAnnotation({
+            reasons: annReasons ?? [],
+            note: annNote ?? '',
+            updatedAt: annUpdatedAt ?? 0,
+          })
+        : undefined
     reasonsRef.current = next?.reasons ?? []
     noteRef.current = next?.note ?? ''
     lastSavedRef.current = next
     setReasons(next?.reasons ?? [])
     setNote(next?.note ?? '')
     clearTimer()
-  }, [annotation?.updatedAt, annotation?.note, annotation?.reasons, clearTimer])
+  }, [annUpdatedAt, annNote, annReasons, clearTimer])
 
   useEffect(() => {
     flushHandlers.set(idSuffix, flush)

@@ -54,21 +54,24 @@ export function usePracticeTimer({
   const reminded30Ref = useRef(false)
   const reminded10Ref = useRef(false)
   const reminded0Ref = useRef(false)
+  const resetConfigRef = useRef({ initialElapsedMs, hasLimit, limitMs })
+  resetConfigRef.current = { initialElapsedMs, hasLimit, limitMs }
 
   // Reset timer state when switching runs or when run settles
   useEffect(() => {
+    const { initialElapsedMs: initMs, hasLimit: hasLim, limitMs: limMs } = resetConfigRef.current
     const now = monotonicNow()
-    baseElapsedRef.current = initialElapsedMs
-    lastPersistedValueRef.current = initialElapsedMs
+    baseElapsedRef.current = initMs
+    lastPersistedValueRef.current = initMs
     lastPersistedAtRef.current = now
     lastTickAtRef.current = now
-    setElapsedMs(initialElapsedMs)
-    setDisplayMode(hasLimit ? 'countdown' : 'elapsed')
+    setElapsedMs(initMs)
+    setDisplayMode(hasLim ? 'countdown' : 'elapsed')
 
-    if (hasLimit && limitMs > 0) {
-      const rem = Math.max(0, limitMs - initialElapsedMs)
-      reminded30Ref.current = limitMs <= 30 * 60_000 || rem <= 30 * 60_000
-      reminded10Ref.current = limitMs <= 10 * 60_000 || rem <= 10 * 60_000
+    if (hasLim && limMs > 0) {
+      const rem = Math.max(0, limMs - initMs)
+      reminded30Ref.current = limMs <= 30 * 60_000 || rem <= 30 * 60_000
+      reminded10Ref.current = limMs <= 10 * 60_000 || rem <= 10 * 60_000
       reminded0Ref.current = rem <= 0
     } else {
       reminded30Ref.current = true

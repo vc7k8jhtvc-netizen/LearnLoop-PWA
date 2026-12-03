@@ -69,7 +69,10 @@ export function SettingsView({
       <div className="pageHeader">
         <div>
           <h1 className="pageTitle">学习偏好与设置</h1>
-          <p className="pageSubtitle">自定义你的阅读外观、刷题节奏与客户端加密云同步</p>
+          <p className="pageSubtitle">
+            自定义你的阅读外观、刷题节奏与客户端加密云同步 · v
+            {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}
+          </p>
         </div>
       </div>
 

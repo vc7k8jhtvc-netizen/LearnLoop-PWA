@@ -1614,4 +1614,36 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)
   })
+
+  test('17. LectureDrawer hides numeric cloze on text-only tables, toggles examples, and passes axe', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+    // Open 讲义章节 tab
+    await page.getByRole('tab', { name: '讲义章节' }).click()
+    const lec01Btn = page.getByRole('button', { name: /查看 第01讲 燃烧的本质与条件/ }).first()
+    await expect(lec01Btn).toBeVisible()
+    await lec01Btn.click()
+
+    const dialog = page.locator('[role="dialog"]')
+    await expect(dialog).toBeVisible()
+    // 第01讲 has text-only comparison tables (0 maskable numeric cells), so the cloze button must stay hidden
+    await expect(dialog.getByRole('button', { name: '数字挖空' })).toHaveCount(0)
+
+    // Toggle an example card expand/collapse if present
+    const exBtn = dialog.locator('button[aria-expanded]').first()
+    if (await exBtn.count()) {
+      const before = await exBtn.getAttribute('aria-expanded')
+      await exBtn.click()
+      await expect(exBtn).toHaveAttribute('aria-expanded', before === 'true' ? 'false' : 'true')
+      await exBtn.click()
+      await expect(exBtn).toHaveAttribute('aria-expanded', before ?? 'false')
+    }
+
+    await expectNoAxeViolations(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
 })

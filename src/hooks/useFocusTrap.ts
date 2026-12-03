@@ -111,6 +111,7 @@ export function useFocusTrap({
       }
     }
 
+    const fallbackRestoreTarget = fallbackRestoreRef?.current ?? null
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
@@ -124,8 +125,8 @@ export function useFocusTrap({
       }
       const target = isRestorableFocusTarget(restoreTarget)
         ? restoreTarget
-        : isRestorableFocusTarget(fallbackRestoreRef?.current)
-          ? fallbackRestoreRef!.current
+        : isRestorableFocusTarget(fallbackRestoreTarget)
+          ? fallbackRestoreTarget
           : null
       if (target) {
         target.focus()

@@ -80,3 +80,41 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
   }
   return segments
 }
+
+const MD_TABLE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/
+
+function splitMarkdownTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return trimmed.split('|').map((cell) => cell.trim())
+}
+
+/**
+ * Counts how many table cells in a Markdown table block contain at least one
+ * maskable fire-code numeric parameter, so UI can hide the cloze toggle on text-only tables.
+ */
+export function countMaskableTableCellsInMarkdown(markdown: string): number {
+  if (!markdown || !markdown.includes('|')) return 0
+  const lines = markdown.split(/\r?\n/)
+  let maskableCount = 0
+  for (let i = 0; i < lines.length; i++) {
+    const headerLine = lines[i]?.trim() ?? ''
+    const sepLine = lines[i + 1]?.trim() ?? ''
+    if (!headerLine.includes('|') || !MD_TABLE_SEP_RE.test(sepLine)) continue
+    const headers = splitMarkdownTableRow(headerLine)
+    let j = i + 2
+    while (j < lines.length) {
+      const rowLine = lines[j]?.trim() ?? ''
+      if (!rowLine || !rowLine.includes('|')) break
+      const cells = splitMarkdownTableRow(rowLine)
+      for (let c = 0; c < cells.length; c++) {
+        const segs = splitMaskableTableCell(cells[c] ?? '', headers[c] ?? '')
+        if (segs.some((s) => s.masked)) {
+          maskableCount += 1
+        }
+      }
+      j += 1
+    }
+    i = j - 1
+  }
+  return maskableCount
+}

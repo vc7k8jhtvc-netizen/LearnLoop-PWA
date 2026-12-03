@@ -261,9 +261,11 @@ describe('service worker and CSP security configuration', () => {
     await harness.dispatchLifecycle('install')
     await harness.dispatchLifecycle('activate')
 
-    // All install precache requests must bypass HTTP cache with cache: 'reload'
+    // Mutable shell/manifest requests must bypass HTTP cache with cache: 'reload',
+    // while content-hashed Vite build chunks under /assets/ may reuse the HTTP cache ('default').
     expect(precacheModes.length).toBeGreaterThan(0)
-    expect(precacheModes.every((entry) => entry.cache === 'reload')).toBe(true)
+    expect(precacheModes.filter((e) => !e.url.includes('/assets/')).every((e) => e.cache === 'reload')).toBe(true)
+    expect(precacheModes.filter((e) => e.url.includes('/assets/')).every((e) => e.cache === 'default')).toBe(true)
 
     expect(harness.cacheStore.has('learnloop-pwa-oldbuild')).toBe(false)
     expect(harness.cacheStore.has('other-app-cache')).toBe(true)
@@ -330,8 +332,12 @@ describe('service worker and CSP security configuration', () => {
     )
 
     await harness.dispatchLifecycle('install')
+    // Install stays lightweight and only fetches manifest.json (not multi-MB data packs)
     expect(fetchedUrls).not.toContain(`${baseHref}data/fire_technical.json`)
     expect(fetchedUrls).toContain(`${baseHref}data/manifest.json`)
+    // Activate warms remaining data packs while reusing already-seeded entries
+    await harness.dispatchLifecycle('activate')
+    expect(fetchedUrls).not.toContain(`${baseHref}data/fire_technical.json`)
   })
 
   it('falls back to cached index.html on navigate 5xx errors and 3500ms AbortController timeout', async () => {

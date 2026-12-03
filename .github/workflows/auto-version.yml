@@ -1,0 +1,68 @@
+name: Auto Version Bump
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - 'docs/**'
+      - 'AGENTS.md'
+      - 'README.md'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump mode (auto / patch / minor / major)'
+        required: true
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-version-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bump-version:
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):') && !contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Compute and apply semantic version bump
+        id: bump
+        run: |
+          MODE="${{ github.event.inputs.bump || 'auto' }}"
+          RESULT=$(node scripts/bump-version.mjs "--${MODE}" --json)
+          echo "$RESULT"
+          CHANGED=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.changed ? 'true' : 'false')" "$RESULT")
+          NEXT=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.nextVersion)" "$RESULT")
+          echo "changed=${CHANGED}" >> "$GITHUB_OUTPUT"
+          echo "next_version=${NEXT}" >> "$GITHUB_OUTPUT"
+
+      - name: Commit bumped version and push git tag
+        if: steps.bump.outputs.changed == 'true'
+        run: |
+          NEXT="${{ steps.bump.outputs.next_version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json docs/DEV_LOG.md
+          git commit -m "chore(release): v${NEXT} [skip ci]"
+          git tag -a "v${NEXT}" -m "Release v${NEXT}"
+          git push origin HEAD:main
+          git push origin "v${NEXT}"
