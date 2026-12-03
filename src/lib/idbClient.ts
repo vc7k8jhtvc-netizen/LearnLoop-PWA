@@ -7,6 +7,7 @@ export interface StorageEnvelope<T> {
   revision: number
   savedAt: number
   data: T
+  mirrorWriteId?: string
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null
@@ -22,6 +23,7 @@ export function unwrapEnvelope<T>(raw: unknown): {
   revision: number
   savedAt: number
   wrapped: boolean
+  mirrorWriteId?: string
 } | null {
   if (raw === undefined || raw === null) return null
   if (isEnvelope<T>(raw)) {
@@ -30,6 +32,7 @@ export function unwrapEnvelope<T>(raw: unknown): {
       revision: raw.revision,
       savedAt: raw.savedAt,
       wrapped: true,
+      mirrorWriteId: typeof raw.mirrorWriteId === 'string' ? raw.mirrorWriteId : undefined,
     }
   }
   if (typeof raw === 'object') {

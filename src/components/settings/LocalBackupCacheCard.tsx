@@ -13,7 +13,7 @@ import {
 } from '../../lib/historyArchive'
 import type { ClearProgressOptions, RestoreProgressReport } from '../../lib/merge'
 import { parseImportedBackupWithReport } from '../../lib/storage'
-import { requestMediaPrecache, type SwStatus } from '../../lib/swRegister'
+import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus, type SwStatus } from '../../lib/swRegister'
 import type { ManifestSubject, SubjectPack, SyncableProgress } from '../../types'
 import {
   AlertTriangleIcon,
@@ -77,6 +77,7 @@ export function LocalBackupCacheCard({
   const [confirmChecked, setConfirmChecked] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [mediaCaching, setMediaCaching] = useState(false)
+  const [mediaStatus, setMediaStatus] = useState<MediaCacheStatus | null>(null)
   const [retentionPresetId, setRetentionPresetId] = useState<HistoryRetentionPresetId>('keep_100')
   const [backupParts, setBackupParts] = useState<BackupDownload[]>([])
   const [archiveParts, setArchiveParts] = useState<BackupDownload[]>([])
@@ -94,6 +95,25 @@ export function LocalBackupCacheCard({
       setArchiveExpanded(true)
     }
   }, [storageHealth.status])
+
+  const offlineReady = swStatus.state === 'registered' || swStatus.state === 'update_available'
+  useEffect(() => {
+    if (!offlineReady) return
+    let active = true
+    const refresh = async () => {
+      if (document.visibilityState === 'hidden') return
+      const status = await getMediaCacheStatus()
+      if (active) setMediaStatus(status)
+    }
+    void refresh()
+    const interval = window.setInterval(refresh, 5000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [offlineReady])
 
   const selectedPolicy = useMemo(
     () =>
@@ -258,22 +278,25 @@ export function LocalBackupCacheCard({
     setArchiveBackupConfirmed(false)
   }
 
-  function handlePrecacheMedia() {
-    if (!requestMediaPrecache()) {
-      onNotify('离线缓存尚未就绪，请等待应用完成首次缓存后重试', 'info')
-      return
-    }
+  async function handlePrecacheMedia() {
     setMediaCaching(true)
-    onNotify('已在后台开始缓存全部题图；完成后可完整离线查看图片', 'success')
-    window.setTimeout(() => setMediaCaching(false), 4000)
+    const status = await requestMediaPrecache()
+    setMediaStatus(status)
+    setMediaCaching(false)
+    if (!status || status.cached < status.total) {
+      onNotify('部分题图尚未缓存，请联网重试', 'error')
+    }
   }
+
+  const mediaBusy = mediaCaching || mediaStatus?.caching
+  const allMediaCached = mediaStatus !== null && mediaStatus.cached === mediaStatus.total
 
   return (
     <section className="sectionCard">
       <div className="sectionHeadRow">
         <h2 className="sectionTitle">本地数据备份与离线缓存</h2>
-        {swStatus.state === 'registered' && <span className="statusPill connected">离线缓存已就绪</span>}
-        {swStatus.state === 'preparing' && <span className="statusPill">正在准备离线缓存</span>}
+        {swStatus.state === 'registered' && <span className="statusPill connected">题库与讲义已缓存</span>}
+        {swStatus.state === 'preparing' && <span className="statusPill">正在缓存题库与讲义</span>}
         {swStatus.state === 'update_available' && <span className="statusPill connected">发现新版本</span>}
         {(swStatus.state === 'failed' || swStatus.state === 'unsupported') && (
           <span className="statusPill">离线缓存不可用</span>
@@ -284,7 +307,7 @@ export function LocalBackupCacheCard({
       {swStatus.state === 'update_available' && (
         <div className="securityCallout updateCallout" role="status">
           <strong>发现新版本离线缓存：</strong>
-          后台已准备好最新应用与题库缓存，点击下方按钮即可平滑切换至新版本。
+          后台已准备好最新应用、题库与讲义。
           {onApplySwUpdate && (
             <div className="settingsActions" style={{ marginTop: 10 }}>
               <button type="button" className="btn sm primary" onClick={onApplySwUpdate}>
@@ -330,16 +353,22 @@ export function LocalBackupCacheCard({
         </div>
       </div>
 
-      <p className="sectionSub">
-        首次访问会优先缓存应用与题库；仅在可识别为 Wi-Fi 或非省流量网络时自动预缓存全部题图。
-        蜂窝网络下图片按需缓存，不影响题库离线冷启动。
-      </p>
-      {swStatus.state === 'registered' && (
+      {offlineReady && (
         <div className="settingsActions">
-          <button type="button" className="btn sm soft" disabled={mediaCaching} onClick={handlePrecacheMedia}>
-            <DownloadIcon size={14} />
-            <span>{mediaCaching ? '已提交后台缓存…' : '缓存全部题图供离线查看'}</span>
-          </button>
+          <span className="sectionSub" role="status">
+            {mediaStatus ? `离线题图 ${mediaStatus.cached}/${mediaStatus.total}` : '离线题图状态暂不可用'}
+          </span>
+          {!allMediaCached && (
+            <button
+              type="button"
+              className="btn sm soft"
+              disabled={mediaBusy || !isOnline}
+              onClick={handlePrecacheMedia}
+            >
+              <DownloadIcon size={14} />
+              <span>{mediaBusy ? '正在缓存题图…' : '缓存全部题图供离线查看'}</span>
+            </button>
+          )}
         </div>
       )}
 

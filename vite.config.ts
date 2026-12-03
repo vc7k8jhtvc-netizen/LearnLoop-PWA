@@ -217,7 +217,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json-summary'],
       reportsDirectory: 'coverage',
-      include: ['src/lib/**/*.ts'],
+      include: ['src/lib/**/*.ts', 'src/hooks/useProgressPersistence.ts'],
       exclude: ['src/__tests__/**'],
       thresholds: {
         statements: 80,

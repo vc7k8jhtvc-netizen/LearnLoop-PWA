@@ -23,7 +23,7 @@ import {
   withDbRetry,
   writeLocalStorageRaw,
 } from './idbClient'
-import { createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from './merge'
+import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from './merge'
 
 export { parseImportedBackupWithReport }
 
@@ -216,6 +216,7 @@ async function idbPutProgressMerged(
   revision: number
   savedAt: number
   mergedExternal: boolean
+  mirrorWriteId?: string
 }> {
   if (!hasIndexedDb()) {
     throw new Error('IndexedDB unavailable')
@@ -227,6 +228,7 @@ async function idbPutProgressMerged(
         revision: number
         savedAt: number
         mergedExternal: boolean
+        mirrorWriteId?: string
       }>((resolve, reject) => {
         let settled = false
         let putSucceeded = false
@@ -236,6 +238,7 @@ async function idbPutProgressMerged(
           revision: number
           savedAt: number
           mergedExternal: boolean
+          mirrorWriteId?: string
         } | null = null
 
         const fail = (err: Error) => {
@@ -277,7 +280,24 @@ async function idbPutProgressMerged(
                 mergedExternal = true
               }
             }
-            const finalRevision = Math.max(existingUnwrapped ? existingUnwrapped.revision + 1 : 0, minNextRev)
+            const mirror = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+            if (
+              mirror &&
+              (mirror.mirrorWriteId ||
+                ((!hasApplied || mirror.revision > baseAppliedRev) &&
+                  mirror.revision >= (existingUnwrapped?.revision ?? 0)))
+            ) {
+              const mirrorProgress = sanitizeProgressSnapshot(mirror.data)
+              if (mirrorProgress) {
+                finalData = mergeProgress(finalData, mirrorProgress)
+                mergedExternal = true
+              }
+            }
+            const finalRevision = Math.max(
+              (existingUnwrapped?.revision ?? 0) + 1,
+              (mirror?.revision ?? 0) + 1,
+              minNextRev,
+            )
             const savedAt = Date.now()
             const envelope: StorageEnvelope<SyncableProgress> = {
               __v: 1,
@@ -290,6 +310,7 @@ async function idbPutProgressMerged(
               revision: finalRevision,
               savedAt,
               mergedExternal,
+              mirrorWriteId: mirror?.mirrorWriteId,
             }
             const putReq = store.put(envelope, PROGRESS_KEY)
             putReq.onsuccess = () => {
@@ -526,6 +547,7 @@ async function flushWriteQueue(): Promise<void> {
         let effectiveValue = latest.value
         let effectiveSavedAt = Date.now()
         let mergedExternal = false
+        let mergedMirrorWriteId: string | undefined
         const baseAppliedRev = appliedProgressRevision
         const hasApplied = hasAppliedProgressRevision
 
@@ -548,6 +570,7 @@ async function flushWriteQueue(): Promise<void> {
             revision = merged.revision
             effectiveSavedAt = merged.savedAt
             mergedExternal = merged.mergedExternal
+            mergedMirrorWriteId = merged.mirrorWriteId
             observeRevision(PROGRESS_KEY, revision)
           } else {
             const envelope: StorageEnvelope<unknown> = {
@@ -593,7 +616,10 @@ async function flushWriteQueue(): Promise<void> {
           } else {
             if (!idbSaved) {
               const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
-              if (existingLocal && (!hasApplied || existingLocal.revision > baseAppliedRev)) {
+              if (
+                existingLocal &&
+                (existingLocal.mirrorWriteId || !hasApplied || existingLocal.revision > baseAppliedRev)
+              ) {
                 const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
                 if (existingLocalProgress) {
                   effectiveValue = mergeProgress(existingLocalProgress, effectiveValue as SyncableProgress)
@@ -605,7 +631,10 @@ async function flushWriteQueue(): Promise<void> {
             }
             const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
             const shouldWriteLocalMirror =
-              !idbSaved || (!pendingWrites.has(PROGRESS_KEY) && !(existingLocal && existingLocal.revision >= revision))
+              !idbSaved ||
+              (!pendingWrites.has(PROGRESS_KEY) &&
+                (!existingLocal ||
+                  (existingLocal.revision < revision && existingLocal.mirrorWriteId === mergedMirrorWriteId)))
             if (shouldWriteLocalMirror) {
               attemptedLocalMirrorWrite = true
               const envelope: StorageEnvelope<unknown> = {
@@ -613,6 +642,7 @@ async function flushWriteQueue(): Promise<void> {
                 revision,
                 savedAt: effectiveSavedAt,
                 data: effectiveValue,
+                ...(!idbSaved ? { mirrorWriteId: `${TAB_INSTANCE_ID}:${revision}` } : {}),
               }
               localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
             }
@@ -740,12 +770,7 @@ function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> 
 
 export async function loadProgress(): Promise<SyncableProgress> {
   const startEpoch = progressResetEpoch
-  const candidates: Array<{
-    data: SyncableProgress
-    revision: number
-    updatedAt: number
-    savedAt: number
-  }> = []
+  const candidates: Array<{ data: SyncableProgress; revision: number }> = []
 
   try {
     const idbRaw = await idbGetRaw(PROGRESS_KEY)
@@ -756,8 +781,6 @@ export async function loadProgress(): Promise<SyncableProgress> {
         candidates.push({
           data: valid,
           revision: unwrapped.revision,
-          updatedAt: valid.updatedAt,
-          savedAt: unwrapped.savedAt,
         })
       }
     }
@@ -773,8 +796,6 @@ export async function loadProgress(): Promise<SyncableProgress> {
       candidates.push({
         data: valid,
         revision: localUnwrapped.revision,
-        updatedAt: valid.updatedAt,
-        savedAt: localUnwrapped.savedAt,
       })
     }
   }
@@ -785,11 +806,15 @@ export async function loadProgress(): Promise<SyncableProgress> {
     return loadProgress()
   }
 
-  const winner = pickNewerCandidate(candidates)
-  if (winner) {
-    observeRevision(PROGRESS_KEY, winner.revision)
-    acknowledgeProgressRevision(winner.revision)
-    return winner.data
+  const [first, second] = candidates
+  if (first) {
+    const revision = Math.max(first.revision, second?.revision ?? 0)
+    observeRevision(PROGRESS_KEY, revision)
+    acknowledgeProgressRevision(revision)
+    // Both stores can hold edits made by different tabs, even at the same revision.
+    return second && canonicalProgressFingerprint(first.data) !== canonicalProgressFingerprint(second.data)
+      ? mergeProgress(first.data, second.data)
+      : first.data
   }
   appliedProgressRevision = 0
   hasAppliedProgressRevision = true
@@ -806,7 +831,10 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
   let effectiveProgress = progress
   const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
   let nextRevision = bumpRevision(PROGRESS_KEY)
-  if (existingLocal && (!hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)) {
+  if (
+    existingLocal &&
+    (existingLocal.mirrorWriteId || !hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)
+  ) {
     const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
     if (existingLocalProgress) {
       effectiveProgress = mergeProgress(existingLocalProgress, progress)
@@ -819,6 +847,7 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
     revision: nextRevision,
     savedAt: Date.now(),
     data: effectiveProgress,
+    mirrorWriteId: `${TAB_INSTANCE_ID}:${nextRevision}`,
   }
   return writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
 }

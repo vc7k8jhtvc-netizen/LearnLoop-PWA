@@ -296,7 +296,7 @@ describe('storage security and durability', () => {
     await expect(saveProgress(createEmptyProgress())).rejects.toThrow(/无法将学习数据保存/)
   })
 
-  it('picks higher-revision snapshot across localStorage and IndexedDB and excludes creds from recovery snapshot', async () => {
+  it('merges higher-revision note edits across localStorage and IndexedDB and excludes creds from recovery snapshot', async () => {
     const mockIdb = createMockIndexedDb()
     mockIdb._rawStore.set('progress-v1', {
       __v: 1,
@@ -343,6 +343,37 @@ describe('storage security and durability', () => {
     // Credentials in sync-creds-v1 must remain untouched by progress reset
     const creds = await loadSyncCredentials()
     expect(creds.githubToken).toBe('github_pat_NEVER_EXPORT')
+  })
+
+  it('retains independently saved notes at the same revision through reload and the next IndexedDB write', async () => {
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb)
+
+    const indexed = createEmptyProgress()
+    indexed.questionNotes['100'] = { canonicalId: 100, text: '另一标签页已持久化', updatedAt: 1000 }
+    mockIdb._rawStore.set('progress-v1', { __v: 1, revision: 1, savedAt: 1000, data: indexed })
+
+    const onExit = createEmptyProgress()
+    onExit.updatedAt = 2000
+    onExit.questionNotes['200'] = { canonicalId: 200, text: '退出时保留的笔记', updatedAt: 2000 }
+    expect(flushProgressMirrorSync(onExit)).toBe(true)
+    const mirror = JSON.parse(mockLs.getItem('learnloop:progress-v1')!)
+    expect(mirror.revision).toBe(1)
+
+    resetStorageStateForTests()
+    const loaded = await loadProgress()
+    expect(Object.keys(loaded.questionNotes)).toEqual(['100', '200'])
+
+    const saved = await saveProgress({
+      ...loaded,
+      questionNotes: {
+        ...loaded.questionNotes,
+        '300': { canonicalId: 300, text: '重新打开后的笔记', updatedAt: 3000 },
+      },
+    })
+    expect(saved.idbSaved).toBe(true)
+    mockLs.removeItem('learnloop:progress-v1')
+    expect(Object.keys((await loadProgress()).questionNotes)).toEqual(['100', '200', '300'])
   })
 
   it('rejects non-empty saveSyncCredentials without IndexedDB while allowing credential clear', async () => {
@@ -1196,7 +1227,7 @@ describe('storage security and durability', () => {
       revision: number
       data: SyncableProgress
     }
-    expect(mirrored.revision).toBe(50)
+    expect(mirrored.revision).toBe(51)
     expect(mirrored.data.questionNotes['1']?.text).toBe('pagehide 刚刷入的最新编辑')
   })
 

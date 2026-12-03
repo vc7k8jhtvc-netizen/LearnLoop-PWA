@@ -11,7 +11,7 @@ export interface SwWorkerLike {
   addEventListener?: (type: string, listener: () => void) => void
   removeEventListener?: (type: string, listener: () => void) => void
   onstatechange?: (() => void) | null
-  postMessage?: (msg: unknown) => void
+  postMessage?: (msg: unknown, transfer?: Transferable[]) => void
 }
 
 export interface SwRegistrationLike {
@@ -127,17 +127,50 @@ export function activateWaitingServiceWorker(): boolean {
   return false
 }
 
-/** Requests best-effort background caching of all question/explanation images. */
-export function requestMediaPrecache(): boolean {
+export interface MediaCacheStatus {
+  cached: number
+  total: number
+  caching: boolean
+}
+
+async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'): Promise<MediaCacheStatus | null> {
   const controller =
     typeof navigator !== 'undefined' && 'serviceWorker' in navigator
       ? (navigator.serviceWorker.controller as SwWorkerLike | null)
       : null
   const target = controller ?? (activeRegistration?.active as SwWorkerLike | undefined)
-  if (!target || typeof target.postMessage !== 'function') return false
-  target.postMessage({ type: 'PRECACHE_MEDIA' })
-  return true
+  if (!target?.postMessage || typeof MessageChannel !== 'function') return null
+  const send = target.postMessage.bind(target)
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const finish = (status: MediaCacheStatus | null) => {
+      clearTimeout(timeout)
+      channel.port1.close()
+      resolve(status)
+    }
+    // Explicit downloads can take several batches of image requests on a slow connection.
+    const timeout = setTimeout(() => finish(null), type === 'PRECACHE_MEDIA' ? 240_000 : 3_000)
+    channel.port1.onmessage = ({ data }) => {
+      const valid =
+        data &&
+        Number.isSafeInteger(data.cached) &&
+        Number.isSafeInteger(data.total) &&
+        data.cached >= 0 &&
+        data.cached <= data.total &&
+        typeof data.caching === 'boolean'
+      finish(valid ? data : null)
+    }
+    try {
+      send({ type }, [channel.port2])
+    } catch {
+      channel.port2.close()
+      finish(null)
+    }
+  })
 }
+
+export const getMediaCacheStatus = () => queryMediaCache('GET_MEDIA_CACHE_STATUS')
+export const requestMediaPrecache = () => queryMediaCache('PRECACHE_MEDIA')
 
 /**
  * Triggers activation of a waiting Service Worker and reloads once on controllerchange,

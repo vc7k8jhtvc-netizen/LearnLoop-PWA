@@ -85,14 +85,18 @@ describe('swRegister status and failure reporting', () => {
   })
 
   it('posts an explicit full-media precache request to the active service worker', async () => {
-    const postMessage = vi.fn()
+    const status = { cached: 1, total: 2, caching: false }
+    const postMessage = vi.fn((_message: unknown, [port]: MessagePort[]) => {
+      port.postMessage(status)
+      port.close()
+    })
     await registerAppServiceWorker({
       container: {
         register: vi.fn(async () => ({ active: { postMessage } })),
       },
     })
-    expect(requestMediaPrecache()).toBe(true)
-    expect(postMessage).toHaveBeenCalledWith({ type: 'PRECACHE_MEDIA' })
+    await expect(requestMediaPrecache()).resolves.toEqual(status)
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PRECACHE_MEDIA' }, [expect.any(MessagePort)])
   })
 
   it('detects update_available, applies SKIP_WAITING with single reload on controllerchange, and deduplicates updatefound listeners', async () => {

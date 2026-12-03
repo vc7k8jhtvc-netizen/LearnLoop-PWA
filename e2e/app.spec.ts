@@ -453,6 +453,9 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
     await page.locator('#subject-tab-fire_comprehensive').click()
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await clickMainNavigation(page, '设置')
+    await expect(page.getByText('题库与讲义已缓存', { exact: true })).toBeVisible()
+    await expect(page.getByText(/^离线题图 \d+\/\d+$/)).toBeVisible()
   })
 
   test('surfaces visible warning when Service Worker registration is rejected while preserving online study', async ({

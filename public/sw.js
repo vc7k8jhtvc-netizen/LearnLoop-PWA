@@ -24,6 +24,7 @@ const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 
 let trimMediaCacheInFlight = null
 let dataPrecacheInFlight = null
+let mediaPrecacheInFlight = null
 
 function offlineResponse(isNavigate = false) {
   if (isNavigate) {
@@ -191,7 +192,26 @@ function precacheDataPacks() {
   return dataPrecacheInFlight
 }
 
-async function precacheMediaAssets() {
+async function getMediaCacheStatus() {
+  const cache = await caches.open(MEDIA_CACHE_NAME)
+  const keys = new Set((await cache.keys()).map((key) => key.url))
+  return {
+    cached: MEDIA_ASSETS.filter((asset) => keys.has(resolveAssetUrl(asset))).length,
+    total: MEDIA_ASSETS.length,
+    caching: Boolean(mediaPrecacheInFlight),
+  }
+}
+
+function precacheMediaAssets() {
+  if (!mediaPrecacheInFlight) {
+    mediaPrecacheInFlight = downloadMediaAssets().finally(() => {
+      mediaPrecacheInFlight = null
+    })
+  }
+  return mediaPrecacheInFlight
+}
+
+async function downloadMediaAssets() {
   if (!Array.isArray(MEDIA_ASSETS) || MEDIA_ASSETS.length === 0) return
   const mediaCache = await caches.open(MEDIA_CACHE_NAME)
   let cursor = 0
@@ -251,8 +271,12 @@ self.addEventListener('message', (event) => {
     if (typeof event.waitUntil === 'function') {
       event.waitUntil(p)
     }
-  } else if (data.type === 'PRECACHE_MEDIA') {
-    const p = precacheMediaAssets().catch(() => {})
+  } else if (data.type === 'GET_MEDIA_CACHE_STATUS' || data.type === 'PRECACHE_MEDIA') {
+    const port = event.ports?.[0]
+    const p = (async () => {
+      if (data.type === 'PRECACHE_MEDIA') await precacheMediaAssets()
+      if (port) port.postMessage(await getMediaCacheStatus())
+    })().catch(() => port?.postMessage(null))
     if (typeof event.waitUntil === 'function') {
       event.waitUntil(p)
     }

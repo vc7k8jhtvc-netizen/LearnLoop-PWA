@@ -163,10 +163,10 @@ function createMockSwHarness(
       handler({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
       await Promise.all(waits)
     },
-    async dispatchMessage(data: unknown) {
+    async dispatchMessage(data: unknown, port?: { postMessage: (value: unknown) => void }) {
       const waits: Promise<unknown>[] = []
       const handler = listeners.get('message')!
-      handler({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) })
+      handler({ data, ports: port ? [port] : [], waitUntil: (p: Promise<unknown>) => waits.push(p) })
       await Promise.all(waits)
     },
     async dispatchFetch(request: {
@@ -630,7 +630,14 @@ describe('service worker and CSP security configuration', () => {
     await harness.dispatchLifecycle('activate')
     expect(imageFetchCount).toBe(0)
 
-    await harness.dispatchMessage({ type: 'PRECACHE_MEDIA' })
+    const statuses: unknown[] = []
+    const port = { postMessage: (status: unknown) => statuses.push(status) }
+    await harness.dispatchMessage({ type: 'GET_MEDIA_CACHE_STATUS' }, port)
+    await harness.dispatchMessage({ type: 'PRECACHE_MEDIA' }, port)
+    expect(statuses).toEqual([
+      { cached: 0, total: 1, caching: false },
+      { cached: 1, total: 1, caching: false },
+    ])
     expect(imageFetchCount).toBe(1)
     expect(
       harness.cacheStore.get('learnloop-pwa-media-v1')?.has(`${harness.baseHref}data/images/fire_technical/q1.webp`),

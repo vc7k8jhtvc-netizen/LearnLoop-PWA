@@ -10,31 +10,22 @@ import type {
   ThemeMode,
 } from './types'
 import { normalizeSyncPassphrase } from './lib/crypto'
-import {
-  type ClearProgressOptions,
-  canonicalProgressFingerprint,
-  createEmptyProgress,
-  mergeProgress,
-} from './lib/merge'
+import { type ClearProgressOptions, createEmptyProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
-  acknowledgeProgressRevision,
   loadPendingCloudClear,
   loadProgress,
   loadSettings,
   loadSyncCredentials,
   requestPersistentStorage,
   sanitizeSettingsForStorage,
-  flushProgressMirrorSync,
-  hasPendingProgressWrite,
-  saveProgress,
   saveSettings,
   saveSyncCredentials,
-  subscribeProgressChanges,
 } from './lib/storage'
 import { type AppRoute, useHashRoute } from './hooks/useHashRoute'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useProgressActions } from './hooks/useProgressActions'
+import { useProgressPersistence } from './hooks/useProgressPersistence'
 import { useReviewRefreshSchedule } from './hooks/useReviewRefreshClock'
 import { useSubjectPacks } from './hooks/useSubjectPacks'
 import { buildSubjectStats, findNextConsolidationDueAt } from './lib/stats'
@@ -86,7 +77,6 @@ export function App() {
   hydratedRef.current = hydrated
   const notifiedSwFailureRef = useRef<string | null>(null)
   const prevRouteRef = useRef(route)
-  const externalSyncSeqRef = useRef(0)
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
@@ -210,36 +200,32 @@ export function App() {
     notify,
   })
 
-  // Sync external progress updates or resets saved by other tabs in the same browser
-  useEffect(() => {
-    return subscribeProgressChanges((kind) => {
-      if (kind === 'reset') {
-        externalSyncSeqRef.current += 1
-        const empty = createEmptyProgress()
-        progressRef.current = empty
-        setProgress(empty)
-        onExternalProgressReset()
-        if (routeRef.current.view === 'practice') {
-          navigateRoute({ view: 'home' }, { replace: true })
-        }
-        return
-      }
-      const seq = ++externalSyncSeqRef.current
-      void loadProgress()
-        .then((external) => {
-          if (externalSyncSeqRef.current !== seq) return
-          const merged = mergeProgress(progressRef.current, external)
-          progressRef.current = merged
-          setProgress(merged)
-          reconcileActiveRouteAfterMerge(merged, '其他标签页')
-          if (canonicalProgressFingerprint(merged) !== canonicalProgressFingerprint(external)) {
-            void saveProgress(merged).catch(() => {})
-            onLocalProgressMutated(merged)
-          }
-        })
-        .catch(() => {})
-    })
-  }, [navigateRoute, onExternalProgressReset, onLocalProgressMutated, reconcileActiveRouteAfterMerge, routeRef])
+  const handleExternalProgressReset = useCallback(() => {
+    onExternalProgressReset()
+    if (routeRef.current.view === 'practice') {
+      navigateRoute({ view: 'home' }, { replace: true })
+    }
+  }, [navigateRoute, onExternalProgressReset, routeRef])
+
+  const handleExternalProgressMerge = useCallback(
+    (next: SyncableProgress) => reconcileActiveRouteAfterMerge(next, '其他标签页'),
+    [reconcileActiveRouteAfterMerge],
+  )
+
+  const handleProgressSaveError = useCallback(
+    (error: unknown) => notify(error instanceof Error ? error.message : '本地进度保存失败，请检查存储空间', 'error'),
+    [notify],
+  )
+
+  const { commitProgress, sequenceRef: externalSyncSeqRef } = useProgressPersistence({
+    progressRef,
+    hydratedRef,
+    setProgress,
+    onMerged: handleExternalProgressMerge,
+    onReset: handleExternalProgressReset,
+    onLocalMutation: onLocalProgressMutated,
+    onSaveError: handleProgressSaveError,
+  })
 
   const routeRunId = route.view === 'practice' ? route.runId : null
   const routeSettled = route.view === 'practice' ? route.settled : null
@@ -318,7 +304,7 @@ export function App() {
     return () => {
       cancelled = true
     }
-  }, [hydratePendingCloudClear, notify])
+  }, [externalSyncSeqRef, hydratePendingCloudClear, notify])
 
   const {
     subjects,
@@ -356,57 +342,6 @@ export function App() {
       window.location.reload()
     }
   }, [notify])
-
-  useEffect(() => {
-    const flushSyncOnHide = () => {
-      if (!hydratedRef.current || !hasPendingProgressWrite()) return
-      flushProgressMirrorSync(progressRef.current)
-    }
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        flushSyncOnHide()
-      }
-    }
-    window.addEventListener('pagehide', flushSyncOnHide)
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () => {
-      window.removeEventListener('pagehide', flushSyncOnHide)
-      document.removeEventListener('visibilitychange', handleVisibility)
-    }
-  }, [])
-
-  const commitProgress = useCallback(
-    (
-      updater: (prev: SyncableProgress) => SyncableProgress,
-      opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' },
-    ) => {
-      const next = updater(progressRef.current)
-      if (next === progressRef.current) return
-      progressRef.current = next
-      setProgress(next)
-      const seqAtSave = externalSyncSeqRef.current
-      void saveProgress(next)
-        .then((res) => {
-          if (res.mergedExternal && res.data && externalSyncSeqRef.current === seqAtSave) {
-            const merged = mergeProgress(progressRef.current, res.data)
-            progressRef.current = merged
-            setProgress(merged)
-            reconcileActiveRouteAfterMerge(merged, '其他标签页')
-            if (canonicalProgressFingerprint(merged) === canonicalProgressFingerprint(res.data)) {
-              acknowledgeProgressRevision(res.revision)
-            } else {
-              void saveProgress(merged).catch(() => {})
-              onLocalProgressMutated(merged)
-            }
-          }
-        })
-        .catch((err) => {
-          notify(err instanceof Error ? err.message : '本地进度保存失败，请检查存储空间', 'error')
-        })
-      onLocalProgressMutated(next, opts)
-    },
-    [notify, onLocalProgressMutated, reconcileActiveRouteAfterMerge],
-  )
 
   const commitSettings = useCallback(
     async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)): Promise<boolean> => {
