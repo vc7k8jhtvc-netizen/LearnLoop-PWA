@@ -10,15 +10,8 @@ interface Props {
   onOpenImage?: () => void
 }
 
-export const QuestionStem = memo(function QuestionStem({
-  stem,
-  imagePaths,
-  imageAltTexts,
-  onOpenImage,
-}: Props) {
-  const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
-    null,
-  )
+export const QuestionStem = memo(function QuestionStem({ stem, imagePaths, imageAltTexts, onOpenImage }: Props) {
+  const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(null)
 
   useEffect(() => {
     setZoom(null)
@@ -64,14 +57,7 @@ export const QuestionStem = memo(function QuestionStem({
           })}
         </div>
       )}
-      {zoom && (
-        <ImageLightbox
-          src={zoom.src}
-          alt={zoom.alt}
-          triggerEl={zoom.triggerEl}
-          onClose={() => setZoom(null)}
-        />
-      )}
+      {zoom && <ImageLightbox src={zoom.src} alt={zoom.alt} triggerEl={zoom.triggerEl} onClose={() => setZoom(null)} />}
     </>
   )
 })

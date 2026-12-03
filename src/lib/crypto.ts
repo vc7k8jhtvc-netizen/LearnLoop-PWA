@@ -18,11 +18,9 @@ export const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024
 export const SYNC_PAYLOAD_WARN_BYTES = 8 * 1024 * 1024
 export const MAX_ENCRYPT_PLAINTEXT_BYTES = 24 * 1024 * 1024
 export const MAX_ENCRYPTED_ENVELOPE_BYTES = 16 * 1024 * 1024
-export const MAX_ENCRYPTED_ENVELOPE_B64_CHARS =
-  Math.ceil(MAX_ENCRYPTED_ENVELOPE_BYTES / 3) * 4
+export const MAX_ENCRYPTED_ENVELOPE_B64_CHARS = Math.ceil(MAX_ENCRYPTED_ENVELOPE_BYTES / 3) * 4
 const MAX_UNCOMPRESSED_CIPHERTEXT_BYTES = MAX_DECOMPRESSED_BYTES + AES_GCM_TAG_BYTES
-const MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS =
-  Math.ceil(MAX_UNCOMPRESSED_CIPHERTEXT_BYTES / 3) * 4
+const MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS = Math.ceil(MAX_UNCOMPRESSED_CIPHERTEXT_BYTES / 3) * 4
 function createRuntimeCacheSalt(): string {
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
     const bytes = new Uint8Array(16)
@@ -106,6 +104,47 @@ export function normalizeSyncPassphrase(passphrase: unknown): string {
 
 export function isValidSyncPassphrase(passphrase: unknown): passphrase is string {
   return normalizeSyncPassphrase(passphrase).length >= MIN_SYNC_PASSPHRASE_LENGTH
+}
+
+export interface SyncPassphraseStrength {
+  score: 0 | 1 | 2 | 3 | 4
+  label: '太短' | '弱' | '一般' | '较强' | '强'
+  hints: string[]
+}
+
+export function assessSyncPassphraseStrength(passphrase: unknown): SyncPassphraseStrength {
+  const normalized = normalizeSyncPassphrase(passphrase)
+  if (normalized.length < MIN_SYNC_PASSPHRASE_LENGTH) {
+    return {
+      score: 0,
+      label: '太短',
+      hints: [`至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`],
+    }
+  }
+
+  const classes = [
+    /[a-z]/.test(normalized),
+    /[A-Z]/.test(normalized),
+    /\d/.test(normalized),
+    /[^A-Za-z0-9]/.test(normalized),
+  ].filter(Boolean).length
+  const commonPattern = /(password|passphrase|123456|qwerty|abc123|learnloop)/i.test(normalized)
+  let rawScore = 1
+  if (normalized.length >= 12) rawScore += 1
+  if (normalized.length >= 16) rawScore += 1
+  if (classes >= 3) rawScore += 1
+  if (classes === 4 && normalized.length >= 12) rawScore += 1
+  if (commonPattern) rawScore -= 2
+  const score = Math.max(1, Math.min(4, rawScore)) as 1 | 2 | 3 | 4
+
+  const hints: string[] = []
+  if (normalized.length < 12) hints.push('建议不少于 12 个字符')
+  if (classes < 3) hints.push('混合大小写、数字和符号')
+  if (commonPattern) hints.push('避免常见单词或连续数字')
+  if (hints.length === 0) hints.push('强度良好；请妥善保管口令，丢失后无法解密云端记录')
+
+  const label: SyncPassphraseStrength['label'] = score === 1 ? '弱' : score === 2 ? '一般' : score === 3 ? '较强' : '强'
+  return { score, label, hints }
 }
 
 function assertValidPassphrase(passphrase: string): string {
@@ -256,14 +295,10 @@ async function gunzipBytesWithLimit(
 
   const results = await Promise.allSettled([readPromise, writePromise])
   if (results[0].status === 'rejected') {
-    throw results[0].reason instanceof Error
-      ? results[0].reason
-      : new Error('远端压缩数据损坏，无法解压')
+    throw results[0].reason instanceof Error ? results[0].reason : new Error('远端压缩数据损坏，无法解压')
   }
   if (results[1].status === 'rejected') {
-    throw results[1].reason instanceof Error
-      ? results[1].reason
-      : new Error('远端压缩数据损坏，无法解压')
+    throw results[1].reason instanceof Error ? results[1].reason : new Error('远端压缩数据损坏，无法解压')
   }
   return concatChunks(chunks, totalBytes)
 }
@@ -273,8 +308,7 @@ export function isEncryptedEnvelope(raw: unknown): raw is EncryptedProgressEnvel
   const obj = raw as Record<string, unknown>
   const versionValid =
     (obj.version === LEGACY_ENCRYPTED_PROGRESS_VERSION && obj.compression === undefined) ||
-    (obj.version === ENCRYPTED_PROGRESS_VERSION &&
-      (obj.compression === 'gzip' || obj.compression === 'none'))
+    (obj.version === ENCRYPTED_PROGRESS_VERSION && (obj.compression === 'gzip' || obj.compression === 'none'))
 
   return (
     obj.format === ENCRYPTED_PROGRESS_FORMAT &&
@@ -336,11 +370,7 @@ export async function encryptProgress(
     plaintext = await gzipBytes(rawBytes)
     version = ENCRYPTED_PROGRESS_VERSION
     compression = 'gzip'
-  } else if (
-    compressionMode === 'auto' &&
-    supportsGzipStreams() &&
-    rawBytes.byteLength >= AUTO_COMPRESS_MIN_BYTES
-  ) {
+  } else if (compressionMode === 'auto' && supportsGzipStreams() && rawBytes.byteLength >= AUTO_COMPRESS_MIN_BYTES) {
     const compressed = await gzipBytes(rawBytes)
     if (compressed.byteLength < rawBytes.byteLength) {
       plaintext = compressed
@@ -389,12 +419,9 @@ export async function decryptProgress(
     throw new Error('远端加密参数超出安全范围')
   }
 
-  const isGzipped =
-    envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
+  const isGzipped = envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
   const cleanedCiphertextLen = envelope.ciphertext.replace(/\s+/g, '').length
-  const maxCiphertextB64Chars = isGzipped
-    ? MAX_ENCRYPTED_ENVELOPE_B64_CHARS
-    : MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS
+  const maxCiphertextB64Chars = isGzipped ? MAX_ENCRYPTED_ENVELOPE_B64_CHARS : MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS
   if (cleanedCiphertextLen > maxCiphertextB64Chars) {
     throw new Error('远端同步数据体积超出安全限制')
   }
@@ -410,16 +437,10 @@ export async function decryptProgress(
   } catch {
     throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
   }
-  if (
-    salt.byteLength !== SALT_BYTES ||
-    iv.byteLength !== IV_BYTES ||
-    ciphertext.byteLength < AES_GCM_TAG_BYTES
-  ) {
+  if (salt.byteLength !== SALT_BYTES || iv.byteLength !== IV_BYTES || ciphertext.byteLength < AES_GCM_TAG_BYTES) {
     throw new Error('远端加密数据参数长度异常或密文已损坏')
   }
-  const maxCiphertextBytes = isGzipped
-    ? MAX_ENCRYPTED_ENVELOPE_BYTES
-    : MAX_UNCOMPRESSED_CIPHERTEXT_BYTES
+  const maxCiphertextBytes = isGzipped ? MAX_ENCRYPTED_ENVELOPE_BYTES : MAX_UNCOMPRESSED_CIPHERTEXT_BYTES
   if (ciphertext.byteLength > maxCiphertextBytes) {
     throw new Error('远端同步数据体积超出安全限制')
   }
@@ -458,16 +479,11 @@ export async function decryptProgress(
     if (!isGzipped && decryptedBytes.byteLength > MAX_DECOMPRESSED_BYTES) {
       throw new Error('远端同步数据体积超出安全限制')
     }
-    const plainBytes = isGzipped
-      ? await gunzipBytesWithLimit(decryptedBytes, MAX_DECOMPRESSED_BYTES)
-      : decryptedBytes
+    const plainBytes = isGzipped ? await gunzipBytesWithLimit(decryptedBytes, MAX_DECOMPRESSED_BYTES) : decryptedBytes
     const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(plainBytes)
     return sanitizeImportedProgress(JSON.parse(jsonText))
   } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message.includes('安全限制') || err.message.includes('不支持 Gzip'))
-    ) {
+    if (err instanceof Error && (err.message.includes('安全限制') || err.message.includes('不支持 Gzip'))) {
       throw err
     }
     throw new Error('同步解密成功但数据格式损坏')

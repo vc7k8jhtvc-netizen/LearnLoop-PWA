@@ -22,14 +22,7 @@ export function ImageLightbox({ src, alt, triggerEl, onClose }: Props) {
   })
 
   return (
-    <div
-      ref={dialogRef}
-      className="lightbox"
-      role="dialog"
-      aria-modal="true"
-      aria-label={alt}
-      onClick={onClose}
-    >
+    <div ref={dialogRef} className="lightbox" role="dialog" aria-modal="true" aria-label={alt} onClick={onClose}>
       <button
         ref={closeBtnRef}
         type="button"

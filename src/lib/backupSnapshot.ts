@@ -1,12 +1,7 @@
 import type { LocalSettings } from '../types'
 import { HISTORY_ARCHIVE_FORMAT } from './historyArchive'
 import { isEnvelope, unwrapEnvelope } from './idbClient'
-import {
-  type SanitizeReport,
-  canonicalProgressFingerprint,
-  mergeProgress,
-  sanitizeProgressWithReport,
-} from './merge'
+import { type SanitizeReport, canonicalProgressFingerprint, mergeProgress, sanitizeProgressWithReport } from './merge'
 
 function createSafeJsonReplacer(): (this: unknown, key: string, value: unknown) => unknown {
   const ancestors: object[] = []
@@ -97,9 +92,7 @@ export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
       if (!hasNonEmptySlot) {
         throw new Error('恢复备份中不包含可导入的学习进度数据')
       }
-      throw firstError instanceof Error
-        ? firstError
-        : new Error('恢复备份中的进度数据格式无效，无法导入')
+      throw firstError instanceof Error ? firstError : new Error('恢复备份中的进度数据格式无效，无法导入')
     }
     if (candidates.length === 1) {
       return candidates[0].report
@@ -114,8 +107,7 @@ export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
     const [winner, other] = candidates
     if (
       winner.revision === other.revision &&
-      canonicalProgressFingerprint(winner.report.progress) !==
-        canonicalProgressFingerprint(other.report.progress)
+      canonicalProgressFingerprint(winner.report.progress) !== canonicalProgressFingerprint(other.report.progress)
     ) {
       return {
         ...winner.report,

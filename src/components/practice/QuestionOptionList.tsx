@@ -16,10 +16,7 @@ interface Props {
   effectiveAcceptedAnswerSets?: string[][]
   resetTapToken: number
   onToggleOption: (optionId: string) => void
-  onToggleExclude: (
-    optionId: string,
-    override?: { restoreSelected: string[]; targetExcluded: boolean },
-  ) => void
+  onToggleExclude: (optionId: string, override?: { restoreSelected: string[]; targetExcluded: boolean }) => void
   onCancelAutoAdvance: () => void
   onLightboxOpenChange: (open: boolean) => void
 }
@@ -109,11 +106,7 @@ export function QuestionOptionList({
       return <span className="optExcludedPill">已排除</span>
     }
     if (stateCls === 'missedCorrect') {
-      return (
-        <span className="optMissedPill">
-          {questionType === 'multiple_choice' ? '漏选' : '正解'}
-        </span>
-      )
+      return <span className="optMissedPill">{questionType === 'multiple_choice' ? '漏选' : '正解'}</span>
     }
     return null
   }
@@ -122,12 +115,7 @@ export function QuestionOptionList({
     if (isRevealed) return
     const now = Date.now()
     const prevTap = lastTapRef.current
-    if (
-      prevTap &&
-      prevTap.questionId === questionId &&
-      prevTap.optionId === optionId &&
-      now - prevTap.time <= 300
-    ) {
+    if (prevTap && prevTap.questionId === questionId && prevTap.optionId === optionId && now - prevTap.time <= 300) {
       lastTapRef.current = null
       onToggleExclude(optionId, {
         restoreSelected: prevTap.prevSelected,
@@ -188,9 +176,7 @@ export function QuestionOptionList({
                   />
                 )}
               </span>
-              {showOriginalTag && (
-                <span className="optOrigTag">原{item.originalId}</span>
-              )}
+              {showOriginalTag && <span className="optOrigTag">原{item.originalId}</span>}
               {renderOptionStatusMark(stateCls)}
             </button>
           )

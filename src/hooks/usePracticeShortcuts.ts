@@ -54,12 +54,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         opts.onGoToIndex(opts.currentIndex + 1)
         return
       }
-      if (
-        e.key.toUpperCase() === 'F' &&
-        !opts.isSettled &&
-        opts.hasActiveRun &&
-        opts.hasCurrentQuestion
-      ) {
+      if (e.key.toUpperCase() === 'F' && !opts.isSettled && opts.hasActiveRun && opts.hasCurrentQuestion) {
         e.preventDefault()
         opts.onToggleFlag?.()
         return

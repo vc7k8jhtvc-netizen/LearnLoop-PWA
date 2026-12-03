@@ -10,10 +10,7 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../types'
-import {
-  buildMockExamQuestions,
-  buildYearSummaries,
-} from '../lib/stats'
+import { buildMockExamQuestions, buildYearSummaries } from '../lib/stats'
 import {
   buildKnowledgePointAdaptiveStats,
   findNextAdaptiveRefreshAt,
@@ -22,12 +19,7 @@ import {
 } from '../lib/adaptive'
 import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
 import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
-import {
-  buildReviewPrompt,
-  copyTextToClipboard,
-  formatSingleQuestionBlock,
-  sliceReviewBatch,
-} from '../lib/prompt'
+import { buildReviewPrompt, copyTextToClipboard, formatSingleQuestionBlock, sliceReviewBatch } from '../lib/prompt'
 import { scoreQuestion } from '../lib/scoring'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { AnnualPapersTab } from './home/AnnualPapersTab'
@@ -35,14 +27,7 @@ import { FullTextSearchTab, type CrossSubjectSearchHit } from './home/FullTextSe
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
 import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
 import { WrongBankTab, type BankFilterMode } from './home/WrongBankTab'
-import {
-  BookOpenIcon,
-  ChevronDownIcon,
-  EditNoteIcon,
-  LayersIcon,
-  RefreshIcon,
-  SearchIcon,
-} from './Icons'
+import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, RefreshIcon, SearchIcon } from './Icons'
 
 type HomeTab = 'annual' | 'kp' | 'bank' | 'search'
 const SCOPE_TABS: readonly HomeTab[] = ['annual', 'kp', 'bank', 'search']
@@ -134,10 +119,7 @@ export function HomeView({
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }, [progress.activeRuns, currentSubjectCode])
 
-  const eligibleQuestions = useMemo(
-    () => (pack ? pack.questions.filter((q) => !q.isolated) : []),
-    [pack],
-  )
+  const eligibleQuestions = useMemo(() => (pack ? pack.questions.filter((q) => !q.isolated) : []), [pack])
 
   const subjectOverview = useMemo(() => {
     let answered = 0
@@ -188,10 +170,7 @@ export function HomeView({
   )
   useReviewRefreshSchedule(nextAdaptiveRefreshAt, adaptiveNowMs, refreshAdaptiveNow)
 
-  const yearSummaries = useMemo(
-    () => (pack ? buildYearSummaries(pack, progress, stats) : []),
-    [pack, progress, stats],
-  )
+  const yearSummaries = useMemo(() => (pack ? buildYearSummaries(pack, progress, stats) : []), [pack, progress, stats])
 
   const bankCounts = useMemo(() => {
     let currentWrong = 0
@@ -208,11 +187,7 @@ export function HomeView({
       if (st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission')) {
         currentWrong += 1
       }
-      if (
-        st &&
-        (st.reviewStage === 'wrong' ||
-          (st.reviewStage === 'consolidating' && st.isDueForReview))
-      ) {
+      if (st && (st.reviewStage === 'wrong' || (st.reviewStage === 'consolidating' && st.isDueForReview))) {
         dueReview += 1
       }
       if (st && (st.hasWrong || st.hasOmission)) allWrong += 1
@@ -410,9 +385,7 @@ export function HomeView({
     })
     const ok = await copyTextToClipboard(text)
     onNotify(
-      ok
-        ? `已复制 ${entries.length} 题 AI 复盘内容，粘贴给任意 AI 即可`
-        : '复制失败，请检查浏览器剪贴板权限',
+      ok ? `已复制 ${entries.length} 题 AI 复盘内容，粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
       ok ? 'success' : 'error',
     )
   }
@@ -482,9 +455,7 @@ export function HomeView({
     const text = `${basePrompt}\n\n${blocks.join('\n\n---\n\n')}\n`
     const ok = await copyTextToClipboard(text)
     onNotify(
-      ok
-        ? `已复制 ${batch.length} 题跨科 AI 复盘内容，粘贴给任意 AI 即可`
-        : '复制失败，请检查浏览器剪贴板权限',
+      ok ? `已复制 ${batch.length} 题跨科 AI 复盘内容，粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
       ok ? 'success' : 'error',
     )
   }
@@ -494,9 +465,7 @@ export function HomeView({
   const extraActiveRuns = activeRuns.slice(1)
 
   return (
-    <main
-      className={`pageWrap${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}
-    >
+    <main className={`pageWrap${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}>
       <h1 className="srOnly">LearnLoop 一消学习空间</h1>
 
       {/* Subject Segmented Switcher */}
@@ -576,12 +545,7 @@ export function HomeView({
             {extraRunsOpen && (
               <section className="resumeList" aria-label="其他未完成练习">
                 {extraActiveRuns.map((run) => (
-                  <ResumeRunCard
-                    key={run.id}
-                    run={run}
-                    onResumeRun={onResumeRun}
-                    onAbandonRun={onAbandonRun}
-                  />
+                  <ResumeRunCard key={run.id} run={run} onResumeRun={onResumeRun} onAbandonRun={onAbandonRun} />
                 ))}
               </section>
             )}

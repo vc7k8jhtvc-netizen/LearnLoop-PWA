@@ -1,13 +1,7 @@
 import { useRef } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import type { ActiveRun, Question, SettledItem } from '../../types'
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  GridIcon,
-  SparklesIcon,
-  XIcon,
-} from '../Icons'
+import { ChevronLeftIcon, ChevronRightIcon, GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { QuestionGridPanel, type GridFilter } from './QuestionGridPanel'
 
 interface Props {
@@ -96,11 +90,7 @@ export function PracticeMobileDockAndDrawer({
           </button>
 
           {currentIndex < questions.length - 1 ? (
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => onGoToIndex(currentIndex + 1)}
-            >
+            <button type="button" className="btn primary" onClick={() => onGoToIndex(currentIndex + 1)}>
               <span>下一题</span>
               <ChevronRightIcon size={17} />
             </button>
@@ -109,11 +99,7 @@ export function PracticeMobileDockAndDrawer({
               查看摘要
             </button>
           ) : (
-            <button
-              type="button"
-              className="btn primary"
-              onClick={onCopyDockSettledReview}
-            >
+            <button type="button" className="btn primary" onClick={onCopyDockSettledReview}>
               <SparklesIcon size={15} />
               <span>AI 复盘</span>
             </button>

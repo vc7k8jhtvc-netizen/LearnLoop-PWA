@@ -41,12 +41,7 @@ export function HistoryDiagnosticsPanel({
   } = diagnostics
 
   const hasTypeData = typeBreakdown.singleTotal + typeBreakdown.multiTotal > 0
-  if (
-    trendPoints.length === 0 &&
-    !hasTypeData &&
-    weakKps.length === 0 &&
-    mistakeReasons.entries.length === 0
-  ) {
+  if (trendPoints.length === 0 && !hasTypeData && weakKps.length === 0 && mistakeReasons.entries.length === 0) {
     return null
   }
 
@@ -63,17 +58,12 @@ export function HistoryDiagnosticsPanel({
   const passY = yAtPct(60)
 
   const coords = trendPoints.map((pt, idx) => {
-    const x =
-      trendPoints.length === 1
-        ? padL + plotW / 2
-        : padL + (idx / (trendPoints.length - 1)) * plotW
+    const x = trendPoints.length === 1 ? padL + plotW / 2 : padL + (idx / (trendPoints.length - 1)) * plotW
     const y = yAtPct(pt.pct)
     return { pt, x, y }
   })
 
-  const pathD = coords
-    .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
-    .join(' ')
+  const pathD = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ')
 
   const singleWrongPct = Math.max(0, 100 - typeBreakdown.singlePct)
   const visibleWeakKps = showAllWeakKps ? weakKps : weakKps.slice(0, 6)
@@ -102,29 +92,10 @@ export function HistoryDiagnosticsPanel({
           <p className="diagCardSub">暂未满足走势统计条件，完成整卷真题或随机模考即可查看趋势。</p>
         ) : (
           <div className="trendChartWrap" role="group" aria-label="得分率走势图" tabIndex={0}>
-            <svg
-              className="trendChartSvg"
-              viewBox={`0 0 ${svgW} ${svgH}`}
-              role="img"
-              aria-label={trendAria}
-            >
-              <line
-                x1={padL}
-                y1={yAtPct(100)}
-                x2={svgW - padR}
-                y2={yAtPct(100)}
-                stroke="var(--line)"
-                strokeWidth="1"
-              />
+            <svg className="trendChartSvg" viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label={trendAria}>
+              <line x1={padL} y1={yAtPct(100)} x2={svgW - padR} y2={yAtPct(100)} stroke="var(--line)" strokeWidth="1" />
               <line x1={padL} y1={passY} x2={svgW - padR} y2={passY} className="trendPassLine" />
-              <line
-                x1={padL}
-                y1={yAtPct(0)}
-                x2={svgW - padR}
-                y2={yAtPct(0)}
-                stroke="var(--line)"
-                strokeWidth="1"
-              />
+              <line x1={padL} y1={yAtPct(0)} x2={svgW - padR} y2={yAtPct(0)} stroke="var(--line)" strokeWidth="1" />
 
               <text x={padL - 5} y={yAtPct(100) + 3} textAnchor="end" className="trendAxisText">
                 100%
@@ -191,17 +162,11 @@ export function HistoryDiagnosticsPanel({
                 <span>单选题（共 {typeBreakdown.singleTotal} 题）</span>
                 <strong>正确率 {typeBreakdown.singlePct}%</strong>
               </div>
-              <div
-                className="stackedBar"
-                role="img"
-                aria-label={`单选题正确率 ${typeBreakdown.singlePct}%`}
-              >
+              <div className="stackedBar" role="img" aria-label={`单选题正确率 ${typeBreakdown.singlePct}%`}>
                 {typeBreakdown.singlePct > 0 && (
                   <span className="stackedSeg correct" style={{ width: `${typeBreakdown.singlePct}%` }} />
                 )}
-                {singleWrongPct > 0 && (
-                  <span className="stackedSeg wrong" style={{ width: `${singleWrongPct}%` }} />
-                )}
+                {singleWrongPct > 0 && <span className="stackedSeg wrong" style={{ width: `${singleWrongPct}%` }} />}
               </div>
               <div className="breakdownLegend">
                 <span>
@@ -228,16 +193,10 @@ export function HistoryDiagnosticsPanel({
                 aria-label={`多选题全对 ${typeBreakdown.multiCorrectPct}%，少选 ${typeBreakdown.multiOmissionPct}%`}
               >
                 {typeBreakdown.multiCorrectPct > 0 && (
-                  <span
-                    className="stackedSeg correct"
-                    style={{ width: `${typeBreakdown.multiCorrectPct}%` }}
-                  />
+                  <span className="stackedSeg correct" style={{ width: `${typeBreakdown.multiCorrectPct}%` }} />
                 )}
                 {typeBreakdown.multiOmissionPct > 0 && (
-                  <span
-                    className="stackedSeg omission"
-                    style={{ width: `${typeBreakdown.multiOmissionPct}%` }}
-                  />
+                  <span className="stackedSeg omission" style={{ width: `${typeBreakdown.multiOmissionPct}%` }} />
                 )}
                 {typeBreakdown.multiWrongPct > 0 && (
                   <span className="stackedSeg wrong" style={{ width: `${typeBreakdown.multiWrongPct}%` }} />
@@ -270,11 +229,7 @@ export function HistoryDiagnosticsPanel({
               高频薄弱考点（当前剩余错题 TOP {Math.min(weakKps.length, showAllWeakKps ? 10 : 6)}）
             </h3>
             {weakKps.length > 6 && (
-              <button
-                type="button"
-                className="btn ghost sm"
-                onClick={() => setShowAllWeakKps((v) => !v)}
-              >
+              <button type="button" className="btn ghost sm" onClick={() => setShowAllWeakKps((v) => !v)}>
                 {showAllWeakKps ? '收起到前 6 项' : `展开全部 ${weakKps.length} 项`}
               </button>
             )}
@@ -285,9 +240,7 @@ export function HistoryDiagnosticsPanel({
               <div key={`${entry.subjectCode}:${entry.kp.id}`} className="weakKpRow">
                 <div className="weakKpInfo">
                   <div className="weakKpTitle">
-                    {showSubjectPrefix && (
-                      <span className="bankSubjectTag">{entry.subjectShortName}</span>
-                    )}{' '}
+                    {showSubjectPrefix && <span className="bankSubjectTag">{entry.subjectShortName}</span>}{' '}
                     {entry.kp.title}
                   </div>
                   <div className="weakKpMeta">
@@ -308,11 +261,7 @@ export function HistoryDiagnosticsPanel({
                     </button>
                   )}
                   {onStartWeakKpDrill && (
-                    <button
-                      type="button"
-                      className="btn soft sm"
-                      onClick={() => onStartWeakKpDrill(entry)}
-                    >
+                    <button type="button" className="btn soft sm" onClick={() => onStartWeakKpDrill(entry)}>
                       1键重练错题 ({entry.wrongQuestionIds.length})
                     </button>
                   )}

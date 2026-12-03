@@ -2,15 +2,7 @@ import { useState } from 'preact/hooks'
 import type { ActiveRun, ManifestSubject, PracticeMode, SubjectPack } from '../../types'
 import type { AdaptiveReviewSelection } from '../../lib/adaptive'
 import type { YearSummary } from '../../lib/stats'
-import {
-  ChevronDownIcon,
-  EyeIcon,
-  FileTextIcon,
-  PlayIcon,
-  ShuffleIcon,
-  TargetIcon,
-  XIcon,
-} from '../Icons'
+import { ChevronDownIcon, EyeIcon, FileTextIcon, PlayIcon, ShuffleIcon, TargetIcon, XIcon } from '../Icons'
 
 interface ResumeRunCardProps {
   run: ActiveRun
@@ -19,24 +11,16 @@ interface ResumeRunCardProps {
   onAbandonRun: (runId: string) => void
 }
 
-export function ResumeRunCard({
-  run,
-  primary = false,
-  onResumeRun,
-  onAbandonRun,
-}: ResumeRunCardProps) {
+export function ResumeRunCard({ run, primary = false, onResumeRun, onAbandonRun }: ResumeRunCardProps) {
   const answeredCount = Object.values(run.drafts).filter((d) => d.selected.length > 0).length
-  const pct =
-    run.questionIds.length > 0 ? Math.round((answeredCount / run.questionIds.length) * 100) : 0
+  const pct = run.questionIds.length > 0 ? Math.round((answeredCount / run.questionIds.length) * 100) : 0
 
   return (
     <div className={`resumeCard${primary ? ' primary' : ''}`}>
       <div className="resumeInfo">
         <div className="resumeHeaderRow">
           <span className="resumePill">进行中</span>
-          <span className="resumeModeTag">
-            {run.mode === 'study' ? '逐题即看' : '模考交卷'}
-          </span>
+          <span className="resumeModeTag">{run.mode === 'study' ? '逐题即看' : '模考交卷'}</span>
           {run.shuffleQuestions && <span className="resumeModeTag">乱序题</span>}
           {run.shuffleOptions && <span className="resumeModeTag">选项洗牌</span>}
         </div>
@@ -131,9 +115,7 @@ export function LearningHeroCard({
   if (shuffleOptions) shuffleParts.push('洗牌')
   const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
   const prefsSummary =
-    shuffleParts.length > 0
-      ? `出题设置：${modeLabel} · ${shuffleParts.join('+')}`
-      : `出题设置：${modeLabel}`
+    shuffleParts.length > 0 ? `出题设置：${modeLabel} · ${shuffleParts.join('+')}` : `出题设置：${modeLabel}`
 
   const hasAdaptiveReview = adaptiveReview.questions.length > 0
   let quickTitle = '开启今日刷题计划'
@@ -153,9 +135,7 @@ export function LearningHeroCard({
     const parts = [
       `修错 ${adaptiveReview.weakQuestionCount}`,
       `到期 ${adaptiveReview.dueQuestionCount}`,
-      ...(adaptiveReview.coverageQuestionCount > 0
-        ? [`覆盖 ${adaptiveReview.coverageQuestionCount}`]
-        : []),
+      ...(adaptiveReview.coverageQuestionCount > 0 ? [`覆盖 ${adaptiveReview.coverageQuestionCount}`] : []),
     ]
     quickDesc = `推荐 ${adaptiveReview.questions.length} 题（${parts.join(' · ')}）`
   } else if (latestYearSummary) {
@@ -288,12 +268,7 @@ export function LearningHeroCard({
       {/* Smart Next Action / Primary Resume Banner */}
       {primaryActiveRun ? (
         <div className="heroEmbeddedResume">
-          <ResumeRunCard
-            run={primaryActiveRun}
-            primary
-            onResumeRun={onResumeRun}
-            onAbandonRun={onAbandonRun}
-          />
+          <ResumeRunCard run={primaryActiveRun} primary onResumeRun={onResumeRun} onAbandonRun={onAbandonRun} />
         </div>
       ) : (
         !loadingPack &&
@@ -308,11 +283,7 @@ export function LearningHeroCard({
                 <span>{quickDesc}</span>
               </div>
             </div>
-            <button
-              type="button"
-              className="btn sm primary"
-              onClick={onStartQuickSmartPractice}
-            >
+            <button type="button" className="btn sm primary" onClick={onStartQuickSmartPractice}>
               <PlayIcon size={13} />
               <span>{hasAdaptiveReview ? '开始自适应' : '立刻开练'}</span>
             </button>

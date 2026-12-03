@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { formatByteSize } from '../../lib/crypto'
+import { assertBackupFileSize } from '../../lib/backupFile'
 import { downloadJsonFile, downloadTextFile } from '../../lib/download'
 import { buildNotesMarkdownHandbook, type HandbookScope } from '../../lib/exportNotes'
 import {
+  HISTORY_ARCHIVE_FORMAT,
   HISTORY_RETENTION_PRESETS,
   type HistoryRetentionPresetId,
   buildSettledRunArchive,
@@ -11,7 +13,7 @@ import {
 } from '../../lib/historyArchive'
 import type { ClearProgressOptions } from '../../lib/merge'
 import { parseImportedBackupWithReport } from '../../lib/storage'
-import type { SwStatus } from '../../lib/swRegister'
+import { requestMediaPrecache, type SwStatus } from '../../lib/swRegister'
 import type { ManifestSubject, SubjectPack, SyncableProgress } from '../../types'
 import {
   AlertTriangleIcon,
@@ -35,6 +37,7 @@ interface Props {
   onRetrySw?: () => void
   onApplySwUpdate?: () => void
   onImportProgress: (imported: SyncableProgress) => void
+  onRestoreHistoryArchive: (imported: SyncableProgress) => number
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
   onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -62,6 +65,7 @@ export function LocalBackupCacheCard({
   onRetrySw,
   onApplySwUpdate,
   onImportProgress,
+  onRestoreHistoryArchive,
   onClearProgress,
   onArchiveSettledRuns,
   onNotify,
@@ -72,6 +76,7 @@ export function LocalBackupCacheCard({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [confirmChecked, setConfirmChecked] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const [mediaCaching, setMediaCaching] = useState(false)
   const [retentionPresetId, setRetentionPresetId] = useState<HistoryRetentionPresetId>('keep_100')
 
   const storageHealth = useMemo(() => inspectProgressStorageHealth(progress), [progress])
@@ -85,16 +90,11 @@ export function LocalBackupCacheCard({
 
   const selectedPolicy = useMemo(
     () =>
-      (
-        HISTORY_RETENTION_PRESETS.find((preset) => preset.id === retentionPresetId) ??
-        HISTORY_RETENTION_PRESETS[0]
-      ).policy,
+      (HISTORY_RETENTION_PRESETS.find((preset) => preset.id === retentionPresetId) ?? HISTORY_RETENTION_PRESETS[0])
+        .policy,
     [retentionPresetId],
   )
-  const archivePreview = useMemo(
-    () => previewSettledRunArchive(progress, selectedPolicy),
-    [progress, selectedPolicy],
-  )
+  const archivePreview = useMemo(() => previewSettledRunArchive(progress, selectedPolicy), [progress, selectedPolicy])
 
   function handleExportBackup() {
     const payload = JSON.stringify(progress, null, 2) + '\n'
@@ -114,11 +114,7 @@ export function LocalBackupCacheCard({
       return
     }
     const prefix = scope === 'notes' ? 'learnloop-notes' : 'learnloop-handbook'
-    downloadTextFile(
-      `${prefix}-${getBeijingStamp()}.md`,
-      result.markdown,
-      'text/markdown;charset=utf-8',
-    )
+    downloadTextFile(`${prefix}-${getBeijingStamp()}.md`, result.markdown, 'text/markdown;charset=utf-8')
     onNotify(`已导出 Markdown 手册（共 ${result.questionCount} 题）`, 'success')
   }
 
@@ -127,20 +123,28 @@ export function LocalBackupCacheCard({
     const file = input.files?.[0]
     if (!file) return
     try {
+      assertBackupFileSize(file.size)
       const raw = await file.text()
-      const report = parseImportedBackupWithReport(JSON.parse(raw))
-      onImportProgress(report.progress)
+      const parsed = JSON.parse(raw) as unknown
+      const report = parseImportedBackupWithReport(parsed)
+      const isHistoryArchive =
+        Boolean(parsed) &&
+        typeof parsed === 'object' &&
+        (parsed as { format?: unknown }).format === HISTORY_ARCHIVE_FORMAT
+      if (isHistoryArchive) {
+        onRestoreHistoryArchive(report.progress)
+      } else {
+        onImportProgress(report.progress)
+      }
       const droppedTotal =
         report.droppedActiveRuns +
         report.droppedSettledRuns +
         report.droppedNotes +
         report.droppedDeletedIds +
+        report.droppedRestoredIds +
         report.droppedStarred
       if (droppedTotal > 0) {
-        onNotify(
-          `已合并导入有效记录，另有 ${droppedTotal} 条格式异常条目被自动隔离跳过`,
-          'info',
-        )
+        onNotify(`已合并导入有效记录，另有 ${droppedTotal} 条格式异常条目被自动隔离跳过`, 'info')
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '导入失败：无效的 JSON 文件', 'error')
@@ -154,10 +158,7 @@ export function LocalBackupCacheCard({
   const noteCount = Object.values(progress.questionNotes).filter((n) => n.text.trim()).length
   const starredCount = Object.values(progress.starredQuestions ?? {}).filter((s) => s.starred).length
   const hasSelectedLocalData =
-    settledCount > 0 ||
-    activeCount > 0 ||
-    (includeNotes && noteCount > 0) ||
-    (includeStarred && starredCount > 0)
+    settledCount > 0 || activeCount > 0 || (includeNotes && noteCount > 0) || (includeStarred && starredCount > 0)
   const clearDisabled = clearing || syncing || (!syncConnected && !hasSelectedLocalData)
 
   function handleOpenConfirm() {
@@ -209,16 +210,22 @@ export function LocalBackupCacheCard({
     )
   }
 
+  function handlePrecacheMedia() {
+    if (!requestMediaPrecache()) {
+      onNotify('离线缓存尚未就绪，请等待应用完成首次缓存后重试', 'info')
+      return
+    }
+    setMediaCaching(true)
+    onNotify('已在后台开始缓存全部题图；完成后可完整离线查看图片', 'success')
+    window.setTimeout(() => setMediaCaching(false), 4000)
+  }
+
   return (
     <section className="sectionCard">
       <div className="sectionHeadRow">
         <h2 className="sectionTitle">本地数据备份与离线缓存</h2>
-        {swStatus.state === 'registered' && (
-          <span className="statusPill connected">离线缓存已就绪</span>
-        )}
-        {swStatus.state === 'update_available' && (
-          <span className="statusPill connected">发现新版本</span>
-        )}
+        {swStatus.state === 'registered' && <span className="statusPill connected">离线缓存已就绪</span>}
+        {swStatus.state === 'update_available' && <span className="statusPill connected">发现新版本</span>}
         {(swStatus.state === 'failed' || swStatus.state === 'unsupported') && (
           <span className="statusPill">离线缓存不可用</span>
         )}
@@ -274,32 +281,33 @@ export function LocalBackupCacheCard({
         </div>
       </div>
 
+      <p className="sectionSub">
+        首次访问会优先缓存应用与题库；仅在可识别为 Wi-Fi 或非省流量网络时自动预缓存全部题图。
+        蜂窝网络下图片按需缓存，不影响题库离线冷启动。
+      </p>
+      {swStatus.state === 'registered' && (
+        <div className="settingsActions">
+          <button type="button" className="btn sm soft" disabled={mediaCaching} onClick={handlePrecacheMedia}>
+            <DownloadIcon size={14} />
+            <span>{mediaCaching ? '已提交后台缓存…' : '缓存全部题图供离线查看'}</span>
+          </button>
+        </div>
+      )}
+
       <div className="settingsActions">
         <button type="button" className="btn soft" onClick={handleExportBackup}>
           <DownloadIcon size={15} />
           <span>导出进度备份</span>
         </button>
-        <button
-          type="button"
-          className="btn soft"
-          onClick={() => handleExportHandbook('wrong_and_notes')}
-        >
+        <button type="button" className="btn soft" onClick={() => handleExportHandbook('wrong_and_notes')}>
           <FileTextIcon size={15} />
           <span>导出复习手册 (.md)</span>
         </button>
-        <button
-          type="button"
-          className="btn soft"
-          onClick={() => handleExportHandbook('notes')}
-        >
+        <button type="button" className="btn soft" onClick={() => handleExportHandbook('notes')}>
           <FileTextIcon size={15} />
           <span>仅导出笔记 (.md)</span>
         </button>
-        <button
-          type="button"
-          className="btn soft"
-          onClick={() => fileInputRef.current?.click()}
-        >
+        <button type="button" className="btn soft" onClick={() => fileInputRef.current?.click()}>
           <UploadIcon size={15} />
           <span>导入并合并</span>
         </button>
@@ -352,9 +360,7 @@ export function LocalBackupCacheCard({
               id="history-retention-policy"
               className="archivePolicySelect"
               value={retentionPresetId}
-              onChange={(e) =>
-                setRetentionPresetId((e.target as HTMLSelectElement).value as HistoryRetentionPresetId)
-              }
+              onChange={(e) => setRetentionPresetId((e.target as HTMLSelectElement).value as HistoryRetentionPresetId)}
             >
               {HISTORY_RETENTION_PRESETS.map((preset) => (
                 <option key={preset.id} value={preset.id}>
@@ -432,22 +438,13 @@ export function LocalBackupCacheCard({
 
         {!confirmOpen ? (
           <div className="settingsActions">
-            <button
-              type="button"
-              className="btn sm dangerOutline"
-              disabled={clearDisabled}
-              onClick={handleOpenConfirm}
-            >
+            <button type="button" className="btn sm dangerOutline" disabled={clearDisabled} onClick={handleOpenConfirm}>
               <TrashIcon size={14} />
               <span>清除学习记录…</span>
             </button>
           </div>
         ) : (
-          <div
-            className="securityCallout dangerCallout"
-            role="region"
-            aria-label="高危操作二次确认"
-          >
+          <div className="securityCallout dangerCallout" role="region" aria-label="高危操作二次确认">
             <div>
               <strong>高危操作二次确认：</strong>
               本次将永久清除本机已结算轮次 {settledCount} 轮、进行中草稿 {activeCount} 份
@@ -469,21 +466,11 @@ export function LocalBackupCacheCard({
               </span>
             </label>
             <div className="settingsActions">
-              <button
-                type="button"
-                className="btn sm soft"
-                disabled={clearing}
-                onClick={handleExportBackup}
-              >
+              <button type="button" className="btn sm soft" disabled={clearing} onClick={handleExportBackup}>
                 <DownloadIcon size={14} />
                 <span>先导出备份</span>
               </button>
-              <button
-                type="button"
-                className="btn sm ghost"
-                disabled={clearing}
-                onClick={handleCancelConfirm}
-              >
+              <button type="button" className="btn sm ghost" disabled={clearing} onClick={handleCancelConfirm}>
                 取消
               </button>
               <button
@@ -493,13 +480,7 @@ export function LocalBackupCacheCard({
                 onClick={() => void handleConfirmClear()}
               >
                 <TrashIcon size={14} />
-                <span>
-                  {clearing
-                    ? syncConnected && isOnline
-                      ? '正在清除并同步…'
-                      : '正在清除…'
-                    : '确认永久清除'}
-                </span>
+                <span>{clearing ? (syncConnected && isOnline ? '正在清除并同步…' : '正在清除…') : '确认永久清除'}</span>
               </button>
             </div>
           </div>

@@ -14,12 +14,7 @@ import {
 } from '../lib/stats'
 import type { Question, SettledItem, SettledRun, SubjectPack } from '../types'
 
-function makeQuestion(
-  id: number,
-  year: string,
-  type: 'single_choice' | 'multiple_choice',
-  canonicalId = id,
-): Question {
+function makeQuestion(id: number, year: string, type: 'single_choice' | 'multiple_choice', canonicalId = id): Question {
   return {
     id,
     canonicalId,
@@ -323,11 +318,7 @@ describe('buildYearSummaries', () => {
     expect(beforeDueStats.get(2)?.isDueForReview).toBe(false)
     expect(beforeDueStats.get(3)?.reviewStage).toBe('mastered')
 
-    const afterDueStats = buildSubjectStats(
-      pack,
-      progress,
-      baseTime + 1000 + CONSOLIDATION_INTERVAL_MS,
-    )
+    const afterDueStats = buildSubjectStats(pack, progress, baseTime + 1000 + CONSOLIDATION_INTERVAL_MS)
     expect(afterDueStats.get(2)?.isDueForReview).toBe(true)
 
     const smart = selectSmartReviewQuestions(pack.questions, afterDueStats)
@@ -355,11 +346,7 @@ describe('buildYearSummaries', () => {
     expect(new Set(mockWeak.slice(0, 2).map((q) => q.id))).toEqual(new Set([1, 2]))
     expect(new Set(mockWeak.slice(2, 4).map((q) => q.id))).toEqual(new Set([3, 4]))
 
-    const diag = buildHistoryDiagnostics(
-      Object.values(progress.settledRuns),
-      { fire_technical: pack },
-      'all',
-    )
+    const diag = buildHistoryDiagnostics(Object.values(progress.settledRuns), { fire_technical: pack }, 'all')
     expect(diag.hasFullExamTrend).toBe(true)
     expect(diag.trendPoints).toHaveLength(1)
     expect(diag.timedRunCount).toBe(2)
@@ -536,9 +523,7 @@ describe('buildYearSummaries', () => {
     expect(diag.avgSecPerQuestion).toBe(2)
     expect(diag.typeBreakdown.multiCorrectPct + diag.typeBreakdown.multiOmissionPct).toBeLessThanOrEqual(100)
     expect(
-      diag.typeBreakdown.multiCorrectPct +
-        diag.typeBreakdown.multiOmissionPct +
-        diag.typeBreakdown.multiWrongPct,
+      diag.typeBreakdown.multiCorrectPct + diag.typeBreakdown.multiOmissionPct + diag.typeBreakdown.multiWrongPct,
     ).toBe(100)
   })
 
@@ -588,9 +573,7 @@ describe('buildYearSummaries', () => {
     }
 
     const beforeDue = buildSubjectStats(pack, progress, baseTime + 2000)
-    expect(findNextConsolidationDueAt(beforeDue, baseTime + 2000)).toBe(
-      baseTime + 1000 + CONSOLIDATION_INTERVAL_MS,
-    )
+    expect(findNextConsolidationDueAt(beforeDue, baseTime + 2000)).toBe(baseTime + 1000 + CONSOLIDATION_INTERVAL_MS)
 
     const atDue = buildSubjectStats(pack, progress, baseTime + 1000 + CONSOLIDATION_INTERVAL_MS)
     expect(atDue.get(2)?.isDueForReview).toBe(true)

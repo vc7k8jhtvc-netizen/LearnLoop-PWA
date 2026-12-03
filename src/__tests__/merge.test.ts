@@ -1094,9 +1094,7 @@ describe('mergeProgress', () => {
     expect(report.progress.activeRuns.run_clean_draft.drafts[1].excluded).toEqual(['C'])
     expect(report.progress.settledRuns.run_conflict_settled.items[0].selected).toEqual(['A'])
     expect(report.progress.settledRuns.run_conflict_settled.items[0].correctOptionIds).toEqual(['A'])
-    expect(report.progress.settledRuns.run_conflict_settled.items[0].acceptedAnswerSets).toEqual([
-      ['A'],
-    ])
+    expect(report.progress.settledRuns.run_conflict_settled.items[0].acceptedAnswerSets).toEqual([['A']])
   })
 
   it('clears runs with tombstones by default while preserving notes, stars, and promptTemplate across merges', () => {
@@ -1202,11 +1200,7 @@ describe('mergeProgress', () => {
     }
 
     // Pass now=5000 (older than existing updatedAt=9000) to verify clock-skew protection
-    const wiped = clearProgressRecords(
-      progress,
-      { includeNotes: true, includeStarred: true },
-      5000,
-    )
+    const wiped = clearProgressRecords(progress, { includeNotes: true, includeStarred: true }, 5000)
     expect(wiped.changed).toBe(true)
     expect(wiped.clearedNoteCount).toBe(1)
     expect(wiped.clearedStarredCount).toBe(1)

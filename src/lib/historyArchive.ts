@@ -5,7 +5,7 @@ import {
   measureProgressPlaintextBytes,
   measureUtf8JsonBytes,
 } from './crypto'
-import { cloneProgress } from './merge'
+import { cloneProgress, mergeProgress } from './merge'
 import { getOwn, isSafeObjectKey } from './progressSanitize'
 
 export const HISTORY_ARCHIVE_FORMAT = 'learnloop-history-archive'
@@ -14,15 +14,9 @@ export const HISTORY_RETENTION_RECOMMENDED_RUNS = 200
 const MS_PER_DAY = 86_400_000
 
 export type HistoryRetentionPolicy =
-  | { kind: 'keep_latest'; keepCount: number }
-  | { kind: 'older_than_days'; maxAgeDays: number }
+  { kind: 'keep_latest'; keepCount: number } | { kind: 'older_than_days'; maxAgeDays: number }
 
-export type HistoryRetentionPresetId =
-  | 'keep_100'
-  | 'keep_50'
-  | 'keep_200'
-  | 'days_180'
-  | 'days_90'
+export type HistoryRetentionPresetId = 'keep_100' | 'keep_50' | 'keep_200' | 'days_180' | 'days_90'
 
 export interface HistoryRetentionPreset {
   id: HistoryRetentionPresetId
@@ -72,6 +66,13 @@ export interface BuildHistoryArchiveResult {
   savedBytes: number
 }
 
+export interface RestoreHistoryArchiveResult {
+  progress: SyncableProgress
+  restoredRunIds: string[]
+  restoredCount: number
+  restoredAt: number
+}
+
 /**
  * Summarizes current sync payload size, settled run count, and threshold status
  * so users can archive early rounds before approaching sync limits.
@@ -85,8 +86,7 @@ export function inspectProgressStorageHealth(progress: SyncableProgress): Progre
   const status: ProgressStorageHealth['status'] =
     plaintextBytes > MAX_ENCRYPT_PLAINTEXT_BYTES
       ? 'over_limit'
-      : plaintextBytes >= SYNC_PAYLOAD_WARN_BYTES ||
-          settledRunCount > HISTORY_RETENTION_RECOMMENDED_RUNS
+      : plaintextBytes >= SYNC_PAYLOAD_WARN_BYTES || settledRunCount > HISTORY_RETENTION_RECOMMENDED_RUNS
         ? 'warning'
         : 'healthy'
 
@@ -156,8 +156,10 @@ export function pruneSettledRuns(
     if (!run) continue
     delete next.settledRuns[runId]
     const existingTombstone = getOwn(next.deletedRunIds, runId) ?? 0
+    const existingRestore = getOwn(next.restoredRunIds, runId) ?? 0
     next.deletedRunIds[runId] = Math.max(
       existingTombstone,
+      existingRestore + 1,
       effectiveNow,
       (Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
     )
@@ -280,5 +282,64 @@ export function buildSettledRunArchive(
     archivedRunIds: archiveRunIds,
     keptRunCount: Object.keys(pruned.progress.settledRuns).length,
     savedBytes: Math.max(0, beforeBytes - afterBytes),
+  }
+}
+
+/**
+ * Explicitly restores an exported history archive without weakening deletion tombstones.
+ * Each restored run gets a fresh restoration timestamp so stale cloud tombstones cannot
+ * suppress it, while later deletions can still win through the same LWW comparison.
+ */
+export function restoreHistoryArchive(
+  current: SyncableProgress,
+  archived: SyncableProgress,
+  now = Date.now(),
+): RestoreHistoryArchiveResult {
+  const restoredRunIds = Object.keys(archived.settledRuns || {})
+    .filter(isSafeObjectKey)
+    .sort()
+  if (restoredRunIds.length === 0) {
+    return {
+      progress: current,
+      restoredRunIds: [],
+      restoredCount: 0,
+      restoredAt: 0,
+    }
+  }
+
+  let restoredAt = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
+  for (const runId of restoredRunIds) {
+    const run = getOwn(archived.settledRuns, runId)
+    const currentDeletedAt = getOwn(current.deletedRunIds, runId) ?? 0
+    const archivedDeletedAt = getOwn(archived.deletedRunIds, runId) ?? 0
+    const archivedRestoredAt = getOwn(archived.restoredRunIds, runId) ?? 0
+    restoredAt = Math.max(
+      restoredAt,
+      currentDeletedAt + 1,
+      archivedDeletedAt + 1,
+      archivedRestoredAt + 1,
+      (run && Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
+    )
+  }
+
+  const restorationSnapshot = cloneProgress(archived)
+  const restorationMarkers: Record<string, number> = {}
+  for (const runId of restoredRunIds) {
+    restorationMarkers[runId] = restoredAt
+  }
+  restorationSnapshot.restoredRunIds = {
+    ...(restorationSnapshot.restoredRunIds || {}),
+    ...restorationMarkers,
+  }
+
+  const merged = mergeProgress(current, restorationSnapshot)
+  return {
+    progress: {
+      ...merged,
+      updatedAt: Math.max(merged.updatedAt || 0, restoredAt),
+    },
+    restoredRunIds,
+    restoredCount: restoredRunIds.length,
+    restoredAt,
   }
 }

@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { formatCorrectAnswer, normalizeOptionIds } from '../../lib/scoring'
-import {
-  formatDisplayedAnswerIds,
-  formatDisplayedCorrectAnswer,
-  type DisplayedOption,
-} from '../../lib/shuffle'
+import { formatDisplayedAnswerIds, formatDisplayedCorrectAnswer, type DisplayedOption } from '../../lib/shuffle'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
@@ -74,10 +70,7 @@ export function ResultExplanationPanel({
     setSelectedKpId(null)
   }, [currentQuestion.id])
 
-  const selectedKp = useMemo(
-    () => linkedKps.find((kp) => kp.id === selectedKpId) ?? null,
-    [linkedKps, selectedKpId],
-  )
+  const selectedKp = useMemo(() => linkedKps.find((kp) => kp.id === selectedKpId) ?? null, [linkedKps, selectedKpId])
 
   const primaryLectureKp = useMemo(() => {
     const refId = currentQuestion.lectureRef?.kpId
@@ -106,17 +99,9 @@ export function ResultExplanationPanel({
     return { totalCount, unseenCount, wrongCount }
   }, [pack.questions, selectedKp, stats])
 
-  const settledCorrectLabel = formatCorrectAnswer(
-    effectiveCorrectOptionIds,
-    effectiveAcceptedAnswerSets,
-  )
-  const packCorrectLabel = formatCorrectAnswer(
-    currentQuestion.correctOptionIds,
-    currentQuestion.acceptedAnswerSets,
-  )
-  const hasErrataDiff = Boolean(
-    isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel,
-  )
+  const settledCorrectLabel = formatCorrectAnswer(effectiveCorrectOptionIds, effectiveAcceptedAnswerSets)
+  const packCorrectLabel = formatCorrectAnswer(currentQuestion.correctOptionIds, currentQuestion.acceptedAnswerSets)
+  const hasErrataDiff = Boolean(isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel)
 
   const lectureRef = currentQuestion.lectureRef
 
@@ -147,9 +132,7 @@ export function ResultExplanationPanel({
                       )
                     : settledCorrectLabel}
                 </b>
-                {shuffleOptions && (
-                  <small className="origAnsHint">（原卷 {settledCorrectLabel}）</small>
-                )}
+                {shuffleOptions && <small className="origAnsHint">（原卷 {settledCorrectLabel}）</small>}
                 {hasErrataDiff && (
                   <small className="origAnsHint">
                     （题库勘误：
@@ -174,9 +157,7 @@ export function ResultExplanationPanel({
                     : '未作答'}
                 </b>
                 {shuffleOptions && currentSelected.length > 0 && (
-                  <small className="origAnsHint">
-                    （原卷 {normalizeOptionIds(currentSelected).join('')}）
-                  </small>
+                  <small className="origAnsHint">（原卷 {normalizeOptionIds(currentSelected).join('')}）</small>
                 )}
               </span>
             </div>
@@ -186,20 +167,12 @@ export function ResultExplanationPanel({
           {autoAdvancePending && (
             <div className="autoAdvanceNotice" role="status">
               <span>答对了，即将跳转下一题…</span>
-              <button
-                type="button"
-                className="btn sm ghost"
-                onClick={onCancelAutoAdvance}
-              >
+              <button type="button" className="btn sm ghost" onClick={onCancelAutoAdvance}>
                 留在本题
               </button>
             </div>
           )}
-          <button
-            type="button"
-            className="btn sm ai"
-            onClick={onCopySingleReview}
-          >
+          <button type="button" className="btn sm ai" onClick={onCopySingleReview}>
             <SparklesIcon size={14} />
             <span>AI 复盘本题</span>
           </button>
@@ -209,10 +182,7 @@ export function ResultExplanationPanel({
       <div className="explanationBody">
         <div className="explanationHeading">参考解析</div>
         <ExplanationText
-          text={
-            currentQuestion.explanation.trim() ||
-            '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'
-          }
+          text={currentQuestion.explanation.trim() || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
           imagePaths={currentQuestion.explanationImagePaths}
           imageAltTexts={currentQuestion.explanationImageAltTexts}
         />
@@ -278,9 +248,7 @@ export function ResultExplanationPanel({
                 <div className="kpQuickPanelHead">
                   <div className="kpQuickPanelHeadingWrap">
                     <span className="kpQuickPanelTitle">{selectedKp.title}</span>
-                    {selectedKp.chapter && (
-                      <span className="kpQuickPanelChapter">{selectedKp.chapter}</span>
-                    )}
+                    {selectedKp.chapter && <span className="kpQuickPanelChapter">{selectedKp.chapter}</span>}
                   </div>
                   <span className="kpQuickPanelMeta">
                     共 {selectedKpSummary.totalCount} 题 · 未做 {selectedKpSummary.unseenCount} 题
@@ -306,9 +274,7 @@ export function ResultExplanationPanel({
                       <BookOpenIcon size={13} />
                       <span>
                         查看讲义内容
-                        {lectureRef && lectureRef.kpId === selectedKp.id
-                          ? ` (P${lectureRef.page})`
-                          : ''}
+                        {lectureRef && lectureRef.kpId === selectedKp.id ? ` (P${lectureRef.page})` : ''}
                       </span>
                     </button>
                   )}

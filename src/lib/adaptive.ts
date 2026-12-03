@@ -106,10 +106,7 @@ function intervalForValidation(stat: KnowledgePointAdaptiveStat): number {
 }
 
 function intervalForMaintenance(stat: KnowledgePointAdaptiveStat): number {
-  const base =
-    MAINTENANCE_INTERVALS[
-      Math.min(Math.max(0, stat.validationSteps - 1), MAINTENANCE_INTERVALS.length - 1)
-    ]
+  const base = MAINTENANCE_INTERVALS[Math.min(Math.max(0, stat.validationSteps - 1), MAINTENANCE_INTERVALS.length - 1)]
   return stat.distinctAnswered < MIN_EVIDENCE_QUESTIONS ? Math.min(base, 3) : base
 }
 
@@ -183,9 +180,7 @@ export function buildKnowledgePointAdaptiveStats(
       const lastSeen = stat.lastSeenAtByQuestion[canonicalId] ?? 0
       if (run.settledAt > lastSeen) stat.lastSeenAtByQuestion[canonicalId] = run.settledAt
 
-      const outcome: QuestionOutcome = question
-        ? scoreQuestion(question, item.selected).outcome
-        : item.outcome
+      const outcome: QuestionOutcome = question ? scoreQuestion(question, item.selected).outcome : item.outcome
       stat.attemptCount += 1
       if (!stat.answeredCanonicalIds.includes(canonicalId)) {
         stat.answeredCanonicalIds.push(canonicalId)
@@ -211,12 +206,7 @@ export function buildKnowledgePointAdaptiveStats(
             stat.lastValidationDay = dayKey
             stat.validationSteps += 1
             advancedValidation = true
-          } else if (
-            allAvailableQuestionsValidated(
-              availableCanonicalsByKp.get(kpId),
-              stat.validationQuestionIds,
-            )
-          ) {
+          } else if (allAvailableQuestionsValidated(availableCanonicalsByKp.get(kpId), stat.validationQuestionIds)) {
             stat.validationQuestionIds = [canonicalId]
             stat.lastValidationDay = dayKey
             stat.intervalDays = stat.intervalDays > 0 ? stat.intervalDays : intervalForValidation(stat)
@@ -242,12 +232,7 @@ export function buildKnowledgePointAdaptiveStats(
             stat.validationSteps += 1
             stat.intervalDays = intervalForMaintenance(stat)
             stat.nextReviewAt = run.settledAt + stat.intervalDays * DAY_MS + 1
-          } else if (
-            allAvailableQuestionsValidated(
-              availableCanonicalsByKp.get(kpId),
-              stat.validationQuestionIds,
-            )
-          ) {
+          } else if (allAvailableQuestionsValidated(availableCanonicalsByKp.get(kpId), stat.validationQuestionIds)) {
             stat.validationQuestionIds = [canonicalId]
             stat.lastValidationDay = dayKey
             stat.intervalDays = stat.intervalDays > 0 ? stat.intervalDays : intervalForMaintenance(stat)
@@ -377,15 +362,23 @@ export function selectAdaptiveReviewQuestions(
     return picked
   }
 
-  const orderedStats = Array.from(stats.values()).filter((s) => s.questionCount > 0).sort(compareStats)
+  const orderedStats = Array.from(stats.values())
+    .filter((s) => s.questionCount > 0)
+    .sort(compareStats)
   const weakKps = orderedStats.filter((s) => s.status === 'weak')
   const dueKps = orderedStats.filter((s) => s.status === 'due')
   const coverageKps = orderedStats.filter((s) => s.status === 'unseen' || s.status === 'insufficient')
   const maintenanceKps = orderedStats.filter((s) => s.status === 'stable')
   const quotas = splitQuota(limit)
 
-  let weakQuestionCount = pickFromBucket(weakKps.map((s) => s.kpId), quotas.weak)
-  let dueQuestionCount = pickFromBucket(dueKps.map((s) => s.kpId), quotas.due)
+  let weakQuestionCount = pickFromBucket(
+    weakKps.map((s) => s.kpId),
+    quotas.weak,
+  )
+  let dueQuestionCount = pickFromBucket(
+    dueKps.map((s) => s.kpId),
+    quotas.due,
+  )
   let coverageQuestionCount = pickFromBucket(
     coverageKps.map((s) => s.kpId),
     quotas.coverage,
@@ -417,9 +410,7 @@ export function selectAdaptiveReviewQuestions(
     }
   }
 
-  const questions = selectedQuestionIds
-    .map((id) => qById.get(id))
-    .filter((q): q is Question => Boolean(q))
+  const questions = selectedQuestionIds.map((id) => qById.get(id)).filter((q): q is Question => Boolean(q))
   const totalDistinctAnswered = orderedStats.reduce((sum, stat) => sum + stat.distinctAnswered, 0)
 
   return {

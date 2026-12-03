@@ -10,15 +10,7 @@ import type {
 import { adaptiveStatLabel } from '../../lib/adaptive'
 import { getKnowledgePointCategory } from '../../lib/lectureLink'
 import { buildKpSummaries } from '../../lib/stats'
-import {
-  ArrowUpDownIcon,
-  BookOpenIcon,
-  BookmarkIcon,
-  CheckIcon,
-  ChevronRightIcon,
-  SearchIcon,
-  XIcon,
-} from '../Icons'
+import { ArrowUpDownIcon, BookOpenIcon, BookmarkIcon, CheckIcon, ChevronRightIcon, SearchIcon, XIcon } from '../Icons'
 
 type KpFilterMode = 'all' | 'unseen' | 'wrong'
 type KpSortMode = 'adaptive' | 'order' | 'wrong_desc' | 'count_desc' | 'mastery_asc'
@@ -29,12 +21,7 @@ interface Props {
   stats: Map<number, CanonicalQuestionStat>
   adaptiveStats: Map<number, KnowledgePointAdaptiveStat>
   onSelectionCountChange: (count: number) => void
-  onStartRun: (opts: {
-    title: string
-    subtitle: string
-    scopeKind: RunScopeKind
-    questionIds: number[]
-  }) => void
+  onStartRun: (opts: { title: string; subtitle: string; scopeKind: RunScopeKind; questionIds: number[] }) => void
   onOpenLecture?: (kp: KnowledgePoint, triggerEl?: HTMLElement | null) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -114,10 +101,8 @@ export function KnowledgePointsTab({
         const bb = adaptiveStats.get(b.id)
         return (
           priority(aa?.status) - priority(bb?.status) ||
-          (aa?.nextReviewAt ?? Number.MAX_SAFE_INTEGER) -
-            (bb?.nextReviewAt ?? Number.MAX_SAFE_INTEGER) ||
-          (bb?.wrongCount ?? 0) + (bb?.omissionCount ?? 0) -
-            ((aa?.wrongCount ?? 0) + (aa?.omissionCount ?? 0)) ||
+          (aa?.nextReviewAt ?? Number.MAX_SAFE_INTEGER) - (bb?.nextReviewAt ?? Number.MAX_SAFE_INTEGER) ||
+          (bb?.wrongCount ?? 0) + (bb?.omissionCount ?? 0) - ((aa?.wrongCount ?? 0) + (aa?.omissionCount ?? 0)) ||
           a.id - b.id
         )
       })
@@ -153,8 +138,7 @@ export function KnowledgePointsTab({
       if (!q.kpIds.some((id) => set.has(id))) return false
       const st = stats.get(q.canonicalId)
       if (kpFilter === 'unseen') return !st || st.attemptCount === 0
-      if (kpFilter === 'wrong')
-        return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
+      if (kpFilter === 'wrong') return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
       return true
     })
   }, [eligibleQuestions, selectedKpIds, kpFilter, stats])
@@ -164,8 +148,7 @@ export function KnowledgePointsTab({
       if (!q.kpIds.includes(kpId)) return false
       const st = stats.get(q.canonicalId)
       if (kpFilter === 'unseen') return !st || st.attemptCount === 0
-      if (kpFilter === 'wrong')
-        return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
+      if (kpFilter === 'wrong') return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
       return true
     })
     if (qs.length === 0) {
@@ -194,9 +177,7 @@ export function KnowledgePointsTab({
   }
 
   function toggleKpSelection(kpId: number) {
-    setSelectedKpIds((prev) =>
-      prev.includes(kpId) ? prev.filter((id) => id !== kpId) : [...prev, kpId],
-    )
+    setSelectedKpIds((prev) => (prev.includes(kpId) ? prev.filter((id) => id !== kpId) : [...prev, kpId]))
   }
 
   return (
@@ -213,12 +194,7 @@ export function KnowledgePointsTab({
             placeholder="搜索讲次或考点关键词，如：自喷、防烟、第12讲…"
           />
           {kpSearch && (
-            <button
-              type="button"
-              className="searchClearBtn"
-              aria-label="清空搜索"
-              onClick={() => setKpSearch('')}
-            >
+            <button type="button" className="searchClearBtn" aria-label="清空搜索" onClick={() => setKpSearch('')}>
               <XIcon size={14} />
             </button>
           )}
@@ -302,8 +278,7 @@ export function KnowledgePointsTab({
                 ? kp.chapter.split('·').slice(-1)[0].trim()
                 : kp.chapter
               : ''
-            const outlinePreview =
-              kp.outline && kp.outline.length > 0 ? kp.outline.slice(0, 3).join(' · ') : ''
+            const outlinePreview = kp.outline && kp.outline.length > 0 ? kp.outline.slice(0, 3).join(' · ') : ''
 
             const kpMainContent = (
               <span className="kpMain">
@@ -315,13 +290,9 @@ export function KnowledgePointsTab({
                     <>
                       <span className="kpMetaChip">{totalCount} 题</span>
                       <span className="kpMetaChip">未做 {unseenCount}</span>
-                      {wrongCount > 0 && (
-                        <span className="kpMetaChip wrong">错题 {wrongCount}</span>
-                      )}
+                      {wrongCount > 0 && <span className="kpMetaChip wrong">错题 {wrongCount}</span>}
                       {adaptive && adaptive.attemptCount > 0 && (
-                        <span className={`kpMetaChip adaptive ${adaptive.status}`}>
-                          {adaptiveStatLabel(adaptive)}
-                        </span>
+                        <span className={`kpMetaChip adaptive ${adaptive.status}`}>{adaptiveStatLabel(adaptive)}</span>
                       )}
                     </>
                   ) : (
@@ -407,11 +378,7 @@ export function KnowledgePointsTab({
             已选 <b>{selectedKpIds.length}</b> 讲 · 共 <b>{selectedKpQuestions.length}</b> 题
           </div>
           <div className="stickySelectionActions">
-            <button
-              type="button"
-              className="btn sm ghost"
-              onClick={() => setSelectedKpIds([])}
-            >
+            <button type="button" className="btn sm ghost" onClick={() => setSelectedKpIds([])}>
               清空
             </button>
             <button

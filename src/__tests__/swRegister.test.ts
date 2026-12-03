@@ -4,6 +4,7 @@ import {
   checkForServiceWorkerUpdate,
   getSwStatus,
   registerAppServiceWorker,
+  requestMediaPrecache,
   resetSwStatusForTests,
   subscribeSwStatus,
   type SwStatus,
@@ -81,6 +82,17 @@ describe('swRegister status and failure reporting', () => {
       },
     })
     expect(registered).toEqual({ state: 'registered' })
+  })
+
+  it('posts an explicit full-media precache request to the active service worker', async () => {
+    const postMessage = vi.fn()
+    await registerAppServiceWorker({
+      container: {
+        register: vi.fn(async () => ({ active: { postMessage } })),
+      },
+    })
+    expect(requestMediaPrecache()).toBe(true)
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PRECACHE_MEDIA' })
   })
 
   it('detects update_available, applies SKIP_WAITING with single reload on controllerchange, and deduplicates updatefound listeners', async () => {

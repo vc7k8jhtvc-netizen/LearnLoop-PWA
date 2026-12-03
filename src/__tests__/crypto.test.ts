@@ -2,6 +2,7 @@ import zlib from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_PBKDF2_ITERATIONS,
+  assessSyncPassphraseStrength,
   MAX_DECOMPRESSED_BYTES,
   MAX_ENCRYPT_PLAINTEXT_BYTES,
   MAX_ITERATIONS,
@@ -66,23 +67,29 @@ describe('client-side progress encryption', () => {
 
   it('enforces minimum passphrase length and rejects blank-only or whitespace-padded passphrases', async () => {
     const progress = createEmptyProgress()
-    await expect(encryptProgress(progress, 'short')).rejects.toThrow(
-      new RegExp(String(MIN_SYNC_PASSPHRASE_LENGTH)),
-    )
+    await expect(encryptProgress(progress, 'short')).rejects.toThrow(new RegExp(String(MIN_SYNC_PASSPHRASE_LENGTH)))
     await expect(encryptProgress(progress, '        ')).rejects.toThrow(/空白|至少/)
     await expect(encryptProgress(progress, 'a       ')).rejects.toThrow(/空白|至少/)
     expect(DEFAULT_PBKDF2_ITERATIONS).toBeGreaterThanOrEqual(210_000)
   })
 
+  it('assesses passphrase strength beyond the minimum length without blocking legacy passphrases', () => {
+    expect(assessSyncPassphraseStrength('short').label).toBe('太短')
+    expect(assessSyncPassphraseStrength('abcdefgh').score).toBe(1)
+    expect(assessSyncPassphraseStrength('Password#2026').score).toBeLessThanOrEqual(2)
+    const strong = assessSyncPassphraseStrength('Fire!Safe#2026-Engineer')
+    expect(strong.score).toBe(4)
+    expect(strong.label).toBe('强')
+    expect(strong.hints.join(' ')).toMatch(/妥善保管/)
+  })
+
   it('rejects envelopes with invalid decoded salt or iv byte lengths', async () => {
     const progress = createEmptyProgress()
     const envelope = await encryptProgress(progress, 'CorrectPass123', 10_000)
-    await expect(
-      decryptProgress({ ...envelope, iv: btoa('short') }, 'CorrectPass123'),
-    ).rejects.toThrow(/长度异常|损坏/)
-    await expect(
-      decryptProgress({ ...envelope, salt: btoa('short') }, 'CorrectPass123'),
-    ).rejects.toThrow(/长度异常|损坏/)
+    await expect(decryptProgress({ ...envelope, iv: btoa('short') }, 'CorrectPass123')).rejects.toThrow(/长度异常|损坏/)
+    await expect(decryptProgress({ ...envelope, salt: btoa('short') }, 'CorrectPass123')).rejects.toThrow(
+      /长度异常|损坏/,
+    )
   })
 
   it('trims leading/trailing whitespace consistently across encryptProgress and decryptProgress', async () => {
@@ -171,9 +178,9 @@ describe('client-side progress encryption', () => {
     await expect(decryptProgress(v1Plain, 'MySecretPass#2026')).resolves.toEqual(large)
 
     // Tampering v2 compression header fails AES-GCM AAD check
-    await expect(
-      decryptProgress({ ...v2Gzip, compression: 'none' }, 'MySecretPass#2026'),
-    ).rejects.toThrow(/口令错误|损坏/)
+    await expect(decryptProgress({ ...v2Gzip, compression: 'none' }, 'MySecretPass#2026')).rejects.toThrow(
+      /口令错误|损坏/,
+    )
 
     // Invalid version/compression combination rejected by isEncryptedEnvelope
     expect(isEncryptedEnvelope({ ...v1Plain, compression: 'gzip' })).toBe(false)
@@ -183,16 +190,14 @@ describe('client-side progress encryption', () => {
   it('enforces tightened MAX_ITERATIONS (2_000_000) and rejects oversized uncompressed v1/v2 ciphertext payloads (P2-4)', async () => {
     expect(MAX_ITERATIONS).toBe(2_000_000)
     const progress = createEmptyProgress()
-    await expect(encryptProgress(progress, 'MySecretPass#2026', 2_000_001)).rejects.toThrow(
-      /迭代次数/,
-    )
+    await expect(encryptProgress(progress, 'MySecretPass#2026', 2_000_001)).rejects.toThrow(/迭代次数/)
 
     const validEnv = await encryptProgress(progress, 'MySecretPass#2026', 10_000, {
       compression: 'none',
     })
-    await expect(
-      decryptProgress({ ...validEnv, iterations: 2_000_001 }, 'MySecretPass#2026'),
-    ).rejects.toThrow(/安全范围/)
+    await expect(decryptProgress({ ...validEnv, iterations: 2_000_001 }, 'MySecretPass#2026')).rejects.toThrow(
+      /安全范围/,
+    )
 
     // Oversized uncompressed v1 and v2 (compression: 'none') base64 payloads must be rejected before decoding
     const oversizedLen = Math.ceil((MAX_DECOMPRESSED_BYTES + 16) / 3) * 4 + 4
@@ -267,9 +272,7 @@ describe('client-side progress encryption', () => {
     trailer.writeUInt32LE(crc >>> 0, 0)
     trailer.writeUInt32LE(Buffer.from('header-flags-ok', 'utf8').length >>> 0, 4)
     const fullWithFlags = Buffer.concat([headerPrefix, fhcrcBuf, rawDeflate, trailer])
-    expect(Buffer.from(gunzipWithLimit(fullWithFlags, 1024)).toString('utf8')).toBe(
-      'header-flags-ok',
-    )
+    expect(Buffer.from(gunzipWithLimit(fullWithFlags, 1024)).toString('utf8')).toBe('header-flags-ok')
 
     // Corrupted CRC32 rejected
     const badCrcGz = Buffer.from(zlib.gzipSync(Buffer.from('integrity-check', 'utf8')))
@@ -297,8 +300,6 @@ describe('client-side progress encryption', () => {
       updatedAt: 1000,
     }
     expect(measureProgressPlaintextBytes(oversized)).toBeGreaterThan(MAX_ENCRYPT_PLAINTEXT_BYTES)
-    await expect(encryptProgress(oversized, 'MySecretPass#2026', 10_000)).rejects.toThrow(
-      /安全上限.*归档/,
-    )
+    await expect(encryptProgress(oversized, 'MySecretPass#2026', 10_000)).rejects.toThrow(/安全上限.*归档/)
   })
 })

@@ -27,13 +27,12 @@ interface Props {
   swStatus?: SwStatus
   onRetrySw?: () => void
   onApplySwUpdate?: () => void
-  onUpdateSettings: (
-    updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
-  ) => Promise<boolean>
+  onUpdateSettings: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => Promise<boolean>
   onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
   onUpdatePromptTemplate: (text: string) => void
   onImportProgress: (imported: SyncableProgress) => void
+  onRestoreHistoryArchive: (imported: SyncableProgress) => number
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
   onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -58,6 +57,7 @@ export function SettingsView({
   onSyncNow,
   onUpdatePromptTemplate,
   onImportProgress,
+  onRestoreHistoryArchive,
   onClearProgress,
   onArchiveSettledRuns,
   onNotify,
@@ -71,11 +71,7 @@ export function SettingsView({
         </div>
       </div>
 
-      <AppearancePreferencesCard
-        settings={settings}
-        onUpdateSettings={onUpdateSettings}
-        onNotify={onNotify}
-      />
+      <AppearancePreferencesCard settings={settings} onUpdateSettings={onUpdateSettings} onNotify={onNotify} />
 
       <CloudSyncSettingsCard
         settings={settings}
@@ -106,6 +102,7 @@ export function SettingsView({
         onRetrySw={onRetrySw}
         onApplySwUpdate={onApplySwUpdate}
         onImportProgress={onImportProgress}
+        onRestoreHistoryArchive={onRestoreHistoryArchive}
         onClearProgress={onClearProgress}
         onArchiveSettledRuns={onArchiveSettledRuns}
         onNotify={onNotify}

@@ -1,9 +1,4 @@
-import type {
-  ActiveRun,
-  MistakeReason,
-  Question,
-  SettledItem,
-} from '../../types'
+import type { ActiveRun, MistakeReason, Question, SettledItem } from '../../types'
 import { CheckCircleIcon, GridIcon, SparklesIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import { QuestionGridPanel, type GridFilter } from './QuestionGridPanel'
@@ -30,12 +25,7 @@ interface Props {
   onCancelAutoAdvance: () => void
   onNoteChange: (value: string, immediate?: boolean) => void
   onFlushNote: () => void
-  onUpdateMistakeAnnotation: (
-    runId: string,
-    questionId: number,
-    reasons: MistakeReason[],
-    note: string,
-  ) => void
+  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
   onCheckCurrentInStudyMode: () => void
   onSubmitClick: (e?: Event) => void
   onCopySingleReview: () => void
@@ -155,11 +145,7 @@ export function PracticeSidePane({
         )}
 
         {isRevealed && (
-          <button
-            type="button"
-            className="btn ai full"
-            onClick={onCopySingleReview}
-          >
+          <button type="button" className="btn ai full" onClick={onCopySingleReview}>
             <SparklesIcon size={15} />
             <span>复制本题 AI 复盘</span>
           </button>

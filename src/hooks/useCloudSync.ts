@@ -12,11 +12,7 @@ import {
   type SyncOptions,
   type SyncResult,
 } from '../lib/githubSync'
-import {
-  type ClearProgressOptions,
-  canonicalProgressFingerprint,
-  mergeProgress,
-} from '../lib/merge'
+import { type ClearProgressOptions, canonicalProgressFingerprint, mergeProgress } from '../lib/merge'
 import {
   acknowledgeProgressRevision,
   buildSyncTargetBinding,
@@ -28,13 +24,7 @@ import {
   saveProgress,
   type SaveProgressResult,
 } from '../lib/storage'
-import type {
-  LocalSettings,
-  PendingCloudClear,
-  SyncCredentials,
-  SyncVisualState,
-  SyncableProgress,
-} from '../types'
+import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncVisualState, SyncableProgress } from '../types'
 
 export const MAX_SYNC_CHAIN_DEPTH = 4
 
@@ -47,10 +37,7 @@ function isNetworkOrAbortError(err: unknown): boolean {
   return false
 }
 
-function mergeClearOptions(
-  a?: ClearProgressOptions,
-  b?: ClearProgressOptions,
-): ClearProgressOptions | undefined {
+function mergeClearOptions(a?: ClearProgressOptions, b?: ClearProgressOptions): ClearProgressOptions | undefined {
   if (!a && !b) return undefined
   return {
     ...(a?.includeNotes || b?.includeNotes ? { includeNotes: true } : {}),
@@ -58,10 +45,7 @@ function mergeClearOptions(
   }
 }
 
-function isPendingClearSatisfiedBy(
-  current: PendingCloudClear | null,
-  consumed: PendingCloudClear,
-): boolean {
+function isPendingClearSatisfiedBy(current: PendingCloudClear | null, consumed: PendingCloudClear): boolean {
   if (!current) return false
   return (
     isSameSyncTarget(current.target, consumed.target) &&
@@ -262,38 +246,24 @@ export class CloudSyncController {
     if (syncOptions?.clearOptions) {
       const target = buildSyncTargetBinding(this.deps.getSettings())
       if (target && !isPendingClearScopeCovered(this.pendingCloudClear, target, syncOptions.clearOptions)) {
-        const registered = this.registerPendingCloudClearInMemory(
-          syncOptions.clearOptions,
-          Date.now(),
-        )
+        const registered = this.registerPendingCloudClearInMemory(syncOptions.clearOptions, Date.now())
         if (registered && this.deps.savePendingCloudClearFn) {
           pendingPersistPromise = this.deps.savePendingCloudClearFn(registered).catch((err) => {
-            this.deps.notify(
-              err instanceof Error ? err.message : '待清除云端同步意图保存失败',
-              'error',
-            )
+            this.deps.notify(err instanceof Error ? err.message : '待清除云端同步意图保存失败', 'error')
           })
         }
       }
     }
-    const isOffline =
-      this.deps.isOfflineFn?.() ??
-      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    const isOffline = this.deps.isOfflineFn?.() ?? (typeof navigator !== 'undefined' && navigator.onLine === false)
     if (isOffline) {
       if (pendingPersistPromise) await pendingPersistPromise
       if (!silent) {
-        this.deps.notify(
-          '当前处于离线状态，学习进度已安全暂存在本机，恢复联网后将自动加密同步',
-          'info',
-        )
+        this.deps.notify('当前处于离线状态，学习进度已安全暂存在本机，恢复联网后将自动加密同步', 'info')
       }
       return
     }
     if (this.syncingInFlight) {
-      const mergedClear = mergeClearOptions(
-        this.pendingResync?.clearOptions,
-        syncOptions?.clearOptions,
-      )
+      const mergedClear = mergeClearOptions(this.pendingResync?.clearOptions, syncOptions?.clearOptions)
       this.pendingResync = {
         silent: this.pendingResync ? this.pendingResync.silent && silent : silent,
         ...(mergedClear ? { clearOptions: mergedClear } : {}),
@@ -512,10 +482,8 @@ export class CloudSyncController {
           this.scheduler?.markDirty()
         }
         const isHidden =
-          this.deps.isHiddenFn?.() ??
-          (typeof document !== 'undefined' && document.visibilityState === 'hidden')
-        const skipBackoff =
-          (trigger === 'background_flush' || isHidden) && isNetworkOrAbortError(err)
+          this.deps.isHiddenFn?.() ?? (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+        const skipBackoff = (trigger === 'background_flush' || isHidden) && isNetworkOrAbortError(err)
         this.scheduler?.onSyncFailed({
           retryable: isRetryableSyncError(err),
           retryAfterMs: getSyncRetryAfterMs(err),
@@ -578,9 +546,7 @@ export class CloudSyncController {
     const fp = canonicalProgressFingerprint(next)
     if (this.lastSyncedFingerprint === null || fp !== this.lastSyncedFingerprint) {
       this.setSyncState({ syncPending: true })
-      this.scheduler?.onLocalProgressChanged(
-        opts?.urgentSync ? { urgent: true, reason: opts.reason } : undefined,
-      )
+      this.scheduler?.onLocalProgressChanged(opts?.urgentSync ? { urgent: true, reason: opts.reason } : undefined)
     }
   }
 
@@ -630,9 +596,7 @@ export interface UseCloudSyncOptions {
   syncCreds: SyncCredentials
   syncCredsRef: MutableRef<SyncCredentials>
   hydrated: boolean
-  persistSettingsOnly: (
-    updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
-  ) => Promise<boolean>
+  persistSettingsOnly: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => Promise<boolean>
   setProgress: (next: SyncableProgress) => void
   reconcileActiveRouteAfterMerge: (mergedLatest: SyncableProgress, sourceLabel: string) => void
   onMissingCredentials?: () => void
@@ -766,22 +730,13 @@ export function useCloudSync({
       trigger?: AutoSyncTrigger,
       syncOptions?: { clearOptions?: ClearProgressOptions },
     ): Promise<void> => {
-      await controllerRef.current?.runSync(
-        silent,
-        allowPlaintextMigration,
-        chainDepth,
-        trigger,
-        syncOptions,
-      )
+      await controllerRef.current?.runSync(silent, allowPlaintextMigration, chainDepth, trigger, syncOptions)
     },
     [],
   )
 
   const onLocalProgressMutated = useCallback(
-    (
-      next: SyncableProgress,
-      opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' },
-    ) => {
+    (next: SyncableProgress, opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' }) => {
       controllerRef.current?.onLocalProgressMutated(next, opts)
     },
     [],
@@ -803,12 +758,9 @@ export function useCloudSync({
     controllerRef.current?.hydratePendingCloudClear(intent)
   }, [])
 
-  const registerPendingCloudClear = useCallback(
-    async (options: ClearProgressOptions, requestedAt?: number) => {
-      return (await controllerRef.current?.registerPendingCloudClear(options, requestedAt)) ?? null
-    },
-    [],
-  )
+  const registerPendingCloudClear = useCallback(async (options: ClearProgressOptions, requestedAt?: number) => {
+    return (await controllerRef.current?.registerPendingCloudClear(options, requestedAt)) ?? null
+  }, [])
 
   const syncConnected = hasValidSyncCredentials(syncCreds)
   const syncVisualState: SyncVisualState = !syncConnected

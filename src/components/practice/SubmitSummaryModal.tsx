@@ -67,7 +67,7 @@ export function SubmitSummaryModal({
     return questions.map((question, index) => {
       const draft = activeRun.drafts[question.id]
       const selected = draft?.selected ?? []
-      const note = question.id === currentQuestionId ? noteDraft : draft?.note ?? ''
+      const note = question.id === currentQuestionId ? noteDraft : (draft?.note ?? '')
       const displayed = buildDisplayedOptions(
         question.options,
         activeRun.shuffleOptions ? `${activeRun.id}:${question.id}` : undefined,
@@ -131,9 +131,8 @@ export function SubmitSummaryModal({
 
           {missingQuestionCount > 0 && (
             <div className="summaryMissingWarn" role="status">
-              检测到当前题库缺少本轮中的 {missingQuestionCount}{' '}
-              道历史题号，交卷时将自动排除缺失题目，实计总题数（{questions.length}{' '}
-              题）与满分均以实际存在题目为准。
+              检测到当前题库缺少本轮中的 {missingQuestionCount} 道历史题号，交卷时将自动排除缺失题目，实计总题数（
+              {questions.length} 题）与满分均以实际存在题目为准。
             </div>
           )}
 
@@ -202,9 +201,7 @@ export function SubmitSummaryModal({
                   <span className="summaryItemNo">{entry.index + 1}</span>
                   <span className="summaryItemMain">
                     <span className="summaryItemTop">
-                      <span className="summaryType">
-                        {entry.question.type === 'multiple_choice' ? '多选' : '单选'}
-                      </span>
+                      <span className="summaryType">{entry.question.type === 'multiple_choice' ? '多选' : '单选'}</span>
                       <span className={`summaryStatus${entry.answerLabel ? ' answered' : ''}`}>
                         {entry.answerLabel ? '已答' : '留空'}
                       </span>
@@ -222,9 +219,7 @@ export function SubmitSummaryModal({
                     <span className="summaryAnswer">
                       作答 <b>{entry.answerLabel || '未作答'}</b>
                     </span>
-                    {entry.note.trim() && (
-                      <span className="summaryNote">笔记：{entry.note}</span>
-                    )}
+                    {entry.note.trim() && <span className="summaryNote">笔记：{entry.note}</span>}
                   </span>
                   <span className="summaryEditText">修改</span>
                 </button>
@@ -234,11 +229,7 @@ export function SubmitSummaryModal({
         </div>
 
         <footer className="summaryFooter">
-          <button
-            type="button"
-            className="btn soft summaryBackEdit"
-            onClick={onClose}
-          >
+          <button type="button" className="btn soft summaryBackEdit" onClick={onClose}>
             返回修改
           </button>
           <button
