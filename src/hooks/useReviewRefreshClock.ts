@@ -27,15 +27,11 @@ export function resolveReviewTimerDelayMs(
   nextRefreshAt: number | null,
   nowMs: number,
   maxDelayMs = MAX_REVIEW_TIMER_DELAY_MS,
-) : number | null {
+): number | null {
   return computeReviewTimerDelayMs(nextRefreshAt, Math.max(nowMs, Date.now()), maxDelayMs)
 }
 
-export function useReviewRefreshSchedule(
-  nextRefreshAt: number | null,
-  nowMs: number,
-  onRefresh: () => void,
-): void {
+export function useReviewRefreshSchedule(nextRefreshAt: number | null, nowMs: number, onRefresh: () => void): void {
   const onRefreshRef = useRef(onRefresh)
   onRefreshRef.current = onRefresh
 

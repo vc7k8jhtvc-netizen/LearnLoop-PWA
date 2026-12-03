@@ -351,5 +351,4 @@ describe('knowledge-point adaptive scheduling', () => {
     expect(stat?.nextReviewAt).toBe(BASE + 7 * DAY)
     expect(stat?.validationSteps).toBeGreaterThanOrEqual(2)
   })
-
 })

@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { DisplayedOption } from '../../lib/shuffle'
-import type {
-  ActiveRun,
-  CanonicalQuestionStat,
-  Question,
-} from '../../types'
+import type { ActiveRun, CanonicalQuestionStat, Question } from '../../types'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -43,10 +39,7 @@ interface Props {
   onToggleFlag: () => void
   onToggleStar: () => void
   onToggleOption: (optionId: string) => void
-  onToggleExclude: (
-    optionId: string,
-    override?: { restoreSelected: string[]; targetExcluded: boolean },
-  ) => void
+  onToggleExclude: (optionId: string, override?: { restoreSelected: string[]; targetExcluded: boolean }) => void
   onCheckCurrentInStudyMode: () => void
   onToggleAutoAdvance?: () => void
   onGoToIndex: (index: number) => void
@@ -107,9 +100,7 @@ export function QuestionReadingCard({
           <small>/ {questionsLength}</small>
         </span>
 
-        <span
-          className={`typeBadge ${question.type === 'multiple_choice' ? 'multi' : 'single'}`}
-        >
+        <span className={`typeBadge ${question.type === 'multiple_choice' ? 'multi' : 'single'}`}>
           {question.type === 'multiple_choice' ? '多选题 · 2分' : '单选题 · 1分'}
         </span>
 
@@ -245,28 +236,16 @@ export function QuestionReadingCard({
         </button>
 
         {currentIndex < questionsLength - 1 ? (
-          <button
-            type="button"
-            className="btn primary desktopNextBtn"
-            onClick={() => onGoToIndex(currentIndex + 1)}
-          >
+          <button type="button" className="btn primary desktopNextBtn" onClick={() => onGoToIndex(currentIndex + 1)}>
             <span>下一题</span>
             <ChevronRightIcon size={16} />
           </button>
         ) : !isSettled ? (
-          <button
-            type="button"
-            className="btn primary desktopNextBtn"
-            onClick={onSubmitClick}
-          >
+          <button type="button" className="btn primary desktopNextBtn" onClick={onSubmitClick}>
             查看交卷摘要
           </button>
         ) : (
-          <button
-            type="button"
-            className="btn ai desktopNextBtn"
-            onClick={onCopyReview}
-          >
+          <button type="button" className="btn ai desktopNextBtn" onClick={onCopyReview}>
             <SparklesIcon size={15} />
             <span>复制 AI 复盘</span>
           </button>

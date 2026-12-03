@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import {
-  formatMistakeReasons,
-  hasMistakeAnnotationContent,
-  MISTAKE_REASON_OPTIONS,
-} from '../../lib/mistakeAnnotations'
+import { formatMistakeReasons, hasMistakeAnnotationContent, MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
+
 import type { MistakeAnnotation, MistakeReason } from '../../types'
 
 interface Props {
@@ -17,9 +14,7 @@ const flushHandlers = new Map<string, () => MistakeAnnotation | null>()
 
 function normalizeReasons(reasons: readonly MistakeReason[]): MistakeReason[] {
   const selected = new Set(reasons)
-  return MISTAKE_REASON_OPTIONS.filter((option) => selected.has(option.value)).map(
-    (option) => option.value,
-  )
+  return MISTAKE_REASON_OPTIONS.filter((option) => selected.has(option.value)).map((option) => option.value)
 }
 
 function normalizeAnnotation(annotation?: MistakeAnnotation): MistakeAnnotation | undefined {
@@ -126,9 +121,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
   }, [flush, idSuffix])
 
   function toggleReason(reason: MistakeReason) {
-    const nextReasons = reasons.includes(reason)
-      ? reasons.filter((item) => item !== reason)
-      : [...reasons, reason]
+    const nextReasons = reasons.includes(reason) ? reasons.filter((item) => item !== reason) : [...reasons, reason]
     setReasons(nextReasons)
     queueSave(nextReasons, noteRef.current)
   }

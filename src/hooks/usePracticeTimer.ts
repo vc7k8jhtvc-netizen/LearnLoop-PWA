@@ -38,9 +38,7 @@ export function usePracticeTimer({
   const limitMs = hasLimit ? timerLimitSec * 1000 : 0
 
   const [elapsedMs, setElapsedMs] = useState<number>(initialElapsedMs)
-  const [displayMode, setDisplayMode] = useState<TimerDisplayMode>(() =>
-    hasLimit ? 'countdown' : 'elapsed',
-  )
+  const [displayMode, setDisplayMode] = useState<TimerDisplayMode>(() => (hasLimit ? 'countdown' : 'elapsed'))
 
   const baseElapsedRef = useRef<number>(initialElapsedMs)
   const activeStartRef = useRef<number | null>(null)
@@ -164,9 +162,7 @@ export function usePracticeTimer({
       lastTickAtRef.current = now
       setElapsedMs(latest)
       const shouldPersist =
-        lastPersistedValueRef.current === 0
-          ? latest > 0
-          : latest - lastPersistedValueRef.current >= 250
+        lastPersistedValueRef.current === 0 ? latest > 0 : latest - lastPersistedValueRef.current >= 250
       if (shouldPersist) {
         lastPersistedValueRef.current = latest
         lastPersistedAtRef.current = now
@@ -217,10 +213,7 @@ export function usePracticeTimer({
       lastTickAtRef.current = monotonicNow()
       setElapsedMs(latest)
       checkReminders(latest)
-      if (
-        now - lastPersistedAtRef.current >= CHECKPOINT_INTERVAL_MS &&
-        latest > lastPersistedValueRef.current
-      ) {
+      if (now - lastPersistedAtRef.current >= CHECKPOINT_INTERVAL_MS && latest > lastPersistedValueRef.current) {
         lastPersistedValueRef.current = latest
         lastPersistedAtRef.current = now
         onPersistRef.current(effectRunId, latest)

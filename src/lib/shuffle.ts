@@ -48,10 +48,7 @@ export function shuffleWithSeed<T>(items: readonly T[], seed: string): T[] {
  * deterministically shuffles options and reassigns sequential display letters (A, B, C, ...),
  * preserving `originalId` for scoring and sync persistence.
  */
-export function buildDisplayedOptions(
-  options: readonly QuestionOption[],
-  shuffleSeed?: string,
-): DisplayedOption[] {
+export function buildDisplayedOptions(options: readonly QuestionOption[], shuffleSeed?: string): DisplayedOption[] {
   if (!shuffleSeed || options.length <= 1) {
     return options.map((option) => ({
       option,
@@ -73,9 +70,7 @@ export function formatDisplayedAnswerIds(
   originalIds: readonly string[],
   displayed: readonly DisplayedOption[],
 ): string {
-  const byOriginal = new Map<string, string>(
-    displayed.map((d) => [d.originalId.trim().toUpperCase(), d.displayLetter]),
-  )
+  const byOriginal = new Map<string, string>(displayed.map((d) => [d.originalId.trim().toUpperCase(), d.displayLetter]))
   return Array.from(
     new Set(
       originalIds
@@ -98,9 +93,7 @@ export function formatDisplayedCorrectAnswer(
 ): string {
   const nonEmptyAccepted =
     acceptedAnswerSets && acceptedAnswerSets.length > 0
-      ? acceptedAnswerSets.filter((set) =>
-          set.some((id) => typeof id === 'string' && id.trim().length > 0),
-        )
+      ? acceptedAnswerSets.filter((set) => set.some((id) => typeof id === 'string' && id.trim().length > 0))
       : []
   const sets = nonEmptyAccepted.length > 0 ? nonEmptyAccepted : [correctOptionIds]
   return sets

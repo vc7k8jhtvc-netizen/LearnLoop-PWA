@@ -69,7 +69,7 @@ let lastUpdateCheckAt = 0
 function requestIdleMediaPrecache(container: SwContainerLike): void {
   const controller = container.controller as SwWorkerLike | null | undefined
   if (!controller || typeof controller.postMessage !== 'function') return
-  const send = () => controller.postMessage?.({ type: 'PRECACHE_MEDIA' })
+  const send = () => controller.postMessage?.({ type: 'AUTO_PRECACHE_MEDIA' })
   const idleWindow = globalThis as typeof globalThis & {
     requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number
   }
@@ -123,6 +123,18 @@ export function activateWaitingServiceWorker(): boolean {
     return true
   }
   return false
+}
+
+/** Requests best-effort background caching of all question/explanation images. */
+export function requestMediaPrecache(): boolean {
+  const controller =
+    typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+      ? (navigator.serviceWorker.controller as SwWorkerLike | null)
+      : null
+  const target = controller ?? (activeRegistration?.active as SwWorkerLike | undefined)
+  if (!target || typeof target.postMessage !== 'function') return false
+  target.postMessage({ type: 'PRECACHE_MEDIA' })
+  return true
 }
 
 /**
@@ -187,9 +199,7 @@ export function applyServiceWorkerUpdate(opts?: ApplySwUpdateOptions): boolean {
 /**
  * Throttled, exception-safe Service Worker update probe for foreground visibility resume.
  */
-export async function checkForServiceWorkerUpdate(
-  opts?: CheckSwUpdateOptions,
-): Promise<boolean> {
+export async function checkForServiceWorkerUpdate(opts?: CheckSwUpdateOptions): Promise<boolean> {
   if (!activeRegistration || typeof activeRegistration.update !== 'function') {
     return false
   }
@@ -214,10 +224,7 @@ function bindGlobalControllerChange(container: SwContainerLike, onReload: () => 
     boundControllerChangeHandler &&
     typeof controllerChangeBoundContainer.removeEventListener === 'function'
   ) {
-    controllerChangeBoundContainer.removeEventListener(
-      'controllerchange',
-      boundControllerChangeHandler,
-    )
+    controllerChangeBoundContainer.removeEventListener('controllerchange', boundControllerChangeHandler)
   }
   controllerChangeBoundContainer = container
   hadInitialController = Boolean(container.controller)
@@ -238,11 +245,7 @@ function bindGlobalControllerChange(container: SwContainerLike, onReload: () => 
   container.addEventListener('controllerchange', boundControllerChangeHandler)
 }
 
-function attachInstallingListener(
-  worker: SwWorkerLike,
-  reg: SwRegistrationLike,
-  container: SwContainerLike,
-): void {
+function attachInstallingListener(worker: SwWorkerLike, reg: SwRegistrationLike, container: SwContainerLike): void {
   if (observedWorkers.has(worker)) return
   observedWorkers.add(worker)
   let prevState = worker.state
@@ -350,10 +353,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
       }
       return updateStatus({ state: 'registered' })
     } catch (err) {
-      const reason =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Service Worker 注册失败或被浏览器策略阻止'
+      const reason = err instanceof Error && err.message ? err.message : 'Service Worker 注册失败或被浏览器策略阻止'
       return updateStatus({ state: 'failed', reason })
     }
   })().finally(() => {
@@ -372,10 +372,7 @@ export function resetSwStatusForTests(): void {
     boundControllerChangeHandler &&
     typeof controllerChangeBoundContainer.removeEventListener === 'function'
   ) {
-    controllerChangeBoundContainer.removeEventListener(
-      'controllerchange',
-      boundControllerChangeHandler,
-    )
+    controllerChangeBoundContainer.removeEventListener('controllerchange', boundControllerChangeHandler)
   }
   currentStatus = { state: 'idle' }
   inFlightPromise = null

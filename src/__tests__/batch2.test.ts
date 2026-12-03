@@ -25,7 +25,10 @@ describe('Issue #15 Batch 2 input and persistence guards', () => {
         sourceLabel: '2026年真题 第1题',
         type: 'single_choice' as const,
         stem: '题干1',
-        options: [{ id: 'A', text: '选项A' }, { id: 'B', text: '选项B' }],
+        options: [
+          { id: 'A', text: '选项A' },
+          { id: 'B', text: '选项B' },
+        ],
         correctOptionIds: ['A'],
         explanation: '解析',
         kpIds: [],
@@ -39,7 +42,10 @@ describe('Issue #15 Batch 2 input and persistence guards', () => {
         sourceLabel: '2026年真题 第2题',
         type: 'single_choice' as const,
         stem: '题干2',
-        options: [{ id: 'A', text: '选项A' }, { id: 'B', text: '选项B' }],
+        options: [
+          { id: 'A', text: '选项A' },
+          { id: 'B', text: '选项B' },
+        ],
         correctOptionIds: ['A'],
         explanation: '解析',
         kpIds: [],

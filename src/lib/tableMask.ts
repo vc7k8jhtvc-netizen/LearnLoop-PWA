@@ -5,9 +5,7 @@ export interface TableMaskSegment {
 
 const SIGNED_NUMBER_SOURCE = '-?\\d+(?:\\.\\d+)?(?:\\s*[／/]\\s*\\d+(?:\\.\\d+)?)?'
 const RANGE_SOURCE = `${SIGNED_NUMBER_SOURCE}(?:\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE})?`
-const PURE_NUMERIC_CELL_RE = new RegExp(
-  `^[≤≥＜＞<>约]?\\s*${RANGE_SOURCE}(?:\\s*(?:%|％))?$`,
-)
+const PURE_NUMERIC_CELL_RE = new RegExp(`^[≤≥＜＞<>约]?\\s*${RANGE_SOURCE}(?:\\s*(?:%|％))?$`)
 
 const FOUR_DIGIT_YEAR_RE = /^(?:19|20)\d{2}$/
 const SERIAL_COLUMN_RE = /^(?:序号|编号|序)$/
@@ -27,19 +25,14 @@ function isAreaColumn(columnHeader?: string): boolean {
 
 function isStandardCodePrefix(cellText: string, start: number): boolean {
   const prefix = cellText.slice(Math.max(0, start - 24), start)
-  return /(?:^|[^A-Za-z])(?:GB|JGJ|CJJ|NFPA|EN|ISO|BS|IEC|GA|XF)\s*(?:\/?[A-Z]+)?\s*$/i.test(
-    prefix,
-  )
+  return /(?:^|[^A-Za-z])(?:GB|JGJ|CJJ|NFPA|EN|ISO|BS|IEC|GA|XF)\s*(?:\/?[A-Z]+)?\s*$/i.test(prefix)
 }
 
 /**
  * Splits a Markdown table cell into plain and maskable fire-code numeric parameter segments.
  * Preserves numbered list markers, years, and standards such as GB 55037.
  */
-export function splitMaskableTableCell(
-  cellText: string,
-  columnHeader = '',
-): TableMaskSegment[] {
+export function splitMaskableTableCell(cellText: string, columnHeader = ''): TableMaskSegment[] {
   if (!cellText) return []
   if (SERIAL_COLUMN_RE.test(columnHeader.trim())) {
     return [{ text: cellText, masked: false }]

@@ -5,11 +5,7 @@ import { parseExplanationBlocks } from '../components/ExplanationText'
 import { parseHashToRoute, routeToHash } from '../hooks/useHashRoute'
 import { buildSettledRunFromActive, filterEligibleQuestionIds } from '../hooks/useProgressActions'
 import { createAutoSyncScheduler, getSyncVisualMeta, type AutoSyncTrigger } from '../lib/autoSync'
-import {
-  isEncryptedEnvelope,
-  isValidSyncPassphrase,
-  normalizeSyncPassphrase,
-} from '../lib/crypto'
+import { isEncryptedEnvelope, isValidSyncPassphrase, normalizeSyncPassphrase } from '../lib/crypto'
 import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
 import { buildReviewPrompt } from '../lib/prompt'
 import { formatCorrectAnswer, scoreAnswer } from '../lib/scoring'
@@ -276,7 +272,7 @@ describe('full audit regression suite', () => {
   })
 
   it('trips circuit breaker on permanent sync error, deduplicates background flush while in-flight, and supports resetDirty', () => {
-    let clock = 1_000
+    const clock = 1_000
     let nextId = 1
     const timers = new Map<number, { at: number; fn: () => void }>()
     const triggers: AutoSyncTrigger[] = []
@@ -404,12 +400,8 @@ describe('full audit regression suite', () => {
     expect(routeToHash({ view: 'home' })).toBe('#/home')
     expect(routeToHash({ view: 'history' })).toBe('#/history')
     expect(routeToHash({ view: 'settings' })).toBe('#/settings')
-    expect(routeToHash({ view: 'practice', runId: 'run 1/2', settled: false })).toBe(
-      '#/practice/run%201%2F2',
-    )
-    expect(routeToHash({ view: 'practice', runId: 'run_42', settled: true })).toBe(
-      '#/practice/run_42/settled',
-    )
+    expect(routeToHash({ view: 'practice', runId: 'run 1/2', settled: false })).toBe('#/practice/run%201%2F2')
+    expect(routeToHash({ view: 'practice', runId: 'run_42', settled: true })).toBe('#/practice/run_42/settled')
 
     expect(parseHashToRoute('')).toEqual({ view: 'home' })
     expect(parseHashToRoute('#/home')).toEqual({ view: 'home' })
@@ -453,17 +445,13 @@ describe('full audit regression suite', () => {
         if (line.includes('var(')) {
           // Any dvh declaration combining var(...) must be inside an @supports (height: 100dvh) block
           const preceding = lines.slice(Math.max(0, i - 6), i).join('\n')
-          expect(
-            preceding,
-            `${file.name}:${i + 1} uses dvh + var() without @supports guard`,
-          ).toContain('@supports (height: 100dvh)')
+          expect(preceding, `${file.name}:${i + 1} uses dvh + var() without @supports guard`).toContain(
+            '@supports (height: 100dvh)',
+          )
         } else {
           // Plain dvh declaration must have an immediate vh fallback on the preceding line
           const prevLine = lines[i - 1] ?? ''
-          expect(
-            prevLine,
-            `${file.name}:${i + 1} uses dvh without vh fallback`,
-          ).toContain(line.replace(/dvh/g, 'vh'))
+          expect(prevLine, `${file.name}:${i + 1} uses dvh without vh fallback`).toContain(line.replace(/dvh/g, 'vh'))
         }
       }
     }

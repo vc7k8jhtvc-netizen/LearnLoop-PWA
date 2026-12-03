@@ -7,6 +7,11 @@ const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据�
 const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
 const PLACEHOLDER_EXPLANATION_RE = /^(暂无解析|无解析|待补充|待完善|略|参考答案|见教材|见规范|解析略)[。．.!！]*$/
 const IMAGE_ONLY_EXPLANATION_RE = /^详见下方原卷解析图示\/对照表[。．.!！]*$/
+const GENERIC_IMAGE_ALT_RE = /^(题图|解析配图)\s*\d+$/
+
+function hasSpecificImageAlt(value) {
+  return typeof value === 'string' && Boolean(value.trim()) && !GENERIC_IMAGE_ALT_RE.test(value.trim())
+}
 
 function getBeijingDateString(nowMs = Date.now()) {
   const d = new Date(nowMs + 8 * 3600 * 1000)
@@ -20,11 +25,7 @@ function isSafeRelativePath(file) {
   if (typeof file !== 'string') return false
   const trimmed = file.trim()
   if (!trimmed) return false
-  if (
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) ||
-    trimmed.startsWith('//') ||
-    trimmed.startsWith('/')
-  ) {
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.startsWith('//') || trimmed.startsWith('/')) {
     return false
   }
   const normalized = trimmed.replace(/\\/g, '/')
@@ -46,10 +47,10 @@ function resolveInsidePublicDir(publicDir, relPath, label) {
 
 function normalizeCrLfBytes(bytes) {
   const text = bytes.toString('utf-8')
-  if (!text.includes('\r\n')) {
+  if (!text.includes('\r')) {
     return bytes
   }
-  return Buffer.from(text.replace(/\r\n/g, '\n'), 'utf-8')
+  return Buffer.from(text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n'), 'utf-8')
 }
 
 function computeShortSha256(lfBytes) {
@@ -81,11 +82,7 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
   if (!pack.subject || pack.subject.code !== sub.code || typeof pack.subject.name !== 'string') {
     throw new Error(`${sub.code}: subject 元信息与 manifest 不匹配`)
   }
-  if (
-    !Array.isArray(pack.years) ||
-    pack.years.length === 0 ||
-    !pack.years.every((y) => typeof y === 'string')
-  ) {
+  if (!Array.isArray(pack.years) || pack.years.length === 0 || !pack.years.every((y) => typeof y === 'string')) {
     throw new Error(`${sub.code}: 缺少有效 years 列表`)
   }
   if (!Array.isArray(pack.knowledgePoints)) {
@@ -112,7 +109,6 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
   let eligibleCount = 0
   let fullwidthTruncatedCount = 0
   let placeholderExplanationCount = 0
-  let missingImageAltCount = 0
 
   for (const q of pack.questions) {
     if (
@@ -163,17 +159,6 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     if (PLACEHOLDER_EXPLANATION_RE.test(trimmedExplanation)) {
       placeholderExplanationCount += 1
     }
-    if (
-      IMAGE_ONLY_EXPLANATION_RE.test(trimmedExplanation) &&
-      Array.isArray(q.explanationImagePaths) &&
-      q.explanationImagePaths.length > 0 &&
-      (!Array.isArray(q.explanationImageAltTexts) ||
-        q.explanationImageAltTexts.length < q.explanationImagePaths.length ||
-        q.explanationImageAltTexts.some((a) => typeof a !== 'string' || !a.trim()))
-    ) {
-      missingImageAltCount += 1
-    }
-
     if (!Array.isArray(q.options) || q.options.length === 0) {
       throw new Error(`${sub.code}: 题目 ${q.id} 选项为空`)
     }
@@ -205,14 +190,18 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
         throw new Error(`${sub.code}: 题目 ${q.id} imagePaths 必须为数组`)
       }
       for (const imgPath of q.imagePaths) {
-        const resolvedImg = resolveInsidePublicDir(
-          publicDir,
-          imgPath,
-          `${sub.code} 题目 ${q.id} 题图`,
-        )
+        const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${sub.code} 题目 ${q.id} 题图`)
         if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
           throw new Error(`${sub.code}: 题目 ${q.id} 题图文件不存在 (${imgPath})`)
         }
+      }
+      if (
+        q.imagePaths.length > 0 &&
+        (!Array.isArray(q.imageAltTexts) ||
+          q.imageAltTexts.length < q.imagePaths.length ||
+          q.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
+      ) {
+        throw new Error(`${sub.code}: 题目 ${q.id} 题图缺少具体替代文本（禁止空值或“题图 N”占位）`)
       }
     }
 
@@ -221,14 +210,19 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
         throw new Error(`${sub.code}: 题目 ${q.id} explanationImagePaths 必须为数组`)
       }
       for (const imgPath of q.explanationImagePaths) {
-        const resolvedImg = resolveInsidePublicDir(
-          publicDir,
-          imgPath,
-          `${sub.code} 题目 ${q.id} 解析配图`,
-        )
+        const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${sub.code} 题目 ${q.id} 解析配图`)
         if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
           throw new Error(`${sub.code}: 题目 ${q.id} 解析配图文件不存在 (${imgPath})`)
         }
+      }
+      if (
+        IMAGE_ONLY_EXPLANATION_RE.test(trimmedExplanation) &&
+        q.explanationImagePaths.length > 0 &&
+        (!Array.isArray(q.explanationImageAltTexts) ||
+          q.explanationImageAltTexts.length < q.explanationImagePaths.length ||
+          q.explanationImageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
+      ) {
+        throw new Error(`${sub.code}: 题目 ${q.id} 纯图解析缺少具体替代文本（禁止空值或“解析配图 N”占位）`)
       }
     }
 
@@ -302,8 +296,8 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     if (MISSING_TABLE_RE.test(q.explanation) && !q.explanation.includes('| --- |')) {
       const hasFallback = Boolean(
         q.notice ||
-          (Array.isArray(q.imagePaths) && q.imagePaths.length > 0) ||
-          (Array.isArray(q.explanationImagePaths) && q.explanationImagePaths.length > 0),
+        (Array.isArray(q.imagePaths) && q.imagePaths.length > 0) ||
+        (Array.isArray(q.explanationImagePaths) && q.explanationImagePaths.length > 0),
       )
       if (!hasFallback) {
         throw new Error(`${sub.code}: 题目 ${q.id} 解析引用表格但缺少表格、题图或 notice 提示`)
@@ -333,7 +327,6 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     orphanKpCount,
     fullwidthTruncatedCount,
     placeholderExplanationCount,
-    missingImageAltCount,
     years: computedYears,
   }
 }
@@ -458,10 +451,7 @@ export function runSyncManifest(options = {}) {
         if (lectureKpMap.has(lec.kpId)) {
           throw new Error(`${sub.code}: 讲义包存在重复 kpId ${lec.kpId}`)
         }
-        lectureKpMap.set(
-          lec.kpId,
-          new Set(lec.sections.map((s) => s.id)),
-        )
+        lectureKpMap.set(lec.kpId, new Set(lec.sections.map((s) => s.id)))
       }
       const questionIds = new Set(pack.questions.map((q) => q.id))
       for (const lecture of lecturePack.lectures) {
@@ -484,9 +474,7 @@ export function runSyncManifest(options = {}) {
         if (q.lectureRef) {
           const secIds = lectureKpMap.get(q.lectureRef.kpId)
           if (!secIds) {
-            throw new Error(
-              `${sub.code}: 题目 ${q.id} lectureRef.kpId (${q.lectureRef.kpId}) 在讲义包中不存在`,
-            )
+            throw new Error(`${sub.code}: 题目 ${q.id} lectureRef.kpId (${q.lectureRef.kpId}) 在讲义包中不存在`)
           }
           if (q.lectureRef.sectionId && !secIds.has(q.lectureRef.sectionId)) {
             throw new Error(
@@ -532,7 +520,6 @@ export function runSyncManifest(options = {}) {
       orphanKpCount: stats.orphanKpCount,
       fullwidthTruncatedCount: stats.fullwidthTruncatedCount,
       placeholderExplanationCount: stats.placeholderExplanationCount,
-      missingImageAltCount: stats.missingImageAltCount,
       years: stats.years,
       sha,
       ...(sub.lectureFile !== undefined ? { lectureSha } : {}),
@@ -600,18 +587,14 @@ function parseArgs(argv) {
   return opts
 }
 
-const isCliEntry =
-  process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])
+const isCliEntry = process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])
 
 if (isCliEntry) {
   try {
     const opts = parseArgs(process.argv.slice(2))
     const result = runSyncManifest(opts)
     for (const item of result.summaries) {
-      const statusTags = [
-        item.packFileUpdated ? 'LF已修复' : null,
-        item.manifestChanged ? 'manifest已更新' : null,
-      ]
+      const statusTags = [item.packFileUpdated ? 'LF已修复' : null, item.manifestChanged ? 'manifest已更新' : null]
         .filter(Boolean)
         .join(', ')
       console.log(
@@ -623,9 +606,6 @@ if (isCliEntry) {
       }
       if (item.placeholderExplanationCount > 0) {
         warnings.push(`占位解析=${item.placeholderExplanationCount}`)
-      }
-      if (item.missingImageAltCount > 0) {
-        warnings.push(`纯图解析缺替代文本=${item.missingImageAltCount}`)
       }
       if (item.orphanKpCount > 0) {
         warnings.push(`孤立考点=${item.orphanKpCount}`)

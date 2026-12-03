@@ -185,7 +185,13 @@
   padding: 1px 4px;
   margin: 0 1px;
   border-radius: 2px;
-  background: linear-gradient(180deg, transparent 18%, var(--highlight-bg) 18%, var(--highlight-bg) 92%, transparent 92%);
+  background: linear-gradient(
+    180deg,
+    transparent 18%,
+    var(--highlight-bg) 18%,
+    var(--highlight-bg) 92%,
+    transparent 92%
+  );
   color: var(--highlight-ink);
   font-weight: 740;
 }
@@ -241,7 +247,11 @@
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
-  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s, transform 0.12s;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s,
+    transform 0.12s;
 }
 
 .optBtn:disabled {
@@ -261,7 +271,10 @@
   font-family: var(--font-serif);
   font-size: 14.5px;
   font-weight: 700;
-  transition: background 0.16s, color 0.16s, border-color 0.16s;
+  transition:
+    background 0.16s,
+    color 0.16s,
+    border-color 0.16s;
 }
 
 .optRow {
@@ -636,14 +649,23 @@
   border-radius: 10px;
   background-color: var(--surface-soft-subtle);
   /* 横线笔记本：每 1.65em 一条格线，随文本滚动 */
-  background-image: repeating-linear-gradient(180deg, transparent 0, transparent calc(1.65em - 1px), var(--line) calc(1.65em - 1px), var(--line) 1.65em);
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0,
+    transparent calc(1.65em - 1px),
+    var(--line) calc(1.65em - 1px),
+    var(--line) 1.65em
+  );
   background-position: 0 13px;
   background-attachment: local;
   color: var(--ink);
   font-size: 14.5px;
   line-height: 1.65;
   resize: vertical;
-  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
 }
 
 .noteTextarea:focus {
@@ -765,7 +787,10 @@
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 650;
-  transition: border-color 0.16s, background 0.16s, color 0.16s;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    color 0.16s;
 }
 
 .mistakeReasonBtn:hover {
@@ -853,7 +878,7 @@
   -webkit-backdrop-filter: blur(20px) saturate(160%);
 }
 
-.practiceShell[data-keyboard-open="true"] .mobileDock {
+.practiceShell[data-keyboard-open='true'] .mobileDock {
   position: static;
   transform: none;
   width: 100%;
@@ -954,7 +979,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom)) max(16px, var(--safe-left));
+  padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom))
+    max(16px, var(--safe-left));
   background: rgba(28, 22, 16, 0.52);
   backdrop-filter: blur(7px);
   -webkit-backdrop-filter: blur(7px);
@@ -1111,7 +1137,10 @@
   background: var(--surface);
   color: var(--ink);
   text-align: left;
-  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    transform 0.15s;
 }
 
 .summaryItem:hover {
@@ -1302,7 +1331,11 @@
   font-size: 12.5px;
   font-weight: 660;
   font-variant-numeric: tabular-nums;
-  transition: border-color 0.14s, background 0.14s, color 0.14s, transform 0.12s;
+  transition:
+    border-color 0.14s,
+    background 0.14s,
+    color 0.14s,
+    transform 0.12s;
 }
 
 .qGridBtn.answered {
@@ -1331,7 +1364,9 @@
 
 .qGridBtn.current {
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand);
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--brand);
   font-weight: 780;
 }
 
@@ -1340,7 +1375,7 @@
 }
 
 .qGridBtn.hasNote::after {
-  content: "";
+  content: '';
   position: absolute;
   top: 4px;
   right: 4px;
@@ -1351,7 +1386,7 @@
 }
 
 .qGridBtn.flagged::before {
-  content: "";
+  content: '';
   position: absolute;
   bottom: 4px;
   right: 4px;
@@ -1377,7 +1412,10 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .practiceTimerBtn:hover {
@@ -1411,7 +1449,10 @@
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 640;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .qActionBtn:hover {
@@ -1447,7 +1488,10 @@
 .kpTagChip.interactive {
   border: 1px solid var(--brand-border);
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, transform 0.12s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.12s;
 }
 
 .kpTagChip.interactive:hover,
@@ -1723,7 +1767,19 @@
   flex-wrap: wrap;
 }
 
-.drawerBackdrop { -webkit-backdrop-filter: blur(4px); }
-.lightbox img { max-width: 100%; max-height: calc(100vh - 96px); object-fit: contain; }
-.prevNoteHint button { min-height: 32px; }
-@media (pointer: coarse) { .prevNoteHint button { min-height: 44px; } }
+.drawerBackdrop {
+  -webkit-backdrop-filter: blur(4px);
+}
+.lightbox img {
+  max-width: 100%;
+  max-height: calc(100vh - 96px);
+  object-fit: contain;
+}
+.prevNoteHint button {
+  min-height: 32px;
+}
+@media (pointer: coarse) {
+  .prevNoteHint button {
+    min-height: 44px;
+  }
+}

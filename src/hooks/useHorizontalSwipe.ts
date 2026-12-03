@@ -3,8 +3,8 @@ import type { RefObject } from 'preact'
 import { evaluateHorizontalSwipe } from '../lib/swipe'
 
 function hasHorizontallyScrollableAncestor(el: EventTarget | null, boundary: HTMLElement): boolean {
-  let node: Element | null =
-    el instanceof Element ? el : el instanceof Node ? el.parentElement : null
+  let node: Element | null = el instanceof Element ? el : el instanceof Node ? el.parentElement : null
+
   while (node && node !== boundary) {
     if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 4) {
       const overflowX = window.getComputedStyle(node).overflowX
@@ -59,8 +59,7 @@ export function useHorizontalSwipe({
       }
       if ((window.visualViewport?.scale ?? 1) > 1.05) return
       const target = e.target
-      const targetElement =
-        target instanceof Element ? target : target instanceof Node ? target.parentElement : null
+      const targetElement = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
       if (
         targetElement &&
         (targetElement.closest('textarea, input, select, [role="dialog"]') ||
@@ -68,6 +67,7 @@ export function useHorizontalSwipe({
       ) {
         return
       }
+
       const selectedText = window.getSelection?.()?.toString().trim()
       if (selectedText) return
       stateRef.current = {

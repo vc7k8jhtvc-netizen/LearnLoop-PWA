@@ -1,15 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  filterSectionBlocksForSearch,
-  resolveExampleAnswerVisible,
-} from '../components/LectureDrawer'
-import {
-  getKnowledgePointCategory,
-  resolveQuestionLectureLink,
-  splitLectureExampleContent,
-} from '../lib/lectureLink'
+import { filterSectionBlocksForSearch, resolveExampleAnswerVisible } from '../components/LectureDrawer'
+import { getKnowledgePointCategory, resolveQuestionLectureLink, splitLectureExampleContent } from '../lib/lectureLink'
 import type { KnowledgePoint, LectureSection, Question, SubjectLecturePack, SubjectPack } from '../types'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
@@ -216,11 +209,7 @@ describe('lecture integration helpers', () => {
         { kind: 'text', page: 52, text: '其他一般说明。' },
       ],
     }
-    const res = filterSectionBlocksForSearch(
-      sec,
-      ['防火间距', '12m'],
-      '第18讲 防火间距\n第二篇 通用建筑防火',
-    )
+    const res = filterSectionBlocksForSearch(sec, ['防火间距', '12m'], '第18讲 防火间距\n第二篇 通用建筑防火')
     expect(res.hitCount).toBe(1)
     expect(res.visibleBlocks.map((b) => b.blk.text)).toEqual(['| 丙类厂房 | 12m |'])
   })
@@ -230,9 +219,7 @@ describe('lecture integration helpers', () => {
       ['fire_technical', 5],
       ['fire_comprehensive', 4],
     ] as const) {
-      const pack = JSON.parse(
-        fs.readFileSync(path.join(ROOT_DIR, `public/data/${code}.json`), 'utf-8'),
-      ) as SubjectPack
+      const pack = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, `public/data/${code}.json`), 'utf-8')) as SubjectPack
       const lecPack = JSON.parse(
         fs.readFileSync(path.join(ROOT_DIR, `public/data/${code}_lectures.json`), 'utf-8'),
       ) as SubjectLecturePack

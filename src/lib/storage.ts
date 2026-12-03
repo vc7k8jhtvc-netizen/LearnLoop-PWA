@@ -23,11 +23,7 @@ import {
   withDbRetry,
   writeLocalStorageRaw,
 } from './idbClient'
-import {
-  createEmptyProgress,
-  mergeProgress,
-  sanitizeProgressWithReport,
-} from './merge'
+import { createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from './merge'
 
 export { parseImportedBackupWithReport }
 
@@ -154,9 +150,7 @@ function cancelPendingProgressWrites(): void {
   }
 }
 
-export function subscribeProgressChanges(
-  onExternalChange: (kind: ProgressChangeKind) => void,
-): () => void {
+export function subscribeProgressChanges(onExternalChange: (kind: ProgressChangeKind) => void): () => void {
   const cleanups: Array<() => void> = []
   if (typeof BroadcastChannel !== 'undefined') {
     try {
@@ -283,10 +277,7 @@ async function idbPutProgressMerged(
                 mergedExternal = true
               }
             }
-            const finalRevision = Math.max(
-              existingUnwrapped ? existingUnwrapped.revision + 1 : 0,
-              minNextRev,
-            )
+            const finalRevision = Math.max(existingUnwrapped ? existingUnwrapped.revision + 1 : 0, minNextRev)
             const savedAt = Date.now()
             const envelope: StorageEnvelope<SyncableProgress> = {
               __v: 1,
@@ -360,9 +351,7 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
         ? obj.githubPath.trim()
         : DEFAULT_LOCAL_SETTINGS.githubPath,
     autoSyncOnSubmit:
-      typeof obj.autoSyncOnSubmit === 'boolean'
-        ? obj.autoSyncOnSubmit
-        : DEFAULT_LOCAL_SETTINGS.autoSyncOnSubmit,
+      typeof obj.autoSyncOnSubmit === 'boolean' ? obj.autoSyncOnSubmit : DEFAULT_LOCAL_SETTINGS.autoSyncOnSubmit,
     defaultMode,
     theme,
     ...(fontScale ? { fontScale } : {}),
@@ -416,7 +405,7 @@ export function buildSyncTargetBinding(
   if (
     !branch ||
     branch.includes('\\') ||
-    /[\x00-\x20\x7f~^:?*\[\]]/.test(branch) ||
+    /[\x00-\x20\x7f~^:?*[\]]/.test(branch) ||
     branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
   ) {
     return null
@@ -520,9 +509,7 @@ async function flushWriteQueue(): Promise<void> {
       }
       const entries = Array.from(pendingWrites.entries())
       pendingWrites.clear()
-      if (
-        entries.some(([k, b]) => k === PROGRESS_KEY && b[b.length - 1]?.value !== DELETE_SENTINEL)
-      ) {
+      if (entries.some(([k, b]) => k === PROGRESS_KEY && b[b.length - 1]?.value !== DELETE_SENTINEL)) {
         progressWriteInFlight = true
       }
       for (const [key, batch] of entries) {
@@ -605,16 +592,10 @@ async function flushWriteQueue(): Promise<void> {
           } else {
             if (!idbSaved) {
               const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
-              if (
-                existingLocal &&
-                (!hasApplied || existingLocal.revision > baseAppliedRev)
-              ) {
+              if (existingLocal && (!hasApplied || existingLocal.revision > baseAppliedRev)) {
                 const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
                 if (existingLocalProgress) {
-                  effectiveValue = mergeProgress(
-                    existingLocalProgress,
-                    effectiveValue as SyncableProgress,
-                  )
+                  effectiveValue = mergeProgress(existingLocalProgress, effectiveValue as SyncableProgress)
                   mergedExternal = true
                 }
                 revision = Math.max(existingLocal.revision + 1, revision)
@@ -623,9 +604,7 @@ async function flushWriteQueue(): Promise<void> {
             }
             const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
             const shouldWriteLocalMirror =
-              !idbSaved ||
-              (!pendingWrites.has(PROGRESS_KEY) &&
-                !(existingLocal && existingLocal.revision >= revision))
+              !idbSaved || (!pendingWrites.has(PROGRESS_KEY) && !(existingLocal && existingLocal.revision >= revision))
             if (shouldWriteLocalMirror) {
               attemptedLocalMirrorWrite = true
               const envelope: StorageEnvelope<unknown> = {
@@ -637,12 +616,7 @@ async function flushWriteQueue(): Promise<void> {
               localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
             }
             // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
-            if (
-              idbSaved &&
-              attemptedLocalMirrorWrite &&
-              !localSaved &&
-              typeof localStorage !== 'undefined'
-            ) {
+            if (idbSaved && attemptedLocalMirrorWrite && !localSaved && typeof localStorage !== 'undefined') {
               try {
                 localStorage.removeItem(PROGRESS_LOCAL_KEY)
               } catch {
@@ -695,8 +669,7 @@ async function flushWriteQueue(): Promise<void> {
               ? idbSaved || localSaved
               : key === PENDING_CLOUD_CLEAR_KEY
                 ? isDelete
-                  ? (idbSaved || idbUnavailable) &&
-                    (typeof localStorage === 'undefined' || localSaved)
+                  ? (idbSaved || idbUnavailable) && (typeof localStorage === 'undefined' || localSaved)
                   : idbSaved || localSaved
                 : key === SYNC_CREDS_KEY
                   ? isDelete
@@ -706,9 +679,7 @@ async function flushWriteQueue(): Promise<void> {
 
         if (!succeeded) {
           const detail =
-            idbError instanceof Error && idbError.message !== 'IndexedDB unavailable'
-              ? `：${idbError.message}`
-              : ''
+            idbError instanceof Error && idbError.message !== 'IndexedDB unavailable' ? `：${idbError.message}` : ''
           const err = new Error(
             key === SYNC_CREDS_KEY
               ? `当前浏览器环境不支持或禁止访问 IndexedDB，无法在本机持久化同步密钥${detail}`
@@ -834,10 +805,7 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
   let effectiveProgress = progress
   const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
   let nextRevision = bumpRevision(PROGRESS_KEY)
-  if (
-    existingLocal &&
-    (!hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)
-  ) {
+  if (existingLocal && (!hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)) {
     const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
     if (existingLocalProgress) {
       effectiveProgress = mergeProgress(existingLocalProgress, progress)
@@ -987,12 +955,9 @@ export async function loadSettings(): Promise<LocalSettings> {
     const unwrapped = unwrapEnvelope<Record<string, unknown>>(idbRaw)
     if (unwrapped) {
       const rawObj = unwrapped.data
-      const legacyToken =
-        rawObj && typeof rawObj.githubToken === 'string' ? rawObj.githubToken.trim() : ''
+      const legacyToken = rawObj && typeof rawObj.githubToken === 'string' ? rawObj.githubToken.trim() : ''
       const hasLegacySecrets =
-        rawObj &&
-        typeof rawObj === 'object' &&
-        ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
+        rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
 
       let migratedOk = true
       if (legacyToken) {
@@ -1029,11 +994,7 @@ export async function loadSettings(): Promise<LocalSettings> {
   if (prefsUnwrapped) {
     const rawObj = prefsUnwrapped.data
     const cleanLocal = sanitizeSettingsForStorage(rawObj)
-    if (
-      rawObj &&
-      typeof rawObj === 'object' &&
-      ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
-    ) {
+    if (rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)) {
       localNeedsScrub = true
     }
     candidates.push({
@@ -1098,14 +1059,9 @@ export async function exportRawStorageSnapshot(): Promise<string> {
   }
   const localProgress = readLocalStorageRaw(PROGRESS_LOCAL_KEY) ?? null
   const localUnwrapped = unwrapEnvelope<unknown>(localProgress)
-  const hasLocalProgressFallback = Boolean(
-    localUnwrapped && sanitizeProgressSnapshot(localUnwrapped.data),
-  )
+  const hasLocalProgressFallback = Boolean(localUnwrapped && sanitizeProgressSnapshot(localUnwrapped.data))
   if (idbProgressError && !hasLocalProgressFallback) {
-    const detail =
-      idbProgressError instanceof Error && idbProgressError.message
-        ? `：${idbProgressError.message}`
-        : ''
+    const detail = idbProgressError instanceof Error && idbProgressError.message ? `：${idbProgressError.message}` : ''
     throw new Error(`无法读取 IndexedDB 学习进度，且没有有效的本地镜像可备份${detail}`)
   }
 

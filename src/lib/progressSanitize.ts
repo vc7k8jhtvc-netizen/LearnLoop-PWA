@@ -20,6 +20,7 @@ export interface SanitizeReport {
   droppedSettledRuns: number
   droppedNotes: number
   droppedDeletedIds: number
+  droppedRestoredIds: number
   droppedStarred: number
 }
 
@@ -154,14 +155,11 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
     scopeKind: raw.scopeKind as RunScopeKind,
     ...(typeof raw.paperYear === 'string' && raw.paperYear ? { paperYear: raw.paperYear } : {}),
     ...(typeof raw.isFullPaper === 'boolean' ? { isFullPaper: raw.isFullPaper } : {}),
-    ...(typeof raw.shuffleQuestions === 'boolean'
-      ? { shuffleQuestions: raw.shuffleQuestions }
-      : {}),
+    ...(typeof raw.shuffleQuestions === 'boolean' ? { shuffleQuestions: raw.shuffleQuestions } : {}),
     ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
     ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs > 0 ? { elapsedMs: raw.elapsedMs } : {}),
-    ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0
-      ? { timerLimitSec: raw.timerLimitSec }
-      : {}),
+    ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0 ? { timerLimitSec: raw.timerLimitSec } : {}),
+
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     currentIndex: raw.currentIndex,
@@ -220,14 +218,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   ) {
     return null
   }
-  if (
-    !isOutcomeConsistentWithScore(
-      raw.outcome as QuestionOutcome,
-      selected.length,
-      raw.earnedScore,
-      raw.maxScore,
-    )
-  ) {
+  if (!isOutcomeConsistentWithScore(raw.outcome as QuestionOutcome, selected.length, raw.earnedScore, raw.maxScore)) {
     return null
   }
   if (typeof raw.note !== 'string') return null
@@ -238,9 +229,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     if (!Array.isArray(raw.acceptedAnswerSets) || !raw.acceptedAnswerSets.every(isStringArray)) {
       return null
     }
-    const cleanedSets = raw.acceptedAnswerSets
-      .map((s) => sanitizeOptionIds(s))
-      .filter((s) => s.length > 0)
+    const cleanedSets = raw.acceptedAnswerSets.map((s) => sanitizeOptionIds(s)).filter((s) => s.length > 0)
     if (cleanedSets.length > 0) {
       acceptedAnswerSets = cleanedSets
     }
@@ -251,6 +240,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     reviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
       ? raw.reviewNoteUpdatedAt
       : undefined
+
   const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
   return {
     questionId: raw.questionId as number,
@@ -359,14 +349,10 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     scopeKind: raw.scopeKind as RunScopeKind,
     ...(typeof raw.paperYear === 'string' && raw.paperYear ? { paperYear: raw.paperYear } : {}),
     ...(typeof raw.isFullPaper === 'boolean' ? { isFullPaper: raw.isFullPaper } : {}),
-    ...(typeof raw.shuffleQuestions === 'boolean'
-      ? { shuffleQuestions: raw.shuffleQuestions }
-      : {}),
+    ...(typeof raw.shuffleQuestions === 'boolean' ? { shuffleQuestions: raw.shuffleQuestions } : {}),
     ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
     ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs >= 0 ? { elapsedMs: raw.elapsedMs } : {}),
-    ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0
-      ? { timerLimitSec: raw.timerLimitSec }
-      : {}),
+    ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0 ? { timerLimitSec: raw.timerLimitSec } : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     items,
@@ -398,6 +384,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   let droppedSettledRuns = 0
   let droppedNotes = 0
   let droppedDeletedIds = 0
+  let droppedRestoredIds = 0
   let droppedStarred = 0
 
   const activeRuns: Record<string, ActiveRun> = {}
@@ -435,12 +422,30 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedDeletedIds += 1
   }
 
-  // Normalize cross-collection runId conflicts: deletedRunIds > settledRuns > activeRuns
-  for (const runId of Object.keys(deletedRunIds)) {
-    if (Object.prototype.hasOwnProperty.call(settledRuns, runId)) {
-      delete settledRuns[runId]
+  const restoredRunIds: Record<string, number> = {}
+  if (isPlainObject(raw.restoredRunIds)) {
+    for (const [key, val] of Object.entries(raw.restoredRunIds)) {
+      if (isSafeObjectKey(key) && isFiniteNum(val) && val >= 0) {
+        restoredRunIds[key] = val
+      } else {
+        droppedRestoredIds += 1
+      }
     }
-    if (Object.prototype.hasOwnProperty.call(activeRuns, runId)) {
+  } else if (raw.restoredRunIds !== undefined) {
+    droppedRestoredIds += 1
+  }
+
+  // Normalize runId conflicts by timestamp: a newer restoration can outrank an older
+  // deletion tombstone, while settled runs always outrank active drafts.
+  const runIdsWithDeletionOrRestore = new Set([...Object.keys(deletedRunIds), ...Object.keys(restoredRunIds)])
+  for (const runId of runIdsWithDeletionOrRestore) {
+    const deletedAt = getOwn(deletedRunIds, runId) ?? 0
+    const restoredAt = getOwn(restoredRunIds, runId) ?? 0
+    if (restoredAt <= deletedAt) {
+      delete settledRuns[runId]
+      delete activeRuns[runId]
+    } else {
+      // Restored history is settled-only; never let the marker revive an active draft.
       delete activeRuns[runId]
     }
   }
@@ -515,6 +520,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
       activeRuns,
       settledRuns,
       deletedRunIds,
+      ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
       questionNotes,
       ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
       ...(promptTemplate ? { promptTemplate } : {}),
@@ -523,6 +529,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedSettledRuns,
     droppedNotes,
     droppedDeletedIds,
+    droppedRestoredIds,
     droppedStarred,
   }
 }

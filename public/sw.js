@@ -165,10 +165,7 @@ async function precacheMediaAssets() {
       if (existing) continue
       try {
         const assetUrl = resolveAssetUrl(asset)
-        const res = await fetchWithTimeout(
-          new Request(assetUrl, { cache: 'reload' }),
-          MEDIA_PRECACHE_TIMEOUT_MS,
-        )
+        const res = await fetchWithTimeout(new Request(assetUrl, { cache: 'reload' }), MEDIA_PRECACHE_TIMEOUT_MS)
         if (!isCacheableResponse(res, assetUrl)) continue
         await mediaCache.put(asset, res)
       } catch {
@@ -180,11 +177,35 @@ async function precacheMediaAssets() {
   await Promise.all(Array.from({ length: workers }, () => worker()))
 }
 
+function shouldAutoPrecacheMedia() {
+  const connection = self.navigator && self.navigator.connection
+  const mobileUserAgent =
+    typeof self.navigator?.userAgent === 'string' && /Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator.userAgent)
+
+  // When the Network Information API is unavailable, keep mobile first visits light and
+  // let images populate on demand. Desktop/unknown environments retain full offline media.
+  if (!connection) return !mobileUserAgent
+  if (connection.saveData) return false
+  if (connection.type === 'cellular' || connection.type === 'none') return false
+  if (['slow-2g', '2g', '3g'].includes(connection.effectiveType)) return false
+  return true
+}
+
+async function maybePrecacheMediaAssets() {
+  if (!shouldAutoPrecacheMedia()) return
+  await precacheMediaAssets()
+}
+
 self.addEventListener('message', (event) => {
   const data = event.data
   if (!data || typeof data !== 'object') return
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting()
+  } else if (data.type === 'AUTO_PRECACHE_MEDIA') {
+    const p = maybePrecacheMediaAssets().catch(() => {})
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(p)
+    }
   } else if (data.type === 'PRECACHE_MEDIA') {
     const p = precacheMediaAssets().catch(() => {})
     if (typeof event.waitUntil === 'function') {
@@ -221,11 +242,7 @@ self.addEventListener('activate', (event) => {
         Promise.all(
           keys
             .filter(
-              (k) =>
-                k.startsWith(CACHE_PREFIX) &&
-                k !== CACHE_NAME &&
-                k !== DATA_CACHE_NAME &&
-                k !== MEDIA_CACHE_NAME,
+              (k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME && k !== MEDIA_CACHE_NAME,
             )
             .map((k) => caches.delete(k)),
         ),
@@ -282,9 +299,7 @@ self.addEventListener('fetch', (event) => {
             .then((res) => {
               if (isCacheableResponse(res, request.url)) {
                 const clone = res.clone()
-                event.waitUntil(
-                  cache.put(request, clone).then(() => trimMediaCache(cache)),
-                )
+                event.waitUntil(cache.put(request, clone).then(() => trimMediaCache(cache)))
               }
               return res
             })

@@ -6,10 +6,12 @@ import {
   inspectProgressStorageHealth,
   previewSettledRunArchive,
   pruneSettledRuns,
+  restoreHistoryArchive,
   selectRunsToArchive,
 } from '../lib/historyArchive'
 import { MAX_ENCRYPT_PLAINTEXT_BYTES, SYNC_PAYLOAD_WARN_BYTES } from '../lib/crypto'
-import { createEmptyProgress, mergeProgress, restoreProgressFromBackup } from '../lib/merge'
+import { createEmptyProgress, mergeProgress, restoreProgressFromBackup, sanitizeProgressWithReport } from '../lib/merge'
+
 import { parseImportedBackupWithReport } from '../lib/storage'
 import type { SettledRun, SyncableProgress } from '../types'
 
@@ -90,15 +92,16 @@ describe('historyArchive retention & size health', () => {
     progress.settledRuns.run_c = makeSettledRun('run_c', 50 * dayMs)
     progress.settledRuns.run_d = makeSettledRun('run_d', 150 * dayMs)
 
-    expect(
-      selectRunsToArchive(progress, { kind: 'keep_latest', keepCount: 2 }, now).map((r) => r.id),
-    ).toEqual(['run_a', 'run_b'])
+    expect(selectRunsToArchive(progress, { kind: 'keep_latest', keepCount: 2 }, now).map((r) => r.id)).toEqual([
+      'run_a',
+      'run_b',
+    ])
 
-    expect(
-      selectRunsToArchive(progress, { kind: 'older_than_days', maxAgeDays: 90 }, now).map(
-        (r) => r.id,
-      ),
-    ).toEqual(['run_a', 'run_b', 'run_c'])
+    expect(selectRunsToArchive(progress, { kind: 'older_than_days', maxAgeDays: 90 }, now).map((r) => r.id)).toEqual([
+      'run_a',
+      'run_b',
+      'run_c',
+    ])
   })
 
   it('builds a re-importable archive, tombstones pruned runs against cloud resurrection, and preserves activeRuns/notes/stars/promptTemplate', () => {
@@ -167,6 +170,26 @@ describe('historyArchive retention & size health', () => {
     expect(Object.keys(parsedReport.progress.settledRuns)).toEqual(['old_1', 'old_2'])
     expect(parsedReport.progress.questionNotes['903662']?.text).toBe('核心考点笔记')
 
+    // Explicit archive restore outranks the retained tombstones and remains visible after
+    // merging with a stale peer that only knows about the earlier deletion.
+    const restored = restoreHistoryArchive(result.prunedProgress, parsedReport.progress, 8000)
+    expect(restored.restoredCount).toBe(2)
+    expect(Object.keys(restored.progress.settledRuns).sort()).toEqual(['old_1', 'old_2', 'recent_3'])
+    expect(restored.progress.deletedRunIds.old_1).toBeGreaterThanOrEqual(6000)
+    expect(restored.progress.restoredRunIds?.old_1).toBeGreaterThan(restored.progress.deletedRunIds.old_1)
+    const sanitizedRestored = sanitizeProgressWithReport(restored.progress)
+    expect(sanitizedRestored.progress.settledRuns.old_1).toBeDefined()
+    expect(sanitizedRestored.droppedRestoredIds).toBe(0)
+    const mergedWithStaleTombstone = mergeProgress(result.prunedProgress, restored.progress)
+    expect(mergedWithStaleTombstone.settledRuns.old_1).toBeDefined()
+    expect(mergedWithStaleTombstone.settledRuns.old_2).toBeDefined()
+
+    // A later explicit deletion still wins over an earlier restoration.
+    const deletedAgain = pruneSettledRuns(restored.progress, ['old_1'], 9000)
+    const mergedAfterNewDeletion = mergeProgress(restored.progress, deletedAgain.progress)
+    expect(mergedAfterNewDeletion.settledRuns.old_1).toBeUndefined()
+    expect(mergedAfterNewDeletion.settledRuns.old_2).toBeDefined()
+
     // Pruning non-existent IDs is a safe no-op
     const noop = pruneSettledRuns(progress, ['missing_run'], 7000)
     expect(noop.prunedCount).toBe(0)
@@ -197,9 +220,7 @@ describe('historyArchive retention & size health', () => {
     expect(mergeProgress(current, archived).settledRuns.old_1).toBeUndefined()
 
     const restored = restoreProgressFromBackup(current, archived, 10_000)
-    const restoredId = Object.keys(restored.progress.settledRuns).find((id) =>
-      id.startsWith('old_1-restored-10000'),
-    )
+    const restoredId = Object.keys(restored.progress.settledRuns).find((id) => id.startsWith('old_1-restored-10000'))
     expect(restoredId).toBeTruthy()
     expect(restored.progress.settledRuns[restoredId!]?.id).toBe(restoredId)
     expect(restored.restoredSettledCount).toBe(1)
@@ -214,5 +235,4 @@ describe('historyArchive retention & size health', () => {
     expect(repeated.skippedNoteCount).toBeGreaterThanOrEqual(1)
     expect(repeated.skippedStarredCount).toBeGreaterThanOrEqual(1)
   })
-
 })

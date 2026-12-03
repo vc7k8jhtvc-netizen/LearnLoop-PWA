@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { collectPracticeReviewEntries } from '../components/practice/practiceReviewHelper'
-import {
-  PROMPT_PRESETS,
-  buildReviewPrompt,
-  buildSettledReviewEntry,
-  sliceReviewBatch,
-} from '../lib/prompt'
+import { PROMPT_PRESETS, buildReviewPrompt, buildSettledReviewEntry, sliceReviewBatch } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem, SettledRun } from '../types'
 
@@ -467,9 +462,7 @@ describe('buildReviewPrompt', () => {
       ],
       kpById,
     })
-    expect(prompt).toContain(
-      '第29讲 防火分隔构件（设施）（二）（P93–P101 · 定位 P95「三、防火门、防火窗」）',
-    )
+    expect(prompt).toContain('第29讲 防火分隔构件（设施）（二）（P93–P101 · 定位 P95「三、防火门、防火窗」）')
   })
 
   it('uses the explicit entry count when cross-subject review batches provide their own question blocks', () => {
@@ -484,5 +477,4 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('共 12 题')
     expect(prompt).not.toContain('共 0 题')
   })
-
 })

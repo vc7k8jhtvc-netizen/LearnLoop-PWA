@@ -168,9 +168,7 @@ describe('packLoader validation and integrity recovery', () => {
       'fetch',
       vi.fn(async () => new Response(staleText, { status: 200 })),
     )
-    await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(
-      /完整性校验失败/,
-    )
+    await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(/完整性校验失败/)
   })
 
   it('evicts DATA_CACHE_NAME and notifies SW controller on SHA mismatch even when cachedBuf is null', async () => {
@@ -221,9 +219,7 @@ describe('packLoader validation and integrity recovery', () => {
     )
 
     await loadManifest()
-    await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(
-      /完整性校验失败/,
-    )
+    await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(/完整性校验失败/)
 
     const expectedFullUrl = 'https://example.github.io/LearnLoop-PWA/data/fire_technical.json'
     expect(cacheDelete).toHaveBeenCalledWith(expectedFullUrl, { ignoreVary: true })
@@ -277,12 +273,8 @@ describe('packLoader validation and integrity recovery', () => {
     safePack.questions[0].explanationImagePaths = ['data/images/fire_technical/1_exp.webp']
     safePack.questions[0].options[0].imagePath = 'data/images/fire_technical/opt_a.webp'
     const validated = validateSubjectPack(safePack)
-    expect(validated.questions[0].imagePaths).toEqual([
-      './data/images/fire_technical/1.webp',
-    ])
-    expect(validated.questions[0].explanationImagePaths).toEqual([
-      'data/images/fire_technical/1_exp.webp',
-    ])
+    expect(validated.questions[0].imagePaths).toEqual(['./data/images/fire_technical/1.webp'])
+    expect(validated.questions[0].explanationImagePaths).toEqual(['data/images/fire_technical/1_exp.webp'])
 
     for (const badPath of [
       'https://evil.example/img.png',
@@ -438,5 +430,4 @@ describe('packLoader validation and integrity recovery', () => {
     expect(manifest.subjects[0].code).toBe('fire_technical')
     expect(calls).toEqual(['no-cache', 'reload'])
   })
-
 })

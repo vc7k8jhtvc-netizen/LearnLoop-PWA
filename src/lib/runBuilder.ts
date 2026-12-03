@@ -127,16 +127,12 @@ export function buildSettledRunFromActive(
   }
 
   const resolvedElapsedMs =
-    typeof opts?.finalElapsedMs === 'number' &&
-    Number.isFinite(opts.finalElapsedMs) &&
-    opts.finalElapsedMs >= 0
+    typeof opts?.finalElapsedMs === 'number' && Number.isFinite(opts.finalElapsedMs) && opts.finalElapsedMs >= 0
       ? Math.max(active.elapsedMs ?? 0, Math.round(opts.finalElapsedMs))
       : active.elapsedMs
 
   const subtitle =
-    missingQuestionIds.length > 0
-      ? normalizeSubtitleQuestionCount(active.subtitle, items.length)
-      : active.subtitle
+    missingQuestionIds.length > 0 ? normalizeSubtitleQuestionCount(active.subtitle, items.length) : active.subtitle
 
   return {
     missingQuestionIds,
@@ -150,9 +146,7 @@ export function buildSettledRunFromActive(
       ...(active.isFullPaper !== undefined ? { isFullPaper: active.isFullPaper } : {}),
       ...(active.shuffleQuestions ? { shuffleQuestions: true } : {}),
       ...(active.shuffleOptions ? { shuffleOptions: true } : {}),
-      ...(resolvedElapsedMs !== undefined && resolvedElapsedMs > 0
-        ? { elapsedMs: resolvedElapsedMs }
-        : {}),
+      ...(resolvedElapsedMs !== undefined && resolvedElapsedMs > 0 ? { elapsedMs: resolvedElapsedMs } : {}),
       ...(active.timerLimitSec ? { timerLimitSec: active.timerLimitSec } : {}),
       mode: active.mode,
       questionIds: items.map((it) => it.questionId),

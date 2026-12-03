@@ -2,11 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { splitLectureExampleContent } from '../lib/lectureLink'
 import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
-import {
-  splitHighlightSegments,
-  tokenizeSearchQuery,
-  type LectureSearchScope,
-} from '../lib/search'
+import { splitHighlightSegments, tokenizeSearchQuery, type LectureSearchScope } from '../lib/search'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
@@ -150,9 +146,7 @@ export function filterSectionBlocksForSearch(
     }
     return (
       searchTokens.some((t) => lower.includes(t)) &&
-      searchTokens.every(
-        (t) => lower.includes(t) || lowerTitle.includes(t) || lectureContextLower.includes(t),
-      )
+      searchTokens.every((t) => lower.includes(t) || lowerTitle.includes(t) || lectureContextLower.includes(t))
     )
   })
   const matchedBlockCount = blockMatches.filter(Boolean).length
@@ -283,20 +277,15 @@ export function LectureDrawer({
     return lecturePack.lectures.findIndex((l) => l.kpId === activeKpId)
   }, [lecturePack, activeKpId])
 
-  const lecture: LectureEntry | null =
-    lecturePack && lectureIndex >= 0 ? lecturePack.lectures[lectureIndex] : null
+  const lecture: LectureEntry | null = lecturePack && lectureIndex >= 0 ? lecturePack.lectures[lectureIndex] : null
 
-  const prevLecture =
-    lecturePack && lectureIndex > 0 ? lecturePack.lectures[lectureIndex - 1] : null
+  const prevLecture = lecturePack && lectureIndex > 0 ? lecturePack.lectures[lectureIndex - 1] : null
   const nextLecture =
     lecturePack && lectureIndex >= 0 && lectureIndex < lecturePack.lectures.length - 1
       ? lecturePack.lectures[lectureIndex + 1]
       : null
 
-  const currentKp = useMemo(
-    () => pack?.knowledgePoints.find((kp) => kp.id === activeKpId) ?? null,
-    [pack, activeKpId],
-  )
+  const currentKp = useMemo(() => pack?.knowledgePoints.find((kp) => kp.id === activeKpId) ?? null, [pack, activeKpId])
 
   const kpQuestionCount = useMemo(() => {
     if (!pack) return 0
@@ -304,10 +293,7 @@ export function LectureDrawer({
   }, [pack, activeKpId])
 
   const questionMetaById = useMemo(() => {
-    const map = new Map<
-      number,
-      { canonicalId: number; year: string; questionNo: number; isolated: boolean }
-    >()
+    const map = new Map<number, { canonicalId: number; year: string; questionNo: number; isolated: boolean }>()
     if (!pack) return map
     for (const q of pack.questions) {
       map.set(q.id, {
@@ -350,12 +336,7 @@ export function LectureDrawer({
     if (!lecture) return []
     return lecture.sections.map((sec) => ({
       sec,
-      ...filterSectionBlocksForSearch(
-        sec,
-        searchTokens,
-        lectureContextLower,
-        request.initialSearchScope,
-      ),
+      ...filterSectionBlocksForSearch(sec, searchTokens, lectureContextLower, request.initialSearchScope),
     }))
   }, [lecture, searchTokens, lectureContextLower, request.initialSearchScope])
 
@@ -378,18 +359,15 @@ export function LectureDrawer({
 
     const container = bodyRef.current
     const targetedSection = request.targetSectionId
-      ? container.querySelector<HTMLElement>(
-          `[data-lecture-sec="${escapeAttrValue(request.targetSectionId)}"]`,
-        ) ?? null
+      ? (container.querySelector<HTMLElement>(`[data-lecture-sec="${escapeAttrValue(request.targetSectionId)}"]`) ??
+        null)
       : null
     const targetEl =
       (request.highlightQuestionId
         ? container.querySelector<HTMLElement>(`[data-linked-qid="${request.highlightQuestionId}"]`)
         : null) ??
       (request.targetPage
-        ? (targetedSection?.querySelector<HTMLElement>(
-            `[data-lecture-page="${request.targetPage}"]`,
-          ) ??
+        ? (targetedSection?.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`) ??
           container.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`))
         : null) ??
       targetedSection
@@ -422,10 +400,8 @@ export function LectureDrawer({
 
   function scrollToSection(sectionId: string) {
     const findSection = () =>
-      bodyRef.current?.querySelector<HTMLElement>(
-        `[data-lecture-sec="${escapeAttrValue(sectionId)}"]`,
-      ) ?? null
-    let el = findSection()
+      bodyRef.current?.querySelector<HTMLElement>(`[data-lecture-sec="${escapeAttrValue(sectionId)}"]`) ?? null
+    const el = findSection()
     if (!el && searchTokens.length > 0) {
       setSearchQuery('')
       requestAnimationFrame(() => {
@@ -436,6 +412,7 @@ export function LectureDrawer({
       })
       return
     }
+
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ block: 'start', behavior: 'smooth' })
     }
@@ -456,13 +433,7 @@ export function LectureDrawer({
     setReloadNonce((n) => n + 1)
   }
 
-  function renderBlock(
-    blk: LectureBlock,
-    secId: string,
-    bIdx: number,
-    showPageBadge: boolean,
-    isSearchMatch: boolean,
-  ) {
+  function renderBlock(blk: LectureBlock, secId: string, bIdx: number, showPageBadge: boolean, isSearchMatch: boolean) {
     const blkKey = `${secId}-${bIdx}`
     const isLinkedMatch = Boolean(
       isTargetLecture && request.highlightQuestionId && blk.linkedQuestionId === request.highlightQuestionId,
@@ -473,11 +444,7 @@ export function LectureDrawer({
 
     if (blk.kind === 'heading') {
       return (
-        <h4
-          key={blkKey}
-          className="lectureSubHeading"
-          data-lecture-page={showPageBadge ? blk.page : undefined}
-        >
+        <h4 key={blkKey} className="lectureSubHeading" data-lecture-page={showPageBadge ? blk.page : undefined}>
           {renderHighlighted(blk.text, searchTokens)}
         </h4>
       )
@@ -503,11 +470,7 @@ export function LectureDrawer({
           data-lecture-page={showPageBadge ? blk.page : undefined}
         >
           {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}
-          <ExplanationText
-            text={blk.text}
-            highlightTokens={searchTokens}
-            maskTableNumbers={maskTableNumbers}
-          />
+          <ExplanationText text={blk.text} highlightTokens={searchTokens} maskTableNumbers={maskTableNumbers} />
         </div>
       )
     }
@@ -524,16 +487,10 @@ export function LectureDrawer({
       const qMeta = blk.linkedQuestionId ? questionMetaById.get(blk.linkedQuestionId) : undefined
       const qStat = qMeta ? stats?.get(qMeta.canonicalId) : undefined
       const canPracticeLinked = Boolean(
-        blk.linkedQuestionId &&
-          qMeta &&
-          !qMeta.isolated &&
-          onStartQuestionPractice &&
-          !isLinkedMatch,
+        blk.linkedQuestionId && qMeta && !qMeta.isolated && onStartQuestionPractice && !isLinkedMatch,
       )
       const answerSearchHit = Boolean(
-        answer &&
-          searchTokens.length > 0 &&
-          searchTokens.some((tok) => answer.toLowerCase().includes(tok)),
+        answer && searchTokens.length > 0 && searchTokens.some((tok) => answer.toLowerCase().includes(tok)),
       )
       const answerVisible = resolveExampleAnswerVisible({
         key: blkKey,
@@ -576,14 +533,10 @@ export function LectureDrawer({
                 {isLinkedMatch ? '本题原题' : qMeta ? `题库 ${qMeta.year} #${qMeta.questionNo}` : '随堂例题'}
               </span>
               {linkedStatusLabel && (
-                <span className={`lectureExampleStatus ${linkedStatusTone}`}>
-                  {linkedStatusLabel}
-                </span>
+                <span className={`lectureExampleStatus ${linkedStatusTone}`}>{linkedStatusLabel}</span>
               )}
               <span className="lectureExamplePage">P{blk.page}</span>
-              <span className="lectureExampleStem">
-                {renderHighlighted(stem, searchTokens)}
-              </span>
+              <span className="lectureExampleStem">{renderHighlighted(stem, searchTokens)}</span>
             </span>
             <ChevronDownIcon size={15} className={`lectureExampleChevron${expanded ? ' open' : ''}`} />
           </button>
@@ -591,9 +544,7 @@ export function LectureDrawer({
             <div className="lectureExampleBody">
               {body && <p className="lectureExampleText">{renderHighlighted(body, searchTokens)}</p>}
               {answer && answerVisible && (
-                <div className="lectureExampleAnswerBox">
-                  {renderHighlighted(answer, searchTokens)}
-                </div>
+                <div className="lectureExampleAnswerBox">{renderHighlighted(answer, searchTokens)}</div>
               )}
               {(answer || canPracticeLinked) && (
                 <div className="lectureExampleBodyFoot">
@@ -794,11 +745,7 @@ export function LectureDrawer({
           ) : searchTokens.length > 0 && searchHitCount === 0 && !lectureMetaMatched ? (
             <div className="lectureEmptyState">
               <p>本讲内未找到包含「{searchQuery.trim()}」的段落，请尝试其他关键词。</p>
-              <button
-                type="button"
-                className="btn sm soft"
-                onClick={() => setSearchQuery('')}
-              >
+              <button type="button" className="btn sm soft" onClick={() => setSearchQuery('')}>
                 查看本讲全文
               </button>
             </div>
@@ -807,11 +754,7 @@ export function LectureDrawer({
               {maskTableNumbers && tableCount > 0 && (
                 <div className="lectureClozeBanner" role="status">
                   <span>数字挖空背诵已开启：点击表格中的「···」逐个揭晓规范数值</span>
-                  <button
-                    type="button"
-                    className="lectureSearchShowAllBtn"
-                    onClick={() => setMaskTableNumbers(false)}
-                  >
+                  <button type="button" className="lectureSearchShowAllBtn" onClick={() => setMaskTableNumbers(false)}>
                     显示全部数字
                   </button>
                 </div>
@@ -827,11 +770,7 @@ export function LectureDrawer({
                       <>本讲标题/大纲命中关键词，已展示全文</>
                     )}
                   </span>
-                  <button
-                    type="button"
-                    className="lectureSearchShowAllBtn"
-                    onClick={() => setSearchQuery('')}
-                  >
+                  <button type="button" className="lectureSearchShowAllBtn" onClick={() => setSearchQuery('')}>
                     显示本讲全文
                   </button>
                 </div>
@@ -848,12 +787,7 @@ export function LectureDrawer({
                   }))
                 : filteredSections
               ).map(({ sec, sectionTitleHit, visibleBlocks }) => {
-                if (
-                  searchTokens.length > 0 &&
-                  searchHitCount > 0 &&
-                  visibleBlocks.length === 0 &&
-                  !sectionTitleHit
-                ) {
+                if (searchTokens.length > 0 && searchHitCount > 0 && visibleBlocks.length === 0 && !sectionTitleHit) {
                   return null
                 }
                 const isTargetedSec = isTargetLecture && request.targetSectionId === sec.id
@@ -871,13 +805,9 @@ export function LectureDrawer({
                     data-lecture-sec={sec.id}
                   >
                     <div className="lectureSectionHead">
-                      <h3 className="lectureSectionTitle">
-                        {renderHighlighted(sec.title, searchTokens)}
-                      </h3>
+                      <h3 className="lectureSectionTitle">{renderHighlighted(sec.title, searchTokens)}</h3>
                       <span className="lectureSectionPages">
-                        {sec.pageEnd !== sec.pageStart
-                          ? `P${sec.pageStart}–P${sec.pageEnd}`
-                          : `P${sec.pageStart}`}
+                        {sec.pageEnd !== sec.pageStart ? `P${sec.pageStart}–P${sec.pageEnd}` : `P${sec.pageStart}`}
                       </span>
                     </div>
                     <div className="lectureSectionContent">{renderedBlocks}</div>

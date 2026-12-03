@@ -32,14 +32,7 @@ function Svg({
 
 export function BrandLogoIcon({ size = 22, className }: IconProps) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 28 28"
-      fill="none"
-      className={className}
-      aria-hidden="true"
-    >
+    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
       <path
         d="M5.5 7.5C5.5 6.4 6.4 5.5 7.5 5.5H12C13.1 5.5 14 6.4 14 7.5V21.5C14 20.4 13.1 19.5 12 19.5H7.5C6.4 19.5 5.5 18.6 5.5 17.5V7.5Z"
         stroke="currentColor"
@@ -371,25 +364,16 @@ export function TargetIcon(p: IconProps) {
   )
 }
 
-export function FlagIcon({
-  filled = false,
-  ...p
-}: IconProps & { filled?: boolean }) {
+export function FlagIcon({ filled = false, ...p }: IconProps & { filled?: boolean }) {
   return (
     <Svg {...p}>
-      <path
-        d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"
-        fill={filled ? 'currentColor' : 'none'}
-      />
+      <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" fill={filled ? 'currentColor' : 'none'} />
       <line x1="4" y1="22" x2="4" y2="15" />
     </Svg>
   )
 }
 
-export function StarIcon({
-  filled = false,
-  ...p
-}: IconProps & { filled?: boolean }) {
+export function StarIcon({ filled = false, ...p }: IconProps & { filled?: boolean }) {
   return (
     <Svg {...p}>
       <polygon

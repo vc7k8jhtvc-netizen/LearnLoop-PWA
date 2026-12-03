@@ -11,7 +11,7 @@
 }
 
 .learningHeroCard::before {
-  content: "";
+  content: '';
   position: absolute;
   top: 10px;
   left: 18px;
@@ -117,7 +117,10 @@
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 600;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .heroPrefsTrigger svg {
@@ -163,7 +166,9 @@
   border-radius: 10px;
   background: var(--surface-soft-subtle);
   text-align: left;
-  transition: background 0.15s, transform 0.12s;
+  transition:
+    background 0.15s,
+    transform 0.12s;
 }
 
 .heroStatBox.clickable:hover {
@@ -273,7 +278,9 @@
   font-size: 13px;
   font-weight: 620;
   box-shadow: var(--shadow-xs);
-  transition: border-color 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
 }
 
 .extraResumeAction {
@@ -376,7 +383,7 @@
   background: rgba(74, 52, 28, 0.1);
 }
 
-:root[data-theme="dark"] .resumeProgressWrap .miniTrack {
+:root[data-theme='dark'] .resumeProgressWrap .miniTrack {
   background: rgba(255, 240, 215, 0.1);
 }
 
@@ -417,7 +424,10 @@
   letter-spacing: 0.03em;
   color: var(--muted);
   white-space: nowrap;
-  transition: background 0.16s, color 0.16s, box-shadow 0.16s;
+  transition:
+    background 0.16s,
+    color 0.16s,
+    box-shadow 0.16s;
 }
 
 .scopeSegBtn.active {
@@ -651,7 +661,9 @@
   color: var(--ink);
   font-size: 14px;
   box-shadow: var(--shadow-xs);
-  transition: border-color 0.16s, box-shadow 0.16s;
+  transition:
+    border-color 0.16s,
+    box-shadow 0.16s;
 }
 
 .searchInput:focus {
@@ -746,7 +758,10 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-xs);
-  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s;
 }
 
 .kpRow.selected {
@@ -775,7 +790,10 @@
   place-items: center;
   flex-shrink: 0;
   color: transparent;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .kpRow.selected .kpCheck {
@@ -960,7 +978,6 @@
   color: var(--omission);
 }
 
-
 /* Mock Exam Compact Strip, Wrong Bank Sub-filters, Cross-Subject Search & Batch Actions */
 .mockExamCard {
   margin-top: 14px;
@@ -1030,7 +1047,10 @@
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 600;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .bankSubChip.active {
@@ -1158,7 +1178,6 @@
   justify-content: center;
 }
 
-
 /* ══════════════════════════════════════════════════════════════
  * PRACTICE WORKSPACE (IMMERSIVE STUDY MODE)
  * ══════════════════════════════════════════════════════════════ */
@@ -1203,7 +1222,9 @@
   font-size: 13.5px;
   font-weight: 620;
   color: var(--ink-secondary);
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .practiceBarTitle {
@@ -1261,7 +1282,7 @@
   padding: 18px max(14px, var(--safe-right)) calc(146px + var(--safe-bottom)) max(14px, var(--safe-left));
 }
 
-.practiceShell[data-keyboard-open="true"] .practiceWorkspace {
+.practiceShell[data-keyboard-open='true'] .practiceWorkspace {
   padding-bottom: calc(28px + var(--safe-bottom));
 }
 
@@ -1284,14 +1305,38 @@
   background: var(--surface-soft);
   color: var(--ink-secondary);
 }
-.kpMetaChip.adaptive.weak { color: var(--wrong); border-color: var(--wrong-border); }
-.kpMetaChip.adaptive.due { color: var(--seal); border-color: var(--brand-border); }
-.kpMetaChip.adaptive.coverage { color: var(--ink-secondary); }
-.searchInput, .archivePolicySelect { border-color: var(--input-border); }
+.kpMetaChip.adaptive.weak {
+  color: var(--wrong);
+  border-color: var(--wrong-border);
+}
+.kpMetaChip.adaptive.due {
+  color: var(--seal);
+  border-color: var(--brand-border);
+}
+.kpMetaChip.adaptive.coverage {
+  color: var(--ink-secondary);
+}
+.searchInput,
+.archivePolicySelect {
+  border-color: var(--input-border);
+}
 @media (max-width: 480px) {
-  .practiceBarInner { height: 54px; gap: 6px; padding-inline: 10px; }
-  .practiceBackBtn span { display: none; }
-  .practiceBackBtn { padding: 0 6px; }
-  .practiceBarRight { gap: 4px; }
-  .practiceBarRight .iconToolBtn.sm { width: 40px; height: 44px; }
+  .practiceBarInner {
+    height: 54px;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .practiceBackBtn span {
+    display: none;
+  }
+  .practiceBackBtn {
+    padding: 0 6px;
+  }
+  .practiceBarRight {
+    gap: 4px;
+  }
+  .practiceBarRight .iconToolBtn.sm {
+    width: 40px;
+    height: 44px;
+  }
 }

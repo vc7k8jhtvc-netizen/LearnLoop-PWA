@@ -1,17 +1,8 @@
 import { getPrimaryKnowledgePointId } from './adaptive'
-import {
-  buildCanonicalMistakeAnnotations,
-  formatMistakeAnnotation,
-} from './mistakeAnnotations'
+import { buildCanonicalMistakeAnnotations, formatMistakeAnnotation } from './mistakeAnnotations'
 import { formatCorrectAnswer } from './scoring'
 import { buildSubjectStats } from './stats'
-import type {
-  KnowledgePoint,
-  ManifestSubject,
-  Question,
-  SubjectPack,
-  SyncableProgress,
-} from '../types'
+import type { KnowledgePoint, ManifestSubject, Question, SubjectPack, SyncableProgress } from '../types'
 
 export type HandbookScope = 'notes' | 'wrong_and_notes'
 
@@ -52,9 +43,7 @@ export function buildNotesMarkdownHandbook(opts: {
   nowMs?: number
 }): HandbookExportResult {
   const { subjects, packs, progress, scope, subjectCode, nowMs = Date.now() } = opts
-  const targetSubjects = subjects.filter(
-    (s) => (!subjectCode || s.code === subjectCode) && Boolean(packs[s.code]),
-  )
+  const targetSubjects = subjects.filter((s) => (!subjectCode || s.code === subjectCode) && Boolean(packs[s.code]))
 
   const sections: string[] = []
   let questionCount = 0
@@ -128,8 +117,7 @@ export function buildNotesMarkdownHandbook(opts: {
 
         if (hasReviewRecord) {
           const at =
-            typeof item.reviewNoteUpdatedAt === 'number' &&
-            Number.isFinite(item.reviewNoteUpdatedAt)
+            typeof item.reviewNoteUpdatedAt === 'number' && Number.isFinite(item.reviewNoteUpdatedAt)
               ? item.reviewNoteUpdatedAt
               : run.settledAt
           if (!entry.reviewNote || at >= entry.reviewNote.at) {
@@ -162,9 +150,8 @@ export function buildNotesMarkdownHandbook(opts: {
 
       const agg = aggregatedByCanonical.get(q.canonicalId)
       const indexedQuestionNote = progress.questionNotes[String(q.canonicalId)]?.text?.trim() || ''
-      const firstNote =
-        agg?.firstNote?.text ||
-        (!agg?.reviewNote ? indexedQuestionNote : '')
+      const firstNote = agg?.firstNote?.text || (!agg?.reviewNote ? indexedQuestionNote : '')
+
       const reviewNote = agg?.reviewNote?.text ?? ''
       const activeAnn = mistakeAnnotationsByCanonical.get(q.canonicalId)
       const mistakeAnnotationText = activeAnn ? formatMistakeAnnotation(activeAnn).trim() : ''
@@ -177,7 +164,7 @@ export function buildNotesMarkdownHandbook(opts: {
       if (!include) continue
 
       const primaryKpId = getPrimaryKnowledgePointId(pack, q, kpById)
-      const kp = primaryKpId !== undefined ? kpById.get(primaryKpId) ?? null : null
+      const kp = primaryKpId !== undefined ? (kpById.get(primaryKpId) ?? null) : null
       const groupLabel = kp?.group || '其他专题'
       const statusLabel =
         st?.latestOutcome === 'wrong'
@@ -283,10 +270,7 @@ export function buildNotesMarkdownHandbook(opts: {
     '',
   ].join('\n')
 
-  const body =
-    sections.length > 0
-      ? sections.join('\n')
-      : '_当前范围内暂无符合条件的笔记或错题记录。_\n'
+  const body = sections.length > 0 ? sections.join('\n') : '_当前范围内暂无符合条件的笔记或错题记录。_\n'
 
   return {
     markdown: `${header}${body}`,

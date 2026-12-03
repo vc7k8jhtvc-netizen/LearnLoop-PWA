@@ -11,6 +11,7 @@ import {
   hashPassphraseForCache,
   isEncryptedEnvelope,
   isValidSyncPassphrase,
+  normalizeSyncPassphrase,
 } from './crypto'
 import {
   type ClearProgressOptions,
@@ -43,9 +44,7 @@ export interface SyncOptions {
 export class RemotePlaintextError extends Error {
   readonly code = 'REMOTE_PLAINTEXT_REJECTED'
   constructor() {
-    super(
-      '远端同步文件为未加密明文，已拒绝自动合并以防篡改；如确需迁移历史明文进度，请手动确认迁移',
-    )
+    super('远端同步文件为未加密明文，已拒绝自动合并以防篡改；如确需迁移历史明文进度，请手动确认迁移')
     this.name = 'RemotePlaintextError'
   }
 }
@@ -55,10 +54,7 @@ export class GitHubSyncError extends Error {
   readonly retryable: boolean
   readonly retryAfterMs?: number
 
-  constructor(
-    message: string,
-    opts: { status?: number; retryable: boolean; retryAfterMs?: number },
-  ) {
+  constructor(message: string, opts: { status?: number; retryable: boolean; retryAfterMs?: number }) {
     super(message)
     this.name = 'GitHubSyncError'
     this.status = opts.status
@@ -234,11 +230,7 @@ function promotePostClearLocalRecords(
 const API_BASE = 'https://api.github.com'
 const FETCH_TIMEOUT_MS = 20_000
 
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs = FETCH_TIMEOUT_MS,
-): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
   if (typeof AbortController === 'undefined') {
     return fetch(url, init)
   }
@@ -283,11 +275,7 @@ function authHeaders(token: string): Record<string, string> {
   }
 }
 
-function validateSyncConfig(
-  settings: LocalSettings,
-  credentials: SyncCredentials,
-  requirePassphrase: boolean,
-): void {
+function validateSyncConfig(settings: LocalSettings, credentials: SyncCredentials, requirePassphrase: boolean): void {
   const owner = settings.githubOwner.trim()
   const repo = settings.githubRepo.trim()
   const branch = settings.githubBranch.trim()
@@ -305,7 +293,7 @@ function validateSyncConfig(
   }
   if (
     branch.includes('\\') ||
-    /[\x00-\x20\x7f~^:?*\[\]]/.test(branch) ||
+    /[\x00-\x20\x7f~^:?*[\]]/.test(branch) ||
     branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
   ) {
     throw new GitHubSyncError('GitHub 分支名包含非法路径字符', { retryable: false })
@@ -377,16 +365,16 @@ function createGitHubHttpError(
         retryAfterMs,
       })
     }
-    return new GitHubSyncError(
-      '权限不足：请确认 Token 已授予该仓库 Contents 的 Read and write 权限（HTTP 403）',
-      { status, retryable: false },
-    )
+    return new GitHubSyncError('权限不足：请确认 Token 已授予该仓库 Contents 的 Read and write 权限（HTTP 403）', {
+      status,
+      retryable: false,
+    })
   }
   if (status === 404) {
-    return new GitHubSyncError(
-      '未找到目标仓库或分支，请确认仓库名、分支名及 Token 授权范围（HTTP 404）',
-      { status, retryable: false },
-    )
+    return new GitHubSyncError('未找到目标仓库或分支，请确认仓库名、分支名及 Token 授权范围（HTTP 404）', {
+      status,
+      retryable: false,
+    })
   }
   if (status === 409) {
     return new GitHubSyncError('远端同步冲突，请重试（HTTP 409）', {
@@ -401,14 +389,11 @@ function createGitHubHttpError(
       retryAfterMs,
     })
   }
-  return new GitHubSyncError(
-    `GitHub API 请求失败（HTTP ${status}）${detail ? `：${detail}` : ''}`,
-    {
-      status,
-      retryable: status >= 500,
-      retryAfterMs,
-    },
-  )
+  return new GitHubSyncError(`GitHub API 请求失败（HTTP ${status}）${detail ? `：${detail}` : ''}`, {
+    status,
+    retryable: status >= 500,
+    retryAfterMs,
+  })
 }
 
 async function fetchRemoteProgress(
@@ -464,19 +449,16 @@ async function fetchRemoteProgress(
     if (getMatchingRemoteCache(cacheKey)) {
       remoteCache = null
     }
-    const refRes = await fetchWithTimeout(
-      `${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`,
-      {
-        method: 'GET',
-        headers: authHeaders(credentials.githubToken),
-        cache: 'no-store',
-      },
-    )
+    const refRes = await fetchWithTimeout(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`, {
+      method: 'GET',
+      headers: authHeaders(credentials.githubToken),
+      cache: 'no-store',
+    })
     if (refRes.status === 404) {
-      throw new GitHubSyncError(
-        `远端仓库不存在分支 "${rawBranch}"，请先创建该分支或检查分支名`,
-        { status: 404, retryable: false },
-      )
+      throw new GitHubSyncError(`远端仓库不存在分支 "${rawBranch}"，请先创建该分支或检查分支名`, {
+        status: 404,
+        retryable: false,
+      })
     }
     if (!refRes.ok) {
       const refErrText = await refRes.text().catch(() => '')
@@ -484,7 +466,8 @@ async function fetchRemoteProgress(
         refRes.status,
         refErrText.slice(0, 200),
         refRes.headers?.get?.('x-ratelimit-remaining'),
-        parseRetryAfterMs(refRes.headers),        Boolean(refRes.headers?.get?.('retry-after')),
+        parseRetryAfterMs(refRes.headers),
+        Boolean(refRes.headers?.get?.('retry-after')),
       )
     }
     return { progress: createEmptyProgress(), sha: undefined, wasPlaintext: false }
@@ -496,7 +479,8 @@ async function fetchRemoteProgress(
       res.status,
       errText.slice(0, 200),
       res.headers?.get?.('x-ratelimit-remaining'),
-      parseRetryAfterMs(res.headers),      Boolean(res.headers?.get?.('retry-after')),
+      parseRetryAfterMs(res.headers),
+      Boolean(res.headers?.get?.('retry-after')),
     )
   }
 
@@ -507,14 +491,17 @@ async function fetchRemoteProgress(
       retryable: false,
     })
   }
-  const data = (rawResp && typeof rawResp === 'object'
-    ? rawResp
-    : {}) as { sha?: string; content?: string; encoding?: string; type?: string; size?: number }
+  const data = (rawResp && typeof rawResp === 'object' ? rawResp : {}) as {
+    sha?: string
+    content?: string
+    encoding?: string
+    type?: string
+    size?: number
+  }
   if (data.type && data.type !== 'file') {
-    throw new GitHubSyncError(
-      `远端同步路径类型为 "${data.type}" 而非普通文件，请检查同步文件路径`,
-      { retryable: false },
-    )
+    throw new GitHubSyncError(`远端同步路径类型为 "${data.type}" 而非普通文件，请检查同步文件路径`, {
+      retryable: false,
+    })
   }
   if (data.sha !== undefined && (typeof data.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(data.sha))) {
     throw new GitHubSyncError('远端文件 SHA 格式无效，已拒绝继续同步', { retryable: false })
@@ -541,21 +528,19 @@ async function fetchRemoteProgress(
     assertRemoteBase64WithinLimit(data.content)
     rawText = decodeUtf8Base64(data.content)
   } else if (data.sha) {
-    const blobRes = await fetchWithTimeout(
-      `${API_BASE}/repos/${owner}/${repo}/git/blobs/${data.sha}`,
-      {
-        method: 'GET',
-        headers: authHeaders(credentials.githubToken),
-        cache: 'no-store',
-      },
-    )
+    const blobRes = await fetchWithTimeout(`${API_BASE}/repos/${owner}/${repo}/git/blobs/${data.sha}`, {
+      method: 'GET',
+      headers: authHeaders(credentials.githubToken),
+      cache: 'no-store',
+    })
     if (!blobRes.ok) {
       const blobErrText = await blobRes.text().catch(() => '')
       throw createGitHubHttpError(
         blobRes.status,
         blobErrText.slice(0, 200),
         blobRes.headers?.get?.('x-ratelimit-remaining'),
-        parseRetryAfterMs(blobRes.headers),        Boolean(blobRes.headers?.get?.('retry-after')),
+        parseRetryAfterMs(blobRes.headers),
+        Boolean(blobRes.headers?.get?.('retry-after')),
       )
     }
     const blob = (await blobRes.json()) as { content?: string; size?: number }
@@ -727,23 +712,11 @@ export async function syncWithGitHub(
           options.clearOptions,
           options.clearRequestedAt,
         ).progress
-        const clearedLocal = clearProgressRecordsUpTo(
-          local,
-          options.clearOptions,
-          options.clearRequestedAt,
-        ).progress
-        const promotedLocal = promotePostClearLocalRecords(
-          clearedLocal,
-          clearedRemote,
-          options.clearRequestedAt,
-        )
+        const clearedLocal = clearProgressRecordsUpTo(local, options.clearOptions, options.clearRequestedAt).progress
+        const promotedLocal = promotePostClearLocalRecords(clearedLocal, clearedRemote, options.clearRequestedAt)
         merged = mergeProgress(promotedLocal, clearedRemote)
       } else {
-        merged = clearProgressRecords(
-          mergeProgress(local, remoteState.progress),
-          options.clearOptions,
-          now,
-        ).progress
+        merged = clearProgressRecords(mergeProgress(local, remoteState.progress), options.clearOptions, now).progress
       }
     } else {
       merged = mergeProgress(local, remoteState.progress)
@@ -752,8 +725,7 @@ export async function syncWithGitHub(
     const localCanonical = canonicalProgressFingerprint(local)
     const mergedCanonical = canonicalProgressFingerprint(merged)
     const pulled = mergedCanonical !== localCanonical
-    const needsPush =
-      !remoteState.sha || remoteState.wasPlaintext || mergedCanonical !== remoteState.rawCanonical
+    const needsPush = !remoteState.sha || remoteState.wasPlaintext || mergedCanonical !== remoteState.rawCanonical
 
     if (!needsPush) {
       return {
@@ -811,8 +783,7 @@ export async function syncWithGitHub(
     }
 
     const isRetryableConflict =
-      put.status === 409 ||
-      (put.status === 422 && !remoteState.sha && isMissingSha422Conflict(put.errorText))
+      put.status === 409 || (put.status === 422 && !remoteState.sha && isMissingSha422Conflict(put.errorText))
     const basePutError = createGitHubHttpError(
       put.status,
       put.errorText?.slice(0, 200),
@@ -839,10 +810,72 @@ export async function syncWithGitHub(
   throw lastError ?? new GitHubSyncError('同步重试失败', { retryable: true })
 }
 
-export async function testGitHubConnection(
+export interface RotateSyncPassphraseResult {
+  rotatedAt: number
+  sha?: string
+}
+
+/**
+ * Decrypts the current remote envelope with the existing passphrase, re-encrypts the
+ * exact snapshot with the new passphrase, and atomically replaces the GitHub file via
+ * its current blob SHA. Local credentials are intentionally not touched here.
+ */
+export async function rotateSyncPassphrase(
   settings: LocalSettings,
-  credentials: SyncCredentials,
-): Promise<string> {
+  currentCredentials: SyncCredentials,
+  nextPassphrase: string,
+  now = Date.now(),
+): Promise<RotateSyncPassphraseResult> {
+  validateSyncConfig(settings, currentCredentials, true)
+  const normalizedNext = normalizeSyncPassphrase(nextPassphrase)
+  if (!isValidSyncPassphrase(normalizedNext)) {
+    throw new GitHubSyncError(`新同步口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, {
+      retryable: false,
+    })
+  }
+  if (normalizedNext === normalizeSyncPassphrase(currentCredentials.syncPassphrase)) {
+    throw new GitHubSyncError('新口令不能与当前口令相同', { retryable: false })
+  }
+
+  const nextCredentials: SyncCredentials = {
+    githubToken: currentCredentials.githubToken,
+    syncPassphrase: normalizedNext,
+  }
+  const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
+  let lastError: GitHubSyncError | null = null
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const remoteState = await fetchRemoteProgress(settings, currentCredentials, {
+      bypassCache: true,
+    })
+    const put = await putRemoteProgress(settings, nextCredentials, remoteState.progress, remoteState.sha, effectiveNow)
+    if (put.status >= 200 && put.status < 300) {
+      clearGitHubSyncCache()
+      return { rotatedAt: effectiveNow, sha: put.sha }
+    }
+
+    const conflict =
+      put.status === 409 || (put.status === 422 && !remoteState.sha && isMissingSha422Conflict(put.errorText))
+    const error = createGitHubHttpError(
+      put.status,
+      put.errorText?.slice(0, 200),
+      put.rateLimitRemaining,
+      put.retryAfterMs,
+    )
+    lastError = conflict
+      ? new GitHubSyncError(error.message, {
+          status: error.status,
+          retryable: true,
+          retryAfterMs: error.retryAfterMs,
+        })
+      : error
+    if (!conflict) break
+  }
+
+  throw lastError ?? new GitHubSyncError('同步口令轮换失败', { retryable: true })
+}
+
+export async function testGitHubConnection(settings: LocalSettings, credentials: SyncCredentials): Promise<string> {
   validateSyncConfig(settings, credentials, false)
   const owner = encodeURIComponent(settings.githubOwner.trim())
   const repo = encodeURIComponent(settings.githubRepo.trim())
@@ -858,7 +891,8 @@ export async function testGitHubConnection(
       repoRes.status,
       errText.slice(0, 200),
       repoRes.headers?.get?.('x-ratelimit-remaining'),
-      parseRetryAfterMs(repoRes.headers),      Boolean(repoRes.headers?.get?.('retry-after')),
+      parseRetryAfterMs(repoRes.headers),
+      Boolean(repoRes.headers?.get?.('retry-after')),
     )
   }
   const repoJson = (await repoRes.json()) as { private?: boolean; permissions?: { push?: boolean } }
@@ -869,13 +903,10 @@ export async function testGitHubConnection(
     })
   }
 
-  const branchRes = await fetchWithTimeout(
-    `${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`,
-    {
-      headers: authHeaders(credentials.githubToken),
-      cache: 'no-store',
-    },
-  )
+  const branchRes = await fetchWithTimeout(`${API_BASE}/repos/${owner}/${repo}/git/ref/heads/${branchRefPath}`, {
+    headers: authHeaders(credentials.githubToken),
+    cache: 'no-store',
+  })
   if (!branchRes.ok) {
     if (branchRes.status === 404) {
       throw new GitHubSyncError(`仓库连通正常，但未找到分支 "${settings.githubBranch.trim()}"`, {
@@ -888,13 +919,11 @@ export async function testGitHubConnection(
       branchRes.status,
       errText.slice(0, 200),
       branchRes.headers?.get?.('x-ratelimit-remaining'),
-      parseRetryAfterMs(branchRes.headers),      Boolean(branchRes.headers?.get?.('retry-after')),
+      parseRetryAfterMs(branchRes.headers),
+      Boolean(branchRes.headers?.get?.('retry-after')),
     )
   }
 
-  const visibilityNote =
-    repoJson.private === false
-      ? '（公开仓库：同步时将强制采用客户端 AES-256-GCM 加密上传）'
-      : ''
+  const visibilityNote = repoJson.private === false ? '（公开仓库：同步时将强制采用客户端 AES-256-GCM 加密上传）' : ''
   return `连接成功：${settings.githubOwner.trim()}/${settings.githubRepo.trim()} (${settings.githubBranch.trim()})${visibilityNote}`
 }

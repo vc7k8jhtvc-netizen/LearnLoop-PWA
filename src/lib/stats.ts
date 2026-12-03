@@ -8,10 +8,7 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../types'
-import {
-  buildCanonicalMistakeAnnotations,
-  MISTAKE_REASON_OPTIONS,
-} from './mistakeAnnotations'
+import { buildCanonicalMistakeAnnotations, MISTAKE_REASON_OPTIONS } from './mistakeAnnotations'
 import { scoreQuestion } from './scoring'
 import { shuffleWithSeed } from './shuffle'
 
@@ -40,9 +37,7 @@ function buildSubjectStatsFromSortedRuns(
       if (item.selected.length === 0) continue
       const currentQ = qById.get(item.questionId) ?? qByCanonical.get(item.canonicalId)
       const canonicalId = currentQ?.canonicalId ?? item.canonicalId
-      const evaluated = currentQ
-        ? scoreQuestion(currentQ, item.selected).outcome
-        : item.outcome
+      const evaluated = currentQ ? scoreQuestion(currentQ, item.selected).outcome : item.outcome
 
       let stat = stats.get(canonicalId)
       if (!stat) {
@@ -100,8 +95,7 @@ function buildSubjectStatsFromSortedRuns(
     } else if ((stat.hasWrong || stat.hasOmission) && stat.consecutiveCorrect < 2) {
       stat.reviewStage = 'consolidating'
       const nextAt =
-        (lastCorrectAtByCanonical.get(stat.canonicalId) ?? stat.latestSettledAt ?? 0) +
-        CONSOLIDATION_INTERVAL_MS
+        (lastCorrectAtByCanonical.get(stat.canonicalId) ?? stat.latestSettledAt ?? 0) + CONSOLIDATION_INTERVAL_MS
       stat.nextReviewAt = nextAt
       stat.isDueForReview = nowMs >= nextAt
     } else if (stat.attemptCount > 0) {
@@ -117,10 +111,7 @@ function buildSubjectStatsFromSortedRuns(
  * Returns the earliest future timestamp at which a consolidating question
  * becomes due for its 3-day spaced review, or null if none are pending.
  */
-export function findNextConsolidationDueAt(
-  stats: Map<number, CanonicalQuestionStat>,
-  nowMs: number,
-): number | null {
+export function findNextConsolidationDueAt(stats: Map<number, CanonicalQuestionStat>, nowMs: number): number | null {
   let earliest: number | null = null
   for (const stat of stats.values()) {
     if (stat.reviewStage !== 'consolidating') continue
@@ -305,11 +296,7 @@ export interface YearSummary {
   }
 }
 
-function isFullAnnualPaperRun(
-  run: SettledRun,
-  year: string,
-  eligibleYearIds: Set<number>,
-): boolean {
+function isFullAnnualPaperRun(run: SettledRun, year: string, eligibleYearIds: Set<number>): boolean {
   if (run.scopeKind !== 'annual') return false
   if (run.isFullPaper === false) return false
   if (run.paperYear && run.paperYear !== year) return false
@@ -336,11 +323,7 @@ export function buildYearSummaries(
   stats: Map<number, CanonicalQuestionStat>,
 ): YearSummary[] {
   const settledRuns = Object.values(progress.settledRuns)
-    .filter(
-      (r) =>
-        r.subjectCode === pack.subject.code &&
-        (r.scopeKind === 'annual' || r.scopeKind === 'wrong'),
-    )
+    .filter((r) => r.subjectCode === pack.subject.code && (r.scopeKind === 'annual' || r.scopeKind === 'wrong'))
     .sort((a, b) => {
       if (a.settledAt !== b.settledAt) return b.settledAt - a.settledAt
       if (a.id === b.id) return 0
@@ -378,9 +361,7 @@ export function buildYearSummaries(
     })
 
     const latestFullRun = yearRuns.find((r) => isFullAnnualPaperRun(r, year, eligibleYearIds))
-    const latestSubsetCandidate = yearRuns.find(
-      (r) => !isFullAnnualPaperRun(r, year, eligibleYearIds),
-    )
+    const latestSubsetCandidate = yearRuns.find((r) => !isFullAnnualPaperRun(r, year, eligibleYearIds))
 
     return {
       year,
@@ -412,10 +393,7 @@ export interface KpSummary {
   correctLatestCount: number
 }
 
-export function buildKpSummaries(
-  pack: SubjectPack,
-  stats: Map<number, CanonicalQuestionStat>,
-): Map<number, KpSummary> {
+export function buildKpSummaries(pack: SubjectPack, stats: Map<number, CanonicalQuestionStat>): Map<number, KpSummary> {
   const map = new Map<number, KpSummary>()
   for (const kp of pack.knowledgePoints) {
     map.set(kp.id, {
@@ -606,14 +584,9 @@ export function buildHistoryDiagnostics(
   const multiWrongPct = multiTotal > 0 ? Math.max(0, 100 - multiCorrectPct - multiOmissionPct) : 0
 
   const weakKps: WeakKpEntry[] = []
-  const subjectRank = (code: string) =>
-    code === 'fire_technical' ? 0 : code === 'fire_comprehensive' ? 1 : 2
+  const subjectRank = (code: string) => (code === 'fire_technical' ? 0 : code === 'fire_comprehensive' ? 1 : 2)
   const targetPacks = (
-    filterSubject === 'all'
-      ? Object.values(packs)
-      : packs[filterSubject]
-        ? [packs[filterSubject]]
-        : []
+    filterSubject === 'all' ? Object.values(packs) : packs[filterSubject] ? [packs[filterSubject]] : []
   ).sort(
     (a, b) =>
       subjectRank(a.subject.code) - subjectRank(b.subject.code) ||
@@ -635,7 +608,10 @@ export function buildHistoryDiagnostics(
     const stats = buildSubjectStatsFromSortedRuns(pack, subjectRuns, nowMs)
     const activeAnnotations = buildCanonicalMistakeAnnotations(pack, subjectRuns)
     const seenAnnotatedCanonicals = new Set<number>()
-    const kpMap = new Map<number, { totalCount: number; attemptCount: number; correctCount: number; wrongIds: number[] }>()
+    const kpMap = new Map<
+      number,
+      { totalCount: number; attemptCount: number; correctCount: number; wrongIds: number[] }
+    >()
     for (const kp of pack.knowledgePoints) {
       kpMap.set(kp.id, { totalCount: 0, attemptCount: 0, correctCount: 0, wrongIds: [] })
     }
@@ -684,8 +660,7 @@ export function buildHistoryDiagnostics(
     for (const kp of pack.knowledgePoints) {
       const entry = kpMap.get(kp.id)
       if (!entry || entry.wrongIds.length === 0) continue
-      const masteryPct =
-        entry.attemptCount > 0 ? Math.round((entry.correctCount / entry.attemptCount) * 100) : 0
+      const masteryPct = entry.attemptCount > 0 ? Math.round((entry.correctCount / entry.attemptCount) * 100) : 0
       weakKps.push({
         subjectCode: pack.subject.code,
         subjectShortName: pack.subject.shortName,
@@ -701,10 +676,7 @@ export function buildHistoryDiagnostics(
 
   weakKps.sort(
     (a, b) =>
-      b.wrongCount - a.wrongCount ||
-      a.masteryPct - b.masteryPct ||
-      b.totalCount - a.totalCount ||
-      a.kp.id - b.kp.id,
+      b.wrongCount - a.wrongCount || a.masteryPct - b.masteryPct || b.totalCount - a.totalCount || a.kp.id - b.kp.id,
   )
 
   const optionOrder = new Map(MISTAKE_REASON_OPTIONS.map((opt, idx) => [opt.value, idx]))
@@ -717,10 +689,7 @@ export function buildHistoryDiagnostics(
       label: option.label,
       shortLabel: option.short,
       questionCount: bucket.questionCount,
-      pct:
-        annotatedQuestionCount > 0
-          ? Math.round((bucket.questionCount / annotatedQuestionCount) * 100)
-          : 0,
+      pct: annotatedQuestionCount > 0 ? Math.round((bucket.questionCount / annotatedQuestionCount) * 100) : 0,
       subjects: Array.from(bucket.subjects.values()).sort(
         (a, b) =>
           subjectRank(a.subjectCode) - subjectRank(b.subjectCode) ||
@@ -730,8 +699,7 @@ export function buildHistoryDiagnostics(
   }
   mistakeReasonEntries.sort(
     (a, b) =>
-      b.questionCount - a.questionCount ||
-      (optionOrder.get(a.reason) ?? 99) - (optionOrder.get(b.reason) ?? 99),
+      b.questionCount - a.questionCount || (optionOrder.get(a.reason) ?? 99) - (optionOrder.get(b.reason) ?? 99),
   )
 
   return {

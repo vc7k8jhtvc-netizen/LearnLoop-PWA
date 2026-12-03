@@ -15,9 +15,7 @@ function isVisibleFocusTarget(el: HTMLElement | null | undefined): el is HTMLEle
 }
 
 function getVisibleFocusableElements(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    isVisibleFocusTarget,
-  )
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisibleFocusTarget)
 }
 
 function isRestorableFocusTarget(el: HTMLElement | null | undefined): el is HTMLElement {

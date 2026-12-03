@@ -55,11 +55,11 @@ export function SettledOverviewCard({
       : 0
 
   return (
-    <section
-      className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`}
-      aria-label="本轮成绩报告"
-    >
-      <h2 ref={titleRef} tabIndex={-1} className="srOnly">本轮成绩报告</h2>
+    <section className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`} aria-label="本轮成绩报告">
+      <h2 ref={titleRef} tabIndex={-1} className="srOnly">
+        本轮成绩报告
+      </h2>
+
       <div className="settledTopRow">
         <div className="settledRingWrap">
           <svg width="92" height="92" viewBox="0 0 92 92" className="progressRingSvg" aria-hidden="true">
@@ -94,12 +94,8 @@ export function SettledOverviewCard({
             <span className="chip correct">正确 {settledRun.correctCount}</span>
             <span className="chip omission">少选 {settledRun.omissionCount}</span>
             <span className="chip wrong">错误 {settledRun.wrongCount}</span>
-            {settledMixedCount > 0 && (
-              <span className="chip wrong">其中错漏混合 {settledMixedCount}</span>
-            )}
-            {settledRun.skippedCount > 0 && (
-              <span className="chip">未答 {settledRun.skippedCount}</span>
-            )}
+            {settledMixedCount > 0 && <span className="chip wrong">其中错漏混合 {settledMixedCount}</span>}
+            {settledRun.skippedCount > 0 && <span className="chip">未答 {settledRun.skippedCount}</span>}
           </div>
 
           {(hasElapsed || flaggedCount > 0) && (
@@ -112,7 +108,11 @@ export function SettledOverviewCard({
                   </span>
                 </>
               )}
-              {flaggedCount > 0 && <span>{hasElapsed ? '· ' : ''}标疑 {flaggedCount} 题</span>}
+              {flaggedCount > 0 && (
+                <span>
+                  {hasElapsed ? '· ' : ''}标疑 {flaggedCount} 题
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -120,40 +120,24 @@ export function SettledOverviewCard({
 
       <div className="settledActionRow">
         {wrongOrSkipCount > 0 && (
-          <button
-            type="button"
-            className="btn sm primary"
-            onClick={() => onCopyReviewScope('wrong')}
-          >
+          <button type="button" className="btn sm primary" onClick={() => onCopyReviewScope('wrong')}>
             <SparklesIcon size={14} />
             <span>复制错题 AI 复盘 ({wrongOrSkipCount})</span>
           </button>
         )}
         {wrongAndFlaggedCount > wrongOrSkipCount && (
-          <button
-            type="button"
-            className="btn sm soft"
-            onClick={() => onCopyReviewScope('wrong_or_flagged')}
-          >
+          <button type="button" className="btn sm soft" onClick={() => onCopyReviewScope('wrong_or_flagged')}>
             <FlagIcon size={13} />
             <span>错题+存疑复盘 ({wrongAndFlaggedCount})</span>
           </button>
         )}
         {wrongOrSkipCount > 0 && (
-          <button
-            type="button"
-            className="btn sm soft"
-            onClick={() => onRetestWrongFromRun(settledRun)}
-          >
+          <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(settledRun)}>
             <RotateCcwIcon size={13} />
             <span>重练错题</span>
           </button>
         )}
-        <button
-          type="button"
-          className="btn sm ghost"
-          onClick={() => onCopyReviewScope('all')}
-        >
+        <button type="button" className="btn sm ghost" onClick={() => onCopyReviewScope('all')}>
           复制整轮 ({settledRun.items.length})
         </button>
       </div>

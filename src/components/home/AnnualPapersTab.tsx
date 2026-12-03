@@ -10,12 +10,7 @@ interface Props {
   onStartMockExam?: (strategy: 'balanced' | 'weak_first') => void
 }
 
-export function AnnualPapersTab({
-  yearSummaries,
-  eligibleQuestions,
-  onStartAnnualPaper,
-  onStartMockExam,
-}: Props) {
+export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnualPaper, onStartMockExam }: Props) {
   const [mockStrategy, setMockStrategy] = useState<'balanced' | 'weak_first'>('balanced')
   const [expandedYear, setExpandedYear] = useState<string | null>(null)
 
@@ -33,21 +28,17 @@ export function AnnualPapersTab({
     <section>
       <div className="paperListCard">
         {yearSummaries.map((ys) => {
-          const pct =
-            ys.eligibleCount > 0 ? Math.round((ys.answeredCount / ys.eligibleCount) * 100) : 0
+          const pct = ys.eligibleCount > 0 ? Math.round((ys.answeredCount / ys.eligibleCount) * 100) : 0
           const fullRun = ys.latestFullRun
-          const scoreRatio =
-            fullRun && fullRun.maxScore > 0 ? fullRun.totalScore / fullRun.maxScore : null
+          const scoreRatio = fullRun && fullRun.maxScore > 0 ? fullRun.totalScore / fullRun.maxScore : null
           const passed = scoreRatio !== null && scoreRatio >= 0.6
           const subsetInfo =
-            ys.latestSubsetRun &&
-            (!fullRun || ys.latestSubsetRun.run.settledAt > fullRun.settledAt)
+            ys.latestSubsetRun && (!fullRun || ys.latestSubsetRun.run.settledAt > fullRun.settledAt)
               ? ys.latestSubsetRun
               : null
           const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
           const multiCount = multiCountByYear.get(ys.year) ?? 0
-          const hasSubActions =
-            multiCount > 0 || ys.wrongLatestCount > 0 || (ys.answeredCount > 0 && unseenCount > 0)
+          const hasSubActions = multiCount > 0 || ys.wrongLatestCount > 0 || (ys.answeredCount > 0 && unseenCount > 0)
           const isExpanded = expandedYear === ys.year
 
           return (
@@ -172,11 +163,7 @@ export function AnnualPapersTab({
                 薄弱/未做优先
               </button>
             </div>
-            <button
-              type="button"
-              className="btn sm paperMainBtn"
-              onClick={() => onStartMockExam(mockStrategy)}
-            >
+            <button type="button" className="btn sm paperMainBtn" onClick={() => onStartMockExam(mockStrategy)}>
               <PlayIcon size={13} />
               <span>开始仿真模考</span>
             </button>

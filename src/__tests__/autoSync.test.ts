@@ -376,16 +376,10 @@ describe('AutoSyncScheduler', () => {
   it('does not classify unknown local errors as permanent non-retryable cloud sync errors (P1-02)', () => {
     useFakeClock()
     expect(isRetryableSyncError(new Error('无法将学习数据保存到本地浏览器存储'))).toBe(true)
-    expect(isRetryableSyncError(Object.assign(new Error('aborted'), { name: 'AbortError' }))).toBe(
-      true,
-    )
+    expect(isRetryableSyncError(Object.assign(new Error('aborted'), { name: 'AbortError' }))).toBe(true)
     expect(isRetryableSyncError(new RemotePlaintextError())).toBe(false)
-    expect(isRetryableSyncError(new GitHubSyncError('Bad credentials', { status: 401, retryable: false }))).toBe(
-      false,
-    )
-    expect(isRetryableSyncError(new Error('同步加密口令错误或远端密文已损坏，请核对加密口令'))).toBe(
-      false,
-    )
+    expect(isRetryableSyncError(new GitHubSyncError('Bad credentials', { status: 401, retryable: false }))).toBe(false)
+    expect(isRetryableSyncError(new Error('同步加密口令错误或远端密文已损坏，请核对加密口令'))).toBe(false)
     vi.useRealTimers()
   })
 })
@@ -704,9 +698,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
         if (seenClearOptions.length === 1) {
           return firstDeferred.promise
         }
-        const cleared = opts?.clearOptions
-          ? clearProgressRecords(local, opts.clearOptions, 5000).progress
-          : local
+        const cleared = opts?.clearOptions ? clearProgressRecords(local, opts.clearOptions, 5000).progress : local
         return {
           progress: cleared,
           pulled: false,
@@ -735,10 +727,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     })
     await Promise.all([firstSync, queuedClear])
 
-    expect(seenClearOptions).toEqual([
-      undefined,
-      { includeNotes: true },
-    ])
+    expect(seenClearOptions).toEqual([undefined, { includeNotes: true }])
     expect(progress.questionNotes['1']?.text).toBe('')
   })
 
@@ -821,10 +810,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
       },
     })
 
-    await firstController.registerPendingCloudClear(
-      { includeNotes: true, includeStarred: true },
-      5000,
-    )
+    await firstController.registerPendingCloudClear({ includeNotes: true, includeStarred: true }, 5000)
     expect(persistedClear).not.toBeNull()
     expect(pendingClearUiState).toBe(true)
 
@@ -977,11 +963,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     failSave = false
     await controller.runSync(true)
     expect(persistedClear).toBeNull()
-    expect(seenClearOpts).toEqual([
-      { includeNotes: true },
-      { includeNotes: true },
-      { includeNotes: true },
-    ])
+    expect(seenClearOpts).toEqual([{ includeNotes: true }, { includeNotes: true }, { includeNotes: true }])
     scheduler.dispose()
   })
 
@@ -1096,11 +1078,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
             opts!.clearOptions!,
             opts!.clearRequestedAt!,
           ).progress
-          const clearedLocal = clearProgressRecordsUpTo(
-            local,
-            opts!.clearOptions!,
-            opts!.clearRequestedAt!,
-          ).progress
+          const clearedLocal = clearProgressRecordsUpTo(local, opts!.clearOptions!, opts!.clearRequestedAt!).progress
           return {
             progress: mergeProgress(clearedLocal, clearedRemote),
             pulled: false,
@@ -1186,12 +1164,9 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     expect(controller.hasActivePendingCloudClear()).toBe(true)
     expect(scheduler.isDirty()).toBe(true)
     expect(controller.getState().syncPending).toBe(true)
-    expect(
-      notifications.some(
-        (entry) => entry.tone === 'error' && entry.msg.includes('待清除标记未能安全删除'),
-      ),
-    ).toBe(true)
+    expect(notifications.some((entry) => entry.tone === 'error' && entry.msg.includes('待清除标记未能安全删除'))).toBe(
+      true,
+    )
     scheduler.dispose()
   })
-
 })

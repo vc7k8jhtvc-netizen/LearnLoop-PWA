@@ -82,6 +82,13 @@
 
 /* ── Mobile Narrow Refinements ── */
 @media (max-width: 600px) {
+  /* iOS Safari auto-zooms focused form controls below 16px. Keep user zoom enabled. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
   .heroMainRow {
     flex-direction: column;
     align-items: stretch;
@@ -213,7 +220,10 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .shuffleToggleChip.active {

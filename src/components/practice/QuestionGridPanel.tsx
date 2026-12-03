@@ -9,13 +9,9 @@ export function hasQuestionGridNote(
   draft: DraftItem | undefined,
   noteDraft: string,
   isCurrent: boolean,
-) : boolean {
-  const originalNote = settledItem?.note ?? (isCurrent ? noteDraft : draft?.note ?? '')
-  const reviewNote = settledItem
-    ? isCurrent
-      ? noteDraft
-      : settledItem.reviewNote ?? ''
-    : ''
+): boolean {
+  const originalNote = settledItem?.note ?? (isCurrent ? noteDraft : (draft?.note ?? ''))
+  const reviewNote = settledItem ? (isCurrent ? noteDraft : (settledItem.reviewNote ?? '')) : ''
   return Boolean(originalNote.trim() || reviewNote.trim())
 }
 interface Props {
@@ -43,18 +39,12 @@ export const QuestionGridPanel = memo(function QuestionGridPanel({
     .map((q, idx) => {
       const settledItem = settledByQid.get(q.id)
       const draft = activeRun?.drafts[q.id]
-      const hasNote = hasQuestionGridNote(
-        settledItem,
-        draft,
-        noteDraft,
-        q.id === currentQuestionId,
-      )
+      const hasNote = hasQuestionGridNote(settledItem, draft, noteDraft, q.id === currentQuestionId)
+
       const isFlagged = Boolean(settledItem?.flagged || draft?.flagged)
 
       if (gridFilter === 'wrong') {
-        const out =
-          settledItem?.outcome ??
-          (draft?.revealed ? scoreQuestion(q, draft.selected).outcome : undefined)
+        const out = settledItem?.outcome ?? (draft?.revealed ? scoreQuestion(q, draft.selected).outcome : undefined)
         if (!out || out === 'correct') return null
       }
       if (gridFilter === 'flagged' && !isFlagged) return null

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
-import { collectManifestDataAssets, computeAppShellBuildStamp } from '../../vite.config'
+import { collectManifestDataAssets, computeAppShellBuildStamp, normalizeTextLineEndings } from '../../vite.config'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
 
@@ -15,6 +15,14 @@ function createMockSwHarness(
     mediaStamp?: string
     mediaAssets?: string[]
     sharedCacheStore?: Map<string, Map<string, Response>>
+    navigator?: {
+      userAgent?: string
+      connection?: {
+        type?: string
+        effectiveType?: string
+        saveData?: boolean
+      }
+    }
   },
 ) {
   const buildStamp = opts?.buildStamp ?? '20261129000000'
@@ -83,6 +91,10 @@ function createMockSwHarness(
   const listeners = new Map<string, (event: unknown) => void>()
   const selfMock = {
     location: { origin, href: `${baseHref}sw.js` },
+    navigator: opts?.navigator ?? {
+      userAgent: 'Mozilla/5.0 (Macintosh)',
+      connection: { type: 'wifi', effectiveType: '4g', saveData: false },
+    },
     addEventListener: (type: string, fn: (event: unknown) => void) => {
       listeners.set(type, fn)
     },
@@ -108,8 +120,7 @@ function createMockSwHarness(
     self: selfMock,
     caches: cachesMock,
     fetch: async (reqOrUrl: string | Request, init?: RequestInit) => {
-      const req =
-        typeof reqOrUrl === 'string' ? new SandboxRequest(resolveKey(reqOrUrl)) : reqOrUrl
+      const req = typeof reqOrUrl === 'string' ? new SandboxRequest(resolveKey(reqOrUrl)) : reqOrUrl
       let res = await fetchImpl(req, init)
       if (
         res &&
@@ -124,6 +135,7 @@ function createMockSwHarness(
           headers,
         })
       }
+
       if (res && res.type === 'default') {
         Object.defineProperty(res, 'type', { value: 'basic', configurable: true })
       }
@@ -195,8 +207,8 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toContain('k !== CACHE_NAME')
     expect(swText).toContain('k !== DATA_CACHE_NAME')
     expect(swText).toContain('__DATA_STAMP__')
-    expect(swText).toContain("res.status !== 200")
-    expect(swText).toContain("content-type")
+    expect(swText).toContain('res.status !== 200')
+    expect(swText).toContain('content-type')
     expect(swText).toContain('/application\\/(?:[^;]+\\+)?json/i')
     expect(swText).toContain("cache: 'reload'")
     expect(swText).toContain('EVICT_DATA_CACHE')
@@ -258,14 +270,10 @@ describe('service worker and CSP security configuration', () => {
     expect(harness.cacheStore.has('learnloop-pwa-20261129000000-abc123456789')).toBe(true)
     expect(harness.cacheStore.has('learnloop-pwa-data-abc123456789')).toBe(true)
     expect(
-      harness.cacheStore
-        .get('learnloop-pwa-20261129000000-abc123456789')
-        ?.has(`${harness.baseHref}data/manifest.json`),
+      harness.cacheStore.get('learnloop-pwa-20261129000000-abc123456789')?.has(`${harness.baseHref}data/manifest.json`),
     ).toBe(false)
     expect(
-      harness.cacheStore
-        .get('learnloop-pwa-data-abc123456789')
-        ?.has(`${harness.baseHref}data/manifest.json`),
+      harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(`${harness.baseHref}data/manifest.json`),
     ).toBe(true)
 
     // Normal data fetch must serve atomically from cache without triggering background SWR desync
@@ -395,9 +403,7 @@ describe('service worker and CSP security configuration', () => {
     const opaqueUrl = `${harness.baseHref}assets/opaque.js`
     const opaqueRes = await harness.dispatchFetch({ url: opaqueUrl })
     expect(opaqueRes?.status).toBe(200)
-    expect(harness.cacheStore.get('learnloop-pwa-20261129000000-abc123456789')?.has(opaqueUrl)).toBe(
-      false,
-    )
+    expect(harness.cacheStore.get('learnloop-pwa-20261129000000-abc123456789')?.has(opaqueUrl)).toBe(false)
 
     // EVICT_DATA_CACHE deletes target entry from DATA_CACHE_NAME
     const packUrl = `${harness.baseHref}data/fire_technical.json`
@@ -451,9 +457,7 @@ describe('service worker and CSP security configuration', () => {
     expect(html).toContain("connect-src 'self' https://api.github.com")
     expect(html).toContain('name="referrer" content="no-referrer"')
     expect(html).toContain('<meta name="theme-color" content="#f4efe4" />')
-    expect(html).toContain(
-      '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#17140f" />',
-    )
+    expect(html).toContain('<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#17140f" />')
     expect(html).toContain('<script src="./theme-init.js"></script>')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)
   })
@@ -484,12 +488,8 @@ describe('service worker and CSP security configuration', () => {
     })
     await v2Harness.dispatchLifecycle('install')
 
-    const oldManifest = sharedStore
-      .get('learnloop-pwa-data-data_v1')
-      ?.get(`${v1Harness.baseHref}data/manifest.json`)
-    const newManifest = sharedStore
-      .get('learnloop-pwa-data-data_v2')
-      ?.get(`${v2Harness.baseHref}data/manifest.json`)
+    const oldManifest = sharedStore.get('learnloop-pwa-data-data_v1')?.get(`${v1Harness.baseHref}data/manifest.json`)
+    const newManifest = sharedStore.get('learnloop-pwa-data-data_v2')?.get(`${v2Harness.baseHref}data/manifest.json`)
     expect(await oldManifest?.clone().text()).toContain('v1')
     expect(await newManifest?.clone().text()).toContain('v2')
 
@@ -509,6 +509,13 @@ describe('service worker and CSP security configuration', () => {
       fs.writeFileSync(path.join(tmpRoot, 'manifest.webmanifest'), '{"name":"LearnLoop 2"}')
       const afterManifestEdit = computeAppShellBuildStamp(tmpRoot, ['./assets/index.js', './assets/index.css'])
       expect(afterManifestEdit).not.toBe(afterThemeEdit)
+
+      expect(normalizeTextLineEndings('a\r\r\nb\r\nc\rd')).toBe('a\nb\nc\nd')
+      fs.writeFileSync(path.join(tmpRoot, 'theme-init.js'), 'console.log(2);\r\r\nconsole.log(3);\r\n')
+      const crLfStamp = computeAppShellBuildStamp(tmpRoot, ['./assets/index.js', './assets/index.css'])
+      fs.writeFileSync(path.join(tmpRoot, 'theme-init.js'), 'console.log(2);\nconsole.log(3);\n')
+      const lfStamp = computeAppShellBuildStamp(tmpRoot, ['./assets/index.js', './assets/index.css'])
+      expect(crLfStamp).toBe(lfStamp)
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
@@ -579,6 +586,35 @@ describe('service worker and CSP security configuration', () => {
 
     const offlineMiss = await v2.dispatchFetch({ url: missImgUrl })
     expect(offlineMiss?.status).toBe(503)
+  })
+
+  it('defers automatic full-media precache on cellular/mobile first visits but supports an explicit user request', async () => {
+    let imageFetchCount = 0
+    const mediaAsset = './data/images/fire_technical/q1.webp'
+    const fetcher = async (req: Request) => {
+      if (req.url.includes('/data/images/')) {
+        imageFetchCount += 1
+        return new Response('image', { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    }
+
+    const harness = createMockSwHarness(fetcher, {
+      mediaAssets: [mediaAsset],
+      navigator: {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
+        connection: { type: 'cellular', effectiveType: '4g', saveData: false },
+      },
+    })
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+    expect(imageFetchCount).toBe(0)
+
+    await harness.dispatchMessage({ type: 'PRECACHE_MEDIA' })
+    expect(imageFetchCount).toBe(1)
+    expect(
+      harness.cacheStore.get('learnloop-pwa-media-v1')?.has(`${harness.baseHref}data/images/fire_technical/q1.webp`),
+    ).toBe(true)
   })
 
   it('keeps app shell and data pack versions release-atomic across sequential deployments and offline boots (Issue #11 P2-8)', async () => {
@@ -681,5 +717,4 @@ describe('service worker and CSP security configuration', () => {
     expect(maxActive).toBeLessThanOrEqual(5)
     expect(harness.cacheStore.get('learnloop-pwa-media-v1')?.size).toBe(mediaAssets.length)
   })
-
 })

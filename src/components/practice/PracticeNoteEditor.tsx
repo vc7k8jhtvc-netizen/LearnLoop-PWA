@@ -15,12 +15,7 @@ interface Props {
   onCancelAutoAdvance: () => void
   onNoteChange: (value: string, immediate?: boolean) => void
   onFlushNote: () => void
-  onUpdateMistakeAnnotation: (
-    runId: string,
-    questionId: number,
-    reasons: MistakeReason[],
-    note: string,
-  ) => void
+  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
 }
 
 /**
@@ -88,29 +83,20 @@ export function PracticeNoteEditor({
           </span>
           <button
             type="button"
-            onClick={() =>
-              onNoteChange(
-                noteDraft.trim() ? `${noteDraft}\n\n${prevSavedNote}` : prevSavedNote,
-                true,
-              )
-            }
+            onClick={() => onNoteChange(noteDraft.trim() ? `${noteDraft}\n\n${prevSavedNote}` : prevSavedNote, true)}
           >
             引用填入
           </button>
         </div>
       )}
-      {isSettledEditor &&
-        currentSettledItem &&
-        currentSettledItem.outcome !== 'correct' && (
-          <MistakeAnnotationPanel
-            key={`${runId}:${questionId}`}
-            annotation={currentSettledItem.mistakeAnnotation}
-            idSuffix={idSuffix}
-            onSave={(reasons, annotationNote) =>
-              onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote)
-            }
-          />
-        )}
+      {isSettledEditor && currentSettledItem && currentSettledItem.outcome !== 'correct' && (
+        <MistakeAnnotationPanel
+          key={`${runId}:${questionId}`}
+          annotation={currentSettledItem.mistakeAnnotation}
+          idSuffix={idSuffix}
+          onSave={(reasons, annotationNote) => onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote)}
+        />
+      )}
     </>
   )
 }

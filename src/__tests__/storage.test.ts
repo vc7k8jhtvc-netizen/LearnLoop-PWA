@@ -77,7 +77,10 @@ function createMockIndexedDb() {
             onsuccess: (() => void) | null
             onerror: (() => void) | null
           }
-          put: (val: unknown, key: string) => {
+          put: (
+            val: unknown,
+            key: string,
+          ) => {
             error: null
             onsuccess: (() => void) | null
             onerror: (() => void) | null
@@ -257,9 +260,7 @@ describe('storage security and durability', () => {
     const loadedSettings = await loadSettings()
     expect(loadedSettings.defaultMode).toBe('study')
     expect(loadedSettings.theme).toBe('dark')
-    expect(JSON.stringify(mockIdb._rawStore.get('settings-v1'))).not.toContain(
-      'github_pat_legacy_idb',
-    )
+    expect(JSON.stringify(mockIdb._rawStore.get('settings-v1'))).not.toContain('github_pat_legacy_idb')
 
     const migratedCreds = await loadSyncCredentials()
     expect(migratedCreds.githubToken).toBe('github_pat_legacy_idb')
@@ -355,9 +356,7 @@ describe('storage security and durability', () => {
 
     // Clearing or saving empty credentials must not fail when IndexedDB is unavailable
     await expect(clearSyncCredentials()).resolves.toBeUndefined()
-    await expect(
-      saveSyncCredentials({ githubToken: '', syncPassphrase: '' }),
-    ).resolves.toBeUndefined()
+    await expect(saveSyncCredentials({ githubToken: '', syncPassphrase: '' })).resolves.toBeUndefined()
   })
 
   it('ignores self-originated BroadcastChannel messages while notifying on external tab updates', async () => {
@@ -1246,17 +1245,10 @@ describe('storage security and durability', () => {
   })
 
   it('rejects unsafe owner, repo, and branch coordinates when binding cloud-clear targets', () => {
-    expect(
-      buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubOwner: '../owner' }),
-    ).toBeNull()
-    expect(
-      buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'repo/../other' }),
-    ).toBeNull()
-    expect(
-      buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubBranch: 'sync//main' }),
-    ).toBeNull()
+    expect(buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubOwner: '../owner' })).toBeNull()
+    expect(buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'repo/../other' })).toBeNull()
+    expect(buildSyncTargetBinding({ ...DEFAULT_LOCAL_SETTINGS, githubBranch: 'sync//main' })).toBeNull()
   })
-
 
   it('does not advance applied IDB revision from a localStorage-only pagehide flush', async () => {
     const localStorageMock = createMockLocalStorage()
@@ -1326,5 +1318,4 @@ describe('storage security and durability', () => {
       unsub()
     }
   })
-
 })

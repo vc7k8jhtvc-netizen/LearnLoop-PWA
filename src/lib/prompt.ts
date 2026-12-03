@@ -89,8 +89,7 @@ export function buildSettledReviewEntry(params: {
   displayedOptions?: DisplayedOption[]
 }): ReviewEntry {
   const { index, question, item, liveReviewNote, historyStat, displayedOptions } = params
-  const resolvedReviewNote =
-    liveReviewNote !== undefined ? liveReviewNote : item.reviewNote
+  const resolvedReviewNote = liveReviewNote !== undefined ? liveReviewNote : item.reviewNote
   return {
     index,
     question,
@@ -130,8 +129,7 @@ export function sliceReviewBatch<T>(
   const batch = items.slice(startIdx, startIdx + safeSize)
   const start = total === 0 ? 0 : startIdx + 1
   const end = startIdx + batch.length
-  const scopeLabel =
-    totalBatches > 1 ? `第 ${start}–${end} 题（共 ${total} 题）` : `全部 ${total} 题`
+  const scopeLabel = totalBatches > 1 ? `第 ${start}–${end} 题（共 ${total} 题）` : `全部 ${total} 题`
   return {
     batch,
     start,
@@ -172,10 +170,7 @@ function formatKpLine(kp: KnowledgePoint, lectureRef?: Question['lectureRef']): 
   return `${source}${kp.title}${metaSuffix}`
 }
 
-export function formatSingleQuestionBlock(
-  entry: ReviewEntry,
-  kpById: Map<number, KnowledgePoint>,
-): string {
+export function formatSingleQuestionBlock(entry: ReviewEntry, kpById: Map<number, KnowledgePoint>): string {
   const {
     question,
     selected,
@@ -192,20 +187,11 @@ export function formatSingleQuestionBlock(
   } = entry
   const typeLabel = question.type === 'multiple_choice' ? '多选题' : '单选题'
   const userAns = normalizeOptionIds(selected).join('') || '未选'
-  const hasSnapshotAnswer = Boolean(
-    entry.correctOptionIds && entry.correctOptionIds.length > 0,
-  )
-  const effectiveCorrectIds = hasSnapshotAnswer
-    ? entry.correctOptionIds!
-    : question.correctOptionIds
-  const effectiveAcceptedSets = hasSnapshotAnswer
-    ? entry.acceptedAnswerSets
-    : question.acceptedAnswerSets
+  const hasSnapshotAnswer = Boolean(entry.correctOptionIds && entry.correctOptionIds.length > 0)
+  const effectiveCorrectIds = hasSnapshotAnswer ? entry.correctOptionIds! : question.correctOptionIds
+  const effectiveAcceptedSets = hasSnapshotAnswer ? entry.acceptedAnswerSets : question.acceptedAnswerSets
   const correctAns = formatCorrectAnswer(effectiveCorrectIds, effectiveAcceptedSets)
-  const currentBankAns = formatCorrectAnswer(
-    question.correctOptionIds,
-    question.acceptedAnswerSets,
-  )
+  const currentBankAns = formatCorrectAnswer(question.correctOptionIds, question.acceptedAnswerSets)
   const answerLine =
     hasSnapshotAnswer && currentBankAns && currentBankAns !== correctAns
       ? `- **参考答案**：${correctAns}（交卷时快照；当前题库已更新为：${currentBankAns}）`
@@ -227,20 +213,15 @@ export function formatSingleQuestionBlock(
   }
 
   if (historyStat && historyStat.attemptCount > 0) {
-    const omissionPart =
-      historyStat.omissionCount > 0 ? ` · 少选 ${historyStat.omissionCount} 次` : ''
+    const omissionPart = historyStat.omissionCount > 0 ? ` · 少选 ${historyStat.omissionCount} 次` : ''
     lines.push(
       `- **历史战绩**：累计作答 ${historyStat.attemptCount} 次（全对 ${historyStat.correctCount} 次${omissionPart} · 错选 ${historyStat.wrongCount} 次）`,
     )
   }
 
-  const isShuffled =
-    displayedOptions &&
-    displayedOptions.some((d) => d.displayLetter !== d.originalId)
+  const isShuffled = displayedOptions && displayedOptions.some((d) => d.displayLetter !== d.originalId)
   if (isShuffled) {
-    const mapText = displayedOptions
-      .map((d) => `${d.displayLetter}=原${d.originalId}`)
-      .join('、')
+    const mapText = displayedOptions.map((d) => `${d.displayLetter}=原${d.originalId}`).join('、')
     lines.push(
       `- **选项洗牌对照**：作答时界面显示 ${mapText}（上方选项与作答已还原为原卷字母，下方笔记中的字母可能对应界面显示序号）`,
     )
@@ -291,10 +272,7 @@ export function formatSingleQuestionBlock(
   }
 
   const imageCount = question.explanationImagePaths?.length ?? 0
-  const imageNote =
-    imageCount > 0
-      ? `（注：本题原卷解析附带 ${imageCount} 张解析图示/对照表，请结合原卷图示核对）`
-      : ''
+  const imageNote = imageCount > 0 ? `（注：本题原卷解析附带 ${imageCount} 张解析图示/对照表，请结合原卷图示核对）` : ''
   if (question.explanation.trim()) {
     lines.push('', `**参考解析**：${question.explanation.trim()}${imageNote}`)
   } else if (imageNote) {
@@ -325,9 +303,7 @@ export function buildReviewPrompt(options: {
     scopeNote = `（${trimmedScope}，共 ${entryCount} 题）`
   }
   const meta = `> 科目：${options.subjectName}｜来源：${options.runTitle}${scopeNote}`
-  const body = options.entries
-    .map((entry) => formatSingleQuestionBlock(entry, options.kpById))
-    .join('\n\n---\n\n')
+  const body = options.entries.map((entry) => formatSingleQuestionBlock(entry, options.kpById)).join('\n\n---\n\n')
 
   return `${header}\n\n${meta}\n\n${body}\n`
 }

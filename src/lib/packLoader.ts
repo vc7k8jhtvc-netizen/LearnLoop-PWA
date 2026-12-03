@@ -15,9 +15,7 @@ function assertCondition(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message)
 }
 
-export function normalizeLineEndingsToLfBytes(
-  bytes: Uint8Array | ArrayBuffer,
-): Uint8Array<ArrayBuffer> {
+export function normalizeLineEndingsToLfBytes(bytes: Uint8Array | ArrayBuffer): Uint8Array<ArrayBuffer> {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
   let crlfCount = 0
   for (let i = 0; i < view.length - 1; i++) {
@@ -40,9 +38,7 @@ export function normalizeLineEndingsToLfBytes(
   return out
 }
 
-export async function computeShortSha256(
-  bytes: ArrayBuffer | Uint8Array,
-): Promise<string | null> {
+export async function computeShortSha256(bytes: ArrayBuffer | Uint8Array): Promise<string | null> {
   if (!globalThis.crypto?.subtle) {
     if (!warnedNoSubtleCrypto) {
       warnedNoSubtleCrypto = true
@@ -76,10 +72,7 @@ export function validateManifest(raw: unknown): PackManifest {
   assertCondition(raw && typeof raw === 'object', '题库索引格式无效：不是 JSON 对象')
   const obj = raw as Partial<PackManifest>
   assertCondition(obj.schemaVersion === 1, `题库索引版本不受支持：${String(obj.schemaVersion)}`)
-  assertCondition(
-    Array.isArray(obj.subjects) && obj.subjects.length > 0,
-    '题库索引缺少有效科目列表',
-  )
+  assertCondition(Array.isArray(obj.subjects) && obj.subjects.length > 0, '题库索引缺少有效科目列表')
 
   for (const sub of obj.subjects) {
     const validLecture =
@@ -142,40 +135,32 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
           typeof opt.id === 'string' &&
           opt.id.trim().length > 0 &&
           typeof opt.text === 'string' &&
-          (opt.imagePath === undefined ||
-            (typeof opt.imagePath === 'string' && isSafeRelativePackPath(opt.imagePath))),
+          (opt.imagePath === undefined || (typeof opt.imagePath === 'string' && isSafeRelativePackPath(opt.imagePath))),
       )
     const validStemImages =
       q?.imagePaths === undefined ||
-      (Array.isArray(q.imagePaths) &&
-        q.imagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
+      (Array.isArray(q.imagePaths) && q.imagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
     const validExplanationImages =
       q?.explanationImagePaths === undefined ||
       (Array.isArray(q.explanationImagePaths) &&
-        q.explanationImagePaths.every(
-          (p) => typeof p === 'string' && isSafeRelativePackPath(p),
-        ))
-    const optionIds = validOptions
-      ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase()))
-      : null
+        q.explanationImagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
+    const optionIds = validOptions ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase())) : null
     const hasUniqueOptionIds = Boolean(optionIds && optionIds.size === q.options.length)
     const normalizedCorrectIds =
       Array.isArray(q?.correctOptionIds) &&
-      q.correctOptionIds.every(
-        (cid) => typeof cid === 'string' && Boolean(optionIds?.has(cid.trim().toUpperCase())),
-      )
+      q.correctOptionIds.every((cid) => typeof cid === 'string' && Boolean(optionIds?.has(cid.trim().toUpperCase())))
         ? q.correctOptionIds.map((cid) => cid.trim().toUpperCase())
         : null
     const uniqueCorrectIds = normalizedCorrectIds ? new Set(normalizedCorrectIds) : null
     const validCorrectIds = Boolean(
       normalizedCorrectIds &&
-        uniqueCorrectIds &&
-        normalizedCorrectIds.length > 0 &&
-        uniqueCorrectIds.size === normalizedCorrectIds.length &&
-        ((q?.type === 'single_choice' && normalizedCorrectIds.length === 1) ||
-          (q?.type === 'multiple_choice' &&
-            normalizedCorrectIds.length >= 2 &&
-            normalizedCorrectIds.length <= (q?.options?.length ?? 0))),
+      uniqueCorrectIds &&
+      normalizedCorrectIds.length > 0 &&
+      uniqueCorrectIds.size === normalizedCorrectIds.length &&
+      ((q?.type === 'single_choice' && normalizedCorrectIds.length === 1) ||
+        (q?.type === 'multiple_choice' &&
+          normalizedCorrectIds.length >= 2 &&
+          normalizedCorrectIds.length <= (q?.options?.length ?? 0))),
     )
     assertCondition(
       q &&
@@ -246,9 +231,7 @@ export async function loadManifest(): Promise<PackManifest> {
   }
 
   const promise = (async () => {
-    const controlled = Boolean(
-      typeof navigator !== 'undefined' && navigator.serviceWorker?.controller,
-    )
+    const controlled = Boolean(typeof navigator !== 'undefined' && navigator.serviceWorker?.controller)
     let usedReload = false
     let result: Awaited<ReturnType<typeof fetchAndValidate>>
     try {
@@ -280,11 +263,7 @@ export async function loadManifest(): Promise<PackManifest> {
   return promise
 }
 
-async function fetchPackBuffer(
-  url: string,
-  file: string,
-  cacheMode?: RequestCache,
-): Promise<ArrayBuffer> {
+async function fetchPackBuffer(url: string, file: string, cacheMode?: RequestCache): Promise<ArrayBuffer> {
   const res = await fetch(url, cacheMode ? { cache: cacheMode } : undefined)
   if (!res.ok) {
     throw new Error(`无法加载题库包 ${file}（HTTP ${res.status}）`)
@@ -325,8 +304,7 @@ async function deleteFromDataCache(url: string, stamp: string | null): Promise<v
   }
 
   try {
-    const controller =
-      typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : undefined
+    const controller = typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : undefined
     if (controller && typeof controller.postMessage === 'function') {
       controller.postMessage({ type: 'EVICT_DATA_CACHE', url: fullUrl })
     }
@@ -365,10 +343,7 @@ async function seedDataCache(
   }
 }
 
-export async function loadSubjectPack(
-  file: string,
-  expected?: ManifestSubject,
-): Promise<SubjectPack> {
+export async function loadSubjectPack(file: string, expected?: ManifestSubject): Promise<SubjectPack> {
   assertCondition(isSafeRelativePackPath(file), `题库路径非法：${file}`)
   const cached = packCache.get(file)
   if (cached) return cached
@@ -403,9 +378,7 @@ export async function loadSubjectPack(
       }
       if (actualSha && actualSha !== expected.sha) {
         await deleteFromDataCache(url, capturedStamp)
-        throw new Error(
-          `题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
-        )
+        throw new Error(`题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`)
       }
     }
 
@@ -435,17 +408,11 @@ export async function loadSubjectPack(
 
 const VALID_LECTURE_BLOCK_KINDS = new Set(['heading', 'text', 'table', 'example', 'note'])
 
-export function validateLecturePack(
-  raw: unknown,
-  expectedSubjectCode?: string,
-): SubjectLecturePack {
+export function validateLecturePack(raw: unknown, expectedSubjectCode?: string): SubjectLecturePack {
   assertCondition(raw && typeof raw === 'object', '讲义包格式无效：不是 JSON 对象')
   const pack = raw as Partial<SubjectLecturePack>
   assertCondition(pack.schemaVersion === 1, `讲义包版本不受支持：${String(pack.schemaVersion)}`)
-  assertCondition(
-    typeof pack.subjectCode === 'string' && pack.subjectCode.trim().length > 0,
-    '讲义包缺少科目编码',
-  )
+  assertCondition(typeof pack.subjectCode === 'string' && pack.subjectCode.trim().length > 0, '讲义包缺少科目编码')
   if (expectedSubjectCode) {
     assertCondition(
       pack.subjectCode === expectedSubjectCode,
@@ -542,9 +509,7 @@ export async function loadSubjectLecturePack(
       if (actualSha && actualSha !== expected.sha) {
         await deleteFromDataCache(url, capturedStamp)
         const label = expected.shortName ?? expected.subjectCode ?? file
-        throw new Error(
-          `讲义完整性校验失败（${label}）：期望 SHA ${expected.sha}，实际 ${actualSha}`,
-        )
+        throw new Error(`讲义完整性校验失败（${label}）：期望 SHA ${expected.sha}，实际 ${actualSha}`)
       }
     }
 

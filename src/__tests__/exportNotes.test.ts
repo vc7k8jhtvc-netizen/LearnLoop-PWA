@@ -339,7 +339,7 @@ describe('buildNotesMarkdownHandbook', () => {
       nowMs: 3000,
     })
     expect(exported.markdown.match(/- \*\*复盘补记\*\*/g) ?? []).toHaveLength(1)
-    expect(exported.markdown.match(/^  > 复盘补记$/gm) ?? []).toHaveLength(1)
+    expect(exported.markdown.match(/^ {2}> 复盘补记$/gm) ?? []).toHaveLength(1)
     expect(exported.markdown).toContain('复盘补记')
 
     const cleared = createEmptyProgress()
@@ -359,5 +359,4 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(clearedExport.markdown).not.toContain('旧复盘')
     expect(clearedExport.questionCount).toBe(0)
   })
-
 })

@@ -17,6 +17,4 @@ export interface HttpsStaticServerInstance {
   close: () => Promise<void>
 }
 
-export function createHttpsStaticServer(
-  options: HttpsStaticServerOptions,
-): Promise<HttpsStaticServerInstance>
+export function createHttpsStaticServer(options: HttpsStaticServerOptions): Promise<HttpsStaticServerInstance>

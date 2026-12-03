@@ -171,10 +171,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </pre>
 
           {statusMessage && (
-            <p
-              className={`errorBoundaryStatus ${statusTone}`}
-              role={statusTone === 'error' ? 'alert' : 'status'}
-            >
+            <p className={`errorBoundaryStatus ${statusTone}`} role={statusTone === 'error' ? 'alert' : 'status'}>
               {statusMessage}
             </p>
           )}
@@ -217,28 +214,15 @@ export class ErrorBoundary extends Component<Props, State> {
           </div>
 
           {confirmingForceReset && exportFailed && skipBackupConfirmed && (
-            <div
-              className="securityCallout errorBoundaryWarn"
-              role="region"
-              aria-label="跳过备份强制重置确认"
-            >
+            <div className="securityCallout errorBoundaryWarn" role="region" aria-label="跳过备份强制重置确认">
               <strong>高风险操作二次确认（未保存备份）：</strong>
-              本次备份导出未成功，确认后将永久清空本机已结算轮次、进行中草稿、错题统计、题目笔记与 AI 复盘提示词模板且无法从本地找回；外观主题、同步仓库配置与 IndexedDB 中的同步密钥将被保留。
+              本次备份导出未成功，确认后将永久清空本机已结算轮次、进行中草稿、错题统计、题目笔记与 AI
+              复盘提示词模板且无法从本地找回；外观主题、同步仓库配置与 IndexedDB 中的同步密钥将被保留。
               <div className="errorStateActions">
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={busy}
-                  onClick={this.handleCancelReset}
-                >
+                <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
                   取消重置
                 </button>
-                <button
-                  type="button"
-                  className="btn danger"
-                  disabled={busy}
-                  onClick={this.handleConfirmForceReset}
-                >
+                <button type="button" className="btn danger" disabled={busy} onClick={this.handleConfirmForceReset}>
                   确认跳过备份并强制清空
                 </button>
               </div>
@@ -246,29 +230,16 @@ export class ErrorBoundary extends Component<Props, State> {
           )}
 
           {confirmingReset && backupExported && backupConfirmed && (
-            <div
-              className="securityCallout errorBoundaryWarn"
-              role="region"
-              aria-label="重置影响范围确认"
-            >
+            <div className="securityCallout errorBoundaryWarn" role="region" aria-label="重置影响范围确认">
               <strong>重置影响范围确认：</strong>
-              确认后将永久清空本机已结算轮次、进行中草稿、错题统计、题目笔记与 AI 复盘提示词模板，并刷新页面；外观主题、同步仓库配置与 IndexedDB 中的同步密钥将被保留。请再次确认已保存备份文件{' '}
-              {backupFilename && <code>{backupFilename}</code>}。
+              确认后将永久清空本机已结算轮次、进行中草稿、错题统计、题目笔记与 AI
+              复盘提示词模板，并刷新页面；外观主题、同步仓库配置与 IndexedDB
+              中的同步密钥将被保留。请再次确认已保存备份文件 {backupFilename && <code>{backupFilename}</code>}。
               <div className="errorStateActions">
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={busy}
-                  onClick={this.handleCancelReset}
-                >
+                <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
                   取消重置
                 </button>
-                <button
-                  type="button"
-                  className="btn danger"
-                  disabled={busy}
-                  onClick={this.handleConfirmReset}
-                >
+                <button type="button" className="btn danger" disabled={busy} onClick={this.handleConfirmReset}>
                   确认清空进度并刷新
                 </button>
               </div>
@@ -276,12 +247,7 @@ export class ErrorBoundary extends Component<Props, State> {
           )}
 
           <div className="errorStateActions">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={busy}
-              onClick={this.handleExportRaw}
-            >
+            <button type="button" className="btn primary" disabled={busy} onClick={this.handleExportRaw}>
               {backupExported ? '重新导出原始数据备份' : '1. 导出原始数据备份'}
             </button>
             <button
@@ -302,12 +268,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 跳过备份强制重置
               </button>
             )}
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={busy}
-              onClick={this.handleReload}
-            >
+            <button type="button" className="btn ghost" disabled={busy} onClick={this.handleReload}>
               刷新重试
             </button>
           </div>

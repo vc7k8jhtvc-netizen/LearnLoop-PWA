@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
 import { clearPackCache, loadManifest, loadSubjectPack } from '../lib/packLoader'
-import {
-  getSwStatus,
-  hasInstallingServiceWorker,
-  registerAppServiceWorker,
-  subscribeSwStatus,
-} from '../lib/swRegister'
+import { getSwStatus, hasInstallingServiceWorker, registerAppServiceWorker, subscribeSwStatus } from '../lib/swRegister'
 import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 
 export interface UseSubjectPacksOptions {
@@ -19,11 +14,7 @@ export interface UseSubjectPacksOptions {
  * Manages subject manifest loading, active-subject-first pack hydration,
  * Service Worker precache coordination, idle background loading, and deadlock-safe retries.
  */
-export function useSubjectPacks({
-  currentSubjectCodeRef,
-  setCurrentSubjectCode,
-  notify,
-}: UseSubjectPacksOptions) {
+export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, notify }: UseSubjectPacksOptions) {
   const [subjects, setSubjects] = useState<ManifestSubject[]>([])
   const [packs, setPacks] = useState<Record<string, SubjectPack>>({})
   const [loadingManifest, setLoadingManifest] = useState(true)
@@ -61,24 +52,18 @@ export function useSubjectPacks({
 
       try {
         const pack = await loadSubjectPack(subject.file, subject)
-        if (
-          loadTokenRef.current[subject.code] !== token ||
-          (opts?.isMounted && !opts.isMounted())
-        ) {
+        if (loadTokenRef.current[subject.code] !== token || (opts?.isMounted && !opts.isMounted())) {
           return null
         }
         packsRef.current = { ...packsRef.current, [subject.code]: pack }
         setPacks((prev) => ({ ...prev, [subject.code]: pack }))
         return pack
       } catch (err) {
-        if (
-          loadTokenRef.current[subject.code] !== token ||
-          (opts?.isMounted && !opts.isMounted())
-        ) {
+        if (loadTokenRef.current[subject.code] !== token || (opts?.isMounted && !opts.isMounted())) {
           return null
         }
-        const msg =
-          err instanceof Error ? err.message : `离线题库（${subject.shortName}）加载失败`
+        const msg = err instanceof Error ? err.message : `离线题库（${subject.shortName}）加载失败`
+
         setPackErrors((prev) => ({ ...prev, [subject.code]: msg }))
         if (!opts?.silentError && currentSubjectCodeRef.current === subject.code) {
           notify(msg, 'error')
@@ -163,13 +148,10 @@ export function useSubjectPacks({
         setSubjects(manifest.subjects)
         const activeCode = currentSubjectCodeRef.current
         const firstCode = manifest.subjects[0]?.code ?? 'fire_technical'
-        const resolvedCode = manifest.subjects.some((s) => s.code === activeCode)
-          ? activeCode
-          : firstCode
+        const resolvedCode = manifest.subjects.some((s) => s.code === activeCode) ? activeCode : firstCode
         currentSubjectCodeRef.current = resolvedCode
         setCurrentSubjectCode(resolvedCode)
-        primarySubject =
-          manifest.subjects.find((s) => s.code === resolvedCode) ?? manifest.subjects[0]
+        primarySubject = manifest.subjects.find((s) => s.code === resolvedCode) ?? manifest.subjects[0]
       } catch (err) {
         if (!cancelled) {
           const msg = err instanceof Error ? err.message : '题库索引加载失败'
@@ -198,11 +180,7 @@ export function useSubjectPacks({
       if (remaining.length === 0) return
 
       let shouldDelayForInstallingSw = false
-      if (
-        typeof navigator !== 'undefined' &&
-        'serviceWorker' in navigator &&
-        !navigator.serviceWorker.controller
-      ) {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && !navigator.serviceWorker.controller) {
         if (hasInstallingServiceWorker()) {
           shouldDelayForInstallingSw = true
         } else if (typeof navigator.serviceWorker.getRegistration === 'function') {
@@ -221,9 +199,7 @@ export function useSubjectPacks({
         scheduleIdle(() => {
           if (cancelled) return
           void Promise.all(
-            remaining.map((s) =>
-              loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled }),
-            ),
+            remaining.map((s) => loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled })),
           )
         })
       }

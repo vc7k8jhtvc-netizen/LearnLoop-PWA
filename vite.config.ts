@@ -113,6 +113,10 @@ export function computeMediaStamp(distDir: string, mediaAssets: string[]): strin
   return hash.digest('hex').slice(0, 12)
 }
 
+export function normalizeTextLineEndings(text: string): string {
+  return text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n')
+}
+
 export function computeAppShellBuildStamp(distDir: string, buildAssets: string[]): string {
   const hash = crypto.createHash('sha256')
   hash.update(buildAssets.join('\n'), 'utf-8')
@@ -122,7 +126,7 @@ export function computeAppShellBuildStamp(distDir: string, buildAssets: string[]
     hash.update(`\n--file:${rel}\n`, 'utf-8')
     const ext = path.extname(rel).toLowerCase()
     if (TEXT_APP_SHELL_EXTS.has(ext)) {
-      const normalized = fs.readFileSync(filePath, 'utf-8').replace(/\r\n/g, '\n')
+      const normalized = normalizeTextLineEndings(fs.readFileSync(filePath, 'utf-8'))
       hash.update(normalized, 'utf-8')
     } else {
       hash.update(fs.readFileSync(filePath))
@@ -145,14 +149,9 @@ function stampServiceWorker(): Plugin {
       if (!fs.existsSync(swPath)) return
 
       const dataAssets = collectManifestDataAssets(distDir)
-      const manifestRaw = fs
-        .readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
-        .replace(/\r\n/g, '\n')
-      const dataStamp = crypto
-        .createHash('sha256')
-        .update(manifestRaw, 'utf-8')
-        .digest('hex')
-        .slice(0, 12)
+      const manifestRaw = fs.readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
+      const normalizedManifestRaw = normalizeTextLineEndings(manifestRaw)
+      const dataStamp = crypto.createHash('sha256').update(normalizedManifestRaw, 'utf-8').digest('hex').slice(0, 12)
       const buildAssets = collectDistAssets(distDir)
       const hasJs = buildAssets.some((f) => f.endsWith('.js'))
       const hasCss = buildAssets.some((f) => f.endsWith('.css'))
@@ -196,6 +195,19 @@ export default defineConfig({
   plugins: [preact(), stampServiceWorker()],
   test: {
     include: ['src/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      reportsDirectory: 'coverage',
+      include: ['src/lib/**/*.ts'],
+      exclude: ['src/__tests__/**'],
+      thresholds: {
+        statements: 80,
+        branches: 65,
+        functions: 80,
+        lines: 85,
+      },
+    },
   },
   build: {
     target: 'es2022',

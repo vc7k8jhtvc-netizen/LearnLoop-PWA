@@ -53,7 +53,9 @@
   color: var(--teal);
   font-size: 12px;
   font-weight: 660;
-  transition: background 0.15s, border-color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
 }
 
 .kpLectureQuickBtn:hover {
@@ -259,7 +261,10 @@
   line-height: 1.45;
   vertical-align: baseline;
   font-variant-numeric: tabular-nums;
-  transition: background 0.14s, border-color 0.14s, color 0.14s;
+  transition:
+    background 0.14s,
+    border-color 0.14s,
+    color 0.14s;
 }
 
 .tableClozeChip:hover {
@@ -350,7 +355,10 @@
   font-weight: 580;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .lectureSecPill em {
@@ -829,13 +837,28 @@
   }
 }
 
-.lectureOverlay { -webkit-backdrop-filter: blur(3px); }
-.tableClozeChip { min-height: 32px; min-width: 32px; }
-.lectureSearchShowAllBtn { min-height: 32px; }
+.lectureOverlay {
+  -webkit-backdrop-filter: blur(3px);
+}
+.tableClozeChip {
+  min-height: 32px;
+  min-width: 32px;
+}
+.lectureSearchShowAllBtn {
+  min-height: 32px;
+}
 @media (pointer: coarse) {
-  .lectureSearchClear { min-width: 44px; min-height: 44px; }
-  .tableClozeChip, .lectureSearchShowAllBtn { min-height: 44px; }
+  .lectureSearchClear {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .tableClozeChip,
+  .lectureSearchShowAllBtn {
+    min-height: 44px;
+  }
 }
 @media (orientation: landscape) {
-  .lectureSheet { padding-bottom: max(10px, var(--safe-bottom)); }
+  .lectureSheet {
+    padding-bottom: max(10px, var(--safe-bottom));
+  }
 }

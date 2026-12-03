@@ -6,19 +6,15 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { createHttpsStaticServer } from '../scripts/e2e-https-server.mjs'
 
-async function expectNoSeriousAxeViolations(page: Page) {
+async function expectNoAxeViolations(page: Page) {
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze()
-  const violations = results.violations.filter(
-    (v) =>
-      v.impact === 'critical' || v.impact === 'serious' || v.impact === 'moderate',
-  )
+  const violations = results.violations
+
   expect(
     violations,
-    violations
-      .map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html).join(' | ')}`)
-      .join('\n'),
+    violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.html).join(' | ')}`).join('\n'),
   ).toEqual([])
 }
 
@@ -116,7 +112,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       const scopePanel = page.locator('#home-scope-panel')
       await expect(scopePanel).toHaveCount(1)
       await expect(scopePanel).toContainText('正在加载本地离线题库')
-      await expectNoSeriousAxeViolations(page)
+      await expectNoAxeViolations(page)
 
       await technicalRequested
       releaseTechnical()
@@ -124,7 +120,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
         timeout: 15_000,
       })
-      await expectNoSeriousAxeViolations(page)
+      await expectNoAxeViolations(page)
 
       // Keyboard ArrowRight / ArrowLeft / Home tab switching
       const annualTab = page.locator('#home-scope-tab-annual')
@@ -150,7 +146,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await page.locator('#subject-tab-fire_comprehensive').click()
       await expect(scopePanel.locator('.errorStateCard')).toBeVisible()
       await expect(scopePanel).toContainText('本地离线题库加载失败')
-      await expectNoSeriousAxeViolations(page)
+      await expectNoAxeViolations(page)
 
       // Recover failed subject independently
       failComprehensive = false
@@ -165,9 +161,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     }
   })
 
-  test('cold start downloads each question pack at most once and stays quiet on SW success', async ({
-    page,
-  }) => {
+  test('cold start downloads each question pack at most once and stays quiet on SW success', async ({ page }) => {
     await page.request.post('/__e2e_metrics__/reset', { ignoreHTTPSErrors: true })
 
     await page.goto('/')
@@ -213,18 +207,15 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       height: el.clientHeight,
     }))
     expect(sizeAfterSelect).toEqual(sizeBeforeSelect)
-    await expect(page.getByRole('progressbar', { name: '本轮作答进度' })).toHaveAttribute(
-      'aria-valuenow',
-      '1',
-    )
-    await expectNoSeriousAxeViolations(page)
+    await expect(page.getByRole('progressbar', { name: '本轮作答进度' })).toHaveAttribute('aria-valuenow', '1')
+    await expectNoAxeViolations(page)
 
     // Open mobile question grid drawer and verify focus trap & restoration
     await dockGridBtn.click()
     const drawerDialog = page.getByRole('dialog')
     await expect(drawerDialog).toBeVisible()
     await expect(page.getByRole('button', { name: '关闭答题卡' })).toBeFocused()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     await page.keyboard.press('Escape')
     await expect(drawerDialog).toBeHidden()
@@ -237,7 +228,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(summary).toBeVisible()
     await expect(page.getByRole('button', { name: '关闭交卷摘要' })).toBeFocused()
     await expect(summary.locator('.summaryItem')).toHaveCount(100)
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // A summary row returns to the exact question and preserves the work.
     await summary.locator('.summaryItem').nth(1).click()
@@ -265,7 +256,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const conceptReason = annotationPanel.getByRole('button', { name: '概念混淆' })
     await conceptReason.click()
     await expect(conceptReason).toHaveAttribute('aria-pressed', 'true')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // Return home, switch to study mode, reveal answer & run axe
     await page.locator('button.practiceBackBtn').click()
@@ -276,7 +267,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('.optBtn').first().click()
     await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
     await expect(page.locator('.resultPanel')).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
   })
 
   test('settings backup export/import quarantines inconsistent runs and falls back cleanly without IndexedDB', async ({
@@ -289,7 +280,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     // Navigate to settings
     await clickMainNavigation(page, '设置')
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // Export backup and validate payload
     const [download] = await Promise.all([
@@ -433,10 +424,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     // Reload with IDB still blocked: non-secret preferences & repo settings persist
     await noIdbPage.reload()
     await clickMainNavigation(noIdbPage, '设置')
-    await expect(noIdbPage.getByRole('button', { name: /逐题即看/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await expect(noIdbPage.getByRole('button', { name: /逐题即看/ })).toHaveAttribute('aria-pressed', 'true')
     await noIdbPage.getByRole('button', { name: '自定义同步仓库' }).click()
     await expect(noIdbPage.locator('#gh-branch')).toHaveValue('private-sync')
 
@@ -454,10 +442,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await noIdbContext.close()
   })
 
-  test('supports offline cold reload after Service Worker precache completes', async ({
-    page,
-    context,
-  }) => {
+  test('supports offline cold reload after Service Worker precache completes', async ({ page, context }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
     await waitForSwAndAllPacksCached(page)
@@ -497,14 +482,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     // Settings page also surfaces the offline-unavailable explanation
     await clickMainNavigation(page, '设置')
     await expect(page.getByText('离线缓存不可用：Blocked by policy')).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     await blockedSwContext.close()
   })
 
-  test('ErrorBoundary two-step recovery handles export failure, cancel, and confirmed reset', async ({
-    page,
-  }) => {
+  test('ErrorBoundary two-step recovery handles export failure, cancel, and confirmed reset', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
 
@@ -537,7 +520,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     await expect(page.getByRole('heading', { name: '页面渲染遇到意外异常' })).toBeVisible()
     await expect(page.getByText('E2E_SIMULATED_RENDER_CRASH')).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     const confirmCheckbox = page.locator('#recovery-backup-confirmed')
     const resetBtn = page.getByRole('button', { name: /重置本地进度/ })
@@ -556,9 +539,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('.errorBoundaryStatus.error')).toContainText('Disk full')
     await expect(confirmCheckbox).toBeDisabled()
     await expect(resetBtn).toBeDisabled()
-    expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBe(
-      savedBeforeCrash,
-    )
+    expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBe(savedBeforeCrash)
 
     // Restore download + test export without confirmation, then cancel path
     await page.evaluate(() => {
@@ -586,9 +567,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(warnRegion).toBeVisible()
     await warnRegion.getByRole('button', { name: '取消重置' }).click()
     await expect(warnRegion).toBeHidden()
-    expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBe(
-      savedBeforeCrash,
-    )
+    expect(await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))).toBe(savedBeforeCrash)
 
     // Success path: confirm reset -> clears local progress and reloads cleanly
     await resetBtn.click()
@@ -605,157 +584,157 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       context,
       browserName,
     }) => {
-    let remoteContent = ''
-    let remoteSha = ''
-    let remoteEtag = ''
-    let putCount = 0
-    let lastUploadedRaw = ''
+      let remoteContent = ''
+      let remoteSha = ''
+      let remoteEtag = ''
+      let putCount = 0
+      let lastUploadedRaw = ''
 
-    await context.route('https://api.github.com/**', async (route) => {
-      const req = route.request()
-      const url = req.url()
-      const method = req.method()
-      const corsHeaders = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
-        'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-GitHub-Api-Version, If-None-Match',
-        'Access-Control-Expose-Headers': 'ETag',
-      }
+      await context.route('https://api.github.com/**', async (route) => {
+        const req = route.request()
+        const url = req.url()
+        const method = req.method()
+        const corsHeaders = {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-GitHub-Api-Version, If-None-Match',
+          'Access-Control-Expose-Headers': 'ETag',
+        }
 
-      if (method === 'OPTIONS') {
-        await route.fulfill({ status: 204, headers: corsHeaders })
-        return
-      }
+        if (method === 'OPTIONS') {
+          await route.fulfill({ status: 204, headers: corsHeaders })
+          return
+        }
 
-      if (method === 'GET' && url.includes('/git/ref/heads/')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          headers: corsHeaders,
-          body: JSON.stringify({ ref: 'refs/heads/sync' }),
-        })
-        return
-      }
-
-      if (method === 'GET' && url.includes('/contents/')) {
-        if (!remoteContent) {
+        if (method === 'GET' && url.includes('/git/ref/heads/')) {
           await route.fulfill({
-            status: 404,
+            status: 200,
             contentType: 'application/json',
             headers: corsHeaders,
-            body: JSON.stringify({ message: 'Not Found' }),
+            body: JSON.stringify({ ref: 'refs/heads/sync' }),
           })
           return
         }
-        if (browserName !== 'webkit' && remoteEtag && req.headers()['if-none-match'] === remoteEtag) {
-          await route.fulfill({ status: 304, headers: corsHeaders })
+
+        if (method === 'GET' && url.includes('/contents/')) {
+          if (!remoteContent) {
+            await route.fulfill({
+              status: 404,
+              contentType: 'application/json',
+              headers: corsHeaders,
+              body: JSON.stringify({ message: 'Not Found' }),
+            })
+            return
+          }
+          if (browserName !== 'webkit' && remoteEtag && req.headers()['if-none-match'] === remoteEtag) {
+            await route.fulfill({ status: 304, headers: corsHeaders })
+            return
+          }
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: remoteEtag ? { ...corsHeaders, ETag: remoteEtag } : corsHeaders,
+            body: JSON.stringify({
+              type: 'file',
+              sha: remoteSha,
+              encoding: 'base64',
+              content: Buffer.from(remoteContent, 'utf-8').toString('base64'),
+            }),
+          })
           return
         }
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          headers: remoteEtag ? { ...corsHeaders, ETag: remoteEtag } : corsHeaders,
-          body: JSON.stringify({
-            type: 'file',
-            sha: remoteSha,
-            encoding: 'base64',
-            content: Buffer.from(remoteContent, 'utf-8').toString('base64'),
-          }),
-        })
-        return
-      }
 
-      if (method === 'PUT' && url.includes('/contents/')) {
-        const body = JSON.parse(req.postData() ?? '{}') as { content?: string }
-        lastUploadedRaw = Buffer.from(body.content ?? '', 'base64').toString('utf-8')
-        remoteContent = lastUploadedRaw
-        putCount += 1
-        remoteSha = `e2e-sha-${putCount}`
-        remoteEtag = `"e2e-etag-${putCount}"`
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          headers: corsHeaders,
-          body: JSON.stringify({ content: { sha: remoteSha } }),
-        })
-        return
-      }
-
-      await route.fulfill({ status: 404, headers: corsHeaders, body: '{}' })
-    })
-
-    await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
-
-    // 1. Configure sync credentials in Settings (auto-sync checkbox defaults to checked)
-    await clickMainNavigation(page, '设置')
-    await page.locator('#gh-token').fill('github_pat_e2e_autosync')
-    await page.locator('#sync-passphrase').fill('AutoSyncPass#2026')
-    await page.getByRole('button', { name: '保存配置' }).click()
-    await expect(page.locator('.statusPill').first()).toHaveText('已开启加密同步')
-
-    // 2. Start unfinished exam run, answer Q1 without submitting -> debounced auto-sync uploads encrypted envelope
-    await clickMainNavigation(page, '学习')
-    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
-    await page.locator('.optBtn').first().click()
-    await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('header.practiceBar .syncIconBtn')).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
-
-    await expect.poll(() => putCount, { timeout: 12_000 }).toBe(1)
-    expect(lastUploadedRaw).not.toContain('2026 年真题卷')
-    const uploadedEnv = JSON.parse(lastUploadedRaw) as { format?: string }
-    expect(uploadedEnv.format).toBe('learnloop-encrypted-progress')
-
-    // 3. Move to Q2, select option, and exit -> exit_practice flushes immediately (no 20s wait)
-    await jumpToQuestion(page, 2)
-    await page.locator('.optBtn').first().click()
-    await page.locator('button.practiceBackBtn').click()
-    await expect.poll(() => putCount, { timeout: 10_000 }).toBe(2)
-
-    // 4. Clear local progress (preserving credentials) and reload -> startup auto-sync restores unfinished Q2
-    await page.evaluate(async () => {
-      localStorage.removeItem('learnloop:progress-v1')
-      await new Promise<void>((resolve) => {
-        const req = indexedDB.open('learnloop-pwa-db', 1)
-        req.onsuccess = () => {
-          const db = req.result
-          const tx = db.transaction('kv', 'readwrite')
-          tx.objectStore('kv').delete('progress-v1')
-          tx.oncomplete = () => {
-            db.close()
-            resolve()
-          }
-          tx.onerror = () => {
-            db.close()
-            resolve()
-          }
+        if (method === 'PUT' && url.includes('/contents/')) {
+          const body = JSON.parse(req.postData() ?? '{}') as { content?: string }
+          lastUploadedRaw = Buffer.from(body.content ?? '', 'base64').toString('utf-8')
+          remoteContent = lastUploadedRaw
+          putCount += 1
+          remoteSha = `e2e-sha-${putCount}`
+          remoteEtag = `"e2e-etag-${putCount}"`
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: corsHeaders,
+            body: JSON.stringify({ content: { sha: remoteSha } }),
+          })
+          return
         }
-        req.onerror = () => resolve()
+
+        await route.fulfill({ status: 404, headers: corsHeaders, body: '{}' })
       })
-    })
-    await page.reload()
 
-    const resumeBtn = page.getByRole('button', { name: /继续/ }).first()
-    await expect(resumeBtn).toBeVisible({ timeout: 10_000 })
-    await resumeBtn.click()
-    await expect(page.locator('.qOrdinalBadge')).toContainText('2')
-    await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
+      await page.goto('/')
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
 
-    // 5. Offline edit defers silently with explicit offline-dirty indicator, then online reconnect flushes
-    await context.setOffline(true)
-    await expect(page.locator('header.practiceBar .syncIconBtn.offline')).toBeVisible()
-    await jumpToQuestion(page, 3)
-    await page.locator('.optBtn').first().click()
-    await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toBeVisible()
-    await expect(page.locator('.practiceBarTitle span')).toContainText('离线暂存')
-    await page.waitForTimeout(300)
-    expect(putCount).toBe(2)
-    await expect(page.locator('.toast.error')).toHaveCount(0)
+      // 1. Configure sync credentials in Settings (auto-sync checkbox defaults to checked)
+      await clickMainNavigation(page, '设置')
+      await page.locator('#gh-token').fill('github_pat_e2e_autosync')
+      await page.locator('#sync-passphrase').fill('AutoSyncPass#2026')
+      await page.getByRole('button', { name: '保存配置' }).click()
+      await expect(page.locator('.statusPill').first()).toHaveText('已开启加密同步')
 
-    await context.setOffline(false)
-    await expect.poll(() => putCount, { timeout: 10_000 }).toBe(3)
-    await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toHaveCount(0)
+      // 2. Start unfinished exam run, answer Q1 without submitting -> debounced auto-sync uploads encrypted envelope
+      await clickMainNavigation(page, '学习')
+      await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+      await page.locator('.optBtn').first().click()
+      await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('header.practiceBar .syncIconBtn')).toBeVisible()
+      await expectNoAxeViolations(page)
+
+      await expect.poll(() => putCount, { timeout: 12_000 }).toBe(1)
+      expect(lastUploadedRaw).not.toContain('2026 年真题卷')
+      const uploadedEnv = JSON.parse(lastUploadedRaw) as { format?: string }
+      expect(uploadedEnv.format).toBe('learnloop-encrypted-progress')
+
+      // 3. Move to Q2, select option, and exit -> exit_practice flushes immediately (no 20s wait)
+      await jumpToQuestion(page, 2)
+      await page.locator('.optBtn').first().click()
+      await page.locator('button.practiceBackBtn').click()
+      await expect.poll(() => putCount, { timeout: 10_000 }).toBe(2)
+
+      // 4. Clear local progress (preserving credentials) and reload -> startup auto-sync restores unfinished Q2
+      await page.evaluate(async () => {
+        localStorage.removeItem('learnloop:progress-v1')
+        await new Promise<void>((resolve) => {
+          const req = indexedDB.open('learnloop-pwa-db', 1)
+          req.onsuccess = () => {
+            const db = req.result
+            const tx = db.transaction('kv', 'readwrite')
+            tx.objectStore('kv').delete('progress-v1')
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onerror = () => {
+              db.close()
+              resolve()
+            }
+          }
+          req.onerror = () => resolve()
+        })
+      })
+      await page.reload()
+
+      const resumeBtn = page.getByRole('button', { name: /继续/ }).first()
+      await expect(resumeBtn).toBeVisible({ timeout: 10_000 })
+      await resumeBtn.click()
+      await expect(page.locator('.qOrdinalBadge')).toContainText('2')
+      await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
+
+      // 5. Offline edit defers silently with explicit offline-dirty indicator, then online reconnect flushes
+      await context.setOffline(true)
+      await expect(page.locator('header.practiceBar .syncIconBtn.offline')).toBeVisible()
+      await jumpToQuestion(page, 3)
+      await page.locator('.optBtn').first().click()
+      await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toBeVisible()
+      await expect(page.locator('.practiceBarTitle span')).toContainText('离线暂存')
+      await page.waitForTimeout(300)
+      expect(putCount).toBe(2)
+      await expect(page.locator('.toast.error')).toHaveCount(0)
+
+      await context.setOffline(false)
+      await expect.poll(() => putCount, { timeout: 10_000 }).toBe(3)
+      await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toHaveCount(0)
     })
   })
 
@@ -770,14 +749,9 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
         options: Array<{ id: string; text: string }>
       }>
     }
-    const answerByStem = new Map<string, string[]>(
-      packData.questions.map((q) => [q.stem.trim(), q.correctOptionIds]),
-    )
+    const answerByStem = new Map<string, string[]>(packData.questions.map((q) => [q.stem.trim(), q.correctOptionIds]))
     const optionTextMapByStem = new Map<string, Map<string, string>>(
-      packData.questions.map((q) => [
-        q.stem.trim(),
-        new Map(q.options.map((o) => [o.id, o.text])),
-      ]),
+      packData.questions.map((q) => [q.stem.trim(), new Map(q.options.map((o) => [o.id, o.text]))]),
     )
 
     await page.goto('/')
@@ -800,7 +774,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
     await expect(page.locator('.optOrigTag')).toHaveCount(optionCount)
     await expect(page.locator('.origAnsHint').first()).toContainText('原卷')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // Exit back to home and disable shuffle toggles for predictable search drill assertions
     await page.locator('button.practiceBackBtn').click()
@@ -810,7 +784,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     // 2. Switch to 全库检索 tab, search, expand answer, and launch a search drill
     await page.locator('#home-scope-tab-search').click()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     const searchInput = page.getByRole('searchbox', { name: '全题库关键词检索' })
     await searchInput.fill('防火间距')
@@ -822,7 +796,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     await page.getByRole('button', { name: /组卷刷全部/ }).click()
     await expect(page.locator('.practiceBarTitle strong')).toContainText('检索「防火间距」')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // 3. Enable study-mode auto-advance on correct: test cancel ("留在本题") then automatic advance
     await page.getByRole('button', { name: '答对自动跳题' }).click()
@@ -865,7 +839,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     // 4. Mobile 412x915 horizontal touch swipe navigation & vertical-scroll immunity
     await page.setViewportSize({ width: 412, height: 915 })
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     const swipeOnReadingPane = async (dx: number, dy: number) => {
       await page.evaluate(
@@ -925,10 +899,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     // Verify mobile 4-tab bar passes axe at 412px
     await page.locator('button.practiceBackBtn').click()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
   })
 
-  test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at mobile xlarge', async ({ page }) => {
+  test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at mobile xlarge', async ({
+    page,
+  }) => {
     await page.goto('./')
     await page.waitForSelector('.learningHeroCard')
 
@@ -938,25 +914,25 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.reload()
     await page.waitForSelector('.learningHeroCard')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // Dark theme PracticeView axe scan
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.questionCard')).toBeVisible()
     await page.locator('.optBtn').first().click()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
     await page.locator('button.practiceBackBtn').click()
     await expect(page.locator('.learningHeroCard')).toBeVisible()
 
     // Dark theme HistoryView axe scan
     await clickMainNavigation(page, '记录')
     await page.waitForSelector('.pageWrap')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // Dark theme SettingsView axe scan
     await clickMainNavigation(page, '设置')
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // Mobile viewport + xlarge font scale must actually enlarge .stemText (16.5px * 1.24 = 20.46px)
     await page.setViewportSize({ width: 390, height: 844 })
@@ -993,9 +969,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.stemText')).toBeVisible()
 
-    const stemFontSize = await page
-      .locator('.stemText')
-      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    const stemFontSize = await page.locator('.stemText').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
     expect(stemFontSize).toBeGreaterThan(19)
     expect(stemFontSize).toBeCloseTo(16.5 * 1.24, 1)
   })
@@ -1055,7 +1029,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     // 4. Settled overview: check flagged meta, interactive KP chip panel, axe, and Browser Back
     await expect(page.locator('[aria-label="本轮成绩报告"]')).toBeVisible()
     await expect(page.locator('.settledTimeMeta')).toContainText('标疑 1 题')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     let foundKpChip = false
     for (let step = 0; step < 5; step++) {
@@ -1108,24 +1082,17 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
         wrapShadow: wrapStyle?.boxShadow ?? 'none',
       }
     })
-    expect(
-      sortFocusStyles.outlineStyle !== 'none' || sortFocusStyles.wrapShadow !== 'none',
-    ).toBe(true)
+    expect(sortFocusStyles.outlineStyle !== 'none' || sortFocusStyles.wrapShadow !== 'none').toBe(true)
     await sortSelect.selectOption('wrong_desc')
     await expect(sortSelect).toHaveValue('wrong_desc')
     // Verify textbook part pill filter and exposed zero-question offline lecture row
-    await page
-      .locator('[aria-label="考点课程分类"]')
-      .getByRole('button', { name: '第一篇 消防基础知识' })
-      .click()
+    await page.locator('[aria-label="考点课程分类"]').getByRole('button', { name: '第一篇 消防基础知识' }).click()
     await expect(page.locator('.kpRow.lectureOnlyRow').first()).toContainText('暂无近6年真题')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     await page.locator('#home-scope-tab-bank').click()
     await expect(page.locator('[aria-label="错题细分筛选"]')).toBeVisible()
-    const starredTab = page
-      .locator('[aria-label="错题与笔记筛选"]')
-      .getByRole('button', { name: /收藏夹 \(1\)/ })
+    const starredTab = page.locator('[aria-label="错题与笔记筛选"]').getByRole('button', { name: /收藏夹 \(1\)/ })
     await starredTab.click()
     await expect(starredTab).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('[aria-label="错题细分筛选"]')).toHaveCount(0)
@@ -1144,10 +1111,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       .getByRole('button', { name: /2026 讲义/ })
       .click()
     await expect(page.locator('.lectureHitCard').first()).toBeVisible({ timeout: 10_000 })
-    await page
-      .locator('[aria-label="讲义检索范围"]')
-      .getByRole('button', { name: '仅规范表格' })
-      .click()
+    await page.locator('[aria-label="讲义检索范围"]').getByRole('button', { name: '仅规范表格' }).click()
     await expect(page.locator('.lectureHitCard').first()).toBeVisible()
     await page
       .locator('.lectureHitCard')
@@ -1167,7 +1131,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await firstClozeChip.click()
     await expect(firstClozeChip).toHaveClass(/revealed/)
     await expect(firstClozeChip).not.toHaveText('···')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
     await lectureDialog.getByRole('button', { name: '显示数字' }).click()
     const firstExampleToggle = lectureDialog.locator('.lectureExampleToggle').first()
     if ((await firstExampleToggle.count()) > 0) {
@@ -1179,7 +1143,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
         await expect(lectureDialog.locator('.lectureExampleAnswerBox').first()).toBeVisible()
       }
     }
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
     await page.keyboard.press('Escape')
     await expect(lectureDialog).toBeHidden()
 
@@ -1190,125 +1154,117 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const mistakeDiag = page.locator('[aria-label="错因画像统计"]')
     await expect(mistakeDiag).toBeVisible()
     await expect(mistakeDiag).toContainText('概念混淆')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // 7. Settings: font scale, AI presets, Markdown export buttons + axe
     await clickMainNavigation(page, '设置')
     await page.locator('[aria-label="阅读字号"]').getByRole('button', { name: /较大/ }).click()
     await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'large')
 
-    await page
-      .locator('[aria-label="AI 复盘模板预设"]')
-      .getByRole('button', { name: '规范数值对比表' })
-      .click()
+    await page.locator('[aria-label="AI 复盘模板预设"]').getByRole('button', { name: '规范数值对比表' }).click()
     await expect(page.getByRole('textbox', { name: 'AI 复盘提示词模板' })).toHaveValue(/横向对比分析/)
     await expect(page.getByRole('button', { name: '导出复习手册 (.md)' })).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
   })
 
   test.describe('Dual-tab concurrent storage merge', () => {
     test.use({ serviceWorkers: 'block' })
 
-    test('12. Dual-tab concurrent note edits preserve notes from both tabs', async ({
-      page,
-      context,
-    }) => {
-    const getVisibleNoteInput = async (targetPage: Page) => {
-      const desktop = targetPage.locator('#note-input-desktop')
-      if (await desktop.isVisible()) return desktop
-      return targetPage.locator('#note-input-mobile')
-    }
-
-    await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
-
-    // Tab A starts the 2026 exam run
-    await page.locator('.paperCard').nth(0).getByRole('button', { name: '刷整卷' }).click()
-    await expect(page.locator('.questionCard')).toBeVisible()
-
-    // Tab B opens and starts a distinct active run (2025 exam run) so cursors do not conflict
-    const tabB = await context.newPage()
-    await tabB.goto('/')
-    await expect(tabB.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
-      timeout: 10_000,
-    })
-    await tabB.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
-    await expect(tabB.locator('.questionCard')).toBeVisible()
-
-    const noteA = await getVisibleNoteInput(page)
-    const noteB = await getVisibleNoteInput(tabB)
-
-    // Write and blur concurrent notes in both tabs at the same time
-    await Promise.all([
-      (async () => {
-        await noteA.fill('标签页A并发笔记-2026Q1')
-        await noteA.blur()
-      })(),
-      (async () => {
-        await noteB.fill('标签页B并发笔记-2025Q1')
-        await noteB.blur()
-      })(),
-    ])
-    await expect(noteA).toHaveValue('标签页A并发笔记-2026Q1')
-    await expect(noteB).toHaveValue('标签页B并发笔记-2025Q1')
-
-    // Wait until persisted storage reflects BOTH notes
-    await page.waitForFunction(async () => {
-      const localRaw = localStorage.getItem('learnloop:progress-v1') ?? ''
-      if (localRaw.includes('标签页A并发笔记-2026Q1') && localRaw.includes('标签页B并发笔记-2025Q1')) {
-        return true
+    test('12. Dual-tab concurrent note edits preserve notes from both tabs', async ({ page, context }) => {
+      const getVisibleNoteInput = async (targetPage: Page) => {
+        const desktop = targetPage.locator('#note-input-desktop')
+        if (await desktop.isVisible()) return desktop
+        return targetPage.locator('#note-input-mobile')
       }
-      return await new Promise<boolean>((resolve) => {
-        const req = indexedDB.open('learnloop-pwa-db', 1)
-        req.onsuccess = () => {
-          const db = req.result
-          if (!db.objectStoreNames.contains('kv')) {
-            db.close()
-            resolve(false)
-            return
-          }
-          const tx = db.transaction('kv', 'readonly')
-          const getReq = tx.objectStore('kv').get('progress-v1')
-          getReq.onsuccess = () => {
-            const raw = JSON.stringify(getReq.result ?? '')
-            db.close()
-            resolve(raw.includes('标签页A并发笔记-2026Q1') && raw.includes('标签页B并发笔记-2025Q1'))
-          }
-          getReq.onerror = () => {
-            db.close()
-            resolve(false)
-          }
-        }
-        req.onerror = () => resolve(false)
+
+      await page.goto('/')
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+
+      // Tab A starts the 2026 exam run
+      await page.locator('.paperCard').nth(0).getByRole('button', { name: '刷整卷' }).click()
+      await expect(page.locator('.questionCard')).toBeVisible()
+
+      // Tab B opens and starts a distinct active run (2025 exam run) so cursors do not conflict
+      const tabB = await context.newPage()
+      await tabB.goto('/')
+      await expect(tabB.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
+        timeout: 10_000,
       })
-    })
+      await tabB.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
+      await expect(tabB.locator('.questionCard')).toBeVisible()
 
-    await tabB.close()
-    await page.reload()
-    await expect(page.locator('.questionCard')).toBeVisible()
-    await expect(await getVisibleNoteInput(page)).toHaveValue('标签页A并发笔记-2026Q1')
+      const noteA = await getVisibleNoteInput(page)
+      const noteB = await getVisibleNoteInput(tabB)
 
-    // Return home and open Tab B's 2025 run to verify its note survived concurrent merge as well
-    await page.locator('button.practiceBackBtn').click()
-    await expect(page.locator('.learningHeroCard')).toBeVisible()
-    const extraToggle = page.locator('button.extraResumeToggle')
-    if (await extraToggle.isVisible()) {
-      await extraToggle.click()
-    }
-    const resume2025 = page
-      .locator('.resumeCard, .resumeMiniCard')
-      .filter({ hasText: '2025年真题整卷' })
-      .getByRole('button', { name: '继续' })
-    await expect(resume2025).toBeVisible()
-    await resume2025.click()
-    await expect(page.locator('.questionCard')).toBeVisible()
-    await expect(await getVisibleNoteInput(page)).toHaveValue('标签页B并发笔记-2025Q1')
+      // Write and blur concurrent notes in both tabs at the same time
+      await Promise.all([
+        (async () => {
+          await noteA.fill('标签页A并发笔记-2026Q1')
+          await noteA.blur()
+        })(),
+        (async () => {
+          await noteB.fill('标签页B并发笔记-2025Q1')
+          await noteB.blur()
+        })(),
+      ])
+      await expect(noteA).toHaveValue('标签页A并发笔记-2026Q1')
+      await expect(noteB).toHaveValue('标签页B并发笔记-2025Q1')
+
+      // Wait until persisted storage reflects BOTH notes
+      await page.waitForFunction(async () => {
+        const localRaw = localStorage.getItem('learnloop:progress-v1') ?? ''
+        if (localRaw.includes('标签页A并发笔记-2026Q1') && localRaw.includes('标签页B并发笔记-2025Q1')) {
+          return true
+        }
+        return await new Promise<boolean>((resolve) => {
+          const req = indexedDB.open('learnloop-pwa-db', 1)
+          req.onsuccess = () => {
+            const db = req.result
+            if (!db.objectStoreNames.contains('kv')) {
+              db.close()
+              resolve(false)
+              return
+            }
+            const tx = db.transaction('kv', 'readonly')
+            const getReq = tx.objectStore('kv').get('progress-v1')
+            getReq.onsuccess = () => {
+              const raw = JSON.stringify(getReq.result ?? '')
+              db.close()
+              resolve(raw.includes('标签页A并发笔记-2026Q1') && raw.includes('标签页B并发笔记-2025Q1'))
+            }
+            getReq.onerror = () => {
+              db.close()
+              resolve(false)
+            }
+          }
+          req.onerror = () => resolve(false)
+        })
+      })
+
+      await tabB.close()
+      await page.reload()
+      await expect(page.locator('.questionCard')).toBeVisible()
+      await expect(await getVisibleNoteInput(page)).toHaveValue('标签页A并发笔记-2026Q1')
+
+      // Return home and open Tab B's 2025 run to verify its note survived concurrent merge as well
+      await page.locator('button.practiceBackBtn').click()
+      await expect(page.locator('.learningHeroCard')).toBeVisible()
+      const extraToggle = page.locator('button.extraResumeToggle')
+      if (await extraToggle.isVisible()) {
+        await extraToggle.click()
+      }
+      const resume2025 = page
+        .locator('.resumeCard, .resumeMiniCard')
+        .filter({ hasText: '2025年真题整卷' })
+        .getByRole('button', { name: '继续' })
+      await expect(resume2025).toBeVisible()
+      await resume2025.click()
+      await expect(page.locator('.questionCard')).toBeVisible()
+      await expect(await getVisibleNoteInput(page)).toHaveValue('标签页B并发笔记-2025Q1')
     })
   })
 
-  test('13. ErrorBoundary recovery backup can be exported, reset, and imported back in Settings', async ({
-    page,
-  }) => {
+  test('13. ErrorBoundary recovery backup can be exported, reset, and imported back in Settings', async ({ page }) => {
     const getVisibleNoteInput = async (targetPage: Page) => {
       const desktop = targetPage.locator('#note-input-desktop')
       if (await desktop.isVisible()) return desktop
@@ -1384,6 +1340,86 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(await getVisibleNoteInput(page)).toHaveValue('崩溃恢复备份验证笔记')
   })
 
+  test('13b. History archive export, prune, and re-import restores tombstoned settled runs', async ({ page }) => {
+    const oldSettledAt = Date.UTC(2020, 0, 1)
+    const seededProgress = {
+      schemaVersion: 1,
+      updatedAt: oldSettledAt,
+      activeRuns: {},
+      settledRuns: {
+        archive_restore_e2e: {
+          id: 'archive_restore_e2e',
+          subjectCode: 'fire_technical',
+          title: '归档恢复回归卷',
+          subtitle: '技术实务 · 共 1 题',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [903662],
+          items: [
+            {
+              questionId: 903662,
+              canonicalId: 903662,
+              selected: ['A'],
+              correctOptionIds: ['A'],
+              outcome: 'correct',
+              earnedScore: 1,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 1,
+          maxScore: 1,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: oldSettledAt - 60_000,
+          settledAt: oldSettledAt,
+          updatedAt: oldSettledAt,
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {},
+    }
+    await page.addInitScript((progress) => {
+      localStorage.setItem(
+        'learnloop:progress-v1',
+        JSON.stringify({ __v: 1, revision: 1, savedAt: Date.now(), data: progress }),
+      )
+    }, seededProgress)
+
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await clickMainNavigation(page, '设置')
+    await page.getByRole('button', { name: '历史轮次归档与保留' }).click()
+    const archiveRegion = page.getByRole('region', { name: '历史轮次归档与保留' })
+    await archiveRegion.locator('#history-retention-policy').selectOption('days_90')
+    await expect(archiveRegion).toContainText('将导出并归档 1 轮早期记录')
+
+    const [archiveDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      archiveRegion.getByRole('button', { name: '导出归档并精简记录' }).click(),
+    ])
+    const archivePath = await archiveDownload.path()
+    expect(archivePath).toBeTruthy()
+    const archiveRaw = await fs.readFile(archivePath!, 'utf-8')
+    expect(JSON.parse(archiveRaw).format).toBe('learnloop-history-archive')
+
+    await expect(page.locator('.dataStatChip', { hasText: '已结算轮次' }).locator('strong')).toHaveText('0')
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: archiveDownload.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: Buffer.from(archiveRaw, 'utf-8'),
+    })
+    await expect(page.locator('.toast')).toContainText('已从历史归档恢复 1 轮记录')
+    await expect(page.locator('.dataStatChip', { hasText: '已结算轮次' }).locator('strong')).toHaveText('1')
+
+    await clickMainNavigation(page, '记录')
+    await expect(page.getByText('归档恢复回归卷').first()).toBeVisible()
+  })
+
   test('14. Two-release Service Worker upgrade keeps shell and data consistent through update and offline cold start', async ({
     browser,
   }) => {
@@ -1395,10 +1431,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     // Mutate v2 release: index.html marker, data pack baseline, manifest sha, and sw.js stamps
     const v2IndexRaw = await fs.readFile(path.join(v2Dir, 'index.html'), 'utf-8')
-    const v2Index = v2IndexRaw.replace(
-      '</head>',
-      '  <meta name="x-e2e-release" content="v2" />\n  </head>',
-    )
+    const v2Index = v2IndexRaw.replace('</head>', '  <meta name="x-e2e-release" content="v2" />\n  </head>')
     await fs.writeFile(path.join(v2Dir, 'index.html'), v2Index, 'utf-8')
 
     const v2PackPath = path.join(v2Dir, 'data', 'fire_technical.json')
@@ -1444,9 +1477,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       .update(`${v1BuildStamp}:${v2Index}`, 'utf-8')
       .digest('hex')
       .slice(0, 12)
-    const v2Sw = v1SwRaw
-      .replaceAll(v1BuildStamp, v2BuildStamp)
-      .replaceAll(v1DataStamp, v2DataStamp)
+    const v2Sw = v1SwRaw.replaceAll(v1BuildStamp, v2BuildStamp).replaceAll(v1DataStamp, v2DataStamp)
     await fs.writeFile(path.join(v2Dir, 'sw.js'), v2Sw, 'utf-8')
 
     const srv = await createHttpsStaticServer({ rootDir: v1Dir, port: 0 })
@@ -1536,7 +1567,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('.dangerZoneNote')).toContainText('不可撤销的高危功能')
     await expect(page.locator('.dataStatChip', { hasText: '进行中草稿' }).locator('strong')).toHaveText('1')
     await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('1')
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // First click opens two-step confirmation; confirm button stays disabled until checkbox is checked
     await page.getByRole('button', { name: '清除学习记录…' }).click()
@@ -1544,7 +1575,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(confirmRegion).toBeVisible()
     const confirmBtn = confirmRegion.getByRole('button', { name: '确认永久清除' })
     await expect(confirmBtn).toBeDisabled()
-    await expectNoSeriousAxeViolations(page)
+    await expectNoAxeViolations(page)
 
     // Clear runs only (default keeps notes)
     await confirmRegion.locator('input[type="checkbox"]').check()
@@ -1575,11 +1606,8 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await mockCard.getByRole('button', { name: '开始仿真模考' }).click()
     await expect(page.locator('header.practiceBar')).toBeVisible()
     await expect(page.locator('.practiceTimerBtn')).toBeVisible()
-    await expectNoSeriousAxeViolations(page)
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    )
+    await expectNoAxeViolations(page)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)
   })
-
 })

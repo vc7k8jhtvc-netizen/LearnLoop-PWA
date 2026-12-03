@@ -1,14 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  MAX_ENCRYPTED_ENVELOPE_BYTES,
-  encryptProgress,
-  isEncryptedEnvelope,
-} from '../lib/crypto'
+import { MAX_ENCRYPTED_ENVELOPE_BYTES, decryptProgress, encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
 import {
   GitHubSyncError,
   RemotePlaintextError,
   clearGitHubSyncCache,
   isRetryableSyncError,
+  rotateSyncPassphrase,
   syncWithGitHub,
   testGitHubConnection,
 } from '../lib/githubSync'
@@ -189,9 +186,9 @@ describe('githubSync integration', () => {
     )
 
     // Default sync must reject remote plaintext to prevent downgrade/tombstone injection
-    await expect(
-      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
-    ).rejects.toBeInstanceOf(RemotePlaintextError)
+    await expect(syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toBeInstanceOf(
+      RemotePlaintextError,
+    )
     expect(uploadedRaw).toBe('')
 
     // Explicit opt-in migrates legacy plaintext and overwrites remote with encrypted envelope
@@ -224,9 +221,7 @@ describe('githubSync integration', () => {
         '10': { canonicalId: 10, text: 'A', updatedAt: 1000 },
       },
     }
-    const env = JSON.stringify(
-      await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000),
-    )
+    const env = JSON.stringify(await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000))
     let putCalled = false
     vi.stubGlobal(
       'fetch',
@@ -255,9 +250,7 @@ describe('githubSync integration', () => {
       updatedAt: 1000,
       questionNotes: { '1': { canonicalId: 1, text: '秘文', updatedAt: 1000 } },
     }
-    const env = JSON.stringify(
-      await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000),
-    )
+    const env = JSON.stringify(await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000))
 
     let putCalled = false
     vi.stubGlobal(
@@ -304,9 +297,7 @@ describe('githubSync integration', () => {
       'fetch',
       vi.fn(async () => jsonResponse({ private: true, permissions: { push: false } }, 200)),
     )
-    await expect(testGitHubConnection(DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toThrow(
-      /只读权限/,
-    )
+    await expect(testGitHubConnection(DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toThrow(/只读权限/)
   })
 
   it('encodes slash-containing branch refs cleanly and validates githubPath in testGitHubConnection', async () => {
@@ -328,9 +319,9 @@ describe('githubSync integration', () => {
     expect(msg).toContain('learnloop/sync')
     expect(requestedUrls.some((u) => u.endsWith('/git/ref/heads/learnloop/sync'))).toBe(true)
 
-    await expect(
-      testGitHubConnection({ ...DEFAULT_LOCAL_SETTINGS, githubPath: ' /../ ' }, TEST_CREDS),
-    ).rejects.toThrow(/同步文件路径无效/)
+    await expect(testGitHubConnection({ ...DEFAULT_LOCAL_SETTINGS, githubPath: ' /../ ' }, TEST_CREDS)).rejects.toThrow(
+      /同步文件路径无效/,
+    )
   })
 
   it('rejects directory targets or corrupt base64 and retries 422 on initial file creation race', async () => {
@@ -338,28 +329,20 @@ describe('githubSync integration', () => {
       'fetch',
       vi.fn(async () => jsonResponse([{ name: 'a.json', type: 'file' }], 200)),
     )
-    await expect(
-      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
-    ).rejects.toThrow(/指向目录/)
+    await expect(syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toThrow(/指向目录/)
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        jsonResponse({ sha: fakeSha(9), encoding: 'base64', content: '!!!not-base64!!!' }, 200),
-      ),
+      vi.fn(async () => jsonResponse({ sha: fakeSha(9), encoding: 'base64', content: '!!!not-base64!!!' }, 200)),
     )
-    await expect(
-      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
-    ).rejects.toThrow(/Base64/)
+    await expect(syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toThrow(/Base64/)
 
     const remoteCreated: SyncableProgress = {
       ...createEmptyProgress(),
       updatedAt: 1000,
       questionNotes: { '99': { canonicalId: 99, text: '对端抢先创建', updatedAt: 1000 } },
     }
-    const envCreated = JSON.stringify(
-      await encryptProgress(remoteCreated, TEST_CREDS.syncPassphrase, 10_000),
-    )
+    const envCreated = JSON.stringify(await encryptProgress(remoteCreated, TEST_CREDS.syncPassphrase, 10_000))
     let getAttempt = 0
     let putAttempt = 0
     vi.stubGlobal(
@@ -380,7 +363,7 @@ describe('githubSync integration', () => {
         }
         if (init.method === 'PUT') {
           putAttempt += 1
-          if (putAttempt === 1) return jsonResponse({ message: 'sha wasn\'t supplied' }, 422)
+          if (putAttempt === 1) return jsonResponse({ message: "sha wasn't supplied" }, 422)
           return jsonResponse({ content: { sha: fakeSha(11) } }, 200)
         }
         throw new Error('Unexpected fetch')
@@ -410,12 +393,8 @@ describe('githubSync integration', () => {
       updatedAt: 2000,
       questionNotes: { '8': { canonicalId: 8, text: '对端抢先更新', updatedAt: 2000 } },
     }
-    const envV1 = JSON.stringify(
-      await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000),
-    )
-    const envV2 = JSON.stringify(
-      await encryptProgress(updatedRemote, TEST_CREDS.syncPassphrase, 10_000),
-    )
+    const envV1 = JSON.stringify(await encryptProgress(remoteProgress, TEST_CREDS.syncPassphrase, 10_000))
+    const envV2 = JSON.stringify(await encryptProgress(updatedRemote, TEST_CREDS.syncPassphrase, 10_000))
 
     const decryptSpy = vi.spyOn(globalThis.crypto.subtle, 'decrypt')
     let mode: 'initial' | '304' | 'same-sha' | '409-race' = 'initial'
@@ -518,7 +497,10 @@ describe('githubSync integration', () => {
 
   it('classifies rate limits, 5xx, and network errors as retryable while auth/plaintext are non-retryable', async () => {
     // 429 Too Many Requests -> retryable
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ message: 'Too Many Requests' }, 429)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ message: 'Too Many Requests' }, 429)),
+    )
     let err429: unknown
     try {
       await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
@@ -563,7 +545,10 @@ describe('githubSync integration', () => {
     expect(isRetryableSyncError(err403Perm)).toBe(false)
 
     // 401 -> non-retryable
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ message: 'Bad credentials' }, 401)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ message: 'Bad credentials' }, 401)),
+    )
     let err401: unknown
     try {
       await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
@@ -794,15 +779,16 @@ describe('githubSync integration', () => {
   it('treats authenticated 403 with a positive rate-limit remaining as a non-retryable permission error', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(JSON.stringify({ message: 'Resource not accessible by integration' }), {
-          status: 403,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-ratelimit-remaining': '42',
-            'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600),
-          },
-        }),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ message: 'Resource not accessible by integration' }), {
+            status: 403,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-ratelimit-remaining': '42',
+              'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600),
+            },
+          }),
       ),
     )
 
@@ -828,25 +814,13 @@ describe('githubSync integration', () => {
       }),
     ).rejects.toThrow(/Token.*非法字符/)
     await expect(
-      syncWithGitHub(
-        createEmptyProgress(),
-        { ...DEFAULT_LOCAL_SETTINGS, githubOwner: '../owner' },
-        TEST_CREDS,
-      ),
+      syncWithGitHub(createEmptyProgress(), { ...DEFAULT_LOCAL_SETTINGS, githubOwner: '../owner' }, TEST_CREDS),
     ).rejects.toThrow(/用户名/)
     await expect(
-      syncWithGitHub(
-        createEmptyProgress(),
-        { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'repo/../other' },
-        TEST_CREDS,
-      ),
+      syncWithGitHub(createEmptyProgress(), { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'repo/../other' }, TEST_CREDS),
     ).rejects.toThrow(/仓库名/)
     await expect(
-      syncWithGitHub(
-        createEmptyProgress(),
-        { ...DEFAULT_LOCAL_SETTINGS, githubBranch: 'sync//main' },
-        TEST_CREDS,
-      ),
+      syncWithGitHub(createEmptyProgress(), { ...DEFAULT_LOCAL_SETTINGS, githubBranch: 'sync//main' }, TEST_CREDS),
     ).rejects.toThrow(/分支名/)
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -854,16 +828,127 @@ describe('githubSync integration', () => {
   it('rejects a malformed remote data.sha before using it in a blob URL', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        jsonResponse(
-          { sha: '../../../etc/passwd', encoding: 'base64', content: '' },
-          200,
-        ),
-      ),
+      vi.fn(async () => jsonResponse({ sha: '../../../etc/passwd', encoding: 'base64', content: '' }, 200)),
     )
-    await expect(
-      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
-    ).rejects.toThrow(/SHA 格式无效/)
+    await expect(syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toThrow(
+      /SHA 格式无效/,
+    )
   })
 
+  it('rotates the remote passphrase atomically and leaves local credentials unchanged', async () => {
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 4200,
+      questionNotes: {
+        '903662': { canonicalId: 903662, text: '轮换前笔记', updatedAt: 4200 },
+      },
+    }
+    const oldEnvelope = await encryptProgress(progress, TEST_CREDS.syncPassphrase, 10_000)
+    let remoteRaw = JSON.stringify(oldEnvelope)
+    let currentSha = fakeSha(20)
+    let putCount = 0
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({
+            sha: currentSha,
+            encoding: 'base64',
+            content: encodeUtf8Base64(remoteRaw),
+          })
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          putCount += 1
+          const payload = JSON.parse(String(init?.body)) as { content: string; sha?: string }
+          expect(payload.sha).toBe(currentSha)
+          remoteRaw = decodeUtf8Base64(payload.content)
+          currentSha = fakeSha(21)
+          return jsonResponse({ content: { sha: currentSha } }, 200)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    const originalCredentials = { ...TEST_CREDS }
+    const newPassphrase = 'Fire!Safe#2026-Rotated'
+    const result = await rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, newPassphrase, 5000)
+    expect(result.sha).toBe(fakeSha(21))
+    expect(putCount).toBe(1)
+    expect(TEST_CREDS).toEqual(originalCredentials)
+
+    const rotatedEnvelope = JSON.parse(remoteRaw)
+    expect(isEncryptedEnvelope(rotatedEnvelope)).toBe(true)
+    await expect(decryptProgress(rotatedEnvelope, newPassphrase)).resolves.toEqual(progress)
+    await expect(decryptProgress(rotatedEnvelope, TEST_CREDS.syncPassphrase)).rejects.toThrow(/口令错误|损坏/)
+  })
+
+  it('rejects passphrase rotation when the current remote passphrase is wrong and performs no upload', async () => {
+    const progress = { ...createEmptyProgress(), updatedAt: 1000 }
+    const remoteEnvelope = await encryptProgress(progress, 'DifferentOldPassword#2026', 10_000)
+    const remoteRaw = JSON.stringify(remoteEnvelope)
+    let putCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({
+            sha: fakeSha(20),
+            encoding: 'base64',
+            content: encodeUtf8Base64(remoteRaw),
+          })
+        }
+        if (method === 'PUT') putCount += 1
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    await expect(rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, 'NewPassword#2026')).rejects.toThrow(
+      /口令错误|损坏/,
+    )
+    expect(putCount).toBe(0)
+    await expect(decryptProgress(remoteEnvelope, 'DifferentOldPassword#2026')).resolves.toEqual(progress)
+  })
+
+  it('keeps the old ciphertext usable when passphrase rotation upload fails', async () => {
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 7000,
+      questionNotes: {
+        '7': { canonicalId: 7, text: '保留旧密文', updatedAt: 7000 },
+      },
+    }
+    const oldEnvelope = await encryptProgress(progress, TEST_CREDS.syncPassphrase, 10_000)
+    const remoteRaw = JSON.stringify(oldEnvelope)
+    let putCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({
+            sha: fakeSha(20),
+            encoding: 'base64',
+            content: encodeUtf8Base64(remoteRaw),
+          })
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          putCount += 1
+          return jsonResponse({ message: 'Conflict' }, 409)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    await expect(rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, 'NewPassword#2026')).rejects.toBeInstanceOf(
+      GitHubSyncError,
+    )
+    expect(putCount).toBe(2)
+    await expect(decryptProgress(oldEnvelope, TEST_CREDS.syncPassphrase)).resolves.toEqual(progress)
+  })
 })

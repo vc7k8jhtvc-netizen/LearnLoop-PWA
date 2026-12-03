@@ -46,11 +46,7 @@ export function parseExplanationBlocks(text: string): ExplanationBlock[] {
   while (i < lines.length) {
     const line = lines[i]
     const nextLine = lines[i + 1]
-    if (
-      line.trim().includes('|') &&
-      nextLine !== undefined &&
-      isSeparatorRow(nextLine)
-    ) {
+    if (line.trim().includes('|') && nextLine !== undefined && isSeparatorRow(nextLine)) {
       flushText()
       const headers = parsePipeRow(line)
       i += 2
@@ -100,9 +96,7 @@ export const ExplanationText = memo(function ExplanationText({
   imageAltTexts?: string[]
   maskTableNumbers?: boolean
 }) {
-  const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(
-    null,
-  )
+  const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(null)
   const [revealedMasks, setRevealedMasks] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
@@ -117,11 +111,7 @@ export const ExplanationText = memo(function ExplanationText({
   const hasImages = Boolean(imagePaths && imagePaths.length > 0)
 
   if (blocks.length === 1 && blocks[0].kind === 'text' && !hasImages) {
-    return (
-      <p className="explanationText">
-        {renderHighlightedContent(blocks[0].text, highlightTokens)}
-      </p>
-    )
+    return <p className="explanationText">{renderHighlightedContent(blocks[0].text, highlightTokens)}</p>
   }
 
   function renderTableCell(cell: string, cellKey: string, columnHeader = '') {
@@ -187,13 +177,7 @@ export const ExplanationText = memo(function ExplanationText({
                 {block.rows.map((row, rIdx) => (
                   <tr key={rIdx}>
                     {row.map((cell, cIdx) => (
-                      <td key={cIdx}>
-                         {renderTableCell(
-                          cell,
-                          `${idx}-${rIdx}-${cIdx}`,
-                          block.headers[cIdx] ?? '',
-                        )}
-                      </td>
+                      <td key={cIdx}>{renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`, block.headers[cIdx] ?? '')}</td>
                     ))}
                   </tr>
                 ))}
@@ -220,25 +204,13 @@ export const ExplanationText = memo(function ExplanationText({
                   })
                 }}
               >
-                <img
-                  src={src}
-                  alt={altText}
-                  className="explanationImage"
-                  loading="lazy"
-                />
+                <img src={src} alt={altText} className="explanationImage" loading="lazy" />
               </button>
             )
           })}
         </div>
       )}
-      {zoom && (
-        <ImageLightbox
-          src={zoom.src}
-          alt={zoom.alt}
-          triggerEl={zoom.triggerEl}
-          onClose={() => setZoom(null)}
-        />
-      )}
+      {zoom && <ImageLightbox src={zoom.src} alt={zoom.alt} triggerEl={zoom.triggerEl} onClose={() => setZoom(null)} />}
     </div>
   )
 })

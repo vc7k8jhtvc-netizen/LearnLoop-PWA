@@ -9,9 +9,7 @@ const FONT_SCALE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; hint:
 
 interface Props {
   settings: LocalSettings
-  onUpdateSettings: (
-    updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
-  ) => Promise<boolean>
+  onUpdateSettings: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => Promise<boolean>
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -29,10 +27,7 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
   async function handleSelectDefaultMode(mode: PracticeMode) {
     const ok = await onUpdateSettings((prev) => ({ ...prev, defaultMode: mode }))
     if (ok) {
-      onNotify(
-        mode === 'study' ? '默认已切换为「逐题即看」模式' : '默认已切换为「模考交卷」模式',
-        'info',
-      )
+      onNotify(mode === 'study' ? '默认已切换为「逐题即看」模式' : '默认已切换为「模考交卷」模式', 'info')
     }
   }
 

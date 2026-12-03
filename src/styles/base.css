@@ -27,7 +27,9 @@ body {
   background-image: var(--bg-accent);
   background-attachment: fixed;
   overflow-x: clip;
-  transition: background-color 0.22s ease, color 0.22s ease;
+  transition:
+    background-color 0.22s ease,
+    color 0.22s ease;
 }
 
 button,
@@ -140,11 +142,13 @@ button:not(:disabled):active {
   border-radius: 7px;
   background: var(--seal-solid);
   color: var(--solid-ink);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12), 0 4px 10px -4px rgba(178, 63, 40, 0.55);
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.12),
+    0 4px 10px -4px rgba(178, 63, 40, 0.55);
 }
 
 .brandMark::after {
-  content: "";
+  content: '';
   position: absolute;
   inset: 3px;
   border: 1px solid rgba(255, 255, 255, 0.55);
@@ -196,7 +200,7 @@ button:not(:disabled):active {
 }
 
 .desktopNavItem::after {
-  content: "";
+  content: '';
   position: absolute;
   left: 12px;
   right: 12px;
@@ -233,7 +237,10 @@ button:not(:disabled):active {
   background: var(--surface);
   color: var(--ink-secondary);
   box-shadow: var(--shadow-xs);
-  transition: background 0.16s, color 0.16s, border-color 0.16s;
+  transition:
+    background 0.16s,
+    color 0.16s,
+    border-color 0.16s;
 }
 
 .iconToolBtn.sm {
@@ -335,7 +342,9 @@ button:not(:disabled):active {
   width: 48px;
   height: 30px;
   border-radius: 999px;
-  transition: background 0.18s, color 0.18s;
+  transition:
+    background 0.18s,
+    color 0.18s;
 }
 
 .bottomTabItem.active {
@@ -377,7 +386,8 @@ button:not(:disabled):active {
   min-width: 0;
   max-width: 1020px;
   margin: 0 auto;
-  padding: 18px max(16px, var(--safe-right)) calc(var(--bottom-nav-h) + 28px + var(--safe-bottom)) max(16px, var(--safe-left));
+  padding: 18px max(16px, var(--safe-right)) calc(var(--bottom-nav-h) + 28px + var(--safe-bottom))
+    max(16px, var(--safe-left));
 }
 
 .pageWrap.withStickyBar {
@@ -476,7 +486,12 @@ button:not(:disabled):active {
   font-size: 13.5px;
   font-weight: 640;
   white-space: nowrap;
-  transition: background 0.16s, border-color 0.16s, color 0.16s, box-shadow 0.16s, transform 0.12s;
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    color 0.16s,
+    box-shadow 0.16s,
+    transform 0.12s;
 }
 
 .btn.primary {
@@ -566,7 +581,10 @@ button:not(:disabled):active {
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .pillTab.active {
@@ -597,7 +615,10 @@ button:not(:disabled):active {
   font-size: 12px;
   font-weight: 620;
   color: var(--muted);
-  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
 }
 
 .modeSegment button.active {
@@ -713,12 +734,17 @@ button:not(:disabled):active {
   padding: 11px 14px;
   border-radius: 10px;
   text-align: left;
-  transition: background 0.18s, box-shadow 0.18s, transform 0.12s;
+  transition:
+    background 0.18s,
+    box-shadow 0.18s,
+    transform 0.12s;
 }
 
 .subjectSegBtn.active {
   background: var(--surface);
-  box-shadow: var(--shadow-card), inset 0 2px 0 var(--seal);
+  box-shadow:
+    var(--shadow-card),
+    inset 0 2px 0 var(--seal);
 }
 
 .subjectSegTitle {

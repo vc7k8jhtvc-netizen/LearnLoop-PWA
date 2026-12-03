@@ -5,7 +5,7 @@
  */
 
 :root,
-:root[data-theme="light"] {
+:root[data-theme='light'] {
   color-scheme: light;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -14,8 +14,12 @@
   --bottom-nav-h: 64px;
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif;
-  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", "Noto Serif CJK SC", "Songti SC", "STSong", "STZhongsong", Georgia, "PingFang SC", "Microsoft YaHei", serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans SC', 'Segoe UI', sans-serif;
+  --font-serif:
+    'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Noto Serif CJK SC', 'Songti SC', 'STSong',
+    'STZhongsong', Georgia, 'PingFang SC', 'Microsoft YaHei', serif;
 
   /* Paper grain (inline SVG noise, CSP img-src data: allowed) */
   --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.25 0 0 0 0 0.12 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -118,15 +122,15 @@
   font-family: var(--font-sans);
 }
 
-:root[data-font-scale="large"] {
+:root[data-font-scale='large'] {
   --reading-scale: 1.12;
 }
 
-:root[data-font-scale="xlarge"] {
+:root[data-font-scale='xlarge'] {
   --reading-scale: 1.24;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme='dark'] {
   color-scheme: dark;
 
   /* 夜读 Lamplight: warm umber dark, no harsh #000 */
@@ -207,7 +211,7 @@
   --input-border: #7a6e5c;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme='dark'] {
   --seal: #f08a72;
   --wrong: #ff9e91;
 }

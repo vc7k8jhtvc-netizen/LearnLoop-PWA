@@ -69,12 +69,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         opts.onGoToIndex(opts.currentIndex + 1)
         return
       }
-      if (
-        e.key.toUpperCase() === 'F' &&
-        !opts.isSettled &&
-        opts.hasActiveRun &&
-        opts.hasCurrentQuestion
-      ) {
+      if (e.key.toUpperCase() === 'F' && !opts.isSettled && opts.hasActiveRun && opts.hasCurrentQuestion) {
         e.preventDefault()
         opts.onToggleFlag?.()
         return
@@ -99,12 +94,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         return
       }
 
-      if (
-        !opts.isTimedRun &&
-        e.shiftKey &&
-        !opts.isRevealed &&
-        opts.hasCurrentQuestion
-      ) {
+      if (!opts.isTimedRun && e.shiftKey && !opts.isRevealed && opts.hasCurrentQuestion) {
         const keyUpper = e.key.toUpperCase()
         const match = opts.displayedOptions.find((d) => d.displayLetter === keyUpper)
         if (match) {

@@ -12,11 +12,7 @@ import {
   type SyncOptions,
   type SyncResult,
 } from '../lib/githubSync'
-import {
-  type ClearProgressOptions,
-  canonicalProgressFingerprint,
-  mergeProgress,
-} from '../lib/merge'
+import { type ClearProgressOptions, canonicalProgressFingerprint, mergeProgress } from '../lib/merge'
 import {
   acknowledgeProgressRevision,
   buildSyncTargetBinding,
@@ -28,13 +24,7 @@ import {
   saveProgress,
   type SaveProgressResult,
 } from '../lib/storage'
-import type {
-  LocalSettings,
-  PendingCloudClear,
-  SyncCredentials,
-  SyncVisualState,
-  SyncableProgress,
-} from '../types'
+import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncVisualState, SyncableProgress } from '../types'
 
 export const MAX_SYNC_CHAIN_DEPTH = 4
 
@@ -47,10 +37,7 @@ function isNetworkOrAbortError(err: unknown): boolean {
   return false
 }
 
-function mergeClearOptions(
-  a?: ClearProgressOptions,
-  b?: ClearProgressOptions,
-): ClearProgressOptions | undefined {
+function mergeClearOptions(a?: ClearProgressOptions, b?: ClearProgressOptions): ClearProgressOptions | undefined {
   if (!a && !b) return undefined
   return {
     ...(a?.includeNotes || b?.includeNotes ? { includeNotes: true } : {}),
@@ -58,10 +45,7 @@ function mergeClearOptions(
   }
 }
 
-function isPendingClearSatisfiedBy(
-  current: PendingCloudClear | null,
-  consumed: PendingCloudClear,
-): boolean {
+function isPendingClearSatisfiedBy(current: PendingCloudClear | null, consumed: PendingCloudClear): boolean {
   if (!current) return false
   return (
     isSameSyncTarget(current.target, consumed.target) &&
@@ -274,38 +258,24 @@ export class CloudSyncController {
     if (syncOptions?.clearOptions) {
       const target = buildSyncTargetBinding(this.deps.getSettings())
       if (target && !isPendingClearScopeCovered(this.pendingCloudClear, target, syncOptions.clearOptions)) {
-        const registered = this.registerPendingCloudClearInMemory(
-          syncOptions.clearOptions,
-          Date.now(),
-        )
+        const registered = this.registerPendingCloudClearInMemory(syncOptions.clearOptions, Date.now())
         if (registered && this.deps.savePendingCloudClearFn) {
           pendingPersistPromise = this.deps.savePendingCloudClearFn(registered).catch((err) => {
-            this.deps.notify(
-              err instanceof Error ? err.message : '待清除云端同步意图保存失败',
-              'error',
-            )
+            this.deps.notify(err instanceof Error ? err.message : '待清除云端同步意图保存失败', 'error')
           })
         }
       }
     }
-    const isOffline =
-      this.deps.isOfflineFn?.() ??
-      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    const isOffline = this.deps.isOfflineFn?.() ?? (typeof navigator !== 'undefined' && navigator.onLine === false)
     if (isOffline) {
       if (pendingPersistPromise) await pendingPersistPromise
       if (!silent) {
-        this.deps.notify(
-          '当前处于离线状态，学习进度已安全暂存在本机，恢复联网后将自动加密同步',
-          'info',
-        )
+        this.deps.notify('当前处于离线状态，学习进度已安全暂存在本机，恢复联网后将自动加密同步', 'info')
       }
       return
     }
     if (this.syncingInFlight) {
-      const mergedClear = mergeClearOptions(
-        this.pendingResync?.clearOptions,
-        syncOptions?.clearOptions,
-      )
+      const mergedClear = mergeClearOptions(this.pendingResync?.clearOptions, syncOptions?.clearOptions)
       this.pendingResync = {
         silent: this.pendingResync ? this.pendingResync.silent && silent : silent,
         ...(mergedClear ? { clearOptions: mergedClear } : {}),
@@ -331,80 +301,59 @@ export class CloudSyncController {
     const ackRevFn = this.deps.acknowledgeRevisionFn ?? acknowledgeProgressRevision
 
     syncFlow: {
-    try {
-      if (pendingPersistPromise) {
-        await pendingPersistPromise
-      }
-      if (this.deps.loadPendingCloudClearFn) {
-        try {
-          const persisted = await this.deps.loadPendingCloudClearFn()
-          if (persisted) {
-            const currentTarget = buildSyncTargetBinding(this.deps.getSettings())
-            if (currentTarget && isSameSyncTarget(persisted.target, currentTarget)) {
-              this.pendingCloudClear = mergePendingCloudClear(this.pendingCloudClear, persisted)
-              this.deps.onPendingClearChange?.(true)
-            } else if (!this.pendingCloudClear) {
-              this.pendingCloudClear = persisted
-              this.deps.onPendingClearChange?.(false)
-            }
-          }
-        } catch {
-          // Ignore storage read error; continue with in-memory pendingCloudClear
-        }
-      }
-
-      const currentTarget = buildSyncTargetBinding(this.deps.getSettings())
-      if (
-        this.syncConfigEpoch !== syncEpoch ||
-        (targetAtStart && currentTarget && !isSameSyncTarget(targetAtStart, currentTarget))
-      ) {
-        cancelledByConfig = true
-        this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
-        this.setSyncState({ syncPending: true })
-        break syncFlow
-      }
-      const currentSettings = settingsAtStart
-      const consumedPendingClear =
-        this.hasActivePendingCloudClear(currentSettings) && this.pendingCloudClear
-          ? { ...this.pendingCloudClear }
-          : null
-      const effectiveClearOptions = mergeClearOptions(
-        consumedPendingClear
-          ? {
-              ...(consumedPendingClear.includeNotes ? { includeNotes: true } : {}),
-              ...(consumedPendingClear.includeStarred ? { includeStarred: true } : {}),
-            }
-          : undefined,
-        syncOptions?.clearOptions,
-      )
-
-      const result = await syncFn(this.deps.getProgress(), settingsAtStart, creds, {
-        allowPlaintextMigration,
-        ...(effectiveClearOptions ? { clearOptions: effectiveClearOptions } : {}),
-        ...(consumedPendingClear ? { clearRequestedAt: consumedPendingClear.requestedAt } : {}),
-      })
-
-      if (this.progressResetEpoch !== resetEpoch) {
-        this.cancelAfterProgressReset()
-        return
-      }
-      if (this.syncConfigEpoch !== syncEpoch) {
-        cancelledByConfig = true
-        this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
-        this.setSyncState({ syncPending: true })
-        break syncFlow
-      }
-
-      // Re-merge with latest progress to preserve any local edits made while sync was in flight
-      const mergedLatest = mergeProgress(this.deps.getProgress(), result.progress)
-      this.deps.setProgress(mergedLatest)
-
-      // Isolate local storage write failures from cloud sync failures so local I/O errors
-      // never trip the permanent cloud sync circuit breaker
-      let saveResult: SaveProgressResult | void
       try {
-        saveResult = await saveFn(mergedLatest)
-      } catch (saveErr) {
+        if (pendingPersistPromise) {
+          await pendingPersistPromise
+        }
+        if (this.deps.loadPendingCloudClearFn) {
+          try {
+            const persisted = await this.deps.loadPendingCloudClearFn()
+            if (persisted) {
+              const currentTarget = buildSyncTargetBinding(this.deps.getSettings())
+              if (currentTarget && isSameSyncTarget(persisted.target, currentTarget)) {
+                this.pendingCloudClear = mergePendingCloudClear(this.pendingCloudClear, persisted)
+                this.deps.onPendingClearChange?.(true)
+              } else if (!this.pendingCloudClear) {
+                this.pendingCloudClear = persisted
+                this.deps.onPendingClearChange?.(false)
+              }
+            }
+          } catch {
+            // Ignore storage read error; continue with in-memory pendingCloudClear
+          }
+        }
+
+        const currentTarget = buildSyncTargetBinding(this.deps.getSettings())
+        if (
+          this.syncConfigEpoch !== syncEpoch ||
+          (targetAtStart && currentTarget && !isSameSyncTarget(targetAtStart, currentTarget))
+        ) {
+          cancelledByConfig = true
+          this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+          this.setSyncState({ syncPending: true })
+          break syncFlow
+        }
+        const currentSettings = settingsAtStart
+        const consumedPendingClear =
+          this.hasActivePendingCloudClear(currentSettings) && this.pendingCloudClear
+            ? { ...this.pendingCloudClear }
+            : null
+        const effectiveClearOptions = mergeClearOptions(
+          consumedPendingClear
+            ? {
+                ...(consumedPendingClear.includeNotes ? { includeNotes: true } : {}),
+                ...(consumedPendingClear.includeStarred ? { includeStarred: true } : {}),
+              }
+            : undefined,
+          syncOptions?.clearOptions,
+        )
+
+        const result = await syncFn(this.deps.getProgress(), settingsAtStart, creds, {
+          allowPlaintextMigration,
+          ...(effectiveClearOptions ? { clearOptions: effectiveClearOptions } : {}),
+          ...(consumedPendingClear ? { clearRequestedAt: consumedPendingClear.requestedAt } : {}),
+        })
+
         if (this.progressResetEpoch !== resetEpoch) {
           this.cancelAfterProgressReset()
           return
@@ -415,180 +364,200 @@ export class CloudSyncController {
           this.setSyncState({ syncPending: true })
           break syncFlow
         }
-        this.pendingResync = null
-        if (this.hasActivePendingCloudClear()) {
-          this.scheduler?.markDirty()
-        }
-        this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
-        this.setSyncState({
-          syncPending: this.hasActivePendingCloudClear() || (this.scheduler?.isDirty() ?? true),
-        })
-        const msg = saveErr instanceof Error ? saveErr.message : '本地保存同步进度失败'
-        this.deps.notify(msg, 'error')
-        return
-      }
 
-      // Re-check reset & config epochs after awaiting local storage write
-      if (this.progressResetEpoch !== resetEpoch) {
-        this.cancelAfterProgressReset()
-        return
-      }
-      if (this.syncConfigEpoch !== syncEpoch) {
-        cancelledByConfig = true
-        this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
-        this.setSyncState({ syncPending: true })
-        break syncFlow
-      }
+        // Re-merge with latest progress to preserve any local edits made while sync was in flight
+        const mergedLatest = mergeProgress(this.deps.getProgress(), result.progress)
+        this.deps.setProgress(mergedLatest)
 
-      if (saveResult?.mergedExternal && saveResult.data) {
-        const adopted = mergeProgress(this.deps.getProgress(), saveResult.data)
-        this.deps.setProgress(adopted)
-        if (canonicalProgressFingerprint(adopted) === canonicalProgressFingerprint(saveResult.data)) {
-          ackRevFn(saveResult.revision)
-        }
-      }
-
-      // Only clear persisted clear intent once BOTH remote write and local save have succeeded.
-      // A failed two-store deletion must keep the in-memory intent so a later sync retries it.
-      if (consumedPendingClear && isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
-        if (this.deps.clearPendingCloudClearFn) {
-          try {
-            await this.deps.clearPendingCloudClearFn()
-          } catch (clearErr) {
-            this.scheduler?.markDirty()
-            this.setSyncState({ syncPending: true })
-            this.deps.notify(
-              clearErr instanceof Error
-                ? `云端记录已清除，但待清除标记未能安全删除：${clearErr.message}`
-                : '云端记录已清除，但待清除标记未能安全删除；下次同步将继续重试',
-              'error',
-            )
-            break syncFlow
+        // Isolate local storage write failures from cloud sync failures so local I/O errors
+        // never trip the permanent cloud sync circuit breaker
+        let saveResult: SaveProgressResult | void
+        try {
+          saveResult = await saveFn(mergedLatest)
+        } catch (saveErr) {
+          if (this.progressResetEpoch !== resetEpoch) {
+            this.cancelAfterProgressReset()
+            return
           }
-        }
-        const resetAdvanced = this.progressResetEpoch !== resetEpoch
-        const configAdvanced = this.syncConfigEpoch !== syncEpoch
-        if (resetAdvanced || configAdvanced) {
-          if (resetAdvanced) {
-            this.scheduler?.onSyncCancelled({ keepDirty: this.hasActivePendingCloudClear() })
-          } else {
+          if (this.syncConfigEpoch !== syncEpoch) {
             cancelledByConfig = true
             this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+            this.setSyncState({ syncPending: true })
+            break syncFlow
+          }
+          this.pendingResync = null
+          if (this.hasActivePendingCloudClear()) {
+            this.scheduler?.markDirty()
+          }
+          this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+          this.setSyncState({
+            syncPending: this.hasActivePendingCloudClear() || (this.scheduler?.isDirty() ?? true),
+          })
+          const msg = saveErr instanceof Error ? saveErr.message : '本地保存同步进度失败'
+          this.deps.notify(msg, 'error')
+          return
+        }
+
+        // Re-check reset & config epochs after awaiting local storage write
+        if (this.progressResetEpoch !== resetEpoch) {
+          this.cancelAfterProgressReset()
+          return
+        }
+        if (this.syncConfigEpoch !== syncEpoch) {
+          cancelledByConfig = true
+          this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+          this.setSyncState({ syncPending: true })
+          break syncFlow
+        }
+
+        if (saveResult?.mergedExternal && saveResult.data) {
+          const adopted = mergeProgress(this.deps.getProgress(), saveResult.data)
+          this.deps.setProgress(adopted)
+          if (canonicalProgressFingerprint(adopted) === canonicalProgressFingerprint(saveResult.data)) {
+            ackRevFn(saveResult.revision)
+          }
+        }
+
+        // Only clear persisted clear intent once BOTH remote write and local save have succeeded.
+        // A failed two-store deletion must keep the in-memory intent so a later sync retries it.
+        if (consumedPendingClear && isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
+          if (this.deps.clearPendingCloudClearFn) {
+            try {
+              await this.deps.clearPendingCloudClearFn()
+            } catch (clearErr) {
+              this.scheduler?.markDirty()
+              this.setSyncState({ syncPending: true })
+              this.deps.notify(
+                clearErr instanceof Error
+                  ? `云端记录已清除，但待清除标记未能安全删除：${clearErr.message}`
+                  : '云端记录已清除，但待清除标记未能安全删除；下次同步将继续重试',
+                'error',
+              )
+              break syncFlow
+            }
+          }
+          const resetAdvanced = this.progressResetEpoch !== resetEpoch
+          const configAdvanced = this.syncConfigEpoch !== syncEpoch
+          if (resetAdvanced || configAdvanced) {
+            if (resetAdvanced) {
+              this.scheduler?.onSyncCancelled({ keepDirty: this.hasActivePendingCloudClear() })
+            } else {
+              cancelledByConfig = true
+              this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+            }
+            if (isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
+              this.pendingCloudClear = null
+              this.deps.onPendingClearChange?.(false)
+            }
+            break syncFlow
           }
           if (isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
             this.pendingCloudClear = null
             this.deps.onPendingClearChange?.(false)
           }
-          break syncFlow
         }
-        if (isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
-          this.pendingCloudClear = null
-          this.deps.onPendingClearChange?.(false)
-        }
-      }
 
-      // Re-read current progress AFTER saveProgress resolves so edits made during local I/O remain dirty
-      const latestProgress = this.deps.getProgress()
-      this.deps.reconcileActiveRouteAfterMerge(latestProgress, '其他设备')
+        // Re-read current progress AFTER saveProgress resolves so edits made during local I/O remain dirty
+        const latestProgress = this.deps.getProgress()
+        this.deps.reconcileActiveRouteAfterMerge(latestProgress, '其他设备')
 
-      const remoteFp = canonicalProgressFingerprint(result.progress)
-      const latestFp = canonicalProgressFingerprint(latestProgress)
-      this.lastSyncedFingerprint = remoteFp
-      this.lastSilentErrorMsg = null
-      syncSucceeded = true
+        const remoteFp = canonicalProgressFingerprint(result.progress)
+        const latestFp = canonicalProgressFingerprint(latestProgress)
+        this.lastSyncedFingerprint = remoteFp
+        this.lastSilentErrorMsg = null
+        syncSucceeded = true
 
-      const remainingClearActive = this.hasActivePendingCloudClear()
-      if (remainingClearActive && this.pendingCloudClear) {
-        const remainingClearOpts: ClearProgressOptions = {
-          ...(this.pendingCloudClear.includeNotes ? { includeNotes: true } : {}),
-          ...(this.pendingCloudClear.includeStarred ? { includeStarred: true } : {}),
-        }
-        this.pendingResync = {
-          silent: this.pendingResync ? this.pendingResync.silent : false,
-          clearOptions: mergeClearOptions(this.pendingResync?.clearOptions, remainingClearOpts),
-        }
-      }
-
-      const stillDirty = latestFp !== remoteFp || remainingClearActive
-      if (stillDirty && chainDepth === 0) {
-        this.pendingResync = this.pendingResync ?? { silent: true }
-      }
-      const pendingQueued = this.pendingResync
-      const willChainResync =
-        Boolean(pendingQueued) &&
-        syncSucceeded &&
-        chainDepth < MAX_SYNC_CHAIN_DEPTH &&
-        (chainDepth < 1 || !pendingQueued!.silent || Boolean(pendingQueued!.clearOptions))
-      this.scheduler?.onSyncSucceeded({
-        pushed: result.pushed,
-        stillDirty,
-        hasPendingResync: willChainResync,
-      })
-      this.setSyncState({
-        syncPending: remainingClearActive || (this.scheduler?.isDirty() ?? stillDirty),
-      })
-
-      void this.deps.persistLastSyncedAt(result.syncedAt)
-
-      if (!silent || result.upgradedFromPlaintext || Boolean(consumedPendingClear)) {
-        this.deps.notify(result.summary, result.upgradedFromPlaintext ? 'info' : 'success')
-      }
-    } catch (err) {
-      if (this.progressResetEpoch !== resetEpoch) {
-        this.cancelAfterProgressReset()
-        return
-      }
-      if (this.syncConfigEpoch !== syncEpoch) {
-        cancelledByConfig = true
-        this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
-        this.setSyncState({ syncPending: true })
-        break syncFlow
-      }
-      if (err instanceof RemotePlaintextError && !silent && !allowPlaintextMigration) {
-        const confirmFn =
-          this.deps.confirmPlaintextMigrationFn ??
-          (() =>
-            window.confirm(
-              '检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。',
-            ))
-        shouldRetryWithPlaintext = confirmFn()
-      }
-      if (!shouldRetryWithPlaintext) {
-        this.pendingResync = null
-        if (this.hasActivePendingCloudClear()) {
-          this.scheduler?.markDirty()
-        }
-        const isHidden =
-          this.deps.isHiddenFn?.() ??
-          (typeof document !== 'undefined' && document.visibilityState === 'hidden')
-        const skipBackoff =
-          trigger === 'background_flush' && isHidden && isNetworkOrAbortError(err)
-        this.scheduler?.onSyncFailed({
-          retryable: isRetryableSyncError(err),
-          retryAfterMs: getSyncRetryAfterMs(err),
-          skipBackoff,
-        })
-        this.setSyncState({
-          syncPending: this.hasActivePendingCloudClear() || (this.scheduler?.isDirty() ?? false),
-        })
-        if (!skipBackoff) {
-          this.setSyncState({ syncError: true })
-          const msg = err instanceof Error ? err.message : '同步失败'
-          if (silent) {
-            if (this.lastSilentErrorMsg !== msg) {
-              this.lastSilentErrorMsg = msg
-              this.deps.notify(`自动同步未完成（本地已保存）：${msg}`, 'error')
-            }
-          } else {
-            this.lastSilentErrorMsg = null
-            this.deps.notify(msg, 'error')
+        const remainingClearActive = this.hasActivePendingCloudClear()
+        if (remainingClearActive && this.pendingCloudClear) {
+          const remainingClearOpts: ClearProgressOptions = {
+            ...(this.pendingCloudClear.includeNotes ? { includeNotes: true } : {}),
+            ...(this.pendingCloudClear.includeStarred ? { includeStarred: true } : {}),
+          }
+          this.pendingResync = {
+            silent: this.pendingResync ? this.pendingResync.silent : false,
+            clearOptions: mergeClearOptions(this.pendingResync?.clearOptions, remainingClearOpts),
           }
         }
+
+        const stillDirty = latestFp !== remoteFp || remainingClearActive
+        if (stillDirty && chainDepth === 0) {
+          this.pendingResync = this.pendingResync ?? { silent: true }
+        }
+        const pendingQueued = this.pendingResync
+        const willChainResync =
+          Boolean(pendingQueued) &&
+          syncSucceeded &&
+          chainDepth < MAX_SYNC_CHAIN_DEPTH &&
+          (chainDepth < 1 || !pendingQueued!.silent || Boolean(pendingQueued!.clearOptions))
+        this.scheduler?.onSyncSucceeded({
+          pushed: result.pushed,
+          stillDirty,
+          hasPendingResync: willChainResync,
+        })
+        this.setSyncState({
+          syncPending: remainingClearActive || (this.scheduler?.isDirty() ?? stillDirty),
+        })
+
+        void this.deps.persistLastSyncedAt(result.syncedAt)
+
+        if (!silent || result.upgradedFromPlaintext || Boolean(consumedPendingClear)) {
+          this.deps.notify(result.summary, result.upgradedFromPlaintext ? 'info' : 'success')
+        }
+      } catch (err) {
+        if (this.progressResetEpoch !== resetEpoch) {
+          this.cancelAfterProgressReset()
+          return
+        }
+        if (this.syncConfigEpoch !== syncEpoch) {
+          cancelledByConfig = true
+          this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+          this.setSyncState({ syncPending: true })
+          break syncFlow
+        }
+        if (err instanceof RemotePlaintextError && !silent && !allowPlaintextMigration) {
+          const confirmFn =
+            this.deps.confirmPlaintextMigrationFn ??
+            (() =>
+              window.confirm(
+                '检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。',
+              ))
+          shouldRetryWithPlaintext = confirmFn()
+        }
+        if (!shouldRetryWithPlaintext) {
+          this.pendingResync = null
+          if (this.hasActivePendingCloudClear()) {
+            this.scheduler?.markDirty()
+          }
+          const isHidden =
+            this.deps.isHiddenFn?.() ?? (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+          const skipBackoff = trigger === 'background_flush' && isHidden && isNetworkOrAbortError(err)
+
+          this.scheduler?.onSyncFailed({
+            retryable: isRetryableSyncError(err),
+            retryAfterMs: getSyncRetryAfterMs(err),
+            skipBackoff,
+          })
+          this.setSyncState({
+            syncPending: this.hasActivePendingCloudClear() || (this.scheduler?.isDirty() ?? false),
+          })
+          if (!skipBackoff) {
+            this.setSyncState({ syncError: true })
+            const msg = err instanceof Error ? err.message : '同步失败'
+            if (silent) {
+              if (this.lastSilentErrorMsg !== msg) {
+                this.lastSilentErrorMsg = msg
+                this.deps.notify(`自动同步未完成（本地已保存）：${msg}`, 'error')
+              }
+            } else {
+              this.lastSilentErrorMsg = null
+              this.deps.notify(msg, 'error')
+            }
+          }
+        }
+      } finally {
+        this.syncingInFlight = false
+        this.setSyncState({ syncing: false })
       }
-    } finally {
-      this.syncingInFlight = false
-      this.setSyncState({ syncing: false })
-    }
     }
 
     if (shouldRetryWithPlaintext) {
@@ -626,9 +595,7 @@ export class CloudSyncController {
     const fp = canonicalProgressFingerprint(next)
     if (this.lastSyncedFingerprint === null || fp !== this.lastSyncedFingerprint) {
       this.setSyncState({ syncPending: true })
-      this.scheduler?.onLocalProgressChanged(
-        opts?.urgentSync ? { urgent: true, reason: opts.reason } : undefined,
-      )
+      this.scheduler?.onLocalProgressChanged(opts?.urgentSync ? { urgent: true, reason: opts.reason } : undefined)
     }
   }
 
@@ -679,9 +646,7 @@ export interface UseCloudSyncOptions {
   syncCreds: SyncCredentials
   syncCredsRef: MutableRef<SyncCredentials>
   hydrated: boolean
-  persistSettingsOnly: (
-    updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
-  ) => Promise<boolean>
+  persistSettingsOnly: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => Promise<boolean>
   setProgress: (next: SyncableProgress) => void
   reconcileActiveRouteAfterMerge: (mergedLatest: SyncableProgress, sourceLabel: string) => void
   onMissingCredentials?: () => void
@@ -815,22 +780,13 @@ export function useCloudSync({
       trigger?: AutoSyncTrigger,
       syncOptions?: { clearOptions?: ClearProgressOptions },
     ): Promise<void> => {
-      await controllerRef.current?.runSync(
-        silent,
-        allowPlaintextMigration,
-        chainDepth,
-        trigger,
-        syncOptions,
-      )
+      await controllerRef.current?.runSync(silent, allowPlaintextMigration, chainDepth, trigger, syncOptions)
     },
     [],
   )
 
   const onLocalProgressMutated = useCallback(
-    (
-      next: SyncableProgress,
-      opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' },
-    ) => {
+    (next: SyncableProgress, opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' }) => {
       controllerRef.current?.onLocalProgressMutated(next, opts)
     },
     [],
@@ -852,12 +808,9 @@ export function useCloudSync({
     controllerRef.current?.hydratePendingCloudClear(intent)
   }, [])
 
-  const registerPendingCloudClear = useCallback(
-    async (options: ClearProgressOptions, requestedAt?: number) => {
-      return (await controllerRef.current?.registerPendingCloudClear(options, requestedAt)) ?? null
-    },
-    [],
-  )
+  const registerPendingCloudClear = useCallback(async (options: ClearProgressOptions, requestedAt?: number) => {
+    return (await controllerRef.current?.registerPendingCloudClear(options, requestedAt)) ?? null
+  }, [])
 
   const syncConnected = hasValidSyncCredentials(syncCreds)
   const syncVisualState: SyncVisualState = !syncConnected

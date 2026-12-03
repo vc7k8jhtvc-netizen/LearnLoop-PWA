@@ -343,7 +343,6 @@ describe('lecture table numeric cloze masker', () => {
     expect(masked('12', '序号')).toEqual([])
   })
 
-
   it('detects original and settled review notes independently in the question grid', () => {
     const settled = {
       questionId: 1,
@@ -360,22 +359,8 @@ describe('lecture table numeric cloze masker', () => {
     }
     expect(hasQuestionGridNote(settled, undefined, '', true)).toBe(true)
     expect(hasQuestionGridNote(settled, undefined, '', false)).toBe(true)
-    expect(
-      hasQuestionGridNote(
-        { ...settled, note: '', reviewNote: '复盘补记' },
-        undefined,
-        '',
-        false,
-      ),
-    ).toBe(true)
-    expect(
-      hasQuestionGridNote(
-        { ...settled, note: '首交笔记', reviewNote: '' },
-        undefined,
-        '',
-        true,
-      ),
-    ).toBe(true)
+    expect(hasQuestionGridNote({ ...settled, note: '', reviewNote: '复盘补记' }, undefined, '', false)).toBe(true)
+    expect(hasQuestionGridNote({ ...settled, note: '首交笔记', reviewNote: '' }, undefined, '', true)).toBe(true)
     expect(
       hasQuestionGridNote(
         {
@@ -388,11 +373,8 @@ describe('lecture table numeric cloze masker', () => {
         true,
       ),
     ).toBe(true)
-    expect(
-      hasQuestionGridNote({ ...settled, note: '', reviewNote: '' }, undefined, '', false),
-    ).toBe(false)
+    expect(hasQuestionGridNote({ ...settled, note: '', reviewNote: '' }, undefined, '', false)).toBe(false)
   })
-
 
   it('compares explicit zero annotation timestamps and run IDs by code-point order', () => {
     const localPack = makePack('fire_technical', '技术实务', 0)
@@ -444,5 +426,4 @@ describe('lecture table numeric cloze masker', () => {
     const sameTimeMap = buildCanonicalMistakeAnnotations(localPack, [sameTime, codePointLater])
     expect(sameTimeMap.get(101)?.reasons).toEqual(['memory_error'])
   })
-
 })

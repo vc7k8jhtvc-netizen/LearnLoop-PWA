@@ -45,8 +45,8 @@ describe('shuffle utilities', () => {
     const expectedPair = [letterForA, letterForC].sort().join('')
 
     expect(formatDisplayedAnswerIds(['C', 'A'], shuffled)).toBe(expectedPair)
-    expect(
-      formatDisplayedCorrectAnswer(['A', 'C'], [['A', 'C'], ['B']], shuffled),
-    ).toBe(`${expectedPair} 或 ${shuffled.find((d) => d.originalId === 'B')!.displayLetter}`)
+    expect(formatDisplayedCorrectAnswer(['A', 'C'], [['A', 'C'], ['B']], shuffled)).toBe(
+      `${expectedPair} 或 ${shuffled.find((d) => d.originalId === 'B')!.displayLetter}`,
+    )
   })
 })

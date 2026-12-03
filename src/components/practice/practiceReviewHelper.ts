@@ -1,13 +1,7 @@
 import { buildSettledReviewEntry, type ReviewEntry } from '../../lib/prompt'
 import { scoreQuestion } from '../../lib/scoring'
 import { buildDisplayedOptions, type DisplayedOption } from '../../lib/shuffle'
-import type {
-  CanonicalQuestionStat,
-  Question,
-  QuestionOutcome,
-  SettledItem,
-  SettledRun,
-} from '../../types'
+import type { CanonicalQuestionStat, Question, QuestionOutcome, SettledItem, SettledRun } from '../../types'
 
 export type PracticeReviewScope = 'single' | 'wrong' | 'wrong_or_flagged' | 'all'
 

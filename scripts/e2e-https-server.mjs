@@ -94,9 +94,7 @@ function generateSelfSignedCert() {
   if (serial[0] === 0) serial[0] = 1
 
   const sigAlg = derSeq([derOid('1.2.840.113549.1.1.11'), Buffer.from([0x05, 0x00])])
-  const commonName = derSeq([
-    derSet([derSeq([derOid('2.5.4.3'), derTlv(0x0c, Buffer.from('127.0.0.1', 'utf8'))])]),
-  ])
+  const commonName = derSeq([derSet([derSeq([derOid('2.5.4.3'), derTlv(0x0c, Buffer.from('127.0.0.1', 'utf8'))])])])
 
   const now = Date.now()
   const validity = derSeq([
@@ -104,29 +102,16 @@ function generateSelfSignedCert() {
     derUtcTime(new Date(now + 365 * 24 * 3600 * 1000)),
   ])
 
-  const basicConstraints = derSeq([
-    derOid('2.5.29.19'),
-    derTlv(0x01, Buffer.from([0xff])),
-    derTlv(0x04, derSeq([])),
-  ])
+  const basicConstraints = derSeq([derOid('2.5.29.19'), derTlv(0x01, Buffer.from([0xff])), derTlv(0x04, derSeq([]))])
   const keyUsage = derSeq([
     derOid('2.5.29.15'),
     derTlv(0x01, Buffer.from([0xff])),
     derTlv(0x04, derTlv(0x03, Buffer.from([0x05, 0xa0]))),
   ])
-  const extKeyUsage = derSeq([
-    derOid('2.5.29.37'),
-    derTlv(0x04, derSeq([derOid('1.3.6.1.5.5.7.3.1')])),
-  ])
+  const extKeyUsage = derSeq([derOid('2.5.29.37'), derTlv(0x04, derSeq([derOid('1.3.6.1.5.5.7.3.1')]))])
   const san = derSeq([
     derOid('2.5.29.17'),
-    derTlv(
-      0x04,
-      derSeq([
-        derTlv(0x87, Buffer.from([127, 0, 0, 1])),
-        derTlv(0x82, Buffer.from('localhost', 'ascii')),
-      ]),
-    ),
+    derTlv(0x04, derSeq([derTlv(0x87, Buffer.from([127, 0, 0, 1])), derTlv(0x82, Buffer.from('localhost', 'ascii'))])),
   ])
 
   const tbs = derSeq([
@@ -277,8 +262,7 @@ function parseCliArgs(argv) {
   return { port, dir, host }
 }
 
-const isMain =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
 
 if (isMain) {
   const { port, dir, host } = parseCliArgs(process.argv.slice(2))

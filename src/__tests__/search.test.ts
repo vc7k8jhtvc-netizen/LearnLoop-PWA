@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  searchLectures,
-  searchQuestions,
-  splitHighlightSegments,
-  tokenizeSearchQuery,
-} from '../lib/search'
+import { searchLectures, searchQuestions, splitHighlightSegments, tokenizeSearchQuery } from '../lib/search'
 import type { LectureEntry, Question, QuestionNoteRecord } from '../types'
 
 const QUESTIONS: Question[] = [
