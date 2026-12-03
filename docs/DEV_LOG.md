@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.4.0`（[package.json](../package.json)） |
+| 应用版本 | `v1.4.1`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -62,6 +62,10 @@
 
 ## 迭代记录
 
+### 2026-12-03 14:02（UTC+8） · 自动版本升级至 v1.4.1
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.4.1。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；推送后自动版本工作流创建对应版本标签。
 ### 2026-12-03 13:59（UTC+8） · 审计修复与自动版本补丁
 
 - **界面与交互**：历史、设置与讲义抽屉改为按需加载；讲义数字挖空仅在表格含可遮蔽数值时显示；补齐讲义抽屉窄屏/E2E 覆盖，并修复练习路由引用、计时器回调和错因注记同步边界。
