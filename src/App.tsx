@@ -726,6 +726,7 @@ export function App() {
             syncVisualState={syncVisualState}
             isOnline={isOnline}
             autoAdvanceOnCorrect={Boolean(settings.autoAdvanceOnCorrect)}
+            disableCharacterShortcuts={Boolean(settings.disableCharacterShortcuts)}
             lectureOpen={Boolean(lectureReq)}
             onToggleAutoAdvance={handleToggleAutoAdvanceOnCorrect}
             onSyncNow={() => void runSync(false)}

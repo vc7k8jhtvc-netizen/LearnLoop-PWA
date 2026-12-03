@@ -28,6 +28,7 @@ interface Props {
   onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
   onCheckCurrentInStudyMode: () => void
   onSubmitClick: (e?: Event) => void
+  disableCharacterShortcuts: boolean
   onCopySingleReview: () => void
 }
 
@@ -61,6 +62,7 @@ export function PracticeSidePane({
   onCheckCurrentInStudyMode,
   onSubmitClick,
   onCopySingleReview,
+  disableCharacterShortcuts,
 }: Props) {
   return (
     <aside className="sidePane" aria-label="题卡与笔记栏">
@@ -152,7 +154,8 @@ export function PracticeSidePane({
         )}
 
         <div className="shortcutHint">
-          快捷键：A–E / 1–5 选项 · Enter 核对/下题 · F 标疑 · 双击 / 右键排除 · ← / → 切题
+          快捷键：{!disableCharacterShortcuts && 'A–E / 1–5 选项 · F 标疑 · Shift+A–E 排除（非限时） · '}
+          Enter 核对/下题 · ← / → 切题 · 双击 / 右键排除
         </div>
       </div>
     </aside>

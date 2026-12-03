@@ -731,10 +731,10 @@ export function useProgressActions({
   )
 
   const handleArchiveSettledRuns = useCallback(
-    (runIds: readonly string[], now = Date.now()): number => {
+    (runFingerprints: Readonly<Record<string, string>>, now = Date.now()): number => {
       let prunedCount = 0
       commitProgress((prev) => {
-        const res = pruneSettledRuns(prev, runIds, now)
+        const res = pruneSettledRuns(prev, Object.keys(runFingerprints), now, runFingerprints)
         prunedCount = res.prunedCount
         return prunedCount > 0 ? res.progress : prev
       })

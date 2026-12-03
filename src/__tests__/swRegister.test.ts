@@ -61,14 +61,14 @@ describe('swRegister status and failure reporting', () => {
       },
     })
 
-    expect(initial).toEqual({ state: 'registered' })
+    expect(initial).toEqual({ state: 'preparing' })
 
     installingWorker.state = 'redundant'
     listeners.get('statechange')?.()
 
     unsub()
     expect(getSwStatus().state).toBe('failed')
-    expect(events.map((e) => e.state)).toEqual(['registered', 'failed'])
+    expect(events.map((e) => e.state)).toEqual(['preparing', 'failed'])
   })
 
   it('marks status as registered cleanly on success and unsupported when API is missing', async () => {

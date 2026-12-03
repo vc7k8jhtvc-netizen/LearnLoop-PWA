@@ -148,6 +148,17 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             />
             <span>逐题即看：答对后自动停留 0.9 秒跳转下一题（随时可点「留在本题」取消）</span>
           </label>
+          <label className="checkboxRow">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.disableCharacterShortcuts)}
+              onChange={(e) => {
+                const checked = (e.target as HTMLInputElement).checked
+                void onUpdateSettings((prev) => ({ ...prev, disableCharacterShortcuts: checked }))
+              }}
+            />
+            <span>关闭字符快捷键：停用字母、数字及 Shift + 字母快捷键</span>
+          </label>
         </div>
       </div>
 

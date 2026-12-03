@@ -94,7 +94,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
         await registerAppServiceWorker()
       }
       const status = getSwStatus()
-      if (status.state !== 'registered') return
+      if (status.state !== 'registered' && status.state !== 'preparing') return
       if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
       if (navigator.serviceWorker.controller) return
       await new Promise<void>((resolve) => {

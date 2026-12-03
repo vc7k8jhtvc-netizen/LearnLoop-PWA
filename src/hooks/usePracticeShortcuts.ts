@@ -15,6 +15,7 @@ function hasHorizontallyScrollableAncestor(el: HTMLElement | null): boolean {
 
 export interface UsePracticeShortcutsOptions {
   blocked: boolean
+  disableCharacterShortcuts: boolean
   isSettled: boolean
   hasActiveRun: boolean
   isStudyMode: boolean
@@ -29,6 +30,7 @@ export interface UsePracticeShortcutsOptions {
   onToggleFlag?: () => void
   onCheckStudyAnswer: () => void
   onSelectOption: (originalId: string) => void
+  onExcludeOption: (originalId: string) => void
 }
 
 /**
@@ -69,11 +71,6 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         opts.onGoToIndex(opts.currentIndex + 1)
         return
       }
-      if (e.key.toUpperCase() === 'F' && !opts.isSettled && opts.hasActiveRun && opts.hasCurrentQuestion) {
-        e.preventDefault()
-        opts.onToggleFlag?.()
-        return
-      }
       if (e.key === 'Enter' && !opts.isSettled && opts.hasActiveRun) {
         if (
           target &&
@@ -94,14 +91,21 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         return
       }
 
-      if (!opts.isTimedRun && e.shiftKey && !opts.isRevealed && opts.hasCurrentQuestion) {
-        const keyUpper = e.key.toUpperCase()
-        const match = opts.displayedOptions.find((d) => d.displayLetter === keyUpper)
-        if (match) {
-          e.preventDefault()
-          opts.onSelectOption(match.originalId)
-          return
+      if (opts.disableCharacterShortcuts) return
+      if (e.shiftKey) {
+        if (!opts.isTimedRun && !opts.isRevealed && opts.hasCurrentQuestion) {
+          const match = opts.displayedOptions.find((d) => d.displayLetter === e.key.toUpperCase())
+          if (match) {
+            e.preventDefault()
+            opts.onExcludeOption(match.originalId)
+          }
         }
+        return
+      }
+      if (e.key.toUpperCase() === 'F' && !opts.isSettled && opts.hasActiveRun && opts.hasCurrentQuestion) {
+        e.preventDefault()
+        opts.onToggleFlag?.()
+        return
       }
 
       if (!opts.isRevealed && opts.hasCurrentQuestion) {

@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_BACKUP_IMPORT_BYTES, assertBackupFileSize } from '../lib/backupFile'
+import {
+  MAX_BACKUP_IMPORT_BYTES,
+  assertBackupFileSize,
+  prepareBackupDownloads,
+  readBackupFiles,
+} from '../lib/backupFile'
 
 describe('backup file guard', () => {
   it('accepts files up to the 32 MiB import limit', () => {
     expect(() => assertBackupFileSize(0)).not.toThrow()
     expect(() => assertBackupFileSize(MAX_BACKUP_IMPORT_BYTES)).not.toThrow()
+  })
+
+  it('round-trips multi-part backups in any selection order, including a split UTF-8 character', async () => {
+    const content = `{"note":"${'x'.repeat(MAX_BACKUP_IMPORT_BYTES - 10)}消防"}`
+    const parts = prepareBackupDownloads('learnloop-progress-fixture.json', content)
+    expect(parts).toHaveLength(2)
+    expect(parts.every((part) => part.blob.size <= MAX_BACKUP_IMPORT_BYTES)).toBe(true)
+    const files = parts.map((part) => new File([part.blob], part.name))
+    await expect(readBackupFiles([files[1], files[0]])).resolves.toBe(content)
+    await expect(readBackupFiles([files[0]])).rejects.toThrow(/所有分卷/)
+    await expect(readBackupFiles([files[0], files[0]])).rejects.toThrow(/缺失或重复/)
   })
 
   it('rejects oversized or invalid file sizes before JSON parsing', () => {

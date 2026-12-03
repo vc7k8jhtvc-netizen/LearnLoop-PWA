@@ -17,11 +17,13 @@ const CORE_ASSETS = [
   './icons/apple-touch-icon.png',
 ]
 const DATA_ASSETS = /*__DATA_ASSETS__*/ []
+const DATA_HASHES = /*__DATA_HASHES__*/ {}
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
 const MEDIA_ASSETS = /*__MEDIA_ASSETS__*/ []
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 
 let trimMediaCacheInFlight = null
+let dataPrecacheInFlight = null
 
 function offlineResponse(isNavigate = false) {
   if (isNavigate) {
@@ -148,28 +150,45 @@ async function precacheDataManifest() {
   if (!existing) {
     try {
       const res = await fetchForPrecache('./data/manifest.json')
-      await dataCache.put('./data/manifest.json', res)
+      if (await matchesDataHash('./data/manifest.json', res)) await dataCache.put('./data/manifest.json', res)
     } catch {
       // Best-effort manifest precache; packLoader.ts fetches on demand.
     }
   }
 }
 
-async function precacheDataPacks() {
-  const targets = Array.from(new Set(['./data/manifest.json', ...DATA_ASSETS]))
-  const dataCache = await caches.open(DATA_CACHE_NAME)
-  // Warm data packs after activation so cold-start install never blocks on multi-MB JSON downloads;
-  // packLoader.ts fetches and seeds any uncached pack on demand.
-  await Promise.allSettled(
-    targets.map(async (asset) => {
-      // Static same-origin public assets only; ignoreVary prevents Vary: Accept-Encoding misses
-      const existing = await dataCache.match(asset, { ignoreVary: true })
-      if (!existing) {
-        const res = await fetchForPrecache(asset)
-        await dataCache.put(asset, res)
-      }
-    }),
-  )
+async function matchesDataHash(asset, response) {
+  const expected = DATA_HASHES[asset]
+  if (!expected) return true
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await response.clone().arrayBuffer())
+  const normalized = text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n')
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized))
+  const sha = Array.from(new Uint8Array(digest).slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('')
+  return sha === expected
+}
+
+function precacheDataPacks() {
+  if (dataPrecacheInFlight) return dataPrecacheInFlight
+  dataPrecacheInFlight = (async () => {
+    const targets = Array.from(new Set(['./data/manifest.json', ...DATA_ASSETS]))
+    const dataCache = await caches.open(DATA_CACHE_NAME)
+    const results = await Promise.allSettled(
+      targets.map(async (asset) => {
+        const existing = await dataCache.match(asset, { ignoreVary: true })
+        if (existing && (await matchesDataHash(asset, existing))) return
+        const response = await fetchForPrecache(asset)
+        if (!(await matchesDataHash(asset, response))) {
+          throw new Error(`Precache integrity mismatch for ${asset}`)
+        }
+        await dataCache.put(asset, response)
+      }),
+    )
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
+  })().finally(() => {
+    dataPrecacheInFlight = null
+  })
+  return dataPrecacheInFlight
 }
 
 async function precacheMediaAssets() {
@@ -219,6 +238,14 @@ self.addEventListener('message', (event) => {
   if (!data || typeof data !== 'object') return
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting()
+  } else if (data.type === 'PREPARE_OFFLINE' && event.ports?.[0]) {
+    const port = event.ports[0]
+    event.waitUntil(
+      precacheDataPacks().then(
+        () => port.postMessage({ ready: true }),
+        () => port.postMessage({ ready: false }),
+      ),
+    )
   } else if (data.type === 'AUTO_PRECACHE_MEDIA') {
     const p = maybePrecacheMediaAssets().catch(() => {})
     if (typeof event.waitUntil === 'function') {
@@ -277,7 +304,7 @@ self.addEventListener('activate', (event) => {
         ),
       )
       .then(() => self.clients.claim())
-      .then(() => precacheDataPacks()),
+      .then(() => precacheDataPacks().catch(() => {})),
   )
 })
 
@@ -354,7 +381,12 @@ self.addEventListener('fetch', (event) => {
             .then((res) => {
               if (isCacheableResponse(res, request.url)) {
                 const clone = res.clone()
-                event.waitUntil(cache.put(request, clone))
+                const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
+                event.waitUntil(
+                  matchesDataHash(asset, clone)
+                    .then((matches) => (matches ? cache.put(request, clone) : undefined))
+                    .catch(() => {}),
+                )
               }
               return res
             })

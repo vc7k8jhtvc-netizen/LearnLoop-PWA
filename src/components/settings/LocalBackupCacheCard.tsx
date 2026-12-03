@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { formatByteSize } from '../../lib/crypto'
-import { assertBackupFileSize } from '../../lib/backupFile'
-import { downloadJsonFile, downloadTextFile } from '../../lib/download'
+import { prepareBackupDownloads, readBackupFiles, type BackupDownload } from '../../lib/backupFile'
+import { downloadBlobFile, downloadTextFile } from '../../lib/download'
 import { buildNotesMarkdownHandbook, type HandbookScope } from '../../lib/exportNotes'
 import {
   HISTORY_ARCHIVE_FORMAT,
@@ -39,7 +39,7 @@ interface Props {
   onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
   onRestoreHistoryArchive: (imported: SyncableProgress) => number
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
-  onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
+  onArchiveSettledRuns: (runFingerprints: Readonly<Record<string, string>>, now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -78,11 +78,11 @@ export function LocalBackupCacheCard({
   const [clearing, setClearing] = useState(false)
   const [mediaCaching, setMediaCaching] = useState(false)
   const [retentionPresetId, setRetentionPresetId] = useState<HistoryRetentionPresetId>('keep_100')
+  const [backupParts, setBackupParts] = useState<BackupDownload[]>([])
+  const [archiveParts, setArchiveParts] = useState<BackupDownload[]>([])
   const [pendingArchive, setPendingArchive] = useState<{
-    runIds: string[]
+    runFingerprints: Record<string, string>
     archivedCount: number
-    savedBytes: number
-    keptRunCount: number
   } | null>(null)
   const [archiveBackupConfirmed, setArchiveBackupConfirmed] = useState(false)
 
@@ -104,9 +104,19 @@ export function LocalBackupCacheCard({
   const archivePreview = useMemo(() => previewSettledRunArchive(progress, selectedPolicy), [progress, selectedPolicy])
 
   function handleExportBackup() {
-    const payload = JSON.stringify(progress, null, 2) + '\n'
-    downloadJsonFile(`learnloop-progress-${getBeijingStamp()}.json`, payload)
-    onNotify('已导出本地进度备份（不含 Token 与加密口令）', 'success')
+    try {
+      const files = prepareBackupDownloads(
+        `learnloop-progress-${getBeijingStamp()}.json`,
+        JSON.stringify(progress) + '\n',
+      )
+      setBackupParts(files.length > 1 ? files : [])
+      if (files.length === 1) {
+        downloadBlobFile(files[0].name, files[0].blob)
+        onNotify('已导出本地进度备份（不含 Token 与加密口令）', 'success')
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '备份导出失败', 'error')
+    }
   }
 
   function handleExportHandbook(scope: HandbookScope) {
@@ -127,11 +137,10 @@ export function LocalBackupCacheCard({
 
   async function handleFileChange(e: Event) {
     const input = e.target as HTMLInputElement
-    const file = input.files?.[0]
-    if (!file) return
+    const files = Array.from(input.files ?? [])
+    if (files.length === 0) return
     try {
-      assertBackupFileSize(file.size)
-      const raw = await file.text()
+      const raw = await readBackupFiles(files)
       const parsed = JSON.parse(raw) as unknown
       const report = parseImportedBackupWithReport(parsed)
       const isHistoryArchive =
@@ -217,7 +226,12 @@ export function LocalBackupCacheCard({
       return
     }
     try {
-      downloadJsonFile(`learnloop-history-archive-${getBeijingStamp()}.json`, result.archiveJson)
+      const files = prepareBackupDownloads(
+        `learnloop-history-archive-${getBeijingStamp()}.json`,
+        JSON.stringify(result.archive) + '\n',
+      )
+      setArchiveParts(files.length > 1 ? files : [])
+      if (files.length === 1) downloadBlobFile(files[0].name, files[0].blob)
     } catch (err) {
       onNotify(
         err instanceof Error ? `归档导出失败，未修改本地记录：${err.message}` : '归档导出失败，未修改本地记录',
@@ -226,22 +240,20 @@ export function LocalBackupCacheCard({
       return
     }
     setPendingArchive({
-      runIds: result.archivedRunIds,
+      runFingerprints: result.runFingerprints,
       archivedCount: result.archivedRunIds.length,
-      savedBytes: result.savedBytes,
-      keptRunCount: result.keptRunCount,
     })
     setArchiveBackupConfirmed(false)
-    onNotify('归档文件下载已触发；请确认文件已保存，再执行第二步精简。', 'info')
   }
 
   function handleConfirmArchivePrune() {
-    if (!pendingArchive || !archiveBackupConfirmed) return
-    const prunedCount = onArchiveSettledRuns(pendingArchive.runIds, Date.now())
-    onNotify(
-      `已精简 ${prunedCount} 轮早期记录（释放约 ${formatByteSize(pendingArchive.savedBytes)}，保留最近 ${pendingArchive.keptRunCount} 轮）`,
-      'success',
-    )
+    if (!pendingArchive || !archiveBackupConfirmed || archiveParts.length > 0) return
+    const prunedCount = onArchiveSettledRuns(pendingArchive.runFingerprints)
+    if (prunedCount < pendingArchive.archivedCount) {
+      onNotify(`已精简 ${prunedCount} 轮。部分轮次在导出后已变更，请重新导出后再精简。`, 'info')
+    } else {
+      onNotify(`已精简 ${prunedCount} 轮早期记录`, 'success')
+    }
     setPendingArchive(null)
     setArchiveBackupConfirmed(false)
   }
@@ -261,6 +273,7 @@ export function LocalBackupCacheCard({
       <div className="sectionHeadRow">
         <h2 className="sectionTitle">本地数据备份与离线缓存</h2>
         {swStatus.state === 'registered' && <span className="statusPill connected">离线缓存已就绪</span>}
+        {swStatus.state === 'preparing' && <span className="statusPill">正在准备离线缓存</span>}
         {swStatus.state === 'update_available' && <span className="statusPill connected">发现新版本</span>}
         {(swStatus.state === 'failed' || swStatus.state === 'unsupported') && (
           <span className="statusPill">离线缓存不可用</span>
@@ -350,11 +363,30 @@ export function LocalBackupCacheCard({
         <input
           ref={fileInputRef}
           type="file"
-          accept="application/json,.json"
+          accept="application/json,.json,.llpart"
+          multiple
           style={{ display: 'none' }}
           onChange={handleFileChange}
         />
       </div>
+
+      {backupParts.length > 0 && (
+        <div className="securityCallout">
+          <p>请下载全部备份分卷。恢复时，在「导入并合并」中一次选择同组的全部文件。</p>
+          <div className="settingsActions">
+            {backupParts.map((file, i) => (
+              <button
+                key={file.name}
+                type="button"
+                className="btn sm soft"
+                onClick={() => downloadBlobFile(file.name, file.blob)}
+              >
+                下载分卷 {i + 1} / {backupParts.length}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="archiveRetentionRow">
         <div className="archiveHealthMeta">
@@ -399,6 +431,7 @@ export function LocalBackupCacheCard({
               onChange={(e) => {
                 setRetentionPresetId((e.target as HTMLSelectElement).value as HistoryRetentionPresetId)
                 setPendingArchive(null)
+                setArchiveParts([])
                 setArchiveBackupConfirmed(false)
               }}
             >
@@ -429,13 +462,29 @@ export function LocalBackupCacheCard({
             <div className="securityCallout dangerCallout" role="region" aria-label="归档精简二次确认">
               <div>
                 <strong>归档精简二次确认：</strong>
-                已请求下载 {pendingArchive.archivedCount}{' '}
-                轮早期记录。请先确认归档文件已经保存到你信任的位置；确认后将删除本机对应轮次并写入同步墓碑。
+                已准备 {pendingArchive.archivedCount}{' '}
+                轮早期记录。请先确认归档文件已经保存到你信任的位置。确认后会精简导出后未变更的轮次。
               </div>
+              {archiveParts.length > 0 && (
+                <div className="settingsActions">
+                  <button
+                    type="button"
+                    className="btn sm soft"
+                    onClick={() => {
+                      const [file, ...remaining] = archiveParts
+                      downloadBlobFile(file.name, file.blob)
+                      setArchiveParts(remaining)
+                    }}
+                  >
+                    下载下一归档分卷（剩余 {archiveParts.length} 份）
+                  </button>
+                </div>
+              )}
               <label className="checkboxRow dangerConfirmCheckbox">
                 <input
                   type="checkbox"
                   checked={archiveBackupConfirmed}
+                  disabled={archiveParts.length > 0}
                   onChange={(e) => setArchiveBackupConfirmed((e.target as HTMLInputElement).checked)}
                 />
                 <span>我已确认归档文件保存成功，同意继续精简这 {pendingArchive.archivedCount} 轮记录</span>
@@ -446,6 +495,7 @@ export function LocalBackupCacheCard({
                   className="btn sm ghost"
                   onClick={() => {
                     setPendingArchive(null)
+                    setArchiveParts([])
                     setArchiveBackupConfirmed(false)
                   }}
                 >
@@ -454,7 +504,7 @@ export function LocalBackupCacheCard({
                 <button
                   type="button"
                   className="btn sm danger"
-                  disabled={!archiveBackupConfirmed}
+                  disabled={!archiveBackupConfirmed || archiveParts.length > 0}
                   onClick={handleConfirmArchivePrune}
                 >
                   <TrashIcon size={14} />

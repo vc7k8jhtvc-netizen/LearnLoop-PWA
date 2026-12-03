@@ -468,6 +468,20 @@ describe('service worker and CSP security configuration', () => {
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)
   })
 
+  it('rejects upgrades with a missing data pack and keeps the previous offline caches', async () => {
+    const sharedCacheStore = new Map<string, Map<string, Response>>()
+    const v1 = createMockSwHarness(async () => new Response('{}'), { dataStamp: 'old', sharedCacheStore })
+    await v1.dispatchLifecycle('install')
+    await v1.dispatchLifecycle('activate')
+
+    const v2 = createMockSwHarness(
+      async (req) => new Response('{}', { status: req.url.endsWith('fire_technical.json') ? 503 : 200 }),
+      { dataStamp: 'new', sharedCacheStore },
+    )
+    await expect(v2.dispatchLifecycle('install')).rejects.toThrow(/Precache rejected/)
+    expect(sharedCacheStore.get('learnloop-pwa-data-old')?.has(v1.baseHref + 'data/fire_technical.json')).toBe(true)
+  })
+
   it('prevents data-only SW install from overwriting active manifest.json and includes static shell files in buildStamp', async () => {
     let version = 'v1'
     const sharedStore = new Map<string, Map<string, Response>>()

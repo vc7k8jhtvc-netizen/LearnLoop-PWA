@@ -435,6 +435,13 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedRestoredIds += 1
   }
 
+  const appliedCloudClears: Record<string, true> = {}
+  if (isPlainObject(raw.appliedCloudClears)) {
+    for (const [id, applied] of Object.entries(raw.appliedCloudClears)) {
+      if (isSafeObjectKey(id) && applied === true) appliedCloudClears[id] = true
+    }
+  }
+
   // Normalize runId conflicts by timestamp: a newer restoration can outrank an older
   // deletion tombstone, while settled runs always outrank active drafts.
   const runIdsWithDeletionOrRestore = new Set([...Object.keys(deletedRunIds), ...Object.keys(restoredRunIds)])
@@ -521,6 +528,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
       settledRuns,
       deletedRunIds,
       ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
+      ...(Object.keys(appliedCloudClears).length > 0 ? { appliedCloudClears } : {}),
       questionNotes,
       ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
       ...(promptTemplate ? { promptTemplate } : {}),

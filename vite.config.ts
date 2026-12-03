@@ -172,17 +172,29 @@ function stampServiceWorker(): Plugin {
         !content.includes('__DATA_STAMP__') ||
         !content.includes('__MEDIA_STAMP__') ||
         !/\/\*__DATA_ASSETS__\*\/\s*\[\]/.test(content) ||
+        !/\/\*__DATA_HASHES__\*\/\s*\{\}/.test(content) ||
         !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content) ||
         !/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/.test(content)
       ) {
         throw new Error(`${swPath} is missing expected build injection placeholders`)
       }
 
+      const dataHashes = Object.fromEntries(
+        dataAssets.map((file) => {
+          const raw = fs.readFileSync(path.join(distDir, file), 'utf8')
+          return [
+            file,
+            crypto.createHash('sha256').update(normalizeTextLineEndings(raw), 'utf8').digest('hex').slice(0, 12),
+          ]
+        }),
+      )
+      dataHashes['./data/manifest.json'] = dataStamp
       content = content
         .replace(/__BUILD_STAMP__/g, buildStamp)
         .replace(/__DATA_STAMP__/g, dataStamp)
         .replace(/__MEDIA_STAMP__/g, mediaStamp)
         .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(dataAssets))
+        .replace(/\/\*__DATA_HASHES__\*\/\s*\{\}/g, JSON.stringify(dataHashes))
         .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(buildAssets))
         .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
       fs.writeFileSync(swPath, content, 'utf-8')

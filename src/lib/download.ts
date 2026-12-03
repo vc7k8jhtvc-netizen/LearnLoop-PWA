@@ -3,12 +3,15 @@
  * and deferred Blob URL revocation so asynchronous reads are never aborted.
  */
 export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
+  downloadBlobFile(filename, new Blob([content], { type: mimeType }))
+}
+
+export function downloadBlobFile(filename: string, blob: Blob): void {
   const safeName =
     filename
       .trim()
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
       .replace(/^\.+/, '') || 'learnloop-export.txt'
-  const blob = new Blob([content], { type: mimeType })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

@@ -796,6 +796,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     await page.getByRole('button', { name: /组卷刷全部/ }).click()
     await expect(page.locator('.practiceBarTitle strong')).toContainText('检索「防火间距」')
+    const firstSearchOption = page.locator('.optBtn').first()
+    await page.keyboard.press('Shift+A')
+    await expect(firstSearchOption).toHaveClass(/\bexcluded\b/)
+    await expect(firstSearchOption).toHaveAttribute('aria-pressed', 'false')
+    await page.keyboard.press('Shift+A')
+    await expect(firstSearchOption).not.toHaveClass(/\bexcluded\b/)
     await expectNoAxeViolations(page)
 
     // 3. Enable study-mode auto-advance on correct: test cancel ("留在本题") then automatic advance
@@ -1481,7 +1487,13 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       .update(`${v1BuildStamp}:${v2Index}`, 'utf-8')
       .digest('hex')
       .slice(0, 12)
-    const v2Sw = v1SwRaw.replaceAll(v1BuildStamp, v2BuildStamp).replaceAll(v1DataStamp, v2DataStamp)
+    const v1PackSha = (JSON.parse(v1ManifestRaw) as typeof v2Manifest).subjects.find(
+      (sub) => sub.code === 'fire_technical',
+    )!.sha
+    const v2Sw = v1SwRaw
+      .replaceAll(v1BuildStamp, v2BuildStamp)
+      .replaceAll(v1DataStamp, v2DataStamp)
+      .replaceAll(v1PackSha, v2PackSha)
     await fs.writeFile(path.join(v2Dir, 'sw.js'), v2Sw, 'utf-8')
 
     const srv = await createHttpsStaticServer({ rootDir: v1Dir, port: 0 })

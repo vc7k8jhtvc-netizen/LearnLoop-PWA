@@ -6224,7 +6224,7 @@
         "page": 259,
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
-        "matchType": "verbatim"
+        "matchType": "topic"
       }
     },
     {
@@ -17980,7 +17980,7 @@
         "page": 143,
         "sectionId": "s1",
         "sectionTitle": "一、避难层",
-        "matchType": "verbatim"
+        "matchType": "topic"
       }
     },
     {
@@ -18787,7 +18787,7 @@
         "page": 30,
         "sectionId": "s1",
         "sectionTitle": "第一节 生产的火灾危险性分类",
-        "matchType": "verbatim"
+        "matchType": "topic"
       }
     },
     {
@@ -19500,7 +19500,7 @@
         "page": 162,
         "sectionId": "s2",
         "sectionTitle": "二、消防车道技术要求",
-        "matchType": "verbatim"
+        "matchType": "topic"
       }
     },
     {
@@ -21075,7 +21075,7 @@
         "page": 367,
         "sectionId": "s2",
         "sectionTitle": "二、系统的组成",
-        "matchType": "verbatim"
+        "matchType": "topic"
       },
       "explanationImageAltTexts": [
         "灯具采用集中电源供电的集中控制型系统示意图：应急照明控制器连接多个应急照明集中电源，再由集中电源连接集中电源集中控制型消防应急灯具。"

@@ -1,5 +1,6 @@
 export type SwStatus =
   | { state: 'idle' }
+  | { state: 'preparing' }
   | { state: 'unsupported'; reason: string }
   | { state: 'registered' }
   | { state: 'update_available' }
@@ -65,6 +66,7 @@ let hadInitialController = false
 let globalReloadTriggered = false
 let applyUpdateInProgress = false
 let lastUpdateCheckAt = 0
+let offlineStatusProbe = 0
 
 function requestIdleMediaPrecache(container: SwContainerLike): void {
   const controller = container.controller as SwWorkerLike | null | undefined
@@ -245,6 +247,31 @@ function bindGlobalControllerChange(container: SwContainerLike, onReload: () => 
   container.addEventListener('controllerchange', boundControllerChangeHandler)
 }
 
+function reportActiveWorker(reg: SwRegistrationLike, worker: unknown): SwStatus {
+  if (typeof ServiceWorker !== 'function' || !(worker instanceof ServiceWorker)) {
+    return updateStatus({ state: 'registered' })
+  }
+  if (worker.state !== 'activated') return updateStatus({ state: 'preparing' })
+  const probe = ++offlineStatusProbe
+  const channel = new MessageChannel()
+  const finish = (ready: boolean) => {
+    clearTimeout(timeout)
+    channel.port1.close()
+    if (probe !== offlineStatusProbe || activeRegistration !== reg || reg.waiting) return
+    updateStatus(ready ? { state: 'registered' } : { state: 'failed', reason: '离线题库缓存未完成，请联网重试' })
+  }
+  const timeout = setTimeout(() => finish(false), 30_000)
+  channel.port1.onmessage = (event) => finish(event.data?.ready === true)
+  updateStatus({ state: 'preparing' })
+  try {
+    worker.postMessage({ type: 'PREPARE_OFFLINE' }, [channel.port2])
+  } catch {
+    channel.port2.close()
+    finish(false)
+  }
+  return currentStatus
+}
+
 function attachInstallingListener(worker: SwWorkerLike, reg: SwRegistrationLike, container: SwContainerLike): void {
   if (observedWorkers.has(worker)) return
   observedWorkers.add(worker)
@@ -278,12 +305,12 @@ function attachInstallingListener(worker: SwWorkerLike, reg: SwRegistrationLike,
     } else if (state === 'installed') {
       if (container.controller) {
         updateStatus({ state: 'update_available' })
-      } else {
-        updateStatus({ state: 'registered' })
+      } else if (!reg.active) {
+        updateStatus({ state: 'preparing' })
       }
     } else if (state === 'activated') {
       detach()
-      updateStatus({ state: 'registered' })
+      reportActiveWorker(reg, worker)
     }
   }
   if (typeof worker.addEventListener === 'function') {
@@ -351,7 +378,9 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
         }
         attachInstallingListener(installing, reg, container)
       }
-      return updateStatus({ state: 'registered' })
+      const active = reg.active ?? container.controller
+      if (active || !installing) return reportActiveWorker(reg, active)
+      return updateStatus({ state: 'preparing' })
     } catch (err) {
       const reason = err instanceof Error && err.message ? err.message : 'Service Worker 注册失败或被浏览器策略阻止'
       return updateStatus({ state: 'failed', reason })

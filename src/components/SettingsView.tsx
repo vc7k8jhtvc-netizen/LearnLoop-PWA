@@ -35,7 +35,7 @@ interface Props {
   onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
   onRestoreHistoryArchive: (imported: SyncableProgress) => number
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
-  onArchiveSettledRuns: (runIds: readonly string[], now?: number) => number
+  onArchiveSettledRuns: (runFingerprints: Readonly<Record<string, string>>, now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 

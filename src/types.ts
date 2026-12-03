@@ -257,6 +257,7 @@ export interface SyncableProgress {
   deletedRunIds: Record<string, number>
   /** Explicit archive-restoration timestamps used to outrank older deletion tombstones. */
   restoredRunIds?: Record<string, number>
+  appliedCloudClears?: Record<string, true>
   questionNotes: Record<string, QuestionNoteRecord>
   starredQuestions?: Record<string, StarredQuestionRecord>
   promptTemplate?: {
@@ -278,6 +279,7 @@ export interface LocalSettings {
   shuffleQuestions?: boolean
   shuffleOptions?: boolean
   autoAdvanceOnCorrect?: boolean
+  disableCharacterShortcuts?: boolean
 }
 
 export interface SyncCredentials {

@@ -37,6 +37,7 @@ jobs:
       - name: Checkout full history
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Setup Node
@@ -64,3 +65,14 @@ jobs:
           git add package.json package-lock.json docs/DEV_LOG.md
           git commit -m "chore(release): v${NEXT} [skip ci]"
           git push origin HEAD:main
+
+      - name: Record exact release commit
+        run: git rev-parse HEAD > release-sha.txt
+
+      - name: Upload release commit
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-sha-${{ github.run_attempt }}
+          path: release-sha.txt
+          if-no-files-found: error
+          retention-days: 7

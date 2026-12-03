@@ -351,7 +351,20 @@ export class CloudSyncController {
         const result = await syncFn(this.deps.getProgress(), settingsAtStart, creds, {
           allowPlaintextMigration,
           ...(effectiveClearOptions ? { clearOptions: effectiveClearOptions } : {}),
-          ...(consumedPendingClear ? { clearRequestedAt: consumedPendingClear.requestedAt } : {}),
+          ...(consumedPendingClear
+            ? {
+                clearRequestedAt: consumedPendingClear.requestedAt,
+                clearOperationId: JSON.stringify([
+                  consumedPendingClear.target.owner,
+                  consumedPendingClear.target.repo,
+                  consumedPendingClear.target.branch,
+                  consumedPendingClear.target.path,
+                  consumedPendingClear.requestedAt,
+                  Boolean(effectiveClearOptions?.includeNotes),
+                  Boolean(effectiveClearOptions?.includeStarred),
+                ]),
+              }
+            : {}),
         })
 
         if (this.progressResetEpoch !== resetEpoch) {

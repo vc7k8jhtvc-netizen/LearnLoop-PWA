@@ -117,6 +117,7 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     settledRuns,
     deletedRunIds,
     ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
+    ...(progress.appliedCloudClears ? { appliedCloudClears: { ...progress.appliedCloudClears } } : {}),
     questionNotes,
     ...(hasStarred ? { starredQuestions } : {}),
     ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
@@ -133,6 +134,9 @@ export function canonicalProgressFingerprint(progress: SyncableProgress): string
     deletedRunIds: progress.deletedRunIds,
     ...(progress.restoredRunIds && Object.keys(progress.restoredRunIds).length > 0
       ? { restoredRunIds: progress.restoredRunIds }
+      : {}),
+    ...(progress.appliedCloudClears && Object.keys(progress.appliedCloudClears).length > 0
+      ? { appliedCloudClears: progress.appliedCloudClears }
       : {}),
     questionNotes: progress.questionNotes,
     ...(hasStarred ? { starredQuestions: starred } : {}),
@@ -423,8 +427,8 @@ export function restoreProgressFromBackup(
     return candidate
   }
 
-  const settledContent = new Set(
-    Object.values(current.settledRuns).map((run) => settledRunImmutableKey({ ...run, id: '' })),
+  const settledContent = new Map(
+    Object.values(current.settledRuns).map((run) => [settledRunImmutableKey({ ...run, id: '' }), run]),
   )
   const settledRuns: Record<string, SettledRun> = {}
   let importedSettledCount = 0
@@ -434,11 +438,18 @@ export function restoreProgressFromBackup(
     const source = getOwn(imported.settledRuns, runId)
     if (!source) continue
     const contentKey = settledRunImmutableKey({ ...source, id: '' })
-    if (settledContent.has(contentKey)) {
-      skippedSettledCount += 1
+    const existing = settledContent.get(contentKey)
+    if (existing) {
+      const merged = mergeSettledRun(existing, { ...source, id: existing.id })
+      if (stableJson(merged.items) === stableJson(existing.items)) {
+        skippedSettledCount += 1
+      } else {
+        settledRuns[existing.id] = merged
+        settledContent.set(contentKey, merged)
+        restoredSettledCount += 1
+      }
       continue
     }
-    settledContent.add(contentKey)
     const cloned = cloneSettledRun(source)
     if (occupiedRunIds.has(runId)) {
       cloned.id = newRestoredId(runId)
@@ -448,6 +459,7 @@ export function restoreProgressFromBackup(
       importedSettledCount += 1
     }
     settledRuns[cloned.id] = cloned
+    settledContent.set(contentKey, cloned)
   }
 
   const activeContent = new Set(Object.values(current.activeRuns).map((run) => stableJson({ ...run, id: '' })))
@@ -529,6 +541,7 @@ export function restoreProgressFromBackup(
 
   const revivedImport: SyncableProgress = {
     ...imported,
+    appliedCloudClears: undefined,
     updatedAt: effectiveNow,
     settledRuns,
     activeRuns,
@@ -700,6 +713,7 @@ function clearProgressRecordsInternal(
       settledRuns,
       deletedRunIds,
       ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
+      ...(progress.appliedCloudClears ? { appliedCloudClears: { ...progress.appliedCloudClears } } : {}),
       questionNotes,
       ...(hasStarred ? { starredQuestions } : {}),
       ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
@@ -835,6 +849,8 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     starredQuestions[key] = mergeStarredQuestion(a, b)
   }
 
+  const appliedCloudClears = { ...local.appliedCloudClears, ...remote.appliedCloudClears }
+
   let promptTemplate: SyncableProgress['promptTemplate']
   const aTpl = local.promptTemplate
   const bTpl = remote.promptTemplate
@@ -855,6 +871,7 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     settledRuns,
     deletedRunIds,
     ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
+    ...(Object.keys(appliedCloudClears).length > 0 ? { appliedCloudClears } : {}),
     questionNotes,
     ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
     ...(promptTemplate ? { promptTemplate } : {}),

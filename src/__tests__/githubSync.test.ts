@@ -673,6 +673,31 @@ describe('githubSync integration', () => {
     expect(second.summary).toBe('本地与 GitHub 云端学习记录均已清空')
   })
 
+  it('does not replay a completed clear after another device writes a new note', async () => {
+    const remote = createEmptyProgress()
+    remote.appliedCloudClears = { 'clear-fixture': true }
+    remote.questionNotes['7'] = { canonicalId: 7, text: 'written after clear', updatedAt: 6000 }
+    const envelope = await encryptProgress(remote, TEST_CREDS.syncPassphrase, 10_000)
+    const mockFetch = vi.fn(async (_input: string, init?: RequestInit) => {
+      expect(init?.method ?? 'GET').toBe('GET')
+      return jsonResponse({
+        type: 'file',
+        sha: fakeSha(20),
+        encoding: 'base64',
+        content: encodeUtf8Base64(JSON.stringify(envelope)),
+      })
+    })
+    vi.stubGlobal('fetch', mockFetch)
+    const result = await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
+      clearOptions: { includeNotes: true },
+      clearRequestedAt: 5000,
+      clearOperationId: 'clear-fixture',
+    })
+    expect(result.pushed).toBe(false)
+    expect(result.progress.questionNotes['7']?.text).toBe('written after clear')
+    expect(result.progress.appliedCloudClears).toEqual({ 'clear-fixture': true })
+  })
+
   it('clears clock-skewed remote records while preserving post-clear local work when clearRequestedAt is set, and rejects oversized uploads non-retryably', async () => {
     const skewedRemote: SyncableProgress = {
       schemaVersion: 1,

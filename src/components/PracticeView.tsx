@@ -45,6 +45,7 @@ interface Props {
   syncVisualState?: SyncVisualState
   isOnline?: boolean
   autoAdvanceOnCorrect?: boolean
+  disableCharacterShortcuts?: boolean
   lectureOpen?: boolean
   onToggleAutoAdvance?: () => void
   onSyncNow?: () => void
@@ -125,6 +126,7 @@ export function PracticeView({
   syncVisualState,
   isOnline = true,
   autoAdvanceOnCorrect = false,
+  disableCharacterShortcuts = false,
   lectureOpen = false,
   onToggleAutoAdvance,
   onSyncNow,
@@ -438,6 +440,7 @@ export function PracticeView({
 
   usePracticeShortcuts({
     blocked: drawerOpen || summaryOpen || lectureOpen,
+    disableCharacterShortcuts,
     isSettled,
     hasActiveRun: Boolean(activeRun),
     isStudyMode: activeRun?.mode === 'study',
@@ -454,6 +457,11 @@ export function PracticeView({
         ? () => onToggleFlag(activeRun.id, currentQuestion.id)
         : undefined,
     onCheckStudyAnswer: handleCheckCurrentInStudyMode,
+    onExcludeOption: (originalId) => {
+      if (!activeRun || !currentQuestion || isRevealed) return
+      setResetTapToken((n) => n + 1)
+      onToggleExclude(activeRun.id, currentQuestion.id, originalId)
+    },
     onSelectOption: (originalId) => {
       if (!activeRun || !currentQuestion || isRevealed) return
       setResetTapToken((n) => n + 1)
@@ -692,6 +700,7 @@ export function PracticeView({
         {/* RIGHT PANE (Desktop Split-Screen Study Companion >= 960px) */}
         {isDesktop && (
           <PracticeSidePane
+            disableCharacterShortcuts={disableCharacterShortcuts}
             runId={run.id}
             questions={questions}
             currentIndex={currentIndex}

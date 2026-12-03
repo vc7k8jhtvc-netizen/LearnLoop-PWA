@@ -5,7 +5,7 @@ import {
   measureProgressPlaintextBytes,
   measureUtf8JsonBytes,
 } from './crypto'
-import { cloneProgress, mergeProgress } from './merge'
+import { stableJson, cloneProgress, mergeProgress } from './merge'
 import { getOwn, isSafeObjectKey } from './progressSanitize'
 
 export const HISTORY_ARCHIVE_FORMAT = 'learnloop-history-archive'
@@ -62,6 +62,7 @@ export interface BuildHistoryArchiveResult {
   archiveJson: string
   prunedProgress: SyncableProgress
   archivedRunIds: string[]
+  runFingerprints: Record<string, string>
   keptRunCount: number
   savedBytes: number
 }
@@ -141,6 +142,7 @@ export function pruneSettledRuns(
   progress: SyncableProgress,
   runIds: readonly string[],
   now = Date.now(),
+  expectedFingerprints?: Readonly<Record<string, string>>,
 ): { progress: SyncableProgress; prunedCount: number } {
   const targetIds = new Set(runIds.filter(isSafeObjectKey))
   if (targetIds.size === 0) {
@@ -153,7 +155,7 @@ export function pruneSettledRuns(
 
   for (const runId of targetIds) {
     const run = getOwn(next.settledRuns, runId)
-    if (!run) continue
+    if (!run || (expectedFingerprints && expectedFingerprints[runId] !== stableJson(run))) continue
     delete next.settledRuns[runId]
     const existingTombstone = getOwn(next.deletedRunIds, runId) ?? 0
     const existingRestore = getOwn(next.restoredRunIds, runId) ?? 0
@@ -280,6 +282,7 @@ export function buildSettledRunArchive(
     archiveJson: JSON.stringify(archive, null, 2) + '\n',
     prunedProgress: pruned.progress,
     archivedRunIds: archiveRunIds,
+    runFingerprints: Object.fromEntries(selected.map((run) => [run.id, stableJson(run)])),
     keptRunCount: Object.keys(pruned.progress.settledRuns).length,
     savedBytes: Math.max(0, beforeBytes - afterBytes),
   }

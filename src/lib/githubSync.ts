@@ -39,6 +39,7 @@ export interface SyncOptions {
   bypassCache?: boolean
   clearOptions?: ClearProgressOptions
   clearRequestedAt?: number
+  clearOperationId?: string
 }
 
 export class RemotePlaintextError extends Error {
@@ -689,6 +690,7 @@ export async function syncWithGitHub(
 ): Promise<SyncResult> {
   validateSyncConfig(settings, credentials, true)
 
+  const operationId = options?.clearOperationId
   const maxAttempts = 3
   let lastError: GitHubSyncError | null = null
 
@@ -699,7 +701,8 @@ export async function syncWithGitHub(
     })
     const now = Date.now()
     let merged: SyncableProgress
-    if (options?.clearOptions) {
+    const alreadyApplied = operationId && remoteState.progress.appliedCloudClears?.[operationId] === true
+    if (options?.clearOptions && !alreadyApplied) {
       if (
         typeof options.clearRequestedAt === 'number' &&
         Number.isFinite(options.clearRequestedAt) &&
@@ -722,6 +725,10 @@ export async function syncWithGitHub(
       merged = mergeProgress(local, remoteState.progress)
     }
 
+    if (options?.clearOptions && operationId && !alreadyApplied) {
+      merged.appliedCloudClears = { ...merged.appliedCloudClears, [operationId]: true }
+    }
+
     const localCanonical = canonicalProgressFingerprint(local)
     const mergedCanonical = canonicalProgressFingerprint(merged)
     const pulled = mergedCanonical !== localCanonical
@@ -733,11 +740,13 @@ export async function syncWithGitHub(
         pulled,
         pushed: false,
         syncedAt: now,
-        summary: options?.clearOptions
-          ? '本地与 GitHub 云端学习记录均已清空'
-          : pulled
-            ? '已从 GitHub 解密拉取最新进度'
-            : '已是最新加密状态，无需上传',
+        summary: alreadyApplied
+          ? '该云端清除请求已完成，已同步之后的学习记录'
+          : options?.clearOptions
+            ? '本地与 GitHub 云端学习记录均已清空'
+            : pulled
+              ? '已从 GitHub 解密拉取最新进度'
+              : '已是最新加密状态，无需上传',
       }
     }
 
@@ -774,11 +783,13 @@ export async function syncWithGitHub(
         upgradedFromPlaintext: upgraded,
         summary: upgraded
           ? '已加密覆写远端旧明文进度；公开仓库 Git 历史仍含旧提交，建议清理 sync 分支并轮换 PAT'
-          : options?.clearOptions
-            ? '已清除学习记录并加密同步至 GitHub 云端'
-            : pulled
-              ? '已解密合并并加密上传至 GitHub'
-              : '已使用 AES-256-GCM 加密并上传至 GitHub',
+          : alreadyApplied
+            ? '该云端清除请求已完成，已同步之后的学习记录'
+            : options?.clearOptions
+              ? '已清除学习记录并加密同步至 GitHub 云端'
+              : pulled
+                ? '已解密合并并加密上传至 GitHub'
+                : '已使用 AES-256-GCM 加密并上传至 GitHub',
       }
     }
 

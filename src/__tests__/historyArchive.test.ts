@@ -196,6 +196,25 @@ describe('historyArchive retention & size health', () => {
     expect(noop.progress).toBe(progress)
   })
 
+  it('preserves post-export review edits and merges them when importing a full backup', () => {
+    const original = createEmptyProgress()
+    original.settledRuns.old = makeSettledRun('old', 1000)
+    const exported = buildSettledRunArchive(original, { kind: 'keep_latest', keepCount: 0 }, 1100)
+    const edited = structuredClone(original)
+    const run = edited.settledRuns.old
+    run.updatedAt = 1200
+    run.items[0].reviewNote = 'updated review'
+    run.items[0].reviewNoteUpdatedAt = 1200
+    run.items[0].mistakeAnnotation = { reasons: ['careless_reading'], note: 'updated cause', updatedAt: 1200 }
+
+    const pruned = pruneSettledRuns(edited, exported.archivedRunIds, 1300, exported.runFingerprints)
+    expect(pruned.prunedCount).toBe(0)
+    expect(pruned.progress).toBe(edited)
+    const restored = restoreProgressFromBackup(original, edited, 1400)
+    expect(restored.progress.settledRuns.old.items[0]).toEqual(run.items[0])
+    expect(Object.keys(restored.progress.settledRuns)).toEqual(['old'])
+  })
+
   it('explicitly restores tombstoned archive runs, notes, and stars with fresh run IDs', () => {
     const archived = createEmptyProgress()
     archived.settledRuns.old_1 = makeSettledRun('old_1', 1000, '归档原始笔记')

@@ -1,4 +1,5 @@
 import { Component, type ComponentChildren } from 'preact'
+import { assertBackupBundleSize } from '../lib/backupFile'
 import { downloadJsonFile } from '../lib/download'
 import { exportRawStorageSnapshot, resetProgressStorage } from '../lib/storage'
 
@@ -54,6 +55,7 @@ export class ErrorBoundary extends Component<Props, State> {
       const downloadFn = this.props.downloadFile ?? downloadJsonFile
       const rawJson = await exportFn()
       const filename = `learnloop-recovery-backup-${Date.now()}.json`
+      assertBackupBundleSize(new Blob([rawJson]).size)
       downloadFn(filename, rawJson)
       this.setState({
         busy: false,
