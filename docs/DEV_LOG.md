@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.5.9`（[package.json](../package.json)） |
+| 应用版本 | `v1.5.10`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -68,6 +68,10 @@
 
 ## 迭代记录
 
+### 2026-12-04 14:34（UTC+8） · 自动版本升级至 v1.5.10
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.10。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-04 14:30（UTC+8） · 讲义与真题解析表格回归加固
 
 - 结构化表格按逻辑列定位首列，纵向合并的首列标签居中，横向合并单元格保持原有正文对齐。键值表按逻辑列推断行头，修复两科 63 张表中 171 个续行正文被渲染为表头的问题，其中 60 个单元格恢复数字挖空。合并格重叠时回退到 Markdown。
