@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.5.6`（[package.json](../package.json)） |
+| 应用版本 | `v1.5.7`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -68,6 +68,10 @@
 
 ## 迭代记录
 
+### 2026-12-04 13:17（UTC+8） · 自动版本升级至 v1.5.7
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.7。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-04 13:16（UTC+8） · WebKit 离线冷启动和升级回归
 
 - Pages 运行 `47268821626` 的 WebKit 离线重开用例首次超时，重试通过。离线用例现在轮询浏览器端异步检查的结果，确认清单列出的题库和讲义响应可读后才断网。跨版本用例检查指定清单摘要的缓存桶，双标签页测试等待两份笔记实际落盘。
