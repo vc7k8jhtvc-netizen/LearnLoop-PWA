@@ -1,17 +1,15 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { Question } from '../../types'
 import type { YearSummary } from '../../lib/stats'
-import { ChevronDownIcon, ClockIcon, PlayIcon } from '../Icons'
+import { ChevronDownIcon, PlayIcon } from '../Icons'
 
 interface Props {
   yearSummaries: YearSummary[]
   eligibleQuestions: Question[]
   onStartAnnualPaper: (year: string, mode?: 'all' | 'multi' | 'unseen' | 'wrong') => void
-  onStartMockExam?: (strategy: 'balanced' | 'weak_first') => void
 }
 
-export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnualPaper, onStartMockExam }: Props) {
-  const [mockStrategy, setMockStrategy] = useState<'balanced' | 'weak_first'>('balanced')
+export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnualPaper }: Props) {
   const [expandedYear, setExpandedYear] = useState<string | null>(null)
 
   const multiCountByYear = useMemo(() => {
@@ -134,42 +132,6 @@ export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnua
           )
         })}
       </div>
-
-      {onStartMockExam && eligibleQuestions.length >= 20 && (
-        <div className="mockExamCard">
-          <div className="mockExamInfo">
-            <div className="mockExamTitleLine">
-              <ClockIcon size={14} />
-              <h3 className="mockExamTitle">120 分跨年仿真模考</h3>
-            </div>
-            <p className="mockExamDesc">80 单选 + 20 多选 · 150 分钟倒计时</p>
-          </div>
-          <div className="mockExamControls">
-            <div className="modeSegment compact" role="group" aria-label="仿真模考组卷策略">
-              <button
-                type="button"
-                aria-pressed={mockStrategy === 'balanced'}
-                className={mockStrategy === 'balanced' ? 'active' : ''}
-                onClick={() => setMockStrategy('balanced')}
-              >
-                均衡随机
-              </button>
-              <button
-                type="button"
-                aria-pressed={mockStrategy === 'weak_first'}
-                className={mockStrategy === 'weak_first' ? 'active' : ''}
-                onClick={() => setMockStrategy('weak_first')}
-              >
-                薄弱/未做优先
-              </button>
-            </div>
-            <button type="button" className="btn sm paperMainBtn" onClick={() => onStartMockExam(mockStrategy)}>
-              <PlayIcon size={13} />
-              <span>开始仿真模考</span>
-            </button>
-          </div>
-        </div>
-      )}
     </section>
   )
 }

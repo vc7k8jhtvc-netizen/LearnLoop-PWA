@@ -29,8 +29,13 @@ import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
 import { WrongBankTab, type BankFilterMode } from './home/WrongBankTab'
 import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, RefreshIcon, SearchIcon } from './Icons'
 
-type HomeTab = 'annual' | 'kp' | 'bank' | 'search'
-const SCOPE_TABS: readonly HomeTab[] = ['annual', 'kp', 'bank', 'search']
+const SCOPE_TABS = [
+  { id: 'kp', label: '讲义章节', Icon: LayersIcon },
+  { id: 'annual', label: '历年真题', Icon: BookOpenIcon },
+  { id: 'bank', label: '错题笔记', Icon: EditNoteIcon },
+  { id: 'search', label: '全库检索', Icon: SearchIcon },
+] as const
+type HomeTab = (typeof SCOPE_TABS)[number]['id']
 const EMPTY_ADAPTIVE_REVIEW: AdaptiveReviewSelection = {
   questions: [],
   weakQuestionCount: 0,
@@ -233,7 +238,7 @@ export function HomeView({
     else if (e.key === 'End') nextIdx = SCOPE_TABS.length - 1
     if (nextIdx === null) return
     e.preventDefault()
-    const nextTab = SCOPE_TABS[nextIdx]
+    const nextTab = SCOPE_TABS[nextIdx].id
     handleSelectTab(nextTab)
     scopeTabRefs.current[nextTab]?.focus()
   }
@@ -508,15 +513,12 @@ export function HomeView({
       >
         <LearningHeroCard
           currentSubject={currentSubject}
-          pack={pack}
-          loadingPack={loadingPack}
           subjectOverview={subjectOverview}
-          adaptiveReview={adaptiveReview}
+          hasAdaptiveReview={adaptiveReview.questions.length > 0}
           practiceMode={practiceMode}
           shuffleQuestions={shuffleQuestions}
           shuffleOptions={shuffleOptions}
           primaryActiveRun={primaryActiveRun}
-          latestYearSummary={yearSummaries[0]}
           onChangePracticeMode={onChangePracticeMode}
           onToggleShuffleQuestions={onToggleShuffleQuestions}
           onToggleShuffleOptions={onToggleShuffleOptions}
@@ -524,7 +526,12 @@ export function HomeView({
             setBankFilter('current_wrong')
             handleSelectTab('bank')
           }}
-          onStartQuickSmartPractice={startQuickSmartPractice}
+          onStartQuickSmartPractice={
+            !loadingPack && (adaptiveReview.questions.length > 0 || yearSummaries.length > 0)
+              ? startQuickSmartPractice
+              : undefined
+          }
+          onStartMockExam={!loadingPack && eligibleQuestions.length >= 20 ? startMockExam : undefined}
           onResumeRun={onResumeRun}
           onAbandonRun={onAbandonRun}
         />
@@ -556,75 +563,29 @@ export function HomeView({
 
         {/* Study Scope Tabs */}
         <div className="scopeSegmentBar" role="tablist" aria-label="学习方式">
-          <button
-            ref={(el) => {
-              scopeTabRefs.current.annual = el
-            }}
-            id="home-scope-tab-annual"
-            type="button"
-            role="tab"
-            tabIndex={tab === 'annual' ? 0 : -1}
-            aria-selected={tab === 'annual'}
-            aria-controls="home-scope-panel"
-            className={`scopeSegBtn${tab === 'annual' ? ' active' : ''}`}
-            onClick={() => handleSelectTab('annual')}
-            onKeyDown={(e) => handleScopeTabKeyDown(e, 0)}
-          >
-            <BookOpenIcon size={16} />
-            <span>历年真题</span>
-          </button>
-          <button
-            ref={(el) => {
-              scopeTabRefs.current.kp = el
-            }}
-            id="home-scope-tab-kp"
-            type="button"
-            role="tab"
-            tabIndex={tab === 'kp' ? 0 : -1}
-            aria-selected={tab === 'kp'}
-            aria-controls="home-scope-panel"
-            className={`scopeSegBtn${tab === 'kp' ? ' active' : ''}`}
-            onClick={() => handleSelectTab('kp')}
-            onKeyDown={(e) => handleScopeTabKeyDown(e, 1)}
-          >
-            <LayersIcon size={16} />
-            <span>讲义章节</span>
-          </button>
-          <button
-            ref={(el) => {
-              scopeTabRefs.current.bank = el
-            }}
-            id="home-scope-tab-bank"
-            type="button"
-            role="tab"
-            tabIndex={tab === 'bank' ? 0 : -1}
-            aria-selected={tab === 'bank'}
-            aria-controls="home-scope-panel"
-            className={`scopeSegBtn${tab === 'bank' ? ' active' : ''}`}
-            onClick={() => handleSelectTab('bank')}
-            onKeyDown={(e) => handleScopeTabKeyDown(e, 2)}
-          >
-            <EditNoteIcon size={16} />
-            <span>错题笔记</span>
-            {bankCounts.currentWrong > 0 && <em className="tabCountBadge">{bankCounts.currentWrong}</em>}
-          </button>
-          <button
-            ref={(el) => {
-              scopeTabRefs.current.search = el
-            }}
-            id="home-scope-tab-search"
-            type="button"
-            role="tab"
-            tabIndex={tab === 'search' ? 0 : -1}
-            aria-selected={tab === 'search'}
-            aria-controls="home-scope-panel"
-            className={`scopeSegBtn${tab === 'search' ? ' active' : ''}`}
-            onClick={() => handleSelectTab('search')}
-            onKeyDown={(e) => handleScopeTabKeyDown(e, 3)}
-          >
-            <SearchIcon size={16} />
-            <span>全库检索</span>
-          </button>
+          {SCOPE_TABS.map(({ id, label, Icon }, index) => (
+            <button
+              key={id}
+              ref={(el) => {
+                scopeTabRefs.current[id] = el
+              }}
+              id={`home-scope-tab-${id}`}
+              type="button"
+              role="tab"
+              tabIndex={tab === id ? 0 : -1}
+              aria-selected={tab === id}
+              aria-controls="home-scope-panel"
+              className={`scopeSegBtn${tab === id ? ' active' : ''}`}
+              onClick={() => handleSelectTab(id)}
+              onKeyDown={(e) => handleScopeTabKeyDown(e, index)}
+            >
+              <Icon size={16} />
+              <span>{label}</span>
+              {id === 'bank' && bankCounts.currentWrong > 0 && (
+                <em className="tabCountBadge">{bankCounts.currentWrong}</em>
+              )}
+            </button>
+          ))}
         </div>
 
         <div id="home-scope-panel" role="tabpanel" aria-labelledby={`home-scope-tab-${tab}`}>
@@ -650,7 +611,6 @@ export function HomeView({
               yearSummaries={yearSummaries}
               eligibleQuestions={eligibleQuestions}
               onStartAnnualPaper={startAnnualPaper}
-              onStartMockExam={startMockExam}
             />
           ) : tab === 'kp' ? (
             <KnowledgePointsTab

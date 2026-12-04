@@ -97,12 +97,8 @@
   .progressRingWrap {
     margin: 0 auto;
   }
-  .heroQuickStart {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .heroQuickStart .btn {
-    width: 100%;
+  .heroPracticeActions .btn {
+    flex: 1 1 auto;
   }
   .resumeCard {
     flex-direction: column;
@@ -548,10 +544,6 @@
 
   .practiceBackBtn span {
     display: none;
-  }
-
-  .mockExamCard {
-    padding: 14px;
   }
 
   .fontScaleGroup {

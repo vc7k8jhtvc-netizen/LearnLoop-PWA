@@ -15,15 +15,8 @@ import type { ClearProgressOptions, RestoreProgressReport } from '../../lib/merg
 import { parseImportedBackupWithReport } from '../../lib/storage'
 import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus, type SwStatus } from '../../lib/swRegister'
 import type { ManifestSubject, SubjectPack, SyncableProgress } from '../../types'
-import {
-  AlertTriangleIcon,
-  ChevronDownIcon,
-  DownloadIcon,
-  FileTextIcon,
-  RefreshIcon,
-  TrashIcon,
-  UploadIcon,
-} from '../Icons'
+import { ActionDialog } from '../ActionDialog'
+import { ChevronDownIcon, DownloadIcon, FileTextIcon, RefreshIcon, TrashIcon, UploadIcon } from '../Icons'
 
 interface Props {
   progress: SyncableProgress
@@ -71,9 +64,11 @@ export function LocalBackupCacheCard({
   onNotify,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const sectionTitleRef = useRef<HTMLHeadingElement | null>(null)
+  const cancelClearRef = useRef<HTMLButtonElement | null>(null)
   const [includeNotes, setIncludeNotes] = useState(false)
   const [includeStarred, setIncludeStarred] = useState(false)
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
   const [confirmChecked, setConfirmChecked] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [mediaCaching, setMediaCaching] = useState(false)
@@ -208,31 +203,26 @@ export function LocalBackupCacheCard({
   const activeCount = Object.keys(progress.activeRuns).length
   const noteCount = Object.values(progress.questionNotes).filter((n) => n.text.trim()).length
   const starredCount = Object.values(progress.starredQuestions ?? {}).filter((s) => s.starred).length
-  const hasSelectedLocalData =
-    settledCount > 0 || activeCount > 0 || (includeNotes && noteCount > 0) || (includeStarred && starredCount > 0)
-  const clearDisabled = clearing || syncing || (!syncConnected && !hasSelectedLocalData)
+  const hasLocalRuns = settledCount > 0 || activeCount > 0
+  const hasClearableData = syncConnected || hasLocalRuns || noteCount > 0 || starredCount > 0
+  const hasSelectedData =
+    syncConnected || hasLocalRuns || (includeNotes && noteCount > 0) || (includeStarred && starredCount > 0)
+  const clearDisabled = clearing || syncing || !hasClearableData
+  const canConfirmClear = confirmChecked && hasSelectedData && !clearing && !syncing
 
-  function handleOpenConfirm() {
-    if (clearDisabled) return
+  function closeClearDialog() {
+    setClearTrigger(null)
     setConfirmChecked(false)
-    setConfirmOpen(true)
-  }
-
-  function handleCancelConfirm() {
-    if (clearing) return
-    setConfirmOpen(false)
-    setConfirmChecked(false)
+    setIncludeNotes(false)
+    setIncludeStarred(false)
   }
 
   async function handleConfirmClear() {
-    if (!confirmChecked || clearing || syncing) return
+    if (!canConfirmClear) return
     setClearing(true)
     try {
       await onClearProgress({ includeNotes, includeStarred })
-      setConfirmOpen(false)
-      setConfirmChecked(false)
-      setIncludeNotes(false)
-      setIncludeStarred(false)
+      closeClearDialog()
     } catch (error) {
       onNotify(error instanceof Error ? error.message : '保存云端清除请求失败，请重试', 'error')
     } finally {
@@ -292,11 +282,30 @@ export function LocalBackupCacheCard({
 
   const mediaBusy = mediaCaching || mediaStatus?.caching
   const allMediaCached = mediaStatus !== null && mediaStatus.cached === mediaStatus.total
+  const backupPartDownloads = backupParts.length > 0 && (
+    <div className="securityCallout">
+      <p>请下载全部备份分卷。恢复时，在「导入并合并」中一次选择同组的全部文件。</p>
+      <div className="settingsActions">
+        {backupParts.map((file, i) => (
+          <button
+            key={file.name}
+            type="button"
+            className="btn sm soft"
+            onClick={() => downloadBlobFile(file.name, file.blob)}
+          >
+            下载分卷 {i + 1} / {backupParts.length}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
 
   return (
     <section className="sectionCard">
       <div className="sectionHeadRow">
-        <h2 className="sectionTitle">本地数据备份与离线缓存</h2>
+        <h2 ref={sectionTitleRef} className="sectionTitle" tabIndex={-1}>
+          本地数据备份与离线缓存
+        </h2>
         {swStatus.state === 'registered' && <span className="statusPill connected">题库与讲义已缓存</span>}
         {swStatus.state === 'preparing' && <span className="statusPill">正在缓存题库与讲义</span>}
         {swStatus.state === 'update_available' && <span className="statusPill connected">发现新版本</span>}
@@ -401,23 +410,7 @@ export function LocalBackupCacheCard({
         />
       </div>
 
-      {backupParts.length > 0 && (
-        <div className="securityCallout">
-          <p>请下载全部备份分卷。恢复时，在「导入并合并」中一次选择同组的全部文件。</p>
-          <div className="settingsActions">
-            {backupParts.map((file, i) => (
-              <button
-                key={file.name}
-                type="button"
-                className="btn sm soft"
-                onClick={() => downloadBlobFile(file.name, file.blob)}
-              >
-                下载分卷 {i + 1} / {backupParts.length}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {!clearTrigger && backupPartDownloads}
 
       <div className="archiveRetentionRow">
         <div className="archiveHealthMeta">
@@ -547,104 +540,119 @@ export function LocalBackupCacheCard({
         </div>
       )}
 
-      <div className="dangerZoneBox">
-        <div className="dangerZoneHead">
-          <div className="dangerZoneTitle">
-            <AlertTriangleIcon size={16} />
-            <span>高危操作：清除学习记录</span>
-          </div>
-          <span className="statusPill danger">高危 · 不可撤销</span>
+      {hasPendingCloudClear && (
+        <div className="securityCallout" role="status">
+          <strong>待同步云端清除：</strong>
+          恢复联网或下次同步时将自动清除远端对应学习记录。
         </div>
+      )}
 
-        <p className="dangerZoneNote">
-          <strong>注意：这是不可撤销的高危功能。</strong>
-          清除后将永久删除全部已结算轮次、错题统计、薄弱考点诊断与进行中草稿；强烈建议操作前先点击上方「导出进度备份」留存文件。
-          {syncConnected
-            ? isOnline
-              ? ' 已开启加密云同步：清除操作会直接同步覆盖 GitHub 云端记录，其他已连接设备同步后也将一并清除。'
-              : ' 已开启加密云同步（当前离线）：将先清除本机记录，恢复联网后自动同步清除 GitHub 云端对应记录。'
-            : ' 当前未开启云同步，仅清除本机记录；若后续重新连接含旧数据的云端仓库，需在连接后再次执行清除。'}
-        </p>
+      <div className="settingsActions">
+        <button
+          type="button"
+          className="btn dangerOutline"
+          aria-haspopup="dialog"
+          disabled={clearDisabled}
+          onClick={(event) => setClearTrigger(event.currentTarget)}
+        >
+          <TrashIcon size={15} />
+          <span>清除学习记录…</span>
+        </button>
+      </div>
 
-        {hasPendingCloudClear && (
-          <div className="securityCallout" role="status">
-            <strong>待同步云端清除：</strong>
-            恢复联网或下次同步时将自动清除远端对应学习记录。
-          </div>
-        )}
-
-        <div className="dangerZoneOptions">
-          <label className="checkboxRow">
-            <input
-              type="checkbox"
-              checked={includeNotes}
-              disabled={clearing}
-              onChange={(e) => setIncludeNotes((e.target as HTMLInputElement).checked)}
-            />
-            <span>同时清除全部题目笔记（当前 {noteCount} 条）</span>
-          </label>
-          <label className="checkboxRow">
-            <input
-              type="checkbox"
-              checked={includeStarred}
-              disabled={clearing}
-              onChange={(e) => setIncludeStarred((e.target as HTMLInputElement).checked)}
-            />
-            <span>同时清空全部收藏题目（当前 {starredCount} 题）</span>
-          </label>
-          <p className="dangerZoneHint">保留外观主题、AI 复盘提示词模板与 GitHub 同步配置/密钥。</p>
-        </div>
-
-        {!confirmOpen ? (
-          <div className="settingsActions">
-            <button type="button" className="btn sm dangerOutline" disabled={clearDisabled} onClick={handleOpenConfirm}>
-              <TrashIcon size={14} />
-              <span>清除学习记录…</span>
-            </button>
-          </div>
-        ) : (
-          <div className="securityCallout dangerCallout" role="region" aria-label="高危操作二次确认">
-            <div>
-              <strong>高危操作二次确认：</strong>
-              本次将永久清除本机已结算轮次 {settledCount} 轮、进行中草稿 {activeCount} 份
-              {includeNotes ? `、题目笔记 ${noteCount} 条` : ''}
-              {includeStarred ? `、收藏题目 ${starredCount} 题` : ''}
-              {syncConnected ? '，并同步清除 GitHub 云端对应记录' : ''}
-              。该操作无法撤销。
-            </div>
+      {clearTrigger && (
+        <ActionDialog
+          title="清除学习记录"
+          triggerEl={clearTrigger}
+          initialFocusRef={cancelClearRef}
+          fallbackRestoreRef={sectionTitleRef}
+          onClose={() => {
+            if (!clearing) closeClearDialog()
+          }}
+          description={
+            <>
+              <p className="clearRecordsWarning">
+                <strong>此操作无法撤销。</strong>
+                将清除本机 {settledCount} 轮已结算记录和 {activeCount}{' '}
+                份进行中草稿，以及相关错题统计和薄弱考点诊断。建议先导出备份。
+              </p>
+              <p>
+                {syncConnected
+                  ? isOnline
+                    ? 'GitHub 云端对应记录也会清除，并同步到其他已连接设备。'
+                    : '当前离线。恢复联网后将自动清除 GitHub 云端对应记录。'
+                  : '本次仅清除本机数据。重新连接含旧记录的云端仓库后，可再次执行清除。'}
+              </p>
+            </>
+          }
+        >
+          <div className="clearRecordsOptions">
+            <label className="checkboxRow">
+              <input
+                type="checkbox"
+                checked={includeNotes}
+                disabled={clearing}
+                onChange={(e) => {
+                  setIncludeNotes(e.currentTarget.checked)
+                  setConfirmChecked(false)
+                }}
+              />
+              <span>同时清除全部题目笔记（当前 {noteCount} 条）</span>
+            </label>
+            <label className="checkboxRow">
+              <input
+                type="checkbox"
+                checked={includeStarred}
+                disabled={clearing}
+                onChange={(e) => {
+                  setIncludeStarred(e.currentTarget.checked)
+                  setConfirmChecked(false)
+                }}
+              />
+              <span>同时清空全部收藏题目（当前 {starredCount} 题）</span>
+            </label>
             <label className="checkboxRow dangerConfirmCheckbox">
               <input
                 type="checkbox"
                 checked={confirmChecked}
-                disabled={clearing}
-                onChange={(e) => setConfirmChecked((e.target as HTMLInputElement).checked)}
+                disabled={clearing || !hasSelectedData}
+                onChange={(e) => setConfirmChecked(e.currentTarget.checked)}
               />
-              <span>
-                我已知晓这是不可撤销的高危操作，确认永久清除所选学习记录
-                {syncConnected ? '并同步清除云端记录' : ''}
-              </span>
+              <span>我确认永久清除所选记录{syncConnected ? '并同步到云端' : ''}</span>
             </label>
-            <div className="settingsActions">
-              <button type="button" className="btn sm soft" disabled={clearing} onClick={handleExportBackup}>
-                <DownloadIcon size={14} />
-                <span>先导出备份</span>
-              </button>
-              <button type="button" className="btn sm ghost" disabled={clearing} onClick={handleCancelConfirm}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="btn sm danger"
-                disabled={!confirmChecked || clearing || syncing}
-                onClick={() => void handleConfirmClear()}
-              >
-                <TrashIcon size={14} />
-                <span>{clearing ? (syncConnected && isOnline ? '正在清除并同步…' : '正在清除…') : '确认永久清除'}</span>
-              </button>
-            </div>
           </div>
-        )}
-      </div>
+          {backupPartDownloads}
+          <div className="actionDialogActions">
+            <button
+              type="button"
+              className="btn soft clearRecordsBackup"
+              disabled={clearing}
+              onClick={handleExportBackup}
+            >
+              <DownloadIcon size={14} />
+              <span>先导出备份</span>
+            </button>
+            <button
+              ref={cancelClearRef}
+              type="button"
+              className="btn ghost"
+              disabled={clearing}
+              onClick={closeClearDialog}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              disabled={!canConfirmClear}
+              onClick={() => void handleConfirmClear()}
+            >
+              <TrashIcon size={14} />
+              <span>{clearing ? (syncConnected && isOnline ? '正在清除并同步…' : '正在清除…') : '确认永久清除'}</span>
+            </button>
+          </div>
+        </ActionDialog>
+      )}
     </section>
   )
 }

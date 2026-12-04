@@ -39,7 +39,7 @@ export function KnowledgePointsTab({
   const [kpSearch, setKpSearch] = useState('')
   const [kpGroup, setKpGroup] = useState<string>('全部')
   const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
-  const [kpSort, setKpSort] = useState<KpSortMode>('adaptive')
+  const [kpSort, setKpSort] = useState<KpSortMode>('order')
   const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
 
   useEffect(() => {

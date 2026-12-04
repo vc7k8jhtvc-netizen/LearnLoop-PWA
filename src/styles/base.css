@@ -552,6 +552,67 @@ button:not(:disabled):active {
   width: 100%;
 }
 
+/* Action dialogs */
+.actionDialogBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom))
+    max(16px, var(--safe-left));
+  background: rgba(28, 22, 16, 0.5);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.actionDialog {
+  width: min(488px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.actionDialogTitle {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.actionDialogDescription {
+  margin: 8px 0 14px;
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.actionDialogDescription p {
+  margin: 0;
+}
+
+.actionDialogDescription p + p {
+  margin-top: 8px;
+}
+
+.actionDialogActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.actionDialogActions .btn {
+  min-height: 44px;
+}
+
 /* Pills & Segmented Controls */
 .pillTabs {
   display: flex;

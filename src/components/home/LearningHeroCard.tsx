@@ -1,8 +1,7 @@
 import { useState } from 'preact/hooks'
-import type { ActiveRun, ManifestSubject, PracticeMode, SubjectPack } from '../../types'
-import type { AdaptiveReviewSelection } from '../../lib/adaptive'
-import type { YearSummary } from '../../lib/stats'
-import { ChevronDownIcon, EyeIcon, FileTextIcon, PlayIcon, ShuffleIcon, TargetIcon, XIcon } from '../Icons'
+import type { ActiveRun, ManifestSubject, PracticeMode } from '../../types'
+import { ActionDialog } from '../ActionDialog'
+import { ChevronDownIcon, ClockIcon, EyeIcon, FileTextIcon, PlayIcon, ShuffleIcon, XIcon } from '../Icons'
 
 interface ResumeRunCardProps {
   run: ActiveRun
@@ -68,44 +67,42 @@ export interface SubjectOverviewMetrics {
 
 interface LearningHeroCardProps {
   currentSubject?: ManifestSubject
-  pack: SubjectPack | null
-  loadingPack: boolean
   subjectOverview: SubjectOverviewMetrics
-  adaptiveReview: AdaptiveReviewSelection
+  hasAdaptiveReview: boolean
   practiceMode: PracticeMode
   shuffleQuestions: boolean
   shuffleOptions: boolean
   primaryActiveRun?: ActiveRun
-  latestYearSummary?: YearSummary
   onChangePracticeMode: (mode: PracticeMode) => void
   onToggleShuffleQuestions: () => void
   onToggleShuffleOptions: () => void
   onOpenWrongBank: () => void
-  onStartQuickSmartPractice: () => void
+  onStartQuickSmartPractice?: () => void
+  onStartMockExam?: (strategy: 'balanced' | 'weak_first') => void
   onResumeRun: (runId: string) => void
   onAbandonRun: (runId: string) => void
 }
 
 export function LearningHeroCard({
   currentSubject,
-  pack,
-  loadingPack,
   subjectOverview,
-  adaptiveReview,
+  hasAdaptiveReview,
   practiceMode,
   shuffleQuestions,
   shuffleOptions,
   primaryActiveRun,
-  latestYearSummary,
   onChangePracticeMode,
   onToggleShuffleQuestions,
   onToggleShuffleOptions,
   onOpenWrongBank,
   onStartQuickSmartPractice,
+  onStartMockExam,
   onResumeRun,
   onAbandonRun,
 }: LearningHeroCardProps) {
   const [prefsOpen, setPrefsOpen] = useState(false)
+  const [mockTrigger, setMockTrigger] = useState<HTMLButtonElement | null>(null)
+  const [mockStrategy, setMockStrategy] = useState<'balanced' | 'weak_first'>('balanced')
   const ringR = 34
   const ringC = 2 * Math.PI * ringR
   const ringOffset = ringC * (1 - subjectOverview.pct / 100)
@@ -116,31 +113,6 @@ export function LearningHeroCard({
   const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
   const prefsSummary =
     shuffleParts.length > 0 ? `出题设置：${modeLabel} · ${shuffleParts.join('+')}` : `出题设置：${modeLabel}`
-
-  const hasAdaptiveReview = adaptiveReview.questions.length > 0
-  let quickTitle = '开启今日刷题计划'
-  let quickDesc = '随时暂停自动保存，支持整卷或专项练习'
-  if (hasAdaptiveReview) {
-    if (adaptiveReview.weakKpCount > 0 && adaptiveReview.dueKpCount > 0) {
-      quickTitle = `有 ${adaptiveReview.weakKpCount} 个考点待修、${adaptiveReview.dueKpCount} 个到期`
-    } else if (adaptiveReview.weakKpCount > 0) {
-      quickTitle = `有 ${adaptiveReview.weakKpCount} 个知识点存在当前错点`
-    } else if (adaptiveReview.dueKpCount > 0) {
-      quickTitle = `有 ${adaptiveReview.dueKpCount} 个知识点到期需要复习`
-    } else if (adaptiveReview.coverageKpCount > 0) {
-      quickTitle = `先覆盖 ${adaptiveReview.coverageKpCount} 个未练/低证据考点`
-    } else {
-      quickTitle = '今天适合维护已学知识点'
-    }
-    const parts = [
-      `修错 ${adaptiveReview.weakQuestionCount}`,
-      `到期 ${adaptiveReview.dueQuestionCount}`,
-      ...(adaptiveReview.coverageQuestionCount > 0 ? [`覆盖 ${adaptiveReview.coverageQuestionCount}`] : []),
-    ]
-    quickDesc = `推荐 ${adaptiveReview.questions.length} 题（${parts.join(' · ')}）`
-  } else if (latestYearSummary) {
-    quickTitle = `从 ${latestYearSummary.year} 年真题开启今日练习`
-  }
 
   return (
     <section className="learningHeroCard" aria-label="学习进度概览">
@@ -265,30 +237,79 @@ export function LearningHeroCard({
         </div>
       </div>
 
-      {/* Smart Next Action / Primary Resume Banner */}
-      {primaryActiveRun ? (
-        <div className="heroEmbeddedResume">
-          <ResumeRunCard run={primaryActiveRun} primary onResumeRun={onResumeRun} onAbandonRun={onAbandonRun} />
-        </div>
-      ) : (
-        !loadingPack &&
-        pack && (
-          <div className="heroQuickStart">
-            <div className="heroQuickStartText">
-              <span className="quickStartIcon">
-                <TargetIcon size={16} />
-              </span>
-              <div>
-                <strong>{quickTitle}</strong>
-                <span>{quickDesc}</span>
-              </div>
-            </div>
+      {(onStartQuickSmartPractice || onStartMockExam) && (
+        <div className="heroPracticeActions">
+          {onStartQuickSmartPractice && (
             <button type="button" className="btn sm primary" onClick={onStartQuickSmartPractice}>
               <PlayIcon size={13} />
               <span>{hasAdaptiveReview ? '开始自适应' : '立刻开练'}</span>
             </button>
+          )}
+          {onStartMockExam && (
+            <button
+              type="button"
+              className="btn sm paperMainBtn"
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                setMockStrategy('balanced')
+                setMockTrigger(event.currentTarget)
+              }}
+            >
+              <ClockIcon size={14} />
+              <span>跨年仿真模考</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {primaryActiveRun && (
+        <div className="heroEmbeddedResume">
+          <ResumeRunCard run={primaryActiveRun} primary onResumeRun={onResumeRun} onAbandonRun={onAbandonRun} />
+        </div>
+      )}
+
+      {mockTrigger && onStartMockExam && (
+        <ActionDialog
+          title="跨年仿真模考"
+          description="120 分 · 80 道单选 + 20 道多选 · 150 分钟倒计时"
+          triggerEl={mockTrigger}
+          onClose={() => setMockTrigger(null)}
+        >
+          <div className="modeSegment mockStrategyOptions" role="group" aria-label="仿真模考组卷策略">
+            <button
+              type="button"
+              aria-pressed={mockStrategy === 'balanced'}
+              className={mockStrategy === 'balanced' ? 'active' : ''}
+              onClick={() => setMockStrategy('balanced')}
+            >
+              均衡随机
+            </button>
+            <button
+              type="button"
+              aria-pressed={mockStrategy === 'weak_first'}
+              className={mockStrategy === 'weak_first' ? 'active' : ''}
+              onClick={() => setMockStrategy('weak_first')}
+            >
+              薄弱/未做优先
+            </button>
           </div>
-        )
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setMockTrigger(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                setMockTrigger(null)
+                onStartMockExam(mockStrategy)
+              }}
+            >
+              <PlayIcon size={13} />
+              <span>开始仿真模考</span>
+            </button>
+          </div>
+        </ActionDialog>
       )}
     </section>
   )

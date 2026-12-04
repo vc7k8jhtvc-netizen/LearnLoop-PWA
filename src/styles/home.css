@@ -206,56 +206,24 @@
   color: var(--wrong);
 }
 
-/* Hero Quick Start / Embedded Resume */
+/* Practice actions and current draft */
 .heroEmbeddedResume {
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 
-.heroQuickStart {
-  margin-top: 16px;
-  padding: 13px 15px;
-  border-radius: 12px;
-  background: var(--brand-soft);
-  border: 1px solid var(--brand-border);
+.heroPracticeActions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
 }
 
-.heroQuickStartText {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-}
-
-.quickStartIcon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--brand);
-  flex-shrink: 0;
-  box-shadow: var(--shadow-xs);
-}
-
-.heroQuickStartText > div strong {
-  display: block;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.heroQuickStartText > div span {
-  display: block;
-  font-size: 12px;
-  color: var(--muted);
-  margin-top: 2px;
+.heroPracticeActions .btn,
+.mockStrategyOptions button {
+  min-height: 44px;
 }
 
 /* Resume Cards */
@@ -401,7 +369,7 @@
   flex-shrink: 0;
 }
 
-/* Scope Segment Bar (历年真题 / 讲义章节 / 错题笔记 / 全库检索) */
+/* Scope Segment Bar (讲义章节 / 历年真题 / 错题笔记 / 全库检索) */
 .scopeSegmentBar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -978,56 +946,7 @@
   color: var(--omission);
 }
 
-/* Mock Exam Compact Strip, Wrong Bank Sub-filters, Cross-Subject Search & Batch Actions */
-.mockExamCard {
-  margin-top: 14px;
-  padding: 13px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.mockExamInfo {
-  flex: 1;
-  min-width: min(200px, 100%);
-}
-
-.mockExamTitleLine {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--brand);
-}
-
-.mockExamTitle {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: 14.5px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: var(--ink);
-}
-
-.mockExamDesc {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.45;
-}
-
-.mockExamControls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
+/* Wrong Bank Sub-filters, Cross-Subject Search & Batch Actions */
 .bankSubFilterRow {
   display: flex;
   align-items: center;
