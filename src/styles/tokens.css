@@ -44,11 +44,11 @@
   /* Ink */
   --ink: #111827;
   --ink-secondary: #4b5563;
-  --muted: #6b7280;
-  --dim: #6b7280;
+  --muted: #5b6473;
+  --dim: #5b6473;
 
   /* Single Primary Accent: Deep Cobalt */
-  --brand: #2563eb;
+  --brand: #225bce;
   --brand-solid: #2563eb;
   --brand-grad: #2563eb;
   --brand-soft: rgba(37, 99, 235, 0.09);
@@ -60,7 +60,7 @@
   --brand-shadow-hover: 0 4px 12px -4px rgba(37, 99, 235, 0.35);
 
   /* Restrained Secondary Accents (Quiet) */
-  --seal: #dc2626;
+  --seal: #b91c1c;
   --seal-solid: #dc2626;
   --seal-soft: #fef2f2;
 
@@ -157,8 +157,8 @@
   --dim: #8b95a7;
 
   --brand: #60a5fa;
-  --brand-solid: #3b82f6;
-  --brand-grad: #3b82f6;
+  --brand-solid: #255fcf;
+  --brand-grad: #255fcf;
   --brand-soft: rgba(59, 130, 246, 0.15);
   --brand-border: rgba(96, 165, 250, 0.36);
   --focus-ring: rgba(96, 165, 250, 0.28);
@@ -186,7 +186,7 @@
 
   --ok: #4ade80;
   --correct: #4ade80;
-  --correct-solid: #16a34a;
+  --correct-solid: #15803d;
   --correct-bg: rgba(34, 197, 94, 0.12);
   --correct-border: rgba(74, 222, 128, 0.3);
 

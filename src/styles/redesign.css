@@ -364,6 +364,8 @@ body {
   font-size: 13.5px;
   font-weight: 500;
   gap: 6px;
+  /* Switch text and background together to keep the tab label legible. */
+  transition: border-color 0.16s;
 }
 
 .scopeSegBtn:hover {

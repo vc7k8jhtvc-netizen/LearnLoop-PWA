@@ -50,24 +50,40 @@ async function clickMainNavigation(page: Page, name: '学习' | '记录' | '设�
   await page.locator('nav.bottomTabBar').getByRole('button', { name, exact: true }).click()
 }
 
-async function jumpToQuestion(page: Page, questionNumber: number) {
-  const directButton = page.getByRole('button', { name: `跳到第 ${questionNumber} 题`, exact: true })
-  if (await directButton.isVisible()) {
-    await directButton.click()
-    return
+async function expectLectureTabReady(page: Page) {
+  const lecturePanel = page.getByRole('tabpanel', { name: '按讲义出题', exact: true })
+  await expect(lecturePanel.getByRole('searchbox', { name: '搜索讲次或考点关键词' })).toBeVisible()
+}
+
+async function openAnnualPapers(page: Page) {
+  await page.getByRole('tab', { name: '历年真题', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '2026 年真题卷', exact: true })).toBeVisible()
+}
+
+async function openDesktopPracticeSidePane(page: Page) {
+  const sidePane = page.getByRole('complementary', { name: '题卡与笔记栏' })
+  const toggle = page.getByRole('button', { name: '展开答题卡与笔记', exact: true })
+  if (await toggle.isVisible()) {
+    await toggle.click()
+    await expect(sidePane).toBeVisible()
   }
-  const desktopSideToggle = page.locator('header.practiceBar').getByRole('button', { name: '展开答题卡与笔记' })
-  if (await desktopSideToggle.isVisible()) {
-    await desktopSideToggle.click()
-    await expect(directButton).toBeVisible()
-    await directButton.click()
+  return sidePane
+}
+
+async function getPracticeNoteInput(page: Page) {
+  await openDesktopPracticeSidePane(page)
+  return page.getByRole('textbox', { name: '思路与笔记', exact: true })
+}
+
+async function jumpToQuestion(page: Page, questionNumber: number) {
+  const sidePane = await openDesktopPracticeSidePane(page)
+  const name = `跳到第 ${questionNumber} 题`
+  if (await sidePane.isVisible()) {
+    await sidePane.getByRole('button', { name, exact: true }).click()
     return
   }
   await page.locator('footer.mobileDock .dockGridBtn').click()
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: `跳到第 ${questionNumber} 题`, exact: true })
-    .click()
+  await page.getByRole('dialog').getByRole('button', { name, exact: true }).click()
 }
 async function clickPracticeNext(page: Page) {
   const desktopButton = page.locator('.desktopCardNav').getByRole('button', { name: '下一题', exact: true })
@@ -129,11 +145,11 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await technicalRequested
       releaseTechnical()
 
-      // Default home tab is now lecture chapters (按讲义出题).
       const annualTab = page.locator('#home-scope-tab-annual')
       const kpTab = page.locator('#home-scope-tab-kp')
       const bankTab = page.locator('#home-scope-tab-bank')
-      await expect(kpTab).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 })
+      await expect(kpTab).toHaveAttribute('aria-selected', 'true')
+      await expectLectureTabReady(page)
       await expectNoAxeViolations(page)
 
       // Keyboard navigation follows the visual tab order (kp -> annual -> bank).
@@ -180,12 +196,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.request.post('/__e2e_metrics__/reset', { ignoreHTTPSErrors: true })
 
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
     await waitForSwAndAllPacksCached(page)
 
     // Switching to comprehensive subject should use cache/preloaded pack without duplicate network fetch
     await page.locator('#subject-tab-fire_comprehensive').click()
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
 
     const metricsRes = await page.request.get('/__e2e_metrics__', { ignoreHTTPSErrors: true })
     const metrics = (await metricsRes.json()) as { requestsByPath: Record<string, number> }
@@ -199,7 +215,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   }) => {
     await page.setViewportSize({ width: 412, height: 915 })
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await openAnnualPapers(page)
 
     // Enter 2026 exam run
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
@@ -277,6 +293,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('button.practiceBackBtn').click()
     await openHeroPracticePrefs(page)
     await page.getByRole('button', { name: '逐题看' }).click()
+    await openAnnualPapers(page)
     await page.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
 
     await page.locator('.optBtn').first().click()
@@ -290,7 +307,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     page,
   }) => {
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
 
     // Navigate to settings
     await clickMainNavigation(page, '设置')
@@ -459,15 +476,15 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
   test('supports offline cold reload after Service Worker precache completes', async ({ page, context }) => {
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
     await waitForSwAndAllPacksCached(page)
 
     await context.setOffline(true)
     await page.reload()
 
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
     await page.locator('#subject-tab-fire_comprehensive').click()
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
     await clickMainNavigation(page, '设置')
     await expect(page.getByText('题库与讲义已缓存', { exact: true })).toBeVisible()
     await expect(page.getByText(/^离线题图 \d+\/\d+$/)).toBeVisible()
@@ -490,9 +507,9 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.goto('/')
 
     await expect(page.locator('.toast')).toContainText('离线缓存不可用')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
 
     // Online practice continues to work normally
+    await openAnnualPapers(page)
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.questionCard')).toBeVisible()
     await page.locator('button.practiceBackBtn').click()
@@ -507,7 +524,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
   test('ErrorBoundary two-step recovery handles export failure, cancel, and confirmed reset', async ({ page }) => {
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await openAnnualPapers(page)
 
     // Seed genuine user progress in localStorage
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
@@ -682,7 +699,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       })
 
       await page.goto('/')
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expectLectureTabReady(page)
 
       // 1. Configure sync credentials in Settings (auto-sync checkbox defaults to checked)
       await clickMainNavigation(page, '设置')
@@ -693,6 +710,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
       // 2. Start unfinished exam run, answer Q1 without submitting -> debounced auto-sync uploads encrypted envelope
       await clickMainNavigation(page, '学习')
+      await openAnnualPapers(page)
       await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
       await page.locator('.optBtn').first().click()
       await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
@@ -773,7 +791,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     )
 
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await openAnnualPapers(page)
 
     // 1. Enable shuffleQuestions + shuffleOptions and study mode, start paper & verify original tag mapping
     await openHeroPracticePrefs(page)
@@ -936,11 +954,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
     await page.reload()
-    await page.waitForSelector('.learningHeroCard')
+    await expectLectureTabReady(page)
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expectNoAxeViolations(page)
 
     // Dark theme PracticeView axe scan
+    await openAnnualPapers(page)
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.questionCard')).toBeVisible()
     await page.locator('.optBtn').first().click()
@@ -964,10 +983,9 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'xlarge')
 
     await clickMainNavigation(page, '学习')
-    await expect(page.locator('.paperCard').first()).toBeVisible()
+    await expectLectureTabReady(page)
 
     // Mobile 390px KnowledgePointsTab must not overflow horizontally (guards long outline truncation & grid tracks)
-    await page.locator('#home-scope-tab-kp').click()
     await expect(page.locator('.kpRow').first()).toBeVisible()
     const kpLayout = await page.evaluate(() => {
       const vw = window.innerWidth
@@ -987,8 +1005,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     expect(kpLayout.maxRowRight).toBeLessThanOrEqual(kpLayout.vw + 1)
     expect(kpLayout.firstStartBtnRight).toBeLessThanOrEqual(kpLayout.vw + 1)
     expect(kpLayout.firstTrackHeight).toBeGreaterThan(0)
-    await page.locator('#home-scope-tab-annual').click()
-    await expect(page.locator('.paperCard').first()).toBeVisible()
+    await openAnnualPapers(page)
 
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.stemText')).toBeVisible()
@@ -1002,11 +1019,11 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     page,
   }) => {
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
     await expect.poll(() => new URL(page.url()).pathname).toBe('/')
 
     // 1. Launch 120-pt random mock exam, verify timer, Flag via F key, and Star toggle
-    const mockTrigger = page.getByRole('button', { name: '跨年仿真模考' })
+    const mockTrigger = page.getByRole('button', { name: '仿真模考', exact: true })
     await mockTrigger.click()
     const mockDialog = page.getByRole('dialog', { name: '跨年仿真模考' })
     await expect(mockDialog.getByRole('button', { name: '均衡随机' })).toHaveAttribute('aria-pressed', 'true')
@@ -1035,7 +1052,8 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('.qOrdinalBadge b')).toHaveText('2')
 
     // 2. Grid flagged filter works on both desktop split pane and mobile drawer
-    const desktopGrid = page.locator('.sidePaneGridBox')
+    const sidePane = await openDesktopPracticeSidePane(page)
+    const desktopGrid = sidePane.locator('.sidePaneGridBox')
     if (await desktopGrid.isVisible()) {
       await desktopGrid.getByRole('button', { name: '疑', exact: true }).click()
       await expect(desktopGrid.locator('button.qGridBtn.flagged')).toHaveCount(1)
@@ -1094,14 +1112,15 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     expect(new URL(page.url()).hash).toBe('#/home')
 
     // 5. Home tabs: Annual paper sub-actions toggle, KP sort select, WrongBank 3-way tabs & sub-filters, Cross-subject search
+    await openAnnualPapers(page)
     const firstPaperRow = page.locator('.paperCard').first()
     await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
     await expect(firstPaperRow.getByRole('button', { name: /仅多选/ })).toBeVisible()
     await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
 
     const scopeTabs = page.getByRole('tablist', { name: '学习方式' })
-    const lectureTab = scopeTabs.getByRole('tab', { name: '讲义章节' })
-    await expect(scopeTabs.getByRole('tab').first()).toHaveText('讲义章节')
+    const lectureTab = scopeTabs.getByRole('tab', { name: '按讲义出题', exact: true })
+    await expect(scopeTabs.getByRole('tab').first()).toHaveText('按讲义出题')
     await scopeTabs.getByRole('tab', { name: '历年真题' }).focus()
     await page.keyboard.press('ArrowLeft')
     await expect(lectureTab).toBeFocused()
@@ -1210,14 +1229,8 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     test.use({ serviceWorkers: 'block' })
 
     test('12. Dual-tab concurrent note edits preserve notes from both tabs', async ({ page, context }) => {
-      const getVisibleNoteInput = async (targetPage: Page) => {
-        const desktop = targetPage.locator('#note-input-desktop')
-        if (await desktop.isVisible()) return desktop
-        return targetPage.locator('#note-input-mobile')
-      }
-
       await page.goto('/')
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await openAnnualPapers(page)
 
       // Tab A starts the 2026 exam run
       await page.locator('.paperCard').nth(0).getByRole('button', { name: '刷整卷' }).click()
@@ -1226,14 +1239,12 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       // Tab B opens and starts a distinct active run (2025 exam run) so cursors do not conflict
       const tabB = await context.newPage()
       await tabB.goto('/')
-      await expect(tabB.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
-        timeout: 10_000,
-      })
+      await openAnnualPapers(tabB)
       await tabB.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
       await expect(tabB.locator('.questionCard')).toBeVisible()
 
-      const noteA = await getVisibleNoteInput(page)
-      const noteB = await getVisibleNoteInput(tabB)
+      const noteA = await getPracticeNoteInput(page)
+      const noteB = await getPracticeNoteInput(tabB)
 
       // Write and blur concurrent notes in both tabs at the same time
       await Promise.all([
@@ -1285,7 +1296,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await tabB.close()
       await page.reload()
       await expect(page.locator('.questionCard')).toBeVisible()
-      await expect(await getVisibleNoteInput(page)).toHaveValue('标签页A并发笔记-2026Q1')
+      await expect(await getPracticeNoteInput(page)).toHaveValue('标签页A并发笔记-2026Q1')
 
       // Return home and open Tab B's 2025 run to verify its note survived concurrent merge as well
       await page.locator('button.practiceBackBtn').click()
@@ -1294,31 +1305,29 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       if (await extraToggle.isVisible()) {
         await extraToggle.click()
       }
-      const resume2025 = page
-        .locator('.resumeCard, .resumeMiniCard')
-        .filter({ hasText: '2025年真题整卷' })
-        .getByRole('button', { name: '继续' })
+      const primaryResume2025 = page
+        .getByRole('region', { name: '学习进度概览' })
+        .filter({ has: page.getByRole('heading', { name: '2025年真题整卷', exact: true }) })
+        .getByRole('button', { name: '继续刷题', exact: true })
+      const extraResume2025 = page
+        .locator('.resumeCard', { hasText: '2025年真题整卷' })
+        .getByRole('button', { name: '继续', exact: true })
+      const resume2025 = primaryResume2025.or(extraResume2025)
       await expect(resume2025).toBeVisible()
       await resume2025.click()
       await expect(page.locator('.questionCard')).toBeVisible()
-      await expect(await getVisibleNoteInput(page)).toHaveValue('标签页B并发笔记-2025Q1')
+      await expect(await getPracticeNoteInput(page)).toHaveValue('标签页B并发笔记-2025Q1')
     })
   })
 
   test('13. ErrorBoundary recovery backup can be exported, reset, and imported back in Settings', async ({ page }) => {
-    const getVisibleNoteInput = async (targetPage: Page) => {
-      const desktop = targetPage.locator('#note-input-desktop')
-      if (await desktop.isVisible()) return desktop
-      return targetPage.locator('#note-input-mobile')
-    }
-
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await openAnnualPapers(page)
 
     // Seed note + option selection in an active run
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await page.locator('.optBtn').first().click()
-    const noteInput = await getVisibleNoteInput(page)
+    const noteInput = await getPracticeNoteInput(page)
     await noteInput.fill('崩溃恢复备份验证笔记')
     await noteInput.blur()
     await page.waitForFunction(() =>
@@ -1378,7 +1387,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(resumeBtn).toBeVisible()
     await resumeBtn.click()
     await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
-    await expect(await getVisibleNoteInput(page)).toHaveValue('崩溃恢复备份验证笔记')
+    await expect(await getPracticeNoteInput(page)).toHaveValue('崩溃恢复备份验证笔记')
   })
 
   test('13b. History archive export, prune, and re-import restores tombstoned settled runs', async ({ page }) => {
@@ -1431,7 +1440,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     }, seededProgress)
 
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
     await clickMainNavigation(page, '设置')
     await page.getByRole('button', { name: '历史轮次归档与保留' }).click()
     const archiveRegion = page.getByRole('region', { name: '历史轮次归档与保留' })
@@ -1572,7 +1581,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     try {
       // 1. Install v1 and verify v1 shell + v1 caches
       await page.goto(srv.url)
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expectLectureTabReady(page)
       await waitForSwAndAllPacksCached(page, v1DataStamp)
       expect(await page.locator('meta[name="x-e2e-release"]').count()).toBe(0)
 
@@ -1586,7 +1595,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
       // Reloading before clicking update keeps v1 HTML + v1 data consistent (never mixes v2 HTML with v1 data)
       await page.reload()
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expectLectureTabReady(page)
       expect(await page.locator('meta[name="x-e2e-release"]').count()).toBe(0)
       await expect(page.locator('.updateBanner')).toBeVisible({ timeout: 10_000 })
 
@@ -1604,10 +1613,10 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       // 4. Go offline and reload -> v2 HTML + v2 data, with v1 retained for older tabs still booting.
       await isoContext.setOffline(true)
       await oldPage.evaluate(() => window.dispatchEvent(new Event('e2e-enter-old-app')))
-      await expect(oldPage.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expectLectureTabReady(oldPage)
       await page.reload()
       await expect(page.locator('meta[name="x-e2e-release"]')).toHaveAttribute('content', 'v2')
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+      await expectLectureTabReady(page)
 
       const cacheKeys = await page.evaluate(() => caches.keys())
       expect(cacheKeys).toContain(`learnloop-pwa-${v2BuildStamp}-${v2DataStamp}`)
@@ -1624,19 +1633,13 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('15. Settings high-risk clear learning records enforces two-step confirmation, preserves or wipes notes as selected, and passes axe', async ({
     page,
   }) => {
-    const getVisibleNoteInput = async (targetPage: Page) => {
-      const desktop = targetPage.locator('#note-input-desktop')
-      if (await desktop.isVisible()) return desktop
-      return targetPage.locator('#note-input-mobile')
-    }
-
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await openAnnualPapers(page)
 
     // Seed an active run and a note
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await page.locator('.optBtn').first().click()
-    const noteInput = await getVisibleNoteInput(page)
+    const noteInput = await getPracticeNoteInput(page)
     await noteInput.fill('待高危清除验证笔记')
     await noteInput.blur()
     await page.waitForFunction(() =>
@@ -1700,7 +1703,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('16. 375px mock countdown header stays inside viewport and passes moderate axe', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/')
-    await page.getByRole('button', { name: '跨年仿真模考' }).click()
+    await page.getByRole('button', { name: '仿真模考', exact: true }).click()
     await page.getByRole('dialog', { name: '跨年仿真模考' }).getByRole('button', { name: '开始仿真模考' }).click()
     await expect(page.locator('header.practiceBar')).toBeVisible()
     await expect(page.locator('.practiceTimerBtn')).toBeVisible()
@@ -1713,10 +1716,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     page,
   }) => {
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
-
-    // Open 讲义章节 tab
-    await page.getByRole('tab', { name: '讲义章节' }).click()
+    await expectLectureTabReady(page)
     const lec01Btn = page.getByRole('button', { name: /查看 第01讲 燃烧的本质与条件/ }).first()
     await expect(lec01Btn).toBeVisible()
     await lec01Btn.click()
@@ -1744,8 +1744,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('18. Lecture tables align merged labels and keep horizontal scrolling inside wide tables', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
-    await page.getByRole('tab', { name: '讲义章节' }).click()
+    await expectLectureTabReady(page)
 
     const dialog = page.getByRole('dialog')
     await page.getByRole('button', { name: '查看 第13讲 建筑分类（三） 讲义', exact: true }).click()
@@ -1792,7 +1791,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
   test('19. A two-column Markdown explanation fits at 320px and keeps its search highlight', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 812 })
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await expectLectureTabReady(page)
     await page.getByRole('tab', { name: '全库检索' }).click()
     await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('电气火灾隐患情形')
     await page.getByRole('button', { name: '查看答案与解析', exact: true }).click()

@@ -157,7 +157,6 @@ export function LearningHeroCard({
             <button
               type="button"
               className="btn ghost sm"
-              aria-label="放弃未完成练习"
               title="放弃本次草稿"
               onClick={() => {
                 if (window.confirm(`确定放弃未完成的「${primaryActiveRun.title}」吗？草稿将被清除。`)) {
