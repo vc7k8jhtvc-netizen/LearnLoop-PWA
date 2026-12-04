@@ -488,6 +488,8 @@
   width: 24%;
   min-width: 72px;
   max-width: 150px;
+  text-align: center;
+  vertical-align: middle;
 }
 
 .drawerSheet {

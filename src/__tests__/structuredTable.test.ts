@@ -295,13 +295,16 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     }
   })
 
-  it('removes white-space: nowrap from .explanationTable thead th and defines caption/keyValue styles', () => {
+  it('removes white-space: nowrap from .explanationTable thead th and centers keyValue row headers', () => {
     const css = fs.readFileSync(path.join(ROOT_DIR, 'src/styles/responsive.css'), 'utf-8')
     const theadBlock = css.match(/\.explanationTable\s+thead\s+th\s*\{[^}]*\}/)?.[0] ?? ''
+    const keyValueHeaderBlock = css.match(/\.explanationTableKeyValue\s+tbody\s+th\s*\{[^}]*\}/)?.[0] ?? ''
     expect(theadBlock).toBeTruthy()
     expect(theadBlock).not.toContain('white-space: nowrap')
     expect(css).toContain('.explanationTableCaption')
-    expect(css).toContain('.explanationTableKeyValue tbody th')
+    expect(keyValueHeaderBlock).toBeTruthy()
+    expect(keyValueHeaderBlock).toContain('text-align: center')
+    expect(keyValueHeaderBlock).toContain('vertical-align: middle')
     expect(css).toContain('border-style: hidden')
     expect(css).not.toContain('.explanationTable td:last-child')
     const expTsx = fs.readFileSync(path.join(ROOT_DIR, 'src/components/ExplanationText.tsx'), 'utf-8')
