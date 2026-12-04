@@ -1,5 +1,5 @@
 import type { ActiveRun, MistakeReason, Question, SettledItem } from '../../types'
-import { CheckCircleIcon, GridIcon, SparklesIcon } from '../Icons'
+import { GridIcon, SparklesIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
 import { QuestionGridPanel, type GridFilter } from './QuestionGridPanel'
@@ -48,7 +48,6 @@ export function PracticeSidePane({
   activeRun,
   isSettled,
   isRevealed,
-  hasSelected,
   currentSettledItem,
   originalSettledNote,
   noteDraft,
@@ -62,8 +61,7 @@ export function PracticeSidePane({
   onNoteChange,
   onFlushNote,
   onUpdateMistakeAnnotation,
-  onCheckCurrentInStudyMode,
-  onSubmitClick,
+
   onCopySingleReview,
   disableCharacterShortcuts,
 }: Props) {
@@ -132,24 +130,6 @@ export function PracticeSidePane({
       </div>
 
       <div className="sidePaneFooter">
-        {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
-          <button
-            type="button"
-            className="btn primary full"
-            disabled={!hasSelected}
-            onClick={onCheckCurrentInStudyMode}
-          >
-            <CheckCircleIcon size={16} />
-            <span>核对本题答案</span>
-          </button>
-        )}
-
-        {!isSettled && (
-          <button type="button" className="btn primary full" onClick={onSubmitClick}>
-            检查并交卷（已答 {answeredCount}/{questions.length}）
-          </button>
-        )}
-
         {isRevealed && (
           <button type="button" className="btn ai full" onClick={onCopySingleReview}>
             <SparklesIcon size={15} />

@@ -35,7 +35,6 @@ export function PracticeMobileDockAndDrawer({
   currentQuestionId,
   answeredCount,
   isSettled,
-  isRevealed,
   drawerOpen,
   gridFilter,
   noteDraft,
@@ -46,7 +45,6 @@ export function PracticeMobileDockAndDrawer({
   onChangeGridFilter,
   onGoToIndex,
   onSubmitClick,
-  onCopySingleReview,
   onCopyDockSettledReview,
 }: Props) {
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -102,19 +100,6 @@ export function PracticeMobileDockAndDrawer({
             <button type="button" className="btn primary" onClick={onCopyDockSettledReview}>
               <SparklesIcon size={15} />
               <span>AI 复盘</span>
-            </button>
-          )}
-        </div>
-
-        <div className="mobileDockSub">
-          {!isSettled && (
-            <button type="button" onClick={onSubmitClick}>
-              查看交卷摘要（已答 {answeredCount}/{questions.length}）
-            </button>
-          )}
-          {isRevealed && (
-            <button type="button" onClick={onCopySingleReview}>
-              复制本题 AI 复盘
             </button>
           )}
         </div>

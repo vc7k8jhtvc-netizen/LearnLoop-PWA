@@ -56,6 +56,13 @@ async function jumpToQuestion(page: Page, questionNumber: number) {
     await directButton.click()
     return
   }
+  const desktopSideToggle = page.locator('header.practiceBar').getByRole('button', { name: '展开答题卡与笔记' })
+  if (await desktopSideToggle.isVisible()) {
+    await desktopSideToggle.click()
+    await expect(directButton).toBeVisible()
+    await directButton.click()
+    return
+  }
   await page.locator('footer.mobileDock .dockGridBtn').click()
   await page
     .getByRole('dialog')
@@ -122,24 +129,24 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await technicalRequested
       releaseTechnical()
 
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
-        timeout: 15_000,
-      })
-      await expectNoAxeViolations(page)
-
-      // Keyboard navigation follows the visual tab order.
+      // Default home tab is now lecture chapters (按讲义出题).
       const annualTab = page.locator('#home-scope-tab-annual')
       const kpTab = page.locator('#home-scope-tab-kp')
       const bankTab = page.locator('#home-scope-tab-bank')
-      await annualTab.focus()
-      await page.keyboard.press('ArrowLeft')
-      await expect(kpTab).toBeFocused()
-      await expect(kpTab).toHaveAttribute('aria-selected', 'true')
-      await expect(kpTab).toHaveAttribute('tabindex', '0')
-      await expect(annualTab).toHaveAttribute('tabindex', '-1')
+      await expect(kpTab).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 })
+      await expectNoAxeViolations(page)
 
+      // Keyboard navigation follows the visual tab order (kp -> annual -> bank).
+      await kpTab.focus()
       await page.keyboard.press('ArrowRight')
       await expect(annualTab).toBeFocused()
+      await expect(annualTab).toHaveAttribute('aria-selected', 'true')
+      await expect(annualTab).toHaveAttribute('tabindex', '0')
+      await expect(kpTab).toHaveAttribute('tabindex', '-1')
+      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
+        timeout: 15_000,
+      })
+
       await page.keyboard.press('ArrowRight')
       await expect(bankTab).toBeFocused()
       await expect(bankTab).toHaveAttribute('aria-selected', 'true')

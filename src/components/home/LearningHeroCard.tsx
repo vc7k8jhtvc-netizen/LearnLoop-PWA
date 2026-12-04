@@ -103,170 +103,174 @@ export function LearningHeroCard({
   const [prefsOpen, setPrefsOpen] = useState(false)
   const [mockTrigger, setMockTrigger] = useState<HTMLButtonElement | null>(null)
   const [mockStrategy, setMockStrategy] = useState<'balanced' | 'weak_first'>('balanced')
-  const ringR = 34
-  const ringC = 2 * Math.PI * ringR
-  const ringOffset = ringC * (1 - subjectOverview.pct / 100)
 
   const shuffleParts: string[] = []
   if (shuffleQuestions) shuffleParts.push('乱序')
   if (shuffleOptions) shuffleParts.push('洗牌')
   const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
-  const prefsSummary =
-    shuffleParts.length > 0 ? `出题设置：${modeLabel} · ${shuffleParts.join('+')}` : `出题设置：${modeLabel}`
+  const prefsSummary = shuffleParts.length > 0 ? `${modeLabel} · ${shuffleParts.join('+')}` : `出题设置：${modeLabel}`
+
+  const activeAnswered = primaryActiveRun
+    ? Object.values(primaryActiveRun.drafts).filter((d) => d.selected.length > 0).length
+    : 0
 
   return (
     <section className="learningHeroCard" aria-label="学习进度概览">
-      <div className="heroMainRow">
-        <div className="progressRingWrap" aria-label={`本科目已刷 ${subjectOverview.pct}%`}>
-          <svg width="84" height="84" viewBox="0 0 84 84" className="progressRingSvg" aria-hidden="true">
-            <defs>
-              <linearGradient id="learnloopRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="var(--brand)" />
-                <stop offset="100%" stop-color="var(--teal)" />
-              </linearGradient>
-            </defs>
-            <circle cx="42" cy="42" r={ringR} className="progressRingBg" />
-            <circle
-              cx="42"
-              cy="42"
-              r={ringR}
-              className="progressRingFill"
-              stroke-dasharray={ringC}
-              stroke-dashoffset={ringOffset}
-            />
-          </svg>
-          <div className="progressRingCenter">
-            <strong>{subjectOverview.pct}%</strong>
-            <span>已刷覆盖</span>
+      <div className="heroFocusHead">
+        <div>
+          <div className="heroFocusEyebrow">
+            {primaryActiveRun
+              ? '继续上次进度'
+              : currentSubject
+                ? `${currentSubject.name} · 已覆盖 ${subjectOverview.pct}%`
+                : `已覆盖 ${subjectOverview.pct}%`}
           </div>
+          <h2 className="heroFocusHeadline">
+            {primaryActiveRun ? primaryActiveRun.title : currentSubject ? currentSubject.name : '本科目学习进度'}
+          </h2>
+          <p className="heroFocusSub">
+            {primaryActiveRun
+              ? `已完成 ${activeAnswered} / ${primaryActiveRun.questionIds.length} 题 · ${primaryActiveRun.mode === 'study' ? '逐题看解析' : '模考交卷'}`
+              : '按网课进度一章一练，或直接开启自适应错题复习。'}
+          </p>
         </div>
 
-        <div className="heroInfoCol">
-          <div className="heroTopLine">
-            <h2 className="heroSectionTag">
-              {currentSubject ? `${currentSubject.shortName} · 学习进度` : '本科目进度'}
-            </h2>
-
-            <button
-              type="button"
-              className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
-              aria-expanded={prefsOpen}
-              aria-controls="hero-practice-prefs"
-              onClick={() => setPrefsOpen((v) => !v)}
-            >
-              <span>{prefsSummary}</span>
-              <ChevronDownIcon size={13} />
-            </button>
-          </div>
-
-          <div className="heroMetricsGrid">
-            <div className="heroStatBox">
-              <span className="heroStatLabel">已刷题数</span>
-              <strong className="heroStatValue">
-                {subjectOverview.answered}
-                <small>/{subjectOverview.total}</small>
-              </strong>
-            </div>
-            <div className="heroStatBox correct">
-              <span className="heroStatLabel">掌握良好</span>
-              <strong className="heroStatValue">
-                {subjectOverview.correctLatest}
-                {subjectOverview.answered > 0 && <small>{subjectOverview.accuracy}%</small>}
-              </strong>
-            </div>
-            <button
-              type="button"
-              className="heroStatBox wrong clickable"
-              onClick={onOpenWrongBank}
-              title="点击查看待修错题"
-            >
-              <span className="heroStatLabel">待修错题</span>
-              <strong className="heroStatValue">{subjectOverview.wrongLatest}</strong>
-            </button>
-          </div>
-
-          {prefsOpen && (
-            <div id="hero-practice-prefs" className="heroPrefsPanel">
-              <div className="modeSegment compact" role="group" aria-label="刷题反馈模式">
-                <button
-                  type="button"
-                  aria-pressed={practiceMode === 'exam'}
-                  className={practiceMode === 'exam' ? 'active' : ''}
-                  onClick={() => onChangePracticeMode('exam')}
-                  title="整组做完后统一交卷判分，模拟考场节奏"
-                >
-                  <FileTextIcon size={13} />
-                  <span>模考</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={practiceMode === 'study'}
-                  className={practiceMode === 'study' ? 'active' : ''}
-                  onClick={() => onChangePracticeMode('study')}
-                  title="每做完一题立刻核对答案并看解析"
-                >
-                  <EyeIcon size={13} />
-                  <span>逐题看</span>
-                </button>
-              </div>
-
-              <div className="heroShuffleRow" role="group" aria-label="防记忆洗牌选项">
-                <button
-                  type="button"
-                  className={`shuffleToggleChip${shuffleQuestions ? ' active' : ''}`}
-                  aria-pressed={shuffleQuestions}
-                  onClick={onToggleShuffleQuestions}
-                  title="开练时随机打乱题目顺序，避免记住原卷题号"
-                >
-                  <ShuffleIcon size={13} />
-                  <span>乱序出题</span>
-                </button>
-                <button
-                  type="button"
-                  className={`shuffleToggleChip${shuffleOptions ? ' active' : ''}`}
-                  aria-pressed={shuffleOptions}
-                  onClick={onToggleShuffleOptions}
-                  title="每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母"
-                >
-                  <ShuffleIcon size={13} />
-                  <span>选项洗牌</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <button
+          type="button"
+          className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
+          aria-expanded={prefsOpen}
+          aria-controls="hero-practice-prefs"
+          onClick={() => setPrefsOpen((v) => !v)}
+        >
+          <span>{prefsSummary}</span>
+          <ChevronDownIcon size={13} />
+        </button>
       </div>
 
-      {(onStartQuickSmartPractice || onStartMockExam) && (
-        <div className="heroPracticeActions">
-          {onStartQuickSmartPractice && (
-            <button type="button" className="btn sm primary" onClick={onStartQuickSmartPractice}>
+      <div className="heroPracticeActions">
+        {primaryActiveRun && (
+          <>
+            <button type="button" className="btn primary" onClick={() => onResumeRun(primaryActiveRun.id)}>
               <PlayIcon size={13} />
-              <span>{hasAdaptiveReview ? '开始自适应' : '立刻开练'}</span>
+              <span>继续刷题</span>
             </button>
-          )}
-          {onStartMockExam && (
             <button
               type="button"
-              className="btn sm paperMainBtn"
-              aria-haspopup="dialog"
-              onClick={(event) => {
-                setMockStrategy('balanced')
-                setMockTrigger(event.currentTarget)
+              className="btn ghost sm"
+              aria-label="放弃未完成练习"
+              title="放弃本次草稿"
+              onClick={() => {
+                if (window.confirm(`确定放弃未完成的「${primaryActiveRun.title}」吗？草稿将被清除。`)) {
+                  onAbandonRun(primaryActiveRun.id)
+                }
               }}
             >
-              <ClockIcon size={14} />
-              <span>跨年仿真模考</span>
+              <XIcon size={14} />
+              <span>放弃草稿</span>
             </button>
-          )}
+          </>
+        )}
+        {onStartQuickSmartPractice && (
+          <button
+            type="button"
+            className={`btn ${primaryActiveRun ? 'soft' : 'primary'}`}
+            onClick={onStartQuickSmartPractice}
+          >
+            <PlayIcon size={13} />
+            <span>{hasAdaptiveReview ? '自适应复习' : '立刻开练'}</span>
+          </button>
+        )}
+        {onStartMockExam && (
+          <button
+            type="button"
+            className="btn soft"
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              setMockStrategy('balanced')
+              setMockTrigger(event.currentTarget)
+            }}
+          >
+            <ClockIcon size={14} />
+            <span>仿真模考</span>
+          </button>
+        )}
+      </div>
+
+      {prefsOpen && (
+        <div id="hero-practice-prefs" className="heroPrefsPanel">
+          <div className="modeSegment compact" role="group" aria-label="刷题反馈模式">
+            <button
+              type="button"
+              aria-pressed={practiceMode === 'exam'}
+              className={practiceMode === 'exam' ? 'active' : ''}
+              onClick={() => onChangePracticeMode('exam')}
+              title="整组做完后统一交卷判分，模拟考场节奏"
+            >
+              <FileTextIcon size={13} />
+              <span>模考</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={practiceMode === 'study'}
+              className={practiceMode === 'study' ? 'active' : ''}
+              onClick={() => onChangePracticeMode('study')}
+              title="每做完一题立刻核对答案并看解析"
+            >
+              <EyeIcon size={13} />
+              <span>逐题看</span>
+            </button>
+          </div>
+
+          <div className="heroShuffleRow" role="group" aria-label="防记忆洗牌选项">
+            <button
+              type="button"
+              className={`shuffleToggleChip${shuffleQuestions ? ' active' : ''}`}
+              aria-pressed={shuffleQuestions}
+              onClick={onToggleShuffleQuestions}
+              title="开练时随机打乱题目顺序，避免记住原卷题号"
+            >
+              <ShuffleIcon size={13} />
+              <span>乱序出题</span>
+            </button>
+            <button
+              type="button"
+              className={`shuffleToggleChip${shuffleOptions ? ' active' : ''}`}
+              aria-pressed={shuffleOptions}
+              onClick={onToggleShuffleOptions}
+              title="每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母"
+            >
+              <ShuffleIcon size={13} />
+              <span>选项洗牌</span>
+            </button>
+          </div>
         </div>
       )}
 
-      {primaryActiveRun && (
-        <div className="heroEmbeddedResume">
-          <ResumeRunCard run={primaryActiveRun} primary onResumeRun={onResumeRun} onAbandonRun={onAbandonRun} />
+      <div className="heroMetricsGrid">
+        <div className="heroStatBox">
+          <span className="heroStatLabel">已刷题数</span>
+          <strong className="heroStatValue">
+            {subjectOverview.answered}
+            <small>/{subjectOverview.total}</small>
+          </strong>
         </div>
-      )}
+        <div className="heroStatBox correct">
+          <span className="heroStatLabel">掌握良好</span>
+          <strong className="heroStatValue">
+            {subjectOverview.correctLatest}
+            {subjectOverview.answered > 0 && <small>{subjectOverview.accuracy}%</small>}
+          </strong>
+        </div>
+        <button
+          type="button"
+          className="heroStatBox wrong clickable"
+          onClick={onOpenWrongBank}
+          title="点击查看待修错题"
+        >
+          <span className="heroStatLabel">待修错题</span>
+          <strong className="heroStatValue">{subjectOverview.wrongLatest}</strong>
+        </button>
+      </div>
 
       {mockTrigger && onStartMockExam && (
         <ActionDialog

@@ -1,7 +1,16 @@
 import type { MutableRef } from 'preact/hooks'
 import type { SyncVisualMeta } from '../../lib/autoSync'
 import type { ActiveRun, SettledRun, SyncVisualState, ThemeMode } from '../../types'
-import { ChevronLeftIcon, CloudIcon, CloudOffIcon, MoonIcon, RefreshIcon, SparklesIcon, SunIcon } from '../Icons'
+import {
+  ChevronLeftIcon,
+  CloudIcon,
+  CloudOffIcon,
+  GridIcon,
+  MoonIcon,
+  RefreshIcon,
+  SparklesIcon,
+  SunIcon,
+} from '../Icons'
 import { PracticeTimerButton, type PracticeTimerHandle } from './PracticeTimerButton'
 import { formatScoreValue } from './SettledOverviewCard'
 
@@ -31,6 +40,9 @@ interface Props {
   onFlushNote: () => void
   onToggleTheme: () => void
   onSubmitClick: (e?: Event) => void
+  showSidePaneToggle?: boolean
+  sidePaneOpen?: boolean
+  onToggleSidePane?: () => void
   onCopyWrongReview: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -65,6 +77,9 @@ export function PracticeHeaderBar({
   onFlushNote,
   onToggleTheme,
   onSubmitClick,
+  showSidePaneToggle = false,
+  sidePaneOpen = false,
+  onToggleSidePane,
   onCopyWrongReview,
   onNotify,
 }: Props) {
@@ -81,7 +96,7 @@ export function PracticeHeaderBar({
           <span>
             {isSettled
               ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分`
-              : `已答 ${answeredCount} / ${questionsLength} · 留空 ${unansweredCount}${flaggedCount > 0 ? ` · 存疑 ${flaggedCount}` : ''} · 笔记 ${noteCount} · ${activeRun!.mode === 'study' ? '逐题即看' : '模考交卷'}`}
+              : `已答 ${answeredCount} / ${questionsLength}${flaggedCount > 0 ? ` · 存疑 ${flaggedCount}` : ''}${noteCount > 0 ? ` · 笔记 ${noteCount}` : ''}${unansweredCount === 0 ? ' · 已全答' : ''} · ${activeRun!.mode === 'study' ? '逐题看' : '模考'}`}
             {resolvedSyncState === 'offline_dirty' ? ' · 离线暂存' : !isOnline ? ' · 离线' : ''}
           </span>
         </div>
@@ -119,6 +134,19 @@ export function PracticeHeaderBar({
                 <CloudIcon size={16} />
               )}
               <span className="syncBadgeDot" aria-hidden="true" />
+            </button>
+          )}
+
+          {showSidePaneToggle && onToggleSidePane && (
+            <button
+              type="button"
+              className={`iconToolBtn sm${sidePaneOpen ? ' active' : ''}`}
+              aria-pressed={sidePaneOpen}
+              onClick={onToggleSidePane}
+              title={sidePaneOpen ? '收起答题卡与笔记' : '展开答题卡与笔记'}
+              aria-label={sidePaneOpen ? '收起答题卡与笔记' : '展开答题卡与笔记'}
+            >
+              <GridIcon size={16} />
             </button>
           )}
 

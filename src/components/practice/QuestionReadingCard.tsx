@@ -96,41 +96,40 @@ export function QuestionReadingCard({
   return (
     <article className="questionCard">
       <div className="qMetaRow">
-        <span className="qOrdinalBadge">
-          <b>{currentIndex + 1}</b>
-          <small>/ {questionsLength}</small>
-        </span>
-
-        <span className={`typeBadge ${question.type === 'multiple_choice' ? 'multi' : 'single'}`}>
-          {question.type === 'multiple_choice' ? '多选题 · 2分' : '单选题 · 1分'}
-        </span>
-
-        <span className="chip">{question.sourceLabel}</span>
-
-        {qStat && qStat.attemptCount > 0 && (
-          <span
-            className={`chip${qStat.latestOutcome === 'wrong' ? ' wrong' : qStat.latestOutcome === 'omission' ? ' omission' : ''}`}
-          >
-            做过 {qStat.attemptCount} 次 · 错 {qStat.wrongCount}
-            {qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
+        <div className="qMetaQuietSummary">
+          <span className="qOrdinalBadge">
+            <b>{currentIndex + 1}</b>
+            <small> / {questionsLength}</small>
           </span>
-        )}
-
-        {question.notice && (
-          <button
-            type="button"
-            className="chip warn interactive"
-            aria-expanded={noticeOpen}
-            onClick={() => {
-              onCancelAutoAdvance()
-              setNoticeOpen((v) => !v)
-            }}
-          >
-            <AlertTriangleIcon size={12} />
-            <span>{question.notice.label}</span>
-            <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
-          </button>
-        )}
+          <span className="qMetaSep">·</span>
+          <span className="qMetaType">{question.type === 'multiple_choice' ? '多选 2分' : '单选 1分'}</span>
+          <span className="qMetaSep">·</span>
+          <span>{question.sourceLabel}</span>
+          {qStat && qStat.attemptCount > 0 && (
+            <>
+              <span className="qMetaSep">·</span>
+              <span className={qStat.latestOutcome === 'wrong' ? 'qMetaWrong' : undefined}>
+                做过 {qStat.attemptCount} 次 · 错 {qStat.wrongCount}
+                {qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
+              </span>
+            </>
+          )}
+          {question.notice && (
+            <button
+              type="button"
+              className="chip warn interactive"
+              aria-expanded={noticeOpen}
+              onClick={() => {
+                onCancelAutoAdvance()
+                setNoticeOpen((v) => !v)
+              }}
+            >
+              <AlertTriangleIcon size={12} />
+              <span>{question.notice.label}</span>
+              <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
+            </button>
+          )}
+        </div>
 
         <div className="qActionGroup">
           {!isSettled && activeRun && hasToggleFlag && (
@@ -235,6 +234,8 @@ export function QuestionReadingCard({
           <ChevronLeftIcon size={16} />
           <span>上一题</span>
         </button>
+
+        <span className="desktopNavHint">← / → 切题 · Enter 核对/下题</span>
 
         {currentIndex < questionsLength - 1 ? (
           <button type="button" className="btn primary desktopNextBtn" onClick={() => onGoToIndex(currentIndex + 1)}>

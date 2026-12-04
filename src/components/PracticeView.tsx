@@ -147,6 +147,7 @@ export function PracticeView({
 }: Props) {
   const [settledIdx, setSettledIdx] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [sidePaneOpen, setSidePaneOpen] = useState(false)
   const reportTitleRef = useRef<HTMLHeadingElement | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
@@ -593,13 +594,16 @@ export function PracticeView({
         onSyncNow={onSyncNow}
         onFlushNote={flushPracticeEdits}
         onToggleTheme={onToggleTheme}
+        showSidePaneToggle={isDesktop}
+        sidePaneOpen={sidePaneOpen}
+        onToggleSidePane={() => setSidePaneOpen((v) => !v)}
         onSubmitClick={handleSubmitClick}
         onCopyWrongReview={() => void copyReviewScope('wrong')}
         onNotify={onNotify}
       />
 
       {/* Responsive Study Workspace */}
-      <div className="practiceWorkspace">
+      <div className={`practiceWorkspace${isDesktop && sidePaneOpen ? ' withSidePane' : ''}`}>
         {/* LEFT PANE: Reading Card, Options, Explanation */}
         <main ref={readingPaneRef} className="readingPane">
           {settledRun && (
@@ -721,7 +725,7 @@ export function PracticeView({
         </main>
 
         {/* RIGHT PANE (Desktop Split-Screen Study Companion >= 960px) */}
-        {isDesktop && (
+        {isDesktop && sidePaneOpen && (
           <PracticeSidePane
             disableCharacterShortcuts={disableCharacterShortcuts}
             runId={run.id}

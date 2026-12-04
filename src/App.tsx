@@ -92,7 +92,7 @@ export function App() {
   // Apply theme & reading font scale to document root (and PWA status bar)
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    const themeColor = theme === 'dark' ? '#17140f' : '#f4efe4'
+    const themeColor = theme === 'dark' ? '#0f1115' : '#f7f8fa'
     document.querySelectorAll('meta[name="theme-color"]').forEach((metaTheme) => {
       metaTheme.setAttribute('content', themeColor)
     })
@@ -749,112 +749,114 @@ export function App() {
         onSyncNow={() => void runSync(false)}
       />
 
-      {swStatus.state === 'update_available' && !swUpdateDismissed && (
-        <AppUpdateBanner onApply={handleApplySwUpdate} onDismiss={() => setSwUpdateDismissed(true)} />
-      )}
+      <div className="appMainSlot">
+        {swStatus.state === 'update_available' && !swUpdateDismissed && (
+          <AppUpdateBanner onApply={handleApplySwUpdate} onDismiss={() => setSwUpdateDismissed(true)} />
+        )}
 
-      {!hydrated ? (
-        <main className="pageWrap">
-          <div className="emptyState">正在打开你的学习空间…</div>
-        </main>
-      ) : route.view === 'home' && initError ? (
-        <main className="pageWrap">
-          <div className="emptyState errorStateCard" role="alert">
-            <p className="errorStateTitle">离线题库索引加载失败</p>
-            <p className="errorStateDetail">{initError}</p>
-            <div className="errorStateActions">
-              <button type="button" className="btn primary" onClick={handleRetryBootstrap}>
-                <RefreshIcon size={15} />
-                <span>重新加载题库</span>
-              </button>
-              <button type="button" className="btn soft" onClick={() => navigateRoute({ view: 'settings' })}>
-                前往设置导出本地备份
-              </button>
+        {!hydrated ? (
+          <main className="pageWrap">
+            <div className="emptyState">正在打开你的学习空间…</div>
+          </main>
+        ) : route.view === 'home' && initError ? (
+          <main className="pageWrap">
+            <div className="emptyState errorStateCard" role="alert">
+              <p className="errorStateTitle">离线题库索引加载失败</p>
+              <p className="errorStateDetail">{initError}</p>
+              <div className="errorStateActions">
+                <button type="button" className="btn primary" onClick={handleRetryBootstrap}>
+                  <RefreshIcon size={15} />
+                  <span>重新加载题库</span>
+                </button>
+                <button type="button" className="btn soft" onClick={() => navigateRoute({ view: 'settings' })}>
+                  前往设置导出本地备份
+                </button>
+              </div>
             </div>
-          </div>
-        </main>
-      ) : route.view === 'home' ? (
-        <HomeView
-          subjects={subjects}
-          currentSubjectCode={currentSubjectCode}
-          onSelectSubject={setCurrentSubjectCode}
-          pack={currentPack}
-          packs={packs}
-          loadingPack={loadingManifest || Boolean(loadingSubjects[currentSubjectCode])}
-          packError={packErrors[currentSubjectCode] ?? null}
-          onRetryLoadPacks={() => handleRetrySubject(currentSubjectCode)}
-          progress={progress}
-          stats={currentStats}
-          statsBySubject={statsBySubject}
-          practiceMode={settings.defaultMode}
-          shuffleQuestions={Boolean(settings.shuffleQuestions)}
-          shuffleOptions={Boolean(settings.shuffleOptions)}
-          onChangePracticeMode={handleChangePracticeMode}
-          onToggleShuffleQuestions={handleToggleShuffleQuestions}
-          onToggleShuffleOptions={handleToggleShuffleOptions}
-          onToggleStar={handleToggleStar}
-          onStartRun={handleStartRun}
-          onOpenLecture={setLectureReq}
-          onResumeRun={(runId) => navigateRoute({ view: 'practice', runId, settled: false })}
-          onAbandonRun={handleAbandonRun}
-          onNotify={notify}
-        />
-      ) : route.view === 'history' ? (
-        <Suspense
-          fallback={
-            <main className="pageWrap">
-              <div className="emptyState">正在加载学习记录…</div>
-            </main>
-          }
-        >
-          <HistoryView
+          </main>
+        ) : route.view === 'home' ? (
+          <HomeView
             subjects={subjects}
+            currentSubjectCode={currentSubjectCode}
+            onSelectSubject={setCurrentSubjectCode}
+            pack={currentPack}
             packs={packs}
+            loadingPack={loadingManifest || Boolean(loadingSubjects[currentSubjectCode])}
+            packError={packErrors[currentSubjectCode] ?? null}
+            onRetryLoadPacks={() => handleRetrySubject(currentSubjectCode)}
             progress={progress}
+            stats={currentStats}
             statsBySubject={statsBySubject}
-            onOpenSettledRun={(runId) => navigateRoute({ view: 'practice', runId, settled: true })}
-            onRetestWrongFromRun={handleRetestWrongFromRun}
+            practiceMode={settings.defaultMode}
+            shuffleQuestions={Boolean(settings.shuffleQuestions)}
+            shuffleOptions={Boolean(settings.shuffleOptions)}
+            onChangePracticeMode={handleChangePracticeMode}
+            onToggleShuffleQuestions={handleToggleShuffleQuestions}
+            onToggleShuffleOptions={handleToggleShuffleOptions}
+            onToggleStar={handleToggleStar}
             onStartRun={handleStartRun}
             onOpenLecture={setLectureReq}
-            onDeleteRun={handleDeleteSettledRun}
+            onResumeRun={(runId) => navigateRoute({ view: 'practice', runId, settled: false })}
+            onAbandonRun={handleAbandonRun}
             onNotify={notify}
           />
-        </Suspense>
-      ) : (
-        <Suspense
-          fallback={
-            <main className="pageWrap">
-              <div className="emptyState">正在加载设置…</div>
-            </main>
-          }
-        >
-          <SettingsView
-            settings={settings}
-            syncCredentials={syncCreds}
-            progress={progress}
-            subjects={subjects}
-            packs={packs}
-            syncing={syncing}
-            syncConnected={syncConnected}
-            isOnline={isOnline}
-            hasPendingCloudClear={hasPendingCloudClear}
-            syncVisualState={syncVisualState}
-            swStatus={swStatus}
-            onRetrySw={() => void handleRetrySw()}
-            onApplySwUpdate={handleApplySwUpdate}
-            onUpdateSettings={commitSettings}
-            onUpdateCredentials={updateSyncCreds}
-            onUpdateSyncConfig={updateSyncConfigBundle}
-            onSyncNow={() => void runSync(false)}
-            onUpdatePromptTemplate={handleUpdatePromptTemplate}
-            onImportProgress={handleImportProgress}
-            onRestoreHistoryArchive={handleRestoreHistoryArchive}
-            onClearProgress={handleClearProgress}
-            onArchiveSettledRuns={handleArchiveSettledRuns}
-            onNotify={notify}
-          />
-        </Suspense>
-      )}
+        ) : route.view === 'history' ? (
+          <Suspense
+            fallback={
+              <main className="pageWrap">
+                <div className="emptyState">正在加载学习记录…</div>
+              </main>
+            }
+          >
+            <HistoryView
+              subjects={subjects}
+              packs={packs}
+              progress={progress}
+              statsBySubject={statsBySubject}
+              onOpenSettledRun={(runId) => navigateRoute({ view: 'practice', runId, settled: true })}
+              onRetestWrongFromRun={handleRetestWrongFromRun}
+              onStartRun={handleStartRun}
+              onOpenLecture={setLectureReq}
+              onDeleteRun={handleDeleteSettledRun}
+              onNotify={notify}
+            />
+          </Suspense>
+        ) : (
+          <Suspense
+            fallback={
+              <main className="pageWrap">
+                <div className="emptyState">正在加载设置…</div>
+              </main>
+            }
+          >
+            <SettingsView
+              settings={settings}
+              syncCredentials={syncCreds}
+              progress={progress}
+              subjects={subjects}
+              packs={packs}
+              syncing={syncing}
+              syncConnected={syncConnected}
+              isOnline={isOnline}
+              hasPendingCloudClear={hasPendingCloudClear}
+              syncVisualState={syncVisualState}
+              swStatus={swStatus}
+              onRetrySw={() => void handleRetrySw()}
+              onApplySwUpdate={handleApplySwUpdate}
+              onUpdateSettings={commitSettings}
+              onUpdateCredentials={updateSyncCreds}
+              onUpdateSyncConfig={updateSyncConfigBundle}
+              onSyncNow={() => void runSync(false)}
+              onUpdatePromptTemplate={handleUpdatePromptTemplate}
+              onImportProgress={handleImportProgress}
+              onRestoreHistoryArchive={handleRestoreHistoryArchive}
+              onClearProgress={handleClearProgress}
+              onArchiveSettledRuns={handleArchiveSettledRuns}
+              onNotify={notify}
+            />
+          </Suspense>
+        )}
+      </div>
 
       <AppBottomTabBar activeView={route.view} onNavigate={(next) => navigateRoute(next)} />
 

@@ -30,7 +30,7 @@ import { WrongBankTab, type BankFilterMode } from './home/WrongBankTab'
 import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, RefreshIcon, SearchIcon } from './Icons'
 
 const SCOPE_TABS = [
-  { id: 'kp', label: '讲义章节', Icon: LayersIcon },
+  { id: 'kp', label: '按讲义出题', Icon: LayersIcon },
   { id: 'annual', label: '历年真题', Icon: BookOpenIcon },
   { id: 'bank', label: '错题笔记', Icon: EditNoteIcon },
   { id: 'search', label: '全库检索', Icon: SearchIcon },
@@ -109,7 +109,7 @@ export function HomeView({
   onAbandonRun,
   onNotify,
 }: Props) {
-  const [tab, setTab] = useState<HomeTab>('annual')
+  const [tab, setTab] = useState<HomeTab>('kp')
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
   const [extraRunsOpen, setExtraRunsOpen] = useState(false)

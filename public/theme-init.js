@@ -21,6 +21,6 @@
   try {
     document.documentElement.dataset.theme = theme
     var meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#17140f' : '#f4efe4')
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0f1115' : '#f7f8fa')
   } catch (domErr) {}
 })()
