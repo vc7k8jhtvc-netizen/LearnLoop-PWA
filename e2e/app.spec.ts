@@ -60,6 +60,29 @@ async function openAnnualPapers(page: Page) {
   await expect(page.getByRole('heading', { name: '2026 年真题卷', exact: true })).toBeVisible()
 }
 
+async function triggerHomeRenderError(page: Page, message: string) {
+  await expectLectureTabReady(page)
+  const annualTab = page.getByRole('tab', { name: '历年真题', exact: true })
+  await annualTab.evaluate(async (tab, crashMessage) => {
+    const button = tab as HTMLButtonElement
+    const round = Math.round
+    Math.round = () => {
+      Math.round = round
+      throw new Error(crashMessage)
+    }
+    try {
+      // Keep the fault and the tab change in the same browser task.
+      button.click()
+      await Promise.resolve()
+    } finally {
+      Math.round = round
+    }
+  }, message)
+  const recovery = page.getByRole('region', { name: '页面渲染遇到意外异常' })
+  await expect(recovery.getByRole('heading')).toBeVisible()
+  await expect(recovery.getByRole('alert')).toHaveText(message)
+}
+
 async function openDesktopPracticeSidePane(page: Page) {
   const sidePane = page.getByRole('complementary', { name: '题卡与笔记栏' })
   const toggle = page.getByRole('button', { name: '展开答题卡与笔记', exact: true })
@@ -538,23 +561,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const savedBeforeCrash = await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))
     expect(savedBeforeCrash).toBeTruthy()
 
-    // Arm a one-shot render exception inside HomeView, restoring Math.round immediately so ErrorBoundary renders
-    await page.evaluate(() => {
-      const origRound = Math.round
-      let armed = true
-      Math.round = (x: number) => {
-        if (armed) {
-          armed = false
-          Math.round = origRound
-          throw new Error('E2E_SIMULATED_RENDER_CRASH')
-        }
-        return origRound(x)
-      }
-    })
-    await page.locator('#subject-tab-fire_comprehensive').click()
-
-    await expect(page.getByRole('heading', { name: '页面渲染遇到意外异常' })).toBeVisible()
-    await expect(page.getByText('E2E_SIMULATED_RENDER_CRASH')).toBeVisible()
+    await triggerHomeRenderError(page, 'E2E_SIMULATED_RENDER_CRASH')
     await expectNoAxeViolations(page)
 
     const confirmCheckbox = page.locator('#recovery-backup-confirmed')
@@ -1336,21 +1343,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('button.practiceBackBtn').click()
     await expect(page.locator('.learningHeroCard')).toBeVisible()
 
-    // Trigger ErrorBoundary
-    await page.evaluate(() => {
-      const origRound = Math.round
-      let armed = true
-      Math.round = (x: number) => {
-        if (armed) {
-          armed = false
-          Math.round = origRound
-          throw new Error('E2E_RECOVERY_IMPORT_CRASH')
-        }
-        return origRound(x)
-      }
-    })
-    await page.locator('#subject-tab-fire_comprehensive').click()
-    await expect(page.getByRole('heading', { name: '页面渲染遇到意外异常' })).toBeVisible()
+    await triggerHomeRenderError(page, 'E2E_RECOVERY_IMPORT_CRASH')
 
     // Export recovery snapshot and verify format
     const [backupDownload] = await Promise.all([
