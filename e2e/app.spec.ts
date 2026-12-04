@@ -1708,4 +1708,71 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
   })
+
+  test('18. Lecture tables align merged labels and keep horizontal scrolling inside wide tables', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await page.getByRole('tab', { name: '讲义章节' }).click()
+
+    const dialog = page.getByRole('dialog')
+    await page.getByRole('button', { name: '查看 第13讲 建筑分类（三） 讲义', exact: true }).click()
+    const narrowRegion = dialog.getByRole('region', { name: '讲义表格', exact: true }).filter({
+      has: page.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true }),
+    })
+    const stepsTable = narrowRegion.getByRole('table')
+    const label = stepsTable.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true })
+    const continuation = stepsTable.getByRole('cell', { name: /3、处理头脚/ })
+    await expect(label).toHaveAttribute('rowspan', '4')
+    await expect(label).toHaveCSS('text-align', 'center')
+    await expect(label).toHaveCSS('vertical-align', 'middle')
+    await expect(continuation).toHaveCSS('text-align', 'left')
+    await expect(continuation).toHaveCSS('vertical-align', 'top')
+    await expect.poll(() => narrowRegion.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+
+    await dialog.getByRole('button', { name: '数字挖空', exact: true }).click()
+    await continuation.getByRole('button', { name: '点击揭晓规范数值' }).first().click()
+    await expect(continuation.getByRole('button', { name: '隐藏规范数值：≤1/4', exact: true })).toHaveText('≤1/4')
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: '查看 第34讲 安全出口与疏散门（一） 讲义', exact: true }).click()
+    const note = dialog.getByRole('cell', { name: /仅设置1部疏散楼梯时/ }).first()
+    await expect(note).toHaveAttribute('colspan', '4')
+    await expect(note).toHaveCSS('text-align', 'left')
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: '查看 第74讲 自动喷水灭火系统设计及主要组件的设置（四） 讲义' }).click()
+    const wideRegion = dialog.getByRole('region', { name: '表3-3-15 洒水喷头类型和场所净空高度', exact: true }).first()
+    await expect(wideRegion.getByRole('columnheader', { name: '设置场所', exact: true })).toHaveAttribute(
+      'colspan',
+      '2',
+    )
+    await expect(wideRegion.getByRole('columnheader', { name: '设置场所', exact: true })).toHaveCSS(
+      'white-space',
+      'pre-line',
+    )
+    await expect.poll(() => wideRegion.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
+    await wideRegion.press('ArrowRight')
+    await expect.poll(() => wideRegion.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+  })
+
+  test('19. A two-column Markdown explanation fits at 320px and keeps its search highlight', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 812 })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
+    await page.getByRole('tab', { name: '全库检索' }).click()
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('电气火灾隐患情形')
+    await page.getByRole('button', { name: '查看答案与解析', exact: true }).click()
+
+    const header = page.getByRole('columnheader', { name: '敷设项目', exact: true })
+    const table = page.getByRole('table').filter({ has: header })
+    const firstBodyCell = table.getByRole('row').nth(1).getByRole('cell').first()
+    await expect(header).toHaveCSS('text-align', 'center')
+    await expect(firstBodyCell).toHaveCSS('text-align', 'center')
+    await expect(firstBodyCell).toHaveCSS('vertical-align', 'middle')
+    await expect(table.locator('mark')).toHaveText('电气火灾隐患情形')
+    const region = page.getByRole('region', { name: /^解析表格/ }).filter({ has: table })
+    await expect.poll(() => region.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  })
 })

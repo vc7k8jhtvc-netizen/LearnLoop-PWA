@@ -77,6 +77,7 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     const resolvedMerged = resolveStructuredTable(mergedHeaderTable)!
     expect(resolvedMerged.caption).toBe('表3-3-15 洒水喷头选型参数')
     expect(resolvedMerged.keyValue).toBe(false)
+    expect(resolvedMerged.columnCount).toBe(4)
     expect(resolvedMerged.headRows).toHaveLength(2)
     expect(resolvedMerged.bodyRows).toHaveLength(2)
     expect(resolvedMerged.columnHeaders).toEqual([
@@ -124,6 +125,38 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
       countMaskableLectureTableBlock({
         text: '| 耐火极限 |\n| -- |\n| 3.00h |',
         table: { rows: [{ cells: [{ text: '3.00h', colSpan: 1_000_000 }] }] },
+      }),
+    ).toBe(1)
+  })
+
+  it('keeps values eligible for cloze when a key-value label spans into their row', () => {
+    const table: LectureTableData = {
+      keyValue: true,
+      rows: [
+        { cells: [{ text: '设置要求', rowSpan: 3 }, { text: '防火隔墙' }] },
+        { cells: [{ text: '耐火极限不低于2.00h' }] },
+        { cells: [{ text: '例外', isHeader: true }] },
+      ],
+    }
+    const resolved = resolveStructuredTable(table)!
+    expect(resolved.bodyRows[0].cells[0]).toMatchObject({ gridCol: 0, isHeaderCell: true })
+    expect(resolved.bodyRows[1].cells[0]).toMatchObject({ gridCol: 1, isHeaderCell: false })
+    expect(resolved.bodyRows[2].cells[0]).toMatchObject({ gridCol: 1, isHeaderCell: true })
+    expect(countMaskableTableCellsInStructuredTable(table)).toBe(1)
+  })
+
+  it('uses the Markdown fallback when two merged cells overlap', () => {
+    const table: LectureTableData = {
+      rows: [
+        { cells: [{ text: '前置数据' }, { text: '纵向合并', rowSpan: 2 }] },
+        { cells: [{ text: '横向合并', colSpan: 2 }] },
+      ],
+    }
+    expect(resolveStructuredTable(table)).toBeNull()
+    expect(
+      countMaskableLectureTableBlock({
+        table,
+        text: '| 规范参数 |\n| --- |\n| 2.00h |',
       }),
     ).toBe(1)
   })
@@ -295,26 +328,6 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     }
   })
 
-  it('removes white-space: nowrap and centers the first column of all explanation tables', () => {
-    const css = fs.readFileSync(path.join(ROOT_DIR, 'src/styles/responsive.css'), 'utf-8')
-    const theadBlock = css.match(/\.explanationTable\s+thead\s+th\s*\{[^}]*\}/)?.[0] ?? ''
-    const firstColumnBlock = css.match(/\.explanationTable\s+\.explanationTableFirstColumn\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(theadBlock).toBeTruthy()
-    expect(theadBlock).not.toContain('white-space: nowrap')
-    expect(css).toContain('.explanationTableCaption')
-    expect(css).toContain('.explanationTableKeyValue tbody th')
-    expect(firstColumnBlock).toBeTruthy()
-    expect(firstColumnBlock).toContain('text-align: center')
-    expect(firstColumnBlock).toContain('vertical-align: middle')
-    expect(css).toContain('border-style: hidden')
-    expect(css).not.toContain('.explanationTable td:last-child')
-    const expTsx = fs.readFileSync(path.join(ROOT_DIR, 'src/components/ExplanationText.tsx'), 'utf-8')
-    expect(expTsx).toContain("const FIRST_COLUMN_CELL_CLASS = 'explanationTableFirstColumn'")
-    expect(expTsx).toContain('c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined')
-    expect(expTsx).toContain('cIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined')
-    expect(expTsx).not.toContain(": '—'")
-  })
-
   it('verifies the 3 exam explanation table fixes in public/data/fire_technical.json', () => {
     const pack = JSON.parse(
       fs.readFileSync(path.join(ROOT_DIR, 'public/data/fire_technical.json'), 'utf-8'),
@@ -380,6 +393,15 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
                 }
                 ci += cs
                 if (ci > maxCol) maxCol = ci
+              }
+            }
+            const resolved = resolveStructuredTable(tbl)
+            expect(resolved?.columnCount).toBe(maxCol)
+            if (tbl.keyValue) {
+              for (const row of resolved!.bodyRows) {
+                for (const cell of row.cells) {
+                  expect(cell.isHeaderCell).toBe(cell.cell.isHeader ?? cell.gridCol === 0)
+                }
               }
             }
             for (let ri = 0; ri < tbl.rows.length; ri += 1) {

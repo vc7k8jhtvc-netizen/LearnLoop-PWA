@@ -437,7 +437,7 @@
 
 .explanationTable {
   width: 100%;
-  min-width: 360px;
+  min-width: calc(5em * var(--explanation-table-columns));
   border-collapse: collapse;
   border-style: hidden;
   font-size: calc(13.5px * var(--reading-scale, 1));
@@ -455,7 +455,7 @@
   color: var(--ink);
   background: var(--surface-soft-subtle);
   border-bottom: 1px solid var(--line);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .explanationTable th,
@@ -465,8 +465,7 @@
   vertical-align: top;
   color: var(--ink);
   white-space: pre-line;
-  overflow-wrap: break-word;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .explanationTable thead th {
@@ -489,7 +488,7 @@
   vertical-align: middle;
 }
 
-.explanationTableKeyValue tbody th {
+.explanationTableKeyValue th.explanationTableFirstColumn {
   width: 24%;
   min-width: 72px;
   max-width: 150px;

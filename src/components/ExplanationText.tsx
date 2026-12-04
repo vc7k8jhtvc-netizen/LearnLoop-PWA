@@ -1,7 +1,12 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { splitHighlightSegments } from '../lib/search'
-import { parseExplanationBlocks, resolveStructuredTable, splitMaskableTableCell } from '../lib/tableMask'
+import {
+  parseExplanationBlocks,
+  resolveStructuredTable,
+  splitMaskableTableCell,
+  type ResolvedStructuredTableRow,
+} from '../lib/tableMask'
 import type { LectureTableData } from '../types'
 import { ImageLightbox } from './ImageLightbox'
 
@@ -94,6 +99,36 @@ export const ExplanationText = memo(function ExplanationText({
     })
   }
 
+  function renderStructuredRow(row: ResolvedStructuredTableRow) {
+    return (
+      <tr key={row.rowIndex}>
+        {row.cells.map((cell) => {
+          const Tag = cell.isHeaderCell ? 'th' : 'td'
+          const firstColumn = cell.gridCol === 0 && cell.colSpan === 1
+          const rowSpan = cell.rowSpan > 1 ? cell.rowSpan : undefined
+          const colSpan = cell.colSpan > 1 ? cell.colSpan : undefined
+          let scope: string | undefined
+          if (cell.isHeaderCell) {
+            scope = row.isHeaderRow ? (colSpan ? 'colgroup' : 'col') : rowSpan ? 'rowgroup' : 'row'
+          }
+          return (
+            <Tag
+              key={cell.cellIndex}
+              className={firstColumn ? FIRST_COLUMN_CELL_CLASS : undefined}
+              scope={scope}
+              rowSpan={rowSpan}
+              colSpan={colSpan}
+            >
+              {cell.isHeaderCell
+                ? renderHighlightedContent(cell.cell.text, highlightTokens)
+                : renderTableCell(cell.cell.text, `st-${row.rowIndex}-${cell.cellIndex}`, cell.columnHeader)}
+            </Tag>
+          )
+        })}
+      </tr>
+    )
+  }
+
   return (
     <div className="explanationRich">
       {resolvedTable ? (
@@ -103,61 +138,17 @@ export const ExplanationText = memo(function ExplanationText({
           aria-label={resolvedTable.caption || '讲义表格'}
           tabIndex={0}
         >
-          <table className={`explanationTable${resolvedTable.keyValue ? ' explanationTableKeyValue' : ''}`}>
+          <table
+            className={`explanationTable${resolvedTable.keyValue ? ' explanationTableKeyValue' : ''}`}
+            style={{ '--explanation-table-columns': resolvedTable.columnCount }}
+          >
             {resolvedTable.caption && (
               <caption className="explanationTableCaption">
                 {renderHighlightedContent(resolvedTable.caption, highlightTokens)}
               </caption>
             )}
-            {resolvedTable.headRows.length > 0 && (
-              <thead>
-                {resolvedTable.headRows.map((row) => (
-                  <tr key={row.rowIndex}>
-                    {row.cells.map((c) => (
-                      <th
-                        key={c.cellIndex}
-                        className={c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
-                        scope={c.colSpan > 1 ? 'colgroup' : 'col'}
-                        rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
-                        colSpan={c.colSpan > 1 ? c.colSpan : undefined}
-                      >
-                        {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : null}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-            )}
-            {resolvedTable.bodyRows.length > 0 && (
-              <tbody>
-                {resolvedTable.bodyRows.map((row) => (
-                  <tr key={row.rowIndex}>
-                    {row.cells.map((c) =>
-                      c.isHeaderCell ? (
-                        <th
-                          key={c.cellIndex}
-                          className={c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
-                          scope={c.rowSpan > 1 ? 'rowgroup' : 'row'}
-                          rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
-                          colSpan={c.colSpan > 1 ? c.colSpan : undefined}
-                        >
-                          {c.cell.text ? renderHighlightedContent(c.cell.text, highlightTokens) : null}
-                        </th>
-                      ) : (
-                        <td
-                          key={c.cellIndex}
-                          className={c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
-                          rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
-                          colSpan={c.colSpan > 1 ? c.colSpan : undefined}
-                        >
-                          {renderTableCell(c.cell.text, `st-${row.rowIndex}-${c.cellIndex}`, c.columnHeader)}
-                        </td>
-                      ),
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            )}
+            {resolvedTable.headRows.length > 0 && <thead>{resolvedTable.headRows.map(renderStructuredRow)}</thead>}
+            {resolvedTable.bodyRows.length > 0 && <tbody>{resolvedTable.bodyRows.map(renderStructuredRow)}</tbody>}
           </table>
         </div>
       ) : (
@@ -174,7 +165,15 @@ export const ExplanationText = memo(function ExplanationText({
               aria-label={`解析表格 ${idx + 1}`}
               tabIndex={0}
             >
-              <table className="explanationTable">
+              <table
+                className="explanationTable"
+                style={{
+                  '--explanation-table-columns': block.rows.reduce(
+                    (count, row) => Math.max(count, row.length),
+                    block.headers.length,
+                  ),
+                }}
+              >
                 <thead>
                   <tr>
                     {block.headers.map((h, hIdx) => (

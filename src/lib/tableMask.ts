@@ -25,6 +25,7 @@ export interface ResolvedStructuredTableRow {
 export interface ResolvedStructuredTable {
   caption: string
   keyValue: boolean
+  columnCount: number
   headRows: ResolvedStructuredTableRow[]
   bodyRows: ResolvedStructuredTableRow[]
   columnHeaders: string[]
@@ -147,6 +148,7 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
   const occupied: boolean[][] = []
   const columnHeaderParts: string[][] = []
   const resolvedRows: ResolvedStructuredTableRow[] = []
+  let columnCount = 0
   let gridCells = 0
   if (rows.length === 0 || rows.length > MAX_TABLE_GRID_CELLS) return null
 
@@ -171,17 +173,21 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
         typeof cell.rowSpan === 'number' && Number.isInteger(cell.rowSpan) && cell.rowSpan > 1 ? cell.rowSpan : 1
       const colSpan =
         typeof cell.colSpan === 'number' && Number.isInteger(cell.colSpan) && cell.colSpan > 1 ? cell.colSpan : 1
+      const endCol = gridCol + colSpan
 
       gridCells += rowSpan * colSpan
-      if (rIdx + rowSpan > rows.length || gridCol + colSpan > MAX_TABLE_COLUMNS || gridCells > MAX_TABLE_GRID_CELLS) {
+      if (rIdx + rowSpan > rows.length || endCol > MAX_TABLE_COLUMNS || gridCells > MAX_TABLE_GRID_CELLS) {
         return null
       }
       for (let dr = 0; dr < rowSpan; dr += 1) {
         ensureRow(rIdx + dr)
-        for (let dc = 0; dc < colSpan; dc += 1) {
-          occupied[rIdx + dr][gridCol + dc] = true
+        const gridRow = occupied[rIdx + dr]
+        for (let col = gridCol; col < endCol; col += 1) {
+          if (gridRow[col]) return null
+          gridRow[col] = true
         }
       }
+      columnCount = Math.max(columnCount, endCol)
 
       if (isHeaderRow) {
         const label = cell.text.trim()
@@ -197,7 +203,8 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
         }
       }
 
-      const isHeaderCell = isHeaderRow || cell.isHeader === true || (keyValue && cIdx === 0 && cell.isHeader !== false)
+      const isHeaderCell =
+        isHeaderRow || cell.isHeader === true || (keyValue && gridCol === 0 && cell.isHeader !== false)
 
       resolvedCells.push({
         cell,
@@ -209,7 +216,7 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
         isHeaderCell,
         columnHeader: '',
       })
-      colCursor = gridCol + colSpan
+      colCursor = endCol
     }
 
     resolvedRows.push({
@@ -236,6 +243,7 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
   return {
     caption,
     keyValue,
+    columnCount,
     headRows: resolvedRows.slice(0, headerRowCount),
     bodyRows: resolvedRows.slice(headerRowCount),
     columnHeaders,
