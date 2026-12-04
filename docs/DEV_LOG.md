@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.5.5`（[package.json](../package.json)） |
+| 应用版本 | `v1.5.6`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -68,6 +68,10 @@
 
 ## 迭代记录
 
+### 2026-12-04 12:44（UTC+8） · 自动版本升级至 v1.5.6
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.6。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-04 12:43（UTC+8） · 冷启动题包去重与原讲义核对
 
 - 复现 Pages 运行 `47266125917` 中 Chromium 冷启动重复请求综合题包。Worker 在网络下载和写入缓存期间向受控页面复用同一响应。预缓存仍等待成功写入，显式重新下载仍会校验摘要。
