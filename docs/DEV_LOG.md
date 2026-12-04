@@ -70,6 +70,13 @@
 
 ## 迭代记录
 
+### 2026-12-04 20:29（UTC+8） · README 对齐当前实现
+
+- 将 README 从旧版「纸上习卷」暖纸主题修正为「静谧研习 / Quiet Ink」日间与暗色双主题，并同步当前色值、字体层次和阅读字号说明。
+- 校准 `960px` / `768px` 响应式断点、桌面左侧导航、移动底部 TabBar、可展开题卡/笔记侧栏、首页默认标签及仿真模考策略，移除旧版渐变与常驻分栏描述。
+- 将本地常规校验修正为 `npm test` 后执行 `npm run build`，补充 Node 版本、按需检查与数据同步命令；全量 Chromium、WebKit 与 axe-core E2E 明确交由 GitHub Actions CI 执行。
+- 验证：Prettier 检查通过；`npm test` 通过 30 个测试文件、260 项用例；`npm run build` 完成题库与 manifest 校验、TypeScript 检查和 Vite 生产构建。题库数量、年份与 SHA-256 均未变化。
+
 ### 2026-12-04 17:41（UTC+8） · 自动版本升级至 v1.6.2
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.6.2。
