@@ -6,6 +6,8 @@ import type { LectureTableData } from '../types'
 import { ImageLightbox } from './ImageLightbox'
 
 export { parseExplanationBlocks }
+const FIRST_COLUMN_CELL_CLASS = 'explanationTableFirstColumn'
+
 function renderHighlightedContent(value: string, highlightTokens?: readonly string[]) {
   if (!highlightTokens || highlightTokens.length === 0 || !value) {
     return value
@@ -114,6 +116,7 @@ export const ExplanationText = memo(function ExplanationText({
                     {row.cells.map((c) => (
                       <th
                         key={c.cellIndex}
+                        className={c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
                         scope={c.colSpan > 1 ? 'colgroup' : 'col'}
                         rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
                         colSpan={c.colSpan > 1 ? c.colSpan : undefined}
@@ -133,6 +136,7 @@ export const ExplanationText = memo(function ExplanationText({
                       c.isHeaderCell ? (
                         <th
                           key={c.cellIndex}
+                          className={c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
                           scope={c.rowSpan > 1 ? 'rowgroup' : 'row'}
                           rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
                           colSpan={c.colSpan > 1 ? c.colSpan : undefined}
@@ -142,6 +146,7 @@ export const ExplanationText = memo(function ExplanationText({
                       ) : (
                         <td
                           key={c.cellIndex}
+                          className={c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
                           rowSpan={c.rowSpan > 1 ? c.rowSpan : undefined}
                           colSpan={c.colSpan > 1 ? c.colSpan : undefined}
                         >
@@ -173,7 +178,7 @@ export const ExplanationText = memo(function ExplanationText({
                 <thead>
                   <tr>
                     {block.headers.map((h, hIdx) => (
-                      <th key={hIdx} scope="col">
+                      <th key={hIdx} className={hIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined} scope="col">
                         {h ? renderHighlightedContent(h, highlightTokens) : null}
                       </th>
                     ))}
@@ -183,7 +188,9 @@ export const ExplanationText = memo(function ExplanationText({
                   {block.rows.map((row, rIdx) => (
                     <tr key={rIdx}>
                       {row.map((cell, cIdx) => (
-                        <td key={cIdx}>{renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`, block.headers[cIdx] ?? '')}</td>
+                        <td key={cIdx} className={cIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}>
+                          {renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`, block.headers[cIdx] ?? '')}
+                        </td>
                       ))}
                     </tr>
                   ))}

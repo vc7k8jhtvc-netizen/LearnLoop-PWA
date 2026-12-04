@@ -295,19 +295,23 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     }
   })
 
-  it('removes white-space: nowrap from .explanationTable thead th and centers keyValue row headers', () => {
+  it('removes white-space: nowrap and centers the first column of all explanation tables', () => {
     const css = fs.readFileSync(path.join(ROOT_DIR, 'src/styles/responsive.css'), 'utf-8')
     const theadBlock = css.match(/\.explanationTable\s+thead\s+th\s*\{[^}]*\}/)?.[0] ?? ''
-    const keyValueHeaderBlock = css.match(/\.explanationTableKeyValue\s+tbody\s+th\s*\{[^}]*\}/)?.[0] ?? ''
+    const firstColumnBlock = css.match(/\.explanationTable\s+\.explanationTableFirstColumn\s*\{[^}]*\}/)?.[0] ?? ''
     expect(theadBlock).toBeTruthy()
     expect(theadBlock).not.toContain('white-space: nowrap')
     expect(css).toContain('.explanationTableCaption')
-    expect(keyValueHeaderBlock).toBeTruthy()
-    expect(keyValueHeaderBlock).toContain('text-align: center')
-    expect(keyValueHeaderBlock).toContain('vertical-align: middle')
+    expect(css).toContain('.explanationTableKeyValue tbody th')
+    expect(firstColumnBlock).toBeTruthy()
+    expect(firstColumnBlock).toContain('text-align: center')
+    expect(firstColumnBlock).toContain('vertical-align: middle')
     expect(css).toContain('border-style: hidden')
     expect(css).not.toContain('.explanationTable td:last-child')
     const expTsx = fs.readFileSync(path.join(ROOT_DIR, 'src/components/ExplanationText.tsx'), 'utf-8')
+    expect(expTsx).toContain("const FIRST_COLUMN_CELL_CLASS = 'explanationTableFirstColumn'")
+    expect(expTsx).toContain('c.gridCol === 0 ? FIRST_COLUMN_CELL_CLASS : undefined')
+    expect(expTsx).toContain('cIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined')
     expect(expTsx).not.toContain(": '—'")
   })
 

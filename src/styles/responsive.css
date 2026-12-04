@@ -484,12 +484,15 @@
   text-align: left;
 }
 
+.explanationTable .explanationTableFirstColumn {
+  text-align: center;
+  vertical-align: middle;
+}
+
 .explanationTableKeyValue tbody th {
   width: 24%;
   min-width: 72px;
   max-width: 150px;
-  text-align: center;
-  vertical-align: middle;
 }
 
 .drawerSheet {

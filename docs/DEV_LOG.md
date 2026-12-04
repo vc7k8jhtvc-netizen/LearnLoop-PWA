@@ -55,7 +55,7 @@
 
 11. **学习状态与输入边界（Issue #15 Batch 2）**：错因补充说明使用 600ms 防抖并在切题、卸载、切后台与复制复盘前显式刷盘；显式空写不再生成墓碑。知识点自适应对当前错题优先重考并以 1 天冷却替代 7 天死锁，隔离题流水不再参与调度；巩固期 deadline 基于首次有效答对时间。计时器统一采用 performance.now 单调时钟，并在每次读取耗时时对休眠gap封顶。
 
-12. **无障碍与工程卫生（Issue #15 Batch 3）**：讲义抽屉与练习弹层统一使用 44px 热区，焦点陷阱以 getClientRects 和计算样式判定可见性，桌面断点自动关闭移动抽屉；表格挖空、讲义检索作用域和 375px 顶栏均按窄屏约束处理。暗夜色板、输入边框、Safari 遮罩前缀、常驻 aria-live 与 Shift+A–E 非限时排除键共同满足 WCAG 2.2 AA；设置页可关闭字符快捷键，方向键与 Enter 仍可使用；构建期校验真题与讲义例题的双向关联，E2E axe 门禁纳入 moderate。
+12. **无障碍与工程卫生（Issue #15 Batch 3）**：讲义抽屉与练习弹层统一使用 44px 热区，焦点陷阱以 getClientRects 和计算样式判定可见性，桌面断点自动关闭移动抽屉；表格挖空、讲义检索作用域和 375px 顶栏均按窄屏约束处理。结构化讲义表格按逻辑网格列 `gridCol === 0` 标记最左列并统一水平、垂直居中，Markdown 回退表格按首列索引保持一致，避免 `rowSpan` 后续行的第二列被误判为左列。暗夜色板、输入边框、Safari 遮罩前缀、常驻 aria-live 与 Shift+A–E 非限时排除键共同满足 WCAG 2.2 AA；设置页可关闭字符快捷键，方向键与 Enter 仍可使用；构建期校验真题与讲义例题的双向关联，E2E axe 门禁纳入 moderate。
 
 
 13. **语义版本自动发布与版本化部署**：[bump-version.mjs](../scripts/bump-version.mjs) 根据 Conventional Commits 推导 major/minor/patch，校验并同步 package.json 与 package-lock.json，并在版本提交前更新当前基线和北京时间迭代记录；[auto-version.yml](../.github/workflows/auto-version.yml) 以 chore(release) 提交同步 package.json、package-lock.json 与开发日志，并从最近一次版本提交之后的 Conventional Commits 推导下一版本；不创建 Git 标签。应用版本由 [vite.config.ts](../vite.config.ts) 注入设置页；[deploy.yml](../.github/workflows/deploy.yml) 读取对应运行及尝试次数上传的提交 SHA，再检出、测试和部署该提交。
@@ -67,6 +67,11 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-04 14:08（UTC+8） · 讲义普通表格左列居中修正
+
+- 上一版仅覆盖 `keyValue` 表，普通讲义表格的左侧表头与行标签仍继承左上对齐。现由 [ExplanationText.tsx](../src/components/ExplanationText.tsx) 按逻辑 `gridCol` 标记最左列，Markdown 回退表格按首列索引同步标记；[responsive.css](../src/styles/responsive.css) 统一设置水平、垂直居中，`rowSpan` 后续行的第二列不会误套用。
+- 本地视觉实测 P261「火灾危险等级」表：首列表头、轻危险级、中危险级均为 `text-align: center` / `vertical-align: middle`，第二列「Ⅱ级」仍保持左对齐。30 个测试文件 259 项、题库校验、TypeScript、Lint、Prettier 与生产构建全部通过。
 
 ### 2026-12-04 13:43（UTC+8） · 自动版本升级至 v1.5.8
 
