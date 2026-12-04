@@ -12,7 +12,7 @@ export interface SwWorkerLike {
   state?: string
   addEventListener?: (type: string, listener: () => void) => void
   removeEventListener?: (type: string, listener: () => void) => void
-  onstatechange?: (() => void) | null
+  onstatechange?: ((event: Event) => void) | null
   postMessage?: (msg: unknown, transfer?: Transferable[]) => void
 }
 
@@ -324,11 +324,14 @@ function bindGlobalControllerChange(container: SwContainerLike, onReload: () => 
   container.addEventListener('controllerchange', boundControllerChangeHandler)
 }
 
-function reportActiveWorker(reg: SwRegistrationLike, worker: unknown): SwStatus {
+function reportActiveWorker(reg: SwRegistrationLike, worker: unknown, container: SwContainerLike): SwStatus {
   if (typeof ServiceWorker !== 'function' || !(worker instanceof ServiceWorker)) {
     return updateStatus({ state: 'registered' })
   }
-  if (worker.state !== 'activated') return updateStatus({ state: 'preparing' })
+  if (worker.state !== 'activated') {
+    if (worker.state === 'activating') attachWorkerStatusListener(worker, reg, container)
+    return updateStatus({ state: 'preparing' })
+  }
   const probe = ++offlineStatusProbe
   const channel = new MessageChannel()
   const finish = (ready: boolean) => {
@@ -349,7 +352,11 @@ function reportActiveWorker(reg: SwRegistrationLike, worker: unknown): SwStatus 
   return currentStatus
 }
 
-function attachInstallingListener(worker: SwWorkerLike, reg: SwRegistrationLike, container: SwContainerLike): void {
+function attachWorkerStatusListener(
+  worker: Pick<SwWorkerLike, 'state' | 'addEventListener' | 'removeEventListener' | 'onstatechange'>,
+  reg: SwRegistrationLike,
+  container: SwContainerLike,
+): void {
   if (observedWorkers.has(worker)) return
   observedWorkers.add(worker)
   let prevState = worker.state
@@ -387,15 +394,15 @@ function attachInstallingListener(worker: SwWorkerLike, reg: SwRegistrationLike,
       }
     } else if (state === 'activated') {
       detach()
-      reportActiveWorker(reg, worker)
+      reportActiveWorker(reg, worker, container)
     }
   }
   if (typeof worker.addEventListener === 'function') {
     worker.addEventListener('statechange', handleStateChange)
   } else {
     const prev = worker.onstatechange
-    worker.onstatechange = () => {
-      prev?.()
+    worker.onstatechange = (event) => {
+      prev?.call(worker, event)
       handleStateChange()
     }
   }
@@ -437,12 +444,12 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
         observedRegistrations.add(reg)
         reg.addEventListener('updatefound', () => {
           if (reg.installing) {
-            attachInstallingListener(reg.installing, reg, container)
+            attachWorkerStatusListener(reg.installing, reg, container)
           }
         })
       }
       if (reg?.waiting && container.controller) {
-        attachInstallingListener(reg.waiting, reg, container)
+        attachWorkerStatusListener(reg.waiting, reg, container)
         return updateStatus({ state: 'update_available' })
       }
       const installing = reg?.installing ?? null
@@ -453,18 +460,18 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
             reason: '离线缓存安装失败，请检查浏览器存储权限后重试',
           })
         }
-        attachInstallingListener(installing, reg, container)
+        attachWorkerStatusListener(installing, reg, container)
       }
       const active = reg.active ?? container.controller
       const ready = Boolean(container.controller && (await hasOfflineData()))
       if (reg.waiting && container.controller) {
-        attachInstallingListener(reg.waiting, reg, container)
+        attachWorkerStatusListener(reg.waiting, reg, container)
         return updateStatus({ state: 'update_available' })
       }
       if (ready) {
         return updateStatus({ state: 'registered' })
       }
-      if (active || !installing) return reportActiveWorker(reg, active)
+      if (active || !installing) return reportActiveWorker(reg, active, container)
       return updateStatus({ state: 'preparing' })
     } catch (err) {
       const reason = err instanceof Error && err.message ? err.message : 'Service Worker 注册失败或被浏览器策略阻止'

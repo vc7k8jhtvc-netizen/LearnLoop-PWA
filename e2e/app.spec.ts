@@ -5,6 +5,7 @@ import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { createHttpsStaticServer } from '../scripts/e2e-https-server.mjs'
+import type { PackManifest } from '../src/types'
 
 async function expectNoAxeViolations(page: Page) {
   const results = await new AxeBuilder({ page })
@@ -18,22 +19,26 @@ async function expectNoAxeViolations(page: Page) {
   ).toEqual([])
 }
 
-async function waitForSwAndAllPacksCached(page: Page) {
-  await page.waitForFunction(async () => {
-    if (!('serviceWorker' in navigator) || !('caches' in window)) return false
-    await navigator.serviceWorker.ready
-    if (!navigator.serviceWorker.controller) return false
-    const keys = await caches.keys()
-    const dataKey = keys.find((k) => k.startsWith('learnloop-pwa-data-'))
-    if (!dataKey) return false
-    const cache = await caches.open(dataKey)
-    const cachedReqs = await cache.keys()
-    const urls = cachedReqs.map((r) => r.url)
-    return (
-      urls.some((u) => u.endsWith('/data/fire_technical.json')) &&
-      urls.some((u) => u.endsWith('/data/fire_comprehensive.json'))
-    )
-  })
+async function waitForSwAndAllPacksCached(page: Page, expectedDataStamp?: string) {
+  const hasReadyCache = () =>
+    page.evaluate(async (stamp) => {
+      if (!navigator.serviceWorker?.controller || !('caches' in window)) return false
+      const keys = await caches.keys()
+      const dataKey = keys.find((key) =>
+        stamp ? key === `learnloop-pwa-data-${stamp}` : key.startsWith('learnloop-pwa-data-'),
+      )
+      if (!dataKey) return false
+      const cache = await caches.open(dataKey)
+      const manifestResponse = await cache.match(new URL('data/manifest.json', document.baseURI), { ignoreVary: true })
+      if (!manifestResponse) return false
+      const { subjects } = (await manifestResponse.json()) as PackManifest
+      const packs = subjects.flatMap(({ file, lectureFile }) => (lectureFile ? [file, lectureFile] : [file]))
+      const responses = await Promise.all(
+        packs.map((file) => cache.match(new URL(file, document.baseURI).href, { ignoreVary: true })),
+      )
+      return responses.length > 0 && responses.every(Boolean)
+    }, expectedDataStamp)
+  await expect.poll(hasReadyCache, { timeout: 20_000 }).toBe(true)
 }
 
 async function clickMainNavigation(page: Page, name: '学习' | '记录' | '设置') {
@@ -1220,35 +1225,37 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await expect(noteB).toHaveValue('标签页B并发笔记-2025Q1')
 
       // Wait until persisted storage reflects BOTH notes
-      await page.waitForFunction(async () => {
-        const localRaw = localStorage.getItem('learnloop:progress-v1') ?? ''
-        if (localRaw.includes('标签页A并发笔记-2026Q1') && localRaw.includes('标签页B并发笔记-2025Q1')) {
-          return true
-        }
-        return await new Promise<boolean>((resolve) => {
-          const req = indexedDB.open('learnloop-pwa-db', 1)
-          req.onsuccess = () => {
-            const db = req.result
-            if (!db.objectStoreNames.contains('kv')) {
-              db.close()
-              resolve(false)
-              return
-            }
-            const tx = db.transaction('kv', 'readonly')
-            const getReq = tx.objectStore('kv').get('progress-v1')
-            getReq.onsuccess = () => {
-              const raw = JSON.stringify(getReq.result ?? '')
-              db.close()
-              resolve(raw.includes('标签页A并发笔记-2026Q1') && raw.includes('标签页B并发笔记-2025Q1'))
-            }
-            getReq.onerror = () => {
-              db.close()
-              resolve(false)
-            }
+      const hasBothPersistedNotes = () =>
+        page.evaluate(async () => {
+          const localRaw = localStorage.getItem('learnloop:progress-v1') ?? ''
+          if (localRaw.includes('标签页A并发笔记-2026Q1') && localRaw.includes('标签页B并发笔记-2025Q1')) {
+            return true
           }
-          req.onerror = () => resolve(false)
+          return await new Promise<boolean>((resolve) => {
+            const req = indexedDB.open('learnloop-pwa-db', 1)
+            req.onsuccess = () => {
+              const db = req.result
+              if (!db.objectStoreNames.contains('kv')) {
+                db.close()
+                resolve(false)
+                return
+              }
+              const tx = db.transaction('kv', 'readonly')
+              const getReq = tx.objectStore('kv').get('progress-v1')
+              getReq.onsuccess = () => {
+                const raw = JSON.stringify(getReq.result ?? '')
+                db.close()
+                resolve(raw.includes('标签页A并发笔记-2026Q1') && raw.includes('标签页B并发笔记-2025Q1'))
+              }
+              getReq.onerror = () => {
+                db.close()
+                resolve(false)
+              }
+            }
+            req.onerror = () => resolve(false)
+          })
         })
-      })
+      await expect.poll(hasBothPersistedNotes).toBe(true)
 
       await tabB.close()
       await page.reload()
@@ -1541,7 +1548,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       // 1. Install v1 and verify v1 shell + v1 caches
       await page.goto(srv.url)
       await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
-      await waitForSwAndAllPacksCached(page)
+      await waitForSwAndAllPacksCached(page, v1DataStamp)
       expect(await page.locator('meta[name="x-e2e-release"]').count()).toBe(0)
 
       // 2. Deploy v2 on server, trigger update check, verify v1 stays atomic before activating v2
@@ -1567,7 +1574,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       await expect(page.locator('meta[name="x-e2e-release"]')).toHaveAttribute('content', 'v2', {
         timeout: 10_000,
       })
-      await waitForSwAndAllPacksCached(page)
+      await waitForSwAndAllPacksCached(page, v2DataStamp)
 
       // 4. Go offline and reload -> v2 HTML + v2 data, with v1 retained for older tabs still booting.
       await isoContext.setOffline(true)

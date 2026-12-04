@@ -19,6 +19,7 @@ describe('swRegister status and failure reporting', () => {
   afterEach(() => {
     resetSwStatusForTests()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('marks status as failed with reason and notifies listeners when register() rejects', async () => {
@@ -82,6 +83,32 @@ describe('swRegister status and failure reporting', () => {
       },
     })
     expect(registered).toEqual({ state: 'registered' })
+  })
+
+  it('probes offline data when the existing controller finishes activating', async () => {
+    const postMessage = vi.fn((message: { type: string }, ports: MessagePort[] = []) => {
+      if (message.type !== 'PREPARE_OFFLINE') return
+      ports[0]?.postMessage({ ready: true })
+      ports[0]?.close()
+    })
+    class ActivatingWorker extends EventTarget {
+      state: ServiceWorkerState = 'activating'
+      postMessage = postMessage
+    }
+    vi.stubGlobal('ServiceWorker', ActivatingWorker)
+    const worker = new ActivatingWorker()
+
+    await expect(
+      registerAppServiceWorker({
+        container: { controller: worker, register: vi.fn(async () => ({ active: worker })) },
+      }),
+    ).resolves.toEqual({ state: 'preparing' })
+
+    worker.state = 'activated'
+    worker.dispatchEvent(new Event('statechange'))
+
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE' }, [expect.any(MessagePort)])
+    await vi.waitFor(() => expect(getSwStatus()).toEqual({ state: 'registered' }))
   })
 
   it('posts an explicit full-media precache request to the active service worker', async () => {
