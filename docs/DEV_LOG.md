@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.5.7`（[package.json](../package.json)） |
+| 应用版本 | `v1.5.8`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -68,6 +68,10 @@
 
 ## 迭代记录
 
+### 2026-12-04 13:43（UTC+8） · 自动版本升级至 v1.5.8
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.8。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-04 13:39（UTC+8） · 讲义键值表左列居中
 
 - 修复 `.explanationTableKeyValue tbody th` 沿用通用表格单元格左上对齐的问题：键值表左列改为水平、垂直居中，普通表格行头仍保持左对齐。
