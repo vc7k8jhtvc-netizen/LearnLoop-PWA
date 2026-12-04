@@ -27,6 +27,7 @@ const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 let trimMediaCacheInFlight = null
 let dataPrecacheInFlight = null
 let mediaPrecacheInFlight = null
+const dataDownloads = new Map()
 const previousDataByClient = new Map()
 
 function offlineResponse(isNavigate = false) {
@@ -249,6 +250,35 @@ async function matchesDataHash(asset, response) {
   return (await shortSha256(new TextEncoder().encode(normalized))) === expected
 }
 
+function fetchDataAsset(cache, request, asset, forceReload = false) {
+  const pending = !forceReload && dataDownloads.get(request.url)
+  if (pending) return pending
+
+  const download = (async () => {
+    const response = await fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
+    const cacheable = isCacheableResponse(response, request.url)
+    if (response.ok && DATA_HASHES[asset]) {
+      if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
+      if (!(await matchesDataHash(asset, response))) throw new Error(`Precache integrity mismatch for ${asset}`)
+    }
+    const stored = cacheable
+      ? cache.put(request, response.clone()).then(
+          () => true,
+          () => false,
+        )
+      : Promise.resolve(false)
+    return { response, cacheable, stored }
+  })()
+
+  if (!forceReload) {
+    dataDownloads.set(request.url, download)
+    const release = () => dataDownloads.delete(request.url)
+    // Keep serving the shared response until Cache Storage can serve subsequent requests.
+    download.then(({ stored }) => stored).then(release, release)
+  }
+  return download
+}
+
 function precacheDataPacks() {
   if (dataPrecacheInFlight) return dataPrecacheInFlight
   dataPrecacheInFlight = (async () => {
@@ -258,11 +288,10 @@ function precacheDataPacks() {
       targets.map(async (asset) => {
         const existing = await dataCache.match(asset, { ignoreVary: true })
         if (existing && (await matchesDataHash(asset, existing))) return
-        const response = await fetchForPrecache(asset)
-        if (!(await matchesDataHash(asset, response))) {
-          throw new Error(`Precache integrity mismatch for ${asset}`)
-        }
-        await dataCache.put(asset, response)
+        const request = new Request(resolveAssetUrl(asset), { cache: 'reload' })
+        const { cacheable, stored } = await fetchDataAsset(dataCache, request, asset)
+        if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
+        if (!(await stored)) throw new Error(`Precache storage failed for ${asset}`)
       }),
     )
     const failed = results.find((result) => result.status === 'rejected')
@@ -544,20 +573,11 @@ self.addEventListener('fetch', (event) => {
           if (cached && !forceReload) {
             return cached
           }
-          return fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
-            .then(async (res) => {
-              const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
-              if (
-                res.ok &&
-                DATA_HASHES[asset] &&
-                (!isCacheableResponse(res, request.url) || !(await matchesDataHash(asset, res)))
-              ) {
-                return offlineResponse()
-              }
-              if (isCacheableResponse(res, request.url)) {
-                event.waitUntil(cache.put(request, res.clone()).catch(() => {}))
-              }
-              return res
+          const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
+          return fetchDataAsset(cache, request, asset, forceReload)
+            .then(({ response, stored }) => {
+              event.waitUntil(stored)
+              return response.clone()
             })
             .catch(() => (forceReload ? offlineResponse() : cached || offlineResponse()))
         }),

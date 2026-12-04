@@ -208,6 +208,10 @@ def build_markdown_fallback(table_data: dict[str, Any]) -> str:
     return "\n".join(lines).strip()
 
 
+def table_body_text(rows: list[dict[str, Any]]) -> str:
+    return " ".join(c["text"] for row in rows for c in row["cells"] if c["text"])
+
+
 def extract_caption_above(page: Any, table_bbox: tuple[float, float, float, float]) -> str:
     _, top, _, _ = table_bbox
     search_top = max(0.0, top - 28.0)
@@ -377,7 +381,7 @@ def extract_page_tables(raw_page: Any, page_no: int) -> list[ExtractedTable]:
                         c["isHeader"] = True
 
         markdown = build_markdown_fallback(table_data)
-        plain_text = " ".join(c["text"] for r in rows for c in r["cells"] if c["text"])
+        plain_text = table_body_text(rows)
         results.append(
             ExtractedTable(
                 page=page_no,
@@ -499,13 +503,19 @@ def prepare_lecture_pack(code: str, pack_path: Path, pdf_path: Path) -> tuple[di
     with pdfplumber.open(str(pdf_path)) as pdf:
         total_pages = len(pdf.pages)
         expected_subject = "消防安全技术实务" if code == "fire_technical" else "消防安全技术综合能力"
-        cover = " ".join(
-            [str((pdf.metadata or {}).get("Title", ""))]
-            + [(page.extract_text() or "") for page in pdf.pages[:6]]
+        metadata = pdf.metadata or {}
+        title = unicodedata.normalize("NFKC", str(metadata.get("Title", "")))
+        front_pages = [page.dedupe_chars(tolerance=1.2).extract_text() or "" for page in pdf.pages[:6]]
+        cover = unicodedata.normalize("NFKC", "\n".join([title, *front_pages]))
+        heading = re.sub(r"\s+", "", title)
+        if "消防安全技术" not in heading and front_pages:
+            heading = re.sub(r"\s+", "", unicodedata.normalize("NFKC", front_pages[0].partition("\n")[0]))
+        filename = unicodedata.normalize("NFKC", pdf_path.stem)
+        has_edition_year = re.search(r"(?<!\d)2026(?!\d)", cover) or (
+            re.match(r"2026(?!\d)", filename) and str(metadata.get("CreationDate", "")).startswith("D:2026")
         )
-        cover = re.sub(r"\s+", "", unicodedata.normalize("NFKC", cover))
-        if expected_subject not in cover or "2026" not in cover:
-            raise ValueError(f"{pdf_path}: PDF 封面或元数据中未确认 2026 年《{expected_subject}》")
+        if expected_subject not in heading or not has_edition_year:
+            raise ValueError(f"{pdf_path}: 未能从封面、文件名和元数据确认 2026 年《{expected_subject}》")
         if not table_blocks or any(not 1 <= int(blk["page"]) <= total_pages for _, _, blk in table_blocks):
             raise ValueError(f"{pdf_path}: PDF 页码与讲义表格不符")
         for pno in sorted(pages_needed):
@@ -521,8 +531,15 @@ def prepare_lecture_pack(code: str, pack_path: Path, pdf_path: Path) -> tuple[di
 
     for kp_id, sec_id, blk in table_blocks:
         pno = int(blk["page"])
-        target_norm = normalize_for_similarity(blk["text"])
-        expected_caption = caption_id((blk.get("table") or {}).get("caption", "")) or caption_id(blk["text"])
+        original_table = blk.get("table") or {}
+        caption = original_table.get("caption", "")
+        first_line, _, remaining_markdown = blk["text"].strip().partition("\n")
+        expected_caption = caption_id(caption) or caption_id(first_line)
+        if original_table.get("rows"):
+            body = table_body_text(original_table["rows"])
+        else:
+            body = remaining_markdown if first_line == caption or expected_caption else blk["text"]
+        target_norm = normalize_for_similarity(body)
         candidates: list[tuple[float, tuple[int, int], ExtractedTable]] = []
 
         for cand_page in (pno, pno + 1, pno - 1):
@@ -539,6 +556,12 @@ def prepare_lecture_pack(code: str, pack_path: Path, pdf_path: Path) -> tuple[di
                     score += 0.05
                 candidates.append((score, (cand_page, idx), ext))
 
+        exact_on_page = [
+            candidate for candidate in candidates
+            if candidate[1][0] == pno and candidate[2].table_data == original_table
+        ]
+        if len(exact_on_page) == 1:
+            candidates = exact_on_page
         candidates.sort(key=lambda candidate: candidate[0], reverse=True)
         best_score = candidates[0][0] if candidates else 0
         ambiguous = len(candidates) > 1 and best_score - candidates[1][0] < 0.08

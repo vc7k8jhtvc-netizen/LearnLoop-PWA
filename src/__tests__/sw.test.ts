@@ -349,6 +349,37 @@ describe('service worker and CSP security configuration', () => {
     expect(fetchedUrls).not.toContain(`${baseHref}data/fire_technical.json`)
   })
 
+  it('shares an in-flight precache download with a controlled page reading the same pack', async () => {
+    let markStarted!: () => void
+    let releaseDownload!: () => void
+    const started = new Promise<void>((resolve) => (markStarted = resolve))
+    const network = new Promise<void>((resolve) => (releaseDownload = resolve))
+    let packRequests = 0
+    const harness = createMockSwHarness(async (req) => {
+      if (req.url.endsWith('/data/fire_technical.json')) {
+        packRequests += 1
+        markStarted()
+        await network
+      }
+      return new Response('{"version":1}', { status: 200 })
+    })
+    const url = `${harness.baseHref}data/fire_technical.json`
+
+    await harness.dispatchLifecycle('install')
+    const precaching = harness.dispatchLifecycle('activate')
+    await started
+    const firstPage = harness.dispatchFetch({ url })
+    const secondPage = harness.dispatchFetch({ url })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    releaseDownload()
+    const [, firstResponse, secondResponse] = await Promise.all([precaching, firstPage, secondPage])
+
+    expect(await firstResponse?.json()).toEqual({ version: 1 })
+    expect(await secondResponse?.json()).toEqual({ version: 1 })
+    expect((await harness.dispatchFetch({ url }))?.status).toBe(200)
+    expect(packRequests).toBe(1)
+  })
+
   it('falls back to cached index.html on navigate 5xx errors and 3500ms AbortController timeout', async () => {
     let navBehavior: 'ok' | '502' | 'hang' = 'ok'
     const harness = createMockSwHarness(async (req, init) => {
