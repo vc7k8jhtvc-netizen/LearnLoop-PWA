@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,6 +15,8 @@ function createMockSwHarness(
     dataStamp?: string
     mediaStamp?: string
     mediaAssets?: string[]
+    buildAssets?: string[]
+    shellHashes?: Record<string, string>
     sharedCacheStore?: Map<string, Map<string, Response>>
     navigator?: {
       userAgent?: string
@@ -36,7 +39,8 @@ function createMockSwHarness(
     .replace(/__MEDIA_STAMP__/g, mediaStamp)
     .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./data/fire_technical.json']))
     .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
-    .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./assets/index.js']))
+    .replace(/\/\*__SHELL_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.shellHashes ?? {}))
+    .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(opts?.buildAssets ?? ['./assets/index.js']))
 
   const cacheStore = opts?.sharedCacheStore ?? new Map<string, Map<string, Response>>()
   const origin = 'https://example.github.io'
@@ -145,6 +149,9 @@ function createMockSwHarness(
     Response,
     Request: SandboxRequest,
     AbortController,
+    crypto: globalThis.crypto,
+    TextDecoder,
+    TextEncoder,
     setTimeout: (fn: (...args: unknown[]) => void, ms?: number) => globalThis.setTimeout(fn, ms),
     clearTimeout: (id: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(id),
     Promise,
@@ -174,11 +181,13 @@ function createMockSwHarness(
       method?: string
       mode?: string
       cache?: RequestCache
+      clientId?: string
     }): Promise<Response | null> {
       let responsePromise: Promise<Response> | null = null
       const waits: Promise<unknown>[] = []
       const handler = listeners.get('fetch')!
       handler({
+        clientId: request.clientId,
         request: {
           url: request.url,
           method: request.method ?? 'GET',
@@ -414,7 +423,9 @@ describe('service worker and CSP security configuration', () => {
     // EVICT_DATA_CACHE deletes target entry from DATA_CACHE_NAME
     const packUrl = `${harness.baseHref}data/fire_technical.json`
     expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(true)
-    await harness.dispatchMessage({ type: 'EVICT_DATA_CACHE', url: packUrl })
+    await harness.dispatchMessage({ type: 'EVICT_DATA_CACHE', url: packUrl, stamp: 'old-release' })
+    expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(true)
+    await harness.dispatchMessage({ type: 'EVICT_DATA_CACHE', url: packUrl, stamp: 'abc123456789' })
     expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(false)
   })
 
@@ -480,6 +491,31 @@ describe('service worker and CSP security configuration', () => {
     )
     await expect(v2.dispatchLifecycle('install')).rejects.toThrow(/Precache rejected/)
     expect(sharedCacheStore.get('learnloop-pwa-data-old')?.has(v1.baseHref + 'data/fire_technical.json')).toBe(true)
+  })
+
+  it('keeps the active shell when a new release receives another version of index.html', async () => {
+    const sharedCacheStore = new Map<string, Map<string, Response>>()
+    const oldHtml = '<html>old release</html>'
+    const nextHtml = '<html>new release</html>'
+    const oldWorker = createMockSwHarness(async () => new Response(oldHtml), {
+      buildStamp: 'old',
+      dataStamp: 'one',
+      sharedCacheStore,
+    })
+    await oldWorker.dispatchLifecycle('install')
+    await oldWorker.dispatchLifecycle('activate')
+    const expected = createHash('sha256').update(nextHtml).digest('hex').slice(0, 12)
+    const nextWorker = createMockSwHarness(async () => new Response(oldHtml), {
+      buildStamp: 'new',
+      dataStamp: 'two',
+      shellHashes: { './': expected, './index.html': expected },
+      sharedCacheStore,
+    })
+    await expect(nextWorker.dispatchLifecycle('install')).rejects.toThrow(/shell integrity/)
+    expect(sharedCacheStore.has('learnloop-pwa-new-two')).toBe(false)
+    expect(sharedCacheStore.has('learnloop-pwa-data-two')).toBe(false)
+    const oldNavigation = await oldWorker.dispatchFetch({ url: oldWorker.baseHref, mode: 'navigate' })
+    expect(await oldNavigation?.text()).toBe(oldHtml)
   })
 
   it('prevents data-only SW install from overwriting active manifest.json and includes static shell files in buildStamp', async () => {
@@ -667,6 +703,7 @@ describe('service worker and CSP security configuration', () => {
     const v1 = createMockSwHarness(fetcher, {
       buildStamp: 'build_v1',
       dataStamp: 'data_v1',
+      buildAssets: ['./assets/index-v1ABC123.js'],
       sharedCacheStore: sharedStore,
     })
     await v1.dispatchLifecycle('install')
@@ -677,6 +714,7 @@ describe('service worker and CSP security configuration', () => {
     const v2 = createMockSwHarness(fetcher, {
       buildStamp: 'build_v2',
       dataStamp: 'data_v2',
+      buildAssets: ['./assets/index-v2DEF456.js'],
       sharedCacheStore: sharedStore,
     })
     await v2.dispatchLifecycle('install')
@@ -694,11 +732,15 @@ describe('service worker and CSP security configuration', () => {
     expect(await offlineV1Nav?.text()).toContain('v1')
     expect(await offlineV1Data?.text()).toContain('v1')
 
-    // 3. Activate v2 (SKIP_WAITING + activate) -> cleans v1 buckets and serves v2 consistently offline
+    // A client that has already received v1 HTML can finish loading after the controller changes.
     await v2.dispatchMessage({ type: 'SKIP_WAITING' })
     await v2.dispatchLifecycle('activate')
-    expect(sharedStore.has('learnloop-pwa-build_v1-data_v1')).toBe(false)
-    expect(sharedStore.has('learnloop-pwa-data-data_v1')).toBe(false)
+    const oldEntry = await v2.dispatchFetch({ url: `${v2.baseHref}assets/index-v1ABC123.js`, clientId: 'old-page' })
+    expect(await oldEntry?.text()).toContain('v1')
+    const oldManifest = await v2.dispatchFetch({ url: `${v2.baseHref}data/manifest.json`, clientId: 'old-page' })
+    expect(await oldManifest?.text()).toContain('v1')
+    const oldPack = await v2.dispatchFetch({ url: `${v2.baseHref}data/fire_technical.json`, clientId: 'old-page' })
+    expect(await oldPack?.text()).toContain('v1')
 
     const offlineV2Nav = await v2.dispatchFetch({ url: `${v2.baseHref}`, mode: 'navigate' })
     const offlineV2Data = await v2.dispatchFetch({ url: `${v2.baseHref}data/fire_technical.json` })

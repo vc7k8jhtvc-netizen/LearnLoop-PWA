@@ -30,6 +30,11 @@ export interface ResolvedStructuredTable {
   columnHeaders: string[]
 }
 
+const MAX_MASK_CELL_LENGTH = 768
+const MAX_TABLE_COLUMNS = 256
+const MAX_TABLE_GRID_CELLS = 32_768
+const MAX_MARKDOWN_LENGTH = 65_536
+
 const SIGNED_NUMBER_SOURCE = '-?\\d+(?:\\.\\d+)?(?:\\s*[／/]\\s*\\d+(?:\\.\\d+)?)?'
 const RANGE_SOURCE = `${SIGNED_NUMBER_SOURCE}(?:\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE})?`
 const PURE_NUMERIC_CELL_RE = new RegExp(`^[≤≥＜＞<>约]?\\s*${RANGE_SOURCE}(?:\\s*(?:%|％))?$`)
@@ -61,7 +66,7 @@ function isStandardCodePrefix(cellText: string, start: number): boolean {
  */
 export function splitMaskableTableCell(cellText: string, columnHeader = ''): TableMaskSegment[] {
   if (!cellText) return []
-  if (SERIAL_COLUMN_RE.test(columnHeader.trim())) {
+  if (cellText.length > MAX_MASK_CELL_LENGTH || SERIAL_COLUMN_RE.test(columnHeader.trim())) {
     return [{ text: cellText, masked: false }]
   }
   const trimmed = cellText.trim()
@@ -118,7 +123,7 @@ function isRowMarkedAsColumnHeader(row: LectureTableRow): boolean {
  * Resolves rowSpan/colSpan grid coordinates, thead/tbody split, and per-column
  * header labels for a structured lecture table.
  */
-export function resolveStructuredTable(table: LectureTableData): ResolvedStructuredTable {
+export function resolveStructuredTable(table: LectureTableData): ResolvedStructuredTable | null {
   const keyValue = Boolean(table.keyValue)
   const caption = table.caption?.trim() ?? ''
   const rows = table.rows ?? []
@@ -142,6 +147,8 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
   const occupied: boolean[][] = []
   const columnHeaderParts: string[][] = []
   const resolvedRows: ResolvedStructuredTableRow[] = []
+  let gridCells = 0
+  if (rows.length === 0 || rows.length > MAX_TABLE_GRID_CELLS) return null
 
   const ensureRow = (r: number) => {
     while (occupied.length <= r) occupied.push([])
@@ -165,6 +172,10 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
       const colSpan =
         typeof cell.colSpan === 'number' && Number.isInteger(cell.colSpan) && cell.colSpan > 1 ? cell.colSpan : 1
 
+      gridCells += rowSpan * colSpan
+      if (rIdx + rowSpan > rows.length || gridCol + colSpan > MAX_TABLE_COLUMNS || gridCells > MAX_TABLE_GRID_CELLS) {
+        return null
+      }
       for (let dr = 0; dr < rowSpan; dr += 1) {
         ensureRow(rIdx + dr)
         for (let dc = 0; dc < colSpan; dc += 1) {
@@ -237,6 +248,10 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
  */
 export function countMaskableTableCellsInStructuredTable(table: LectureTableData): number {
   const resolved = resolveStructuredTable(table)
+  return resolved ? countMaskableResolvedCells(resolved) : 0
+}
+
+function countMaskableResolvedCells(resolved: ResolvedStructuredTable): number {
   let maskableCount = 0
   for (const row of resolved.bodyRows) {
     for (const cell of row.cells) {
@@ -250,11 +265,47 @@ export function countMaskableTableCellsInStructuredTable(table: LectureTableData
   return maskableCount
 }
 
-const MD_TABLE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/
-
 function splitMarkdownTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
   return trimmed.split('|').map((cell) => cell.trim())
+}
+
+type ExplanationBlock = { kind: 'text'; text: string } | { kind: 'table'; headers: string[]; rows: string[][] }
+
+export function parseExplanationBlocks(text: string): ExplanationBlock[] {
+  const plain: ExplanationBlock[] = [{ kind: 'text', text }]
+  if (text.length > MAX_MARKDOWN_LENGTH || !text.includes('|')) return plain
+  const lines = text.split(/\r?\n/)
+  const blocks: ExplanationBlock[] = []
+  let textStart = 0
+  let cellCount = 0
+  const appendText = (end: number) => {
+    const body = lines.slice(textStart, end).join('\n').trim()
+    if (body) blocks.push({ kind: 'text', text: body })
+  }
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const separator = lines[i + 1]
+    if (!lines[i].includes('|') || !separator.includes('|')) continue
+    const separatorCells = splitMarkdownTableRow(separator)
+    if (!separatorCells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue
+    appendText(i)
+    const headers = splitMarkdownTableRow(lines[i])
+    if (headers.length > MAX_TABLE_COLUMNS) return plain
+    const rows: string[][] = []
+    let end = i + 2
+    while (end < lines.length && lines[end].includes('|')) {
+      const row = splitMarkdownTableRow(lines[end++])
+      while (row.length < headers.length) row.push('')
+      cellCount += row.length
+      if (row.length > MAX_TABLE_COLUMNS || cellCount > MAX_TABLE_GRID_CELLS) return plain
+      rows.push(row)
+    }
+    blocks.push({ kind: 'table', headers, rows })
+    textStart = end
+    i = end - 1
+  }
+  appendText(lines.length)
+  return blocks.length ? blocks : plain
 }
 
 /**
@@ -262,28 +313,14 @@ function splitMarkdownTableRow(line: string): string[] {
  * maskable fire-code numeric parameter, so UI can hide the cloze toggle on text-only tables.
  */
 export function countMaskableTableCellsInMarkdown(markdown: string): number {
-  if (!markdown || !markdown.includes('|')) return 0
-  const lines = markdown.split(/\r?\n/)
   let maskableCount = 0
-  for (let i = 0; i < lines.length; i++) {
-    const headerLine = lines[i]?.trim() ?? ''
-    const sepLine = lines[i + 1]?.trim() ?? ''
-    if (!headerLine.includes('|') || !MD_TABLE_SEP_RE.test(sepLine)) continue
-    const headers = splitMarkdownTableRow(headerLine)
-    let j = i + 2
-    while (j < lines.length) {
-      const rowLine = lines[j]?.trim() ?? ''
-      if (!rowLine || !rowLine.includes('|')) break
-      const cells = splitMarkdownTableRow(rowLine)
-      for (let c = 0; c < cells.length; c++) {
-        const segs = splitMaskableTableCell(cells[c] ?? '', headers[c] ?? '')
-        if (segs.some((s) => s.masked)) {
-          maskableCount += 1
-        }
+  for (const block of parseExplanationBlocks(markdown)) {
+    if (block.kind !== 'table') continue
+    for (const row of block.rows) {
+      for (let c = 0; c < row.length; c++) {
+        if (splitMaskableTableCell(row[c], block.headers[c]).some((segment) => segment.masked)) maskableCount += 1
       }
-      j += 1
     }
-    i = j - 1
   }
   return maskableCount
 }
@@ -294,7 +331,8 @@ export function countMaskableTableCellsInMarkdown(markdown: string): number {
  */
 export function countMaskableLectureTableBlock(block: Pick<LectureBlock, 'text' | 'table'>): number {
   if (block.table && block.table.rows.length > 0) {
-    return countMaskableTableCellsInStructuredTable(block.table)
+    const resolved = resolveStructuredTable(block.table)
+    if (resolved) return countMaskableResolvedCells(resolved)
   }
   return countMaskableTableCellsInMarkdown(block.text)
 }

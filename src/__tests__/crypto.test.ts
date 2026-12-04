@@ -2,6 +2,7 @@ import zlib from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_PBKDF2_ITERATIONS,
+  ENCRYPTED_PROGRESS_FORMAT,
   assessSyncPassphraseStrength,
   MAX_DECOMPRESSED_BYTES,
   MAX_ENCRYPT_PLAINTEXT_BYTES,
@@ -23,6 +24,32 @@ afterEach(() => {
 })
 
 describe('client-side progress encryption', () => {
+  it('opens a v1 backup derived from the exact unnormalized passphrase', async () => {
+    const progress = createEmptyProgress()
+    const passphrase = '  Cafe\u0301-Sync  '
+    const envelope = await encryptProgress(progress, 'ModernPassphrase', 10_000)
+    expect(envelope.version).toBe(1)
+    const bytes = new TextEncoder()
+    const salt = Uint8Array.from(atob(envelope.salt), (character) => character.charCodeAt(0))
+    const iv = Uint8Array.from(atob(envelope.iv), (character) => character.charCodeAt(0))
+    const material = await crypto.subtle.importKey('raw', bytes.encode(passphrase), 'PBKDF2', false, ['deriveKey'])
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', hash: 'SHA-256', iterations: envelope.iterations, salt },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt'],
+    )
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: bytes.encode(ENCRYPTED_PROGRESS_FORMAT + ':v1') },
+      key,
+      bytes.encode(JSON.stringify(progress)),
+    )
+    const legacy = { ...envelope, ciphertext: Buffer.from(ciphertext).toString('base64') }
+    await expect(decryptProgress(legacy, passphrase)).resolves.toEqual(progress)
+    await expect(decryptProgress(legacy, normalizeSyncPassphrase(passphrase))).rejects.toThrow(/口令错误/)
+  })
+
   it('encrypts and decrypts a progress snapshot round-trip with PBKDF2 + AES-256-GCM', async () => {
     const progress: SyncableProgress = {
       ...createEmptyProgress(),

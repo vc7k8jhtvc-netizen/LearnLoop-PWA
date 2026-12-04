@@ -48,7 +48,10 @@ export function usePracticeDerivedState({
     [activeRun, qById],
   )
 
-  const rawIndex = isSettled ? settledIdx : activeRun!.currentIndex
+  const rawIndex =
+    activeRun && !isSettled
+      ? activeRun.questionIds.slice(0, activeRun.currentIndex).filter((id) => qById.has(id)).length
+      : settledIdx
   const currentIndex = questions.length > 0 ? Math.max(0, Math.min(rawIndex, questions.length - 1)) : 0
 
   const settledByQid = useMemo(() => {

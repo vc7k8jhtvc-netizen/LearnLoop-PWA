@@ -10,6 +10,7 @@ import type {
 } from '../types'
 import {
   type SanitizeReport,
+  abandonActiveRunMarker,
   createEmptyProgress,
   getOwn,
   isSafeObjectKey,
@@ -255,6 +256,17 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     drafts,
     createdAt: Math.min(a.createdAt, b.createdAt),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
+  }
+  if (
+    (a.currentIndexUpdatedAt !== undefined || b.currentIndexUpdatedAt !== undefined) &&
+    a.questionIds.length === b.questionIds.length &&
+    a.questionIds.every((id, index) => id === b.questionIds[index])
+  ) {
+    const aTime = a.currentIndexUpdatedAt ?? a.updatedAt
+    const bTime = b.currentIndexUpdatedAt ?? b.updatedAt
+    mergedRun.currentIndex =
+      aTime === bTime ? Math.max(a.currentIndex, b.currentIndex) : aTime > bTime ? a.currentIndex : b.currentIndex
+    mergedRun.currentIndexUpdatedAt = Math.max(aTime, bTime)
   }
   if (mergedElapsed > 0) {
     mergedRun.elapsedMs = mergedElapsed
@@ -572,6 +584,23 @@ export interface ClearProgressOptions {
   includeStarred?: boolean
 }
 
+export interface ClearScopeCutoffs {
+  notesRequestedAt?: number
+  starredRequestedAt?: number
+}
+
+export function abandonActiveRun(progress: SyncableProgress, runId: string, now = Date.now()): SyncableProgress {
+  if (!getOwn(progress.activeRuns, runId)) return progress
+  const activeRuns = { ...progress.activeRuns }
+  delete activeRuns[runId]
+  return {
+    ...progress,
+    updatedAt: Math.max(progress.updatedAt, now),
+    activeRuns,
+    appliedCloudClears: { ...progress.appliedCloudClears, [abandonActiveRunMarker(runId)]: true },
+  }
+}
+
 export interface ClearProgressResult {
   progress: SyncableProgress
   clearedSettledCount: number
@@ -586,6 +615,7 @@ function clearProgressRecordsInternal(
   options: ClearProgressOptions,
   now: number,
   cutoffTimestamp: number | null,
+  scopeCutoffs?: ClearScopeCutoffs,
 ): ClearProgressResult {
   const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
   const cutoff =
@@ -654,11 +684,12 @@ function clearProgressRecordsInternal(
   }
 
   const questionNotes: Record<string, QuestionNoteRecord> = {}
+  const noteCutoff = scopeCutoffs?.notesRequestedAt ?? cutoff
   for (const key of Object.keys(progress.questionNotes || {})) {
     if (!isSafeObjectKey(key)) continue
     const note = getOwn(progress.questionNotes, key)
     if (!note) continue
-    const withinCutoff = cutoff === null || !Number.isFinite(note.updatedAt) || note.updatedAt <= cutoff
+    const withinCutoff = noteCutoff === null || !Number.isFinite(note.updatedAt) || note.updatedAt <= noteCutoff
     if (options.includeNotes && note.text.length > 0 && withinCutoff) {
       if (note.text.trim().length > 0) {
         clearedNoteCount += 1
@@ -667,7 +698,7 @@ function clearProgressRecordsInternal(
       questionNotes[key] = {
         canonicalId: note.canonicalId,
         text: '',
-        updatedAt: Math.max(effectiveNow, (Number.isFinite(note.updatedAt) ? note.updatedAt : 0) + 1),
+        updatedAt: Math.max(noteCutoff ?? effectiveNow, (Number.isFinite(note.updatedAt) ? note.updatedAt : 0) + 1),
       }
     } else {
       questionNotes[key] = { ...note }
@@ -675,18 +706,19 @@ function clearProgressRecordsInternal(
   }
 
   const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  const starCutoff = scopeCutoffs?.starredRequestedAt ?? cutoff
   for (const key of Object.keys(progress.starredQuestions || {})) {
     if (!isSafeObjectKey(key)) continue
     const star = getOwn(progress.starredQuestions, key)
     if (!star) continue
-    const withinCutoff = cutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= cutoff
+    const withinCutoff = starCutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= starCutoff
     if (options.includeStarred && star.starred === true && withinCutoff) {
       clearedStarredCount += 1
       changed = true
       starredQuestions[key] = {
         canonicalId: star.canonicalId,
         starred: false,
-        updatedAt: Math.max(effectiveNow, (Number.isFinite(star.updatedAt) ? star.updatedAt : 0) + 1),
+        updatedAt: Math.max(starCutoff ?? effectiveNow, (Number.isFinite(star.updatedAt) ? star.updatedAt : 0) + 1),
       }
     } else {
       starredQuestions[key] = { ...star }
@@ -746,8 +778,9 @@ export function clearProgressRecordsUpTo(
   progress: SyncableProgress,
   options: ClearProgressOptions = {},
   cutoffTimestamp = Date.now(),
+  scopeCutoffs?: ClearScopeCutoffs,
 ): ClearProgressResult {
-  return clearProgressRecordsInternal(progress, options, cutoffTimestamp, cutoffTimestamp)
+  return clearProgressRecordsInternal(progress, options, cutoffTimestamp, cutoffTimestamp, scopeCutoffs)
 }
 
 /**
@@ -810,9 +843,10 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
   )
     .filter(isSafeObjectKey)
     .sort(compareStrings)
+  const appliedCloudClears = { ...local.appliedCloudClears, ...remote.appliedCloudClears }
   for (const runId of activeIds) {
     // Settled (even if subsequently tombstoned) always wins over active for the same run ID
-    if (everSettledIds.has(runId)) continue
+    if (everSettledIds.has(runId) || getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) continue
     const a = getOwn(local.activeRuns, runId)
     const b = getOwn(remote.activeRuns, runId)
     if (!a && !b) continue
@@ -848,8 +882,6 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     if (!a && !b) continue
     starredQuestions[key] = mergeStarredQuestion(a, b)
   }
-
-  const appliedCloudClears = { ...local.appliedCloudClears, ...remote.appliedCloudClears }
 
   let promptTemplate: SyncableProgress['promptTemplate']
   const aTpl = local.promptTemplate

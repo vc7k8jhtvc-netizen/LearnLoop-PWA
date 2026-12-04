@@ -8,6 +8,7 @@ import type {
   SyncableProgress,
 } from '../types'
 import { scoreQuestion } from './scoring'
+import { isValidBeijingTimestamp } from './progressSanitize'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
@@ -36,7 +37,11 @@ export interface AdaptiveReviewOptions {
 }
 
 function beijingDayKey(ms: number): string {
-  return new Date(ms + BEIJING_OFFSET_MS).toISOString().slice(0, 10)
+  return new Date(ms + BEIJING_OFFSET_MS).toISOString().split('T')[0]
+}
+
+function questionCooldownMs(stat: KnowledgePointAdaptiveStat): number {
+  return stat.status === 'weak' ? DAY_MS : SAME_QUESTION_COOLDOWN_MS
 }
 
 function kindPriority(kind: string): number {
@@ -130,7 +135,7 @@ function allAvailableQuestionsValidated(
  */
 export function buildKnowledgePointAdaptiveStats(
   pack: SubjectPack,
-  progress: SyncableProgress,
+  progress: Pick<SyncableProgress, 'settledRuns'>,
   nowMs = Date.now(),
 ): Map<number, KnowledgePointAdaptiveStat> {
   const stats = new Map<number, KnowledgePointAdaptiveStat>()
@@ -163,7 +168,7 @@ export function buildKnowledgePointAdaptiveStats(
   }
 
   const runs: SettledRun[] = Object.values(progress.settledRuns)
-    .filter((run) => run.subjectCode === pack.subject.code)
+    .filter((run) => run.subjectCode === pack.subject.code && isValidBeijingTimestamp(run.settledAt))
     .sort((a, b) => {
       if (a.settledAt !== b.settledAt) return a.settledAt - b.settledAt
       if (a.id === b.id) return 0
@@ -307,7 +312,7 @@ function splitQuota(limit: number) {
  */
 export function selectAdaptiveReviewQuestions(
   pack: SubjectPack,
-  progress: SyncableProgress,
+  progress: Pick<SyncableProgress, 'settledRuns'>,
   eligibleQuestions: readonly Question[],
   opts: AdaptiveReviewOptions = {},
 ): AdaptiveReviewSelection {
@@ -340,13 +345,10 @@ export function selectAdaptiveReviewQuestions(
     const candidates = (questionsByKp.get(kpId) ?? [])
       .filter((q) => qById.has(q.id) && !selectedCanonicalIds.has(q.canonicalId))
       .sort((a, b) => {
-        const currentWrongCanonicals = new Set(
-          Object.entries(stat.latestOutcomeByQuestion)
-            .filter(([, outcome]) => outcome === 'wrong' || outcome === 'omission')
-            .map(([canonicalId]) => Number(canonicalId)),
-        )
-        const aWrong = currentWrongCanonicals.has(a.canonicalId) ? 0 : 1
-        const bWrong = currentWrongCanonicals.has(b.canonicalId) ? 0 : 1
+        const aOutcome = stat.latestOutcomeByQuestion[a.canonicalId]
+        const bOutcome = stat.latestOutcomeByQuestion[b.canonicalId]
+        const aWrong = aOutcome === 'wrong' || aOutcome === 'omission' ? 0 : 1
+        const bWrong = bOutcome === 'wrong' || bOutcome === 'omission' ? 0 : 1
         const aSeen = stat.lastSeenAtByQuestion[a.canonicalId] ?? 0
         const bSeen = stat.lastSeenAtByQuestion[b.canonicalId] ?? 0
         const aUnseen = answeredSet?.has(a.canonicalId) ? 1 : 0
@@ -354,7 +356,7 @@ export function selectAdaptiveReviewQuestions(
         return aWrong - bWrong || aUnseen - bUnseen || aSeen - bSeen || a.id - b.id
       })
     if (candidates.length === 0) return undefined
-    const cooldownMs = stat.status === 'weak' ? DAY_MS : SAME_QUESTION_COOLDOWN_MS
+    const cooldownMs = questionCooldownMs(stat)
     const freshCandidates = candidates.filter((q) => {
       const seenAt = stat.lastSeenAtByQuestion[q.canonicalId] ?? 0
       return seenAt === 0 || nowMs - seenAt >= cooldownMs
@@ -471,7 +473,7 @@ export function findNextAdaptiveRefreshAt(
     consider(stat.nextReviewAt)
     for (const seenAt of Object.values(stat.lastSeenAtByQuestion)) {
       if (typeof seenAt === 'number' && Number.isFinite(seenAt) && seenAt > 0) {
-        consider(seenAt + SAME_QUESTION_COOLDOWN_MS)
+        consider(seenAt + questionCooldownMs(stat))
       }
     }
   }

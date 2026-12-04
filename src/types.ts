@@ -189,6 +189,7 @@ export interface ActiveRun {
   mode: PracticeMode
   questionIds: number[]
   currentIndex: number
+  currentIndexUpdatedAt?: number
   drafts: Record<number, DraftItem>
   createdAt: number
   updatedAt: number
@@ -296,9 +297,12 @@ export interface SyncTargetBinding {
 
 export interface PendingCloudClear {
   target: SyncTargetBinding
+  operationId?: string
   includeNotes: boolean
   includeStarred: boolean
   requestedAt: number
+  notesRequestedAt?: number
+  starredRequestedAt?: number
 }
 
 export interface CanonicalQuestionStat {

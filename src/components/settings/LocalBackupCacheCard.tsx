@@ -233,6 +233,8 @@ export function LocalBackupCacheCard({
       setConfirmChecked(false)
       setIncludeNotes(false)
       setIncludeStarred(false)
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : '保存云端清除请求失败，请重试', 'error')
     } finally {
       setClearing(false)
     }

@@ -26,6 +26,27 @@ export interface QuestionSearchMatch {
   score: number
 }
 
+export function getQuestionSearchSnippet(
+  hit: Pick<QuestionSearchMatch, 'question' | 'noteText' | 'snippetField'>,
+  tokens: readonly string[],
+): string {
+  const { question, noteText, snippetField } = hit
+  if (snippetField === 'options') {
+    const matches = question.options.filter((option) => {
+      const lower = option.text.toLowerCase()
+      return tokens.some((token) => lower.includes(token))
+    })
+    const options = matches.length > 0 ? matches : question.options
+    return buildSnippetAround(
+      options.map((option) => `${option.id}. ${option.text}`).join(matches.length ? '  ' : ' '),
+      tokens,
+    )
+  }
+  if (snippetField === 'note') return buildSnippetAround(noteText, tokens)
+  if (snippetField === 'explanation') return buildSnippetAround(question.explanation, tokens)
+  return ''
+}
+
 export interface HighlightSegment {
   text: string
   hit: boolean
@@ -34,7 +55,6 @@ export interface HighlightSegment {
 interface IndexedQuestionText {
   stemLower: string
   optionsLower: string
-  optionLowers: string[]
   explanationLower: string
 }
 
@@ -49,7 +69,6 @@ function getQuestionIndex(questions: readonly Question[]): Map<number, IndexedQu
     map.set(q.id, {
       stemLower: q.stem.toLowerCase(),
       optionsLower: optionLowers.join('\n'),
-      optionLowers,
       explanationLower: q.explanation.toLowerCase(),
     })
   }
@@ -100,6 +119,7 @@ export function searchQuestions(opts: {
   scope: SearchFieldScope
   typeFilter?: SearchTypeFilter
   yearFilter?: string
+  deferSnippets?: boolean
 }): QuestionSearchMatch[] {
   const tokens = tokenizeSearchQuery(opts.query)
   if (tokens.length === 0) return []
@@ -169,33 +189,12 @@ export function searchQuestions(opts: {
       score += 3
     }
 
-    let snippet = ''
-    let snippetField: Exclude<SearchMatchedField, 'stem'> | undefined
-    if (optionsHit) {
-      const optionLowers = indexed?.optionLowers
-      const matchingOpts = q.options
-        .filter((o, idx) => {
-          const optLower = optionLowers ? optionLowers[idx] : o.text.toLowerCase()
-          return tokens.some((tok) => optLower.includes(tok))
-        })
-        .map((o) => `${o.id}. ${o.text}`)
-        .join('  ')
-      const fallbackOpts = q.options.map((o) => `${o.id}. ${o.text}`).join(' ')
-      snippet = buildSnippetAround(matchingOpts || fallbackOpts, tokens)
-      snippetField = 'options'
-    } else if (noteHit) {
-      snippet = buildSnippetAround(noteText, tokens)
-      snippetField = 'note'
-    } else if (explanationHit) {
-      snippet = buildSnippetAround(q.explanation, tokens)
-      snippetField = 'explanation'
-    }
-
+    const snippetField = optionsHit ? 'options' : noteHit ? 'note' : explanationHit ? 'explanation' : undefined
     results.push({
       question: q,
       noteText,
       matchedFields,
-      snippet,
+      snippet: opts.deferSnippets ? '' : getQuestionSearchSnippet({ question: q, noteText, snippetField }, tokens),
       snippetField,
       score,
     })
@@ -276,6 +275,7 @@ export interface LectureSearchMatch {
   page: number
   matchedKinds: LectureSearchBlockKind[]
   snippet: string
+  snippetSource?: string
   snippetKind: LectureSearchBlockKind
   score: number
   hitCount: number
@@ -396,8 +396,14 @@ interface LectureHitCandidate {
   page: number
   sectionId?: string
   sectionTitle?: string
-  snippet: string
+  snippetSource: string
   snippetKind: LectureSearchBlockKind
+}
+
+export function getLectureSearchSnippet(hit: LectureSearchMatch, tokens: readonly string[]): string {
+  if (hit.snippetSource === undefined) return hit.snippet
+  const limit = hit.snippetKind === 'title' || hit.snippetKind === 'section' ? 120 : 124
+  return buildSnippetAround(hit.snippetSource, tokens, limit)
 }
 
 function pickBetterLectureHit(
@@ -423,6 +429,7 @@ export function searchLectures(opts: {
   lectures: readonly LectureEntry[]
   query: string
   scope?: LectureSearchScope
+  deferSnippets?: boolean
 }): LectureSearchMatch[] {
   const tokens = tokenizeSearchQuery(opts.query)
   if (tokens.length === 0) return []
@@ -449,7 +456,7 @@ export function searchLectures(opts: {
         page: entry.lecture.pageStart,
         sectionId: entry.lecture.sections[0]?.id,
         sectionTitle: entry.lecture.sections[0]?.title,
-        snippet: buildSnippetAround(outlineText || entry.lecture.chapter || entry.lecture.title, tokens, 120),
+        snippetSource: outlineText || entry.lecture.chapter || entry.lecture.title,
         snippetKind: 'title',
       })
     }
@@ -470,7 +477,7 @@ export function searchLectures(opts: {
           page: sec.pageStart,
           sectionId: sec.id,
           sectionTitle: sec.title,
-          snippet: buildSnippetAround(previewBlock?.snippetSource || sec.title, tokens, 120),
+          snippetSource: previewBlock?.snippetSource || sec.title,
           snippetKind: 'section',
         })
       }
@@ -513,24 +520,30 @@ export function searchLectures(opts: {
           page: blk.block.page,
           sectionId: sec.id,
           sectionTitle: sec.title,
-          snippet: buildSnippetAround(blk.snippetSource, tokens, 124),
+          snippetSource: blk.snippetSource,
           snippetKind: searchKind,
         })
       }
     }
 
     if (best !== null) {
-      results.push({
+      const hit: LectureSearchMatch = {
         lecture: entry.lecture,
         sectionId: best.sectionId,
         sectionTitle: best.sectionTitle,
         page: best.page,
         matchedKinds: LECTURE_KIND_ORDER.filter((k) => matchedKindSet.has(k)),
-        snippet: best.snippet,
+        snippet: '',
+        snippetSource: best.snippetSource,
         snippetKind: best.snippetKind,
         score: best.score,
         hitCount,
-      })
+      }
+      if (!opts.deferSnippets) {
+        hit.snippet = getLectureSearchSnippet(hit, tokens)
+        delete hit.snippetSource
+      }
+      results.push(hit)
     }
   }
 

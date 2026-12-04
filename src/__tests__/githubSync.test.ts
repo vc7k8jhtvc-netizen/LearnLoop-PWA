@@ -48,6 +48,7 @@ describe('githubSync integration', () => {
     clearGitHubSyncCache()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
   it('encrypts progress on push (no plaintext) and skips redundant push when unchanged', async () => {
@@ -745,11 +746,17 @@ describe('githubSync integration', () => {
       questionNotes: {
         '88': { canonicalId: 88, text: '清除后新建笔记', updatedAt: 8000 },
       },
+      starredQuestions: {
+        '88': { canonicalId: 88, starred: true, updatedAt: 8000 },
+      },
     }
 
     const res = await syncWithGitHub(localPostClear, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
       clearOptions: { includeNotes: true, includeStarred: true },
-      clearRequestedAt: 5000,
+      // Both records were added between the first clear and a later runs-only clear.
+      clearRequestedAt: 9000,
+      notesRequestedAt: 5000,
+      starredRequestedAt: 5000,
     })
 
     expect(res.pushed).toBe(true)
@@ -757,6 +764,7 @@ describe('githubSync integration', () => {
     expect(res.progress.questionNotes['7']?.text).toBe('')
     expect(res.progress.starredQuestions?.['7']?.starred).toBe(false)
     expect(res.progress.questionNotes['88']?.text).toBe('清除后新建笔记')
+    expect(res.progress.starredQuestions?.['88']?.starred).toBe(true)
 
     // Rejects envelope exceeding MAX_ENCRYPTED_ENVELOPE_BYTES before PUT
     vi.stubGlobal('CompressionStream', undefined)
@@ -860,7 +868,34 @@ describe('githubSync integration', () => {
     )
   })
 
-  it('rotates the remote passphrase atomically and leaves local credentials unchanged', async () => {
+  it('times out a successful GitHub response whose body stalls', async () => {
+    vi.useFakeTimers()
+    let markEntered: () => void = () => {}
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url, init?: RequestInit) => {
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{'))
+            init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true })
+          },
+        })
+        markEntered()
+        return new Response(body, { status: 200 })
+      }),
+    )
+    const result = expect(
+      syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS),
+    ).rejects.toMatchObject({ name: 'GitHubSyncError', retryable: true, message: expect.stringContaining('超时') })
+    await entered
+    await vi.advanceTimersByTimeAsync(20_000)
+    await result
+  })
+
+  it.each([false, true])('verifies a committed rotation (lost PUT response: %s)', async (loseResponse) => {
     const progress: SyncableProgress = {
       ...createEmptyProgress(),
       updatedAt: 4200,
@@ -891,6 +926,7 @@ describe('githubSync integration', () => {
           expect(payload.sha).toBe(currentSha)
           remoteRaw = decodeUtf8Base64(payload.content)
           currentSha = fakeSha(21)
+          if (loseResponse) throw new TypeError('connection lost after server committed the PUT')
           return jsonResponse({ content: { sha: currentSha } }, 200)
         }
         throw new Error(`Unexpected fetch: ${method} ${url}`)

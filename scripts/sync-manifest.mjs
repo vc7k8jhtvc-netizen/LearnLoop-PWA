@@ -2,6 +2,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isAnswerSetSizeValid, isSafeRelativeDataPath } from '../src/lib/dataContract.mjs'
+import { writeFilesAtomically } from './write-files-atomically.mjs'
 
 const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/
 const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
@@ -21,23 +23,12 @@ function getBeijingDateString(nowMs = Date.now()) {
   return `${y}-${m}-${day}`
 }
 
-function isSafeRelativePath(file) {
-  if (typeof file !== 'string') return false
-  const trimmed = file.trim()
-  if (!trimmed) return false
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.startsWith('//') || trimmed.startsWith('/')) {
-    return false
-  }
-  const normalized = trimmed.replace(/\\/g, '/')
-  return !normalized.split('/').some((seg) => seg === '..')
-}
-
 function resolveInsidePublicDir(publicDir, relPath, label) {
-  if (!isSafeRelativePath(relPath)) {
+  if (!isSafeRelativeDataPath(relPath)) {
     throw new Error(`${label} 包含非法路径: ${String(relPath)}`)
   }
   const resolvedPublic = path.resolve(publicDir)
-  const cleanRel = relPath.trim().replace(/^\.\//, '').replace(/\\/g, '/')
+  const cleanRel = relPath.replace(/^\.\//, '')
   const resolved = path.resolve(resolvedPublic, cleanRel)
   if (!resolved.startsWith(resolvedPublic + path.sep)) {
     throw new Error(`${label} 越界逃逸出公共目录: ${relPath}`)
@@ -45,8 +36,13 @@ function resolveInsidePublicDir(publicDir, relPath, label) {
   return resolved
 }
 
-function normalizeCrLfBytes(bytes) {
-  const text = bytes.toString('utf-8')
+function normalizeCrLfBytes(bytes, label) {
+  let text
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch (error) {
+    throw new Error(label + ' 含有非法 UTF-8 字节', { cause: error })
+  }
   if (!text.includes('\r')) {
     return bytes
   }
@@ -278,10 +274,15 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
         if (!Array.isArray(altSet) || altSet.length === 0) {
           throw new Error(`${sub.code}: 题目 ${q.id} acceptedAnswerSets 包含空集合`)
         }
+        const distinct = new Set()
         for (const ansId of altSet) {
           if (typeof ansId !== 'string' || !optIds.has(ansId.trim().toUpperCase())) {
             throw new Error(`${sub.code}: 题目 ${q.id} 备选答案无效 ${String(ansId)}`)
           }
+          distinct.add(ansId.trim().toUpperCase())
+        }
+        if (!isAnswerSetSizeValid(q.type, distinct.size) || distinct.size !== altSet.length) {
+          throw new Error(sub.code + ': 题目 ' + q.id + ' 备选答案数量或重复选项无效')
         }
       }
     }
@@ -368,7 +369,7 @@ export function runSyncManifest(options = {}) {
     throw new Error('manifest.json 包含 CR/CRLF 行尾，请使用 --write 归一化为 LF')
   }
 
-  const manifestText = normalizeCrLfBytes(rawManifestBytes).toString('utf-8')
+  const manifestText = normalizeCrLfBytes(rawManifestBytes, manifestPath).toString('utf-8')
   if (manifestText.includes('\r')) {
     throw new Error('manifest.json 包含孤立 CR 字符')
   }
@@ -385,6 +386,7 @@ export function runSyncManifest(options = {}) {
   const nextSubjects = []
   const summaries = []
   const driftIssues = []
+  const replacements = new Map()
   let anySubjectChanged = false
 
   for (const sub of manifest.subjects) {
@@ -410,14 +412,14 @@ export function runSyncManifest(options = {}) {
       throw new Error(`${sub.file} 包含 CR/CRLF 行尾，请使用 --write 归一化为 LF`)
     }
 
-    const normalizedPackBytes = normalizeCrLfBytes(rawPackBytes)
+    const normalizedPackBytes = normalizeCrLfBytes(rawPackBytes, packPath)
     if (normalizedPackBytes.includes(0x0d)) {
       throw new Error(`${sub.file} 包含孤立 CR 字符`)
     }
 
     let packFileUpdated = false
     if (write && !rawPackBytes.equals(normalizedPackBytes)) {
-      fs.writeFileSync(packPath, normalizedPackBytes)
+      replacements.set(packPath, normalizedPackBytes)
       packFileUpdated = true
     }
 
@@ -436,12 +438,12 @@ export function runSyncManifest(options = {}) {
       if (!write && lectureHasCr) {
         throw new Error(`${sub.lectureFile} 包含 CR/CRLF 行尾，请使用 --write 归一化为 LF`)
       }
-      const normalizedLectureBytes = normalizeCrLfBytes(rawLectureBytes)
+      const normalizedLectureBytes = normalizeCrLfBytes(rawLectureBytes, lecturePath)
       if (normalizedLectureBytes.includes(0x0d)) {
         throw new Error(`${sub.lectureFile} 包含孤立 CR 字符`)
       }
       if (write && !rawLectureBytes.equals(normalizedLectureBytes)) {
-        fs.writeFileSync(lecturePath, normalizedLectureBytes)
+        replacements.set(lecturePath, normalizedLectureBytes)
         packFileUpdated = true
       }
       const lecturePack = JSON.parse(normalizedLectureBytes.toString('utf-8'))
@@ -585,10 +587,11 @@ export function runSyncManifest(options = {}) {
     }
     const nextManifestBytes = Buffer.from(JSON.stringify(nextManifest, null, 2) + '\n', 'utf-8')
     if (!rawManifestBytes.equals(nextManifestBytes)) {
-      fs.writeFileSync(manifestPath, nextManifestBytes)
+      replacements.set(manifestPath, nextManifestBytes)
       manifestUpdated = true
     }
   }
+  if (replacements.size) writeFilesAtomically(replacements)
 
   return {
     mode: write ? 'write' : 'check',

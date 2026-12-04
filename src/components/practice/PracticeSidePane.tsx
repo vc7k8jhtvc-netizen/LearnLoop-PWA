@@ -1,6 +1,7 @@
 import type { ActiveRun, MistakeReason, Question, SettledItem } from '../../types'
 import { CheckCircleIcon, GridIcon, SparklesIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
+import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
 import { QuestionGridPanel, type GridFilter } from './QuestionGridPanel'
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
   originalSettledNote: string
   noteDraft: string
   noteDirty: boolean
+  saveState: ProgressSaveState
   prevSavedNote: string
   settledByQid: Map<number, SettledItem>
   onChangeGridFilter: (filter: GridFilter) => void
@@ -51,6 +53,7 @@ export function PracticeSidePane({
   originalSettledNote,
   noteDraft,
   noteDirty,
+  saveState,
   prevSavedNote,
   settledByQid,
   onChangeGridFilter,
@@ -119,6 +122,7 @@ export function PracticeSidePane({
           originalSettledNote={originalSettledNote}
           noteDraft={noteDraft}
           noteDirty={noteDirty}
+          saveState={saveState}
           prevSavedNote={prevSavedNote}
           onCancelAutoAdvance={onCancelAutoAdvance}
           onNoteChange={onNoteChange}

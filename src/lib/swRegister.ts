@@ -155,6 +155,12 @@ async function hasOfflineData(): Promise<boolean> {
     const stamp = getManifestDataStamp()
     const cacheName = `learnloop-pwa-data-${stamp}`
     if (!stamp || !(await caches.has(cacheName))) return false
+    const shellName = (await caches.keys()).find((name) =>
+      new RegExp(`^learnloop-pwa-[a-f0-9]{12}-${stamp}$`).test(name),
+    )
+    if (!shellName) return false
+    const shell = await caches.open(shellName)
+    if (!(await shell.match(new URL('index.html', document.baseURI).href, { ignoreVary: true }))) return false
     const cache = await caches.open(cacheName)
     const paths = [
       'data/manifest.json',
@@ -450,7 +456,12 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
         attachInstallingListener(installing, reg, container)
       }
       const active = reg.active ?? container.controller
-      if (container.controller && (await hasOfflineData()) && !reg.waiting) {
+      const ready = Boolean(container.controller && (await hasOfflineData()))
+      if (reg.waiting && container.controller) {
+        attachInstallingListener(reg.waiting, reg, container)
+        return updateStatus({ state: 'update_available' })
+      }
+      if (ready) {
         return updateStatus({ state: 'registered' })
       }
       if (active || !installing) return reportActiveWorker(reg, active)

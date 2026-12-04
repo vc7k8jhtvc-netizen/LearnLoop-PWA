@@ -1,4 +1,5 @@
 import type { MistakeReason, SettledItem } from '../../types'
+import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
 import { EditNoteIcon } from '../Icons'
 import { MistakeAnnotationPanel } from './MistakeAnnotationPanel'
 
@@ -11,6 +12,7 @@ interface Props {
   originalSettledNote: string
   noteDraft: string
   noteDirty: boolean
+  saveState: ProgressSaveState
   prevSavedNote: string
   onCancelAutoAdvance: () => void
   onNoteChange: (value: string, immediate?: boolean) => void
@@ -31,6 +33,7 @@ export function PracticeNoteEditor({
   originalSettledNote,
   noteDraft,
   noteDirty,
+  saveState,
   prevSavedNote,
   onCancelAutoAdvance,
   onNoteChange,
@@ -38,13 +41,16 @@ export function PracticeNoteEditor({
   onUpdateMistakeAnnotation,
 }: Props) {
   const isSettledEditor = isSettled && Boolean(currentSettledItem)
-  const statusText = noteDirty
-    ? '正在保存…'
-    : noteDraft.trim().length > 0
-      ? `${noteDraft.length} 字 · 已保存`
-      : isSettledEditor
-        ? '可补充复盘内容'
-        : '自动保存在本地'
+  const statusText =
+    noteDirty || saveState === 'saving'
+      ? '正在保存…'
+      : saveState === 'error'
+        ? '尚未保存到本机'
+        : noteDraft.trim().length > 0
+          ? `${noteDraft.length} 字 · 已保存`
+          : isSettledEditor
+            ? '可补充复盘内容'
+            : '自动保存在本地'
 
   return (
     <>

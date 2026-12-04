@@ -4,6 +4,7 @@ import preact from '@preact/preset-vite'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { isSafeRelativeDataPath } from './src/lib/dataContract.mjs'
 
 export function collectManifestDataAssets(rootDir: string): string[] {
   const manifestPath = path.join(rootDir, 'data', 'manifest.json')
@@ -19,10 +20,10 @@ export function collectManifestDataAssets(rootDir: string): string[] {
   const resolvedRoot = path.resolve(rootDir)
   const files = new Set<string>()
   const addSafeAsset = (rawFile: string, label: string) => {
-    const cleanRel = rawFile.replace(/^\.\//, '').replace(/\\/g, '/')
-    if (cleanRel.startsWith('/') || cleanRel.split('/').includes('..')) {
+    if (!isSafeRelativeDataPath(rawFile)) {
       throw new Error(`Unsafe manifest ${label} path: ${rawFile}`)
     }
+    const cleanRel = rawFile.replace(/^\.\//, '')
     const resolved = path.resolve(resolvedRoot, cleanRel)
     if (!resolved.startsWith(resolvedRoot + path.sep)) {
       throw new Error(`Manifest ${label} escapes root directory: ${rawFile}`)
@@ -140,13 +141,14 @@ function stampServiceWorker(): Plugin {
 
   return {
     name: 'stamp-service-worker',
+    apply: 'build',
     configResolved(config) {
       resolvedOutDir = path.resolve(config.root, config.build.outDir)
     },
     closeBundle() {
       const distDir = resolvedOutDir
       const swPath = path.join(distDir, 'sw.js')
-      if (!fs.existsSync(swPath)) return
+      if (!fs.existsSync(swPath)) throw new Error(`Missing production Service Worker: ${swPath}`)
 
       const dataAssets = collectManifestDataAssets(distDir)
       const manifestRaw = fs.readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
@@ -173,6 +175,7 @@ function stampServiceWorker(): Plugin {
         !content.includes('__MEDIA_STAMP__') ||
         !/\/\*__DATA_ASSETS__\*\/\s*\[\]/.test(content) ||
         !/\/\*__DATA_HASHES__\*\/\s*\{\}/.test(content) ||
+        !/\/\*__SHELL_HASHES__\*\/\s*\{\}/.test(content) ||
         !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content) ||
         !/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/.test(content)
       ) {
@@ -189,12 +192,24 @@ function stampServiceWorker(): Plugin {
         }),
       )
       dataHashes['./data/manifest.json'] = dataStamp
+      const shellHashes = Object.fromEntries(
+        [...APP_SHELL_STATIC_FILES, ...buildAssets].map((file) => [
+          './' + file.replace(/^\.\//, ''),
+          crypto
+            .createHash('sha256')
+            .update(fs.readFileSync(path.join(distDir, file)))
+            .digest('hex')
+            .slice(0, 12),
+        ]),
+      )
+      shellHashes['./'] = shellHashes['./index.html']
       content = content
         .replace(/__BUILD_STAMP__/g, buildStamp)
         .replace(/__DATA_STAMP__/g, dataStamp)
         .replace(/__MEDIA_STAMP__/g, mediaStamp)
         .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(dataAssets))
         .replace(/\/\*__DATA_HASHES__\*\/\s*\{\}/g, JSON.stringify(dataHashes))
+        .replace(/\/\*__SHELL_HASHES__\*\/\s*\{\}/g, JSON.stringify(shellHashes))
         .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(buildAssets))
         .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
       fs.writeFileSync(swPath, content, 'utf-8')

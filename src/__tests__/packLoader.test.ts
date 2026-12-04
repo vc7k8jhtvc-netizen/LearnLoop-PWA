@@ -222,10 +222,11 @@ describe('packLoader validation and integrity recovery', () => {
     await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(/完整性校验失败/)
 
     const expectedFullUrl = 'https://example.github.io/LearnLoop-PWA/data/fire_technical.json'
-    expect(cacheDelete).toHaveBeenCalledWith(expectedFullUrl, { ignoreVary: true })
+    expect(cacheDelete).not.toHaveBeenCalled()
     expect(postMessage).toHaveBeenCalledWith({
       type: 'EVICT_DATA_CACHE',
       url: expectedFullUrl,
+      stamp: expect.stringMatching(/^[a-f0-9]{12}$/),
     })
   })
 

@@ -8,9 +8,14 @@ export interface StorageEnvelope<T> {
   savedAt: number
   data: T
   mirrorWriteId?: string
+  resetGeneration?: string
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null
+
+export function getResetGeneration(value?: string | null): string | undefined {
+  return value && /^r1:[0-9]{16}:/.test(value) ? value : undefined
+}
 
 export function isEnvelope<T>(raw: unknown): raw is StorageEnvelope<T> {
   if (!raw || typeof raw !== 'object') return false
@@ -24,6 +29,7 @@ export function unwrapEnvelope<T>(raw: unknown): {
   savedAt: number
   wrapped: boolean
   mirrorWriteId?: string
+  resetGeneration?: string
 } | null {
   if (raw === undefined || raw === null) return null
   if (isEnvelope<T>(raw)) {
@@ -33,6 +39,7 @@ export function unwrapEnvelope<T>(raw: unknown): {
       savedAt: raw.savedAt,
       wrapped: true,
       mirrorWriteId: typeof raw.mirrorWriteId === 'string' ? raw.mirrorWriteId : undefined,
+      resetGeneration: typeof raw.resetGeneration === 'string' ? raw.resetGeneration : undefined,
     }
   }
   if (typeof raw === 'object') {
@@ -153,6 +160,31 @@ export async function idbPutRaw(key: string, value: unknown): Promise<void> {
   )
 }
 
+export async function idbUpdateRaw(key: string, update: (current: unknown) => unknown): Promise<void> {
+  await withDbRetry(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        const store = tx.objectStore(STORE_NAME)
+        const request = store.get(key)
+        request.onsuccess = () => {
+          try {
+            const next = update(request.result)
+            if (next === request.result) return
+            if (next === undefined) store.delete(key)
+            else store.put(next, key)
+          } catch (error) {
+            reject(error)
+            tx.abort()
+          }
+        }
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB update failed'))
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB update aborted'))
+      }),
+  )
+}
+
 export async function idbDeleteRaw(key: string): Promise<void> {
   if (!hasIndexedDb()) {
     throw new Error('IndexedDB unavailable')
@@ -169,10 +201,26 @@ export async function idbDeleteRaw(key: string): Promise<void> {
   )
 }
 
-export function readLocalStorageRaw(storageKey: string): unknown {
-  if (typeof localStorage === 'undefined') return undefined
+export function readLocalStorageString(storageKey: string): string | null {
   try {
-    const raw = localStorage.getItem(storageKey)
+    return globalThis.localStorage?.getItem(storageKey) ?? null
+  } catch {
+    return null
+  }
+}
+
+export function removeLocalStorageItem(storageKey: string): boolean {
+  try {
+    globalThis.localStorage?.removeItem(storageKey)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function readLocalStorageRaw(storageKey: string): unknown {
+  try {
+    const raw = readLocalStorageString(storageKey)
     return raw ? JSON.parse(raw) : undefined
   } catch {
     return undefined
@@ -180,9 +228,10 @@ export function readLocalStorageRaw(storageKey: string): unknown {
 }
 
 export function writeLocalStorageRaw(storageKey: string, value: unknown): boolean {
-  if (typeof localStorage === 'undefined') return false
   try {
-    localStorage.setItem(storageKey, JSON.stringify(value))
+    const storage = globalThis.localStorage
+    if (!storage) return false
+    storage.setItem(storageKey, JSON.stringify(value))
     return true
   } catch {
     return false

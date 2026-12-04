@@ -74,7 +74,7 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
   }
 
   it('resolves multi-row rowSpan/colSpan headers and key-value tables accurately', () => {
-    const resolvedMerged = resolveStructuredTable(mergedHeaderTable)
+    const resolvedMerged = resolveStructuredTable(mergedHeaderTable)!
     expect(resolvedMerged.caption).toBe('表3-3-15 洒水喷头选型参数')
     expect(resolvedMerged.keyValue).toBe(false)
     expect(resolvedMerged.headRows).toHaveLength(2)
@@ -92,7 +92,7 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
       '喷水参数 / 保护面积(m²)',
     ])
 
-    const resolvedKv = resolveStructuredTable(keyValueTable)
+    const resolvedKv = resolveStructuredTable(keyValueTable)!
     expect(resolvedKv.keyValue).toBe(true)
     expect(resolvedKv.headRows).toHaveLength(0)
     expect(resolvedKv.bodyRows).toHaveLength(2)
@@ -118,6 +118,12 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     expect(
       countMaskableLectureTableBlock({
         text: '| 构件 | 耐火极限 |\n| --- | --- |\n| 防火墙 | 3.00h |',
+      }),
+    ).toBe(1)
+    expect(
+      countMaskableLectureTableBlock({
+        text: '| 耐火极限 |\n| -- |\n| 3.00h |',
+        table: { rows: [{ cells: [{ text: '3.00h', colSpan: 1_000_000 }] }] },
       }),
     ).toBe(1)
   })

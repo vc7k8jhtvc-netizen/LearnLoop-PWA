@@ -17,7 +17,8 @@ import { getSyncVisualMeta } from '../lib/autoSync'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
 import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
-import type { StartRunOptions } from '../hooks/useProgressActions'
+import type { ProgressSaveState } from '../hooks/useProgressPersistence'
+import type { OptionTap, StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
@@ -34,6 +35,7 @@ import { collectPracticeReviewEntries, type PracticeReviewScope } from './practi
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
 
 interface Props {
+  saveState?: ProgressSaveState
   pack: SubjectPack
   activeRun?: ActiveRun
   settledRun?: SettledRun
@@ -56,13 +58,8 @@ interface Props {
     questionId: number,
     questionType: 'single_choice' | 'multiple_choice',
     optionId: string,
-  ) => void
-  onToggleExclude: (
-    runId: string,
-    questionId: number,
-    optionId: string,
-    override?: { restoreSelected: string[]; targetExcluded: boolean },
-  ) => void
+  ) => OptionTap | undefined
+  onToggleExclude: (runId: string, questionId: number, optionId: string, tap?: OptionTap) => void
   onToggleFlag?: (runId: string, questionId: number) => void
   onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
   onToggleStar?: (canonicalId: number) => void
@@ -115,6 +112,7 @@ function scrollPracticePaneToTop(pane: HTMLDivElement | null): void {
 }
 
 export function PracticeView({
+  saveState = 'saved',
   pack,
   activeRun,
   settledRun,
@@ -248,10 +246,12 @@ export function PracticeView({
     if (isDesktop && drawerOpen) setDrawerOpen(false)
   }, [drawerOpen, isDesktop])
 
+  const settledRunId = settledRun?.id
   useEffect(() => {
-    if (!isSettled || !settledRun) return
-    requestAnimationFrame(() => reportTitleRef.current?.focus())
-  }, [isSettled, settledRun])
+    if (!settledRunId) return
+    const frame = requestAnimationFrame(() => reportTitleRef.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [settledRunId])
 
   // Reset transient per-run UI state when switching runs or transitioning active -> settled
   useEffect(() => {
@@ -282,6 +282,18 @@ export function PracticeView({
     if (!autoAdvanceOnCorrect) cancelAutoAdvance()
   }, [autoAdvanceOnCorrect, cancelAutoAdvance])
 
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') cancelAutoAdvance()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', cancelAutoAdvance)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', cancelAutoAdvance)
+    }
+  }, [cancelAutoAdvance])
+
   // Detect iOS soft keyboard via visualViewport (ignoring pinch-zoom) so mobile dock steps out of the way
   useEffect(() => {
     const vv = window.visualViewport
@@ -306,7 +318,7 @@ export function PracticeView({
     if (isSettled) {
       setSettledIdx(clamped)
     } else if (activeRun) {
-      onChangeIndex(activeRun.id, clamped)
+      onChangeIndex(activeRun.id, activeRun.questionIds.indexOf(questions[clamped].id))
     }
   }
 
@@ -316,10 +328,14 @@ export function PracticeView({
   currentIndexRef.current = currentIndex
   const questionsLengthRef = useRef(questions.length)
   questionsLengthRef.current = questions.length
+  const navigationContext = `${run.id}:${isSettled}:${currentQuestion?.id}`
+  const navigationContextRef = useRef(navigationContext)
+  navigationContextRef.current = navigationContext
   useHorizontalSwipe({
     targetRef: readingPaneRef,
     enabled: Boolean(currentQuestion),
     blocked: drawerOpen || summaryOpen || optionLightboxOpen || lectureOpen,
+    contextKey: navigationContext,
     onSwipeNext: () => {
       if (currentIndexRef.current < questionsLengthRef.current - 1) {
         goToIndexRef.current(currentIndexRef.current + 1)
@@ -332,8 +348,7 @@ export function PracticeView({
     },
   })
 
-  function handleExitView() {
-    cancelAutoAdvance()
+  function flushPracticeEdits() {
     flushNote()
     if (!isSettled && activeRun) {
       const latestMs = timerRef.current?.flush()
@@ -341,6 +356,11 @@ export function PracticeView({
         onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
       }
     }
+  }
+
+  function handleExitView() {
+    cancelAutoAdvance()
+    flushPracticeEdits()
     onExit()
   }
 
@@ -366,7 +386,9 @@ export function PracticeView({
       autoAdvanceTimerRef.current = window.setTimeout(() => {
         autoAdvanceTimerRef.current = null
         setAutoAdvancePending(false)
-        goToIndexRef.current(targetIdx)
+        if (navigationContextRef.current === navigationContext && document.visibilityState !== 'hidden') {
+          goToIndexRef.current(targetIdx)
+        }
       }, AUTO_ADVANCE_DELAY_MS)
     }
   }
@@ -569,7 +591,7 @@ export function PracticeView({
         onExit={handleExitView}
         onUpdateRunTimer={onUpdateRunTimer}
         onSyncNow={onSyncNow}
-        onFlushNote={flushNote}
+        onFlushNote={flushPracticeEdits}
         onToggleTheme={onToggleTheme}
         onSubmitClick={handleSubmitClick}
         onCopyWrongReview={() => void copyReviewScope('wrong')}
@@ -620,7 +642,7 @@ export function PracticeView({
             onToggleStar={() => onToggleStar?.(currentQuestion.canonicalId)}
             onToggleOption={(optId) => {
               if (!activeRun) return
-              onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optId)
+              return onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optId)
             }}
             onToggleExclude={(optId, override) => {
               if (!activeRun) return
@@ -687,6 +709,7 @@ export function PracticeView({
                 originalSettledNote={originalSettledNote}
                 noteDraft={noteDraft}
                 noteDirty={noteDirty}
+                saveState={saveState}
                 prevSavedNote={prevSavedNote}
                 onCancelAutoAdvance={cancelAutoAdvance}
                 onNoteChange={handleNoteChange}
@@ -715,6 +738,7 @@ export function PracticeView({
             originalSettledNote={originalSettledNote}
             noteDraft={noteDraft}
             noteDirty={noteDirty}
+            saveState={saveState}
             prevSavedNote={prevSavedNote}
             settledByQid={settledByQid}
             onChangeGridFilter={setGridFilter}

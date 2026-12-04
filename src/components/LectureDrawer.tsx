@@ -208,6 +208,7 @@ export function LectureDrawer({
 
   const [activeKpId, setActiveKpId] = useState(request.kpId)
   const [searchQuery, setSearchQuery] = useState(request.initialSearchQuery ?? '')
+  const [searchScope, setSearchScope] = useState<LectureSearchScope>(request.initialSearchScope ?? 'all')
   const [expandAllExamples, setExpandAllExamples] = useState(false)
   const [expandedExamples, setExpandedExamples] = useState<Record<string, boolean>>({})
   const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({})
@@ -230,6 +231,7 @@ export function LectureDrawer({
   useEffect(() => {
     setActiveKpId(request.kpId)
     setSearchQuery(request.initialSearchQuery ?? '')
+    setSearchScope(request.initialSearchScope ?? 'all')
     setExpandAllExamples(false)
     setExpandedExamples({})
     setRevealedAnswers({})
@@ -342,9 +344,9 @@ export function LectureDrawer({
     if (!lecture) return []
     return lecture.sections.map((sec) => ({
       sec,
-      ...filterSectionBlocksForSearch(sec, searchTokens, lectureContextLower, request.initialSearchScope),
+      ...filterSectionBlocksForSearch(sec, searchTokens, lectureContextLower, searchScope),
     }))
-  }, [lecture, searchTokens, lectureContextLower, request.initialSearchScope])
+  }, [lecture, searchTokens, lectureContextLower, searchScope])
 
   const searchHitCount = useMemo(() => {
     if (searchTokens.length === 0) return 0
@@ -396,6 +398,7 @@ export function LectureDrawer({
   function handleSwitchLecture(targetKpId: number) {
     setActiveKpId(targetKpId)
     setSearchQuery('')
+    setSearchScope('all')
     setExpandAllExamples(false)
     setExpandedExamples({})
     setRevealedAnswers({})
@@ -675,7 +678,10 @@ export function LectureDrawer({
                 className="lectureSearchInput"
                 aria-label="在当前讲义中搜索关键词"
                 value={searchQuery}
-                onInput={(e) => setSearchQuery((e.target as HTMLInputElement).value)}
+                onInput={(e) => {
+                  setSearchScope('all')
+                  setSearchQuery((e.target as HTMLInputElement).value)
+                }}
                 placeholder="在本讲义中检索关键词…"
               />
               {searchQuery && (

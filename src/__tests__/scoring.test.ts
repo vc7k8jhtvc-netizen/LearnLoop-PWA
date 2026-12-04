@@ -79,6 +79,11 @@ describe('scoreAnswer', () => {
     const res = scoreAnswer('single_choice', ['B'], ['B'], [[]])
     expect(res.outcome).toBe('correct')
     expect(res.earnedScore).toBe(1)
+    expect(scoreAnswer('single_choice', ['B'], ['B'], [['A', 'B']]).outcome).toBe('correct')
+    expect(scoreAnswer('multiple_choice', ['A'], ['A', 'B'], [['A', 'a']])).toMatchObject({
+      outcome: 'omission',
+      earnedScore: 0.5,
+    })
   })
 
   it('skips non-string values in normalizeOptionIds (P2-4)', () => {

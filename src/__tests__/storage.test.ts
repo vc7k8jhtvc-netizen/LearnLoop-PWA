@@ -7,12 +7,14 @@ import {
   PROGRESS_RESET_SIGNAL_KEY,
   SETTINGS_PREFS_LOCAL_KEY,
   THEME_LOCAL_KEY,
+  acknowledgeCloudClearOperation,
   buildSyncTargetBinding,
   clearPendingCloudClear,
   clearSyncCredentials,
   exportRawStorageSnapshot,
   flushProgressMirrorSync,
   isSameSyncTarget,
+  loadCloudClearOperations,
   loadPendingCloudClear,
   loadProgress,
   loadSettings,
@@ -23,6 +25,7 @@ import {
   resetStorageStateForTests,
   sanitizePendingCloudClear,
   sanitizeSettingsForStorage,
+  saveCloudClearOperation,
   savePendingCloudClear,
   saveProgress,
   saveSettings,
@@ -457,13 +460,14 @@ describe('storage security and durability', () => {
             os.put = (val: unknown, key: string) => {
               if (!interceptedFirstPut && key === 'progress-v1') {
                 interceptedFirstPut = true
+                // IndexedDB serializes the write before a later transaction. Delay its callback.
+                mockIdb._rawStore.set(key, val)
                 const req = {
                   error: null,
                   onsuccess: null as (() => void) | null,
                   onerror: null as (() => void) | null,
                 }
                 releasePut = () => {
-                  mockIdb._rawStore.set(key, val)
                   req.onsuccess?.()
                   tx.oncomplete?.()
                 }
@@ -505,7 +509,7 @@ describe('storage security and durability', () => {
     await resetProgressStorage()
     releasePut!()
 
-    await expect(staleWrite).rejects.toThrow(/已重置/)
+    await expect(staleWrite).rejects.toThrow(/重置/)
     expect(mockLs.getItem('learnloop:progress-v1')).toBeNull()
     const reloaded = await loadProgress()
     expect(Object.keys(reloaded.questionNotes)).toHaveLength(0)
@@ -652,7 +656,8 @@ describe('storage security and durability', () => {
     const creds = await loadSyncCredentials()
     expect(creds).toEqual({
       githubToken: 'github_pat_clean',
-      syncPassphrase: 'abcdefgh',
+      // Older v1 ciphertexts can require the original, untrimmed passphrase.
+      syncPassphrase: '  abcdefgh  ',
     })
 
     // Persists shuffleQuestions, shuffleOptions, autoAdvanceOnCorrect, and fontScale cleanly
@@ -697,9 +702,11 @@ describe('storage security and durability', () => {
       const signalVal = mockLs.getItem(PROGRESS_RESET_SIGNAL_KEY)
       expect(signalVal).toBeTruthy()
 
-      // Simulate sibling tab receiving StorageEvent for PROGRESS_RESET_SIGNAL_KEY
+      // Simulate a later reset from a sibling tab.
+      const peerSignal = 'r1:9999999999999999:peer'
       for (const fn of storageListeners) {
-        fn({ key: PROGRESS_RESET_SIGNAL_KEY, newValue: signalVal } as unknown as StorageEvent)
+        fn({ key: PROGRESS_RESET_SIGNAL_KEY, newValue: peerSignal } as unknown as StorageEvent)
+        fn({ key: PROGRESS_RESET_SIGNAL_KEY, newValue: peerSignal } as unknown as StorageEvent)
       }
       expect(received).toEqual(['update', 'reset'])
     } finally {
@@ -739,7 +746,7 @@ describe('storage security and durability', () => {
     expect(reloaded.questionNotes['200']?.text).toBe('其他标签页并发笔记')
   })
 
-  it('orders resetProgressStorage as IDB delete -> reset signal -> remove local mirror -> broadcast, and rethrows non-unavailable IDB errors (P0-2/P2-5)', async () => {
+  it('commits the reset generation before signaling siblings and rethrows non-unavailable IndexedDB errors', async () => {
     const events: string[] = []
     const mockIdb = createMockIndexedDb()
     const origOpen = mockIdb.open.bind(mockIdb)
@@ -757,10 +764,10 @@ describe('storage security and durability', () => {
               const origStore = tx.objectStore.bind(tx)
               tx.objectStore = () => {
                 const os = origStore()
-                const origDel = os.delete.bind(os)
-                os.delete = (key: string) => {
-                  events.push(`idb:delete:${key}`)
-                  return origDel(key)
+                const origPut = os.put.bind(os)
+                os.put = (value: unknown, key: string) => {
+                  events.push(`idb:put:${key}`)
+                  return origPut(value, key)
                 }
                 return os
               }
@@ -802,13 +809,13 @@ describe('storage security and durability', () => {
 
     await resetProgressStorage()
     expect(events).toEqual([
-      'idb:delete:progress-v1',
+      'idb:put:progress-v1',
       `ls:set:${PROGRESS_RESET_SIGNAL_KEY}`,
       'ls:remove:learnloop:progress-v1',
       'bc:progress-reset',
     ])
 
-    // Non-unavailable IDB delete error must propagate upward
+    // Non-unavailable IDB errors must propagate upward.
     resetStorageStateForTests()
     const ioErr = new Error('Disk I/O failure')
     vi.stubGlobal('indexedDB', {
@@ -824,14 +831,14 @@ describe('storage security and durability', () => {
               onerror: (() => void) | null
               onabort: (() => void) | null
               error: Error | null
-              objectStore: () => { delete: () => unknown }
+              objectStore: () => { put: () => unknown }
             } = {
               oncomplete: null,
               onerror: null,
               onabort: null,
               error: ioErr,
               objectStore: () => ({
-                delete: () => {
+                put: () => {
                   queueMicrotask(() => tx.onerror?.())
                   return {}
                 },
@@ -1167,6 +1174,7 @@ describe('storage security and durability', () => {
       includeNotes: true,
       includeStarred: true,
       requestedAt: 15_000,
+      notesRequestedAt: intentA.requestedAt,
     })
     const targetB = buildSyncTargetBinding({
       githubOwner: 'owner',
@@ -1229,6 +1237,90 @@ describe('storage security and durability', () => {
     }
     expect(mirrored.revision).toBe(51)
     expect(mirrored.data.questionNotes['1']?.text).toBe('pagehide 刚刷入的最新编辑')
+  })
+
+  it('merges previously unread IndexedDB records on the first write after fallback recovers', async () => {
+    const idb = createMockIndexedDb()
+    const idbOnly = createEmptyProgress()
+    idbOnly.questionNotes['1'] = { canonicalId: 1, text: 'idb note', updatedAt: 100 }
+    idb._rawStore.set('progress-v1', { __v: 1, revision: 2, savedAt: 100, data: idbOnly })
+    mockLs.setItem(
+      'learnloop:progress-v1',
+      JSON.stringify({ __v: 1, revision: 1, savedAt: 90, data: createEmptyProgress() }),
+    )
+
+    vi.stubGlobal('indexedDB', undefined)
+    const local = await loadProgress()
+    local.questionNotes['2'] = { canonicalId: 2, text: 'fallback note', updatedAt: 200 }
+    expect(await saveProgress(local)).toMatchObject({ idbSaved: false, localSaved: true, revision: 2 })
+
+    vi.stubGlobal('indexedDB', idb)
+    const restored = await saveProgress(local)
+    expect(restored.idbSaved).toBe(true)
+    expect(restored.data?.questionNotes).toEqual({ ...idbOnly.questionNotes, ...local.questionNotes })
+  })
+
+  it('still settles IndexedDB saves when the localStorage getter throws', async () => {
+    vi.stubGlobal('indexedDB', createMockIndexedDb())
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get: () => {
+        throw new DOMException('storage blocked', 'SecurityError')
+      },
+    })
+    try {
+      await expect(saveProgress(createEmptyProgress())).resolves.toMatchObject({ idbSaved: true, localSaved: false })
+      await expect(loadSettings()).resolves.toMatchObject({ theme: 'light' })
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', descriptor)
+    }
+  })
+
+  it('recovers independent notes from both valid slots with different revisions', () => {
+    const idb = createEmptyProgress()
+    const mirror = createEmptyProgress()
+    idb.questionNotes['1'] = { canonicalId: 1, text: 'idb note', updatedAt: 100 }
+    mirror.questionNotes['2'] = { canonicalId: 2, text: 'mirror note', updatedAt: 200 }
+    const { progress } = parseImportedBackupWithReport({
+      format: 'learnloop-recovery-snapshot',
+      idbProgress: { __v: 1, revision: 1, savedAt: 100, data: idb },
+      localProgress: { __v: 1, revision: 2, savedAt: 200, data: mirror },
+    })
+    expect(progress.questionNotes).toEqual({ ...idb.questionNotes, ...mirror.questionNotes })
+  })
+
+  it('uses the reset generation in IndexedDB before the sibling tab receives a reset signal', async () => {
+    const idb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', idb)
+    const stale = createEmptyProgress()
+    stale.questionNotes['1'] = { canonicalId: 1, text: 'old note', updatedAt: 100 }
+    await saveProgress(stale)
+    const checkpoint = {
+      __v: 1,
+      revision: 0,
+      savedAt: 120,
+      data: createEmptyProgress(),
+      resetGeneration: 'r1:0000000000000120:peer',
+    }
+    idb._rawStore.set('progress-v1', checkpoint)
+
+    await expect(saveProgress(stale)).rejects.toThrow(/重置/)
+    expect(idb._rawStore.get('progress-v1')).toEqual(checkpoint)
+    expect((await loadProgress()).questionNotes).toEqual({})
+  })
+
+  it('acknowledges only the consumed clear and retains other requests and targets', async () => {
+    vi.stubGlobal('indexedDB', createMockIndexedDb())
+    const target = buildSyncTargetBinding(DEFAULT_LOCAL_SETTINGS)!
+    const first = { target, operationId: 'clear-1', requestedAt: 100, includeNotes: true, includeStarred: true }
+    const second = { target, operationId: 'clear-2', requestedAt: 200, includeNotes: false, includeStarred: false }
+    const other = { ...second, target: { ...target, repo: 'other' }, operationId: 'clear-3' }
+    for (const intent of [first, second, other]) await saveCloudClearOperation(intent)
+    await acknowledgeCloudClearOperation(first)
+    expect(await loadCloudClearOperations()).toEqual([second, other])
+    vi.stubGlobal('indexedDB', undefined)
+    expect(await loadCloudClearOperations()).toEqual([second, other])
   })
 
   it('rejects PendingCloudClear deletion unless both IndexedDB and localStorage removal succeed', async () => {

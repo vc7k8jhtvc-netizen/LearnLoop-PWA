@@ -87,9 +87,13 @@ describe('automatic version bumping script', () => {
       const res = syncVersionFiles('1.4.1', { rootDir: tmpDir })
       expect(res).toEqual({ prevVersion: '1.4.0', nextVersion: '1.4.1', lockUpdated: true })
       expect(checkVersionConsistency(tmpDir)).toBe('1.4.1')
-      const log = fs.readFileSync(path.join(tmpDir, 'docs', 'DEV_LOG.md'), 'utf-8')
+      const logPath = path.join(tmpDir, 'docs', 'DEV_LOG.md')
+      const log = fs.readFileSync(logPath, 'utf-8')
       expect(log).toContain('| 应用版本 | ' + tick + 'v1.4.1' + tick + ' |')
       expect(log).toMatch(/自动版本升级至 v1[.]4[.]1/)
+      fs.writeFileSync(logPath, log.replace('## 迭代记录', '## 已归档'), 'utf-8')
+      expect(() => syncVersionFiles('1.4.2', { rootDir: tmpDir })).toThrow(/迭代记录/)
+      expect(checkVersionConsistency(tmpDir)).toBe('1.4.1')
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }

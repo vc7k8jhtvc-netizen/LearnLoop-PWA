@@ -120,8 +120,13 @@ export function useDebouncedNote({
 
   const handleNoteInput = useCallback(
     (nextValue: string, immediate = false) => {
-      setNoteDraft(nextValue)
       if (questionId === undefined || canonicalId === undefined) return
+      const pending = pendingNoteRef.current
+      if (prevNoteContextRef.current !== noteContextKey) {
+        if (pending) flushNote()
+        prevNoteContextRef.current = noteContextKey
+      }
+      setNoteDraft(nextValue)
       lastFlushedRef.current = null
       pendingNoteRef.current = {
         runId,
@@ -142,7 +147,7 @@ export function useDebouncedNote({
         flushNote()
       }, debounceMs)
     },
-    [runId, questionId, canonicalId, isSettled, debounceMs, flushNote],
+    [runId, questionId, canonicalId, isSettled, noteContextKey, debounceMs, flushNote],
   )
 
   const isContextChanged = prevNoteContextRef.current !== noteContextKey

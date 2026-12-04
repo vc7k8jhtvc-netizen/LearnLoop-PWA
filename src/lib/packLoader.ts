@@ -1,4 +1,6 @@
 import type { ManifestSubject, PackManifest, SubjectLecturePack, SubjectPack } from '../types'
+import { normalizeAcceptedAnswerSets } from './scoring'
+import { isSafeRelativeDataPath as isSafeRelativePackPath } from './dataContract.mjs'
 
 const DATA_CACHE_PREFIX = 'learnloop-pwa-data-'
 const packCache = new Map<string, SubjectPack>()
@@ -17,25 +19,25 @@ function assertCondition(cond: unknown, message: string): asserts cond {
 
 export function normalizeLineEndingsToLfBytes(bytes: Uint8Array | ArrayBuffer): Uint8Array<ArrayBuffer> {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
-  let crlfCount = 0
-  for (let i = 0; i < view.length - 1; i++) {
-    if (view[i] === 0x0d && view[i + 1] === 0x0a) {
-      crlfCount += 1
-    }
-  }
-  const out = new Uint8Array(new ArrayBuffer(view.length - crlfCount))
-  if (crlfCount === 0) {
-    out.set(view)
-    return out
-  }
+  const out = new Uint8Array(view.length)
   let writeIdx = 0
   for (let i = 0; i < view.length; i++) {
-    if (view[i] === 0x0d && i + 1 < view.length && view[i + 1] === 0x0a) {
-      continue
+    if (view[i] === 0x0d) {
+      let end = i
+      while (view[end + 1] === 0x0d) end += 1
+      if (view[end + 1] === 0x0a) {
+        i = end + 1
+        out[writeIdx++] = 0x0a
+      } else {
+        out.fill(0x0a, writeIdx, writeIdx + end - i + 1)
+        writeIdx += end - i + 1
+        i = end
+      }
+    } else {
+      out[writeIdx++] = view[i]
     }
-    out[writeIdx++] = view[i]
   }
-  return out
+  return out.subarray(0, writeIdx)
 }
 
 export async function computeShortSha256(bytes: ArrayBuffer | Uint8Array): Promise<string | null> {
@@ -56,16 +58,6 @@ export async function computeShortSha256(bytes: ArrayBuffer | Uint8Array): Promi
 
 export function getManifestDataStamp(): string | null {
   return manifestDataStamp
-}
-
-function isSafeRelativePackPath(file: string): boolean {
-  const trimmed = file.trim()
-  if (!trimmed) return false
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.startsWith('//') || trimmed.startsWith('/')) {
-    return false
-  }
-  const normalized = trimmed.replace(/\\/g, '/')
-  return !normalized.split('/').some((seg) => seg === '..')
 }
 
 export function validateManifest(raw: unknown): PackManifest {
@@ -181,6 +173,11 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         Array.isArray(q.kpIds),
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
     )
+    if (q.acceptedAnswerSets !== undefined) {
+      const accepted = normalizeAcceptedAnswerSets(q.type, q.acceptedAnswerSets, optionIds ?? undefined)
+      if (accepted.length) q.acceptedAnswerSets = accepted
+      else delete q.acceptedAnswerSets
+    }
     if (!q.isolated) eligibleCount += 1
   }
 
@@ -219,11 +216,7 @@ export async function loadManifest(): Promise<PackManifest> {
   const manifestUrl = './data/manifest.json'
   const startEpoch = cacheEpoch
   const fetchAndValidate = async (cacheMode: RequestCache) => {
-    const res = await fetch(manifestUrl, { cache: cacheMode })
-    if (!res.ok) {
-      throw new Error(`无法加载题库索引（HTTP ${res.status}）`)
-    }
-    const buf = await res.arrayBuffer()
+    const buf = await fetchPackBuffer(manifestUrl, '题库索引', cacheMode)
     const stamp = await computeShortSha256(buf)
     const rawText = new TextDecoder('utf-8').decode(buf)
     const raw: unknown = JSON.parse(rawText)
@@ -263,12 +256,35 @@ export async function loadManifest(): Promise<PackManifest> {
   return promise
 }
 
-async function fetchPackBuffer(url: string, file: string, cacheMode?: RequestCache): Promise<ArrayBuffer> {
-  const res = await fetch(url, cacheMode ? { cache: cacheMode } : undefined)
-  if (!res.ok) {
-    throw new Error(`无法加载题库包 ${file}（HTTP ${res.status}）`)
+async function fetchPackBuffer(
+  url: string,
+  file: string,
+  cacheMode?: RequestCache,
+  stamp?: string | null,
+): Promise<ArrayBuffer> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`加载 ${file} 超时，请检查网络后重试`))
+      controller?.abort()
+    }, 20_000)
+  })
+  const download = async () => {
+    const useStamp = stamp && globalThis.navigator?.serviceWorker?.controller
+    const res = await fetch(url, {
+      signal: controller?.signal,
+      ...(cacheMode ? { cache: cacheMode } : {}),
+      ...(useStamp ? { headers: { 'X-LearnLoop-Data-Stamp': stamp } } : {}),
+    })
+    if (!res.ok) throw new Error(`无法加载 ${file}（HTTP ${res.status}）`)
+    return await res.arrayBuffer()
   }
-  return res.arrayBuffer()
+  try {
+    return await Promise.race([download(), deadline])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 async function readFromDataCache(url: string, stamp: string | null): Promise<ArrayBuffer | null> {
@@ -294,6 +310,16 @@ async function deleteFromDataCache(url: string, stamp: string | null): Promise<v
   const baseUrl = globalThis.document?.baseURI ?? globalThis.location?.href
   const fullUrl = baseUrl ? new URL(url, baseUrl).href : url
 
+  const controller = globalThis.navigator?.serviceWorker?.controller
+  if (controller) {
+    try {
+      if (stamp) controller.postMessage({ type: 'EVICT_DATA_CACHE', url: fullUrl, stamp })
+    } catch {
+      // Best-effort SW eviction notification.
+    }
+    return
+  }
+
   if (stamp && typeof caches !== 'undefined' && typeof caches.open === 'function' && baseUrl) {
     try {
       const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
@@ -301,15 +327,6 @@ async function deleteFromDataCache(url: string, stamp: string | null): Promise<v
     } catch {
       // Best-effort eviction
     }
-  }
-
-  try {
-    const controller = typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : undefined
-    if (controller && typeof controller.postMessage === 'function') {
-      controller.postMessage({ type: 'EVICT_DATA_CACHE', url: fullUrl })
-    }
-  } catch {
-    // Best-effort SW eviction notification
   }
 }
 
@@ -356,14 +373,14 @@ export async function loadSubjectPack(file: string, expected?: ManifestSubject):
   const promise = (async () => {
     const url = file.startsWith('./') ? file : `./${file}`
     const cachedBuf = await readFromDataCache(url, capturedStamp)
-    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file))
+    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file, undefined, capturedStamp))
     let reloadedFromNetwork = false
     if (expected?.sha) {
       let actualSha = await computeShortSha256(buffer)
       if (actualSha && actualSha !== expected.sha) {
         // Retry once bypassing stale HTTP/proxy cache before surfacing an integrity error
         try {
-          const freshBuffer = await fetchPackBuffer(url, file, 'reload')
+          const freshBuffer = await fetchPackBuffer(url, file, 'reload', capturedStamp)
           const freshSha = await computeShortSha256(freshBuffer)
           if (!freshSha || freshSha === expected.sha) {
             buffer = freshBuffer
@@ -515,13 +532,13 @@ export async function loadSubjectLecturePack(
   const promise = (async () => {
     const url = file.startsWith('./') ? file : `./${file}`
     const cachedBuf = await readFromDataCache(url, capturedStamp)
-    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file))
+    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file, undefined, capturedStamp))
     let reloadedFromNetwork = false
     if (expected?.sha) {
       let actualSha = await computeShortSha256(buffer)
       if (actualSha && actualSha !== expected.sha) {
         try {
-          const freshBuffer = await fetchPackBuffer(url, file, 'reload')
+          const freshBuffer = await fetchPackBuffer(url, file, 'reload', capturedStamp)
           const freshSha = await computeShortSha256(freshBuffer)
           if (!freshSha || freshSha === expected.sha) {
             buffer = freshBuffer

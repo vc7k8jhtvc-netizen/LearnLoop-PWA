@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, type MutableRef } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState, type MutableRef } from 'preact/hooks'
 import type { SyncableProgress } from '../types'
 import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
 import {
   acknowledgeProgressRevision,
   flushProgressMirrorSync,
+  getProgressResetGeneration,
   hasPendingProgressWrite,
   loadProgress,
   saveProgress,
@@ -37,17 +38,18 @@ export async function persistProgressSnapshot(
     save = saveProgress,
     acknowledge = acknowledgeProgressRevision,
   }: PersistenceCallbacks,
-): Promise<void> {
+): Promise<boolean> {
   try {
     while (isCurrent()) {
       const result = await save(snapshot)
-      if (!isCurrent() || !result.mergedExternal || !result.data) return
+      if (!isCurrent()) return false
+      if (!result.mergedExternal || !result.data) return result.idbSaved || result.localSaved
 
       const merged = mergeProgress(getProgress(), result.data)
       adoptProgress(merged)
       if (canonicalProgressFingerprint(merged) === canonicalProgressFingerprint(result.data)) {
-        acknowledge(result.revision)
-        return
+        if (result.idbSaved) acknowledge(result.revision)
+        return result.idbSaved || result.localSaved
       }
 
       // Another edit arrived during the write. Keep it alongside the recovered records.
@@ -57,7 +59,10 @@ export async function persistProgressSnapshot(
   } catch (error) {
     if (isCurrent()) onError(error)
   }
+  return false
 }
+
+export type ProgressSaveState = 'saved' | 'saving' | 'error'
 
 interface Options {
   progressRef: MutableRef<SyncableProgress>
@@ -80,6 +85,9 @@ export function useProgressPersistence({
 }: Options) {
   const sequenceRef = useRef(0)
   const resetEpochRef = useRef(0)
+  const saveSequenceRef = useRef(0)
+  const pendingSnapshotRef = useRef<SyncableProgress | null>(null)
+  const [saveState, setSaveState] = useState<ProgressSaveState>('saved')
 
   const adoptProgress = useCallback(
     (next: SyncableProgress) => {
@@ -98,15 +106,21 @@ export function useProgressPersistence({
   )
 
   const persist = useCallback(
-    (snapshot: SyncableProgress) => {
+    async (snapshot: SyncableProgress) => {
       const resetEpoch = resetEpochRef.current
-      return persistProgressSnapshot(snapshot, {
+      const sequence = ++saveSequenceRef.current
+      pendingSnapshotRef.current = snapshot
+      setSaveState('saving')
+      const saved = await persistProgressSnapshot(snapshot, {
         isCurrent: () => resetEpochRef.current === resetEpoch,
         getProgress: () => progressRef.current,
         adoptProgress: adoptMergedProgress,
         onReconciled: onLocalMutation,
         onError: onSaveError,
       })
+      if (resetEpochRef.current !== resetEpoch || saveSequenceRef.current !== sequence) return
+      if (saved) pendingSnapshotRef.current = null
+      setSaveState(pendingSnapshotRef.current ? 'error' : 'saved')
     },
     [adoptMergedProgress, onLocalMutation, onSaveError, progressRef],
   )
@@ -116,14 +130,25 @@ export function useProgressPersistence({
       const sequence = ++sequenceRef.current
       if (kind === 'reset') {
         resetEpochRef.current += 1
+        pendingSnapshotRef.current = null
+        setSaveState('saved')
         adoptProgress(createEmptyProgress())
         onReset()
         return
       }
 
+      const generation = getProgressResetGeneration()
       void loadProgress()
         .then((external) => {
           if (sequenceRef.current !== sequence) return
+          if (getProgressResetGeneration() !== generation) {
+            resetEpochRef.current += 1
+            pendingSnapshotRef.current = null
+            setSaveState('saved')
+            adoptProgress(external)
+            onReset()
+            return
+          }
           const merged = mergeProgress(progressRef.current, external)
           adoptMergedProgress(merged)
           if (canonicalProgressFingerprint(merged) !== canonicalProgressFingerprint(external)) {
@@ -141,10 +166,15 @@ export function useProgressPersistence({
 
   useEffect(() => {
     const flushOnHide = () => {
-      if (hydratedRef.current && hasPendingProgressWrite()) flushProgressMirrorSync(progressRef.current)
+      if (!hydratedRef.current || (!pendingSnapshotRef.current && !hasPendingProgressWrite())) return
+      if (flushProgressMirrorSync(progressRef.current)) {
+        pendingSnapshotRef.current = null
+        setSaveState('saved')
+      }
     }
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') flushOnHide()
+      else if (pendingSnapshotRef.current && !hasPendingProgressWrite()) void persist(progressRef.current)
     }
     window.addEventListener('pagehide', flushOnHide)
     document.addEventListener('visibilitychange', handleVisibility)
@@ -152,7 +182,7 @@ export function useProgressPersistence({
       window.removeEventListener('pagehide', flushOnHide)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [hydratedRef, progressRef])
+  }, [hydratedRef, persist, progressRef])
 
   const commitProgress = useCallback(
     (updater: (previous: SyncableProgress) => SyncableProgress, options?: CommitOptions) => {
@@ -165,5 +195,5 @@ export function useProgressPersistence({
     [adoptProgress, onLocalMutation, persist, progressRef],
   )
 
-  return { commitProgress, sequenceRef }
+  return { commitProgress, sequenceRef, saveState }
 }

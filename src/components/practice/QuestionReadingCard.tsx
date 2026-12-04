@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { DisplayedOption } from '../../lib/shuffle'
+import type { OptionTap } from '../../hooks/useProgressActions'
 import type { ActiveRun, CanonicalQuestionStat, Question } from '../../types'
 import {
   AlertTriangleIcon,
@@ -38,8 +39,8 @@ interface Props {
   hasToggleAutoAdvance: boolean
   onToggleFlag: () => void
   onToggleStar: () => void
-  onToggleOption: (optionId: string) => void
-  onToggleExclude: (optionId: string, override?: { restoreSelected: string[]; targetExcluded: boolean }) => void
+  onToggleOption: (optionId: string) => OptionTap | undefined
+  onToggleExclude: (optionId: string, tap?: OptionTap) => void
   onCheckCurrentInStudyMode: () => void
   onToggleAutoAdvance?: () => void
   onGoToIndex: (index: number) => void

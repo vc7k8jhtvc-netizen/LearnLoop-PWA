@@ -19,6 +19,7 @@ export interface UseHorizontalSwipeOptions {
   targetRef: RefObject<HTMLElement>
   enabled: boolean
   blocked: boolean
+  contextKey: string
   onSwipeNext: () => void
   onSwipePrev: () => void
 }
@@ -31,11 +32,14 @@ export function useHorizontalSwipe({
   targetRef,
   enabled,
   blocked,
+  contextKey,
   onSwipeNext,
   onSwipePrev,
 }: UseHorizontalSwipeOptions): void {
   const blockedRef = useRef(blocked)
   blockedRef.current = blocked
+  const contextRef = useRef(contextKey)
+  contextRef.current = contextKey
   const onNextRef = useRef(onSwipeNext)
   onNextRef.current = onSwipeNext
   const onPrevRef = useRef(onSwipePrev)
@@ -44,6 +48,7 @@ export function useHorizontalSwipe({
     x: number
     y: number
     time: number
+    contextKey: string
     lock: 'horizontal' | 'vertical' | null
   } | null>(null)
 
@@ -53,6 +58,7 @@ export function useHorizontalSwipe({
     if (!pane) return
 
     const onTouchStart = (e: TouchEvent) => {
+      stateRef.current = null
       if (blockedRef.current || e.touches.length !== 1) {
         stateRef.current = null
         return
@@ -74,6 +80,7 @@ export function useHorizontalSwipe({
         x: e.touches[0].clientX,
         y: e.touches[0].clientY,
         time: performance.now(),
+        contextKey: contextRef.current,
         lock: null,
       }
     }
@@ -97,7 +104,7 @@ export function useHorizontalSwipe({
     const onTouchEnd = (e: TouchEvent) => {
       const st = stateRef.current
       stateRef.current = null
-      if (!st || st.lock === 'vertical' || blockedRef.current) return
+      if (!st || st.contextKey !== contextRef.current || st.lock === 'vertical' || blockedRef.current) return
       if ((window.visualViewport?.scale ?? 1) > 1.05) return
       if (window.getSelection?.()?.toString().trim()) return
       const touch = e.changedTouches[0]

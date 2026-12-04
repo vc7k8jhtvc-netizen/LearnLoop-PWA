@@ -116,6 +116,19 @@ function run(id: string, settledAt: number, items: SettledItem[]): SettledRun {
 }
 
 describe('knowledge-point adaptive scheduling', () => {
+  it('ignores a date outside the Beijing calendar and refreshes weak items after a day', () => {
+    const p = pack([question(1, [10]), question(2, [10])], [kp(10)])
+    const now = BASE + 1
+    const settledRuns = {
+      wrong: run('wrong', BASE, [item(1, false)]),
+      invalid: run('invalid', 8_640_000_000_000_000, [item(2, true)]),
+    }
+    const stats = buildKnowledgePointAdaptiveStats(p, { settledRuns }, now)
+    expect(stats.get(10)?.attemptCount).toBe(1)
+    expect(stats.get(10)?.status).toBe('weak')
+    expect(findNextAdaptiveRefreshAt(stats, now)).toBe(BASE + DAY)
+  })
+
   it('assigns one primary KP, prevents same-wrong-question bypass, and rotates small KPs on cross-day review', () => {
     const q1 = question(1, [10, 11])
     const q2 = question(2, [11])

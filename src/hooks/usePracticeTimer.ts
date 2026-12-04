@@ -16,9 +16,7 @@ const CHECKPOINT_INTERVAL_MS = 60_000
 const MAX_TICK_DELTA_MS = 30_000
 
 function monotonicNow(): number {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : monotonicNow()
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()
 }
 
 /**
@@ -205,6 +203,9 @@ export function usePracticeTimer({
 
     document.addEventListener('visibilitychange', onVisibility, true)
     window.addEventListener('pagehide', pauseAndPersist, true)
+    window.addEventListener('pageshow', onVisibility, true)
+    document.addEventListener('freeze', pauseAndPersist, true)
+    document.addEventListener('resume', onVisibility, true)
 
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
@@ -227,6 +228,9 @@ export function usePracticeTimer({
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility, true)
       window.removeEventListener('pagehide', pauseAndPersist, true)
+      window.removeEventListener('pageshow', onVisibility, true)
+      document.removeEventListener('freeze', pauseAndPersist, true)
+      document.removeEventListener('resume', onVisibility, true)
       pauseAndPersist()
     }
   }, [runId, isSettled, hasLimit, limitMs, readLiveElapsedMs])

@@ -1,74 +1,11 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { splitHighlightSegments } from '../lib/search'
-import { resolveStructuredTable, splitMaskableTableCell } from '../lib/tableMask'
+import { parseExplanationBlocks, resolveStructuredTable, splitMaskableTableCell } from '../lib/tableMask'
 import type { LectureTableData } from '../types'
 import { ImageLightbox } from './ImageLightbox'
 
-interface TableBlock {
-  kind: 'table'
-  headers: string[]
-  rows: string[][]
-}
-
-interface TextBlock {
-  kind: 'text'
-  text: string
-}
-
-type ExplanationBlock = TableBlock | TextBlock
-
-function parsePipeRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
-  return trimmed.split('|').map((cell) => cell.trim())
-}
-
-function isSeparatorRow(line: string): boolean {
-  const trimmed = line.trim()
-  if (!trimmed.includes('|') || !trimmed.includes('-')) return false
-  const cells = parsePipeRow(trimmed)
-  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c))
-}
-
-export function parseExplanationBlocks(text: string): ExplanationBlock[] {
-  const lines = text.split(/\r?\n/)
-  const blocks: ExplanationBlock[] = []
-  let textBuf: string[] = []
-
-  const flushText = () => {
-    const joined = textBuf.join('\n').trim()
-    if (joined) {
-      blocks.push({ kind: 'text', text: joined })
-    }
-    textBuf = []
-  }
-
-  let i = 0
-  while (i < lines.length) {
-    const line = lines[i]
-    const nextLine = lines[i + 1]
-    if (line.trim().includes('|') && nextLine !== undefined && isSeparatorRow(nextLine)) {
-      flushText()
-      const headers = parsePipeRow(line)
-      i += 2
-      const rows: string[][] = []
-      while (i < lines.length && lines[i].trim().includes('|')) {
-        const row = parsePipeRow(lines[i])
-        while (row.length < headers.length) row.push('')
-        rows.push(row.slice(0, Math.max(headers.length, row.length)))
-        i += 1
-      }
-      blocks.push({ kind: 'table', headers, rows })
-      continue
-    }
-    textBuf.push(line)
-    i += 1
-  }
-
-  flushText()
-  return blocks.length > 0 ? blocks : [{ kind: 'text', text }]
-}
-
+export { parseExplanationBlocks }
 function renderHighlightedContent(value: string, highlightTokens?: readonly string[]) {
   if (!highlightTokens || highlightTokens.length === 0 || !value) {
     return value

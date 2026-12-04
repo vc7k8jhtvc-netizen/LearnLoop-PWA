@@ -1,6 +1,6 @@
 import type { LocalSettings } from '../types'
 import { HISTORY_ARCHIVE_FORMAT } from './historyArchive'
-import { isEnvelope, unwrapEnvelope } from './idbClient'
+import { getResetGeneration, isEnvelope, unwrapEnvelope } from './idbClient'
 import { type SanitizeReport, canonicalProgressFingerprint, mergeProgress, sanitizeProgressWithReport } from './merge'
 
 function createSafeJsonReplacer(): (this: unknown, key: string, value: unknown) => unknown {
@@ -62,7 +62,12 @@ export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
     return sanitizeProgressWithReport(raw)
   }
   if (raw.format === 'learnloop-recovery-snapshot' || 'idbProgress' in raw || 'localProgress' in raw) {
-    const candidates: Array<{ report: SanitizeReport; revision: number; savedAt: number }> = []
+    const candidates: Array<{
+      report: SanitizeReport
+      revision: number
+      savedAt: number
+      generation?: string
+    }> = []
     let hasNonEmptySlot = false
     let firstError: unknown = null
 
@@ -82,6 +87,7 @@ export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
           report,
           revision: unwrapped.revision,
           savedAt: unwrapped.savedAt,
+          generation: getResetGeneration(unwrapped.resetGeneration),
         })
       } catch (err) {
         if (!firstError) firstError = err
@@ -98,6 +104,7 @@ export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
       return candidates[0].report
     }
     candidates.sort((a, b) => {
+      if (a.generation !== b.generation) return (a.generation ?? '') > (b.generation ?? '') ? -1 : 1
       if (a.revision !== b.revision) return b.revision - a.revision
       if (a.report.progress.updatedAt !== b.report.progress.updatedAt) {
         return b.report.progress.updatedAt - a.report.progress.updatedAt
@@ -106,7 +113,7 @@ export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
     })
     const [winner, other] = candidates
     if (
-      winner.revision === other.revision &&
+      winner.generation === other.generation &&
       canonicalProgressFingerprint(winner.report.progress) !== canonicalProgressFingerprint(other.report.progress)
     ) {
       return {

@@ -28,6 +28,31 @@ describe('AutoSyncScheduler', () => {
     vi.setSystemTime(new Date('2026-11-30T09:00:00Z'))
   }
 
+  it('retries a clean startup pull and honors a long server limit across submit and reconnect', () => {
+    useFakeClock()
+    const onTrigger = vi.fn()
+    const scheduler = new AutoSyncScheduler({ isEnabled: () => true, isOnline: () => true, onTrigger })
+    try {
+      scheduler.onSyncStarted()
+      scheduler.onSyncFailed()
+      vi.advanceTimersByTime(AUTO_SYNC_MIN_BACKOFF_MS)
+      expect(onTrigger).toHaveBeenCalledTimes(1)
+
+      scheduler.onSyncStarted()
+      const retryAfterMs = 2 * AUTO_SYNC_MAX_BACKOFF_MS
+      scheduler.onSyncFailed({ retryAfterMs })
+      scheduler.onLocalProgressChanged({ urgent: true, reason: 'submit' })
+      scheduler.onOnline()
+      vi.advanceTimersByTime(retryAfterMs - 1)
+      expect(onTrigger).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1)
+      expect(onTrigger).toHaveBeenCalledTimes(2)
+    } finally {
+      scheduler.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('triggers startup sync only when enabled and online', () => {
     useFakeClock()
     let enabled = false
@@ -673,7 +698,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     }
   })
 
-  it('forwards clearOptions and preserves queued clearOptions across in-flight syncs', async () => {
+  it('honors a clear registered during an in-flight sync', async () => {
     let progress = makeNoteProgress(1, '待清笔记', 100)
     const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
@@ -714,9 +739,8 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     await Promise.resolve()
 
     // Trigger clear sync while firstSync is in-flight
-    const queuedClear = controller.runSync(false, false, 0, undefined, {
-      clearOptions: { includeNotes: true, includeStarred: false },
-    })
+    await controller.registerPendingCloudClear({ includeNotes: true }, 5000)
+    const queuedClear = controller.runSync(false)
 
     firstDeferred.resolve({
       progress,
@@ -729,6 +753,43 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
 
     expect(seenClearOptions).toEqual([undefined, { includeNotes: true }])
     expect(progress.questionNotes['1']?.text).toBe('')
+  })
+
+  it('keeps the original clear target when saved settings change before registration completes', async () => {
+    let settings = { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'RepoA' }
+    const persistence = createDeferred<void>()
+    const seen: Array<[string, ClearProgressOptions | undefined]> = []
+    let progress = createEmptyProgress()
+    const controller = new CloudSyncController({
+      getProgress: () => progress,
+      setProgress: (next) => {
+        progress = next
+      },
+      getSettings: () => settings,
+      getCredentials: () => ({ githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }),
+      persistLastSyncedAt: () => true,
+      reconcileActiveRouteAfterMerge: () => {},
+      notify: () => {},
+      savePendingCloudClearFn: () => persistence.promise,
+      saveProgressFn: async () => undefined,
+      syncWithGitHubFn: async (local, currentSettings, _creds, opts) => {
+        seen.push([currentSettings.githubRepo, opts?.clearOptions])
+        return { progress: local, pulled: false, pushed: false, syncedAt: 6000, summary: 'ok' }
+      },
+    })
+
+    const registration = controller.registerPendingCloudClear({ includeNotes: true }, 5000)
+    settings = { ...settings, githubRepo: 'RepoB' }
+    controller.onSyncConfigChanged(true)
+    persistence.resolve(undefined)
+    expect((await registration).target.repo).toBe('RepoA')
+    await controller.runSync(false)
+    expect(seen).toEqual([['RepoB', undefined]])
+
+    settings = { ...settings, githubRepo: 'RepoA' }
+    controller.onSyncConfigChanged(true)
+    await controller.runSync(false)
+    expect(seen[1]).toEqual(['RepoA', { includeNotes: true }])
   })
 
   it('persists offline clear intent across reloads and wipes remote-only records on reconnect without resurrection (P1)', async () => {

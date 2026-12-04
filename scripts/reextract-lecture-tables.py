@@ -21,8 +21,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
+import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -440,13 +444,44 @@ def merge_extracted_tables(tables: list[ExtractedTable]) -> ExtractedTable:
     )
 
 
-def match_and_update_lecture_pack(pack_path: Path, pdf_path: Path, dry_run: bool = False) -> dict[str, int]:
+def caption_id(text: str) -> str:
+    match = CAPTION_RE.match(unicodedata.normalize("NFKC", text).strip())
+    return re.sub(r"\s+", "", match[0]).replace("—", "-") if match else ""
+
+
+def column_count(table: ExtractedTable) -> int:
+    return max(sum(int(c.get("colSpan", 1)) for c in r["cells"]) for r in table.table_data["rows"])
+
+
+def first_row(table: ExtractedTable) -> tuple[str, ...]:
+    return tuple(normalize_for_similarity(c["text"]) for c in table.table_data["rows"][0]["cells"])
+
+
+def is_continuation(
+    first: ExtractedTable, next_table: ExtractedTable, heights: dict[int, float], target: str
+) -> bool:
+    if first.bbox[3] < heights[first.page] * 0.75 or next_table.bbox[1] > heights[next_table.page] * 0.20:
+        return False
+    if column_count(first) != column_count(next_table):
+        return False
+    first_caption, next_caption = caption_id(first.caption), caption_id(next_table.caption)
+    if next_caption and first_caption != next_caption:
+        return False
+    if not next_caption and (not any(first_row(first)) or first_row(first) != first_row(next_table)):
+        return False
+    continuation = normalize_for_similarity(next_table.plain_text)
+    return token_overlap_score(target, continuation) >= 0.55
+
+
+def prepare_lecture_pack(code: str, pack_path: Path, pdf_path: Path) -> tuple[dict[str, int], str]:
     try:
         import pdfplumber  # type: ignore
     except ImportError as exc:
         raise SystemExit("缺少依赖 pdfplumber，请先执行: pip install pdfplumber") from exc
 
-    pack = json.loads(pack_path.read_text(encoding="utf-8"))
+    pack = json.loads(pack_path.read_text(encoding="utf-8-sig"))
+    if pack.get("schemaVersion") != 1 or pack.get("subjectCode") != code:
+        raise ValueError(f"{pack_path}: 讲义科目或版本不符")
     table_blocks: list[tuple[int, str, dict[str, Any]]] = []
     pages_needed: set[int] = set()
     for lec in pack["lectures"]:
@@ -460,11 +495,24 @@ def match_and_update_lecture_pack(pack_path: Path, pdf_path: Path, dry_run: bool
                             pages_needed.add(p + dp)
 
     extracted_by_page: dict[int, list[ExtractedTable]] = {}
+    heights: dict[int, float] = {}
     with pdfplumber.open(str(pdf_path)) as pdf:
         total_pages = len(pdf.pages)
+        expected_subject = "消防安全技术实务" if code == "fire_technical" else "消防安全技术综合能力"
+        cover = " ".join(
+            [str((pdf.metadata or {}).get("Title", ""))]
+            + [(page.extract_text() or "") for page in pdf.pages[:6]]
+        )
+        cover = re.sub(r"\s+", "", unicodedata.normalize("NFKC", cover))
+        if expected_subject not in cover or "2026" not in cover:
+            raise ValueError(f"{pdf_path}: PDF 封面或元数据中未确认 2026 年《{expected_subject}》")
+        if not table_blocks or any(not 1 <= int(blk["page"]) <= total_pages for _, _, blk in table_blocks):
+            raise ValueError(f"{pdf_path}: PDF 页码与讲义表格不符")
         for pno in sorted(pages_needed):
             if 1 <= pno <= total_pages:
-                extracted_by_page[pno] = extract_page_tables(pdf.pages[pno - 1], pno)
+                page = pdf.pages[pno - 1]
+                heights[pno] = page.height
+                extracted_by_page[pno] = sorted(extract_page_tables(page, pno), key=lambda table: table.bbox[1])
 
     used: set[tuple[int, int]] = set()
     matched = 0
@@ -474,9 +522,8 @@ def match_and_update_lecture_pack(pack_path: Path, pdf_path: Path, dry_run: bool
     for kp_id, sec_id, blk in table_blocks:
         pno = int(blk["page"])
         target_norm = normalize_for_similarity(blk["text"])
-        best_score = 0.0
-        best_key: tuple[int, int] | None = None
-        best_ext: ExtractedTable | None = None
+        expected_caption = caption_id((blk.get("table") or {}).get("caption", "")) or caption_id(blk["text"])
+        candidates: list[tuple[float, tuple[int, int], ExtractedTable]] = []
 
         for cand_page in (pno, pno + 1, pno - 1):
             for idx, ext in enumerate(extracted_by_page.get(cand_page, [])):
@@ -485,47 +532,78 @@ def match_and_update_lecture_pack(pack_path: Path, pdf_path: Path, dry_run: bool
                 cand_norm = normalize_for_similarity(ext.plain_text)
                 if not cand_norm:
                     continue
+                if expected_caption and caption_id(ext.caption) != expected_caption:
+                    continue
                 score = token_overlap_score(target_norm, cand_norm)
                 if cand_page == pno:
                     score += 0.05
-                if score > best_score:
-                    best_score = score
-                    best_key = (cand_page, idx)
-                    best_ext = ext
+                candidates.append((score, (cand_page, idx), ext))
 
-        if best_ext is not None and best_key is not None and best_score >= 0.42:
-            used.add(best_key)
-            # Check if this table continues onto the top of the next page and overlaps with target_norm
-            chosen = [best_ext]
-            next_p = best_key[0] + 1
-            if len(target_norm) > len(normalize_for_similarity(best_ext.plain_text)) * 1.25:
-                next_list = extracted_by_page.get(next_p, [])
-                if next_list and (next_p, 0) not in used:
-                    cont_norm = normalize_for_similarity(next_list[0].plain_text)
-                    if cont_norm and token_overlap_score(target_norm, cont_norm) >= 0.55:
-                        used.add((next_p, 0))
-                        chosen.append(next_list[0])
-            final_ext = merge_extracted_tables(chosen)
-            blk["table"] = final_ext.table_data
-            blk["text"] = final_ext.markdown
-            matched += 1
-            for r in final_ext.table_data["rows"]:
-                for c in r["cells"]:
-                    if LEADING_PUNCT_RE.match(c["text"]) or DOUBLE_SEMICOLON_RE.search(c["text"]):
-                        quality_warnings += 1
-        else:
+        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+        best_score = candidates[0][0] if candidates else 0
+        ambiguous = len(candidates) > 1 and best_score - candidates[1][0] < 0.08
+        if best_score < (0.55 if expected_caption else 0.68) or ambiguous:
             unmatched += 1
-            print(f"[WARN] 未匹配表格: kpId={kp_id} sec={sec_id} page=P{pno} best_score={best_score:.2f}")
+            print(f"[WARN] 保留原表: kpId={kp_id} sec={sec_id} page=P{pno} best_score={best_score:.2f}")
+            continue
 
-    if not dry_run:
-        pack_path.write_text(json.dumps(pack, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        _, best_key, best_ext = candidates[0]
+        chosen = [best_ext]
+        keys = [best_key]
+        next_p = best_key[0] + 1
+        if len(target_norm) > len(normalize_for_similarity(best_ext.plain_text)) * 1.25:
+            next_list = extracted_by_page.get(next_p, [])
+            if not next_list or (next_p, 0) in used or not is_continuation(best_ext, next_list[0], heights, target_norm):
+                unmatched += 1
+                print(f"[WARN] 续表无法确认，保留原表: kpId={kp_id} sec={sec_id} page=P{pno}")
+                continue
+            keys.append((next_p, 0))
+            chosen.append(next_list[0])
+        used.update(keys)
+        final_ext = merge_extracted_tables(chosen)
+        blk["table"] = final_ext.table_data
+        blk["text"] = final_ext.markdown
+        matched += 1
+        for r in final_ext.table_data["rows"]:
+            for c in r["cells"]:
+                if LEADING_PUNCT_RE.match(c["text"]) or DOUBLE_SEMICOLON_RE.search(c["text"]):
+                    quality_warnings += 1
 
     return {
         "total": len(table_blocks),
         "matched": matched,
         "unmatched": unmatched,
         "quality_warnings": quality_warnings,
-    }
+    }, json.dumps(pack, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+
+
+def replace_prepared_packs(replacements: list[tuple[Path, str]]) -> None:
+    staged: list[tuple[Path, Path, Path]] = []
+    replaced: list[tuple[Path, Path]] = []
+    retained: set[Path] = set()
+    try:
+        for target, content in replacements:
+            directory = Path(tempfile.mkdtemp(prefix=".learnloop-", dir=target.parent))
+            backup = directory / "original"
+            replacement = directory / "replacement"
+            staged.append((target, backup, replacement))
+            shutil.copy2(target, backup)
+            replacement.write_text(content, encoding="utf-8", newline="\n")
+        for target, backup, replacement in staged:
+            os.replace(replacement, target)
+            replaced.append((target, backup))
+    except BaseException:
+        for target, backup in reversed(replaced):
+            try:
+                os.replace(backup, target)
+            except OSError as error:
+                retained.add(backup.parent)
+                print(f"[ERROR] 恢复 {target} 失败，请从 {backup} 恢复: {error}", file=sys.stderr)
+        raise
+    finally:
+        for _, backup, _ in staged:
+            if backup.parent not in retained:
+                shutil.rmtree(backup.parent)
 
 
 def main() -> int:
@@ -545,18 +623,28 @@ def main() -> int:
     if args.comprehensive_pdf:
         jobs.append(("fire_comprehensive", args.data_dir / "fire_comprehensive_lectures.json", args.comprehensive_pdf))
 
-    for code, pack_path, pdf_path in jobs:
+    for _, pack_path, pdf_path in jobs:
         if not pdf_path.is_file():
             print(f"[ERROR] 未找到 PDF 文件: {pdf_path}", file=sys.stderr)
             return 1
         if not pack_path.is_file():
             print(f"[ERROR] 未找到讲义包文件: {pack_path}", file=sys.stderr)
             return 1
-        stats = match_and_update_lecture_pack(pack_path, pdf_path, dry_run=args.dry_run)
+    replacements = []
+    for code, pack_path, pdf_path in jobs:
+        try:
+            stats, content = prepare_lecture_pack(code, pack_path, pdf_path)
+        except Exception as error:
+            print(f"[ERROR] {pack_path} ← {pdf_path}: {error}", file=sys.stderr)
+            return 1
+        if stats["matched"]:
+            replacements.append((pack_path, content))
         print(
             f"[{code}] 共 {stats['total']} 张表：成功重抽 {stats['matched']} 张，未匹配 {stats['unmatched']} 张，质量告警 {stats['quality_warnings']} 处"
             + (" (dry-run)" if args.dry_run else "")
         )
+    if not args.dry_run:
+        replace_prepared_packs(replacements)
     return 0
 
 

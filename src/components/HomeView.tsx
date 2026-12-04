@@ -144,24 +144,25 @@ export function HomeView({
     }
   }, [eligibleQuestions, stats])
 
+  const { settledRuns } = progress
   const adaptiveStats = useMemo(
     () =>
       pack
-        ? buildKnowledgePointAdaptiveStats(pack, progress, adaptiveNowMs)
+        ? buildKnowledgePointAdaptiveStats(pack, { settledRuns }, adaptiveNowMs)
         : new Map<number, KnowledgePointAdaptiveStat>(),
-    [pack, progress, adaptiveNowMs],
+    [pack, settledRuns, adaptiveNowMs],
   )
 
   const adaptiveReview = useMemo(
     () =>
       pack
-        ? selectAdaptiveReviewQuestions(pack, progress, eligibleQuestions, {
+        ? selectAdaptiveReviewQuestions(pack, { settledRuns }, eligibleQuestions, {
             limit: 15,
             nowMs: adaptiveNowMs,
             stats: adaptiveStats,
           })
         : EMPTY_ADAPTIVE_REVIEW,
-    [pack, progress, eligibleQuestions, adaptiveStats, adaptiveNowMs],
+    [pack, settledRuns, eligibleQuestions, adaptiveStats, adaptiveNowMs],
   )
 
   const nextAdaptiveRefreshAt = useMemo(

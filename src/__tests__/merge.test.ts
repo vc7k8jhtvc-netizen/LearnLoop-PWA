@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  abandonActiveRun,
   canonicalProgressFingerprint,
   clearProgressRecords,
   cloneProgress,
@@ -152,6 +153,17 @@ describe('mergeProgress', () => {
     expect(merged.activeRuns.r1).toBeUndefined()
     expect(merged.settledRuns.r1).toBeDefined()
     expect(merged.activeRuns.rDeleted).toBeUndefined()
+
+    const abandoned = abandonActiveRun(local, 'r1', 350)
+    const reloaded = sanitizeProgressWithReport(abandoned).progress
+    // Older clients already round-trip true values in appliedCloudClears.
+    const olderClientBackup = { ...local, appliedCloudClears: reloaded.appliedCloudClears }
+    expect(reloaded.deletedRunIds.r1).toBeUndefined()
+    expect(sanitizeProgressWithReport(olderClientBackup).progress.activeRuns.r1).toBeUndefined()
+    expect(mergeProgress(local, reloaded).activeRuns.r1).toBeUndefined()
+    expect(mergeProgress(reloaded, remote).settledRuns.r1).toEqual(remote.settledRuns.r1)
+    expect(mergeProgress(remote, reloaded).settledRuns.r1).toEqual(remote.settledRuns.r1)
+    expect(mergeProgress(remote, { ...reloaded, deletedRunIds: { r1: 400 } }).settledRuns.r1).toBeUndefined()
   })
 
   it('is strictly commutative even when timestamps match exactly with differing content', () => {

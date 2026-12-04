@@ -67,6 +67,8 @@ export class AutoSyncScheduler {
   private lastPushAt = 0
   private consecutiveFailures = 0
   private backoffUntil = 0
+  private serverRetryUntil = 0
+  private retryPending = false
   private debounceTimer: number | null = null
   private maxWaitTimer: number | null = null
   private immediateTimer: number | null = null
@@ -107,6 +109,10 @@ export class AutoSyncScheduler {
   private fireTrigger(trigger: AutoSyncTrigger): void {
     if (this.disposed || this.permanentError) return
     if (!this.isEnabled() || !this.isOnline()) return
+    if (this.getServerRetryDelay() > 0) {
+      this.ensureBackoffRetryTimer(this.now())
+      return
+    }
     this.clearAllTimers()
     this.onTrigger(trigger)
   }
@@ -123,13 +129,13 @@ export class AutoSyncScheduler {
     if (
       this.backoffRetryTimer !== null ||
       this.permanentError ||
-      !this.dirty ||
+      (!this.dirty && !this.retryPending) ||
       !this.isEnabled() ||
       !this.isOnline()
     ) {
       return
     }
-    const delay = Math.max(0, this.backoffUntil - t)
+    const delay = Math.min(2_147_483_647, Math.max(0, this.backoffUntil - t, this.serverRetryUntil - t))
     this.backoffRetryTimer = this.setTimer(() => {
       this.backoffRetryTimer = null
       this.fireTrigger('edit_debounced')
@@ -167,7 +173,10 @@ export class AutoSyncScheduler {
 
   onStartup(): void {
     if (this.disposed || this.permanentError || !this.isEnabled() || !this.isOnline()) return
-    if (this.now() < this.backoffUntil) return
+    if (this.now() < this.backoffUntil) {
+      this.ensureBackoffRetryTimer(this.now())
+      return
+    }
     this.clearAllTimers()
     this.scheduleImmediate('startup')
   }
@@ -226,7 +235,7 @@ export class AutoSyncScheduler {
     if (this.disposed || this.permanentError || !this.isEnabled() || !this.isOnline()) return
     const t = this.now()
     if (t < this.backoffUntil) {
-      if (this.dirty) {
+      if (this.dirty || this.retryPending) {
         this.ensureBackoffRetryTimer(t)
       }
       return
@@ -240,11 +249,20 @@ export class AutoSyncScheduler {
   onOnline(): void {
     if (this.disposed || this.permanentError) return
     this.consecutiveFailures = 0
-    this.backoffUntil = 0
+    this.backoffUntil = this.serverRetryUntil
     this.clearTimerField('backoffRetryTimer')
     if (!this.isEnabled()) return
     const t = this.now()
-    if (this.dirty || this.lastSuccessAt === 0 || t - this.lastSuccessAt >= this.foregroundCooldownMs) {
+    if (this.getServerRetryDelay() > 0) {
+      this.ensureBackoffRetryTimer(t)
+      return
+    }
+    if (
+      this.dirty ||
+      this.retryPending ||
+      this.lastSuccessAt === 0 ||
+      t - this.lastSuccessAt >= this.foregroundCooldownMs
+    ) {
       this.clearAllTimers()
       this.scheduleImmediate('online_reconnect')
     }
@@ -268,6 +286,8 @@ export class AutoSyncScheduler {
     }
     this.consecutiveFailures = 0
     this.backoffUntil = 0
+    this.serverRetryUntil = 0
+    this.retryPending = false
     this.dirty = info.stillDirty
     this.firstDirtyAt = info.stillDirty ? t : null
 
@@ -289,6 +309,7 @@ export class AutoSyncScheduler {
       const expDelay = Math.min(this.maxErrorBackoffMs, this.minErrorBackoffMs * 2 ** exp)
       this.backoffUntil = t + expDelay
       this.permanentError = true
+      this.retryPending = false
       return
     }
 
@@ -300,21 +321,15 @@ export class AutoSyncScheduler {
     }
 
     const t = this.now()
+    this.retryPending = true
     this.consecutiveFailures += 1
     const exp = Math.min(30, this.consecutiveFailures - 1)
     const expDelay = Math.min(this.maxErrorBackoffMs, this.minErrorBackoffMs * 2 ** exp)
-    const backoffDelay =
-      typeof info.retryAfterMs === 'number' && Number.isFinite(info.retryAfterMs)
-        ? Math.min(this.maxErrorBackoffMs, Math.max(expDelay, info.retryAfterMs))
-        : expDelay
-    this.backoffUntil = t + backoffDelay
-
-    if (this.dirty && this.isEnabled() && this.isOnline()) {
-      this.backoffRetryTimer = this.setTimer(() => {
-        this.backoffRetryTimer = null
-        this.fireTrigger('edit_debounced')
-      }, backoffDelay)
+    if (typeof info.retryAfterMs === 'number' && Number.isFinite(info.retryAfterMs) && info.retryAfterMs > 0) {
+      this.serverRetryUntil = Math.max(this.serverRetryUntil, t + info.retryAfterMs)
     }
+    this.backoffUntil = t + expDelay
+    this.ensureBackoffRetryTimer(t)
   }
 
   onSyncCancelled(info: { keepDirty?: boolean; reschedule?: boolean } = {}): void {
@@ -341,13 +356,15 @@ export class AutoSyncScheduler {
     if (this.disposed) return
     this.permanentError = false
     this.consecutiveFailures = 0
-    this.backoffUntil = 0
+    this.backoffUntil = this.serverRetryUntil
     this.clearTimerField('backoffRetryTimer')
     if (!this.isEnabled()) {
       this.clearAllTimers()
       return
     }
-    if (this.dirty && this.isOnline()) {
+    if (this.getServerRetryDelay() > 0) {
+      this.ensureBackoffRetryTimer(this.now())
+    } else if (this.dirty && this.isOnline()) {
       this.scheduleNonUrgentEdit(this.now())
     }
   }
@@ -370,6 +387,10 @@ export class AutoSyncScheduler {
 
   isDirty(): boolean {
     return this.dirty
+  }
+
+  getServerRetryDelay(): number {
+    return Math.max(0, this.serverRetryUntil - this.now())
   }
 
   dispose(): void {

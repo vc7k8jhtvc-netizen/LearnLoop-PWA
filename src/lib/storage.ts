@@ -8,16 +8,19 @@ import type {
   ThemeMode,
 } from '../types'
 import { formatRecoverySnapshotJson, parseImportedBackupWithReport } from './backupSnapshot'
-import { normalizeSyncPassphrase } from './crypto'
 import {
   STORE_NAME,
   type StorageEnvelope,
+  getResetGeneration,
   hasIndexedDb,
   idbDeleteRaw,
   idbGetRaw,
   idbPutRaw,
+  idbUpdateRaw,
   isIdbUnavailableError,
   readLocalStorageRaw,
+  readLocalStorageString,
+  removeLocalStorageItem,
   resetIdbClientForTests,
   unwrapEnvelope,
   withDbRetry,
@@ -31,12 +34,14 @@ const PROGRESS_KEY = 'progress-v1'
 const SETTINGS_KEY = 'settings-v1'
 const SYNC_CREDS_KEY = 'sync-creds-v1'
 const PENDING_CLOUD_CLEAR_KEY = 'pending-cloud-clear-v1'
+const PENDING_CLOUD_CLEARS_KEY = 'pending-cloud-clears-v2'
 
 export const THEME_LOCAL_KEY = 'learnloop:theme'
 export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
 export const SETTINGS_PREFS_LOCAL_KEY = 'learnloop:prefs-v1'
 const PROGRESS_LOCAL_KEY = `learnloop:${PROGRESS_KEY}`
 export const PENDING_CLOUD_CLEAR_LOCAL_KEY = 'learnloop:pending-cloud-clear-v1'
+const PENDING_CLOUD_CLEAR_LOCAL_PREFIX = 'learnloop:pending-cloud-clear-v2:'
 export const PROGRESS_RESET_SIGNAL_KEY = 'learnloop:progress-reset-at'
 const DELETE_SENTINEL = Symbol('delete')
 const PROGRESS_CHANNEL_NAME = 'learnloop-progress-sync'
@@ -63,6 +68,7 @@ const revisionsByKey = new Map<string, number>()
 let appliedProgressRevision = 0
 let hasAppliedProgressRevision = false
 let progressResetEpoch = 0
+let progressGeneration: string | undefined
 let sharedBroadcastChannel: BroadcastChannel | null = null
 const TAB_INSTANCE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
@@ -87,6 +93,7 @@ export function acknowledgeProgressRevision(revision: number): void {
 interface PendingWrite {
   value: unknown
   epoch: number
+  generation?: string
   resolve: (res: SaveProgressResult) => void
   reject: (err: Error) => void
 }
@@ -124,7 +131,21 @@ function broadcastProgressUpdated(revision: number): void {
 }
 
 function broadcastProgressReset(): void {
-  postProgressChannelMessage({ type: 'progress-reset' })
+  postProgressChannelMessage({ type: 'progress-reset', generation: progressGeneration })
+}
+
+function newestResetGeneration(a?: string, b?: string): string | undefined {
+  return !a || (b && b > a) ? b : a
+}
+
+function readLocalResetGeneration(): string | undefined {
+  return getResetGeneration(readLocalStorageString(PROGRESS_RESET_SIGNAL_KEY))
+}
+
+class ProgressResetError extends Error {
+  constructor() {
+    super('本地进度已在另一个页面重置，已取消旧的待写入任务')
+  }
 }
 
 const pendingWrites = new Map<string, PendingWrite[]>()
@@ -134,6 +155,10 @@ let progressWriteInFlight = false
 /** Returns true when a progress write is queued or currently flushing to IndexedDB/localStorage. */
 export function hasPendingProgressWrite(): boolean {
   return progressWriteInFlight || pendingWrites.has(PROGRESS_KEY)
+}
+
+export function getProgressResetGeneration(): string | undefined {
+  return progressGeneration
 }
 
 function cancelPendingProgressWrites(): void {
@@ -156,7 +181,7 @@ export function subscribeProgressChanges(onExternalChange: (kind: ProgressChange
     try {
       const ch = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
       ch.onmessage = (event: MessageEvent) => {
-        const msg = event.data as { type?: string; revision?: number; senderId?: string } | null
+        const msg = event.data as { type?: string; revision?: number; senderId?: string; generation?: string } | null
         if (!msg || msg.senderId === TAB_INSTANCE_ID) return
         if (msg.type === 'progress-updated') {
           if (typeof msg.revision === 'number') {
@@ -164,6 +189,9 @@ export function subscribeProgressChanges(onExternalChange: (kind: ProgressChange
           }
           onExternalChange('update')
         } else if (msg.type === 'progress-reset') {
+          const generation = getResetGeneration(msg.generation)
+          if (generation && progressGeneration && generation <= progressGeneration) return
+          progressGeneration = newestResetGeneration(progressGeneration, generation)
           cancelPendingProgressWrites()
           onExternalChange('reset')
         }
@@ -176,6 +204,9 @@ export function subscribeProgressChanges(onExternalChange: (kind: ProgressChange
   if (typeof window !== 'undefined') {
     const onStorage = (e: StorageEvent) => {
       if (e.key === PROGRESS_RESET_SIGNAL_KEY && e.newValue) {
+        const generation = getResetGeneration(e.newValue)
+        if (generation && progressGeneration && generation <= progressGeneration) return
+        progressGeneration = newestResetGeneration(progressGeneration, generation)
         cancelPendingProgressWrites()
         onExternalChange('reset')
         return
@@ -211,6 +242,7 @@ async function idbPutProgressMerged(
   baseAppliedRev: number,
   hasApplied: boolean,
   minNextRev: number,
+  generation?: string,
 ): Promise<{
   data: SyncableProgress
   revision: number
@@ -267,7 +299,13 @@ async function idbPutProgressMerged(
         getReq.onerror = () => fail(getReq.error ?? new Error('IndexedDB read failed'))
         getReq.onsuccess = () => {
           try {
-            const existingUnwrapped = unwrapEnvelope<unknown>(getReq.result)
+            const existing = unwrapEnvelope<unknown>(getReq.result)
+            const idbGeneration = getResetGeneration(existing?.resetGeneration)
+            if (newestResetGeneration(idbGeneration, readLocalResetGeneration()) !== generation) {
+              fail(new ProgressResetError())
+              return
+            }
+            const existingUnwrapped = idbGeneration === generation ? existing : null
             let finalData = progress
             let mergedExternal = false
             const shouldMerge = Boolean(
@@ -280,7 +318,8 @@ async function idbPutProgressMerged(
                 mergedExternal = true
               }
             }
-            const mirror = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+            const mirrorSnapshot = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+            const mirror = getResetGeneration(mirrorSnapshot?.resetGeneration) === generation ? mirrorSnapshot : null
             if (
               mirror &&
               (mirror.mirrorWriteId ||
@@ -304,6 +343,7 @@ async function idbPutProgressMerged(
               revision: finalRevision,
               savedAt,
               data: finalData,
+              ...(generation ? { resetGeneration: generation } : {}),
             }
             resolvedPayload = {
               data: finalData,
@@ -332,9 +372,8 @@ async function idbPutProgressMerged(
 }
 
 function persistThemePreference(theme: ThemeMode): void {
-  if (typeof localStorage === 'undefined') return
   try {
-    localStorage.setItem(THEME_LOCAL_KEY, theme)
+    globalThis.localStorage?.setItem(THEME_LOCAL_KEY, theme)
   } catch {
     // Ignore storage quota issues for lightweight theme hint
   }
@@ -390,7 +429,7 @@ function sanitizeCredentials(raw: unknown): SyncCredentials {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
     githubToken: typeof obj.githubToken === 'string' ? obj.githubToken.trim() : '',
-    syncPassphrase: normalizeSyncPassphrase(obj.syncPassphrase),
+    syncPassphrase: typeof obj.syncPassphrase === 'string' ? obj.syncPassphrase : '',
   }
 }
 
@@ -446,20 +485,49 @@ export function isSameSyncTarget(a: SyncTargetBinding, b: SyncTargetBinding): bo
   return a.owner === b.owner && a.repo === b.repo && a.branch === b.branch && a.path === b.path
 }
 
+export function getCloudClearOperationId(intent: PendingCloudClear): string {
+  if (intent.operationId) return intent.operationId
+  const { owner, repo, branch, path } = intent.target
+  return JSON.stringify([
+    owner,
+    repo,
+    branch,
+    path,
+    intent.requestedAt,
+    intent.includeNotes,
+    intent.includeStarred,
+    ...(intent.notesRequestedAt || intent.starredRequestedAt
+      ? [intent.notesRequestedAt ?? null, intent.starredRequestedAt ?? null]
+      : []),
+  ])
+}
+
 /** Merges two pending cloud-clear intents, preserving flags when targeting the same file. */
 export function mergePendingCloudClear(
   existing: PendingCloudClear | null,
   incoming: PendingCloudClear,
 ): PendingCloudClear {
   if (existing && isSameSyncTarget(existing.target, incoming.target)) {
+    const requestedAt = Math.max(existing.requestedAt, incoming.requestedAt)
+    const notesRequestedAt = Math.max(
+      existing.includeNotes ? (existing.notesRequestedAt ?? existing.requestedAt) : 0,
+      incoming.includeNotes ? (incoming.notesRequestedAt ?? incoming.requestedAt) : 0,
+    )
+    const starredRequestedAt = Math.max(
+      existing.includeStarred ? (existing.starredRequestedAt ?? existing.requestedAt) : 0,
+      incoming.includeStarred ? (incoming.starredRequestedAt ?? incoming.requestedAt) : 0,
+    )
     return {
       target: incoming.target,
-      includeNotes: existing.includeNotes || incoming.includeNotes,
-      includeStarred: existing.includeStarred || incoming.includeStarred,
-      requestedAt: Math.max(existing.requestedAt, incoming.requestedAt),
+      includeNotes: notesRequestedAt > 0,
+      includeStarred: starredRequestedAt > 0,
+      requestedAt,
+      ...(notesRequestedAt > 0 && notesRequestedAt < requestedAt ? { notesRequestedAt } : {}),
+      ...(starredRequestedAt > 0 && starredRequestedAt < requestedAt ? { starredRequestedAt } : {}),
     }
   }
   return {
+    ...incoming,
     target: { ...incoming.target },
     includeNotes: Boolean(incoming.includeNotes),
     includeStarred: Boolean(incoming.includeStarred),
@@ -486,11 +554,29 @@ export function sanitizePendingCloudClear(raw: unknown): PendingCloudClear | nul
   if (typeof obj.requestedAt !== 'number' || !Number.isFinite(obj.requestedAt) || obj.requestedAt <= 0) {
     return null
   }
+  const requestedAt = Math.floor(obj.requestedAt)
+  const scopeTimestamps = [obj.notesRequestedAt, obj.starredRequestedAt]
+  if (
+    scopeTimestamps.some(
+      (value) =>
+        value !== undefined &&
+        (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || value > requestedAt),
+    )
+  ) {
+    return null
+  }
   return {
     target,
+    ...(typeof obj.operationId === 'string' && /^clear-[a-f0-9-]+$/i.test(obj.operationId)
+      ? { operationId: obj.operationId }
+      : {}),
     includeNotes: obj.includeNotes,
     includeStarred: obj.includeStarred,
-    requestedAt: Math.floor(obj.requestedAt),
+    requestedAt,
+    ...(obj.includeNotes && typeof obj.notesRequestedAt === 'number' ? { notesRequestedAt: obj.notesRequestedAt } : {}),
+    ...(obj.includeStarred && typeof obj.starredRequestedAt === 'number'
+      ? { starredRequestedAt: obj.starredRequestedAt }
+      : {}),
   }
 }
 
@@ -565,6 +651,7 @@ async function flushWriteQueue(): Promise<void> {
               baseAppliedRev,
               hasApplied,
               revision,
+              latest.generation,
             )
             effectiveValue = merged.data
             revision = merged.revision
@@ -587,16 +674,15 @@ async function flushWriteQueue(): Promise<void> {
         }
 
         // Re-check reset epoch after awaiting IDB so an in-flight write cannot resurrect cleared progress
-        if (key === PROGRESS_KEY && !isDelete && latest.epoch !== progressResetEpoch) {
-          if (idbSaved) {
-            try {
-              await idbDeleteRaw(PROGRESS_KEY)
-            } catch {
-              // Ignore best-effort cleanup failure
-            }
-          }
+        if (
+          key === PROGRESS_KEY &&
+          !isDelete &&
+          (latest.epoch !== progressResetEpoch ||
+            idbError instanceof ProgressResetError ||
+            newestResetGeneration(latest.generation, readLocalResetGeneration()) !== latest.generation)
+        ) {
           progressWriteInFlight = false
-          const err = new Error('本地进度已重置，已取消旧的待写入任务')
+          const err = new ProgressResetError()
           for (const item of batch) item.reject(err)
           continue
         }
@@ -605,19 +691,13 @@ async function flushWriteQueue(): Promise<void> {
 
         if (key === PROGRESS_KEY) {
           if (isDelete) {
-            if (typeof localStorage !== 'undefined') {
-              try {
-                localStorage.removeItem(PROGRESS_LOCAL_KEY)
-                localSaved = true
-              } catch {
-                // Ignore restricted storage
-              }
-            }
+            localSaved = removeLocalStorageItem(PROGRESS_LOCAL_KEY)
           } else {
             if (!idbSaved) {
               const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
               if (
                 existingLocal &&
+                getResetGeneration(existingLocal.resetGeneration) === latest.generation &&
                 (existingLocal.mirrorWriteId || !hasApplied || existingLocal.revision > baseAppliedRev)
               ) {
                 const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
@@ -642,17 +722,14 @@ async function flushWriteQueue(): Promise<void> {
                 revision,
                 savedAt: effectiveSavedAt,
                 data: effectiveValue,
+                ...(latest.generation ? { resetGeneration: latest.generation } : {}),
                 ...(!idbSaved ? { mirrorWriteId: `${TAB_INSTANCE_ID}:${revision}` } : {}),
               }
               localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
             }
             // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
-            if (idbSaved && attemptedLocalMirrorWrite && !localSaved && typeof localStorage !== 'undefined') {
-              try {
-                localStorage.removeItem(PROGRESS_LOCAL_KEY)
-              } catch {
-                // Ignore restricted storage
-              }
+            if (idbSaved && attemptedLocalMirrorWrite && !localSaved) {
+              removeLocalStorageItem(PROGRESS_LOCAL_KEY)
             }
           }
         } else if (key === SETTINGS_KEY && !isDelete) {
@@ -668,14 +745,7 @@ async function flushWriteQueue(): Promise<void> {
           localSaved = writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, envelope)
         } else if (key === PENDING_CLOUD_CLEAR_KEY) {
           if (isDelete) {
-            if (typeof localStorage !== 'undefined') {
-              try {
-                localStorage.removeItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
-                localSaved = true
-              } catch {
-                // Ignore restricted storage
-              }
-            }
+            localSaved = removeLocalStorageItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
           } else {
             const intent = sanitizePendingCloudClear(latest.value)
             if (intent) {
@@ -700,7 +770,7 @@ async function flushWriteQueue(): Promise<void> {
               ? idbSaved || localSaved
               : key === PENDING_CLOUD_CLEAR_KEY
                 ? isDelete
-                  ? (idbSaved || idbUnavailable) && (typeof localStorage === 'undefined' || localSaved)
+                  ? (idbSaved || idbUnavailable) && localSaved
                   : idbSaved || localSaved
                 : key === SYNC_CREDS_KEY
                   ? isDelete
@@ -722,7 +792,7 @@ async function flushWriteQueue(): Promise<void> {
             if (isDelete) {
               broadcastProgressReset()
             } else {
-              if (!mergedExternal) {
+              if (idbSaved && !mergedExternal) {
                 appliedProgressRevision = revision
                 hasAppliedProgressRevision = true
               }
@@ -762,7 +832,7 @@ function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> 
   const epoch = progressResetEpoch
   return new Promise<SaveProgressResult>((resolve, reject) => {
     const queue = pendingWrites.get(key) ?? []
-    queue.push({ value, epoch, resolve, reject })
+    queue.push({ value, epoch, generation: progressGeneration, resolve, reject })
     pendingWrites.set(key, queue)
     void flushWriteQueue()
   })
@@ -770,34 +840,12 @@ function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> 
 
 export async function loadProgress(): Promise<SyncableProgress> {
   const startEpoch = progressResetEpoch
-  const candidates: Array<{ data: SyncableProgress; revision: number }> = []
+  let idbSnapshot: ReturnType<typeof unwrapEnvelope<unknown>> = null
 
   try {
-    const idbRaw = await idbGetRaw(PROGRESS_KEY)
-    const unwrapped = unwrapEnvelope<unknown>(idbRaw)
-    if (unwrapped) {
-      const valid = sanitizeProgressSnapshot(unwrapped.data)
-      if (valid) {
-        candidates.push({
-          data: valid,
-          revision: unwrapped.revision,
-        })
-      }
-    }
+    idbSnapshot = unwrapEnvelope<unknown>(await idbGetRaw(PROGRESS_KEY))
   } catch {
     // Fall back to localStorage mirror below
-  }
-
-  const localRaw = readLocalStorageRaw(PROGRESS_LOCAL_KEY)
-  const localUnwrapped = unwrapEnvelope<unknown>(localRaw)
-  if (localUnwrapped) {
-    const valid = sanitizeProgressSnapshot(localUnwrapped.data)
-    if (valid) {
-      candidates.push({
-        data: valid,
-        revision: localUnwrapped.revision,
-      })
-    }
   }
 
   if (progressResetEpoch !== startEpoch) {
@@ -806,19 +854,23 @@ export async function loadProgress(): Promise<SyncableProgress> {
     return loadProgress()
   }
 
-  const [first, second] = candidates
-  if (first) {
-    const revision = Math.max(first.revision, second?.revision ?? 0)
-    observeRevision(PROGRESS_KEY, revision)
-    acknowledgeProgressRevision(revision)
-    // Both stores can hold edits made by different tabs, even at the same revision.
-    return second && canonicalProgressFingerprint(first.data) !== canonicalProgressFingerprint(second.data)
-      ? mergeProgress(first.data, second.data)
-      : first.data
+  const generation = newestResetGeneration(getResetGeneration(idbSnapshot?.resetGeneration), readLocalResetGeneration())
+  if (generation !== progressGeneration) {
+    cancelPendingProgressWrites()
+    progressGeneration = generation
   }
-  appliedProgressRevision = 0
-  hasAppliedProgressRevision = true
-  return createEmptyProgress()
+  const local = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+  const idb = idbSnapshot && getResetGeneration(idbSnapshot.resetGeneration) === generation ? idbSnapshot : null
+  const mirror = local && getResetGeneration(local.resetGeneration) === generation ? local : null
+  const idbProgress = idb && sanitizeProgressSnapshot(idb.data)
+  const mirrorProgress = mirror && sanitizeProgressSnapshot(mirror.data)
+  if (idb && idbProgress) acknowledgeProgressRevision(idb.revision)
+  observeRevision(PROGRESS_KEY, Math.max(idb?.revision ?? 0, mirror?.revision ?? 0))
+  return idbProgress && mirrorProgress
+    ? canonicalProgressFingerprint(idbProgress) === canonicalProgressFingerprint(mirrorProgress)
+      ? idbProgress
+      : mergeProgress(idbProgress, mirrorProgress)
+    : (idbProgress ?? mirrorProgress ?? createEmptyProgress())
 }
 
 /**
@@ -827,12 +879,18 @@ export async function loadProgress(): Promise<SyncableProgress> {
  * may be aborted by the browser before committing.
  */
 export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
-  if (typeof localStorage === 'undefined' || activeResetPromise) return false
+  if (
+    activeResetPromise ||
+    newestResetGeneration(progressGeneration, readLocalResetGeneration()) !== progressGeneration
+  ) {
+    return false
+  }
   let effectiveProgress = progress
   const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
   let nextRevision = bumpRevision(PROGRESS_KEY)
   if (
     existingLocal &&
+    getResetGeneration(existingLocal.resetGeneration) === progressGeneration &&
     (existingLocal.mirrorWriteId || !hasAppliedProgressRevision || existingLocal.revision > appliedProgressRevision)
   ) {
     const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
@@ -848,11 +906,13 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
     savedAt: Date.now(),
     data: effectiveProgress,
     mirrorWriteId: `${TAB_INSTANCE_ID}:${nextRevision}`,
+    ...(progressGeneration ? { resetGeneration: progressGeneration } : {}),
   }
   return writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
 }
 
 export async function saveProgress(progress: SyncableProgress): Promise<SaveProgressResult> {
+  if (activeResetPromise) throw new ProgressResetError()
   return enqueueWrite(PROGRESS_KEY, progress)
 }
 
@@ -943,31 +1003,102 @@ export async function clearPendingCloudClear(): Promise<void> {
   await enqueueWrite(PENDING_CLOUD_CLEAR_KEY, DELETE_SENTINEL)
 }
 
+function sanitizeCloudClearOperations(raw: unknown): PendingCloudClear[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map(sanitizePendingCloudClear)
+    .filter((intent): intent is PendingCloudClear => Boolean(intent?.operationId))
+}
+
+export async function loadCloudClearOperations(): Promise<PendingCloudClear[]> {
+  const operations = new Map<string, PendingCloudClear>()
+  const legacy = await loadPendingCloudClear()
+  if (legacy) operations.set(getCloudClearOperationId(legacy), legacy)
+  try {
+    for (const intent of sanitizeCloudClearOperations(await idbGetRaw(PENDING_CLOUD_CLEARS_KEY))) {
+      operations.set(getCloudClearOperationId(intent), intent)
+    }
+  } catch {
+    // The local mirror also carries independently keyed operations.
+  }
+  try {
+    const storage = globalThis.localStorage
+    for (let i = 0; storage && i < storage.length; i++) {
+      const key = storage.key(i)
+      if (!key?.startsWith(PENDING_CLOUD_CLEAR_LOCAL_PREFIX)) continue
+      const intent = sanitizePendingCloudClear(readLocalStorageRaw(key))
+      if (intent?.operationId && key === PENDING_CLOUD_CLEAR_LOCAL_PREFIX + intent.operationId) {
+        operations.set(intent.operationId, intent)
+      }
+    }
+  } catch {
+    // IndexedDB remains the primary store.
+  }
+  return Array.from(operations.values())
+}
+
+export async function saveCloudClearOperation(intent: PendingCloudClear): Promise<void> {
+  const clean = sanitizePendingCloudClear(intent)
+  if (!clean?.operationId) throw new Error('无效的待清除云端同步意图')
+  let idbSaved = false
+  try {
+    await idbUpdateRaw(PENDING_CLOUD_CLEARS_KEY, (raw) => {
+      const existing = sanitizeCloudClearOperations(raw)
+      return [...existing.filter((item) => item.operationId !== clean.operationId), clean]
+    })
+    idbSaved = true
+  } catch {
+    // A separate local key prevents concurrent confirmations from overwriting each other.
+  }
+  const localSaved = writeLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_PREFIX + clean.operationId, clean)
+  if (!idbSaved && !localSaved) throw new Error('无法保存云端清除请求，请检查浏览器存储后重试')
+}
+
+export async function acknowledgeCloudClearOperation(intent: PendingCloudClear): Promise<void> {
+  const operationId = getCloudClearOperationId(intent)
+  try {
+    if (intent.operationId) {
+      await idbUpdateRaw(PENDING_CLOUD_CLEARS_KEY, (raw) =>
+        sanitizeCloudClearOperations(raw).filter((item) => item.operationId !== operationId),
+      )
+    } else {
+      await idbUpdateRaw(PENDING_CLOUD_CLEAR_KEY, (raw) => {
+        const existing = sanitizePendingCloudClear(unwrapEnvelope<unknown>(raw)?.data)
+        return existing && getCloudClearOperationId(existing) === operationId ? undefined : raw
+      })
+    }
+  } catch (error) {
+    if (!isIdbUnavailableError(error)) throw error
+  }
+
+  const key = intent.operationId ? PENDING_CLOUD_CLEAR_LOCAL_PREFIX + intent.operationId : PENDING_CLOUD_CLEAR_LOCAL_KEY
+  const existing = intent.operationId
+    ? sanitizePendingCloudClear(readLocalStorageRaw(key))
+    : sanitizePendingCloudClear(unwrapEnvelope<unknown>(readLocalStorageRaw(key))?.data)
+  if ((!existing || getCloudClearOperationId(existing) === operationId) && !removeLocalStorageItem(key)) {
+    throw new Error('无法安全移除已执行的云端清除标记')
+  }
+}
+
 export async function loadSettings(): Promise<LocalSettings> {
   let migratedTheme: ThemeMode | undefined
 
   // Purge legacy localStorage settings blob that could previously hold githubToken
-  if (typeof localStorage !== 'undefined') {
+  const legacyRaw = readLocalStorageString(LEGACY_SETTINGS_LOCAL_KEY)
+  if (legacyRaw !== null) {
     try {
-      const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_LOCAL_KEY)
-      if (legacyRaw !== null) {
-        try {
-          const parsed = JSON.parse(legacyRaw) as Record<string, unknown> | null
-          if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
-            migratedTheme = parsed.theme
-          }
-        } catch {
-          // Ignore malformed legacy entry; purge it unconditionally
-        }
-        localStorage.removeItem(LEGACY_SETTINGS_LOCAL_KEY)
-      }
-      const storedTheme = localStorage.getItem(THEME_LOCAL_KEY)
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        migratedTheme = storedTheme
+      const parsed = JSON.parse(legacyRaw) as Record<string, unknown> | null
+      if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
+        migratedTheme = parsed.theme
       }
     } catch {
-      // Ignore restricted storage access
+      // Ignore malformed legacy data and purge it below.
     }
+    removeLocalStorageItem(LEGACY_SETTINGS_LOCAL_KEY)
+  }
+  const storedTheme = readLocalStorageString(THEME_LOCAL_KEY)
+  if (storedTheme === 'dark' || storedTheme === 'light') {
+    migratedTheme = storedTheme
   }
 
   const candidates: Array<{
@@ -1114,27 +1245,42 @@ export async function resetProgressStorage(): Promise<void> {
         // Continue with latest reset
       }
     }
+    const previous = newestResetGeneration(readLocalResetGeneration(), progressGeneration)
+    const previousTime = Number(previous?.split(':')[1] ?? 0)
+    const now = Math.max(previousTime + 1, Date.now())
+    const generation = `r1:${String(now).padStart(16, '0')}:${TAB_INSTANCE_ID}`
+    let idbReset = false
     if (hasIndexedDb()) {
       try {
-        await idbDeleteRaw(PROGRESS_KEY)
+        const envelope: StorageEnvelope<SyncableProgress> = {
+          __v: 1,
+          revision: 0,
+          savedAt: now,
+          data: { ...createEmptyProgress(), updatedAt: now },
+          resetGeneration: generation,
+        }
+        await idbPutRaw(PROGRESS_KEY, envelope)
+        idbReset = true
       } catch (err) {
         if (!isIdbUnavailableError(err)) {
           throw err
         }
       }
     }
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(PROGRESS_RESET_SIGNAL_KEY, `${Date.now()}:${TAB_INSTANCE_ID}`)
-      } catch {
-        // Ignore restricted storage
+    let localReset = false
+    try {
+      const storage = globalThis.localStorage
+      if (storage) {
+        storage.setItem(PROGRESS_RESET_SIGNAL_KEY, generation)
+        localReset = true
+        const mirror = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+        if (getResetGeneration(mirror?.resetGeneration) !== generation) removeLocalStorageItem(PROGRESS_LOCAL_KEY)
       }
-      try {
-        localStorage.removeItem(PROGRESS_LOCAL_KEY)
-      } catch {
-        // Ignore restricted storage
-      }
+    } catch {
+      // The IndexedDB reset generation also excludes a stale mirror.
     }
+    if (!idbReset && !localReset) throw new Error('无法将本地进度重置写入浏览器存储')
+    progressGeneration = generation
     broadcastProgressReset()
   })()
   activeResetPromise = runReset
@@ -1153,6 +1299,7 @@ export function resetStorageStateForTests(): void {
   appliedProgressRevision = 0
   hasAppliedProgressRevision = false
   progressResetEpoch = 0
+  progressGeneration = undefined
   pendingWrites.clear()
   writeLoopRunning = false
   progressWriteInFlight = false

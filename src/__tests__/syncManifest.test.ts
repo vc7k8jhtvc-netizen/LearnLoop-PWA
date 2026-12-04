@@ -110,6 +110,30 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(res.stdout).toContain('[fire_comprehensive]')
   })
 
+  it('validates every input before writing normalized files', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir)
+    const pack = makeSamplePack()
+    const first = path.join(dataDir, 'first.json')
+    const second = path.join(dataDir, 'second.json')
+    const manifestPath = path.join(dataDir, 'manifest.json')
+    const bytes = Buffer.from(JSON.stringify(pack, null, 2).replace(/\n/g, '\r\n'))
+    const corrupt = Buffer.concat([bytes, Buffer.from([0xff])])
+    fs.writeFileSync(first, bytes)
+    fs.writeFileSync(second, corrupt)
+    const subjects = [first, second].map((file) => ({ ...pack.subject, file: 'data/' + path.basename(file) }))
+    const originalManifest = JSON.stringify({ schemaVersion: 1, subjects })
+    fs.writeFileSync(manifestPath, originalManifest)
+
+    const result = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(result.ok).toBe(false)
+    expect(result.stderr).toMatch(/UTF-8/)
+    expect(fs.readFileSync(first)).toEqual(bytes)
+    expect(fs.readFileSync(second)).toEqual(corrupt)
+    expect(fs.readFileSync(manifestPath, 'utf-8')).toBe(originalManifest)
+  })
+
   it('detects CRLF & drifted manifest in --check, fixes with --write, and stays idempotent on repeat --write', () => {
     const tmp = makeTempDir()
     const dataDir = path.join(tmp, 'data')

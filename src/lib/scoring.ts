@@ -1,4 +1,5 @@
 import type { Question, QuestionOutcome, QuestionType } from '../types'
+import { isAnswerSetSizeValid } from './dataContract.mjs'
 
 export interface ScoreResult {
   outcome: QuestionOutcome
@@ -22,6 +23,42 @@ function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((v, idx) => v === b[idx])
 }
 
+export function normalizeAcceptedAnswerSets(
+  type: QuestionType,
+  raw: unknown,
+  optionIds?: ReadonlySet<string>,
+): string[][] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(Array.isArray)
+    .map((set) => normalizeOptionIds(set))
+    .filter((set) => isAnswerSetSizeValid(type, set.length) && (!optionIds || set.every((id) => optionIds.has(id))))
+}
+
+function getCandidateAnswerSets(type: QuestionType, correct: readonly string[], alternates: unknown): string[][] {
+  const accepted = normalizeAcceptedAnswerSets(type, alternates)
+  return accepted.length ? accepted : [normalizeOptionIds(correct)]
+}
+
+export function selectAnswerSetForReview(
+  type: QuestionType,
+  selectedRaw: readonly string[],
+  correct: readonly string[],
+  alternates: unknown,
+): string[] {
+  const selected = normalizeOptionIds(selectedRaw)
+  const candidates = getCandidateAnswerSets(type, correct, alternates)
+  const exact = candidates.find((set) => arraysEqual(selected, set))
+  if (exact) return exact
+  const omissions = candidates.filter((set) => selected.every((id) => set.includes(id)))
+  if (omissions.length) return omissions.reduce((best, set) => (set.length < best.length ? set : best))
+  const complete = candidates.filter((set) => set.every((id) => selected.includes(id)))
+  if (complete.length) return complete.reduce((best, set) => (set.length > best.length ? set : best))
+  const difference = (set: string[]) =>
+    selected.length + set.length - 2 * set.filter((id) => selected.includes(id)).length
+  return candidates.reduce((best, set) => (difference(set) < difference(best) ? set : best))
+}
+
 /**
  * Scores a single or multiple choice question following official 一消 / 注安 rules:
  * - Single choice: max 1.0 pt; supports optional `acceptedAnswerSets` (e.g. [["A"],["D"]]).
@@ -41,12 +78,7 @@ export function scoreAnswer(
     return { outcome: 'skipped', earnedScore: 0, maxScore, label: '未作答' }
   }
 
-  const normalizedAccepted =
-    acceptedAnswerSets && acceptedAnswerSets.length > 0
-      ? acceptedAnswerSets.map((s) => normalizeOptionIds(s)).filter((s) => s.length > 0)
-      : []
-  const candidateSets: string[][] =
-    normalizedAccepted.length > 0 ? normalizedAccepted : [normalizeOptionIds(correctRaw)]
+  const candidateSets = getCandidateAnswerSets(type, correctRaw, acceptedAnswerSets)
 
   if (type === 'single_choice') {
     const matched = candidateSets.some((set) => arraysEqual(selected, set))
@@ -98,12 +130,7 @@ export function classifyAnswer(
   const selected = normalizeOptionIds(selectedRaw)
   if (selected.length === 0) return 'skipped'
 
-  const normalizedAccepted =
-    acceptedAnswerSets && acceptedAnswerSets.length > 0
-      ? acceptedAnswerSets.map((set) => normalizeOptionIds(set)).filter((set) => set.length > 0)
-      : []
-  const candidateSets: string[][] =
-    normalizedAccepted.length > 0 ? normalizedAccepted : [normalizeOptionIds(correctRaw)]
+  const candidateSets = getCandidateAnswerSets(type, correctRaw, acceptedAnswerSets)
 
   if (type === 'single_choice') {
     return candidateSets.some((set) => arraysEqual(selected, set)) ? 'correct' : 'wrong_selection_only'

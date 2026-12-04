@@ -14,6 +14,11 @@ import type {
 } from '../types'
 import { isMistakeReason } from './mistakeAnnotations'
 
+// Older clients preserve the operation map on round trips. Existing cloud clear IDs are JSON arrays.
+export function abandonActiveRunMarker(runId: string): string {
+  return `abandon-active:${runId}`
+}
+
 export interface SanitizeReport {
   progress: SyncableProgress
   droppedActiveRuns: number
@@ -50,6 +55,12 @@ export function isFiniteNum(val: unknown): val is number {
 
 export function isNonNegativeNum(val: unknown): val is number {
   return typeof val === 'number' && Number.isFinite(val) && val >= 0
+}
+
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+
+export function isValidBeijingTimestamp(value: unknown): value is number {
+  return isNonNegativeNum(value) && value + BEIJING_OFFSET_MS <= 8_640_000_000_000_000
 }
 
 export function isStringArray(val: unknown): val is string[] {
@@ -163,6 +174,7 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     currentIndex: raw.currentIndex,
+    ...(isNonNegativeNum(raw.currentIndexUpdatedAt) ? { currentIndexUpdatedAt: raw.currentIndexUpdatedAt } : {}),
     drafts,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
@@ -288,9 +300,9 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     typeof raw.skippedCount !== 'number' ||
     !Number.isInteger(raw.skippedCount) ||
     raw.skippedCount < 0 ||
-    !isNonNegativeNum(raw.startedAt) ||
-    !isNonNegativeNum(raw.settledAt) ||
-    !isNonNegativeNum(raw.updatedAt)
+    !isValidBeijingTimestamp(raw.startedAt) ||
+    !isValidBeijingTimestamp(raw.settledAt) ||
+    !isValidBeijingTimestamp(raw.updatedAt)
   ) {
     return null
   }
@@ -440,6 +452,9 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     for (const [id, applied] of Object.entries(raw.appliedCloudClears)) {
       if (isSafeObjectKey(id) && applied === true) appliedCloudClears[id] = true
     }
+  }
+  for (const runId of Object.keys(activeRuns)) {
+    if (getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) delete activeRuns[runId]
   }
 
   // Normalize runId conflicts by timestamp: a newer restoration can outrank an older

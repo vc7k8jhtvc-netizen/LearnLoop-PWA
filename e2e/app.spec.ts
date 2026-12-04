@@ -1442,9 +1442,28 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await fs.cp('dist', v1Dir, { recursive: true })
     await fs.cp('dist', v2Dir, { recursive: true })
 
-    // Mutate v2 release: index.html marker, data pack baseline, manifest sha, and sw.js stamps
-    const v2IndexRaw = await fs.readFile(path.join(v2Dir, 'index.html'), 'utf-8')
-    const v2Index = v2IndexRaw.replace('</head>', '  <meta name="x-e2e-release" content="v2" />\n  </head>')
+    const sourceIndex = await fs.readFile(path.join(v1Dir, 'index.html'), 'utf-8')
+    const v1Entry = sourceIndex.match(/<script\b[^>]*type="module"[^>]*src="(\.\/assets\/[^"]+)"/)?.[1]
+    if (!v1Entry) throw new Error('Production fixture is missing its module entry')
+    const shortSha = (content: string | Buffer) =>
+      crypto.createHash('sha256').update(content).digest('hex').slice(0, 12)
+    const v2Entry = './assets/index-v2Test01.js'
+    const gateEntry = './assets/e2e-boot-v1Test01.js'
+    const gateSource = [
+      'const boot = () => import(' + JSON.stringify('./' + path.basename(v1Entry)) + ');',
+      'if (location.hash === "#/e2e-hold-old-entry") {',
+      '  document.documentElement.dataset.entryPaused = "true";',
+      '  addEventListener("e2e-enter-old-app", () => { history.replaceState(null, "", "#/home"); void boot(); }, { once: true });',
+      '} else { void boot(); }',
+    ].join('\n')
+    const v1Index = sourceIndex.replace(v1Entry, gateEntry)
+    await fs.writeFile(path.join(v1Dir, gateEntry), gateSource, 'utf-8')
+    await fs.writeFile(path.join(v1Dir, 'index.html'), v1Index, 'utf-8')
+
+    await fs.rename(path.join(v2Dir, v1Entry), path.join(v2Dir, v2Entry))
+    const v2Index = sourceIndex
+      .replace(v1Entry, v2Entry)
+      .replace('</head>', '  <meta name="x-e2e-release" content="v2" />\n  </head>')
     await fs.writeFile(path.join(v2Dir, 'index.html'), v2Index, 'utf-8')
 
     const v2PackPath = path.join(v2Dir, 'data', 'fire_technical.json')
@@ -1493,7 +1512,22 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const v1PackSha = (JSON.parse(v1ManifestRaw) as typeof v2Manifest).subjects.find(
       (sub) => sub.code === 'fire_technical',
     )!.sha
-    const v2Sw = v1SwRaw
+    const replaceShellHashes = (source: string, index: string, entry: string, newEntry: string, keepEntry: boolean) =>
+      source.replace(/const SHELL_HASHES = (\{[^\n]+\})/, (_line, raw: string) => {
+        const hashes = JSON.parse(raw) as Record<string, string>
+        const entrySha = hashes[entry]
+        if (!keepEntry) delete hashes[entry]
+        hashes[newEntry] = keepEntry ? shortSha(gateSource) : entrySha
+        hashes['./'] = hashes['./index.html'] = shortSha(index)
+        return 'const SHELL_HASHES = ' + JSON.stringify(hashes)
+      })
+    const v1Sw = replaceShellHashes(v1SwRaw, v1Index, v1Entry, gateEntry, true).replace(
+      /const BUILD_ASSETS = (\[[^\n]+\])/,
+      (_line, raw: string) => 'const BUILD_ASSETS = ' + JSON.stringify([...(JSON.parse(raw) as string[]), gateEntry]),
+    )
+    await fs.writeFile(path.join(v1Dir, 'sw.js'), v1Sw, 'utf-8')
+    const v2Sw = replaceShellHashes(v1SwRaw, v2Index, v1Entry, v2Entry, false)
+      .replace(/const BUILD_ASSETS = (\[[^\n]+\])/, (line) => line.replace(v1Entry, v2Entry))
       .replaceAll(v1BuildStamp, v2BuildStamp)
       .replaceAll(v1DataStamp, v2DataStamp)
       .replaceAll(v1PackSha, v2PackSha)
@@ -1524,6 +1558,10 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       expect(await page.locator('meta[name="x-e2e-release"]').count()).toBe(0)
       await expect(page.locator('.updateBanner')).toBeVisible({ timeout: 10_000 })
 
+      const oldPage = await isoContext.newPage()
+      await oldPage.goto(srv.url + '#/e2e-hold-old-entry')
+      await expect(oldPage.locator('html')).toHaveAttribute('data-entry-paused', 'true')
+
       // 3. Activate v2 via "立即更新并刷新" -> reloads into v2 shell + v2 data
       await page.getByRole('button', { name: '立即更新并刷新' }).click()
       await expect(page.locator('meta[name="x-e2e-release"]')).toHaveAttribute('content', 'v2', {
@@ -1531,8 +1569,10 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       })
       await waitForSwAndAllPacksCached(page)
 
-      // 4. Go offline and reload -> v2 HTML + v2 data served consistently without v1 caches
+      // 4. Go offline and reload -> v2 HTML + v2 data, with v1 retained for older tabs still booting.
       await isoContext.setOffline(true)
+      await oldPage.evaluate(() => window.dispatchEvent(new Event('e2e-enter-old-app')))
+      await expect(oldPage.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
       await page.reload()
       await expect(page.locator('meta[name="x-e2e-release"]')).toHaveAttribute('content', 'v2')
       await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible()
@@ -1540,8 +1580,8 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
       const cacheKeys = await page.evaluate(() => caches.keys())
       expect(cacheKeys).toContain(`learnloop-pwa-${v2BuildStamp}-${v2DataStamp}`)
       expect(cacheKeys).toContain(`learnloop-pwa-data-${v2DataStamp}`)
-      expect(cacheKeys).not.toContain(`learnloop-pwa-${v1BuildStamp}-${v1DataStamp}`)
-      expect(cacheKeys).not.toContain(`learnloop-pwa-data-${v1DataStamp}`)
+      expect(cacheKeys).toContain(`learnloop-pwa-${v1BuildStamp}-${v1DataStamp}`)
+      expect(cacheKeys).toContain(`learnloop-pwa-data-${v1DataStamp}`)
     } finally {
       await isoContext.close()
       await srv.close()

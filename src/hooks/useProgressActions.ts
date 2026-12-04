@@ -6,6 +6,7 @@ import {
   type ClearProgressOptions,
   type ClearProgressResult,
   type RestoreProgressReport,
+  abandonActiveRun,
   clearProgressRecords,
   restoreProgressFromBackup,
 } from '../lib/merge'
@@ -28,6 +29,12 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../types'
+
+export interface OptionTap {
+  previousSelected: string[]
+  wasExcluded: boolean
+  resultingDraft: Pick<DraftItem, 'selected' | 'excluded' | 'updatedAt'>
+}
 
 export { type StartRunOptions, buildSettledRunFromActive, filterEligibleQuestionIds, normalizeSubtitleQuestionCount }
 
@@ -136,6 +143,7 @@ export function useProgressActions({
         mode: settingsRef.current.defaultMode,
         questionIds,
         currentIndex: 0,
+        currentIndexUpdatedAt: now,
         drafts: {},
         createdAt: now,
         updatedAt: now,
@@ -163,24 +171,31 @@ export function useProgressActions({
             const pack = packsRef.current[settledTarget.subjectCode]
             const q = pack?.questions.find((item) => item.id === questionId)
             const cid = q?.canonicalId ?? questionId
+            const settledItem = settledTarget.items.find((item) => item.questionId === questionId)
+            if (!settledItem) return prev
+            const editedAt = Math.max(
+              now,
+              (prev.questionNotes[String(cid)]?.updatedAt ?? 0) + 1,
+              (settledItem.reviewNoteUpdatedAt ?? 0) + 1,
+            )
             return {
               ...prev,
-              updatedAt: now,
+              updatedAt: Math.max(prev.updatedAt, editedAt),
               questionNotes: {
                 ...prev.questionNotes,
-                [String(cid)]: { canonicalId: cid, text: patch.note, updatedAt: now },
+                [String(cid)]: { canonicalId: cid, text: patch.note, updatedAt: editedAt },
               },
               settledRuns: {
                 ...prev.settledRuns,
                 [runId]: {
                   ...settledTarget,
-                  updatedAt: now,
+                  updatedAt: Math.max(settledTarget.updatedAt, editedAt),
                   items: settledTarget.items.map((it) =>
                     it.questionId === questionId
                       ? {
                           ...it,
                           reviewNote: patch.note!,
-                          reviewNoteUpdatedAt: now,
+                          reviewNoteUpdatedAt: editedAt,
                         }
                       : it,
                   ),
@@ -205,21 +220,29 @@ export function useProgressActions({
           updatedAt: answerChanged ? now : oldDraft.updatedAt,
         }
         const nextNotes = { ...prev.questionNotes }
+        let editedAt = now
         if (patch.note !== undefined) {
           const pack = packsRef.current[existingRun.subjectCode]
           const q = pack?.questions.find((item) => item.id === questionId)
           const cid = q?.canonicalId ?? questionId
-          nextNotes[String(cid)] = { canonicalId: cid, text: patch.note, updatedAt: now }
+          editedAt = Math.max(
+            now,
+            (oldDraft.noteUpdatedAt ?? oldDraft.updatedAt) + 1,
+            (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
+          )
+          nextDraft.noteUpdatedAt = editedAt
+          nextNotes[String(cid)] = { canonicalId: cid, text: patch.note, updatedAt: editedAt }
         }
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, editedAt),
           questionNotes: nextNotes,
           activeRuns: {
             ...prev.activeRuns,
             [runId]: {
               ...existingRun,
-              updatedAt: now,
+              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+              updatedAt: Math.max(existingRun.updatedAt, editedAt),
               drafts: {
                 ...existingRun.drafts,
                 [questionId]: nextDraft,
@@ -233,8 +256,14 @@ export function useProgressActions({
   )
 
   const handleToggleOption = useCallback(
-    (runId: string, questionId: number, questionType: 'single_choice' | 'multiple_choice', optionId: string) => {
+    (
+      runId: string,
+      questionId: number,
+      questionType: 'single_choice' | 'multiple_choice',
+      optionId: string,
+    ): OptionTap | undefined => {
       const now = Date.now()
+      let tap: OptionTap | undefined
       commitProgress((prev) => {
         const existingRun = getOwnRecord(prev.activeRuns, runId)
         if (!existingRun) return prev
@@ -254,38 +283,40 @@ export function useProgressActions({
             : oldDraft.selected.includes(optionId)
               ? oldDraft.selected.filter((id) => id !== optionId)
               : normalizeOptionIds([...oldDraft.selected, optionId])
+        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+        const resultingDraft = { selected: nextSelected, excluded: nextExcluded, updatedAt }
+        tap = {
+          previousSelected: oldDraft.selected,
+          wasExcluded: oldDraft.excluded.includes(optionId),
+          resultingDraft,
+        }
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, updatedAt),
           activeRuns: {
             ...prev.activeRuns,
             [runId]: {
               ...existingRun,
-              updatedAt: now,
+              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+              updatedAt: Math.max(existingRun.updatedAt, updatedAt),
               drafts: {
                 ...existingRun.drafts,
                 [questionId]: {
                   ...oldDraft,
-                  selected: nextSelected,
-                  excluded: nextExcluded,
-                  updatedAt: now,
+                  ...resultingDraft,
                 },
               },
             },
           },
         }
       })
+      return tap
     },
     [commitProgress],
   )
 
   const handleToggleExclude = useCallback(
-    (
-      runId: string,
-      questionId: number,
-      optionId: string,
-      override?: { restoreSelected: string[]; targetExcluded: boolean },
-    ) => {
+    (runId: string, questionId: number, optionId: string, tap?: OptionTap) => {
       const now = Date.now()
       commitProgress((prev) => {
         const existingRun = getOwnRecord(prev.activeRuns, runId)
@@ -298,40 +329,38 @@ export function useProgressActions({
         }
         if (existingRun.mode === 'study' && oldDraft.revealed) return prev
 
-        let nextExcluded: string[]
-        let nextSelected: string[]
-        if (override) {
-          nextExcluded = override.targetExcluded
-            ? oldDraft.excluded.includes(optionId)
-              ? oldDraft.excluded
-              : [...oldDraft.excluded, optionId]
-            : oldDraft.excluded.filter((id) => id !== optionId)
-          nextSelected = override.targetExcluded
-            ? override.restoreSelected.filter((id) => id !== optionId)
-            : [...override.restoreSelected]
-        } else {
-          const alreadyExcluded = oldDraft.excluded.includes(optionId)
-          nextExcluded = alreadyExcluded
-            ? oldDraft.excluded.filter((id) => id !== optionId)
-            : [...oldDraft.excluded, optionId]
-          nextSelected = alreadyExcluded ? oldDraft.selected : oldDraft.selected.filter((id) => id !== optionId)
-        }
+        const shouldExclude = tap ? !tap.wasExcluded : !oldDraft.excluded.includes(optionId)
+        const nextExcluded = shouldExclude
+          ? normalizeOptionIds([...oldDraft.excluded, optionId])
+          : oldDraft.excluded.filter((id) => id !== optionId)
+        const untouchedSinceTap =
+          tap &&
+          oldDraft.updatedAt === tap.resultingDraft.updatedAt &&
+          oldDraft.selected.length === tap.resultingDraft.selected.length &&
+          oldDraft.excluded.length === tap.resultingDraft.excluded.length &&
+          oldDraft.selected.every((id) => tap.resultingDraft.selected.includes(id)) &&
+          oldDraft.excluded.every((id) => tap.resultingDraft.excluded.includes(id))
+        const nextSelected = (untouchedSinceTap ? tap.previousSelected : oldDraft.selected).filter(
+          (id) => !nextExcluded.includes(id),
+        )
+        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
 
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, updatedAt),
           activeRuns: {
             ...prev.activeRuns,
             [runId]: {
               ...existingRun,
-              updatedAt: now,
+              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+              updatedAt: Math.max(existingRun.updatedAt, updatedAt),
               drafts: {
                 ...existingRun.drafts,
                 [questionId]: {
                   ...oldDraft,
                   selected: nextSelected,
                   excluded: nextExcluded,
-                  updatedAt: now,
+                  updatedAt,
                 },
               },
             },
@@ -347,13 +376,26 @@ export function useProgressActions({
       const now = Date.now()
       commitProgress((prev) => {
         const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (!existingRun || existingRun.currentIndex === index) return prev
+        if (
+          !existingRun ||
+          !Number.isInteger(index) ||
+          !existingRun.questionIds[index] ||
+          existingRun.currentIndex === index
+        ) {
+          return prev
+        }
+        const currentIndexUpdatedAt = Math.max(now, (existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt) + 1)
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, currentIndexUpdatedAt),
           activeRuns: {
             ...prev.activeRuns,
-            [runId]: { ...existingRun, currentIndex: index, updatedAt: now },
+            [runId]: {
+              ...existingRun,
+              currentIndex: index,
+              currentIndexUpdatedAt,
+              updatedAt: Math.max(existingRun.updatedAt, currentIndexUpdatedAt),
+            },
           },
         }
       })
@@ -390,6 +432,7 @@ export function useProgressActions({
             ...prev.activeRuns,
             [runId]: {
               ...existingRun,
+              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
               updatedAt: now,
               drafts: {
                 ...existingRun.drafts,
@@ -430,6 +473,7 @@ export function useProgressActions({
             ...prev.activeRuns,
             [runId]: {
               ...restRun,
+              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
               ...(nextElapsed !== undefined && nextElapsed > 0 ? { elapsedMs: nextElapsed } : {}),
               ...(nextLimit !== undefined && nextLimit > 0 ? { timerLimitSec: nextLimit } : {}),
               updatedAt: now,
@@ -447,14 +491,15 @@ export function useProgressActions({
       let nextStarred = true
       commitProgress((prev) => {
         const key = String(canonicalId)
-        const current = getOwnRecord(prev.starredQuestions, key)?.starred ?? false
-        nextStarred = !current
+        const current = getOwnRecord(prev.starredQuestions, key)
+        const editedAt = Math.max(now, (current?.updatedAt ?? 0) + 1)
+        nextStarred = !current?.starred
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, editedAt),
           starredQuestions: {
             ...(prev.starredQuestions ?? {}),
-            [key]: { canonicalId, starred: nextStarred, updatedAt: now },
+            [key]: { canonicalId, starred: nextStarred, updatedAt: editedAt },
           },
         }
       })
@@ -517,27 +562,28 @@ export function useProgressActions({
         const existing = getOwnRecord(prev.settledRuns, runId)
         if (!existing) return prev
         const targetItem = existing.items.find((item) => item.questionId === questionId)
-        const originalNote = targetItem?.note.trim() ?? ''
+        if (!targetItem) return prev
+        const editedAt = Math.max(now, (targetItem.reviewNoteUpdatedAt ?? 0) + 1)
+        const originalNote = targetItem.note.trim()
         const reviewNote = note.trim()
         const questionNoteText = originalNote || reviewNote
         return {
           ...prev,
-          updatedAt: now,
-          questionNotes: {
-            ...prev.questionNotes,
-            [String(canonicalId)]: {
-              canonicalId,
-              text: questionNoteText,
-              updatedAt: now,
-            },
-          },
+          updatedAt: Math.max(prev.updatedAt, editedAt),
+          questionNotes:
+            questionNoteText && !getOwnRecord(prev.questionNotes, String(canonicalId))
+              ? {
+                  ...prev.questionNotes,
+                  [String(canonicalId)]: { canonicalId, text: questionNoteText, updatedAt: editedAt },
+                }
+              : prev.questionNotes,
           settledRuns: {
             ...prev.settledRuns,
             [runId]: {
               ...existing,
-              updatedAt: now,
+              updatedAt: Math.max(existing.updatedAt, editedAt),
               items: existing.items.map((it) =>
-                it.questionId === questionId ? { ...it, reviewNote: note, reviewNoteUpdatedAt: now } : it,
+                it.questionId === questionId ? { ...it, reviewNote: note, reviewNoteUpdatedAt: editedAt } : it,
               ),
             },
           },
@@ -595,17 +641,7 @@ export function useProgressActions({
 
   const handleAbandonRun = useCallback(
     (runId: string) => {
-      const now = Date.now()
-      commitProgress((prev) => {
-        const nextActive = { ...prev.activeRuns }
-        delete nextActive[runId]
-        return {
-          ...prev,
-          updatedAt: now,
-          activeRuns: nextActive,
-          deletedRunIds: { ...prev.deletedRunIds, [runId]: now },
-        }
-      })
+      commitProgress((prev) => abandonActiveRun(prev, runId))
       notify('已清除该未完成练习', 'info')
     },
     [commitProgress, notify],
@@ -613,17 +649,7 @@ export function useProgressActions({
 
   const handleDeleteSettledRun = useCallback(
     (runId: string) => {
-      const now = Date.now()
-      commitProgress((prev) => {
-        const nextSettled = { ...prev.settledRuns }
-        delete nextSettled[runId]
-        return {
-          ...prev,
-          updatedAt: now,
-          settledRuns: nextSettled,
-          deletedRunIds: { ...prev.deletedRunIds, [runId]: now },
-        }
-      })
+      commitProgress((prev) => pruneSettledRuns(prev, [runId]).progress)
       notify('已删除该条练习记录', 'info')
     },
     [commitProgress, notify],

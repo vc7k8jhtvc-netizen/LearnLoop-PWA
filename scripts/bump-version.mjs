@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writeFilesAtomically } from './write-files-atomically.mjs'
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/
@@ -61,26 +62,28 @@ export function classifyCommits(messages) {
 }
 
 export function readGitCommitsSinceLastRelease(rootDir) {
-  try {
-    const raw = execFileSync('git', ['log', 'HEAD', '--format=%B%x1e'], {
-      cwd: rootDir,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    const messages = raw
-      .split('\x1e')
-      .map((item) => item.trim())
-      .filter(Boolean)
-    const sinceLastRelease = []
-    for (const message of messages) {
-      const firstLine = message.split(/\r?\n/)[0] ?? ''
-      if (/^chore\(release\):/i.test(firstLine)) break
-      sinceLastRelease.push(message)
-    }
-    return sinceLastRelease
-  } catch {
-    return []
-  }
+  const gitLog = (args) =>
+    execFileSync('git', ['log', ...args], { cwd: rootDir, encoding: 'utf-8', maxBuffer: 32 * 1024 * 1024 })
+  const release = gitLog([
+    '--first-parent',
+    '-1',
+    '--format=%H',
+    '--regexp-ignore-case',
+    '--grep=^chore(release):',
+    'HEAD',
+  ]).trim()
+  return gitLog([
+    '--format=%B%x1e',
+    release ? release + '..HEAD' : 'HEAD',
+    '--',
+    '.',
+    ':(exclude)docs/**',
+    ':(exclude)AGENTS.md',
+    ':(exclude)README.md',
+  ])
+    .split('\x1e')
+    .map((message) => message.trim())
+    .filter(Boolean)
 }
 
 function formatBeijingTimestamp(date = new Date()) {
@@ -100,25 +103,15 @@ function formatBeijingTimestamp(date = new Date()) {
   return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute
 }
 
-function updateDevLogVersion(rootDir, prevVersion, nextVersion) {
-  const logPath = path.join(rootDir, 'docs', 'DEV_LOG.md')
-  if (!fs.existsSync(logPath)) return
-
-  let content = fs.readFileSync(logPath, 'utf-8')
+function renderDevLogVersion(logPath, prevVersion, nextVersion) {
+  const content = fs.readFileSync(logPath, 'utf-8').replace(/\r\n/g, '\n')
   const tick = String.fromCharCode(96)
   const previousLabel = tick + 'v' + prevVersion + tick
-  const versionIndex = content.indexOf(previousLabel)
-  if (versionIndex < 0) {
+  const baseline = /^\| 应用版本 \|[^\n]+\|$/m
+  const baselineRow = baseline.exec(content)?.[0]
+  if (!baselineRow?.includes(previousLabel)) {
     throw new Error('DEV_LOG.md does not contain the current baseline version ' + previousLabel)
   }
-  content =
-    content.slice(0, versionIndex) +
-    tick +
-    'v' +
-    nextVersion +
-    tick +
-    content.slice(versionIndex + previousLabel.length)
-
   const marker = '## 迭代记录\n\n'
   if (!content.includes(marker)) {
     throw new Error('DEV_LOG.md is missing the 迭代记录 section')
@@ -130,8 +123,9 @@ function updateDevLogVersion(rootDir, prevVersion, nextVersion) {
     '- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。',
     '',
   ].join('\n')
-  content = content.replace(marker, marker + entry)
-  fs.writeFileSync(logPath, content, 'utf-8')
+  return content
+    .replace(baseline, () => baselineRow.replace(previousLabel, tick + 'v' + nextVersion + tick))
+    .replace(marker, () => marker + entry)
 }
 
 export function syncVersionFiles(nextVersion, opts = {}) {
@@ -157,14 +151,12 @@ export function syncVersionFiles(nextVersion, opts = {}) {
     lockUpdated = true
   }
 
-  if (!dryRun) {
-    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8')
-    if (lockUpdated && lock) {
-      fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n', 'utf-8')
-    }
-    checkVersionConsistency(rootDir)
-    updateDevLogVersion(rootDir, prevVersion, nextVersion)
-  }
+  const logPath = path.join(rootDir, 'docs', 'DEV_LOG.md')
+  const log = renderDevLogVersion(logPath, prevVersion, nextVersion)
+  const changes = new Map([[pkgPath, JSON.stringify(pkg, null, 2) + '\n']])
+  if (lockUpdated && lock) changes.set(lockPath, JSON.stringify(lock, null, 2) + '\n')
+  changes.set(logPath, log)
+  if (!dryRun) writeFilesAtomically(changes)
 
   return { prevVersion, nextVersion, lockUpdated }
 }

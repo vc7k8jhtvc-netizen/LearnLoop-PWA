@@ -131,7 +131,7 @@ export function CloudSyncSettingsCard({
 
     const cleanCreds: SyncCredentials = {
       githubToken: credForm.githubToken.trim(),
-      syncPassphrase: normalizeSyncPassphrase(credForm.syncPassphrase),
+      syncPassphrase: credForm.syncPassphrase,
     }
 
     const ok = await onUpdateSyncConfig({ ...settings, ...patch }, cleanCreds)
@@ -213,7 +213,7 @@ export function CloudSyncSettingsCard({
     const candidateSettings: LocalSettings = { ...settings, ...patch }
     const candidateCreds: SyncCredentials = {
       githubToken: credForm.githubToken.trim(),
-      syncPassphrase: normalizeSyncPassphrase(credForm.syncPassphrase),
+      syncPassphrase: credForm.syncPassphrase,
     }
 
     setTesting(true)

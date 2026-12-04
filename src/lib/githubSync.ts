@@ -15,6 +15,7 @@ import {
 } from './crypto'
 import {
   type ClearProgressOptions,
+  type ClearScopeCutoffs,
   canonicalProgressFingerprint,
   clearProgressRecords,
   clearProgressRecordsUpTo,
@@ -34,7 +35,7 @@ export interface SyncResult {
   upgradedFromPlaintext?: boolean
 }
 
-export interface SyncOptions {
+export interface SyncOptions extends ClearScopeCutoffs {
   allowPlaintextMigration?: boolean
   bypassCache?: boolean
   clearOptions?: ClearProgressOptions
@@ -181,15 +182,23 @@ function encodeBranchRefPath(rawBranch: string): string {
  * Protects local note/star mutations made after a cloud-clear request from a
  * clock-skewed remote tombstone that was created with a later timestamp.
  */
-function promotePostClearLocalRecords(
+export function promotePostClearLocalRecords(
   local: SyncableProgress,
   remote: SyncableProgress,
   clearRequestedAt: number,
+  scope: ClearProgressOptions & ClearScopeCutoffs,
+  beforeRequest?: SyncableProgress,
 ): SyncableProgress {
   let changed = false
   const questionNotes = { ...local.questionNotes }
   for (const [key, note] of Object.entries(local.questionNotes)) {
-    if (note.updatedAt <= clearRequestedAt) continue
+    const previous = beforeRequest?.questionNotes[key]
+    if (
+      !scope.includeNotes ||
+      note.updatedAt <= (scope.notesRequestedAt ?? clearRequestedAt) ||
+      (previous?.updatedAt === note.updatedAt && previous.text === note.text)
+    )
+      continue
     const remoteNote = Object.prototype.hasOwnProperty.call(remote.questionNotes, key)
       ? remote.questionNotes[key]
       : undefined
@@ -204,9 +213,14 @@ function promotePostClearLocalRecords(
 
   const starredSource = local.starredQuestions
   const starredQuestions = starredSource ? { ...starredSource } : undefined
-  if (starredSource && remote.starredQuestions) {
+  if (scope.includeStarred && starredSource && remote.starredQuestions) {
     for (const [key, star] of Object.entries(starredSource)) {
-      if (star.updatedAt <= clearRequestedAt) continue
+      const previous = beforeRequest?.starredQuestions?.[key]
+      if (
+        star.updatedAt <= (scope.starredRequestedAt ?? clearRequestedAt) ||
+        (previous?.updatedAt === star.updatedAt && previous.starred === star.starred)
+      )
+        continue
       const remoteStar = Object.prototype.hasOwnProperty.call(remote.starredQuestions, key)
         ? remote.starredQuestions[key]
         : undefined
@@ -231,21 +245,34 @@ function promotePostClearLocalRecords(
 const API_BASE = 'https://api.github.com'
 const FETCH_TIMEOUT_MS = 20_000
 
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
-  if (typeof AbortController === 'undefined') {
-    return fetch(url, init)
-  }
-  const controller = new AbortController()
-  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs)
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<Pick<Response, 'status' | 'ok' | 'headers' | 'text' | 'json'>> {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new GitHubSyncError('GitHub 同步请求超时，请检查网络后重试', { retryable: true }))
+      controller?.abort()
+    }, timeoutMs)
+  })
   try {
-    return await fetch(url, { ...init, signal: controller.signal })
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new GitHubSyncError('GitHub 同步请求超时，请检查网络后重试', { retryable: true })
+    const readResponse = async () => {
+      const response = await fetch(url, { ...init, signal: controller?.signal })
+      const body = await response.text()
+      return {
+        status: response.status,
+        ok: response.ok,
+        headers: response.headers,
+        text: async () => body,
+        json: async () => JSON.parse(body) as unknown,
+      }
     }
-    throw err
+    return await Promise.race([readResponse(), deadline])
   } finally {
-    globalThis.clearTimeout(timer)
+    if (timer !== undefined) clearTimeout(timer)
   }
 }
 
@@ -715,8 +742,17 @@ export async function syncWithGitHub(
           options.clearOptions,
           options.clearRequestedAt,
         ).progress
-        const clearedLocal = clearProgressRecordsUpTo(local, options.clearOptions, options.clearRequestedAt).progress
-        const promotedLocal = promotePostClearLocalRecords(clearedLocal, clearedRemote, options.clearRequestedAt)
+        const clearedLocal = clearProgressRecordsUpTo(
+          local,
+          options.clearOptions,
+          options.clearRequestedAt,
+          options,
+        ).progress
+        const promotedLocal = promotePostClearLocalRecords(clearedLocal, clearedRemote, options.clearRequestedAt, {
+          ...options.clearOptions,
+          notesRequestedAt: options.notesRequestedAt,
+          starredRequestedAt: options.starredRequestedAt,
+        })
         merged = mergeProgress(promotedLocal, clearedRemote)
       } else {
         merged = clearProgressRecords(mergeProgress(local, remoteState.progress), options.clearOptions, now).progress
@@ -854,12 +890,37 @@ export async function rotateSyncPassphrase(
   }
   const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
   let lastError: GitHubSyncError | null = null
+  const verifyNextPassphrase = async (): Promise<RotateSyncPassphraseResult | null> => {
+    try {
+      const verified = await fetchRemoteProgress(settings, nextCredentials, { bypassCache: true })
+      if (!verified.sha || verified.wasPlaintext) return null
+      clearGitHubSyncCache()
+      return { rotatedAt: effectiveNow, sha: verified.sha }
+    } catch {
+      return null
+    }
+  }
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const remoteState = await fetchRemoteProgress(settings, currentCredentials, {
-      bypassCache: true,
-    })
-    const put = await putRemoteProgress(settings, nextCredentials, remoteState.progress, remoteState.sha, effectiveNow)
+    const remoteState = await fetchRemoteProgress(settings, currentCredentials, { bypassCache: true }).catch(
+      async (error: unknown) => {
+        if (error instanceof GitHubSyncError && error.status === undefined && !error.retryable) {
+          const verified = await verifyNextPassphrase()
+          if (verified) return verified
+        }
+        throw error
+      },
+    )
+    if ('rotatedAt' in remoteState) return remoteState
+    let put: Awaited<ReturnType<typeof putRemoteProgress>>
+    try {
+      put = await putRemoteProgress(settings, nextCredentials, remoteState.progress, remoteState.sha, effectiveNow)
+    } catch (error) {
+      if (!(error instanceof TypeError) && !(error instanceof GitHubSyncError && error.retryable)) throw error
+      const verified = await verifyNextPassphrase()
+      if (verified) return verified
+      throw new GitHubSyncError('口令轮换结果待确认，请恢复联网后使用相同的新口令重试', { retryable: true })
+    }
     if (put.status >= 200 && put.status < 300) {
       clearGitHubSyncCache()
       return { rotatedAt: effectiveNow, sha: put.sha }
@@ -872,6 +933,7 @@ export async function rotateSyncPassphrase(
       put.errorText?.slice(0, 200),
       put.rateLimitRemaining,
       put.retryAfterMs,
+      put.explicitRetryAfter,
     )
     lastError = conflict
       ? new GitHubSyncError(error.message, {

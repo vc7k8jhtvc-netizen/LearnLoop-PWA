@@ -4,6 +4,7 @@ const DATA_CACHE_NAME = 'learnloop-pwa-data-__DATA_STAMP__'
 const MEDIA_CACHE_NAME = 'learnloop-pwa-media-__MEDIA_STAMP__'
 const MAX_MEDIA_CACHE_ENTRIES = 200
 const NAVIGATE_TIMEOUT_MS = 3500
+const PRECACHE_TIMEOUT_MS = 20_000
 const MEDIA_PRECACHE_TIMEOUT_MS = 12_000
 const MEDIA_PRECACHE_CONCURRENCY = 5
 const CORE_ASSETS = [
@@ -18,6 +19,7 @@ const CORE_ASSETS = [
 ]
 const DATA_ASSETS = /*__DATA_ASSETS__*/ []
 const DATA_HASHES = /*__DATA_HASHES__*/ {}
+const SHELL_HASHES = /*__SHELL_HASHES__*/ {}
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
 const MEDIA_ASSETS = /*__MEDIA_ASSETS__*/ []
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
@@ -25,6 +27,7 @@ const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 let trimMediaCacheInFlight = null
 let dataPrecacheInFlight = null
 let mediaPrecacheInFlight = null
+const previousDataByClient = new Map()
 
 function offlineResponse(isNavigate = false) {
   if (isNavigate) {
@@ -74,11 +77,47 @@ function isImmutableHashedAsset(asset) {
   return typeof asset === 'string' && /^\.\/assets\//.test(asset)
 }
 
+function isAppShellCache(name) {
+  return (
+    name.startsWith(CACHE_PREFIX) &&
+    !name.startsWith(`${CACHE_PREFIX}data-`) &&
+    !name.startsWith(`${CACHE_PREFIX}media-`) &&
+    name.slice(CACHE_PREFIX.length).includes('-')
+  )
+}
+
+function getPreviousShellCache(keys) {
+  const previous = keys
+    .slice()
+    .reverse()
+    .find((key) => key !== CACHE_NAME && isAppShellCache(key))
+  // Data-only releases share the executable shell and don't need its old data for boot.
+  if (previous?.slice(0, previous.lastIndexOf('-')) === CACHE_NAME.slice(0, CACHE_NAME.lastIndexOf('-'))) {
+    return undefined
+  }
+  return previous
+}
+
+function dataCacheForShell(name) {
+  return `${CACHE_PREFIX}data-${name.slice(name.lastIndexOf('-') + 1)}`
+}
+
+async function matchPreviousBuildAsset(url, request, clientId) {
+  const assetPrefix = new URL('./assets/', self.location.href).pathname
+  if (!url.pathname.startsWith(assetPrefix) || !/-[\w-]{8}\.[\w.]+$/.test(url.pathname)) return undefined
+  const shellName = getPreviousShellCache(await caches.keys())
+  if (!shellName) return undefined
+  const cache = await caches.open(shellName)
+  const asset = await cache.match(request, { ignoreVary: true })
+  if (asset && clientId) previousDataByClient.set(clientId, dataCacheForShell(shellName))
+  return asset
+}
+
 async function fetchForPrecache(asset) {
   const assetUrl = resolveAssetUrl(asset)
   const cacheMode = isImmutableHashedAsset(asset) ? 'default' : 'reload'
   const req = new Request(assetUrl, { cache: cacheMode })
-  const res = await fetch(req)
+  const res = await fetchWithTimeout(req, PRECACHE_TIMEOUT_MS)
   if (!isCacheableResponse(res, assetUrl)) {
     throw new Error(
       `Precache rejected for ${asset}: status=${res ? res.status : 'none'}, type=${res ? res.type : 'none'}, redirected=${Boolean(res && res.redirected)}`,
@@ -87,15 +126,25 @@ async function fetchForPrecache(asset) {
   return res
 }
 
-function fetchWithTimeout(request, timeoutMs) {
-  if (typeof AbortController !== 'function') {
-    return fetch(request)
-  }
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  return fetch(request, { signal: controller.signal }).finally(() => {
-    clearTimeout(timer)
+async function fetchWithTimeout(request, timeoutMs) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
+  let timer
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Offline resource download timed out'))
+      controller?.abort()
+    }, timeoutMs)
   })
+  const download = async () => {
+    const response = await fetch(request, { signal: controller?.signal })
+    if (response.ok && response.body) await response.clone().arrayBuffer()
+    return response
+  }
+  try {
+    return await Promise.race([download(), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function isDataMediaPath(pathname) {
@@ -122,27 +171,61 @@ function isDataPath(pathname) {
   return pathname.includes('/data/')
 }
 
-function trimMediaCache(cache, maxEntries = MAX_MEDIA_CACHE_ENTRIES) {
+const pinnedMediaUrls = new Set(MEDIA_ASSETS.map(resolveAssetUrl))
+
+function trimMediaCache(cache, reserve = 0, repairQuota = false) {
   if (trimMediaCacheInFlight) return trimMediaCacheInFlight
   trimMediaCacheInFlight = (async () => {
     const keys = await cache.keys()
-    if (keys.length <= maxEntries) return
-    const excess = keys.length - maxEntries
-    await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)))
+    const removable = keys.filter((request) => !pinnedMediaUrls.has(request.url))
+    const budget = Math.max(MAX_MEDIA_CACHE_ENTRIES, pinnedMediaUrls.size)
+    const excess = repairQuota ? removable.length : Math.max(0, keys.length - budget + reserve)
+    await Promise.all(removable.slice(0, excess).map((req) => cache.delete(req)))
   })().finally(() => {
     trimMediaCacheInFlight = null
   })
   return trimMediaCacheInFlight
 }
 
+async function saveMediaResponse(cache, request, response) {
+  const retryResponse = response.clone()
+  try {
+    if (!(await cache.match(request, { ignoreVary: true }))) await trimMediaCache(cache, 1)
+    await cache.put(request, response)
+  } catch (error) {
+    if (error?.name !== 'QuotaExceededError') return
+    try {
+      await trimMediaCache(cache, 0, true)
+      await cache.put(request, retryResponse)
+    } catch {
+      // Partial downloads remain available and can be retried from settings.
+    }
+  }
+}
+
 async function precacheAppShell() {
   const cache = await caches.open(CACHE_NAME)
-  await Promise.all(
+  const results = await Promise.allSettled(
     APP_SHELL_ASSETS.map(async (asset) => {
+      const existing = await cache.match(asset, { ignoreVary: true })
+      if (existing && (await matchesShellHash(asset, existing))) return
       const res = await fetchForPrecache(asset)
+      if (!(await matchesShellHash(asset, res))) throw new Error(`App shell integrity mismatch for ${asset}`)
       await cache.put(asset, res)
     }),
   )
+  const failed = results.find((result) => result.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
+async function shortSha256(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest).slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function matchesShellHash(asset, response) {
+  const expected = SHELL_HASHES[asset]
+  return !expected || (await shortSha256(await response.clone().arrayBuffer())) === expected
 }
 
 async function precacheDataManifest() {
@@ -163,9 +246,7 @@ async function matchesDataHash(asset, response) {
   if (!expected) return true
   const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await response.clone().arrayBuffer())
   const normalized = text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n')
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized))
-  const sha = Array.from(new Uint8Array(digest).slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('')
-  return sha === expected
+  return (await shortSha256(new TextEncoder().encode(normalized))) === expected
 }
 
 function precacheDataPacks() {
@@ -224,7 +305,7 @@ async function downloadMediaAssets() {
         const assetUrl = resolveAssetUrl(asset)
         const res = await fetchWithTimeout(new Request(assetUrl, { cache: 'reload' }), MEDIA_PRECACHE_TIMEOUT_MS)
         if (!isCacheableResponse(res, assetUrl)) continue
-        await mediaCache.put(asset, res)
+        await saveMediaResponse(mediaCache, asset, res)
       } catch {
         // Best-effort media warmup; runtime fetch will retry individual misses.
       }
@@ -261,7 +342,7 @@ self.addEventListener('message', (event) => {
   } else if (data.type === 'PREPARE_OFFLINE' && event.ports?.[0]) {
     const port = event.ports[0]
     event.waitUntil(
-      precacheDataPacks().then(
+      Promise.all([precacheAppShell(), precacheDataPacks()]).then(
         () => port.postMessage({ ready: true }),
         () => port.postMessage({ ready: false }),
       ),
@@ -280,11 +361,22 @@ self.addEventListener('message', (event) => {
     if (typeof event.waitUntil === 'function') {
       event.waitUntil(p)
     }
-  } else if (data.type === 'EVICT_DATA_CACHE' && typeof data.url === 'string' && data.url) {
-    const evictPromise = caches
-      .open(DATA_CACHE_NAME)
-      .then((cache) => cache.delete(data.url, { ignoreVary: true }))
-      .catch(() => {})
+  } else if (
+    data.type === 'EVICT_DATA_CACHE' &&
+    data.stamp &&
+    DATA_CACHE_NAME === `${CACHE_PREFIX}data-${data.stamp}`
+  ) {
+    const evictPromise = (async () => {
+      const url = new URL(data.url, self.location.href)
+      const base = new URL('./', self.location.href)
+      if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || !isDataPath(url.pathname)) return
+      const asset = './' + url.pathname.slice(base.pathname.length)
+      const cache = await caches.open(DATA_CACHE_NAME)
+      const cached = await cache.match(url.href, { ignoreVary: true })
+      if (cached && (!DATA_HASHES[asset] || !(await matchesDataHash(asset, cached)))) {
+        await cache.delete(url.href, { ignoreVary: true })
+      }
+    })().catch(() => {})
     if (typeof event.waitUntil === 'function') {
       event.waitUntil(evictPromise)
     }
@@ -294,7 +386,11 @@ self.addEventListener('message', (event) => {
 async function hasExistingAppCaches() {
   try {
     const keys = await caches.keys()
-    return keys.some((key) => key.startsWith(CACHE_PREFIX))
+    for (const key of keys.filter(isAppShellCache)) {
+      const cache = await caches.open(key)
+      if (await cache.match('./index.html', { ignoreVary: true })) return true
+    }
+    return false
   } catch {
     return false
   }
@@ -304,7 +400,18 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const isReleaseUpgrade = Boolean(self.registration && self.registration.active) || (await hasExistingAppCaches())
-      await Promise.all([precacheAppShell(), isReleaseUpgrade ? precacheDataPacks() : precacheDataManifest()])
+      const existingKeys = await caches.keys()
+      const install = await Promise.allSettled([
+        precacheAppShell(),
+        isReleaseUpgrade ? precacheDataPacks() : precacheDataManifest(),
+      ])
+      const failure = install.find((result) => result.status === 'rejected')
+      if (failure) {
+        await Promise.allSettled(
+          [CACHE_NAME, DATA_CACHE_NAME].filter((key) => !existingKeys.includes(key)).map((key) => caches.delete(key)),
+        )
+        throw failure.reason
+      }
       // Only skip waiting automatically on first install (no active controller) to prevent
       // tearing manifest/pack versions for already-open tabs during release upgrades.
       if (!self.registration || !self.registration.active) {
@@ -318,15 +425,24 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
+      .then((keys) => {
+        // A tab may have received the old HTML immediately before this activation.
+        const previousShell = getPreviousShellCache(keys)
+        const previousData = previousShell && dataCacheForShell(previousShell)
+        return Promise.all(
           keys
             .filter(
-              (k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME && k !== DATA_CACHE_NAME && k !== MEDIA_CACHE_NAME,
+              (k) =>
+                k.startsWith(CACHE_PREFIX) &&
+                k !== CACHE_NAME &&
+                k !== DATA_CACHE_NAME &&
+                k !== MEDIA_CACHE_NAME &&
+                k !== previousShell &&
+                k !== previousData,
             )
             .map((k) => caches.delete(k)),
-        ),
-      )
+        )
+      })
       .then(() => self.clients.claim())
       .then(() => precacheDataPacks().catch(() => {})),
   )
@@ -343,25 +459,38 @@ self.addEventListener('fetch', (event) => {
   // Navigation requests: release-atomic cache-first within CACHE_NAME so an active older SW
   // never writes a newer release's HTML into its own cache alongside old DATA_CACHE_NAME.
   if (request.mode === 'navigate') {
+    previousDataByClient.delete(event.resultingClientId || event.clientId)
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
-        cache
-          .match('./index.html', { ignoreVary: true })
-          .then((r) => r || cache.match('./', { ignoreVary: true }))
-          .then((cached) => {
-            if (cached) {
-              return cached
+      (async () => {
+        let cache
+        try {
+          cache = await caches.open(CACHE_NAME)
+          const cached =
+            (await cache.match('./index.html', { ignoreVary: true })) || (await cache.match('./', { ignoreVary: true }))
+          if (cached) return cached
+        } catch {
+          // A storage error can still leave the network path available.
+        }
+        try {
+          const response = await fetchWithTimeout(request, NAVIGATE_TIMEOUT_MS)
+          if (response.status >= 500) return offlineResponse(true)
+          if (isCacheableResponse(response, request.url)) {
+            if (!(await matchesShellHash('./index.html', response))) return offlineResponse(true)
+            if (cache) {
+              const copy = response.clone()
+              event.waitUntil(
+                cache
+                  .put('./index.html', copy)
+                  .then(precacheAppShell)
+                  .catch(() => {}),
+              )
             }
-            return fetchWithTimeout(request, NAVIGATE_TIMEOUT_MS)
-              .then((res) => {
-                if (res.status >= 500) {
-                  throw new Error(`Navigation server error: HTTP ${res.status}`)
-                }
-                return res
-              })
-              .catch(() => offlineResponse(true))
-          }),
-      ),
+          }
+          return response
+        } catch {
+          return offlineResponse(true)
+        }
+      })(),
     )
     return
   }
@@ -376,11 +505,11 @@ self.addEventListener('fetch', (event) => {
           if (cached && !forceReload) {
             return cached
           }
-          return fetch(request)
+          return fetchWithTimeout(request, MEDIA_PRECACHE_TIMEOUT_MS)
             .then((res) => {
               if (isCacheableResponse(res, request.url)) {
                 const clone = res.clone()
-                event.waitUntil(cache.put(request, clone).then(() => trimMediaCache(cache)))
+                event.waitUntil(saveMediaResponse(cache, request, clone))
               }
               return res
             })
@@ -394,6 +523,20 @@ self.addEventListener('fetch', (event) => {
   // Static manifest & question packs: atomic cache-first within DATA_CACHE_NAME so manifest
   // and packs never desynchronize across releases; explicit reload requests bypass cache.
   if (isDataPath(url.pathname)) {
+    const requestedStamp = request.headers?.get?.('X-LearnLoop-Data-Stamp')
+    const previousData = requestedStamp
+      ? `${CACHE_PREFIX}data-${requestedStamp}`
+      : previousDataByClient.get(event.clientId)
+    if (previousData && previousData !== DATA_CACHE_NAME) {
+      event.respondWith(
+        caches.keys().then(async (keys) => {
+          if (!keys.includes(previousData)) return offlineResponse()
+          const cache = await caches.open(previousData)
+          return (await cache.match(request, { ignoreVary: true })) || offlineResponse()
+        }),
+      )
+      return
+    }
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
     event.respondWith(
       caches.open(DATA_CACHE_NAME).then((cache) =>
@@ -401,16 +544,18 @@ self.addEventListener('fetch', (event) => {
           if (cached && !forceReload) {
             return cached
           }
-          return fetch(request)
-            .then((res) => {
+          return fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
+            .then(async (res) => {
+              const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
+              if (
+                res.ok &&
+                DATA_HASHES[asset] &&
+                (!isCacheableResponse(res, request.url) || !(await matchesDataHash(asset, res)))
+              ) {
+                return offlineResponse()
+              }
               if (isCacheableResponse(res, request.url)) {
-                const clone = res.clone()
-                const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
-                event.waitUntil(
-                  matchesDataHash(asset, clone)
-                    .then((matches) => (matches ? cache.put(request, clone) : undefined))
-                    .catch(() => {}),
-                )
+                event.waitUntil(cache.put(request, res.clone()).catch(() => {}))
               }
               return res
             })
@@ -424,13 +569,23 @@ self.addEventListener('fetch', (event) => {
   // Build assets & icons: cache-first scoped to CACHE_NAME, populate cache on miss
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.match(request, { ignoreVary: true }).then((cached) => {
+      cache.match(request, { ignoreVary: true }).then(async (cached) => {
         if (cached) return cached
-        return fetch(request)
-          .then((res) => {
+        const previous = await matchPreviousBuildAsset(url, request, event.clientId)
+        if (previous) return previous
+        return fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
+          .then(async (res) => {
+            const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
+            if (
+              res.ok &&
+              SHELL_HASHES[asset] &&
+              (!isCacheableResponse(res, request.url) || !(await matchesShellHash(asset, res)))
+            ) {
+              return offlineResponse()
+            }
             if (isCacheableResponse(res, request.url)) {
               const clone = res.clone()
-              event.waitUntil(cache.put(request, clone))
+              event.waitUntil(cache.put(request, clone).catch(() => {}))
             }
             return res
           })

@@ -5,6 +5,8 @@ import { PROMPT_PRESETS, sliceReviewBatch } from '../../lib/prompt'
 import { formatCorrectAnswer } from '../../lib/scoring'
 import {
   HOT_FIRE_SEARCH_KEYWORDS,
+  getLectureSearchSnippet,
+  getQuestionSearchSnippet,
   searchLectures,
   searchQuestions,
   splitHighlightSegments,
@@ -71,7 +73,6 @@ export interface CrossSubjectSearchHit extends QuestionSearchMatch {
 interface CrossSubjectLectureHit extends LectureSearchMatch {
   subjectCode: string
   subjectShortName: string
-  pack?: SubjectPack
 }
 
 interface Props {
@@ -160,6 +161,22 @@ export function FullTextSearchTab({
   }, [loadedCrossPacks])
 
   const canCrossSearch = loadedCrossPacks.length > 1
+  const lectureQuestionsBySubject = useMemo(() => {
+    const subjects = new Map<string, Map<number, number[]>>()
+    for (const subjectPack of loadedCrossPacks) {
+      const byKp = new Map<number, number[]>()
+      for (const question of subjectPack.questions) {
+        if (question.isolated) continue
+        for (const kpId of new Set(question.kpIds)) {
+          const ids = byKp.get(kpId) ?? []
+          ids.push(question.id)
+          byKp.set(kpId, ids)
+        }
+      }
+      subjects.set(subjectPack.subject.code, byKp)
+    }
+    return subjects
+  }, [loadedCrossPacks])
 
   const lectureCapableSubjects = useMemo(() => subjects.filter((s) => Boolean(s.lectureFile)), [subjects])
   const currentSubjectMeta = useMemo(
@@ -246,9 +263,10 @@ export function FullTextSearchTab({
   }, [crossSubject, canCrossSearch, pack.years, loadedCrossPacks])
 
   const searchTokens = useMemo(() => tokenizeSearchQuery(debouncedSearchQuery), [debouncedSearchQuery])
+  const isQueryPending = searchQuery.trim() !== debouncedSearchQuery.trim()
 
   const searchMatches: CrossSubjectSearchHit[] = useMemo(() => {
-    if (searchTokens.length === 0) return []
+    if (searchTarget !== 'questions' || searchTokens.length === 0) return []
     const targetPacks = crossSubject && canCrossSearch ? loadedCrossPacks : [pack]
     const combined: CrossSubjectSearchHit[] = []
 
@@ -260,6 +278,7 @@ export function FullTextSearchTab({
         scope: searchScope,
         typeFilter: searchType,
         yearFilter: searchYear,
+        deferSnippets: true,
       })
       for (const hit of hits) {
         combined.push({
@@ -292,27 +311,27 @@ export function FullTextSearchTab({
     searchType,
     searchYear,
     searchTokens.length,
+    searchTarget,
   ])
 
   const lectureMatches: CrossSubjectLectureHit[] = useMemo(() => {
-    if (searchTokens.length === 0 || targetLectureSubjects.length === 0) return []
+    if (searchTarget !== 'lectures' || searchTokens.length === 0 || targetLectureSubjects.length === 0) return []
     const combined: CrossSubjectLectureHit[] = []
 
     for (const sub of targetLectureSubjects) {
       const lecPack = lecturePacks[sub.code]
       if (!lecPack) continue
-      const targetPack = packs?.[sub.code] ?? (pack.subject.code === sub.code ? pack : undefined)
       const hits = searchLectures({
         lectures: lecPack.lectures,
         query: debouncedSearchQuery,
         scope: lectureScope,
+        deferSnippets: true,
       })
       for (const hit of hits) {
         combined.push({
           ...hit,
           subjectCode: sub.code,
           subjectShortName: sub.shortName,
-          pack: targetPack,
         })
       }
     }
@@ -326,7 +345,7 @@ export function FullTextSearchTab({
     }
 
     return combined
-  }, [searchTokens.length, targetLectureSubjects, lecturePacks, packs, pack, debouncedSearchQuery, lectureScope])
+  }, [searchTarget, searchTokens.length, targetLectureSubjects, lecturePacks, debouncedSearchQuery, lectureScope])
 
   const isLoadingTargetLectures = targetLectureSubjects.some((s) => Boolean(loadingLectures[s.code]))
   const targetLectureErrors = targetLectureSubjects
@@ -361,7 +380,7 @@ export function FullTextSearchTab({
     subjectShortName: string,
     limit?: number,
   ) {
-    if (targetHits.length === 0) return
+    if (isQueryPending || targetHits.length === 0) return
     const chosen = limit ? targetHits.slice(0, limit) : targetHits
     if (!limit && chosen.length > 150) {
       const ok = window.confirm(
@@ -381,6 +400,7 @@ export function FullTextSearchTab({
   }
 
   async function handleCopySearchReview(batchIndex = 0, useCompareTemplate = false) {
+    if (isQueryPending) return
     const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
     const sliced = sliceReviewBatch(searchMatches, batchIndex, 30)
     const template = useCompareTemplate ? PROMPT_PRESETS.find((p) => p.id === 'compare_table')?.text : undefined
@@ -603,7 +623,7 @@ export function FullTextSearchTab({
               ))}
             </div>
 
-            {searchTokens.length > 0 && (
+            {searchTokens.length > 0 && !isQueryPending && (
               <>
                 <div className="settingsActions">
                   {!isMultiSubjectResult ? (
@@ -714,7 +734,11 @@ export function FullTextSearchTab({
         )}
       </div>
 
-      {searchTarget === 'lectures' ? (
+      {isQueryPending ? (
+        <div className="emptyState" style={{ marginTop: 14 }} role="status">
+          正在检索…
+        </div>
+      ) : searchTarget === 'lectures' ? (
         targetLectureErrors.length > 0 && !hasLoadedTargetLectures ? (
           <div className="emptyState errorStateCard" style={{ marginTop: 14 }} role="alert">
             <p className="errorStateTitle">离线讲义包加载失败</p>
@@ -737,9 +761,20 @@ export function FullTextSearchTab({
           </div>
         ) : lectureMatches.length === 0 ? (
           <div className="emptyState" style={{ marginTop: 14 }}>
-            {isLoadingTargetLectures
-              ? '正在加载其余科目离线讲义包…'
-              : '当前条件下未检索到匹配的讲义内容，可尝试减少关键词或切换「全部内容」。'}
+            {targetLectureErrors.length > 0 ? (
+              <div role="alert">
+                <p>
+                  已加载的科目中无匹配。未加载讲义：{targetLectureErrors.map(({ sub }) => sub.shortName).join('、')}
+                </p>
+                <button type="button" className="btn sm soft" onClick={handleRetryLectures}>
+                  重试
+                </button>
+              </div>
+            ) : isLoadingTargetLectures ? (
+              '正在加载其余科目离线讲义包…'
+            ) : (
+              '当前条件下未检索到匹配的讲义内容，可尝试减少关键词或切换「全部内容」。'
+            )}
           </div>
         ) : (
           <>
@@ -755,9 +790,8 @@ export function FullTextSearchTab({
             <div className="bankList">
               {lectureMatches.slice(0, visibleLimit).map((match) => {
                 const hitKey = `${match.subjectCode}:lec:${match.lecture.kpId}`
-                const kpQuestions = match.pack
-                  ? match.pack.questions.filter((q) => !q.isolated && q.kpIds.includes(match.lecture.kpId))
-                  : []
+                const kpQuestionIds = lectureQuestionsBySubject.get(match.subjectCode)?.get(match.lecture.kpId) ?? []
+                const snippet = getLectureSearchSnippet(match, searchTokens)
                 const chapterShort = match.lecture.chapter.includes('·')
                   ? match.lecture.chapter.split('·').slice(-1)[0].trim()
                   : match.lecture.chapter
@@ -795,10 +829,10 @@ export function FullTextSearchTab({
                       )}
                     </div>
 
-                    {match.snippet && (
+                    {snippet && (
                       <div className="searchSnippet">
                         <strong>{LECTURE_KIND_LABELS[match.snippetKind]}：</strong>
-                        {renderHighlighted(match.snippet)}
+                        {renderHighlighted(snippet)}
                       </div>
                     )}
 
@@ -823,7 +857,7 @@ export function FullTextSearchTab({
                           <span>翻看讲义 P{match.page}</span>
                         </button>
                       )}
-                      {kpQuestions.length > 0 && (
+                      {kpQuestionIds.length > 0 && (
                         <button
                           type="button"
                           className="btn sm soft"
@@ -831,14 +865,14 @@ export function FullTextSearchTab({
                             onStartRun({
                               subjectCode: match.subjectCode,
                               title: match.lecture.title,
-                              subtitle: `${match.subjectShortName} · 讲义专项 · ${kpQuestions.length} 题`,
+                              subtitle: `${match.subjectShortName} · 讲义专项 · ${kpQuestionIds.length} 题`,
                               scopeKind: 'kp',
-                              questionIds: kpQuestions.map((q) => q.id),
+                              questionIds: kpQuestionIds,
                             })
                           }
                         >
                           <PlayIcon size={12} />
-                          <span>刷本讲真题 ({kpQuestions.length})</span>
+                          <span>刷本讲真题 ({kpQuestionIds.length})</span>
                         </button>
                       )}
                     </div>
@@ -868,6 +902,7 @@ export function FullTextSearchTab({
           <div className="bankList">
             {searchMatches.slice(0, visibleLimit).map((match) => {
               const q = match.question
+              const snippet = getQuestionSearchSnippet(match, searchTokens)
               const expandKey = `${match.subjectCode}:${q.id}`
               const subjectStats = statsBySubject?.[match.subjectCode] ?? stats
               const st = subjectStats.get(q.canonicalId)
@@ -903,10 +938,10 @@ export function FullTextSearchTab({
 
                   <div className="bankStem">{renderHighlighted(q.stem)}</div>
 
-                  {match.snippet && match.snippetField && (
+                  {snippet && match.snippetField && (
                     <div className="searchSnippet">
                       <strong>{MATCH_FIELD_LABELS[match.snippetField]}：</strong>
-                      {renderHighlighted(match.snippet)}
+                      {renderHighlighted(snippet)}
                     </div>
                   )}
 

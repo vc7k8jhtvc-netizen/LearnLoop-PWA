@@ -8,6 +8,7 @@ import {
   clearGitHubSyncCache,
   getSyncRetryAfterMs,
   isRetryableSyncError,
+  promotePostClearLocalRecords,
   syncWithGitHub,
   type SyncOptions,
   type SyncResult,
@@ -15,12 +16,12 @@ import {
 import { type ClearProgressOptions, canonicalProgressFingerprint, mergeProgress } from '../lib/merge'
 import {
   acknowledgeProgressRevision,
+  acknowledgeCloudClearOperation,
   buildSyncTargetBinding,
-  clearPendingCloudClear,
+  getCloudClearOperationId,
   isSameSyncTarget,
-  loadPendingCloudClear,
-  mergePendingCloudClear,
-  savePendingCloudClear,
+  loadCloudClearOperations,
+  saveCloudClearOperation,
   saveProgress,
   type SaveProgressResult,
 } from '../lib/storage'
@@ -35,35 +36,6 @@ function isNetworkOrAbortError(err: unknown): boolean {
     return true
   }
   return false
-}
-
-function mergeClearOptions(a?: ClearProgressOptions, b?: ClearProgressOptions): ClearProgressOptions | undefined {
-  if (!a && !b) return undefined
-  return {
-    ...(a?.includeNotes || b?.includeNotes ? { includeNotes: true } : {}),
-    ...(a?.includeStarred || b?.includeStarred ? { includeStarred: true } : {}),
-  }
-}
-
-function isPendingClearSatisfiedBy(current: PendingCloudClear | null, consumed: PendingCloudClear): boolean {
-  if (!current) return false
-  return (
-    isSameSyncTarget(current.target, consumed.target) &&
-    current.requestedAt <= consumed.requestedAt &&
-    (!current.includeNotes || consumed.includeNotes) &&
-    (!current.includeStarred || consumed.includeStarred)
-  )
-}
-
-function isPendingClearScopeCovered(
-  existing: PendingCloudClear | null,
-  target: PendingCloudClear['target'],
-  options: ClearProgressOptions,
-): boolean {
-  if (!existing || !isSameSyncTarget(existing.target, target)) return false
-  if (options.includeNotes && !existing.includeNotes) return false
-  if (options.includeStarred && !existing.includeStarred) return false
-  return true
 }
 
 export function hasValidSyncCredentials(creds: SyncCredentials): boolean {
@@ -96,9 +68,9 @@ export interface CloudSyncControllerDeps {
   acknowledgeRevisionFn?: (revision: number) => void
   clearRemoteCacheFn?: () => void
   confirmPlaintextMigrationFn?: () => boolean
-  loadPendingCloudClearFn?: () => Promise<PendingCloudClear | null>
+  loadPendingCloudClearFn?: () => Promise<PendingCloudClear | PendingCloudClear[] | null>
   savePendingCloudClearFn?: (intent: PendingCloudClear) => Promise<void>
-  clearPendingCloudClearFn?: () => Promise<void>
+  clearPendingCloudClearFn?: (intent: PendingCloudClear) => Promise<void>
   onPendingClearChange?: (hasActive: boolean) => void
   isOfflineFn?: () => boolean
   isHiddenFn?: () => boolean
@@ -118,8 +90,8 @@ export class CloudSyncController {
   private syncingInFlight = false
   private syncConfigEpoch = 0
   private progressResetEpoch = 0
-  private pendingResync: { silent: boolean; clearOptions?: ClearProgressOptions } | null = null
-  private pendingCloudClear: PendingCloudClear | null = null
+  private pendingResync: { silent: boolean } | null = null
+  private readonly pendingCloudClears = new Map<string, PendingCloudClear>()
   private lastSyncedFingerprint: string | null = null
   private lastSilentErrorMsg: string | null = null
 
@@ -134,18 +106,24 @@ export class CloudSyncController {
     }
   }
 
-  getPendingCloudClear(): PendingCloudClear | null {
-    return this.pendingCloudClear
+  getPendingCloudClear(settings = this.deps.getSettings()): PendingCloudClear | null {
+    const target = buildSyncTargetBinding(settings)
+    if (!target) return null
+    let first: PendingCloudClear | null = null
+    for (const intent of this.pendingCloudClears.values()) {
+      if (isSameSyncTarget(intent.target, target) && (!first || intent.requestedAt < first.requestedAt)) first = intent
+    }
+    return first
   }
 
   hasActivePendingCloudClear(settings = this.deps.getSettings()): boolean {
-    if (!this.pendingCloudClear) return false
-    const target = buildSyncTargetBinding(settings)
-    return Boolean(target && isSameSyncTarget(this.pendingCloudClear.target, target))
+    return this.getPendingCloudClear(settings) !== null
   }
 
-  hydratePendingCloudClear(intent: PendingCloudClear | null): void {
-    this.pendingCloudClear = intent
+  hydratePendingCloudClear(saved: PendingCloudClear | PendingCloudClear[] | null): void {
+    for (const intent of Array.isArray(saved) ? saved : saved ? [saved] : []) {
+      this.pendingCloudClears.set(getCloudClearOperationId(intent), intent)
+    }
     const active = this.hasActivePendingCloudClear()
     this.deps.onPendingClearChange?.(active)
     if (active) {
@@ -154,43 +132,19 @@ export class CloudSyncController {
     }
   }
 
-  private registerPendingCloudClearInMemory(
-    options: ClearProgressOptions,
-    requestedAt: number,
-  ): PendingCloudClear | null {
+  async registerPendingCloudClear(options: ClearProgressOptions, requestedAt = Date.now()): Promise<PendingCloudClear> {
     const target = buildSyncTargetBinding(this.deps.getSettings())
-    if (!target) return null
+    if (!target) throw new Error('云端同步目标无效，请先检查同步设置')
     const incoming: PendingCloudClear = {
       target,
+      operationId: `clear-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`,
       includeNotes: Boolean(options.includeNotes),
       includeStarred: Boolean(options.includeStarred),
       requestedAt,
     }
-    const next = mergePendingCloudClear(this.pendingCloudClear, incoming)
-    this.pendingCloudClear = next
-    this.scheduler?.markDirty()
-    this.setSyncState({ syncPending: true })
-    this.deps.onPendingClearChange?.(true)
-    return next
-  }
-
-  async registerPendingCloudClear(
-    options: ClearProgressOptions,
-    requestedAt = Date.now(),
-  ): Promise<PendingCloudClear | null> {
-    const next = this.registerPendingCloudClearInMemory(options, requestedAt)
-    if (!next) return null
-    if (this.deps.savePendingCloudClearFn) {
-      try {
-        await this.deps.savePendingCloudClearFn(next)
-      } catch (err) {
-        this.deps.notify(
-          err instanceof Error ? err.message : '待清除云端同步意图保存失败，离线关闭页面后可能无法自动补删',
-          'error',
-        )
-      }
-    }
-    return next
+    await this.deps.savePendingCloudClearFn?.(incoming)
+    this.hydratePendingCloudClear(incoming)
+    return incoming
   }
 
   getState(): CloudSyncState {
@@ -243,7 +197,6 @@ export class CloudSyncController {
     allowPlaintextMigration = false,
     chainDepth = 0,
     trigger?: AutoSyncTrigger,
-    syncOptions?: { clearOptions?: ClearProgressOptions },
   ): Promise<void> {
     const creds = this.deps.getCredentials()
     const settingsAtStart = this.deps.getSettings()
@@ -254,33 +207,22 @@ export class CloudSyncController {
       }
       return
     }
-    let pendingPersistPromise: Promise<void> | null = null
-    if (syncOptions?.clearOptions) {
-      const target = buildSyncTargetBinding(this.deps.getSettings())
-      if (target && !isPendingClearScopeCovered(this.pendingCloudClear, target, syncOptions.clearOptions)) {
-        const registered = this.registerPendingCloudClearInMemory(syncOptions.clearOptions, Date.now())
-        if (registered && this.deps.savePendingCloudClearFn) {
-          pendingPersistPromise = this.deps.savePendingCloudClearFn(registered).catch((err) => {
-            this.deps.notify(err instanceof Error ? err.message : '待清除云端同步意图保存失败', 'error')
-          })
-        }
-      }
+    const retryDelay = this.scheduler?.getServerRetryDelay() ?? 0
+    if (retryDelay > 0) {
+      if (!silent) this.deps.notify(`GitHub 正在限流，请在 ${Math.ceil(retryDelay / 1000)} 秒后重试`, 'info')
+      return
     }
     const isOffline = this.deps.isOfflineFn?.() ?? (typeof navigator !== 'undefined' && navigator.onLine === false)
     if (isOffline) {
-      if (pendingPersistPromise) await pendingPersistPromise
       if (!silent) {
         this.deps.notify('当前处于离线状态，学习进度已安全暂存在本机，恢复联网后将自动加密同步', 'info')
       }
       return
     }
     if (this.syncingInFlight) {
-      const mergedClear = mergeClearOptions(this.pendingResync?.clearOptions, syncOptions?.clearOptions)
       this.pendingResync = {
         silent: this.pendingResync ? this.pendingResync.silent && silent : silent,
-        ...(mergedClear ? { clearOptions: mergedClear } : {}),
       }
-      if (pendingPersistPromise) await pendingPersistPromise
       return
     }
     if (!silent) {
@@ -302,22 +244,9 @@ export class CloudSyncController {
 
     syncFlow: {
       try {
-        if (pendingPersistPromise) {
-          await pendingPersistPromise
-        }
         if (this.deps.loadPendingCloudClearFn) {
           try {
-            const persisted = await this.deps.loadPendingCloudClearFn()
-            if (persisted) {
-              const currentTarget = buildSyncTargetBinding(this.deps.getSettings())
-              if (currentTarget && isSameSyncTarget(persisted.target, currentTarget)) {
-                this.pendingCloudClear = mergePendingCloudClear(this.pendingCloudClear, persisted)
-                this.deps.onPendingClearChange?.(true)
-              } else if (!this.pendingCloudClear) {
-                this.pendingCloudClear = persisted
-                this.deps.onPendingClearChange?.(false)
-              }
-            }
+            this.hydratePendingCloudClear(await this.deps.loadPendingCloudClearFn())
           } catch {
             // Ignore storage read error; continue with in-memory pendingCloudClear
           }
@@ -333,36 +262,24 @@ export class CloudSyncController {
           this.setSyncState({ syncPending: true })
           break syncFlow
         }
-        const currentSettings = settingsAtStart
-        const consumedPendingClear =
-          this.hasActivePendingCloudClear(currentSettings) && this.pendingCloudClear
-            ? { ...this.pendingCloudClear }
-            : null
-        const effectiveClearOptions = mergeClearOptions(
-          consumedPendingClear
-            ? {
-                ...(consumedPendingClear.includeNotes ? { includeNotes: true } : {}),
-                ...(consumedPendingClear.includeStarred ? { includeStarred: true } : {}),
-              }
-            : undefined,
-          syncOptions?.clearOptions,
-        )
+        const consumedPendingClear = this.getPendingCloudClear(settingsAtStart)
+        const effectiveClearOptions = consumedPendingClear
+          ? {
+              ...(consumedPendingClear.includeNotes ? { includeNotes: true } : {}),
+              ...(consumedPendingClear.includeStarred ? { includeStarred: true } : {}),
+            }
+          : undefined
 
-        const result = await syncFn(this.deps.getProgress(), settingsAtStart, creds, {
+        const beforeRequest = this.deps.getProgress()
+        const result = await syncFn(beforeRequest, settingsAtStart, creds, {
           allowPlaintextMigration,
           ...(effectiveClearOptions ? { clearOptions: effectiveClearOptions } : {}),
           ...(consumedPendingClear
             ? {
                 clearRequestedAt: consumedPendingClear.requestedAt,
-                clearOperationId: JSON.stringify([
-                  consumedPendingClear.target.owner,
-                  consumedPendingClear.target.repo,
-                  consumedPendingClear.target.branch,
-                  consumedPendingClear.target.path,
-                  consumedPendingClear.requestedAt,
-                  Boolean(effectiveClearOptions?.includeNotes),
-                  Boolean(effectiveClearOptions?.includeStarred),
-                ]),
+                notesRequestedAt: consumedPendingClear.notesRequestedAt,
+                starredRequestedAt: consumedPendingClear.starredRequestedAt,
+                clearOperationId: getCloudClearOperationId(consumedPendingClear),
               }
             : {}),
         })
@@ -379,7 +296,18 @@ export class CloudSyncController {
         }
 
         // Re-merge with latest progress to preserve any local edits made while sync was in flight
-        const mergedLatest = mergeProgress(this.deps.getProgress(), result.progress)
+        const currentProgress = this.deps.getProgress()
+        const latestLocal =
+          consumedPendingClear && currentProgress !== beforeRequest
+            ? promotePostClearLocalRecords(
+                currentProgress,
+                result.progress,
+                consumedPendingClear.requestedAt,
+                consumedPendingClear,
+                beforeRequest,
+              )
+            : currentProgress
+        const mergedLatest = mergeProgress(latestLocal, result.progress)
         this.deps.setProgress(mergedLatest)
 
         // Isolate local storage write failures from cloud sync failures so local I/O errors
@@ -426,19 +354,22 @@ export class CloudSyncController {
         if (saveResult?.mergedExternal && saveResult.data) {
           const adopted = mergeProgress(this.deps.getProgress(), saveResult.data)
           this.deps.setProgress(adopted)
-          if (canonicalProgressFingerprint(adopted) === canonicalProgressFingerprint(saveResult.data)) {
+          if (
+            saveResult.idbSaved &&
+            canonicalProgressFingerprint(adopted) === canonicalProgressFingerprint(saveResult.data)
+          ) {
             ackRevFn(saveResult.revision)
           }
         }
 
         // Only clear persisted clear intent once BOTH remote write and local save have succeeded.
         // A failed two-store deletion must keep the in-memory intent so a later sync retries it.
-        if (consumedPendingClear && isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
+        if (consumedPendingClear) {
           if (this.deps.clearPendingCloudClearFn) {
             try {
-              await this.deps.clearPendingCloudClearFn()
+              await this.deps.clearPendingCloudClearFn(consumedPendingClear)
             } catch (clearErr) {
-              this.scheduler?.markDirty()
+              this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
               this.setSyncState({ syncPending: true })
               this.deps.notify(
                 clearErr instanceof Error
@@ -449,6 +380,8 @@ export class CloudSyncController {
               break syncFlow
             }
           }
+          this.pendingCloudClears.delete(getCloudClearOperationId(consumedPendingClear))
+          this.deps.onPendingClearChange?.(this.hasActivePendingCloudClear())
           const resetAdvanced = this.progressResetEpoch !== resetEpoch
           const configAdvanced = this.syncConfigEpoch !== syncEpoch
           if (resetAdvanced || configAdvanced) {
@@ -458,15 +391,7 @@ export class CloudSyncController {
               cancelledByConfig = true
               this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
             }
-            if (isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
-              this.pendingCloudClear = null
-              this.deps.onPendingClearChange?.(false)
-            }
             break syncFlow
-          }
-          if (isPendingClearSatisfiedBy(this.pendingCloudClear, consumedPendingClear)) {
-            this.pendingCloudClear = null
-            this.deps.onPendingClearChange?.(false)
           }
         }
 
@@ -481,14 +406,9 @@ export class CloudSyncController {
         syncSucceeded = true
 
         const remainingClearActive = this.hasActivePendingCloudClear()
-        if (remainingClearActive && this.pendingCloudClear) {
-          const remainingClearOpts: ClearProgressOptions = {
-            ...(this.pendingCloudClear.includeNotes ? { includeNotes: true } : {}),
-            ...(this.pendingCloudClear.includeStarred ? { includeStarred: true } : {}),
-          }
+        if (remainingClearActive) {
           this.pendingResync = {
             silent: this.pendingResync ? this.pendingResync.silent : false,
-            clearOptions: mergeClearOptions(this.pendingResync?.clearOptions, remainingClearOpts),
           }
         }
 
@@ -501,7 +421,7 @@ export class CloudSyncController {
           Boolean(pendingQueued) &&
           syncSucceeded &&
           chainDepth < MAX_SYNC_CHAIN_DEPTH &&
-          (chainDepth < 1 || !pendingQueued!.silent || Boolean(pendingQueued!.clearOptions))
+          (chainDepth < 1 || !pendingQueued!.silent || remainingClearActive)
         this.scheduler?.onSyncSucceeded({
           pushed: result.pushed,
           stillDirty,
@@ -574,24 +494,18 @@ export class CloudSyncController {
     }
 
     if (shouldRetryWithPlaintext) {
-      await this.runSync(false, true, chainDepth, undefined, syncOptions)
+      await this.runSync(false, true, chainDepth)
       return
     }
     const queued = this.pendingResync
     const canChain =
       queued &&
       chainDepth < MAX_SYNC_CHAIN_DEPTH &&
-      ((syncSucceeded && (chainDepth < 1 || !queued.silent || Boolean(queued.clearOptions))) ||
-        (cancelledByConfig && (!queued.silent || Boolean(queued.clearOptions))))
+      ((syncSucceeded && (chainDepth < 1 || !queued.silent || this.hasActivePendingCloudClear())) ||
+        (cancelledByConfig && (!queued.silent || this.hasActivePendingCloudClear())))
     if (canChain && queued) {
       this.pendingResync = null
-      await this.runSync(
-        queued.silent,
-        false,
-        chainDepth + 1,
-        undefined,
-        queued.clearOptions ? { clearOptions: queued.clearOptions } : undefined,
-      )
+      await this.runSync(queued.silent, false, chainDepth + 1)
     } else {
       if (queued && chainDepth >= MAX_SYNC_CHAIN_DEPTH) {
         this.scheduler?.markDirty()
@@ -723,9 +637,9 @@ export function useCloudSync({
         latestCallbacksRef.current.reconcileActiveRouteAfterMerge(mergedLatest, sourceLabel),
       onMissingCredentials: () => latestCallbacksRef.current.onMissingCredentials?.(),
       notify: (msg, tone, durationMs) => latestCallbacksRef.current.notify(msg, tone, durationMs),
-      loadPendingCloudClearFn: loadPendingCloudClear,
-      savePendingCloudClearFn: savePendingCloudClear,
-      clearPendingCloudClearFn: clearPendingCloudClear,
+      loadPendingCloudClearFn: loadCloudClearOperations,
+      savePendingCloudClearFn: saveCloudClearOperation,
+      clearPendingCloudClearFn: acknowledgeCloudClearOperation,
       onPendingClearChange: setHasPendingCloudClear,
       onStateChange: (next) => setSyncState(next),
     })
@@ -791,9 +705,8 @@ export function useCloudSync({
       allowPlaintextMigration = false,
       chainDepth = 0,
       trigger?: AutoSyncTrigger,
-      syncOptions?: { clearOptions?: ClearProgressOptions },
     ): Promise<void> => {
-      await controllerRef.current?.runSync(silent, allowPlaintextMigration, chainDepth, trigger, syncOptions)
+      await controllerRef.current?.runSync(silent, allowPlaintextMigration, chainDepth, trigger)
     },
     [],
   )
@@ -817,7 +730,7 @@ export function useCloudSync({
     controllerRef.current?.onExitPractice()
   }, [])
 
-  const hydratePendingCloudClear = useCallback((intent: PendingCloudClear | null) => {
+  const hydratePendingCloudClear = useCallback((intent: PendingCloudClear | PendingCloudClear[] | null) => {
     controllerRef.current?.hydratePendingCloudClear(intent)
   }, [])
 

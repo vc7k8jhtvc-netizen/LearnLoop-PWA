@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { OptionTap } from '../../hooks/useProgressActions'
 import type { DisplayedOption } from '../../lib/shuffle'
 import type { Question } from '../../types'
+import { selectAnswerSetForReview } from '../../lib/scoring'
 import { ImageLightbox } from '../ImageLightbox'
 import { CheckIcon, XIcon } from '../Icons'
 
@@ -15,8 +17,8 @@ interface Props {
   effectiveCorrectOptionIds: string[]
   effectiveAcceptedAnswerSets?: string[][]
   resetTapToken: number
-  onToggleOption: (optionId: string) => void
-  onToggleExclude: (optionId: string, override?: { restoreSelected: string[]; targetExcluded: boolean }) => void
+  onToggleOption: (optionId: string) => OptionTap | undefined
+  onToggleExclude: (optionId: string, tap?: OptionTap) => void
   onCancelAutoAdvance: () => void
   onLightboxOpenChange: (open: boolean) => void
 }
@@ -51,8 +53,7 @@ export function QuestionOptionList({
     questionId: number
     optionId: string
     time: number
-    prevSelected: string[]
-    wasExcluded: boolean
+    tap: OptionTap
   } | null>(null)
 
   useEffect(() => {
@@ -65,6 +66,11 @@ export function QuestionOptionList({
     lastTapRef.current = null
   }, [resetTapToken])
 
+  const referenceAnswer = useMemo(
+    () => selectAnswerSetForReview(questionType, selected, effectiveCorrectOptionIds, effectiveAcceptedAnswerSets),
+    [questionType, selected, effectiveCorrectOptionIds, effectiveAcceptedAnswerSets],
+  )
+
   function getOptionStateClass(optId: string): string {
     const isChosen = selected.includes(optId)
     if (!isRevealed) {
@@ -73,11 +79,7 @@ export function QuestionOptionList({
       return ''
     }
 
-    const acceptedSets =
-      effectiveAcceptedAnswerSets && effectiveAcceptedAnswerSets.length > 0
-        ? effectiveAcceptedAnswerSets
-        : [effectiveCorrectOptionIds]
-    const inAnyCorrect = acceptedSets.some((set) => set.includes(optId))
+    const inAnyCorrect = referenceAnswer.includes(optId)
 
     if (isChosen && inAnyCorrect) return 'correctChoice'
     if (isChosen && !inAnyCorrect) return 'wrongChoice'
@@ -117,21 +119,12 @@ export function QuestionOptionList({
     const prevTap = lastTapRef.current
     if (prevTap && prevTap.questionId === questionId && prevTap.optionId === optionId && now - prevTap.time <= 300) {
       lastTapRef.current = null
-      onToggleExclude(optionId, {
-        restoreSelected: prevTap.prevSelected,
-        targetExcluded: !prevTap.wasExcluded,
-      })
+      onToggleExclude(optionId, prevTap.tap)
       return
     }
 
-    lastTapRef.current = {
-      questionId,
-      optionId,
-      time: now,
-      prevSelected: [...selected],
-      wasExcluded: excluded.includes(optionId),
-    }
-    onToggleOption(optionId)
+    const tap = onToggleOption(optionId)
+    lastTapRef.current = tap ? { questionId, optionId, time: now, tap } : null
   }
 
   function handleContextExclude(optionId: string) {

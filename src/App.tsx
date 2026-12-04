@@ -9,11 +9,12 @@ import type {
   SyncableProgress,
   ThemeMode,
 } from './types'
-import { normalizeSyncPassphrase } from './lib/crypto'
 import { type ClearProgressOptions, createEmptyProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
-  loadPendingCloudClear,
+  buildSyncTargetBinding,
+  isSameSyncTarget,
+  loadCloudClearOperations,
   loadProgress,
   loadSettings,
   loadSyncCredentials,
@@ -217,7 +218,11 @@ export function App() {
     [notify],
   )
 
-  const { commitProgress, sequenceRef: externalSyncSeqRef } = useProgressPersistence({
+  const {
+    commitProgress,
+    sequenceRef: externalSyncSeqRef,
+    saveState,
+  } = useProgressPersistence({
     progressRef,
     hydratedRef,
     setProgress,
@@ -280,7 +285,7 @@ export function App() {
         const [storedProgress, storedCreds, storedPendingClear] = await Promise.all([
           loadProgress(),
           loadSyncCredentials(),
-          loadPendingCloudClear(),
+          loadCloudClearOperations(),
         ])
         if (cancelled) return
         if (externalSyncSeqRef.current === progressSeq) {
@@ -367,7 +372,7 @@ export function App() {
       const cleanSettings = sanitizeSettingsForStorage(nextSettings)
       const cleanCreds: SyncCredentials = {
         githubToken: nextCreds.githubToken.trim(),
-        syncPassphrase: normalizeSyncPassphrase(nextCreds.syncPassphrase),
+        syncPassphrase: nextCreds.syncPassphrase,
       }
       try {
         await saveSettings(cleanSettings)
@@ -401,7 +406,7 @@ export function App() {
     async (next: SyncCredentials): Promise<boolean> => {
       const clean: SyncCredentials = {
         githubToken: next.githubToken.trim(),
-        syncPassphrase: normalizeSyncPassphrase(next.syncPassphrase),
+        syncPassphrase: next.syncPassphrase,
       }
       try {
         await saveSyncCredentials(clean)
@@ -466,11 +471,15 @@ export function App() {
   const handleClearProgress = useCallback(
     async (options: ClearProgressOptions): Promise<void> => {
       const now = Date.now()
+      // Capture and persist the destination before any local destructive change.
+      const intent = syncConnected ? await registerPendingCloudClear(options, now) : null
       const cleared = handleClearLearningRecords(options, now)
-      if (syncConnected) {
-        await registerPendingCloudClear(options, now)
-        if (isOnline) {
-          await runSync(false, false, 0, undefined, { clearOptions: options })
+      if (intent) {
+        const currentTarget = buildSyncTargetBinding(settingsRef.current)
+        if (!currentTarget || !isSameSyncTarget(currentTarget, intent.target)) {
+          notify('已清除本机学习记录；待同步清除已保存，切回原同步位置后执行', 'info', 4500)
+        } else if (isOnline) {
+          await runSync(false)
         } else {
           notify('已清除本机学习记录；当前离线，恢复联网后将自动同步清除云端对应记录', 'info', 4500)
         }
@@ -650,6 +659,7 @@ export function App() {
       return (
         <>
           <PracticeView
+            saveState={saveState}
             pack={practicePack}
             activeRun={practiceActiveRun}
             settledRun={practiceSettledRun}

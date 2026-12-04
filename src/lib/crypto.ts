@@ -160,8 +160,7 @@ function assertValidPassphrase(passphrase: string): string {
  * plaintext passphrases on the JS heap.
  */
 export async function hashPassphraseForCache(passphrase: string): Promise<string> {
-  const normalized = normalizeSyncPassphrase(passphrase)
-  const payload = `${CACHE_KEY_SALT}:${normalized}`
+  const payload = `${CACHE_KEY_SALT}:${passphrase}`
   const cryptoObj = globalThis.crypto
   if (cryptoObj?.subtle) {
     const digest = await cryptoObj.subtle.digest('SHA-256', new TextEncoder().encode(payload))
@@ -458,21 +457,21 @@ export async function decryptProgress(
     )
   }
 
-  let decryptedBuf: ArrayBuffer
-  try {
-    decryptedBuf = await tryDecrypt(normalizedPassphrase)
-  } catch {
-    const legacyTrimmed = typeof passphrase === 'string' ? passphrase.trim() : ''
-    if (legacyTrimmed && legacyTrimmed !== normalizedPassphrase) {
-      try {
-        decryptedBuf = await tryDecrypt(legacyTrimmed)
-      } catch {
-        throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
-      }
-    } else {
-      throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
+  let decryptedBuf: ArrayBuffer | undefined
+  const passphrases = new Set([normalizedPassphrase])
+  if (envelope.version === 1 && typeof passphrase === 'string') {
+    passphrases.add(passphrase)
+    passphrases.add(passphrase.trim())
+  }
+  for (const candidate of passphrases) {
+    try {
+      decryptedBuf = await tryDecrypt(candidate)
+      break
+    } catch {
+      // Older v1 writers derived the key from the original string.
     }
   }
+  if (!decryptedBuf) throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
 
   try {
     const decryptedBytes = new Uint8Array(decryptedBuf)
