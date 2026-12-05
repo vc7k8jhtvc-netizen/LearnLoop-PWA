@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.6.2`（[package.json](../package.json)） |
+| 应用版本 | `v1.6.3`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -72,6 +72,10 @@
 
 ## 迭代记录
 
+### 2026-12-05 09:21（UTC+8） · 自动版本升级至 v1.6.3
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.6.3。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-05 09:20（UTC+8） · 首页检索、讲义与练习组件模块化
 
 - 应用 CSS 与组件重构补丁：`FullTextSearchTab` 拆出搜索控制区、题目/讲义结果组件及共享高亮与类型；`LectureDrawer` 拆出讲义内容列表和过滤/展开辅助；`PracticeView` 引入 `PracticeContext` 并收敛头部、移动抽屉、题卡、笔记、侧栏与交卷弹窗的职责边界。
