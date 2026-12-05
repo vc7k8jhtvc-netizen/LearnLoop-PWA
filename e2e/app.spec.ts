@@ -1019,7 +1019,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
     const stemFontSize = await page.locator('.stemText').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
     expect(stemFontSize).toBeGreaterThan(19)
-    expect(stemFontSize).toBeCloseTo(16.5 * 1.24, 1)
+    expect(stemFontSize).toBeCloseTo(17 * 1.24, 1)
   })
 
   test('11. v1.3 + v1.4 workflows: mock exam timer, flag/star, KP drill, diagnostics, cross-subject search, presets, font scale, and hash back', async ({

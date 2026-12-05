@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { DisplayedOption } from '../lib/shuffle'
 
 function hasHorizontallyScrollableAncestor(el: HTMLElement | null): boolean {
@@ -41,7 +41,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
   const optionsRef = useRef(options)
   optionsRef.current = options
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const opts = optionsRef.current
       if (e.isComposing || e.keyCode === 229 || e.repeat) return

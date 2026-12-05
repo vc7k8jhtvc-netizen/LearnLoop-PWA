@@ -26,6 +26,14 @@
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.6.0。
 - **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 
+### 2026-12-04 16:35（UTC+8） · Quiet Ink UI 重设计落地
+
+- 应用 UI 重设计补丁：引入「静谧研习 / Quiet Ink」视觉层，日间 `#f7f8fa` / `#ffffff`、暗夜 `#0f1115` / `#161920`，以深钴蓝为单一主强调色，移除纸纹与装饰性背景，并同步 PWA `theme-color`。
+- 桌面 `>= 960px` 改为 `232px` 左侧导航栏；首页学习进度卡收敛为继续/自适应/模考主操作与三列指标，默认进入「按讲义出题」；刷题页精简元信息与操作区，桌面题卡/笔记侧栏改为按需展开，移动端保留单行底部操作坞与答题卡抽屉。
+- 新增 [redesign.css](../src/styles/redesign.css) 作为最后加载的设计覆盖层，并同步 Chromium 回归断言。
+- 验证：`npm test`（30 个测试文件、260 项用例）、`npm run lint`、`npm run format:check` 与 `npm run build`（题库校验、TypeScript 类型检查、Vite 构建）全部通过。未在本地运行全量 E2E / WebKit，由 GitHub Actions CI 门禁执行。
+- 题库基线未变（1,200 题，`manifest.json` 数量与 SHA-256 未改动）。
+
 ### 2026-12-04 15:52（UTC+8） · 自动版本升级至 v1.5.11
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.11。

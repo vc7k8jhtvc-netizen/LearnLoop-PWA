@@ -46,7 +46,7 @@ export function AppTopBar({
   onToggleTheme,
   onSyncNow,
 }: TopBarProps) {
-  const themeAction = theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'
+  const themeAction = theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'
 
   return (
     <header className="topbar">
@@ -86,7 +86,7 @@ export function AppTopBar({
             aria-label={themeAction}
           >
             {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
-            <span className="shellToolLabel">{theme === 'dark' ? '日间模式' : '夜间模式'}</span>
+            <span className="shellToolLabel">{theme === 'dark' ? '清爽日间模式' : '护眼暗夜模式'}</span>
           </button>
 
           <button
