@@ -294,6 +294,17 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(reopenedSummary).toBeVisible()
     await reopenedSummary.getByRole('button', { name: '确认交卷' }).click()
     await expect(page.locator('.settledOverview')).toBeVisible()
+    await expect(page.locator('.progressRingBg')).toHaveCSS('fill', 'none')
+    const scoreRingBox = await page.locator('.settledRingWrap').boundingBox()
+    const scoreRingCenterBox = await page.locator('.progressRingCenter').boundingBox()
+    expect(scoreRingBox).not.toBeNull()
+    expect(scoreRingCenterBox).not.toBeNull()
+    expect(scoreRingCenterBox!.x).toBeGreaterThanOrEqual(scoreRingBox!.x)
+    expect(scoreRingCenterBox!.y).toBeGreaterThanOrEqual(scoreRingBox!.y)
+    expect(scoreRingCenterBox!.x + scoreRingCenterBox!.width).toBeLessThanOrEqual(scoreRingBox!.x + scoreRingBox!.width)
+    expect(scoreRingCenterBox!.y + scoreRingCenterBox!.height).toBeLessThanOrEqual(
+      scoreRingBox!.y + scoreRingBox!.height,
+    )
     // Mobile topbar "错题复盘" button must retain accessible name even when visually hidden
     const topReviewBtn = page.locator('header.practiceBar button.btn.ai')
     await expect(topReviewBtn).toHaveAccessibleName('错题复盘')
