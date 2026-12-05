@@ -92,8 +92,8 @@
   --dim: var(--muted);
 
   --brand: #0063cc;
-  --brand-solid: #0a84ff;
-  --brand-grad: linear-gradient(180deg, #2297ff 0%, #006fe6 100%);
+  --brand-solid: var(--brand);
+  --brand-grad: linear-gradient(180deg, #106bd3 0%, #0059bf 100%);
   --brand-ink: #ffffff;
   --brand-soft: rgba(0, 122, 255, 0.11);
   --brand-border: rgba(0, 122, 255, 0.26);
@@ -178,8 +178,8 @@
   --muted: #a9b4c4;
   --dim: var(--muted);
   --brand: #69d4ff;
-  --brand-solid: #0a84ff;
-  --brand-grad: linear-gradient(180deg, #35a8ff 0%, #0879ed 100%);
+  --brand-solid: #075fc8;
+  --brand-grad: linear-gradient(180deg, #126bd1 0%, #0755b6 100%);
   --brand-ink: #ffffff;
   --brand-soft: rgba(89, 194, 255, 0.13);
   --brand-border: rgba(105, 212, 255, 0.26);

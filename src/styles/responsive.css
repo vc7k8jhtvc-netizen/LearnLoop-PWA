@@ -67,7 +67,6 @@
   }
   .qGridBtn:hover {
     border-color: var(--brand);
-    color: var(--brand);
   }
   .qGridBtn.answered:hover {
     border-color: var(--brand-solid);

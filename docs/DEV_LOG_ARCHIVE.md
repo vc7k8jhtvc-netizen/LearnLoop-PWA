@@ -11,10 +11,29 @@
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.6.3。
 - **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 
+### 2026-12-05 09:20（UTC+8） · 首页检索、讲义与练习组件模块化
+
+- 应用 CSS 与组件重构补丁：`FullTextSearchTab` 拆出搜索控制区、题目/讲义结果组件及共享高亮与类型；`LectureDrawer` 拆出讲义内容列表和过滤/展开辅助；`PracticeView` 引入 `PracticeContext` 并收敛头部、移动抽屉、题卡、笔记、侧栏与交卷弹窗的职责边界。
+- 删除冗余 `src/styles/redesign.css`，将 Quiet Ink 主题和组件覆盖合并到基础、首页、练习与响应式样式，保留现有 `960px` / `768px` 布局断点与主题方案。
+- 验证：`npm test` 通过 30 个测试文件、260 项用例；`npm run build` 完成题库与 manifest 校验、TypeScript 类型检查和 Vite 生产构建。题库数量、年份与 SHA-256 均未变化。
+
+### 2026-12-04 20:29（UTC+8） · README 对齐当前实现
+
+- 将 README 从旧版「纸上习卷」暖纸主题修正为「静谧研习 / Quiet Ink」日间与暗色双主题，并同步当前色值、字体层次和阅读字号说明。
+- 校准 `960px` / `768px` 响应式断点、桌面左侧导航、移动底部 TabBar、可展开题卡/笔记侧栏、首页默认标签及仿真模考策略，移除旧版渐变与常驻分栏描述。
+- 将本地常规校验修正为 `npm test` 后执行 `npm run build`，补充 Node 版本、按需检查与数据同步命令；全量 Chromium、WebKit 与 axe-core E2E 明确交由 GitHub Actions CI 执行。
+- 验证：Prettier 检查通过；`npm test` 通过 30 个测试文件、260 项用例；`npm run build` 完成题库与 manifest 校验、TypeScript 检查和 Vite 生产构建。题库数量、年份与 SHA-256 均未变化。
+
 ### 2026-12-04 17:41（UTC+8） · 自动版本升级至 v1.6.2
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.6.2。
 - **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
+
+### 2026-12-04 17:40（UTC+8） · 稳定崩溃恢复端到端测试
+
+- GitHub Actions #47304991976 的 40 项浏览器测试通过 39 项。失败快照显示 WebKit 已进入崩溃恢复页面，用例仍在等待已移除的科目按钮。两条恢复用例现在在同一次浏览器任务中注入一次性异常并打开「历年真题」，随后核验恢复页面和错误消息。
+- 本地通过 260 项单测、题库校验、TypeScript 类型检查和 Vite 构建。Chromium 与 WebKit 分别重复运行两条恢复用例，共 8 次全部通过，覆盖导出失败、取消、确认重置与导入还原。
+- 17:46（UTC+8），GitHub Actions #47308873866 在发布提交 `3f5896b` 上通过 260 项单测和 40 项 Chromium、WebKit 与 axe-core 浏览器回归，GitHub Pages 部署成功。线上设置页资源已核验为 v1.6.2。
 
 ### 2026-12-04 17:16（UTC+8） · 自动版本升级至 v1.6.1
 

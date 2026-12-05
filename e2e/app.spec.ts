@@ -19,6 +19,36 @@ async function expectNoAxeViolations(page: Page) {
   ).toEqual([])
 }
 
+// Axe cannot determine text contrast over gradients.
+async function expectSubmitButtonContrast(page: Page) {
+  const ratios = await page
+    .locator('header.practiceBar')
+    .getByRole('button', { name: '交卷' })
+    .evaluate((button) => {
+      function luminance(rgb: string) {
+        const [r, g, b] = rgb
+          .slice(4, -1)
+          .split(',')
+          .map((channel) => {
+            const value = Number(channel) / 255
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+          })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+
+      const { color, backgroundColor, backgroundImage } = getComputedStyle(button)
+      const backgrounds =
+        backgroundImage === 'none' ? [backgroundColor] : (backgroundImage.match(/rgb\([^)]+\)/g) ?? [])
+      const foreground = luminance(color)
+      return backgrounds.map((background) => {
+        const surface = luminance(background)
+        return (Math.max(foreground, surface) + 0.05) / (Math.min(foreground, surface) + 0.05)
+      })
+    })
+  expect(ratios.length).toBeGreaterThan(0)
+  expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5)
+}
+
 async function waitForSwAndAllPacksCached(page: Page, expectedDataStamp?: string) {
   const hasReadyCache = () =>
     page.evaluate(async (stamp) => {
@@ -244,8 +274,9 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
 
     const dockGridBtn = page.locator('button.dockGridBtn')
-    await expect(dockGridBtn).toBeVisible()
+    await expect(dockGridBtn).toBeInViewport({ ratio: 1 })
     await expect(dockGridBtn).toHaveAccessibleName(/打开答题卡.*1 \/ 100/)
+    await expectSubmitButtonContrast(page)
 
     const firstOption = page.locator('.optBtn').first()
     const firstOptionContent = firstOption.locator('.optContent')
@@ -269,6 +300,8 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     const drawerDialog = page.getByRole('dialog')
     await expect(drawerDialog).toBeVisible()
     await expect(page.getByRole('button', { name: '关闭答题卡' })).toBeFocused()
+    const currentAnswered = drawerDialog.locator('.qGridBtn.answered[aria-current="step"]')
+    await expect(currentAnswered).toHaveCSS('color', 'rgb(255, 255, 255)')
     await expectNoAxeViolations(page)
 
     await page.keyboard.press('Escape')
@@ -284,10 +317,16 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(summary.locator('.summaryItem')).toHaveCount(100)
     await expectNoAxeViolations(page)
 
-    // A summary row returns to the exact question and preserves the work.
+    // Both footer actions remain fully visible while the summary scrolls in landscape.
+    await page.setViewportSize({ width: 667, height: 320 })
+    await expect(summary.getByRole('button', { name: '确认交卷' })).toBeInViewport({ ratio: 1 })
+    await expect(summary.getByRole('button', { name: '返回修改' })).toBeInViewport({ ratio: 1 })
     await summary.locator('.summaryItem').nth(1).click()
     await expect(summary).toBeHidden()
+    await page.setViewportSize({ width: 412, height: 915 })
     await expect(dockGridBtn).toHaveAccessibleName(/2 \/ 100/)
+    await page.locator('footer.mobileDock').getByRole('button', { name: '上一题', exact: true }).click()
+    await expect(dockGridBtn).toHaveAccessibleName(/1 \/ 100/)
 
     await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
     const reopenedSummary = page.getByRole('dialog', { name: '确认本轮作答' })
@@ -967,6 +1006,7 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
 
   test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at mobile xlarge', async ({
     page,
+    browserName,
   }) => {
     await page.goto('./')
     await page.waitForSelector('.learningHeroCard')
@@ -979,10 +1019,31 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expectNoAxeViolations(page)
 
+    if (browserName === 'chromium') {
+      const desktopViewport = page.viewportSize()!
+      const session = await page.context().newCDPSession(page)
+      await session.send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+      })
+      const sidebar = page.locator('.appShell .topbar')
+      await expect(sidebar).toHaveCSS('backdrop-filter', 'none')
+      await expect(sidebar).toHaveCSS('background-color', /^rgb\(/)
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      const themeButton = page.getByRole('button', { name: '切换为清爽日间模式' })
+      await themeButton.hover()
+      await expect(themeButton).toHaveCSS('backdrop-filter', 'none')
+      await expect(themeButton).toHaveCSS('background-color', /^rgb\(/)
+      await session.send('Emulation.setEmulatedMedia', { features: [] })
+      await session.detach()
+      await page.setViewportSize(desktopViewport)
+    }
+
     // Dark theme PracticeView axe scan
     await openAnnualPapers(page)
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.questionCard')).toBeVisible()
+    await expectSubmitButtonContrast(page)
     await page.locator('.optBtn').first().click()
     await expectNoAxeViolations(page)
     await page.locator('button.practiceBackBtn').click()

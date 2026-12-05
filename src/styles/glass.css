@@ -872,9 +872,6 @@ select:focus {
 }
 
 .mobileDock {
-  inset: auto 12px max(10px, var(--safe-bottom));
-  min-height: 64px;
-  padding: 8px;
   border: 1px solid var(--glass-border);
   border-radius: 24px;
   background: var(--glass-fill-strong);
@@ -898,12 +895,6 @@ select:focus {
   border-radius: 12px;
   background: var(--surface-soft-subtle);
   color: var(--ink-secondary);
-}
-
-.qGridBtn.current {
-  border-color: var(--brand-border);
-  background: var(--brand-soft);
-  color: var(--brand);
 }
 
 /* Transient overlays use the regular glass variant with strong text contrast */
@@ -1331,8 +1322,8 @@ select:focus {
   }
 
   .mobileDock {
-    right: 10px;
-    left: 10px;
+    right: max(10px, var(--safe-right));
+    left: max(10px, var(--safe-left));
     border-radius: 22px;
   }
 
@@ -1374,7 +1365,9 @@ select:focus {
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar,
+  .appShell .topbar,
+  .topbar .shellToolBtn,
+  .topbar .shellToolBtn:hover,
   .bottomTabBar,
   .desktopNav,
   .iconToolBtn,
@@ -1397,7 +1390,9 @@ select:focus {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .topbar,
+  .appShell .topbar,
+  .topbar .shellToolBtn,
+  .topbar .shellToolBtn:hover,
   .bottomTabBar,
   .desktopNav,
   .iconToolBtn,
