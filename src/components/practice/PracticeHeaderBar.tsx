@@ -51,7 +51,7 @@ export function PracticeHeaderBar() {
   } = usePracticeContext()
   const questionsLength = questions.length
   return (
-    <header className="practiceBar" role="presentation">
+    <header className="practiceBar">
       <div className="practiceBarInner">
         <button type="button" className="practiceBackBtn" aria-label="返回" onClick={onExit}>
           <ChevronLeftIcon size={18} />
@@ -59,7 +59,9 @@ export function PracticeHeaderBar() {
         </button>
 
         <div className="practiceBarTitle">
-          <strong>{run.title}</strong>
+          <h1>
+            <strong>{run.title}</strong>
+          </h1>
           <span>
             {isSettled
               ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分`

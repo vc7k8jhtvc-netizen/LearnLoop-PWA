@@ -117,6 +117,7 @@ export function HomeView({
   const refreshAdaptiveNow = useCallback(() => setAdaptiveNowMs(Date.now()), [])
   const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const scopeTabRefs = useRef<Partial<Record<HomeTab, HTMLButtonElement | null>>>({})
+  const scopeBarRef = useRef<HTMLDivElement>(null)
 
   const activeRuns = useMemo(() => {
     return Object.values(progress.activeRuns)
@@ -210,6 +211,12 @@ export function HomeView({
     setTab(nextTab)
   }
 
+  function openLearningTab(nextTab: HomeTab) {
+    handleSelectTab(nextTab)
+    scopeTabRefs.current[nextTab]?.focus({ preventScroll: true })
+    scopeBarRef.current?.scrollIntoView({ block: 'start' })
+  }
+
   function handleSubjectSwitch(code: string) {
     setKpSelectionCount(0)
     setExtraRunsOpen(false)
@@ -301,22 +308,15 @@ export function HomeView({
     })
   }
 
-  function startQuickSmartPractice() {
-    if (!pack) return
-    if (adaptiveReview.questions.length > 0) {
-      onStartRun({
-        title: `今日温故（${adaptiveReview.questions.length} 题）`,
-        subtitle: `${pack.subject.shortName} · 待修复 ${adaptiveReview.weakQuestionCount} / 到期 ${adaptiveReview.dueQuestionCount}`,
-        scopeKind: 'adaptive',
-        questionIds: adaptiveReview.questions.map((q) => q.id),
-      })
-      return
-    }
-    const firstYear = yearSummaries[0]
-    if (firstYear) {
-      const hasUnseen = firstYear.answeredCount > 0 && firstYear.answeredCount < firstYear.eligibleCount
-      startAnnualPaper(firstYear.year, hasUnseen ? 'unseen' : 'all')
-    }
+  function startAdaptiveReview() {
+    const { questions, weakQuestionCount, dueQuestionCount } = adaptiveReview
+    if (!pack || questions.length === 0) return
+    onStartRun({
+      title: `今日温故（${questions.length} 题）`,
+      subtitle: `${pack.subject.shortName} · 待修复 ${weakQuestionCount} / 到期 ${dueQuestionCount}`,
+      scopeKind: 'adaptive',
+      questionIds: questions.map((q) => q.id),
+    })
   }
 
   function collectLatestSelectionMap(subjectCode: string) {
@@ -472,39 +472,39 @@ export function HomeView({
   const extraActiveRuns = activeRuns.slice(1)
 
   return (
-    <main className={`pageWrap${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}>
-      <h1 className="srOnly">LearnLoop 一消学习空间</h1>
-
-      {/* Subject Segmented Switcher */}
-      {subjects.length > 0 && (
-        <div className="subjectSegment" role="tablist" aria-label="选择科目">
-          {subjects.map((sub, idx) => {
-            const active = sub.code === currentSubjectCode
-            return (
-              <button
-                key={sub.code}
-                ref={(el) => {
-                  subjectTabRefs.current[sub.code] = el
-                }}
-                id={`subject-tab-${sub.code}`}
-                type="button"
-                role="tab"
-                tabIndex={active ? 0 : -1}
-                aria-selected={active}
-                aria-controls="subject-dashboard-panel"
-                className={`subjectSegBtn${active ? ' active' : ''}`}
-                onClick={() => handleSubjectSwitch(sub.code)}
-                onKeyDown={(e) => handleSubjectTabKeyDown(e, idx)}
-              >
-                <span className="subjectSegTitle">{sub.name}</span>
-                <span className="subjectSegMeta">
-                  {sub.eligibleCount} 题 · {sub.kpCount} 考点
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+    <main className={`pageWrap homePage${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}>
+      <header className="pageHeader homePageHeader">
+        <h1 className="pageTitle">学习工作台</h1>
+        {subjects.length > 0 && (
+          <div className="subjectSegment" role="tablist" aria-label="选择科目">
+            {subjects.map((sub, idx) => {
+              const active = sub.code === currentSubjectCode
+              return (
+                <button
+                  key={sub.code}
+                  ref={(el) => {
+                    subjectTabRefs.current[sub.code] = el
+                  }}
+                  id={`subject-tab-${sub.code}`}
+                  type="button"
+                  role="tab"
+                  tabIndex={active ? 0 : -1}
+                  aria-selected={active}
+                  aria-controls="subject-dashboard-panel"
+                  className={`subjectSegBtn${active ? ' active' : ''}`}
+                  onClick={() => handleSubjectSwitch(sub.code)}
+                  onKeyDown={(e) => handleSubjectTabKeyDown(e, idx)}
+                >
+                  <span className="subjectSegTitle">{sub.name}</span>
+                  <span className="subjectSegMeta">
+                    {sub.eligibleCount} 题 · {sub.kpCount} 考点
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </header>
 
       <div
         id="subject-dashboard-panel"
@@ -514,7 +514,6 @@ export function HomeView({
         <LearningHeroCard
           currentSubject={currentSubject}
           subjectOverview={subjectOverview}
-          hasAdaptiveReview={adaptiveReview.questions.length > 0}
           adaptiveReviewCount={adaptiveReview.questions.length}
           practiceMode={practiceMode}
           shuffleQuestions={shuffleQuestions}
@@ -525,13 +524,10 @@ export function HomeView({
           onToggleShuffleOptions={onToggleShuffleOptions}
           onOpenWrongBank={() => {
             setBankFilter('current_wrong')
-            handleSelectTab('bank')
+            openLearningTab('bank')
           }}
-          onStartQuickSmartPractice={
-            !loadingPack && (adaptiveReview.questions.length > 0 || yearSummaries.length > 0)
-              ? startQuickSmartPractice
-              : undefined
-          }
+          onOpenCatalog={() => openLearningTab('kp')}
+          onStartAdaptiveReview={!loadingPack && adaptiveReview.questions.length > 0 ? startAdaptiveReview : undefined}
           onStartMockExam={!loadingPack && eligibleQuestions.length >= 20 ? startMockExam : undefined}
           onResumeRun={onResumeRun}
           onAbandonRun={onAbandonRun}
@@ -563,7 +559,7 @@ export function HomeView({
         )}
 
         {/* Study Scope Tabs */}
-        <div className="scopeSegmentBar" role="tablist" aria-label="学习方式">
+        <div ref={scopeBarRef} className="scopeSegmentBar" role="tablist" aria-label="学习方式">
           {SCOPE_TABS.map(({ id, label, Icon }, index) => (
             <button
               key={id}
@@ -580,7 +576,9 @@ export function HomeView({
               onClick={() => handleSelectTab(id)}
               onKeyDown={(e) => handleScopeTabKeyDown(e, index)}
             >
-              <Icon size={16} />
+              <span className="scopeSegIcon">
+                <Icon size={18} />
+              </span>
               <span>{label}</span>
               {id === 'bank' && bankCounts.currentWrong > 0 && (
                 <em className="tabCountBadge">{bankCounts.currentWrong}</em>

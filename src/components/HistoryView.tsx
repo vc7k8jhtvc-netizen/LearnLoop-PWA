@@ -6,7 +6,18 @@ import { buildHistoryDiagnostics, formatDurationHuman, type WeakKpEntry } from '
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
-import { AwardIcon, BookOpenIcon, ClockIcon, FlagIcon, RotateCcwIcon, SparklesIcon, TrashIcon } from './Icons'
+import {
+  AwardIcon,
+  BookOpenIcon,
+  ClockIcon,
+  FileTextIcon,
+  FlagIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  TargetIcon,
+  TrashIcon,
+  TrendingUpIcon,
+} from './Icons'
 
 interface Props {
   subjects: ManifestSubject[]
@@ -17,6 +28,7 @@ interface Props {
   onRetestWrongFromRun: (run: SettledRun) => void
   onStartRun?: (opts: StartRunOptions) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
+  onGoStudy: () => void
   onDeleteRun: (runId: string) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -36,6 +48,7 @@ export function HistoryView({
   onRetestWrongFromRun,
   onStartRun,
   onOpenLecture,
+  onGoStudy,
   onDeleteRun,
   onNotify,
 }: Props) {
@@ -124,39 +137,41 @@ export function HistoryView({
   }
 
   return (
-    <main className="pageWrap">
-      <div className="pageHeader">
-        <div>
-          <h1 className="pageTitle">学习记录</h1>
-          <p className="pageSubtitle">每一次交卷都会沉淀为可回溯的成绩与复盘档案</p>
-        </div>
-      </div>
+    <main className="pageWrap historyPage">
+      <header className="pageHeader">
+        <h1 className="pageTitle">学习记录</h1>
+      </header>
 
       {/* Growth Overview Card */}
       <section className="historySummaryGrid" aria-label="学习档案汇总">
         <div className="summaryTile">
-          <span className="summaryTileLabel">完成练习</span>
+          <span className="summaryTileLabel">
+            <FileTextIcon size={17} /> 完成练习
+          </span>
           <strong className="summaryTileValue">
             {summary.count}
             <small> 轮</small>
           </strong>
         </div>
         <div className="summaryTile">
-          <span className="summaryTileLabel">累计作答</span>
+          <span className="summaryTileLabel">
+            <BookOpenIcon size={17} /> 累计作答
+          </span>
           <strong className="summaryTileValue">
             {summary.totalAnswered}
             <small> 题</small>
           </strong>
         </div>
         <div className="summaryTile accent">
-          <span className="summaryTileLabel">综合得分率</span>
-          <strong className="summaryTileValue">
-            {summary.avgPct}
-            <small>%</small>
-          </strong>
+          <span className="summaryTileLabel">
+            <TrendingUpIcon size={17} /> 综合得分率
+          </span>
+          <strong className="summaryTileValue">{summary.count > 0 ? `${summary.avgPct}%` : '—'}</strong>
         </div>
         <div className="summaryTile pass">
-          <span className="summaryTileLabel">达 60% 线次数</span>
+          <span className="summaryTileLabel">
+            <TargetIcon size={17} /> 得分率达到 60%
+          </span>
           <strong className="summaryTileValue">
             {summary.passedCount}
             <small> 次</small>
@@ -218,9 +233,27 @@ export function HistoryView({
       />
 
       {runs.length === 0 ? (
-        <div className="emptyState">还没有已结算的练习记录。完成一轮刷题后会显示在这里。</div>
+        <div className="emptyState historyEmpty">
+          <span className="historyEmptyIcon">
+            <FileTextIcon size={24} />
+          </span>
+          <h2>暂无已交卷的练习</h2>
+          <p>交卷后可在这里查看成绩、答题详情和复盘记录。</p>
+          {filterSubject === 'all' ? (
+            <button type="button" className="btn primary" onClick={onGoStudy}>
+              前往学习
+            </button>
+          ) : (
+            <button type="button" className="btn soft" onClick={() => setFilterSubject('all')}>
+              查看全部记录
+            </button>
+          )}
+        </div>
       ) : (
-        <div className="historyList">
+        <section className="historyList" aria-labelledby="history-list-title">
+          <h2 className="sectionTitle" id="history-list-title">
+            已交卷练习
+          </h2>
           {runs.map((run) => {
             const wrongOrSkip = run.wrongCount + run.omissionCount + run.skippedCount
             const flaggedCount = run.items.filter((it) => it.flagged).length
@@ -303,7 +336,7 @@ export function HistoryView({
               </article>
             )
           })}
-        </div>
+        </section>
       )}
     </main>
   )

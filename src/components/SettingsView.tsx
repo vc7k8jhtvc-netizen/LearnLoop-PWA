@@ -12,6 +12,14 @@ import { AppearancePreferencesCard } from './settings/AppearancePreferencesCard'
 import { CloudSyncSettingsCard } from './settings/CloudSyncSettingsCard'
 import { LocalBackupCacheCard } from './settings/LocalBackupCacheCard'
 import { PromptTemplateCard } from './settings/PromptTemplateCard'
+import { ChevronRightIcon, CloudIcon, DownloadIcon, SettingsIcon, SparklesIcon } from './Icons'
+
+const SETTINGS_SECTIONS = [
+  { id: 'settings-appearance', label: '外观与刷题', Icon: SettingsIcon },
+  { id: 'settings-sync', label: '云同步', Icon: CloudIcon },
+  { id: 'settings-review', label: '复盘模板', Icon: SparklesIcon },
+  { id: 'settings-backup', label: '备份与离线', Icon: DownloadIcon },
+] as const
 
 interface Props {
   settings: LocalSettings
@@ -65,53 +73,70 @@ export function SettingsView({
   onNotify,
 }: Props) {
   return (
-    <main className="pageWrap">
-      <div className="pageHeader">
-        <div>
-          <h1 className="pageTitle">学习偏好与设置</h1>
-          <p className="pageSubtitle">
-            自定义你的阅读外观、刷题节奏与客户端加密云同步 · v
-            {typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}
-          </p>
+    <main className="pageWrap settingsPage">
+      <header className="pageHeader">
+        <h1 className="pageTitle">学习偏好与设置</h1>
+        <span className="settingsVersion">v{typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}</span>
+      </header>
+
+      <div className="settingsLayout">
+        <nav className="settingsNav" aria-label="设置分类">
+          {SETTINGS_SECTIONS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-controls={id}
+              onClick={() => {
+                const section = document.getElementById(id)
+                section?.focus({ preventScroll: true })
+                section?.scrollIntoView({ block: 'start' })
+              }}
+            >
+              <Icon size={17} />
+              <span>{label}</span>
+              <ChevronRightIcon size={14} className="settingsNavArrow" />
+            </button>
+          ))}
+        </nav>
+        <div className="settingsSections">
+          <AppearancePreferencesCard settings={settings} onUpdateSettings={onUpdateSettings} onNotify={onNotify} />
+
+          <CloudSyncSettingsCard
+            settings={settings}
+            syncCredentials={syncCredentials}
+            syncing={syncing}
+            syncVisualState={syncVisualState}
+            onUpdateCredentials={onUpdateCredentials}
+            onUpdateSyncConfig={onUpdateSyncConfig}
+            onSyncNow={onSyncNow}
+            onNotify={onNotify}
+          />
+
+          <PromptTemplateCard
+            committedTemplate={progress.promptTemplate?.text}
+            onUpdatePromptTemplate={onUpdatePromptTemplate}
+            onNotify={onNotify}
+          />
+
+          <LocalBackupCacheCard
+            progress={progress}
+            subjects={subjects}
+            packs={packs}
+            swStatus={swStatus}
+            syncing={syncing}
+            syncConnected={syncConnected}
+            isOnline={isOnline}
+            hasPendingCloudClear={hasPendingCloudClear}
+            onRetrySw={onRetrySw}
+            onApplySwUpdate={onApplySwUpdate}
+            onImportProgress={onImportProgress}
+            onRestoreHistoryArchive={onRestoreHistoryArchive}
+            onClearProgress={onClearProgress}
+            onArchiveSettledRuns={onArchiveSettledRuns}
+            onNotify={onNotify}
+          />
         </div>
       </div>
-
-      <AppearancePreferencesCard settings={settings} onUpdateSettings={onUpdateSettings} onNotify={onNotify} />
-
-      <CloudSyncSettingsCard
-        settings={settings}
-        syncCredentials={syncCredentials}
-        syncing={syncing}
-        syncVisualState={syncVisualState}
-        onUpdateCredentials={onUpdateCredentials}
-        onUpdateSyncConfig={onUpdateSyncConfig}
-        onSyncNow={onSyncNow}
-        onNotify={onNotify}
-      />
-
-      <PromptTemplateCard
-        committedTemplate={progress.promptTemplate?.text}
-        onUpdatePromptTemplate={onUpdatePromptTemplate}
-        onNotify={onNotify}
-      />
-
-      <LocalBackupCacheCard
-        progress={progress}
-        subjects={subjects}
-        packs={packs}
-        swStatus={swStatus}
-        syncing={syncing}
-        syncConnected={syncConnected}
-        isOnline={isOnline}
-        hasPendingCloudClear={hasPendingCloudClear}
-        onRetrySw={onRetrySw}
-        onApplySwUpdate={onApplySwUpdate}
-        onImportProgress={onImportProgress}
-        onRestoreHistoryArchive={onRestoreHistoryArchive}
-        onClearProgress={onClearProgress}
-        onArchiveSettledRuns={onArchiveSettledRuns}
-        onNotify={onNotify}
-      />
     </main>
   )
 }

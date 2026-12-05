@@ -25,7 +25,7 @@ describe('Issue #15 Batch 3 accessibility and engineering guards', () => {
     expect(read('src/styles/lecture.css')).toContain('-webkit-backdrop-filter: blur(3px)')
     expect(read('src/styles/practice.css')).toContain('max-height: calc(100vh - 96px)')
     expect(read('src/styles/settings.css')).toContain('min-height: 44px')
-    expect(read('src/styles/home.css')).toContain('@media (max-width: 480px)')
+    expect(read('src/styles/practice.css')).toContain('@media (max-width: 560px)')
     expect(read('src/styles/home.css')).toContain('.bankHeaderCard')
   })
 

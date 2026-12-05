@@ -32,8 +32,10 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
   }
 
   return (
-    <section className="sectionCard">
-      <h2 className="sectionTitle">外观主题与刷题偏好</h2>
+    <section id="settings-appearance" className="sectionCard" tabIndex={-1} aria-labelledby="appearance-title">
+      <h2 id="appearance-title" className="sectionTitle">
+        外观主题与刷题偏好
+      </h2>
       <p className="sectionSub">按阅读环境随时切换，刷题过程中也能在右上角一键切换。</p>
 
       <div className="prefGroup">
@@ -51,9 +53,9 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             </span>
             <div className="themeChoiceText">
               <strong>
-                <SunIcon size={14} /> 暖纸日间
+                <SunIcon size={14} /> 液态玻璃 · 日间
               </strong>
-              <span>温润宣纸底色与衬线排版，久读不累眼</span>
+              <span>雾蓝玻璃、柔和彩色背景与蓝色强调</span>
             </div>
           </button>
 
@@ -69,9 +71,9 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             </span>
             <div className="themeChoiceText">
               <strong>
-                <MoonIcon size={14} /> 夜读暗色
+                <MoonIcon size={14} /> 液态玻璃 · 夜间
               </strong>
-              <span>暖褐灯影暗调，夜间刷题柔和不刺眼</span>
+              <span>深空玻璃、冷蓝光晕与高对比文字</span>
             </div>
           </button>
         </div>

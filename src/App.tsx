@@ -92,7 +92,7 @@ export function App() {
   // Apply theme & reading font scale to document root (and PWA status bar)
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    const themeColor = theme === 'dark' ? '#0f1115' : '#f7f8fa'
+    const themeColor = theme === 'dark' ? '#070a10' : '#eef4fc'
     document.querySelectorAll('meta[name="theme-color"]').forEach((metaTheme) => {
       metaTheme.setAttribute('content', themeColor)
     })
@@ -734,7 +734,7 @@ export function App() {
   }
 
   return (
-    <div className={route.view === 'settings' ? 'appShell settingsShell' : 'appShell'}>
+    <div className="appShell">
       <AppTopBar
         activeView={route.view}
         hydrated={hydrated}
@@ -817,6 +817,7 @@ export function App() {
               onRetestWrongFromRun={handleRetestWrongFromRun}
               onStartRun={handleStartRun}
               onOpenLecture={setLectureReq}
+              onGoStudy={() => navigateRoute({ view: 'home' })}
               onDeleteRun={handleDeleteSettledRun}
               onNotify={notify}
             />

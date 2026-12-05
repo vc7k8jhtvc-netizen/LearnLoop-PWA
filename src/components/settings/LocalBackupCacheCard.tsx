@@ -301,9 +301,9 @@ export function LocalBackupCacheCard({
   )
 
   return (
-    <section className="sectionCard">
+    <section id="settings-backup" className="sectionCard" tabIndex={-1} aria-labelledby="backup-cache-title">
       <div className="sectionHeadRow">
-        <h2 ref={sectionTitleRef} className="sectionTitle" tabIndex={-1}>
+        <h2 id="backup-cache-title" ref={sectionTitleRef} className="sectionTitle" tabIndex={-1}>
           本地数据备份与离线缓存
         </h2>
         {swStatus.state === 'registered' && <span className="statusPill connected">题库与讲义已缓存</span>}

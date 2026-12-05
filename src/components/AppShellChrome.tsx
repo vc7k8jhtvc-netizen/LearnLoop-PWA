@@ -27,10 +27,12 @@ interface TopBarProps {
   onSyncNow: () => void
 }
 
-/**
- * Sticky top navigation bar with brand home action, desktop primary navigation,
- * theme toggle, and cloud sync status trigger.
- */
+const MAIN_NAV = [
+  { view: 'home', label: '学习', Icon: BookOpenIcon },
+  { view: 'history', label: '记录', Icon: ChartBarIcon },
+  { view: 'settings', label: '设置', Icon: SettingsIcon },
+] as const
+
 export function AppTopBar({
   activeView,
   hydrated,
@@ -44,64 +46,52 @@ export function AppTopBar({
   onToggleTheme,
   onSyncNow,
 }: TopBarProps) {
+  const themeAction = theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'
+
   return (
     <header className="topbar">
       <div className="topbarInner">
         <button type="button" className="brandBtn" onClick={() => onNavigate({ view: 'home' })}>
           <span className="brandMark" aria-hidden="true">
-            <BrandLogoIcon size={20} />
+            <BrandLogoIcon size={22} />
           </span>
           <span className="brandText">
             <span className="brandName">LearnLoop</span>
-            <span className="brandSub">一消学习空间</span>
+            <span className="brandSub">一级注册消防工程师</span>
           </span>
         </button>
 
         <nav className="desktopNav" aria-label="主导航">
-          <button
-            type="button"
-            className={`desktopNavItem${activeView === 'home' ? ' active' : ''}`}
-            aria-current={activeView === 'home' ? 'page' : undefined}
-            onClick={() => onNavigate({ view: 'home' })}
-          >
-            <BookOpenIcon size={16} />
-            <span>学习</span>
-          </button>
-          <button
-            type="button"
-            className={`desktopNavItem${activeView === 'history' ? ' active' : ''}`}
-            aria-current={activeView === 'history' ? 'page' : undefined}
-            onClick={() => onNavigate({ view: 'history' })}
-          >
-            <ChartBarIcon size={16} />
-            <span>记录</span>
-          </button>
-          <button
-            type="button"
-            className={`desktopNavItem${activeView === 'settings' ? ' active' : ''}`}
-            aria-current={activeView === 'settings' ? 'page' : undefined}
-            onClick={() => onNavigate({ view: 'settings' })}
-          >
-            <SettingsIcon size={16} />
-            <span>设置</span>
-          </button>
+          {MAIN_NAV.map(({ view, label, Icon }) => (
+            <button
+              key={view}
+              type="button"
+              className={`desktopNavItem${activeView === view ? ' active' : ''}`}
+              aria-current={activeView === view ? 'page' : undefined}
+              onClick={() => onNavigate({ view })}
+            >
+              <Icon size={19} />
+              <span>{label}</span>
+            </button>
+          ))}
         </nav>
 
         <div className="topbarTools">
           <button
             type="button"
-            className="iconToolBtn"
+            className="iconToolBtn shellToolBtn"
             disabled={!hydrated}
             onClick={onToggleTheme}
-            title={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
-            aria-label={theme === 'dark' ? '切换为清爽日间模式' : '切换为护眼暗夜模式'}
+            title={themeAction}
+            aria-label={themeAction}
           >
             {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+            <span className="shellToolLabel">{theme === 'dark' ? '日间模式' : '夜间模式'}</span>
           </button>
 
           <button
             type="button"
-            className={`iconToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncMeta.modifierClass}`}
+            className={`iconToolBtn shellToolBtn syncIconBtn${syncConnected ? ' connected' : ''}${syncMeta.modifierClass}`}
             disabled={!hydrated || syncing}
             onClick={onSyncNow}
             title={syncMeta.title}
@@ -114,6 +104,7 @@ export function AppTopBar({
             ) : (
               <CloudIcon size={18} />
             )}
+            <span className="shellToolLabel">{syncing ? '正在同步' : '云同步'}</span>
             {(syncConnected || syncError) && <span className="syncBadgeDot" aria-hidden="true" />}
           </button>
         </div>
@@ -156,45 +147,21 @@ interface BottomTabBarProps {
   onNavigate: (route: AppRoute) => void
 }
 
-/**
- * Mobile native bottom tab navigation bar (< 768px).
- */
 export function AppBottomTabBar({ activeView, onNavigate }: BottomTabBarProps) {
   return (
     <nav className="bottomTabBar" aria-label="底部导航">
-      <button
-        type="button"
-        className={`bottomTabItem${activeView === 'home' ? ' active' : ''}`}
-        aria-current={activeView === 'home' ? 'page' : undefined}
-        onClick={() => onNavigate({ view: 'home' })}
-      >
-        <span className="bottomTabIcon">
-          <BookOpenIcon size={20} />
-        </span>
-        <span className="bottomTabLabel">学习</span>
-      </button>
-      <button
-        type="button"
-        className={`bottomTabItem${activeView === 'history' ? ' active' : ''}`}
-        aria-current={activeView === 'history' ? 'page' : undefined}
-        onClick={() => onNavigate({ view: 'history' })}
-      >
-        <span className="bottomTabIcon">
-          <ChartBarIcon size={20} />
-        </span>
-        <span className="bottomTabLabel">记录</span>
-      </button>
-      <button
-        type="button"
-        className={`bottomTabItem${activeView === 'settings' ? ' active' : ''}`}
-        aria-current={activeView === 'settings' ? 'page' : undefined}
-        onClick={() => onNavigate({ view: 'settings' })}
-      >
-        <span className="bottomTabIcon">
-          <SettingsIcon size={20} />
-        </span>
-        <span className="bottomTabLabel">设置</span>
-      </button>
+      {MAIN_NAV.map(({ view, label, Icon }) => (
+        <button
+          key={view}
+          type="button"
+          className={`bottomTabItem${activeView === view ? ' active' : ''}`}
+          aria-current={activeView === view ? 'page' : undefined}
+          onClick={() => onNavigate({ view })}
+        >
+          <Icon size={20} />
+          <span>{label}</span>
+        </button>
+      ))}
     </nav>
   )
 }

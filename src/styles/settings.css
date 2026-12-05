@@ -1,3 +1,109 @@
+/* History overview */
+.historySummaryGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+@media (min-width: 680px) {
+  .historySummaryGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.summaryTile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.summaryTileLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
+  font-weight: 630;
+}
+
+.summaryTileLabel svg {
+  flex-shrink: 0;
+  color: var(--brand);
+}
+
+.summaryTileValue {
+  color: var(--ink);
+  font-size: clamp(1.5rem, 3.1vw, 2rem);
+  font-weight: 740;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.summaryTileValue small {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 580;
+}
+
+.summaryTile.accent {
+  border-color: var(--rail-line);
+  background: var(--rail-bg);
+}
+
+.summaryTile.accent .summaryTileLabel {
+  color: var(--rail-muted);
+}
+
+.summaryTile.accent .summaryTileLabel svg,
+.summaryTile.accent .summaryTileValue {
+  color: var(--rail-accent);
+}
+
+.summaryTile.pass .summaryTileValue {
+  color: var(--correct);
+}
+
+.homeScopeBar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.historyEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.historyEmptyIcon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border-radius: var(--radius-lg);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.historyEmpty h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.125rem;
+}
+
+.historyEmpty p {
+  margin: 0 0 4px;
+}
+
 .historyList {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -6,7 +112,7 @@
 
 .historyCard {
   min-width: 0;
-  padding: 18px;
+  padding: clamp(16px, 2.2vw, 24px);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -28,8 +134,7 @@
 }
 
 .historyTitle {
-  font-family: var(--font-serif);
-  font-size: 16px;
+  font-size: 1.0625rem;
   font-weight: 700;
   letter-spacing: 0.01em;
   color: var(--ink);
@@ -64,8 +169,7 @@
 }
 
 .historyScoreNum {
-  font-family: var(--font-serif);
-  font-size: 19px;
+  font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.1;
 }
@@ -110,6 +214,96 @@
  * SETTINGS VIEW
  * ══════════════════════════════════════════════════════════════ */
 
+.settingsVersion {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.settingsLayout {
+  display: grid;
+  gap: 16px;
+}
+
+.settingsNav {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: start;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.settingsNav button {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h);
+  min-width: 0;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  color: var(--ink-secondary);
+  font-weight: 630;
+  font-size: 0.875rem;
+  text-align: left;
+  transition:
+    background var(--duration-quick),
+    color var(--duration-quick);
+}
+
+.settingsNav button:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.settingsNav button svg {
+  flex-shrink: 0;
+  color: var(--brand);
+}
+
+.settingsNavArrow {
+  margin-left: auto;
+}
+
+.settingsSections {
+  min-width: 0;
+}
+
+.settingsSections > section {
+  scroll-margin-top: 8px;
+}
+
+.settingsSections > section:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (min-width: 680px) {
+  .settingsNav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1120px) {
+  .settingsLayout {
+    grid-template-columns: 164px minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .settingsNav {
+    position: sticky;
+    top: 24px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .prefGroup {
   margin-top: 16px;
 }
@@ -131,9 +325,10 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 13px 14px;
-  border: 1.5px solid var(--line);
-  border-radius: 12px;
+  min-height: 70px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   background: var(--surface-soft);
   text-align: left;
   transition:
@@ -163,7 +358,7 @@
 }
 
 .themeSwatch.light {
-  background: #f4efe4;
+  background: var(--light-canvas);
 }
 
 .themeSwatch.light i {
@@ -171,7 +366,7 @@
   height: 7px;
   width: 100%;
   border-radius: 4px;
-  background: #2c4f7c;
+  background: var(--light-accent);
 }
 
 .themeSwatch.light b {
@@ -179,12 +374,12 @@
   height: 12px;
   width: 100%;
   border-radius: 4px;
-  background: var(--solid-ink);
-  box-shadow: 0 1px 2px rgba(74, 52, 28, 0.1);
+  background: var(--light-surface);
+  border: 1px solid var(--line);
 }
 
 .themeSwatch.dark {
-  background: #17140f;
+  background: var(--dark-canvas);
 }
 
 .themeSwatch.dark i {
@@ -192,7 +387,7 @@
   height: 7px;
   width: 100%;
   border-radius: 4px;
-  background: #a9bfe0;
+  background: var(--dark-accent);
 }
 
 .themeSwatch.dark b {
@@ -200,8 +395,8 @@
   height: 12px;
   width: 100%;
   border-radius: 4px;
-  background: #352e25;
-  border: 1px solid rgba(232, 214, 186, 0.16);
+  background: var(--dark-surface);
+  border: 1px solid var(--rail-line);
 }
 
 .prefIconBubble {
@@ -236,7 +431,7 @@
 .themeChoiceText span {
   display: block;
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: 0.8125rem;
   color: var(--muted);
   line-height: 1.4;
 }

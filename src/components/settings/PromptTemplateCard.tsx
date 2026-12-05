@@ -27,10 +27,12 @@ export function PromptTemplateCard({ committedTemplate, onUpdatePromptTemplate, 
   }, [committedTemplate])
 
   return (
-    <section className="sectionCard">
+    <section id="settings-review" className="sectionCard" tabIndex={-1} aria-labelledby="prompt-template-title">
       <div className="sectionTitleWithIcon">
         <SparklesIcon size={18} />
-        <h2 className="sectionTitle">AI 复盘提示词模板</h2>
+        <h2 id="prompt-template-title" className="sectionTitle">
+          AI 复盘提示词模板
+        </h2>
       </div>
       <p className="sectionSub">
         点击「AI 复盘」时自动附在错题、个人笔记与关联讲义之前，加密同步时也会随进度一并同步。

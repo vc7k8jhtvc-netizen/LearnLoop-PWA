@@ -230,11 +230,13 @@ export function CloudSyncSettingsCard({
   }
 
   return (
-    <section className="sectionCard">
+    <section id="settings-sync" className="sectionCard" tabIndex={-1} aria-labelledby="sync-settings-title">
       <div className="sectionHeadRow">
         <div className="sectionTitleWithIcon">
           <CloudIcon size={18} />
-          <h2 className="sectionTitle">客户端加密云同步</h2>
+          <h2 id="sync-settings-title" className="sectionTitle">
+            客户端加密云同步
+          </h2>
         </div>
         <span className={`statusPill ${syncUnlocked ? 'connected' : ''}`}>
           {syncUnlocked ? '已开启加密同步' : '仅本地存储'}

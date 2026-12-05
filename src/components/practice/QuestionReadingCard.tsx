@@ -68,13 +68,10 @@ export function QuestionReadingCard() {
             <b>{currentIndex + 1}</b>
             <small> / {questionsLength}</small>
           </span>
-          <span className="qMetaSep">·</span>
           <span className="qMetaType">{question.type === 'multiple_choice' ? '多选 2分' : '单选 1分'}</span>
-          <span className="qMetaSep">·</span>
-          <span>{question.sourceLabel}</span>
+          <span className="qSourceLabel">{question.sourceLabel}</span>
           {qStat && qStat.attemptCount > 0 && (
             <>
-              <span className="qMetaSep">·</span>
               <span className={qStat.latestOutcome === 'wrong' ? 'qMetaWrong' : undefined}>
                 做过 {qStat.attemptCount} 次 · 错 {qStat.wrongCount}
                 {qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}

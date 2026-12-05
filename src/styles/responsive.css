@@ -43,11 +43,6 @@
     background: var(--brand-solid);
     color: var(--brand-ink);
   }
-  .heroPrefsTrigger:hover {
-    border-color: transparent;
-    background: var(--surface-hover);
-    color: var(--ink);
-  }
   .extraResumeToggle:hover {
     border-color: var(--brand-border);
   }
@@ -59,8 +54,8 @@
     background: var(--wrong-solid);
     color: var(--solid-ink);
   }
-  .kpRow:hover {
-    border-color: var(--brand-border);
+  .kpRow:not(.selected):hover {
+    background: var(--surface-soft-subtle);
   }
   .optBtn:not(:disabled):hover {
     border-color: var(--line-strong);
@@ -117,12 +112,6 @@
   .fieldGrid2 {
     grid-template-columns: minmax(0, 1fr);
   }
-  .stemText {
-    font-size: calc(16.5px * var(--reading-scale, 1));
-  }
-  .questionCard {
-    padding: 18px 16px;
-  }
   .hideOnTiny {
     position: absolute;
     width: 1px;
@@ -136,25 +125,7 @@
   }
 }
 
-@media (max-width: 520px) {
-  .scopeSegBtn {
-    flex-direction: column;
-    min-height: 52px;
-    position: relative;
-  }
-  .scopeSegBtn .tabCountBadge {
-    position: absolute;
-    top: 4px;
-    right: 6px;
-    font-size: 10px;
-    padding: 0 5px;
-  }
-}
-
 @media (max-width: 420px) {
-  .brandSub {
-    display: none;
-  }
   .paperRow {
     padding: 12px 13px;
   }
@@ -172,12 +143,6 @@
   }
   .paperSubActionsRow {
     padding-left: 0;
-  }
-  .subjectSegBtn {
-    padding: 10px 11px;
-  }
-  .subjectSegTitle {
-    font-size: 13.5px;
   }
   .paperSubBtn {
     padding: 0 10px;
@@ -513,11 +478,6 @@
     font-size: 13px;
   }
 
-  .scopeSegBtn {
-    padding: 6px 11px;
-    font-size: 12.5px;
-  }
-
   .tabCountBadge {
     font-size: 10px;
     padding: 0 4px;
@@ -528,16 +488,19 @@
     font-size: 11px;
   }
 
-  .practiceBackBtn span {
-    display: none;
-  }
-
   .fontScaleGroup {
     gap: 6px;
   }
 }
 
 @media (pointer: coarse) {
+  .btn.sm,
+  .pillTab,
+  .shuffleToggleChip,
+  .bankSubChip {
+    min-height: var(--control-h);
+  }
+
   .searchClearBtn {
     width: 44px;
     height: 44px;
@@ -572,16 +535,6 @@
   .modeSegment button,
   .modeSegment.compact button {
     min-height: 44px;
-  }
-
-  .heroPrefsTrigger,
-  .kpSortSelectWrap {
-    min-height: 44px;
-  }
-
-  .shuffleToggleChip,
-  .bankSubChip {
-    min-height: 38px;
   }
 }
 
