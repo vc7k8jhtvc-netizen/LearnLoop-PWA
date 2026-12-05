@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.8.5`（[package.json](../package.json)） |
+| 应用版本 | `v1.9.0`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages 线上地址：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/` |
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
@@ -71,6 +71,10 @@
 
 ## 迭代记录
 
+### 2026-12-05 15:58（UTC+8） · 自动版本升级至 v1.9.0
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.9.0。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-05 15:50（UTC+8） · 规范表抽背、教材分篇掌握度、首屏分包与并行 E2E CI
 
 - **PWA 完善与收尾**：生成 72% 安全区专用 `maskable` PNG 图标（`icon-maskable-192/512.png`），同步 `manifest.webmanifest`（新增 3 条桌面 `shortcuts` 快捷直达）、`sw.js` 与 `vite.config.ts`；`useHashRoute.ts` 支持 `#/home?tab=kp|annual|bank|search` 并与首页标签同步；抽取 `src/hooks/useThemeMode.ts`；同步 `README.md`。
