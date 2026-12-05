@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'preact/hooks'
+import { lazy, Suspense } from 'preact/compat'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type {
   CanonicalQuestionStat,
   KnowledgePointAdaptiveStat,
@@ -18,12 +19,15 @@ import {
   type AdaptiveReviewSelection,
 } from '../lib/adaptive'
 import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
+import type { HomeTabId } from '../hooks/useHashRoute'
 import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
 import { buildReviewPrompt, copyTextToClipboard, formatSingleQuestionBlock, sliceReviewBatch } from '../lib/prompt'
 import { scoreQuestion } from '../lib/scoring'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { AnnualPapersTab } from './home/AnnualPapersTab'
-import { FullTextSearchTab, type CrossSubjectSearchHit } from './home/FullTextSearchTab'
+import type { CrossSubjectSearchHit } from './home/FullTextSearchTab'
+
+const FullTextSearchTab = lazy(() => import('./home/FullTextSearchTab').then((m) => ({ default: m.FullTextSearchTab })))
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
 import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
 import { WrongBankTab, type BankFilterMode } from './home/WrongBankTab'
@@ -35,7 +39,7 @@ const SCOPE_TABS = [
   { id: 'bank', label: '错题笔记', Icon: EditNoteIcon },
   { id: 'search', label: '全库检索', Icon: SearchIcon },
 ] as const
-type HomeTab = (typeof SCOPE_TABS)[number]['id']
+type HomeTab = HomeTabId
 const EMPTY_ADAPTIVE_REVIEW: AdaptiveReviewSelection = {
   questions: [],
   weakQuestionCount: 0,
@@ -78,7 +82,11 @@ interface Props {
     isFullPaper?: boolean
     timerLimitSec?: number
   }) => void
+  initialTab?: HomeTabId
+  onTabChange?: (tab: HomeTabId) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
+  onOpenTableDrill?: (triggerEl?: HTMLElement | null) => void
+  starredTableCount?: number
   onResumeRun: (runId: string) => void
   onAbandonRun: (runId: string) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -104,12 +112,25 @@ export function HomeView({
   onToggleShuffleOptions,
   onToggleStar,
   onStartRun,
+  initialTab,
+  onTabChange,
   onOpenLecture,
+  onOpenTableDrill,
+  starredTableCount = 0,
   onResumeRun,
   onAbandonRun,
   onNotify,
 }: Props) {
-  const [tab, setTab] = useState<HomeTab>('kp')
+  const [tab, setTab] = useState<HomeTab>(initialTab ?? 'kp')
+  const prevInitialTabRef = useRef<HomeTabId | undefined>(initialTab)
+  useEffect(() => {
+    if (prevInitialTabRef.current !== initialTab) {
+      prevInitialTabRef.current = initialTab
+      const next = initialTab ?? 'kp'
+      if (next !== 'kp') setKpSelectionCount(0)
+      setTab(next)
+    }
+  }, [initialTab])
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
   const [extraRunsOpen, setExtraRunsOpen] = useState(false)
@@ -209,6 +230,7 @@ export function HomeView({
   function handleSelectTab(nextTab: HomeTab) {
     if (nextTab !== 'kp') setKpSelectionCount(0)
     setTab(nextTab)
+    onTabChange?.(nextTab)
   }
 
   function openLearningTab(nextTab: HomeTab) {
@@ -631,6 +653,8 @@ export function HomeView({
                       })
                   : undefined
               }
+              onOpenTableDrill={currentSubject?.lectureFile ? onOpenTableDrill : undefined}
+              starredTableCount={starredTableCount}
               onNotify={onNotify}
             />
           ) : tab === 'bank' ? (
@@ -650,21 +674,29 @@ export function HomeView({
               onCopyQuestionsForReview={copyQuestionsForReview}
             />
           ) : (
-            <FullTextSearchTab
-              key={currentSubjectCode}
-              pack={pack}
-              packs={packs}
-              subjects={subjects}
-              questionNotes={progress.questionNotes}
-              starredQuestions={progress.starredQuestions}
-              stats={stats}
-              statsBySubject={statsBySubject}
-              onToggleStar={onToggleStar}
-              onStartRun={onStartRun}
-              onOpenLecture={onOpenLecture}
-              onCopyQuestionsForReview={copyQuestionsForReview}
-              onCopyCrossSubjectReview={copyCrossSubjectSearchReview}
-            />
+            <Suspense
+              fallback={
+                <div className="emptyState" role="status" aria-live="polite">
+                  正在加载全库检索…
+                </div>
+              }
+            >
+              <FullTextSearchTab
+                key={currentSubjectCode}
+                pack={pack}
+                packs={packs}
+                subjects={subjects}
+                questionNotes={progress.questionNotes}
+                starredQuestions={progress.starredQuestions}
+                stats={stats}
+                statsBySubject={statsBySubject}
+                onToggleStar={onToggleStar}
+                onStartRun={onStartRun}
+                onOpenLecture={onOpenLecture}
+                onCopyQuestionsForReview={copyQuestionsForReview}
+                onCopyCrossSubjectReview={copyCrossSubjectSearchReview}
+              />
+            </Suspense>
           )}
         </div>
       </div>

@@ -24,7 +24,8 @@ import {
   saveSettings,
   saveSyncCredentials,
 } from './lib/storage'
-import { type AppRoute, useHashRoute } from './hooks/useHashRoute'
+import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
+import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useProgressActions } from './hooks/useProgressActions'
 import { useProgressPersistence } from './hooks/useProgressPersistence'
@@ -43,26 +44,26 @@ import { ActionDialog } from './components/ActionDialog'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
 import type { LectureOpenRequest } from './components/LectureDrawer'
-import { PracticeView } from './components/PracticeView'
-
+const PracticeView = lazy(() => import('./components/PracticeView').then((m) => ({ default: m.PracticeView })))
 const LectureDrawer = lazy(() => import('./components/LectureDrawer').then((m) => ({ default: m.LectureDrawer })))
+const TableDrillDrawer = lazy(() =>
+  import('./components/TableDrillDrawer').then((m) => ({ default: m.TableDrillDrawer })),
+)
 const HistoryView = lazy(() => import('./components/HistoryView').then((m) => ({ default: m.HistoryView })))
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })))
 import { RefreshIcon } from './components/Icons'
 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
+const EMPTY_STARRED_TABLE_IDS: string[] = []
 
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
   const [swStatus, setSwStatus] = useState<SwStatus>(() => getSwStatus())
   const [swUpdateDismissed, setSwUpdateDismissed] = useState(false)
   const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
+  const [tableDrillTrigger, setTableDrillTrigger] = useState<HTMLElement | null | undefined>(undefined)
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  })
   const [settings, setSettings] = useState<LocalSettings>(() => {
     try {
       const savedPref = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_LOCAL_KEY) : null
@@ -107,41 +108,6 @@ export function App() {
   settingsRef.current = settings
   const syncCredsRef = useRef(syncCreds)
   syncCredsRef.current = syncCreds
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const sync = (event: MediaQueryListEvent | MediaQueryList) => setSystemPrefersDark(event.matches)
-    sync(mq)
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', sync)
-      return () => mq.removeEventListener('change', sync)
-    }
-    mq.addListener(sync)
-    return () => mq.removeListener(sync)
-  }, [])
-
-  const theme: ResolvedTheme =
-    settings.theme === 'system' ? (systemPrefersDark ? 'dark' : 'light') : settings.theme === 'dark' ? 'dark' : 'light'
-  const themeRef = useRef(theme)
-  themeRef.current = theme
-
-  // Apply theme & reading font scale to document root (and PWA status bar)
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    const themeColor = theme === 'dark' ? '#070a10' : '#eef4fc'
-    document.querySelectorAll('meta[name="theme-color"]').forEach((metaTheme) => {
-      metaTheme.setAttribute('content', themeColor)
-    })
-    const appleStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
-    if (appleStatus) {
-      appleStatus.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default')
-    }
-  }, [theme])
-
-  useEffect(() => {
-    document.documentElement.dataset.fontScale = settings.fontScale ?? 'normal'
-  }, [settings.fontScale])
 
   const notify = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
     setToast({ msg, tone })
@@ -478,13 +444,43 @@ export function App() {
     [notify, onSyncConfigChanged],
   )
 
-  const handleToggleTheme = useCallback(() => {
-    const nextTheme: ResolvedTheme = themeRef.current === 'dark' ? 'light' : 'dark'
-    void commitSettings((prev) => ({
-      ...prev,
-      theme: nextTheme,
-    }))
-  }, [commitSettings])
+  const handleApplyResolvedTheme = useCallback(
+    (nextTheme: ResolvedTheme) => {
+      void commitSettings((prev) => ({
+        ...prev,
+        theme: nextTheme,
+      }))
+    },
+    [commitSettings],
+  )
+
+  const { theme, toggleTheme: handleToggleTheme } = useThemeMode({
+    themeSetting: settings.theme,
+    fontScale: settings.fontScale,
+    onUpdateTheme: handleApplyResolvedTheme,
+  })
+
+  const handleToggleStarTable = useCallback(
+    (tableId: string) => {
+      void persistSettingsWithSnapshot((prev) => {
+        const list = prev.starredTableIds ?? []
+        const exists = list.includes(tableId)
+        const nextList = exists ? list.filter((id) => id !== tableId) : [...list, tableId]
+        return {
+          ...prev,
+          starredTableIds: nextList,
+        }
+      })
+    },
+    [persistSettingsWithSnapshot],
+  )
+
+  const handleHomeTabChange = useCallback(
+    (nextTab: HomeTabId) => {
+      navigateRoute(nextTab === 'kp' ? { view: 'home' } : { view: 'home', tab: nextTab }, { replace: true })
+    },
+    [navigateRoute],
+  )
 
   const handleNavigateToPractice = useCallback(
     (runId: string, settled: boolean) => {
@@ -647,7 +643,12 @@ export function App() {
 
   useEffect(() => {
     setLectureReq(null)
+    setTableDrillTrigger(undefined)
   }, [route.view])
+
+  useEffect(() => {
+    setTableDrillTrigger(undefined)
+  }, [currentSubjectCode])
 
   function handleStartLectureKpPractice(subjectCode: string, kp: KnowledgePoint) {
     const targetPack = packsRef.current[subjectCode]
@@ -683,6 +684,13 @@ export function App() {
     })
   }
 
+  const currentSubject = subjects.find((s) => s.code === currentSubjectCode)
+  const starredTableIds = settings.starredTableIds ?? EMPTY_STARRED_TABLE_IDS
+  const currentSubjectStarredTableCount = useMemo(
+    () => starredTableIds.filter((id) => id.startsWith(`${currentSubjectCode}:`)).length,
+    [starredTableIds, currentSubjectCode],
+  )
+
   const lectureDrawerNode = lectureReq ? (
     <Suspense fallback={null}>
       <LectureDrawer
@@ -696,6 +704,21 @@ export function App() {
       />
     </Suspense>
   ) : null
+
+  const tableDrillDrawerNode =
+    tableDrillTrigger !== undefined && currentSubject && currentPack ? (
+      <Suspense fallback={null}>
+        <TableDrillDrawer
+          subject={currentSubject}
+          pack={currentPack}
+          starredTableIds={starredTableIds}
+          triggerEl={tableDrillTrigger}
+          onToggleStarTable={handleToggleStarTable}
+          onOpenLecture={setLectureReq}
+          onClose={() => setTableDrillTrigger(undefined)}
+        />
+      </Suspense>
+    ) : null
 
   const plaintextMigrationDialogNode = plaintextMigrationDialog ? (
     <ActionDialog
@@ -756,42 +779,52 @@ export function App() {
     if ((practiceActiveRun || practiceSettledRun) && practicePack) {
       return (
         <>
-          <PracticeView
-            saveState={saveState}
-            pack={practicePack}
-            activeRun={practiceActiveRun}
-            settledRun={practiceSettledRun}
-            progress={progress}
-            stats={practiceStats}
-            theme={theme}
-            syncConnected={syncConnected}
-            syncing={syncing}
-            syncVisualState={syncVisualState}
-            isOnline={isOnline}
-            autoAdvanceOnCorrect={Boolean(settings.autoAdvanceOnCorrect)}
-            disableCharacterShortcuts={Boolean(settings.disableCharacterShortcuts)}
-            lectureOpen={Boolean(lectureReq)}
-            onToggleAutoAdvance={handleToggleAutoAdvanceOnCorrect}
-            onSyncNow={() => void runSync(false)}
-            onToggleTheme={handleToggleTheme}
-            onUpdateDraft={handleUpdateDraft}
-            onToggleOption={handleToggleOption}
-            onToggleExclude={handleToggleExclude}
-            onToggleFlag={handleToggleFlag}
-            onUpdateRunTimer={handleUpdateRunTimer}
-            onToggleStar={handleToggleStar}
-            onChangeIndex={handleChangeIndex}
-            onSubmitRun={handleSubmitRun}
-            onUpdateSettledReviewNote={handleUpdateSettledReviewNote}
-            onUpdateMistakeAnnotation={handleUpdateMistakeAnnotation}
-            onRetestWrongFromRun={handleRetestWrongFromRun}
-            onStartRun={handleStartRun}
-            onOpenLecture={setLectureReq}
-            onExit={() => {
-              navigateRoute({ view: 'home' })
-            }}
-            onNotify={notify}
-          />
+          <Suspense
+            fallback={
+              <main className="pageWrap">
+                <div className="emptyState" role="status" aria-live="polite">
+                  正在进入练习工作台…
+                </div>
+              </main>
+            }
+          >
+            <PracticeView
+              saveState={saveState}
+              pack={practicePack}
+              activeRun={practiceActiveRun}
+              settledRun={practiceSettledRun}
+              progress={progress}
+              stats={practiceStats}
+              theme={theme}
+              syncConnected={syncConnected}
+              syncing={syncing}
+              syncVisualState={syncVisualState}
+              isOnline={isOnline}
+              autoAdvanceOnCorrect={Boolean(settings.autoAdvanceOnCorrect)}
+              disableCharacterShortcuts={Boolean(settings.disableCharacterShortcuts)}
+              lectureOpen={Boolean(lectureReq)}
+              onToggleAutoAdvance={handleToggleAutoAdvanceOnCorrect}
+              onSyncNow={() => void runSync(false)}
+              onToggleTheme={handleToggleTheme}
+              onUpdateDraft={handleUpdateDraft}
+              onToggleOption={handleToggleOption}
+              onToggleExclude={handleToggleExclude}
+              onToggleFlag={handleToggleFlag}
+              onUpdateRunTimer={handleUpdateRunTimer}
+              onToggleStar={handleToggleStar}
+              onChangeIndex={handleChangeIndex}
+              onSubmitRun={handleSubmitRun}
+              onUpdateSettledReviewNote={handleUpdateSettledReviewNote}
+              onUpdateMistakeAnnotation={handleUpdateMistakeAnnotation}
+              onRetestWrongFromRun={handleRetestWrongFromRun}
+              onStartRun={handleStartRun}
+              onOpenLecture={setLectureReq}
+              onExit={() => {
+                navigateRoute({ view: 'home' })
+              }}
+              onNotify={notify}
+            />
+          </Suspense>
           {lectureDrawerNode}
           {plaintextMigrationDialogNode}
           {toastNode}
@@ -894,7 +927,11 @@ export function App() {
             onToggleShuffleOptions={handleToggleShuffleOptions}
             onToggleStar={handleToggleStar}
             onStartRun={handleStartRun}
+            initialTab={route.tab}
+            onTabChange={handleHomeTabChange}
             onOpenLecture={setLectureReq}
+            onOpenTableDrill={(el) => setTableDrillTrigger(el ?? null)}
+            starredTableCount={currentSubjectStarredTableCount}
             onResumeRun={(runId) => navigateRoute({ view: 'practice', runId, settled: false })}
             onAbandonRun={handleAbandonRun}
             onNotify={notify}
@@ -961,6 +998,7 @@ export function App() {
       <AppBottomTabBar activeView={route.view} onNavigate={(next) => navigateRoute(next)} />
 
       {lectureDrawerNode}
+      {tableDrillDrawerNode}
       {plaintextMigrationDialogNode}
       {toastNode}
     </div>

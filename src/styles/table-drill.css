@@ -1,0 +1,237 @@
+/* Lazy-loaded styles dedicated to TableDrillDrawer (self-contained cascade) */
+.tableDrillSheet {
+  width: min(860px, 100%);
+}
+
+.tableDrillTools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px max(24px, var(--safe-right)) 12px max(24px, var(--safe-left));
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.tableDrillSearchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tableDrillSearchRow .lectureSearchWrap {
+  flex: 1 1 200px;
+}
+
+.tableDrillFilterActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn.ghost.tableDrillStarToggle.active {
+  border-color: var(--omission-border);
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
+.tableDrillCats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+}
+
+.tableDrillBody {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px max(24px, var(--safe-right)) 28px max(24px, var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tableDrillCard {
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-elevated);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.tableDrillCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tableDrillCardMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.tableDrillTagRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tableDrillTitle {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: calc(16px * var(--reading-scale, 1));
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.tableDrillSub {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.tableDrillCardActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.btn.ghost.tableDrillStarBtn.starred {
+  border-color: var(--omission-border);
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
+.tableDrillList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.tableDrillListItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+  text-align: left;
+  color: var(--ink);
+  transition:
+    border-color 0.14s,
+    background 0.14s;
+}
+
+.tableDrillListItemMain {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tableDrillListItemTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.tableDrillListItemMeta {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.tableDrillListItemBadge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableDrillPagerCount {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+}
+
+@media (hover: hover) {
+  .tableDrillListItem:hover {
+    border-color: var(--brand-border);
+    background: var(--surface);
+  }
+}
+
+@media (pointer: coarse) {
+  .tableDrillListItem {
+    min-height: 52px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tableDrillCard,
+  .tableDrillListItem {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .tableDrillTools {
+    padding: 10px max(14px, var(--safe-right)) 10px max(14px, var(--safe-left));
+  }
+  .tableDrillBody {
+    padding: 12px max(14px, var(--safe-right)) 22px max(14px, var(--safe-left));
+  }
+  .tableDrillCard {
+    padding: 13px 12px;
+  }
+  .tableDrillCardHead {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tableDrillCardMeta {
+    flex: none;
+    width: 100%;
+  }
+  .tableDrillCardActions {
+    width: 100%;
+  }
+}

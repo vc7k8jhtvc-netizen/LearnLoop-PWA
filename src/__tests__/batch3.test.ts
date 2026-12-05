@@ -18,7 +18,7 @@ describe('Issue #15 Batch 3 accessibility and engineering guards', () => {
     const focusTrap = read('src/hooks/useFocusTrap.ts')
     expect(focusTrap).toContain('getClientRects()')
     expect(focusTrap).toContain('e.isComposing')
-    expect(read('e2e/app.spec.ts')).toContain('const violations = results.violations')
+    expect(read('e2e/helpers.ts')).toContain('const violations = results.violations')
   })
 
   it('keeps Safari backdrop fallbacks, lightbox bounds, touch targets, and narrow practice header compact', () => {

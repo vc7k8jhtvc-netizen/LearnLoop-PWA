@@ -282,6 +282,7 @@ export interface LocalSettings {
   shuffleOptions?: boolean
   autoAdvanceOnCorrect?: boolean
   disableCharacterShortcuts?: boolean
+  starredTableIds?: string[]
 }
 
 export interface SyncCredentials {

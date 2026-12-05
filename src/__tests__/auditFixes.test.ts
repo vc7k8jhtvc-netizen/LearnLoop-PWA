@@ -419,6 +419,15 @@ describe('full audit regression suite', () => {
     })
     expect(parseHashToRoute('#/practice/%E0%A4%A')).toEqual({ view: 'home' })
     expect(parseHashToRoute('#/unknown')).toEqual({ view: 'home' })
+    expect(parseHashToRoute('#/home?tab=bank')).toEqual({ view: 'home', tab: 'bank' })
+    expect(parseHashToRoute('#/home?tab=search')).toEqual({ view: 'home', tab: 'search' })
+    expect(parseHashToRoute('#/home?tab=annual')).toEqual({ view: 'home', tab: 'annual' })
+    expect(parseHashToRoute('#/home?tab=kp')).toEqual({ view: 'home', tab: 'kp' })
+    expect(parseHashToRoute('#/home?tab=invalid')).toEqual({ view: 'home' })
+    expect(routeToHash({ view: 'home' })).toBe('#/home')
+    expect(routeToHash({ view: 'home', tab: 'kp' })).toBe('#/home')
+    expect(routeToHash({ view: 'home', tab: 'bank' })).toBe('#/home?tab=bank')
+    expect(routeToHash({ view: 'home', tab: 'search' })).toBe('#/home?tab=search')
   })
 
   it('keeps keyboard focus visible on kpSortSelect and protects CSS compatibility fallbacks (P2)', () => {

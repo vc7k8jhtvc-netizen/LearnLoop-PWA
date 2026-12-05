@@ -667,5 +667,81 @@ describe('buildYearSummaries', () => {
       expect(diagnostics.hasFullExamTrend).toBe(false)
       expect(diagnostics.trendPoints[0]?.isFullExam).toBe(false)
     })
+
+    it('computes textbook partBreakdown preserving curriculum order with mastery, coverage, and wrong IDs', () => {
+      const base = makePack()
+      const pack: SubjectPack = {
+        ...base,
+        knowledgePoints: [
+          {
+            id: 101,
+            code: 'L01',
+            title: '第01讲 燃烧基础',
+            kind: 'section',
+            group: '第一篇 消防基础知识',
+            chapter: '第一篇 消防基础知识 · 第一章',
+            sourceTitle: 'test',
+            pageStart: 1,
+            pageEnd: 5,
+          },
+          {
+            id: 102,
+            code: 'L02',
+            title: '第02讲 防火间距',
+            kind: 'section',
+            group: '第二篇 建筑防火',
+            chapter: '第二篇 建筑防火 · 第三章',
+            sourceTitle: 'test',
+            pageStart: 10,
+            pageEnd: 15,
+          },
+        ],
+        questions: [
+          { ...makeQuestion(1, '2026', 'single_choice'), kpIds: [101, 102] },
+          { ...makeQuestion(2, '2026', 'single_choice'), kpIds: [101] },
+          { ...makeQuestion(3, '2026', 'single_choice'), kpIds: [102] },
+          { ...makeQuestion(4, '2026', 'single_choice'), kpIds: [102], isolated: true },
+          { ...makeQuestion(5, '2026', 'single_choice'), kpIds: [] },
+        ],
+      }
+      const run = makeSettledRun({
+        id: 'part-run',
+        questionIds: [1, 3],
+        items: [item(1, true), item(3, false)],
+        settledAt: 1000,
+        updatedAt: 1000,
+      })
+      const diagnostics = buildHistoryDiagnostics([run], { fire_technical: pack }, 'fire_technical')
+      expect(diagnostics.partBreakdown).toHaveLength(3)
+      // Q1 has primary KP 101 -> attributed only to part 1 (not double-counted in part 2)
+      expect(diagnostics.partBreakdown[0]).toMatchObject({
+        subjectCode: 'fire_technical',
+        attemptedCount: 1,
+        totalCount: 2,
+        correctCount: 1,
+        wrongCount: 0,
+        masteryPct: 100,
+        coveragePct: 50,
+        wrongQuestionIds: [],
+      })
+      // Q4 is isolated -> excluded from part 2 totalCount
+      expect(diagnostics.partBreakdown[1]).toMatchObject({
+        attemptedCount: 1,
+        totalCount: 1,
+        correctCount: 0,
+        wrongCount: 1,
+        masteryPct: 0,
+        coveragePct: 100,
+        wrongQuestionIds: [3],
+      })
+      // Q5 has no KP -> attributed to '其他'
+      expect(diagnostics.partBreakdown[2]).toMatchObject({
+        partLabel: '其他',
+        attemptedCount: 0,
+        totalCount: 1,
+        masteryPct: 0,
+        coveragePct: 0,
+      })
+    })
   })
 })

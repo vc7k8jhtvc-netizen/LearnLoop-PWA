@@ -10,9 +10,18 @@ import type {
 import { adaptiveStatLabel } from '../../lib/adaptive'
 import { getKnowledgePointCategory } from '../../lib/lectureLink'
 import { buildKpSummaries } from '../../lib/stats'
-import { ArrowUpDownIcon, BookOpenIcon, BookmarkIcon, CheckIcon, ChevronRightIcon, SearchIcon, XIcon } from '../Icons'
+import {
+  ArrowUpDownIcon,
+  BookOpenIcon,
+  BookmarkIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  GridIcon,
+  SearchIcon,
+  XIcon,
+} from '../Icons'
 
-type KpFilterMode = 'all' | 'unseen' | 'wrong'
+type KpFilterMode = 'all' | 'unseen' | 'wrong' | 'lecture_only'
 type KpSortMode = 'adaptive' | 'order' | 'wrong_desc' | 'count_desc' | 'mastery_asc'
 
 interface Props {
@@ -23,6 +32,8 @@ interface Props {
   onSelectionCountChange: (count: number) => void
   onStartRun: (opts: { title: string; subtitle: string; scopeKind: RunScopeKind; questionIds: number[] }) => void
   onOpenLecture?: (kp: KnowledgePoint, triggerEl?: HTMLElement | null) => void
+  onOpenTableDrill?: (triggerEl?: HTMLElement | null) => void
+  starredTableCount?: number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -34,6 +45,8 @@ export function KnowledgePointsTab({
   onSelectionCountChange,
   onStartRun,
   onOpenLecture,
+  onOpenTableDrill,
+  starredTableCount = 0,
   onNotify,
 }: Props) {
   const [kpSearch, setKpSearch] = useState('')
@@ -51,6 +64,16 @@ export function KnowledgePointsTab({
   }, [onSelectionCountChange])
 
   const kpSummaries = useMemo(() => buildKpSummaries(pack, stats), [pack, stats])
+
+  const lectureOnlyCount = useMemo(() => {
+    let count = 0
+    for (const kp of pack.knowledgePoints) {
+      const summary = kpSummaries.get(kp.id)
+      const hasQuestions = Boolean(summary && summary.totalCount > 0)
+      if (!hasQuestions && kp.pageStart !== null) count += 1
+    }
+    return count
+  }, [pack, kpSummaries])
 
   const kpGroups = useMemo(() => {
     const groups = new Set<string>(['全部'])
@@ -74,6 +97,7 @@ export function KnowledgePointsTab({
       if (kpGroup !== '全部' && getKnowledgePointCategory(kp) !== kpGroup) return false
       if (kpFilter === 'unseen' && (!hasQuestions || summary!.unseenCount === 0)) return false
       if (kpFilter === 'wrong' && (!hasQuestions || summary!.wrongCount === 0)) return false
+      if (kpFilter === 'lecture_only' && (hasQuestions || !hasLecture)) return false
       if (kw) {
         const matchTitle = kp.title.toLowerCase().includes(kw)
         const matchCode = kp.code.toLowerCase().includes(kw)
@@ -215,12 +239,13 @@ export function KnowledgePointsTab({
         </div>
 
         <div className="kpControlRow">
-          <div className="modeSegment compact" role="group" aria-label="考点完成状态筛选">
+          <div className="modeSegment compact kpFilterSeg" role="group" aria-label="考点完成状态筛选">
             {(
               [
                 ['all', '全部'],
                 ['unseen', '仅未做'],
                 ['wrong', '仅错题'],
+                ...(lectureOnlyCount > 0 ? ([['lecture_only', `纯讲义 (${lectureOnlyCount})`]] as const) : []),
               ] as const
             ).map(([key, label]) => (
               <button
@@ -235,21 +260,34 @@ export function KnowledgePointsTab({
             ))}
           </div>
 
-          <label className="kpSortSelectWrap">
-            <ArrowUpDownIcon size={13} />
-            <select
-              className="kpSortSelect"
-              aria-label="讲义考点排序方式"
-              value={kpSort}
-              onChange={(e) => setKpSort((e.target as HTMLSelectElement).value as KpSortMode)}
-            >
-              <option value="adaptive">排序：智能优先</option>
-              <option value="order">排序：讲义顺序</option>
-              <option value="wrong_desc">排序：错题最多</option>
-              <option value="count_desc">排序：考频最高</option>
-              <option value="mastery_asc">排序：掌握率最低</option>
-            </select>
-          </label>
+          <div className="kpControlActions">
+            {onOpenTableDrill && (
+              <button
+                type="button"
+                className="btn sm soft kpTableDrillBtn"
+                onClick={(e) => onOpenTableDrill(e.currentTarget)}
+              >
+                <GridIcon size={13} />
+                <span>规范表抽背</span>
+                {starredTableCount > 0 && <em className="kpTableStarBadge">★{starredTableCount}</em>}
+              </button>
+            )}
+            <label className="kpSortSelectWrap">
+              <ArrowUpDownIcon size={13} />
+              <select
+                className="kpSortSelect"
+                aria-label="讲义考点排序方式"
+                value={kpSort}
+                onChange={(e) => setKpSort((e.target as HTMLSelectElement).value as KpSortMode)}
+              >
+                <option value="adaptive">排序：智能优先</option>
+                <option value="order">排序：讲义顺序</option>
+                <option value="wrong_desc">排序：错题最多</option>
+                <option value="count_desc">排序：考频最高</option>
+                <option value="mastery_asc">排序：掌握率最低</option>
+              </select>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -296,7 +334,7 @@ export function KnowledgePointsTab({
                       )}
                     </>
                   ) : (
-                    <span className="kpMetaChip lectureOnly">暂无近6年真题</span>
+                    <span className="kpMetaChip lectureOnly">纯讲义 · 暂无近6年真题</span>
                   )}
                   {pages && (
                     <span className="kpMetaChip page">

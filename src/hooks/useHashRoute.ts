@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
+export type HomeTabId = 'kp' | 'annual' | 'bank' | 'search'
+
 export type AppRoute =
-  { view: 'home' } | { view: 'history' } | { view: 'settings' } | { view: 'practice'; runId: string; settled: boolean }
+  | { view: 'home'; tab?: HomeTabId }
+  | { view: 'history' }
+  | { view: 'settings' }
+  | { view: 'practice'; runId: string; settled: boolean }
+
+function parseHomeTab(query: string): HomeTabId | undefined {
+  if (!query) return undefined
+  const params = new URLSearchParams(query)
+  const raw = params.get('tab')
+  if (raw === 'kp' || raw === 'annual' || raw === 'bank' || raw === 'search') {
+    return raw
+  }
+  return undefined
+}
 
 export function routeToHash(route: AppRoute): string {
   if (route.view === 'history') return '#/history'
@@ -10,16 +25,23 @@ export function routeToHash(route: AppRoute): string {
     const idPart = encodeURIComponent(route.runId)
     return route.settled ? `#/practice/${idPart}/settled` : `#/practice/${idPart}`
   }
-  return '#/home'
+  return route.tab && route.tab !== 'kp' ? `#/home?tab=${route.tab}` : '#/home'
 }
 
 export function parseHashToRoute(hash: string): AppRoute {
   const cleaned = hash.replace(/^#\/?/, '')
-  if (!cleaned || cleaned === 'home') return { view: 'home' }
-  if (cleaned === 'history') return { view: 'history' }
-  if (cleaned === 'settings') return { view: 'settings' }
-  if (cleaned.startsWith('practice/')) {
-    const parts = cleaned.slice('practice/'.length).split('/').filter(Boolean)
+  const qIdx = cleaned.indexOf('?')
+  const pathPart = qIdx >= 0 ? cleaned.slice(0, qIdx) : cleaned
+  const queryPart = qIdx >= 0 ? cleaned.slice(qIdx + 1) : ''
+
+  if (!pathPart || pathPart === 'home') {
+    const tab = parseHomeTab(queryPart)
+    return tab ? { view: 'home', tab } : { view: 'home' }
+  }
+  if (pathPart === 'history') return { view: 'history' }
+  if (pathPart === 'settings') return { view: 'settings' }
+  if (pathPart.startsWith('practice/')) {
+    const parts = pathPart.slice('practice/'.length).split('/').filter(Boolean)
     const rawRunId = parts[0]
     if (!rawRunId) return { view: 'home' }
     try {
@@ -34,7 +56,7 @@ export function parseHashToRoute(hash: string): AppRoute {
 }
 
 /**
- * Synchronizes pure hash routes (#/home, #/history, #/settings, #/practice/<runId>)
+ * Synchronizes pure hash routes (#/home, #/home?tab=..., #/history, #/settings, #/practice/<runId>)
  * with browser back/forward navigation without mutating location.pathname.
  */
 export function useHashRoute() {

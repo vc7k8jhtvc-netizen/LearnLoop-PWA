@@ -934,6 +934,7 @@
 }
 
 .prevNoteHint button {
+  min-height: 32px;
   color: var(--brand);
   font-weight: 700;
   flex-shrink: 0;
@@ -1956,9 +1957,6 @@
   max-width: 100%;
   max-height: calc(100vh - 96px);
   object-fit: contain;
-}
-.prevNoteHint button {
-  min-height: 32px;
 }
 @media (pointer: coarse) {
   .prevNoteHint button {

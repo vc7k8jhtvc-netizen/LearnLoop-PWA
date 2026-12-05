@@ -388,12 +388,12 @@ select,
   filter: drop-shadow(0 2px 7px rgba(0, 122, 255, 0.26));
 }
 
-.appMainSlot,
-.pageWrap {
+.appMainSlot {
   min-width: 0;
 }
 
 .pageWrap {
+  min-width: 0;
   width: 100%;
   max-width: var(--content-width);
   margin: 0 auto;

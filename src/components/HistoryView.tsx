@@ -2,7 +2,7 @@ import { useMemo, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
-import { buildHistoryDiagnostics, formatDurationHuman, type WeakKpEntry } from '../lib/stats'
+import { buildHistoryDiagnostics, formatDurationHuman, type PartBreakdownEntry, type WeakKpEntry } from '../lib/stats'
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
@@ -78,6 +78,16 @@ export function HistoryView({
   }, [runs])
 
   const diagnostics = useMemo(() => buildHistoryDiagnostics(runs, packs, filterSubject), [runs, packs, filterSubject])
+
+  function handleStartPartDrill(entry: PartBreakdownEntry) {
+    onStartRun?.({
+      subjectCode: entry.subjectCode,
+      title: `分篇错题 · ${entry.partLabel}`,
+      subtitle: `${entry.subjectShortName} · 共 ${entry.wrongQuestionIds.length} 题`,
+      scopeKind: 'wrong',
+      questionIds: entry.wrongQuestionIds,
+    })
+  }
 
   function handleStartWeakKpDrill(entry: WeakKpEntry) {
     onStartRun?.({
@@ -208,6 +218,7 @@ export function HistoryView({
       <HistoryDiagnosticsPanel
         diagnostics={diagnostics}
         showSubjectPrefix={filterSubject === 'all'}
+        onStartPartDrill={onStartRun ? handleStartPartDrill : undefined}
         onStartWeakKpDrill={onStartRun ? handleStartWeakKpDrill : undefined}
         onOpenWeakKpLecture={
           onOpenLecture

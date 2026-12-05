@@ -1,0 +1,229 @@
+import { expect, test } from '@playwright/test'
+import {
+  expectLectureTabReady,
+  expectNoAxeViolations,
+  expectSubmitButtonContrast,
+  openHeroPracticePrefs,
+  openAnnualPapers,
+} from './helpers'
+
+test.describe('Practice & Lecture Drawer E2E Suite', () => {
+  test('mobile 412x915 practice active, drawer focus restore, settled, and study revealed pass axe', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 })
+    await page.goto('/')
+    await openAnnualPapers(page)
+
+    // Enter 2026 exam run
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+
+    const dockGridBtn = page.locator('button.dockGridBtn')
+    await expect(dockGridBtn).toBeInViewport({ ratio: 1 })
+    await expect(dockGridBtn).toHaveAccessibleName(/打开答题卡.*1 \/ 100/)
+    await expectSubmitButtonContrast(page)
+
+    const firstOption = page.locator('.optBtn').first()
+    const firstOptionContent = firstOption.locator('.optContent')
+    const sizeBeforeSelect = await firstOptionContent.evaluate((el) => ({
+      width: el.clientWidth,
+      height: el.clientHeight,
+    }))
+    await firstOption.click()
+    await expect(firstOption).toHaveAttribute('aria-pressed', 'true')
+    await expect(firstOption.locator('.optEndMark')).toHaveCount(0)
+    const sizeAfterSelect = await firstOptionContent.evaluate((el) => ({
+      width: el.clientWidth,
+      height: el.clientHeight,
+    }))
+    expect(sizeAfterSelect).toEqual(sizeBeforeSelect)
+    await expect(page.getByRole('progressbar', { name: '本轮作答进度' })).toHaveAttribute('aria-valuenow', '1')
+    await expectNoAxeViolations(page)
+
+    // Open mobile question grid drawer and verify focus trap & restoration
+    await dockGridBtn.click()
+    const drawerDialog = page.getByRole('dialog')
+    await expect(drawerDialog).toBeVisible()
+    await expect(page.getByRole('button', { name: '关闭答题卡' })).toBeFocused()
+    const currentAnswered = drawerDialog.locator('.qGridBtn.answered[aria-current="step"]')
+    await expect(currentAnswered).toHaveCSS('color', 'rgb(255, 255, 255)')
+    await expectNoAxeViolations(page)
+
+    await page.keyboard.press('Escape')
+    await expect(drawerDialog).toBeHidden()
+    await expect(dockGridBtn).toBeFocused()
+
+    // Submit through the editable pre-submit summary
+    await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
+
+    const summary = page.getByRole('dialog', { name: '确认本轮作答' })
+    await expect(summary).toBeVisible()
+    await expect(page.getByRole('button', { name: '关闭交卷摘要' })).toBeFocused()
+    await expect(summary.locator('.summaryItem')).toHaveCount(100)
+    await expectNoAxeViolations(page)
+
+    // Both footer actions remain fully visible while the summary scrolls in landscape.
+    await page.setViewportSize({ width: 667, height: 320 })
+    await expect(summary.getByRole('button', { name: '确认交卷' })).toBeInViewport({ ratio: 1 })
+    await expect(summary.getByRole('button', { name: '返回修改' })).toBeInViewport({ ratio: 1 })
+    await summary.locator('.summaryItem').nth(1).click()
+    await expect(summary).toBeHidden()
+    await page.setViewportSize({ width: 412, height: 915 })
+    await expect(dockGridBtn).toHaveAccessibleName(/2 \/ 100/)
+    await page.locator('footer.mobileDock').getByRole('button', { name: '上一题', exact: true }).click()
+    await expect(dockGridBtn).toHaveAccessibleName(/1 \/ 100/)
+
+    await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
+    const reopenedSummary = page.getByRole('dialog', { name: '确认本轮作答' })
+    await expect(reopenedSummary).toBeVisible()
+    await reopenedSummary.getByRole('button', { name: '确认交卷' }).click()
+    await expect(page.locator('.settledOverview')).toBeVisible()
+    await expect(page.locator('.progressRingBg')).toHaveCSS('fill', 'none')
+    const scoreRingBox = await page.locator('.settledRingWrap').boundingBox()
+    const scoreRingCenterBox = await page.locator('.progressRingCenter').boundingBox()
+    expect(scoreRingBox).not.toBeNull()
+    expect(scoreRingCenterBox).not.toBeNull()
+    expect(scoreRingCenterBox!.x).toBeGreaterThanOrEqual(scoreRingBox!.x)
+    expect(scoreRingCenterBox!.y).toBeGreaterThanOrEqual(scoreRingBox!.y)
+    expect(scoreRingCenterBox!.x + scoreRingCenterBox!.width).toBeLessThanOrEqual(scoreRingBox!.x + scoreRingBox!.width)
+    expect(scoreRingCenterBox!.y + scoreRingCenterBox!.height).toBeLessThanOrEqual(
+      scoreRingBox!.y + scoreRingBox!.height,
+    )
+    // Mobile topbar "错题复盘" button must retain accessible name even when visually hidden
+    const topReviewBtn = page.locator('header.practiceBar button.btn.ai')
+    await expect(topReviewBtn).toHaveAccessibleName('错题复盘')
+
+    // Move to question 2 (unanswered/skipped -> missedCorrect pill visible with 正解/漏选)
+    await page.locator('footer.mobileDock').getByRole('button', { name: '下一题' }).click()
+    const missedOption = page.locator('.optBtn.missedCorrect').first()
+    await expect(missedOption).toBeVisible()
+    await expect(missedOption).toHaveAccessibleName(/正解|漏选/)
+
+    // Post-settlement mistake annotations are persisted independently of the submitted note.
+    const annotationPanel = page.locator('.mobileNoteSection .mistakeAnnotationPanel')
+    await expect(annotationPanel).toBeVisible()
+    const conceptReason = annotationPanel.getByRole('button', { name: '概念混淆' })
+    await conceptReason.click()
+    await expect(conceptReason).toHaveAttribute('aria-pressed', 'true')
+    await expectNoAxeViolations(page)
+
+    // Return home, switch to study mode, reveal answer & run axe
+    await page.locator('button.practiceBackBtn').click()
+    await openHeroPracticePrefs(page)
+    await page.getByRole('button', { name: '逐题看' }).click()
+    await openAnnualPapers(page)
+    await page.locator('.paperCard').nth(1).getByRole('button', { name: '刷整卷' }).click()
+
+    await page.locator('.optBtn').first().click()
+    await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
+    await expect(page.locator('.resultPanel')).toBeVisible()
+    await expectNoAxeViolations(page)
+  })
+
+  test('16. 375px mock countdown header stays inside viewport and passes moderate axe', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto('/')
+    await page.getByRole('button', { name: '仿真模考', exact: true }).click()
+    await page.getByRole('dialog', { name: '跨年仿真模考' }).getByRole('button', { name: '开始仿真模考' }).click()
+    await expect(page.locator('header.practiceBar')).toBeVisible()
+    await expect(page.locator('.practiceTimerBtn')).toBeVisible()
+    await expectNoAxeViolations(page)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(1)
+  })
+
+  test('17. LectureDrawer hides numeric cloze on text-only tables, toggles examples, and passes axe', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await expectLectureTabReady(page)
+    const lec01Btn = page.getByRole('button', { name: /查看 第01讲 燃烧的本质与条件/ }).first()
+    await expect(lec01Btn).toBeVisible()
+    await lec01Btn.click()
+
+    const dialog = page.locator('[role="dialog"]')
+    await expect(dialog).toBeVisible()
+    // 第01讲 has text-only comparison tables (0 maskable numeric cells), so the cloze button must stay hidden
+    await expect(dialog.getByRole('button', { name: '数字挖空' })).toHaveCount(0)
+
+    // Toggle an example card expand/collapse if present
+    const exBtn = dialog.locator('button[aria-expanded]').first()
+    if (await exBtn.count()) {
+      const before = await exBtn.getAttribute('aria-expanded')
+      await exBtn.click()
+      await expect(exBtn).toHaveAttribute('aria-expanded', before === 'true' ? 'false' : 'true')
+      await exBtn.click()
+      await expect(exBtn).toHaveAttribute('aria-expanded', before ?? 'false')
+    }
+
+    await expectNoAxeViolations(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('18. Lecture tables align merged labels and keep horizontal scrolling inside wide tables', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto('/')
+    await expectLectureTabReady(page)
+
+    const dialog = page.getByRole('dialog')
+    await page.getByRole('button', { name: '查看 第13讲 建筑分类（三） 讲义', exact: true }).click()
+    const narrowRegion = dialog.getByRole('region', { name: '讲义表格', exact: true }).filter({
+      has: page.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true }),
+    })
+    const stepsTable = narrowRegion.getByRole('table')
+    const label = stepsTable.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true })
+    const continuation = stepsTable.getByRole('cell', { name: /3、处理头脚/ })
+    await expect(label).toHaveAttribute('rowspan', '4')
+    await expect(label).toHaveCSS('text-align', 'center')
+    await expect(label).toHaveCSS('vertical-align', 'middle')
+    await expect(continuation).toHaveCSS('text-align', 'left')
+    await expect(continuation).toHaveCSS('vertical-align', 'top')
+    await expect.poll(() => narrowRegion.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+
+    await dialog.getByRole('button', { name: '数字挖空', exact: true }).click()
+    await continuation.getByRole('button', { name: '点击揭晓规范数值' }).first().click()
+    await expect(continuation.getByRole('button', { name: '隐藏规范数值：≤1/4', exact: true })).toHaveText('≤1/4')
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: '查看 第34讲 安全出口与疏散门（一） 讲义', exact: true }).click()
+    const note = dialog.getByRole('cell', { name: /仅设置1部疏散楼梯时/ }).first()
+    await expect(note).toHaveAttribute('colspan', '4')
+    await expect(note).toHaveCSS('text-align', 'left')
+    await page.keyboard.press('Escape')
+
+    await page.getByRole('button', { name: '查看 第74讲 自动喷水灭火系统设计及主要组件的设置（四） 讲义' }).click()
+    const wideRegion = dialog.getByRole('region', { name: '表3-3-15 洒水喷头类型和场所净空高度', exact: true }).first()
+    await expect(wideRegion.getByRole('columnheader', { name: '设置场所', exact: true })).toHaveAttribute(
+      'colspan',
+      '2',
+    )
+    await expect(wideRegion.getByRole('columnheader', { name: '设置场所', exact: true })).toHaveCSS(
+      'white-space',
+      'pre-line',
+    )
+    await expect.poll(() => wideRegion.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
+    await wideRegion.press('ArrowRight')
+    await expect.poll(() => wideRegion.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+  })
+
+  test('19. A two-column Markdown explanation fits at 320px and keeps its search highlight', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 812 })
+    await page.goto('/')
+    await expectLectureTabReady(page)
+    await page.getByRole('tab', { name: '全库检索' }).click()
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('电气火灾隐患情形')
+    await page.getByRole('button', { name: '查看答案与解析', exact: true }).click()
+
+    const header = page.getByRole('columnheader', { name: '敷设项目', exact: true })
+    const table = page.getByRole('table').filter({ has: header })
+    const firstBodyCell = table.getByRole('row').nth(1).getByRole('cell').first()
+    await expect(header).toHaveCSS('text-align', 'center')
+    await expect(firstBodyCell).toHaveCSS('text-align', 'center')
+    await expect(firstBodyCell).toHaveCSS('vertical-align', 'middle')
+    await expect(table.locator('mark')).toHaveText('电气火灾隐患情形')
+    const region = page.getByRole('region', { name: /^解析表格/ }).filter({ has: table })
+    await expect.poll(() => region.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  })
+})

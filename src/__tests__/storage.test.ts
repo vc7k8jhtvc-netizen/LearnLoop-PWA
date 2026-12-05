@@ -1559,4 +1559,17 @@ describe('theme mode normalization and theme-init.js bootstrap', () => {
       appleStatus: 'black-translucent',
     })
   })
+
+  it('sanitizes starredTableIds (trims, deduplicates, enforces length and 500-item cap, omits when empty)', () => {
+    const empty = sanitizeSettingsForStorage({ starredTableIds: ['', '   ', 123, null, 'x'.repeat(161)] })
+    expect('starredTableIds' in empty).toBe(false)
+
+    const many = Array.from({ length: 520 }, (_, i) => `fire_technical:L${i}:s1:0`)
+    const cleaned = sanitizeSettingsForStorage({
+      starredTableIds: [' fire_technical:L0:s1:0 ', 'fire_technical:L0:s1:0', '', ...many],
+    })
+    expect(cleaned.starredTableIds).toHaveLength(500)
+    expect(cleaned.starredTableIds?.[0]).toBe('fire_technical:L0:s1:0')
+    expect(new Set(cleaned.starredTableIds).size).toBe(500)
+  })
 })

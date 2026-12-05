@@ -18,7 +18,7 @@
       "purpose": "any"
     },
     {
-      "src": "./icons/icon-192.png",
+      "src": "./icons/icon-maskable-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
@@ -30,7 +30,7 @@
       "purpose": "any"
     },
     {
-      "src": "./icons/icon-512.png",
+      "src": "./icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -40,6 +40,29 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "错题笔记",
+      "short_name": "错题本",
+      "description": "直达错题、收藏夹与笔记复盘",
+      "url": "./#/home?tab=bank",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "全库检索",
+      "short_name": "检索",
+      "description": "两科真题与 2026 精讲讲义联合搜索",
+      "url": "./#/home?tab=search",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "学习记录",
+      "short_name": "记录",
+      "description": "查看得分率走势、分篇掌握度与薄弱考点",
+      "url": "./#/history",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

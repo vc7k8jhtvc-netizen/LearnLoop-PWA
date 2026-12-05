@@ -262,6 +262,7 @@
   align-items: center;
   justify-content: center;
   min-width: 34px;
+  min-height: 32px;
   padding: 1px 7px;
   margin: 0 2px;
   border-radius: var(--radius-xs);
@@ -724,6 +725,7 @@
 }
 
 .lectureSearchShowAllBtn {
+  min-height: 32px;
   padding: 2px 8px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--brand-border);
@@ -828,13 +830,6 @@
   }
 }
 
-.tableClozeChip {
-  min-height: 32px;
-  min-width: 32px;
-}
-.lectureSearchShowAllBtn {
-  min-height: 32px;
-}
 @media (pointer: coarse) {
   .lectureSearchClear {
     min-width: 44px;

@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_sha: ${{ steps.identity.outputs.sha }}
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - name: Resolve release commit from upstream workflow
         id: release
@@ -108,19 +108,53 @@ jobs:
       - name: Build PWA
         run: npx vite build
 
-      - name: Cache Playwright browsers
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: dist
+
+  e2e:
+    name: E2E (${{ matrix.browser }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.build.outputs.release_sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build PWA for E2E
+        run: npx vite build
+
+      - name: Cache Playwright browser (${{ matrix.browser }})
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ matrix.browser }}-
 
-      - name: Install Playwright browsers (Chromium & WebKit)
+      - name: Install Playwright browser (${{ matrix.browser }})
         run: |
-          npx playwright install chromium webkit
+          npx playwright install ${{ matrix.browser }}
           printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts >/dev/null
-          if ! sudo env "PATH=$PATH" timeout --kill-after=15 240 npx playwright install-deps chromium webkit; then
+          if ! sudo env "PATH=$PATH" timeout --kill-after=15 240 npx playwright install-deps ${{ matrix.browser }}; then
             echo "::warning::Playwright apt dependency install stalled or failed; switching to fallback Ubuntu mirrors and retrying."
             sudo dpkg --configure -a || true
             if [ -f /etc/apt/apt-mirrors.txt ]; then
@@ -131,28 +165,22 @@ jobs:
                 sudo sed -i -E 's#https?://[^/]*ec2\.archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' "$f"
               fi
             done
-            sudo env "PATH=$PATH" timeout --kill-after=15 300 npx playwright install-deps chromium webkit
+            sudo env "PATH=$PATH" timeout --kill-after=15 300 npx playwright install-deps ${{ matrix.browser }}
           fi
 
-      - name: Run E2E and accessibility tests
-        run: npm run test:e2e
+      - name: Run E2E and accessibility tests (${{ matrix.browser }})
+        run: npx playwright test --project=${{ matrix.browser }}
 
-      - name: Upload Playwright diagnostics
+      - name: Upload Playwright diagnostics (${{ matrix.browser }})
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-diagnostics-${{ github.run_attempt }}
+          name: playwright-diagnostics-${{ matrix.browser }}-${{ github.run_attempt }}
           path: |
             playwright-report
             test-results
           if-no-files-found: ignore
           retention-days: 7
-
-      - name: Upload Pages artifact
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
-        with:
-          path: dist
 
   deploy:
     if: github.event_name != 'pull_request'
@@ -165,7 +193,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, e2e]
     steps:
       - name: Checkout the verified deployment candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

@@ -1,5 +1,4 @@
 import type { SyncableProgress } from '../types'
-import { gunzipWithLimit } from './gunzip'
 import { sanitizeImportedProgress } from './merge'
 
 export const MIN_SYNC_PASSPHRASE_LENGTH = 8
@@ -263,6 +262,7 @@ async function gunzipBytesWithLimit(
   maxBytes: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof DecompressionStream !== 'function') {
+    const { gunzipWithLimit } = await import('./gunzip')
     return gunzipWithLimit(input, maxBytes)
   }
   const stream = new DecompressionStream('gzip')

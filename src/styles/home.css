@@ -899,6 +899,36 @@
   flex-wrap: wrap;
 }
 
+.kpFilterSeg {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.kpControlActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.kpTableDrillBtn {
+  white-space: nowrap;
+  gap: 5px;
+}
+
+.kpTableStarBadge {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
 .kpSortSelectWrap {
   display: inline-flex;
   align-items: center;

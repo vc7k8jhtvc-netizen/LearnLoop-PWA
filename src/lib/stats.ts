@@ -8,6 +8,7 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../types'
+import { getKnowledgePointCategory } from './lectureLink'
 import { buildCanonicalMistakeAnnotations, MISTAKE_REASON_OPTIONS } from './mistakeAnnotations'
 import { scoreQuestion } from './scoring'
 import { shuffleWithSeed } from './shuffle'
@@ -457,6 +458,19 @@ export interface WeakKpEntry {
   wrongQuestionIds: number[]
 }
 
+export interface PartBreakdownEntry {
+  subjectCode: string
+  subjectShortName: string
+  partLabel: string
+  attemptedCount: number
+  totalCount: number
+  correctCount: number
+  wrongCount: number
+  masteryPct: number
+  coveragePct: number
+  wrongQuestionIds: number[]
+}
+
 export interface MistakeReasonSubjectBucket {
   subjectCode: string
   subjectShortName: string
@@ -481,6 +495,7 @@ export interface HistoryDiagnostics {
   trendPoints: TrendPoint[]
   hasFullExamTrend: boolean
   typeBreakdown: TypeBreakdown
+  partBreakdown: PartBreakdownEntry[]
   weakKps: WeakKpEntry[]
   mistakeReasons: MistakeReasonSummary
   timedRunCount: number
@@ -583,6 +598,7 @@ export function buildHistoryDiagnostics(
   const multiOmissionPct = Math.min(rawMultiOmissionPct, Math.max(0, 100 - multiCorrectPct))
   const multiWrongPct = multiTotal > 0 ? Math.max(0, 100 - multiCorrectPct - multiOmissionPct) : 0
 
+  const partBreakdown: PartBreakdownEntry[] = []
   const weakKps: WeakKpEntry[] = []
   const subjectRank = (code: string) => (code === 'fire_technical' ? 0 : code === 'fire_comprehensive' ? 1 : 2)
   const targetPacks = (
@@ -608,16 +624,41 @@ export function buildHistoryDiagnostics(
     const stats = buildSubjectStatsFromSortedRuns(pack, subjectRuns, nowMs)
     const activeAnnotations = buildCanonicalMistakeAnnotations(pack, subjectRuns)
     const seenAnnotatedCanonicals = new Set<number>()
+    const kpById = new Map<number, KnowledgePoint>()
     const kpMap = new Map<
       number,
       { totalCount: number; attemptCount: number; correctCount: number; wrongIds: number[] }
     >()
+    const partMap = new Map<
+      string,
+      { totalCount: number; attemptedCount: number; correctCount: number; wrongIds: number[] }
+    >()
     for (const kp of pack.knowledgePoints) {
+      kpById.set(kp.id, kp)
       kpMap.set(kp.id, { totalCount: 0, attemptCount: 0, correctCount: 0, wrongIds: [] })
+      const partLabel = getKnowledgePointCategory(kp)
+      if (!partMap.has(partLabel)) {
+        partMap.set(partLabel, { totalCount: 0, attemptedCount: 0, correctCount: 0, wrongIds: [] })
+      }
     }
     for (const q of pack.questions) {
       if (q.isolated) continue
       const st = stats.get(q.canonicalId)
+      const primaryKp = q.kpIds.length > 0 ? kpById.get(q.kpIds[0]) : undefined
+      const partLabel = primaryKp ? getKnowledgePointCategory(primaryKp) : '其他'
+      let partBucket = partMap.get(partLabel)
+      if (!partBucket) {
+        partBucket = { totalCount: 0, attemptedCount: 0, correctCount: 0, wrongIds: [] }
+        partMap.set(partLabel, partBucket)
+      }
+      partBucket.totalCount += 1
+      if (st && st.attemptCount > 0) {
+        partBucket.attemptedCount += 1
+        if (st.latestOutcome === 'correct') partBucket.correctCount += 1
+        else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') {
+          partBucket.wrongIds.push(q.id)
+        }
+      }
       for (const kpId of new Set(q.kpIds)) {
         const entry = kpMap.get(kpId)
         if (!entry) continue
@@ -656,6 +697,21 @@ export function buildHistoryDiagnostics(
           }
         }
       }
+    }
+    for (const [partLabel, bucket] of partMap.entries()) {
+      if (bucket.totalCount === 0) continue
+      partBreakdown.push({
+        subjectCode: pack.subject.code,
+        subjectShortName: pack.subject.shortName,
+        partLabel,
+        attemptedCount: bucket.attemptedCount,
+        totalCount: bucket.totalCount,
+        correctCount: bucket.correctCount,
+        wrongCount: bucket.wrongIds.length,
+        masteryPct: bucket.attemptedCount > 0 ? Math.round((bucket.correctCount / bucket.attemptedCount) * 100) : 0,
+        coveragePct: Math.round((bucket.attemptedCount / bucket.totalCount) * 100),
+        wrongQuestionIds: bucket.wrongIds,
+      })
     }
     for (const kp of pack.knowledgePoints) {
       const entry = kpMap.get(kp.id)
@@ -717,6 +773,7 @@ export function buildHistoryDiagnostics(
       multiOmissionPct,
       multiWrongPct,
     },
+    partBreakdown,
     weakKps: weakKps.slice(0, 10),
     mistakeReasons: {
       annotatedQuestionCount,

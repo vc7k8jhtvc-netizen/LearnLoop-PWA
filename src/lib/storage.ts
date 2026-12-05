@@ -398,6 +398,17 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
   const defaultMode = obj.defaultMode === 'study' ? 'study' : 'exam'
   const fontScale: FontScale | undefined =
     obj.fontScale === 'large' || obj.fontScale === 'xlarge' ? obj.fontScale : undefined
+  const rawStarredTables = Array.isArray(obj.starredTableIds) ? obj.starredTableIds : []
+  const starredTableIds: string[] = []
+  const seenTableIds = new Set<string>()
+  for (const item of rawStarredTables) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (!trimmed || trimmed.length > 160 || seenTableIds.has(trimmed)) continue
+    seenTableIds.add(trimmed)
+    starredTableIds.push(trimmed)
+    if (starredTableIds.length >= 500) break
+  }
   return {
     githubOwner:
       typeof obj.githubOwner === 'string' && obj.githubOwner.trim()
@@ -427,6 +438,7 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
     ...(obj.shuffleOptions === true ? { shuffleOptions: true } : {}),
     ...(obj.autoAdvanceOnCorrect === true ? { autoAdvanceOnCorrect: true } : {}),
     ...(obj.disableCharacterShortcuts === true ? { disableCharacterShortcuts: true } : {}),
+    ...(starredTableIds.length > 0 ? { starredTableIds } : {}),
   }
 }
 
