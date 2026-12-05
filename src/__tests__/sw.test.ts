@@ -463,6 +463,7 @@ describe('service worker and CSP security configuration', () => {
   it('collects data packs and lecture packs dynamically from manifest.json including newly added subjects', () => {
     const realPacks = collectManifestDataAssets(path.join(ROOT_DIR, 'public'))
     expect(realPacks).toEqual([
+      './data/fire_case.json',
       './data/fire_comprehensive.json',
       './data/fire_comprehensive_lectures.json',
       './data/fire_technical.json',

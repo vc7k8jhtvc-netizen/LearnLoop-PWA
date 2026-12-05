@@ -1,6 +1,6 @@
 import { getPrimaryKnowledgePointId } from './adaptive'
 import { buildCanonicalMistakeAnnotations, formatMistakeAnnotation } from './mistakeAnnotations'
-import { formatCorrectAnswer } from './scoring'
+import { formatCorrectAnswer, getQuestionTypeLabel } from './scoring'
 import { buildSubjectStats } from './stats'
 import type { KnowledgePoint, ManifestSubject, Question, SubjectPack, SyncableProgress } from '../types'
 
@@ -217,17 +217,33 @@ export function buildNotesMarkdownHandbook(opts: {
         lines.push(`#### ${kpHeading}`, '')
       }
 
-      const typeLabel = item.q.type === 'multiple_choice' ? '多选题' : '单选题'
+      const typeLabel = getQuestionTypeLabel(item.q.type)
       const starMark = item.starred ? ' · ★ 已收藏' : ''
-      lines.push(
-        `##### ${item.q.sourceLabel}（${typeLabel} · ${item.statusLabel}${starMark}）`,
-        '',
-        item.q.stem,
-        '',
-        ...item.q.options.map((o) => `- **${o.id}.** ${o.text}`),
-        '',
-        `- **参考答案**：${formatCorrectAnswer(item.q.correctOptionIds, item.q.acceptedAnswerSets)}`,
-      )
+      if (item.q.type === 'short_answer') {
+        lines.push(
+          `##### ${item.q.sourceLabel}（${typeLabel} · ${item.q.maxScore ?? 4}分 · ${item.statusLabel}${starMark}）`,
+          '',
+          item.q.stem,
+          '',
+          `- **参考答案**：${item.q.referenceAnswer ?? ''}`,
+        )
+        if (item.q.rubric && item.q.rubric.length > 0) {
+          lines.push('- **评分要点**：')
+          for (const r of item.q.rubric) {
+            lines.push(`  - ${r.id}（${r.score}分）：${r.text}`)
+          }
+        }
+      } else {
+        lines.push(
+          `##### ${item.q.sourceLabel}（${typeLabel} · ${item.statusLabel}${starMark}）`,
+          '',
+          item.q.stem,
+          '',
+          ...item.q.options.map((o) => `- **${o.id}.** ${o.text}`),
+          '',
+          `- **参考答案**：${formatCorrectAnswer(item.q.correctOptionIds, item.q.acceptedAnswerSets)}`,
+        )
+      }
 
       if (item.firstNote) {
         const quoted = item.firstNote

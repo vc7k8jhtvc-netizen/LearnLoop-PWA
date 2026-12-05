@@ -2,6 +2,7 @@ import type {
   CanonicalQuestionStat,
   KnowledgePoint,
   MistakeReason,
+  MockExamPolicy,
   Question,
   ReviewStage,
   SettledRun,
@@ -10,7 +11,7 @@ import type {
 } from '../types'
 import { getKnowledgePointCategory } from './lectureLink'
 import { buildCanonicalMistakeAnnotations, MISTAKE_REASON_OPTIONS } from './mistakeAnnotations'
-import { scoreQuestion } from './scoring'
+import { isSubjectiveSettledItem, roundToHalf, scoreQuestion } from './scoring'
 import { shuffleWithSeed } from './shuffle'
 
 export const CONSOLIDATION_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000
@@ -35,10 +36,20 @@ function buildSubjectStatsFromSortedRuns(
 
   for (const run of sortedRuns) {
     for (const item of run.items) {
-      if (item.selected.length === 0) continue
       const currentQ = qById.get(item.questionId) ?? qByCanonical.get(item.canonicalId)
+      const isSubj = currentQ?.type === 'short_answer' || isSubjectiveSettledItem(item)
+      if (isSubj) {
+        if (
+          item.gradingStatus === 'pending' ||
+          (item.gradingStatus !== 'self' && item.gradingStatus !== 'ai_assisted')
+        ) {
+          continue
+        }
+      } else if (item.selected.length === 0) {
+        continue
+      }
       const canonicalId = currentQ?.canonicalId ?? item.canonicalId
-      const evaluated = currentQ ? scoreQuestion(currentQ, item.selected).outcome : item.outcome
+      const evaluated = isSubj ? item.outcome : currentQ ? scoreQuestion(currentQ, item.selected).outcome : item.outcome
 
       let stat = stats.get(canonicalId)
       if (!stat) {
@@ -238,8 +249,11 @@ export function buildMockExamQuestions(
   opts: {
     strategy: 'balanced' | 'weak_first'
     seed: string
+    policy?: MockExamPolicy
     singleCount?: number
     multiCount?: number
+    objectiveCaseCount?: number
+    subjectiveCaseCount?: number
   },
 ): Question[] {
   const singleTarget = opts.singleCount ?? 80
@@ -254,6 +268,70 @@ export function buildMockExamQuestions(
 
   const singles = uniqueQuestions.filter((q) => q.type === 'single_choice')
   const multis = uniqueQuestions.filter((q) => q.type === 'multiple_choice')
+  const useCasePolicy =
+    opts.policy === 'case_3_3' ||
+    (opts.policy === undefined &&
+      singles.length === 0 &&
+      multis.length === 0 &&
+      uniqueQuestions.some((q) => Boolean(q.caseId)))
+
+  if (useCasePolicy) {
+    const objCaseTarget = opts.objectiveCaseCount ?? 3
+    const subjCaseTarget = opts.subjectiveCaseCount ?? 3
+    const objCases = new Map<string, Question[]>()
+    const subjCases = new Map<string, Question[]>()
+    for (const q of uniqueQuestions) {
+      if (!q.caseId) continue
+      const targetMap = q.type === 'short_answer' ? subjCases : objCases
+      const list = targetMap.get(q.caseId)
+      if (list) list.push(q)
+      else targetMap.set(q.caseId, [q])
+    }
+    const sortCaseInternal = (qs: Question[]) => [...qs].sort((a, b) => a.questionNo - b.questionNo || a.id - b.id)
+    const pickCases = (caseMap: Map<string, Question[]>, target: number, seed: string): Question[] => {
+      const entries = Array.from(caseMap.entries()).map(([caseId, qs]) => ({
+        caseId,
+        year: qs[0]?.year ?? '',
+        qs: sortCaseInternal(qs),
+      }))
+      if (target <= 0 || entries.length === 0) return []
+      let ordered = shuffleWithSeed(entries, seed)
+      if (opts.strategy === 'weak_first') {
+        const scoreCase = (qs: Question[]) => {
+          let total = 0
+          for (const q of qs) {
+            const st = stats.get(q.canonicalId)
+            const idx = getWeakBucketIndex(st?.reviewStage, Boolean(st?.isDueForReview))
+            total += idx === 0 ? 4 : idx === 1 ? 3 : idx === 2 ? 2 : idx === 3 ? 1 : 0
+          }
+          return qs.length > 0 ? total / qs.length : 0
+        }
+        ordered = [...ordered].sort((a, b) => scoreCase(b.qs) - scoreCase(a.qs))
+      }
+      // Prefer spreading across distinct years first when enough years exist
+      const picked: typeof entries = []
+      const usedYears = new Set<string>()
+      for (const entry of ordered) {
+        if (picked.length >= target) break
+        if (!usedYears.has(entry.year)) {
+          picked.push(entry)
+          usedYears.add(entry.year)
+        }
+      }
+      if (picked.length < target) {
+        const pickedIds = new Set(picked.map((e) => e.caseId))
+        for (const entry of ordered) {
+          if (picked.length >= target) break
+          if (!pickedIds.has(entry.caseId)) picked.push(entry)
+        }
+      }
+      return picked.flatMap((e) => e.qs)
+    }
+    return [
+      ...pickCases(objCases, objCaseTarget, `${opts.seed}:obj_cases`),
+      ...pickCases(subjCases, subjCaseTarget, `${opts.seed}:subj_cases`),
+    ]
+  }
 
   const pickByType = (pool: Question[], count: number, typeSeed: string): Question[] => {
     if (count <= 0 || pool.length === 0) return []
@@ -302,7 +380,7 @@ function isFullAnnualPaperRun(run: SettledRun, year: string, eligibleYearIds: Se
   if (run.isFullPaper === false) return false
   if (run.paperYear && run.paperYear !== year) return false
   if (run.isFullPaper === true && run.paperYear === year) return true
-  if (/(多选|未做|错题)/.test(run.title)) return false
+  if (/(多选|客观案例|主观案例|不定项|未做|错题)/.test(run.title)) return false
   if (eligibleYearIds.size === 0 || run.questionIds.length < eligibleYearIds.size) return false
   const runQidSet = new Set(run.questionIds)
   for (const qid of eligibleYearIds) {
@@ -312,6 +390,8 @@ function isFullAnnualPaperRun(run: SettledRun, year: string, eligibleYearIds: Se
 }
 
 function extractSubsetLabel(run: SettledRun): string {
+  if (run.title.includes('客观案例') || run.title.includes('不定项')) return '客观案例'
+  if (run.title.includes('主观案例')) return '主观案例'
   if (run.title.includes('多选')) return '多选'
   if (run.title.includes('未做')) return '未做'
   if (run.title.includes('错题') || run.scopeKind === 'wrong') return '错题'
@@ -445,6 +525,21 @@ export interface TypeBreakdown {
   multiCorrectPct: number
   multiOmissionPct: number
   multiWrongPct: number
+  indefiniteTotal: number
+  indefiniteCorrect: number
+  indefiniteOmission: number
+  indefiniteWrongOrSkipped: number
+  indefiniteCorrectPct: number
+  indefiniteOmissionPct: number
+  indefiniteWrongPct: number
+  subjectiveTotal: number
+  subjectivePending: number
+  subjectiveEarnedScore: number
+  subjectiveMaxScore: number
+  subjectiveScorePct: number
+  subjectiveFullCount: number
+  subjectivePartialCount: number
+  subjectiveZeroCount: number
 }
 
 export interface WeakKpEntry {
@@ -520,10 +615,15 @@ export function buildHistoryDiagnostics(
       return a.id < b.id ? -1 : 1
     })
 
-  const isFullExamRun = (run: SettledRun) =>
-    run.isFullPaper === true ||
-    run.scopeKind === 'mock' ||
-    (run.maxScore === 120 && run.questionIds.length >= 100 && run.mode === 'exam')
+  const isFullExamRun = (run: SettledRun) => {
+    if (run.isFullPaper === true || run.scopeKind === 'mock') return true
+    if (run.isFullPaper === false) return false
+    if (run.maxScore !== 120 || run.mode !== 'exam') return false
+    if (/(多选|客观案例|主观案例|不定项|未做|错题)/.test(run.title)) return false
+    const pack = packs[run.subjectCode]
+    const isCasePack = pack?.examConfig?.mockPolicy === 'case_3_3' || (pack?.caseMaterials?.length ?? 0) > 0
+    return run.questionIds.length >= (isCasePack ? 35 : 100)
+  }
   const fullCandidates = scopedRuns.filter(isFullExamRun)
   const hasFullExamTrend = fullCandidates.length > 0
   const trendSource = hasFullExamTrend
@@ -552,6 +652,17 @@ export function buildHistoryDiagnostics(
   let multiCorrect = 0
   let multiOmission = 0
   let multiWrongOrSkipped = 0
+  let indefiniteTotal = 0
+  let indefiniteCorrect = 0
+  let indefiniteOmission = 0
+  let indefiniteWrongOrSkipped = 0
+  let subjectiveTotal = 0
+  let subjectivePending = 0
+  let subjectiveEarnedScore = 0
+  let subjectiveMaxScore = 0
+  let subjectiveFullCount = 0
+  let subjectivePartialCount = 0
+  let subjectiveZeroCount = 0
 
   let timedRunCount = 0
   let sumElapsedMs = 0
@@ -568,10 +679,33 @@ export function buildHistoryDiagnostics(
     let answeredInRun = 0
     const qTypes = qTypeBySubject.get(run.subjectCode)
     for (const item of run.items) {
+      const qType =
+        item.questionType ??
+        qTypes?.get(item.questionId) ??
+        (isSubjectiveSettledItem(item) ? 'short_answer' : item.maxScore >= 2 ? 'multiple_choice' : 'single_choice')
+      if (qType === 'short_answer') {
+        if (item.gradingStatus === 'pending') {
+          subjectivePending += 1
+          continue
+        }
+        if (item.gradingStatus !== 'self' && item.gradingStatus !== 'ai_assisted') continue
+        answeredInRun += 1
+        subjectiveTotal += 1
+        subjectiveEarnedScore += item.earnedScore
+        subjectiveMaxScore += item.maxScore
+        if (item.outcome === 'correct') subjectiveFullCount += 1
+        else if (item.outcome === 'omission') subjectivePartialCount += 1
+        else subjectiveZeroCount += 1
+        continue
+      }
       if (item.selected.length === 0) continue
       answeredInRun += 1
-      const qType = qTypes?.get(item.questionId) ?? (item.maxScore >= 2 ? 'multiple_choice' : 'single_choice')
-      if (qType === 'multiple_choice') {
+      if (qType === 'indefinite_choice') {
+        indefiniteTotal += 1
+        if (item.outcome === 'correct') indefiniteCorrect += 1
+        else if (item.outcome === 'omission') indefiniteOmission += 1
+        else indefiniteWrongOrSkipped += 1
+      } else if (qType === 'multiple_choice') {
         multiTotal += 1
         if (item.outcome === 'correct') multiCorrect += 1
         else if (item.outcome === 'omission') multiOmission += 1
@@ -597,10 +731,16 @@ export function buildHistoryDiagnostics(
   const rawMultiOmissionPct = multiTotal > 0 ? Math.round((multiOmission / multiTotal) * 100) : 0
   const multiOmissionPct = Math.min(rawMultiOmissionPct, Math.max(0, 100 - multiCorrectPct))
   const multiWrongPct = multiTotal > 0 ? Math.max(0, 100 - multiCorrectPct - multiOmissionPct) : 0
+  const indefiniteCorrectPct = indefiniteTotal > 0 ? Math.round((indefiniteCorrect / indefiniteTotal) * 100) : 0
+  const rawIndefOmissionPct = indefiniteTotal > 0 ? Math.round((indefiniteOmission / indefiniteTotal) * 100) : 0
+  const indefiniteOmissionPct = Math.min(rawIndefOmissionPct, Math.max(0, 100 - indefiniteCorrectPct))
+  const indefiniteWrongPct = indefiniteTotal > 0 ? Math.max(0, 100 - indefiniteCorrectPct - indefiniteOmissionPct) : 0
+  const subjectiveScorePct = subjectiveMaxScore > 0 ? Math.round((subjectiveEarnedScore / subjectiveMaxScore) * 100) : 0
 
   const partBreakdown: PartBreakdownEntry[] = []
   const weakKps: WeakKpEntry[] = []
-  const subjectRank = (code: string) => (code === 'fire_technical' ? 0 : code === 'fire_comprehensive' ? 1 : 2)
+  const subjectRank = (code: string) =>
+    code === 'fire_technical' ? 0 : code === 'fire_comprehensive' ? 1 : code === 'fire_case' ? 2 : 3
   const targetPacks = (
     filterSubject === 'all' ? Object.values(packs) : packs[filterSubject] ? [packs[filterSubject]] : []
   ).sort(
@@ -772,6 +912,21 @@ export function buildHistoryDiagnostics(
       multiCorrectPct,
       multiOmissionPct,
       multiWrongPct,
+      indefiniteTotal,
+      indefiniteCorrect,
+      indefiniteOmission,
+      indefiniteWrongOrSkipped,
+      indefiniteCorrectPct,
+      indefiniteOmissionPct,
+      indefiniteWrongPct,
+      subjectiveTotal,
+      subjectivePending,
+      subjectiveEarnedScore: roundToHalf(subjectiveEarnedScore),
+      subjectiveMaxScore: roundToHalf(subjectiveMaxScore),
+      subjectiveScorePct,
+      subjectiveFullCount,
+      subjectivePartialCount,
+      subjectiveZeroCount,
     },
     partBreakdown,
     weakKps: weakKps.slice(0, 10),

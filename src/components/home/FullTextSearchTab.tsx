@@ -227,6 +227,7 @@ export function FullTextSearchTab({
     for (const targetPack of targetPacks) {
       const hits = searchQuestions({
         questions: targetPack.questions,
+        caseMaterials: targetPack.caseMaterials,
         questionNotes,
         query: debouncedSearchQuery,
         scope: searchScope,
@@ -391,6 +392,28 @@ export function FullTextSearchTab({
     })
   }
 
+  const availableQuestionTypes = useMemo(() => {
+    const targetPacks = crossSubject && canCrossSearch ? loadedCrossPacks : [pack]
+    const set = new Set<string>()
+    for (const tp of targetPacks) {
+      for (const q of tp.questions) {
+        if (!q.isolated) set.add(q.type)
+      }
+    }
+    return set
+  }, [crossSubject, canCrossSearch, loadedCrossPacks, pack])
+
+  useEffect(() => {
+    if (searchType !== 'all' && !availableQuestionTypes.has(searchType)) {
+      setSearchType('all')
+    }
+  }, [availableQuestionTypes, searchType])
+
+  const hasCaseMaterials = useMemo(() => {
+    const targetPacks = crossSubject && canCrossSearch ? loadedCrossPacks : [pack]
+    return targetPacks.some((tp) => Boolean(tp.caseMaterials && tp.caseMaterials.length > 0))
+  }, [crossSubject, canCrossSearch, loadedCrossPacks, pack])
+
   const isMultiSubjectResult = crossSubject && canCrossSearch && matchesBySubject.length > 1
   const totalBatches = Math.max(1, Math.ceil(searchMatches.length / 30))
   const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
@@ -409,6 +432,9 @@ export function FullTextSearchTab({
         crossSubject={crossSubject}
         canSearchLectures={canSearchLectures}
         canCrossSearch={canCrossSearch}
+        crossSubjectCount={loadedCrossPacks.length}
+        hasCaseMaterials={hasCaseMaterials}
+        availableQuestionTypes={availableQuestionTypes}
         hasLoadedTargetLectures={hasLoadedTargetLectures}
         searchTokens={searchTokens}
         isQueryPending={isQueryPending}

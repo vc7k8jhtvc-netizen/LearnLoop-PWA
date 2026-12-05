@@ -91,6 +91,19 @@
     background: var(--wrong-solid);
     color: var(--solid-ink);
   }
+  .paperSubBtn.subjective:hover {
+    border-color: var(--ai-ink);
+    background: #4e36bd;
+    color: var(--solid-ink);
+  }
+  .rubricHitBtn:not(.active):hover {
+    border-color: var(--brand-border);
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+  .caseMaterialImgBtn:hover .caseMaterialZoomHint {
+    text-decoration: underline;
+  }
   .kpRow:not(.selected):hover {
     background: var(--surface-soft-subtle);
   }
@@ -783,6 +796,7 @@
 
   .actionDialogBackdrop,
   .drawerBackdrop,
+  .caseDrawerBackdrop,
   .summaryBackdrop,
   .lectureOverlay,
   .lightbox {
@@ -846,6 +860,8 @@
 
   .practiceShell,
   .practiceWorkspace,
+  .casePane,
+  .casePaneScroll,
   .readingPane {
     height: auto !important;
     overflow: visible !important;

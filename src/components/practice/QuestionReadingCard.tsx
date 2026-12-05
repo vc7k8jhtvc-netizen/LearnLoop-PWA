@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
+import { getQuestionMaxScore, getQuestionTypeLabel, isSubjectiveQuestion } from '../../lib/scoring'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -13,10 +14,12 @@ import {
 import { QuestionStem } from '../QuestionStem'
 import { usePracticeContext } from './PracticeContext'
 import { QuestionOptionList } from './QuestionOptionList'
+import { SubjectiveAnswerCard } from './SubjectiveAnswerCard'
 
 /**
  * Paper-like reading card displaying question metadata, notices, stem,
- * interactive options, study-mode check button, and desktop navigation footer.
+ * interactive options or subjective answer box, study-mode check button,
+ * and desktop navigation footer.
  */
 export function QuestionReadingCard() {
   const {
@@ -31,6 +34,7 @@ export function QuestionReadingCard() {
     displayedOptions,
     selected,
     excluded,
+    textAnswer,
     flagged,
     starred,
     effectiveCorrectOptionIds,
@@ -44,6 +48,7 @@ export function QuestionReadingCard() {
     onToggleStar,
     onToggleOption,
     onToggleExclude,
+    onChangeTextAnswer,
     onCheckCurrentInStudyMode,
     onToggleAutoAdvance,
     onGoToIndex,
@@ -60,6 +65,10 @@ export function QuestionReadingCard() {
     setNoticeOpen(false)
   }, [question.id])
 
+  const isSubjective = isSubjectiveQuestion(question)
+  const maxScore = getQuestionMaxScore(question)
+  const typeLabel = getQuestionTypeLabel(question.type, true)
+
   return (
     <article className="questionCard">
       <div className="qMetaRow">
@@ -68,15 +77,23 @@ export function QuestionReadingCard() {
             <b>{currentIndex + 1}</b>
             <small> / {questionsLength}</small>
           </span>
-          <span className="qMetaType">{question.type === 'multiple_choice' ? '多选 2分' : '单选 1分'}</span>
+          <span
+            className={`qMetaType${isSubjective ? ' subjective' : question.type === 'indefinite_choice' ? ' indefinite' : ''}`}
+          >
+            {typeLabel} {Number.isInteger(maxScore) ? maxScore : maxScore.toFixed(1)}分
+          </span>
+          {isSubjective && question.scoreSource === 'estimated' && (
+            <span className="qScoreSourceChip" title="原卷未公布该小问细分分值，按整道案例满分分配">
+              估算分
+            </span>
+          )}
           <span className="qSourceLabel">{question.sourceLabel}</span>
           {qStat && qStat.attemptCount > 0 && (
-            <>
-              <span className={qStat.latestOutcome === 'wrong' ? 'qMetaWrong' : undefined}>
-                做过 {qStat.attemptCount} 次 · 错 {qStat.wrongCount}
-                {qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
-              </span>
-            </>
+            <span className={qStat.latestOutcome === 'wrong' ? 'qMetaWrong' : undefined}>
+              做过 {qStat.attemptCount} 次 ·{' '}
+              {isSubjective ? `未满 ${qStat.wrongCount + qStat.omissionCount}` : `错 ${qStat.wrongCount}`}
+              {!isSubjective && qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
+            </span>
           )}
           {question.notice && (
             <button
@@ -129,6 +146,12 @@ export function QuestionReadingCard() {
         </div>
       </div>
 
+      {question.type === 'indefinite_choice' && !isRevealed && (
+        <div className="indefiniteRuleHint">
+          不定项选择：每题 1–4 个符合题意，全对得 2 分；少选每个正确项得 0.5 分（最高 1.5 分）；错选得 0 分。
+        </div>
+      )}
+
       {question.notice && noticeOpen && (
         <div className="noticePanel">
           <strong>{question.notice.label}：</strong>
@@ -144,48 +167,64 @@ export function QuestionReadingCard() {
         onOpenImage={onCancelAutoAdvance}
       />
 
-      <QuestionOptionList
-        questionId={question.id}
-        questionType={question.type}
-        displayedOptions={displayedOptions}
-        selected={selected}
-        excluded={excluded}
-        isRevealed={isRevealed}
-        shuffleOptions={shuffleOptions}
-        effectiveCorrectOptionIds={effectiveCorrectOptionIds}
-        effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
-        resetTapToken={resetTapToken}
-        onToggleOption={onToggleOption}
-        onToggleExclude={onToggleExclude}
-        onCancelAutoAdvance={onCancelAutoAdvance}
-        onLightboxOpenChange={onLightboxOpenChange}
-      />
+      {isSubjective ? (
+        <SubjectiveAnswerCard
+          questionId={question.id}
+          value={textAnswer}
+          maxScore={maxScore}
+          isSettled={isSettled}
+          isStudyMode={activeRun?.mode === 'study'}
+          isRevealed={isRevealed}
+          rubric={question.rubric}
+          onChange={onChangeTextAnswer}
+          onRevealStudyAnswer={onCheckCurrentInStudyMode}
+        />
+      ) : (
+        <>
+          <QuestionOptionList
+            questionId={question.id}
+            questionType={question.type}
+            displayedOptions={displayedOptions}
+            selected={selected}
+            excluded={excluded}
+            isRevealed={isRevealed}
+            shuffleOptions={shuffleOptions}
+            effectiveCorrectOptionIds={effectiveCorrectOptionIds}
+            effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
+            resetTapToken={resetTapToken}
+            onToggleOption={onToggleOption}
+            onToggleExclude={onToggleExclude}
+            onCancelAutoAdvance={onCancelAutoAdvance}
+            onLightboxOpenChange={onLightboxOpenChange}
+          />
 
-      {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
-        <div className="studyCheckWrap">
-          <button
-            type="button"
-            className="btn lg primary full"
-            disabled={selected.length === 0}
-            onClick={onCheckCurrentInStudyMode}
-          >
-            <CheckCircleIcon size={17} />
-            <span>核对本题答案</span>
-          </button>
-          {hasToggleAutoAdvance && onToggleAutoAdvance && (
-            <div className="studyAutoAdvanceBar">
+          {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
+            <div className="studyCheckWrap">
               <button
                 type="button"
-                className={`shuffleToggleChip${autoAdvanceOnCorrect ? ' active' : ''}`}
-                aria-pressed={autoAdvanceOnCorrect}
-                onClick={onToggleAutoAdvance}
+                className="btn lg primary full"
+                disabled={selected.length === 0}
+                onClick={onCheckCurrentInStudyMode}
               >
-                <FastForwardIcon size={13} />
-                <span>答对自动跳题</span>
+                <CheckCircleIcon size={17} />
+                <span>核对本题答案</span>
               </button>
+              {hasToggleAutoAdvance && onToggleAutoAdvance && (
+                <div className="studyAutoAdvanceBar">
+                  <button
+                    type="button"
+                    className={`shuffleToggleChip${autoAdvanceOnCorrect ? ' active' : ''}`}
+                    aria-pressed={autoAdvanceOnCorrect}
+                    onClick={onToggleAutoAdvance}
+                  >
+                    <FastForwardIcon size={13} />
+                    <span>答对自动跳题</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
-        </div>
+        </>
       )}
 
       <div className="desktopCardNav">
@@ -199,7 +238,9 @@ export function QuestionReadingCard() {
           <span>上一题</span>
         </button>
 
-        <span className="desktopNavHint">← / → 切题 · Enter 核对/下题</span>
+        <span className="desktopNavHint">
+          {isSubjective ? '← / → 切题 · Ctrl/Cmd+Enter 查看答案' : '← / → 切题 · Enter 核对/下题'}
+        </span>
 
         {currentIndex < questionsLength - 1 ? (
           <button type="button" className="btn primary desktopNextBtn" onClick={() => onGoToIndex(currentIndex + 1)}>

@@ -1,4 +1,13 @@
-import type { Question, QuestionOutcome, QuestionType } from '../types'
+import type {
+  DraftItem,
+  GradingStatus,
+  Question,
+  QuestionOutcome,
+  QuestionType,
+  RubricHitState,
+  RubricItem,
+  SettledItem,
+} from '../types'
 import { isAnswerSetSizeValid } from './dataContract.mjs'
 
 export interface ScoreResult {
@@ -6,6 +15,92 @@ export interface ScoreResult {
   earnedScore: number
   maxScore: number
   label: string
+}
+
+export interface SubjectiveScoreResult extends ScoreResult {
+  gradingStatus: GradingStatus
+  rubricRawSum: number
+  hitFullCount: number
+  hitHalfCount: number
+  totalRubricCount: number
+  usedOverride: boolean
+}
+
+export function roundToHalf(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.round(value * 2) / 2
+}
+
+export function isChoiceQuestionType(type: QuestionType): boolean {
+  return type === 'single_choice' || type === 'multiple_choice' || type === 'indefinite_choice'
+}
+
+export function isMultiSelectQuestionType(type: QuestionType): boolean {
+  return type === 'multiple_choice' || type === 'indefinite_choice'
+}
+
+export function isSubjectiveQuestion(question: Pick<Question, 'type'> | undefined | null): boolean {
+  return question?.type === 'short_answer'
+}
+
+export function isSubjectiveSettledItem(
+  item: Pick<SettledItem, 'questionType' | 'gradingStatus' | 'correctOptionIds'>,
+): boolean {
+  return (
+    item.questionType === 'short_answer' ||
+    item.gradingStatus === 'pending' ||
+    item.gradingStatus === 'self' ||
+    item.gradingStatus === 'ai_assisted' ||
+    item.correctOptionIds.length === 0
+  )
+}
+
+export function getQuestionTypeLabel(type: QuestionType, short = false): string {
+  switch (type) {
+    case 'single_choice':
+      return short ? '单选' : '单选题'
+    case 'multiple_choice':
+      return short ? '多选' : '多选题'
+    case 'indefinite_choice':
+      return short ? '不定项' : '不定项选择题'
+    case 'short_answer':
+      return short ? '主观题' : '主观简答题'
+  }
+}
+
+export function getQuestionMaxScore(question: Pick<Question, 'type' | 'maxScore'>): number {
+  if (typeof question.maxScore === 'number' && Number.isFinite(question.maxScore) && question.maxScore > 0) {
+    return roundToHalf(question.maxScore)
+  }
+  if (question.type === 'multiple_choice' || question.type === 'indefinite_choice') return 2
+  if (question.type === 'short_answer') return 4
+  return 1
+}
+
+export function isDraftAnswered(question: Pick<Question, 'type'> | undefined, draft: DraftItem | undefined): boolean {
+  if (!draft) return false
+  if (question?.type === 'short_answer') {
+    const hasText = Boolean(draft.textAnswer && draft.textAnswer.trim().length > 0)
+    const hasGrade =
+      draft.gradingStatus === 'self' ||
+      draft.gradingStatus === 'ai_assisted' ||
+      (draft.rubricScores !== undefined && Object.keys(draft.rubricScores).length > 0) ||
+      typeof draft.manualScoreOverride === 'number'
+    return hasText || hasGrade
+  }
+  return draft.selected.length > 0
+}
+
+export function isSettledItemPending(item: Pick<SettledItem, 'gradingStatus'> | undefined): boolean {
+  return item?.gradingStatus === 'pending'
+}
+
+export function isSettledItemAnswered(item: SettledItem): boolean {
+  if (isSubjectiveSettledItem(item)) {
+    if (item.gradingStatus === 'pending') return false
+    return item.gradingStatus === 'self' || item.gradingStatus === 'ai_assisted'
+  }
+  return item.selected.length > 0
 }
 
 export function normalizeOptionIds(ids: readonly string[] | undefined | null): string[] {
@@ -28,7 +123,7 @@ export function normalizeAcceptedAnswerSets(
   raw: unknown,
   optionIds?: ReadonlySet<string>,
 ): string[][] {
-  if (!Array.isArray(raw)) return []
+  if (type === 'short_answer' || !Array.isArray(raw)) return []
   return raw
     .filter(Array.isArray)
     .map((set) => normalizeOptionIds(set))
@@ -46,6 +141,7 @@ export function selectAnswerSetForReview(
   correct: readonly string[],
   alternates: unknown,
 ): string[] {
+  if (type === 'short_answer') return []
   const selected = normalizeOptionIds(selectedRaw)
   const candidates = getCandidateAnswerSets(type, correct, alternates)
   const exact = candidates.find((set) => arraysEqual(selected, set))
@@ -60,19 +156,31 @@ export function selectAnswerSetForReview(
 }
 
 /**
- * Scores a single or multiple choice question following official 一消 / 注安 rules:
+ * Scores a choice question following official 一消 / 注安 rules:
  * - Single choice: max 1.0 pt; supports optional `acceptedAnswerSets` (e.g. [["A"],["D"]]).
- * - Multiple choice: max 2.0 pts; exact match = 2.0, strict non-empty subset = 0.5 * count (omission),
- *   any wrong option = 0 (wrong).
+ * - Multiple / indefinite choice: max 2.0 pts; exact match = 2.0, strict non-empty subset =
+ *   min(maxScore - 0.5, 0.5 * count) (omission), any wrong option = 0 (wrong).
  * - Empty selection = skipped (0 pts).
+ * - Short answer should be scored via `scoreSubjectiveQuestion`; calling `scoreAnswer` returns pending/skipped baseline.
  */
 export function scoreAnswer(
   type: QuestionType,
   selectedRaw: readonly string[],
   correctRaw: readonly string[],
   acceptedAnswerSets?: readonly (readonly string[])[],
+  customMaxScore?: number,
 ): ScoreResult {
-  const maxScore = type === 'multiple_choice' ? 2 : 1
+  if (type === 'short_answer') {
+    const maxScore = typeof customMaxScore === 'number' && customMaxScore > 0 ? roundToHalf(customMaxScore) : 4
+    return { outcome: 'skipped', earnedScore: 0, maxScore, label: '待自评' }
+  }
+
+  const maxScore =
+    typeof customMaxScore === 'number' && customMaxScore > 0
+      ? roundToHalf(customMaxScore)
+      : type === 'multiple_choice' || type === 'indefinite_choice'
+        ? 2
+        : 1
   const selected = normalizeOptionIds(selectedRaw)
   if (selected.length === 0) {
     return { outcome: 'skipped', earnedScore: 0, maxScore, label: '未作答' }
@@ -83,16 +191,16 @@ export function scoreAnswer(
   if (type === 'single_choice') {
     const matched = candidateSets.some((set) => arraysEqual(selected, set))
     return matched
-      ? { outcome: 'correct', earnedScore: 1, maxScore: 1, label: '正确' }
-      : { outcome: 'wrong', earnedScore: 0, maxScore: 1, label: '错选' }
+      ? { outcome: 'correct', earnedScore: maxScore, maxScore, label: '正确' }
+      : { outcome: 'wrong', earnedScore: 0, maxScore, label: '错选' }
   }
 
-  // Multiple choice: check exact match against any accepted set first
+  // Multiple & indefinite choice: exact match against any accepted set
   if (candidateSets.some((set) => arraysEqual(selected, set))) {
-    return { outcome: 'correct', earnedScore: 2, maxScore: 2, label: '全对' }
+    return { outcome: 'correct', earnedScore: maxScore, maxScore, label: '全对' }
   }
 
-  // Check strict subset (omission / 少选): every selected option must be in a valid answer set
+  // Strict non-empty subset (omission / 少选): 0.5 pt per correct pick, capped at maxScore - 0.5 (1.5 for 2pt)
   const isOmission = candidateSets.some(
     (set) => selected.length < set.length && selected.every((opt) => set.includes(opt)),
   )
@@ -102,16 +210,109 @@ export function scoreAnswer(
     return {
       outcome: 'omission',
       earnedScore: earned,
-      maxScore: 2,
+      maxScore,
       label: `少选（+${earned}分）`,
     }
   }
 
-  return { outcome: 'wrong', earnedScore: 0, maxScore: 2, label: '错选' }
+  return { outcome: 'wrong', earnedScore: 0, maxScore, label: '错选' }
 }
 
 export function scoreQuestion(question: Question, selectedRaw: readonly string[]): ScoreResult {
-  return scoreAnswer(question.type, selectedRaw, question.correctOptionIds, question.acceptedAnswerSets)
+  return scoreAnswer(
+    question.type,
+    selectedRaw,
+    question.correctOptionIds,
+    question.acceptedAnswerSets,
+    question.maxScore,
+  )
+}
+
+export function subjectiveOutcomeFromScore(earnedScore: number, maxScore: number): QuestionOutcome {
+  if (Math.abs(earnedScore - maxScore) <= 1e-6) return 'correct'
+  if (earnedScore > 1e-6) return 'omission'
+  return 'wrong'
+}
+
+/**
+ * Scores a subjective `short_answer` question from 3-state rubric hits (0 | 0.5 | 1)
+ * and/or an optional `manualScoreOverride` (snapped to 0.5 step and clamped to [0, maxScore]).
+ */
+export function scoreSubjectiveQuestion(params: {
+  rubric?: readonly RubricItem[]
+  maxScore: number
+  rubricScores?: Readonly<Record<string, RubricHitState>>
+  manualScoreOverride?: number
+  gradingStatus?: GradingStatus
+}): SubjectiveScoreResult {
+  const maxScore = Math.max(0.5, roundToHalf(params.maxScore))
+  const rubric = params.rubric ?? []
+  const scoresMap = params.rubricScores ?? {}
+
+  let rawSum = 0
+  let hitFullCount = 0
+  let hitHalfCount = 0
+  for (const item of rubric) {
+    const state = Object.prototype.hasOwnProperty.call(scoresMap, item.id) ? scoresMap[item.id] : 0
+    if (state === 1) {
+      rawSum += item.score
+      hitFullCount += 1
+    } else if (state === 0.5) {
+      rawSum += item.score * 0.5
+      hitHalfCount += 1
+    }
+  }
+  const roundedRubricSum = Math.min(maxScore, Math.max(0, roundToHalf(rawSum)))
+
+  const isPending = params.gradingStatus === 'pending' || params.gradingStatus === undefined
+  const hasOverride = typeof params.manualScoreOverride === 'number' && Number.isFinite(params.manualScoreOverride)
+  const resolvedStatus: GradingStatus =
+    params.gradingStatus === 'ai_assisted'
+      ? 'ai_assisted'
+      : params.gradingStatus === 'self'
+        ? 'self'
+        : isPending
+          ? 'pending'
+          : 'self'
+
+  if (resolvedStatus === 'pending') {
+    return {
+      outcome: 'skipped',
+      earnedScore: 0,
+      maxScore,
+      label: '待自评',
+      gradingStatus: 'pending',
+      rubricRawSum: roundedRubricSum,
+      hitFullCount,
+      hitHalfCount,
+      totalRubricCount: rubric.length,
+      usedOverride: false,
+    }
+  }
+
+  const earnedScore = hasOverride
+    ? Math.min(maxScore, Math.max(0, roundToHalf(params.manualScoreOverride!)))
+    : roundedRubricSum
+  const outcome = subjectiveOutcomeFromScore(earnedScore, maxScore)
+  const label =
+    outcome === 'correct'
+      ? `满分（${earnedScore}/${maxScore}分）`
+      : outcome === 'omission'
+        ? `部分得分（${earnedScore}/${maxScore}分）`
+        : `未得分（0/${maxScore}分）`
+
+  return {
+    outcome,
+    earnedScore,
+    maxScore,
+    label,
+    gradingStatus: resolvedStatus,
+    rubricRawSum: roundedRubricSum,
+    hitFullCount,
+    hitHalfCount,
+    totalRubricCount: rubric.length,
+    usedOverride: hasOverride,
+  }
 }
 
 export type AnswerMatchType = 'correct' | 'omission_only' | 'wrong_selection_only' | 'mixed' | 'skipped'
@@ -127,6 +328,7 @@ export function classifyAnswer(
   correctRaw: readonly string[],
   acceptedAnswerSets?: readonly (readonly string[])[],
 ): AnswerMatchType {
+  if (type === 'short_answer') return 'skipped'
   const selected = normalizeOptionIds(selectedRaw)
   if (selected.length === 0) return 'skipped'
 
@@ -150,8 +352,14 @@ export function classifyAnswer(
 }
 
 export function formatAnswerMatchLabel(matchType: AnswerMatchType, questionType: QuestionType): string {
+  if (questionType === 'short_answer') {
+    if (matchType === 'correct') return '满分'
+    if (matchType === 'omission_only') return '部分得分'
+    if (matchType === 'wrong_selection_only' || matchType === 'mixed') return '未得分'
+    return '待自评'
+  }
   if (matchType === 'correct') {
-    return questionType === 'multiple_choice' ? '全对' : '回答正确'
+    return questionType === 'multiple_choice' || questionType === 'indefinite_choice' ? '全对' : '回答正确'
   }
   if (matchType === 'omission_only') return '漏选'
   if (matchType === 'wrong_selection_only') return '错选'
@@ -178,7 +386,7 @@ export function formatCorrectAnswer(
  * so the learner never misreads reverse questions.
  */
 const NEGATIVE_DIRECTION_RE =
-  /(错误|有误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不妥当|不妥|不合规|不合法|不满足|不具备|不具有|不适用|不要求|可不|可以排除|可排除|存在.{0,4}隐患|做法中.{0,3}错误)/g
+  /(错误|有误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不妥当|不妥|不合规|不合法|不满足|不具备|不具有|不适用|不要求|可不|可以排除|可排除|不能排除|存在.{0,4}隐患|做法中.{0,3}错误)/g
 
 export interface StemSegment {
   text: string

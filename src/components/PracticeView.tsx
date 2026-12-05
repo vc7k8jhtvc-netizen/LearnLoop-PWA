@@ -5,21 +5,25 @@ import type {
   DraftItem,
   KnowledgePoint,
   MistakeReason,
+  QuestionType,
   SettledRun,
   SubjectPack,
   SyncVisualState,
   SyncableProgress,
   ResolvedTheme,
 } from '../types'
-import { scoreQuestion } from '../lib/scoring'
-import { buildReviewPrompt, copyTextToClipboard } from '../lib/prompt'
+import type { ParsedAiGradeItem } from '../lib/aiGradeImport'
+import { getQuestionMaxScore, isSubjectiveQuestion, scoreQuestion, scoreSubjectiveQuestion } from '../lib/scoring'
+import { buildReviewPrompt, copyTextToClipboard, PROMPT_PRESETS } from '../lib/prompt'
 import { getSyncVisualMeta } from '../lib/autoSync'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
 import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
 import type { ProgressSaveState } from '../hooks/useProgressPersistence'
-import type { OptionTap, StartRunOptions } from '../hooks/useProgressActions'
+import type { OptionTap, StartRunOptions, SubjectiveGradeUpdate } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
+import { AiGradeImportModal } from './practice/AiGradeImportModal'
+import { CaseMaterialPane } from './practice/CaseMaterialPane'
 import { PracticeProvider, type PracticeContextValue } from './practice/PracticeContext'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
@@ -57,10 +61,23 @@ interface Props {
   onToggleOption: (
     runId: string,
     questionId: number,
-    questionType: 'single_choice' | 'multiple_choice',
+    questionType: QuestionType,
     optionId: string,
   ) => OptionTap | undefined
   onToggleExclude: (runId: string, questionId: number, optionId: string, tap?: OptionTap) => void
+  onChangeTextAnswer?: (runId: string, questionId: number, textAnswer: string) => void
+  onUpdateSubjectiveGrade?: (
+    runId: string,
+    questionId: number,
+    update: SubjectiveGradeUpdate,
+    isSettled?: boolean,
+  ) => void
+  onApplyAiGrades?: (
+    runId: string,
+    parsedItems: readonly ParsedAiGradeItem[],
+    isSettled: boolean,
+    opts?: { appendCommentToNote?: boolean },
+  ) => void
   onToggleFlag?: (runId: string, questionId: number) => void
   onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
   onToggleStar?: (canonicalId: number) => void
@@ -133,6 +150,9 @@ export function PracticeView({
   onUpdateDraft,
   onToggleOption,
   onToggleExclude,
+  onChangeTextAnswer,
+  onUpdateSubjectiveGrade,
+  onApplyAiGrades,
   onToggleFlag,
   onUpdateRunTimer,
   onToggleStar,
@@ -148,6 +168,12 @@ export function PracticeView({
 }: Props) {
   const [settledIdx, setSettledIdx] = useState(0)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [caseDrawerOpen, setCaseDrawerOpen] = useState(false)
+  const [caseLightboxOpen, setCaseLightboxOpen] = useState(false)
+  const [aiImportState, setAiImportState] = useState<{ open: boolean; triggerEl: HTMLElement | null }>({
+    open: false,
+    triggerEl: null,
+  })
   const [sidePaneOpen, setSidePaneOpen] = useState(false)
   const reportTitleRef = useRef<HTMLHeadingElement | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -177,14 +203,19 @@ export function PracticeView({
     run,
     qById,
     kpById,
+    caseMaterialsById,
+    activeCaseMaterial,
     questions,
+    hasSubjectiveQuestions,
     missingQuestionCount,
     currentIndex,
     settledByQid,
     currentQuestion,
     displayedOptions,
+    currentDraft,
     currentSettledItem,
     currentSelected,
+    currentTextAnswer,
     currentExcluded,
     currentFlagged,
     currentStarred,
@@ -195,6 +226,7 @@ export function PracticeView({
     effectiveAcceptedAnswerSets,
     currentScore,
     answeredCount,
+    pendingCount,
     flaggedCount,
     unansweredCount,
     settledMixedCount,
@@ -244,6 +276,35 @@ export function PracticeView({
     return saved
   }, [currentQuestion, progress.questionNotes, noteDraft])
 
+  const currentScoreByQid = useMemo(() => {
+    const map = new Map<number, { earnedScore?: number; gradingStatus?: string }>()
+    if (settledRun) {
+      for (const it of settledRun.items) {
+        map.set(it.questionId, { earnedScore: it.earnedScore, gradingStatus: it.gradingStatus })
+      }
+      return map
+    }
+    if (activeRun) {
+      for (const q of questions) {
+        if (q.type !== 'short_answer') continue
+        const d = activeRun.drafts[q.id]
+        if (!d || (d.gradingStatus !== 'self' && d.gradingStatus !== 'ai_assisted')) {
+          map.set(q.id, { gradingStatus: 'pending' })
+          continue
+        }
+        const scored = scoreSubjectiveQuestion({
+          rubric: q.rubric,
+          maxScore: getQuestionMaxScore(q),
+          rubricScores: d.rubricScores,
+          manualScoreOverride: d.manualScoreOverride,
+          gradingStatus: d.gradingStatus,
+        })
+        map.set(q.id, { earnedScore: scored.earnedScore, gradingStatus: d.gradingStatus })
+      }
+    }
+    return map
+  }, [settledRun, activeRun, questions])
+
   useEffect(() => {
     if (isDesktop && drawerOpen) setDrawerOpen(false)
   }, [drawerOpen, isDesktop])
@@ -262,9 +323,11 @@ export function PracticeView({
     setGridFilter('all')
     setDrawerOpen(false)
     setSummaryOpen(false)
+    setAiImportState({ open: false, triggerEl: null })
   }, [run.id, isSettled, cancelAutoAdvance])
 
-  // Cancel pending auto-advance and scroll active container to top on question switch
+  // Cancel pending auto-advance and scroll active reading pane to top on question switch
+  // (CaseMaterialPane maintains its own scrollTop independently within the same caseId)
   useEffect(() => {
     cancelAutoAdvance()
     scrollPracticePaneToTop(readingPaneRef.current)
@@ -336,7 +399,14 @@ export function PracticeView({
   useHorizontalSwipe({
     targetRef: readingPaneRef,
     enabled: Boolean(currentQuestion),
-    blocked: drawerOpen || summaryOpen || optionLightboxOpen || lectureOpen,
+    blocked:
+      drawerOpen ||
+      caseDrawerOpen ||
+      caseLightboxOpen ||
+      aiImportState.open ||
+      summaryOpen ||
+      optionLightboxOpen ||
+      lectureOpen,
     contextKey: navigationContext,
     onSwipeNext: () => {
       if (currentIndexRef.current < questionsLengthRef.current - 1) {
@@ -374,6 +444,12 @@ export function PracticeView({
 
   function handleCheckCurrentInStudyMode() {
     if (!activeRun || !currentQuestion) return
+    if (isSubjectiveQuestion(currentQuestion)) {
+      flushNote()
+      onUpdateDraft(activeRun.id, currentQuestion.id, { revealed: true })
+      cancelAutoAdvance()
+      return
+    }
     if (currentSelected.length === 0) {
       onNotify('请先选择一个答案再核对', 'info')
       return
@@ -431,6 +507,19 @@ export function PracticeView({
     }, 0)
   }
 
+  function handleJumpToFirstPending() {
+    if (!settledRun) return
+    const idx = questions.findIndex((q) => settledByQid.get(q.id)?.gradingStatus === 'pending')
+    if (idx >= 0) {
+      goToIndex(idx)
+    }
+  }
+
+  function handleOpenAiImport(triggerEl: HTMLElement | null) {
+    cancelAutoAdvance()
+    setAiImportState({ open: true, triggerEl })
+  }
+
   function handleStartKpPractice(kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') {
     if (!onStartRun) return
     cancelAutoAdvance()
@@ -463,12 +552,13 @@ export function PracticeView({
   }
 
   usePracticeShortcuts({
-    blocked: drawerOpen || summaryOpen || lectureOpen,
+    blocked: drawerOpen || caseDrawerOpen || caseLightboxOpen || aiImportState.open || summaryOpen || lectureOpen,
     disableCharacterShortcuts,
     isSettled,
     hasActiveRun: Boolean(activeRun),
     isStudyMode: activeRun?.mode === 'study',
     isRevealed,
+    isSubjective: isSubjectiveQuestion(currentQuestion),
     hasCurrentQuestion: Boolean(currentQuestion),
     currentIndex,
     questionsLength: questions.length,
@@ -482,18 +572,18 @@ export function PracticeView({
         : undefined,
     onCheckStudyAnswer: handleCheckCurrentInStudyMode,
     onExcludeOption: (originalId) => {
-      if (!activeRun || !currentQuestion || isRevealed) return
+      if (!activeRun || !currentQuestion || isRevealed || isSubjectiveQuestion(currentQuestion)) return
       setResetTapToken((n) => n + 1)
       onToggleExclude(activeRun.id, currentQuestion.id, originalId)
     },
     onSelectOption: (originalId) => {
-      if (!activeRun || !currentQuestion || isRevealed) return
+      if (!activeRun || !currentQuestion || isRevealed || isSubjectiveQuestion(currentQuestion)) return
       setResetTapToken((n) => n + 1)
       onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, originalId)
     },
   })
 
-  async function copyReviewScope(scope: PracticeReviewScope) {
+  async function copyReviewScope(scope: PracticeReviewScope, opts?: { useGradingPreset?: boolean }) {
     if (!currentQuestion) return
     cancelAutoAdvance()
     flushNote()
@@ -517,8 +607,11 @@ export function PracticeView({
       currentQuestion,
       currentIndex,
       isSettled,
+      currentDraft,
       currentSettledItem: currentSettledItemForReview,
       settledRun: settledRunForReview,
+      activeDrafts: activeRun?.drafts,
+      questions,
       shuffleOptions: Boolean(run.shuffleOptions),
       displayedOptions,
       currentSelected,
@@ -534,17 +627,27 @@ export function PracticeView({
       return
     }
 
+    const useCaseGrading = Boolean(opts?.useGradingPreset || scope === 'subjective_grading')
+    const template = useCaseGrading
+      ? (PROMPT_PRESETS.find((p) => p.id === 'case_grading')?.text ?? progress.promptTemplate?.text)
+      : progress.promptTemplate?.text
+
     const text = buildReviewPrompt({
       subjectName: pack.subject.name,
       runTitle: run.title,
       entries,
       kpById,
-      template: progress.promptTemplate?.text,
+      caseMaterials: pack.caseMaterials,
+      template,
       scopeLabel,
     })
     const ok = await copyTextToClipboard(text)
     onNotify(
-      ok ? `已复制 ${entries.length} 题 AI 复盘内容，直接粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
+      ok
+        ? useCaseGrading
+          ? `已复制 ${entries.length} 道主观题判分 Prompt（含去重案例背景与 JSON 模板）`
+          : `已复制 ${entries.length} 题 AI 复盘内容，直接粘贴给任意 AI 即可`
+        : '复制失败，请检查浏览器剪贴板权限',
       ok ? 'success' : 'error',
     )
   }
@@ -575,15 +678,19 @@ export function PracticeView({
     isSettled,
     isRevealed,
     questions,
+    caseMaterialsById,
+    activeCaseMaterial,
     missingQuestionCount,
     currentIndex,
     currentQuestion,
+    currentDraft,
     qStat,
     currentSettledItem,
     settledByQid,
     displayedOptions,
     selected: currentSelected,
     excluded: currentExcluded,
+    textAnswer: currentTextAnswer,
     flagged: currentFlagged,
     starred: currentStarred,
     effectiveCorrectOptionIds,
@@ -591,9 +698,11 @@ export function PracticeView({
     resetTapToken,
     answeredCount,
     unansweredCount,
+    pendingCount,
     flaggedCount,
     noteCount,
     wrongOrSkipCount,
+    hasSubjectiveQuestions,
     progressAnswered,
     progressPct,
     originalSettledNote,
@@ -636,13 +745,25 @@ export function PracticeView({
     },
     onToggleStar: () => onToggleStar?.(currentQuestion.canonicalId),
     onToggleOption: (optId) => {
-      if (!activeRun) return
+      if (!activeRun || isSubjectiveQuestion(currentQuestion)) return
       return onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optId)
     },
     onToggleExclude: (optId, override) => {
-      if (!activeRun) return
+      if (!activeRun || isSubjectiveQuestion(currentQuestion)) return
       onToggleExclude(activeRun.id, currentQuestion.id, optId, override)
     },
+    onChangeTextAnswer: (value) => {
+      if (!activeRun) return
+      if (onChangeTextAnswer) {
+        onChangeTextAnswer(activeRun.id, currentQuestion.id, value)
+      } else {
+        onUpdateDraft(activeRun.id, currentQuestion.id, { textAnswer: value })
+      }
+    },
+    onUpdateSubjectiveGrade: (update) => {
+      onUpdateSubjectiveGrade?.(run.id, currentQuestion.id, update, isSettled)
+    },
+    onOpenAiImport: handleOpenAiImport,
     onCheckCurrentInStudyMode: handleCheckCurrentInStudyMode,
     onToggleAutoAdvance,
     onGoToIndex: goToIndex,
@@ -662,14 +783,32 @@ export function PracticeView({
     onConfirmSubmit: handleFinalSubmit,
   }
 
+  const workspaceClass = [
+    'practiceWorkspace',
+    isDesktop && activeCaseMaterial ? 'withCasePane' : '',
+    isDesktop && sidePaneOpen ? 'withSidePane' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
   return (
     <PracticeProvider value={practiceContextValue}>
       <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
         <PracticeHeaderBar />
 
         {/* Responsive Study Workspace */}
-        <div className={`practiceWorkspace${isDesktop && sidePaneOpen ? ' withSidePane' : ''}`}>
-          {/* LEFT PANE: Reading Card, Options, Explanation */}
+        <div className={workspaceClass}>
+          {/* DESKTOP CASE BACKGROUND SPLIT PANE (>= 960px) */}
+          {isDesktop && activeCaseMaterial && (
+            <CaseMaterialPane
+              material={activeCaseMaterial}
+              isDesktop
+              onLightboxOpenChange={setCaseLightboxOpen}
+              onDrawerOpenChange={setCaseDrawerOpen}
+            />
+          )}
+
+          {/* MAIN READING PANE: Overview, Mobile Case Bar, Question Card, Explanation */}
           <main ref={readingPaneRef} className="readingPane">
             {settledRun && (
               <SettledOverviewCard
@@ -679,8 +818,21 @@ export function PracticeView({
                 wrongOrSkipCount={wrongOrSkipCount}
                 flaggedCount={flaggedCount}
                 wrongAndFlaggedCount={wrongAndFlaggedCount}
-                onCopyReviewScope={copyReviewScope}
+                pendingCount={pendingCount}
+                hasSubjectiveQuestions={hasSubjectiveQuestions}
+                onJumpToFirstPending={pendingCount > 0 ? handleJumpToFirstPending : undefined}
+                onOpenAiImport={hasSubjectiveQuestions && onApplyAiGrades ? handleOpenAiImport : undefined}
+                onCopyReviewScope={(scope) => void copyReviewScope(scope)}
                 onRetestWrongFromRun={onRetestWrongFromRun}
+              />
+            )}
+
+            {!isDesktop && activeCaseMaterial && (
+              <CaseMaterialPane
+                material={activeCaseMaterial}
+                isDesktop={false}
+                onLightboxOpenChange={setCaseLightboxOpen}
+                onDrawerOpenChange={setCaseDrawerOpen}
               />
             )}
 
@@ -691,6 +843,7 @@ export function PracticeView({
                 pack={pack}
                 stats={stats}
                 currentQuestion={currentQuestion}
+                currentDraft={currentDraft}
                 currentSettledItem={currentSettledItem}
                 isSettled={isSettled}
                 shuffleOptions={Boolean(run.shuffleOptions)}
@@ -703,6 +856,19 @@ export function PracticeView({
                 autoAdvancePending={autoAdvancePending}
                 onCancelAutoAdvance={cancelAutoAdvance}
                 onCopySingleReview={() => void copyReviewScope('single')}
+                onCopyGradingPrompt={
+                  isSubjectiveQuestion(currentQuestion)
+                    ? () => void copyReviewScope('single', { useGradingPreset: true })
+                    : undefined
+                }
+                onUpdateSubjectiveGrade={
+                  isSubjectiveQuestion(currentQuestion) && onUpdateSubjectiveGrade
+                    ? (update) => onUpdateSubjectiveGrade(run.id, currentQuestion.id, update, isSettled)
+                    : undefined
+                }
+                onOpenAiImport={
+                  isSubjectiveQuestion(currentQuestion) && onApplyAiGrades ? handleOpenAiImport : undefined
+                }
                 onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
                 onOpenLecture={
                   onOpenLecture
@@ -742,6 +908,19 @@ export function PracticeView({
         <PracticeMobileDockAndDrawer />
 
         <SubmitSummaryModal />
+
+        {hasSubjectiveQuestions && onApplyAiGrades && (
+          <AiGradeImportModal
+            open={aiImportState.open}
+            questions={questions}
+            currentScoreByQid={currentScoreByQid}
+            triggerEl={aiImportState.triggerEl}
+            onClose={() => setAiImportState({ open: false, triggerEl: null })}
+            onApply={(items, opts) => onApplyAiGrades(run.id, items, isSettled, opts)}
+            onCopyGradingPrompt={() => void copyReviewScope('subjective_grading', { useGradingPreset: true })}
+            onNotify={onNotify}
+          />
+        )}
       </div>
     </PracticeProvider>
   )

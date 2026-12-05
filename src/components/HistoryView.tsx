@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from '../lib/prompt'
+import { isSettledItemAnswered } from '../lib/scoring'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import { buildHistoryDiagnostics, formatDurationHuman, type PartBreakdownEntry, type WeakKpEntry } from '../lib/stats'
 import type { StartRunOptions } from '../hooks/useProgressActions'
@@ -68,7 +69,7 @@ export function HistoryView({
     let earnedSum = 0
     let maxSum = 0
     for (const r of runs) {
-      totalAnswered += r.items.filter((it) => it.selected.length > 0).length
+      totalAnswered += r.items.filter((it) => isSettledItemAnswered(it)).length
       earnedSum += r.totalScore
       maxSum += r.maxScore
       if (r.maxScore > 0 && r.totalScore / r.maxScore >= 0.6) passedCount += 1
@@ -141,6 +142,7 @@ export function HistoryView({
       runTitle: run.title,
       entries,
       kpById,
+      caseMaterials: pack.caseMaterials,
       template: progress.promptTemplate?.text,
       scopeLabel: '错题与未全对题',
     })
@@ -304,7 +306,10 @@ export function HistoryView({
                   <span className="chip correct">正确 {run.correctCount}</span>
                   {run.omissionCount > 0 && <span className="chip omission">少选 {run.omissionCount}</span>}
                   {run.wrongCount > 0 && <span className="chip wrong">错选 {run.wrongCount}</span>}
-                  {run.skippedCount > 0 && <span className="chip">跳过 {run.skippedCount}</span>}
+                  {(run.pendingCount ?? 0) > 0 && <span className="chip warn">待自评 {run.pendingCount}</span>}
+                  {Math.max(0, run.skippedCount - (run.pendingCount ?? 0)) > 0 && (
+                    <span className="chip">跳过 {Math.max(0, run.skippedCount - (run.pendingCount ?? 0))}</span>
+                  )}
                   {flaggedCount > 0 && (
                     <span className="chip">
                       <FlagIcon size={11} filled /> 存疑 {flaggedCount}
@@ -316,7 +321,7 @@ export function HistoryView({
                   <div className="paperActions">
                     <button type="button" className="btn sm primary" onClick={() => onOpenSettledRun(run.id)}>
                       <BookOpenIcon size={14} />
-                      <span>查看解析</span>
+                      <span>{(run.pendingCount ?? 0) > 0 ? '去自评 / 解析' : '查看解析'}</span>
                     </button>
                     {wrongOrSkip > 0 && (
                       <button type="button" className="btn sm ai" onClick={() => handleCopyWrong(run)}>

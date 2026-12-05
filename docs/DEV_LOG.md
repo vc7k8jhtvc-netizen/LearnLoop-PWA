@@ -13,9 +13,9 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题） |
+| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 道不定项选择 + 108 道主观简答，2021–2026 每年满分 120 分，12 张核验案例附图存放在 `public/data/images/fire_case/`；12 条历史规范 `verification_pending` 提示；`sha: 62915cc469cd`），15 个案例专题考点（`901–915`，0 孤立考点） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 31 个测试文件、277 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 4 个领域 spec 共 22 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（44 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 32 个测试文件、291 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 26 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（52 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -71,6 +71,13 @@
 
 ## 迭代记录
 
+### 2026-12-05 20:02（UTC+8） · 引入《消防安全案例分析》全套真题与主观题判分闭环
+
+- **题库抽取与契约扩展**：新增 `scripts/extract-fire-case.py`，由 2021–2026 真题 PDF 抽取生成 `public/data/fire_case.json`（`sha: 62915cc469cd`，LF 行尾，36 案例 / 247 题：139 不定项 + 108 主观简答，每年严格 120 分，15 考点 0 孤立，12 张 `public/data/images/fire_case/*.jpg` 附图与 12 条 `verification_pending` 规范提示）；同步 `manifest.json`、`README.md`、`src/types.ts`、`dataContract.mjs`、`packLoader.ts` 与 `sync-manifest.mjs`。
+- **判分、CRDT v2 同步与 AI JSON 回填**：`scoring.ts` 支持 `indefinite_choice`（1–5 正确项、少选 0.5 封顶 1.5、错选 0）与 `short_answer`（三态 `0/0.5/1` 要点清单、±0.5 手动改分、模考 `pending` 待评）；新增 `src/lib/aiGradeImport.ts`（Markdown/散文 JSON 提取、原型污染防御、重复/客观题拦截、1000 码点代理对安全截断）；`progressSanitize.ts` 与 `merge.ts` 单调升级 `schemaVersion: 1 | 2` 并实现 `SubjectiveGradeBundle` 可交换 LWW 合并（同时间戳 `self > ai_assisted > pending`）。
+- **分栏工作台、搜索、模考与诊断**：新增 `CaseMaterialPane`（`>=960px` 独立滚动分栏且同 `caseId` 保滚动位置、`<960px` 折叠条 + 焦点陷阱抽屉）、`SubjectiveAnswerCard`（本地关键词高亮、文本框快捷键隔离、`Ctrl/Cmd+Enter` 核对、留空直评）、`SubjectiveRubricPanel` 与 `AiGradeImportModal`；适配分组题卡、组内保序乱序、Prompt 按 `caseId` 背景去重与 `case_grading` 模板、背景全文搜索与三科联查、`case_3_3` 模考（180 分钟）、`HistoryDiagnosticsPanel` 不定项/主观得分率与 `exportNotes`；补齐 Liquid Glass 样式与 `>=44px` 移动触控热区。
+- **验证**：`data:check`、`format:check`、`lint`、`typecheck`、`test:coverage`（32 文件 / 291 用例，Stmts 84.30% / Branch 74.75% / Funcs 87.78% / Lines 88.12%）与 `build` 全绿；Playwright + axe-core WCAG 2.2 AA 全量回归中 `case-analysis.spec.ts` 双端 8/8 通过，WebKit 26/26 全通（`17. LectureDrawer` 复测通过），Chromium 25/26 通过（`sync-storage-sw` 云同步用例因沙箱无外网致 `navigator.onLine=false`，WebKit 同用例已过）。
+
 ### 2026-12-05 16:07（UTC+8） · 自动版本升级至 v1.9.1
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.9.1。
@@ -120,14 +127,6 @@
 - 项目协作规则新增推送后自动监控 GitHub Actions 的强制约定，覆盖构建、Chromium、WebKit、axe-core 与 Pages 部署。
 - 失败时必须主动读取日志、修复可复现问题并重新推送监控到成功；最终需向用户报告工作流、修复提交、CI 结论与线上状态。
 
-### 2026-12-05 12:50（UTC+8） · 自动版本升级至 v1.8.1
-
-- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.1。
-- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
-### 2026-12-05 12:17（UTC+8） · 自动版本升级至 v1.8.0
-
-- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.0。
-- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 
 ---
@@ -140,4 +139,4 @@
   - [x] 填入 Fine-grained PAT 与 ≥8 位加密口令后，在 iPhone 与 Windows 间完成一次端到端 AES-256-GCM 双向合并同步验证。
 - **后续可按需扩展（保持极简，用得到再做）**：
   - [x] 已补齐原卷 68 张题图与解析配图，并完成全部 7 道历史隔离题核查校订与解除隔离（两科 1,200 题全部 100% 进入可出题学习池，0 隔离）；后续若有题库勘误，更新对应 JSON 与 `manifest.json` 的 `sha` 即可，前端与 [data.test.ts](../src/__tests__/data.test.ts) 会自动核验。
-  - [ ] 如需导入其他科目（如注安或一消案例），按 `public/data/manifest.json` 的科目包格式新增 JSON 文件，无需改核心流程。
+  - [x] 已引入《消防安全案例分析》（`fire_case`，2021–2026 真题 247 题 + 12 张附图）；后续如需扩展注安等其他科目或补充案例离线讲义包，按 `manifest.json` 科目包格式增量挂载即可。

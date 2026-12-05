@@ -1,13 +1,16 @@
 import type {
   CanonicalQuestionStat,
+  CaseMaterial,
+  GradingStatus,
   KnowledgePoint,
   MistakeAnnotation,
   Question,
   QuestionOutcome,
+  RubricHitState,
   SettledItem,
 } from '../types'
 import { formatMistakeAnnotation } from './mistakeAnnotations'
-import { formatCorrectAnswer, normalizeOptionIds } from './scoring'
+import { formatCorrectAnswer, getQuestionTypeLabel, normalizeOptionIds } from './scoring'
 import type { DisplayedOption } from './shuffle'
 
 export const DEFAULT_PROMPT_TEMPLATE = `请作为一级注册消防工程师备考导师帮我复盘以下客观题：
@@ -17,7 +20,7 @@ export const DEFAULT_PROMPT_TEMPLATE = `请作为一级注册消防工程师备�
 4. 最后给我 2–3 条最关键的记忆抓手，并用 1 道口头追问检验我是否真的理解。`
 
 export interface PromptPreset {
-  id: 'default' | 'compare_table' | 'cross_subject' | 'mnemonics'
+  id: 'default' | 'case_grading' | 'compare_table' | 'cross_subject' | 'mnemonics'
   label: string
   description: string
   text: string
@@ -57,6 +60,26 @@ export const PROMPT_PRESETS: readonly PromptPreset[] = [
 2. 把需要死记硬背的规范数字提炼成朗朗上口的顺口溜或对比锚点。
 3. 给出多选题「宁可少选稳拿 0.5 分、绝不盲目错选丢 2 分」的保底排除策略。`,
   },
+  {
+    id: 'case_grading',
+    label: '案例主观题判分（JSON）',
+    description: '按评分要点 0/0.5/1 逐条判分，输出可一键回填的 JSON',
+    text: `请作为一级注册消防工程师《案例分析》阅卷老师，对照每道主观题的「评分要点（r1, r2...）」为我的作答严格判分：
+1. 每条要点仅可给 0（未命中）、0.5（答对一半或表述不完整）、1（准确命中核心规范/数值/结论）。
+2. 先给出简要文字点评，指出遗漏的关键规范数值与得分技巧。
+3. **最后必须附带一个合法的 \`\`\`json 代码块**，严格使用下方格式（questionId 与要点 id 必须与题目完全一致，comment 为纯文本且不超过 200 字），以便我一键回填至 LearnLoop：
+\`\`\`json
+{
+  "grades": [
+    {
+      "questionId": 910025,
+      "rubricScores": { "r1": 1, "r2": 0.5, "r3": 0 },
+      "comment": "简要点评命中点与失分点"
+    }
+  ]
+}
+\`\`\``,
+  },
 ] as const
 
 export interface ReviewEntry {
@@ -68,6 +91,11 @@ export interface ReviewEntry {
   outcome: QuestionOutcome
   earnedScore: number
   maxScore: number
+  textAnswer?: string
+  gradingStatus?: GradingStatus
+  rubricScores?: Record<string, RubricHitState>
+  manualScoreOverride?: number
+  aiComment?: string
   note: string
   reviewNote?: string
   mistakeAnnotation?: MistakeAnnotation
@@ -99,6 +127,11 @@ export function buildSettledReviewEntry(params: {
     outcome: item.outcome,
     earnedScore: item.earnedScore,
     maxScore: item.maxScore,
+    ...(item.textAnswer !== undefined ? { textAnswer: item.textAnswer } : {}),
+    ...(item.gradingStatus !== undefined ? { gradingStatus: item.gradingStatus } : {}),
+    ...(item.rubricScores ? { rubricScores: item.rubricScores } : {}),
+    ...(item.manualScoreOverride !== undefined ? { manualScoreOverride: item.manualScoreOverride } : {}),
+    ...(item.aiComment ? { aiComment: item.aiComment } : {}),
     note: item.note,
     ...(resolvedReviewNote !== undefined ? { reviewNote: resolvedReviewNote } : {}),
     ...(item.mistakeAnnotation ? { mistakeAnnotation: item.mistakeAnnotation } : {}),
@@ -185,28 +218,65 @@ export function formatSingleQuestionBlock(entry: ReviewEntry, kpById: Map<number
     historyStat,
     displayedOptions,
   } = entry
-  const typeLabel = question.type === 'multiple_choice' ? '多选题' : '单选题'
-  const userAns = normalizeOptionIds(selected).join('') || '未选'
-  const hasSnapshotAnswer = Boolean(entry.correctOptionIds && entry.correctOptionIds.length > 0)
-  const effectiveCorrectIds = hasSnapshotAnswer ? entry.correctOptionIds! : question.correctOptionIds
-  const effectiveAcceptedSets = hasSnapshotAnswer ? entry.acceptedAnswerSets : question.acceptedAnswerSets
-  const correctAns = formatCorrectAnswer(effectiveCorrectIds, effectiveAcceptedSets)
-  const currentBankAns = formatCorrectAnswer(question.correctOptionIds, question.acceptedAnswerSets)
-  const answerLine =
-    hasSnapshotAnswer && currentBankAns && currentBankAns !== correctAns
-      ? `- **参考答案**：${correctAns}（交卷时快照；当前题库已更新为：${currentBankAns}）`
-      : `- **参考答案**：${correctAns}`
-
-  const lines: string[] = [
-    `### 第 ${index + 1} 题｜${question.sourceLabel}（${typeLabel}）`,
-    '',
-    `**题干**：${question.stem}`,
-    '',
-    ...question.options.map((o) => `- **${o.id}.** ${o.text}`),
-    '',
-    `- **我的作答**：${userAns}（${outcomeText(outcome, earnedScore, maxScore)}）`,
-    answerLine,
-  ]
+  const typeLabel = getQuestionTypeLabel(question.type)
+  const lines: string[] = []
+  if (question.type === 'short_answer') {
+    const statusText =
+      entry.gradingStatus === 'pending'
+        ? '待自评'
+        : entry.gradingStatus === 'ai_assisted'
+          ? `AI 辅助评分（${earnedScore}/${maxScore}分）`
+          : entry.gradingStatus === 'self'
+            ? `已自评（${earnedScore}/${maxScore}分）`
+            : `${earnedScore}/${maxScore}分`
+    const trimmedAns = entry.textAnswer?.trim() ?? ''
+    lines.push(
+      `### 第 ${index + 1} 题｜${question.sourceLabel}（${typeLabel} · ${maxScore}分 · questionId: ${question.id}）`,
+      '',
+      `**设问**：${question.stem}`,
+      '',
+      trimmedAns
+        ? `- **我的作答**：\n${trimmedAns
+            .split(/\r?\n/)
+            .map((l) => `  > ${l}`)
+            .join('\n')}`
+        : '- **我的作答**：（未填写文字作答）',
+      `- **当前评分状态**：${statusText}`,
+    )
+    if (question.rubric && question.rubric.length > 0) {
+      lines.push('- **评分要点（用于 0 / 0.5 / 1 判分）**：')
+      for (const r of question.rubric) {
+        const hit = entry.rubricScores?.[r.id]
+        const hitLabel =
+          hit === 1 ? ' [当前: 1 命中]' : hit === 0.5 ? ' [当前: 0.5 半对]' : hit === 0 ? ' [当前: 0 未中]' : ''
+        lines.push(`  - \`${r.id}\`（${r.score}分）：${r.text}${hitLabel}`)
+      }
+    }
+    if (question.referenceAnswer?.trim()) {
+      lines.push(`- **参考答案**：${question.referenceAnswer.trim()}`)
+    }
+  } else {
+    const userAns = normalizeOptionIds(selected).join('') || '未选'
+    const hasSnapshotAnswer = Boolean(entry.correctOptionIds && entry.correctOptionIds.length > 0)
+    const effectiveCorrectIds = hasSnapshotAnswer ? entry.correctOptionIds! : question.correctOptionIds
+    const effectiveAcceptedSets = hasSnapshotAnswer ? entry.acceptedAnswerSets : question.acceptedAnswerSets
+    const correctAns = formatCorrectAnswer(effectiveCorrectIds, effectiveAcceptedSets)
+    const currentBankAns = formatCorrectAnswer(question.correctOptionIds, question.acceptedAnswerSets)
+    const answerLine =
+      hasSnapshotAnswer && currentBankAns && currentBankAns !== correctAns
+        ? `- **参考答案**：${correctAns}（交卷时快照；当前题库已更新为：${currentBankAns}）`
+        : `- **参考答案**：${correctAns}`
+    lines.push(
+      `### 第 ${index + 1} 题｜${question.sourceLabel}（${typeLabel}）`,
+      '',
+      `**题干**：${question.stem}`,
+      '',
+      ...question.options.map((o) => `- **${o.id}.** ${o.text}`),
+      '',
+      `- **我的作答**：${userAns}（${outcomeText(outcome, earnedScore, maxScore)}）`,
+      answerLine,
+    )
+  }
 
   if (flagged) {
     lines.push('- **🚩 本题标记**：存疑待复查')
@@ -287,6 +357,7 @@ export function buildReviewPrompt(options: {
   runTitle: string
   entries: ReviewEntry[]
   kpById: Map<number, KnowledgePoint>
+  caseMaterials?: readonly CaseMaterial[]
   template?: string
   scopeLabel?: string
   entryCount?: number
@@ -303,7 +374,23 @@ export function buildReviewPrompt(options: {
     scopeNote = `（${trimmedScope}，共 ${entryCount} 题）`
   }
   const meta = `> 科目：${options.subjectName}｜来源：${options.runTitle}${scopeNote}`
-  const body = options.entries.map((entry) => formatSingleQuestionBlock(entry, options.kpById)).join('\n\n---\n\n')
+  const caseById = new Map<string, CaseMaterial>((options.caseMaterials ?? []).map((cm) => [cm.id, cm]))
+  const emittedCaseIds = new Set<string>()
+  const blocks: string[] = []
+  for (const entry of options.entries) {
+    const cid = entry.question.caseId
+    if (cid && !emittedCaseIds.has(cid)) {
+      const mat = caseById.get(cid)
+      if (mat) {
+        emittedCaseIds.add(cid)
+        const imgNote =
+          mat.imageAltTexts && mat.imageAltTexts.length > 0 ? `\n\n> 附带图示：${mat.imageAltTexts.join('；')}` : ''
+        blocks.push(`## 案例背景｜${mat.year}年 ${mat.title}\n\n${mat.content}${imgNote}`)
+      }
+    }
+    blocks.push(formatSingleQuestionBlock(entry, options.kpById))
+  }
+  const body = blocks.join('\n\n---\n\n')
 
   return `${header}\n\n${meta}\n\n${body}\n`
 }

@@ -101,6 +101,7 @@ describe('question bank and manifest integrity', () => {
     expect(orphanSummary).toEqual({
       fire_technical: 5,
       fire_comprehensive: 4,
+      fire_case: 0,
     })
   })
 
@@ -123,9 +124,20 @@ describe('question bank and manifest integrity', () => {
 
         if (q.type === 'single_choice') {
           expect(q.correctOptionIds.length, `single_choice ${q.id} answer count`).toBe(1)
-        } else {
+        } else if (q.type === 'multiple_choice') {
           expect(q.correctOptionIds.length, `multiple_choice ${q.id} answer count`).toBeGreaterThanOrEqual(2)
           expect(q.correctOptionIds.length).toBeLessThanOrEqual(q.options.length)
+        } else if (q.type === 'indefinite_choice') {
+          expect(q.correctOptionIds.length, `indefinite_choice ${q.id} answer count`).toBeGreaterThanOrEqual(1)
+          expect(q.correctOptionIds.length).toBeLessThanOrEqual(q.options.length)
+        } else {
+          expect(q.options.length, `short_answer ${q.id} options`).toBe(0)
+          expect(q.correctOptionIds.length, `short_answer ${q.id} correctOptionIds`).toBe(0)
+          expect(q.referenceAnswer?.trim().length ?? 0, `short_answer ${q.id} referenceAnswer`).toBeGreaterThan(0)
+          if (q.rubric && q.rubric.length > 0 && typeof q.maxScore === 'number') {
+            const sum = q.rubric.reduce((acc, item) => acc + item.score, 0)
+            expect(Math.abs(sum - q.maxScore), `short_answer ${q.id} rubric sum vs maxScore`).toBeLessThan(1e-6)
+          }
         }
 
         for (const kpId of q.kpIds) {
@@ -240,7 +252,11 @@ describe('question bank and manifest integrity', () => {
     const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
 
     for (const sub of manifest.subjects) {
-      expect(sub.lectureFile, `${sub.code} missing lectureFile`).toBeTruthy()
+      if (!sub.lectureFile) {
+        expect(['fire_technical', 'fire_comprehensive']).not.toContain(sub.code)
+        expect(sub.lectureSha).toBeUndefined()
+        continue
+      }
       expect(sub.lectureSha, `${sub.code} missing lectureSha`).toBeTruthy()
       const lecPath = path.resolve(PUBLIC_DIR, sub.lectureFile!.replace(/^\.\//, ''))
       const rawBytes = fs.readFileSync(lecPath)

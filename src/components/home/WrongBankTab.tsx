@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { resolveQuestionLectureLink } from '../../lib/lectureLink'
 import { formatMistakeReasons, getMistakeReasonLabel, MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import { sliceReviewBatch } from '../../lib/prompt'
+import { getQuestionTypeLabel } from '../../lib/scoring'
 import type {
   CanonicalQuestionStat,
   MistakeAnnotation,
@@ -330,8 +331,18 @@ export function WrongBankTab({
                 <article key={q.id} className="bankItem">
                   <div className="bankItemHead">
                     <div className="bankHeadLeft">
-                      <span className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}>
-                        {q.type === 'multiple_choice' ? '多选' : '单选'}
+                      <span
+                        className={`typeBadge ${
+                          q.type === 'short_answer'
+                            ? 'subjective'
+                            : q.type === 'indefinite_choice'
+                              ? 'indefinite'
+                              : q.type === 'multiple_choice'
+                                ? 'multi'
+                                : 'single'
+                        }`}
+                      >
+                        {getQuestionTypeLabel(q.type, true)}
                       </span>
                       <span className="bankSource">{q.sourceLabel}</span>
                       {st?.reviewStage === 'consolidating' && (

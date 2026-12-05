@@ -1,7 +1,7 @@
 import type { RefObject } from 'preact'
 import { formatDurationHuman } from '../../lib/stats'
 import type { SettledRun } from '../../types'
-import { AwardIcon, ClockIcon, FlagIcon, RotateCcwIcon, SparklesIcon, TargetIcon } from '../Icons'
+import { AlertTriangleIcon, AwardIcon, ClockIcon, FlagIcon, RotateCcwIcon, SparklesIcon, TargetIcon } from '../Icons'
 
 export function formatScoreValue(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
@@ -13,7 +13,11 @@ interface Props {
   wrongOrSkipCount: number
   flaggedCount: number
   wrongAndFlaggedCount: number
-  onCopyReviewScope: (scope: 'wrong' | 'wrong_or_flagged' | 'all') => void
+  pendingCount?: number
+  hasSubjectiveQuestions?: boolean
+  onJumpToFirstPending?: () => void
+  onOpenAiImport?: (triggerEl: HTMLElement | null) => void
+  onCopyReviewScope: (scope: 'wrong' | 'wrong_or_flagged' | 'all' | 'subjective_grading') => void
   onRetestWrongFromRun: (run: SettledRun) => void
   titleRef?: RefObject<HTMLHeadingElement>
 }
@@ -24,6 +28,10 @@ export function SettledOverviewCard({
   wrongOrSkipCount,
   flaggedCount,
   wrongAndFlaggedCount,
+  pendingCount = 0,
+  hasSubjectiveQuestions = false,
+  onJumpToFirstPending,
+  onOpenAiImport,
   onCopyReviewScope,
   onRetestWrongFromRun,
   titleRef,
@@ -39,11 +47,13 @@ export function SettledOverviewCard({
     ? '官方及格线 72 分'
     : `本轮 60% 参考线（${formatScoreValue(passLineScore)}分）`
   const passHeadline =
-    settledPct >= 80
-      ? `表现出色！远超${passLineLabel}`
-      : settledPassed
-        ? `已达${passLineLabel}，稳步推进`
-        : `距${passLineLabel}差 ${formatScoreValue(gapToPass)} 分`
+    pendingCount > 0
+      ? `尚有 ${pendingCount} 道主观题待自评（当前为已评得分）`
+      : settledPct >= 80
+        ? `表现出色！远超${passLineLabel}`
+        : settledPassed
+          ? `已达${passLineLabel}，稳步推进`
+          : `距${passLineLabel}差 ${formatScoreValue(gapToPass)} 分`
 
   const sRingR = 38
   const sRingC = 2 * Math.PI * sRingR
@@ -53,6 +63,8 @@ export function SettledOverviewCard({
     hasElapsed && settledRun.items.length > 0
       ? Math.round((settledRun.elapsedMs! / 1000 / settledRun.items.length) * 10) / 10
       : 0
+
+  const pureSkippedCount = Math.max(0, settledRun.skippedCount - pendingCount)
 
   return (
     <section className={`settledOverview ${settledPassed ? 'passed' : 'needsWork'}`} aria-label="本轮成绩报告">
@@ -75,13 +87,19 @@ export function SettledOverviewCard({
           </svg>
           <div className="progressRingCenter">
             <strong>{settledPct}%</strong>
-            <span>得分率</span>
+            <span>{pendingCount > 0 ? '暂计' : '得分率'}</span>
           </div>
         </div>
 
         <div className="settledSummaryMain">
-          <div className={`passStatusHeadline ${settledPassed ? 'pass' : 'warn'}`}>
-            {settledPassed ? <AwardIcon size={17} /> : <TargetIcon size={17} />}
+          <div className={`passStatusHeadline ${pendingCount > 0 ? 'warn' : settledPassed ? 'pass' : 'warn'}`}>
+            {pendingCount > 0 ? (
+              <AlertTriangleIcon size={17} />
+            ) : settledPassed ? (
+              <AwardIcon size={17} />
+            ) : (
+              <TargetIcon size={17} />
+            )}
             <span>{passHeadline}</span>
           </div>
 
@@ -91,11 +109,18 @@ export function SettledOverviewCard({
           </div>
 
           <div className="settledMiniStats">
-            <span className="chip correct">正确 {settledRun.correctCount}</span>
-            <span className="chip omission">少选 {settledRun.omissionCount}</span>
-            <span className="chip wrong">错误 {settledRun.wrongCount}</span>
+            <span className="chip correct">
+              {hasSubjectiveQuestions ? '满分/正确' : '正确'} {settledRun.correctCount}
+            </span>
+            <span className="chip omission">
+              {hasSubjectiveQuestions ? '部分/少选' : '少选'} {settledRun.omissionCount}
+            </span>
+            <span className="chip wrong">
+              {hasSubjectiveQuestions ? '零分/错误' : '错误'} {settledRun.wrongCount}
+            </span>
+            {pendingCount > 0 && <span className="chip warn">待自评 {pendingCount}</span>}
             {settledMixedCount > 0 && <span className="chip wrong">其中错漏混合 {settledMixedCount}</span>}
-            {settledRun.skippedCount > 0 && <span className="chip">未答 {settledRun.skippedCount}</span>}
+            {pureSkippedCount > 0 && <span className="chip">未答 {pureSkippedCount}</span>}
           </div>
 
           {(hasElapsed || flaggedCount > 0) && (
@@ -119,8 +144,35 @@ export function SettledOverviewCard({
       </div>
 
       <div className="settledActionRow">
+        {pendingCount > 0 && onJumpToFirstPending && (
+          <button type="button" className="btn sm primary" onClick={onJumpToFirstPending}>
+            <AlertTriangleIcon size={13} />
+            <span>去自评待评题 ({pendingCount})</span>
+          </button>
+        )}
+        {hasSubjectiveQuestions && (
+          <button type="button" className="btn sm soft" onClick={() => onCopyReviewScope('subjective_grading')}>
+            <SparklesIcon size={13} />
+            <span>复制判分 Prompt</span>
+          </button>
+        )}
+        {hasSubjectiveQuestions && onOpenAiImport && (
+          <button
+            type="button"
+            className="btn sm ai"
+            aria-haspopup="dialog"
+            onClick={(e) => onOpenAiImport(e.currentTarget)}
+          >
+            <SparklesIcon size={13} />
+            <span>AI 评分 JSON 回填</span>
+          </button>
+        )}
         {wrongOrSkipCount > 0 && (
-          <button type="button" className="btn sm primary" onClick={() => onCopyReviewScope('wrong')}>
+          <button
+            type="button"
+            className={`btn sm ${pendingCount > 0 ? 'soft' : 'primary'}`}
+            onClick={() => onCopyReviewScope('wrong')}
+          >
             <SparklesIcon size={14} />
             <span>复制错题 AI 复盘 ({wrongOrSkipCount})</span>
           </button>
@@ -131,7 +183,7 @@ export function SettledOverviewCard({
             <span>错题+存疑复盘 ({wrongAndFlaggedCount})</span>
           </button>
         )}
-        {wrongOrSkipCount > 0 && (
+        {wrongOrSkipCount > pendingCount && (
           <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(settledRun)}>
             <RotateCcwIcon size={13} />
             <span>重练错题</span>

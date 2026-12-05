@@ -992,3 +992,17 @@ select:focus {
   background: var(--teal-soft);
   color: var(--teal);
 }
+
+.typeBadge.indefinite {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.typeBadge.subjective {
+  background: var(--ai-bg);
+  color: var(--ai-ink);
+}
+
+.legendDot.pending {
+  background: var(--ai-ink);
+}

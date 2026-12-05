@@ -1,4 +1,35 @@
-export type QuestionType = 'single_choice' | 'multiple_choice'
+export type QuestionType = 'single_choice' | 'multiple_choice' | 'indefinite_choice' | 'short_answer'
+
+export type GradingStatus = 'auto' | 'pending' | 'self' | 'ai_assisted'
+
+export type RubricHitState = 0 | 0.5 | 1
+
+export interface RubricItem {
+  id: string
+  text: string
+  score: number
+  keywords?: string[]
+}
+
+export interface CaseMaterial {
+  id: string
+  year: string
+  caseNo: number
+  kind: 'objective' | 'subjective'
+  title: string
+  content: string
+  imagePaths?: string[]
+  imageAltTexts?: string[]
+}
+
+export type MockExamPolicy = 'standard_80_20' | 'case_3_3'
+
+export interface ExamConfig {
+  fullScore: number
+  durationSec: number
+  paperSummary: string
+  mockPolicy?: MockExamPolicy
+}
 
 export interface QuestionOption {
   id: string
@@ -41,10 +72,15 @@ export interface Question {
   questionNo: number
   sourceLabel: string
   type: QuestionType
+  caseId?: string
+  maxScore?: number
+  scoreSource?: 'official' | 'estimated'
   stem: string
   options: QuestionOption[]
   correctOptionIds: string[]
   acceptedAnswerSets?: string[][]
+  referenceAnswer?: string
+  rubric?: RubricItem[]
   explanation: string
   kpIds: number[]
   lectureRef?: QuestionLectureRef
@@ -69,6 +105,8 @@ export interface SubjectPack {
   baseline: string
   subject: SubjectInfo
   years: string[]
+  examConfig?: ExamConfig
+  caseMaterials?: CaseMaterial[]
   knowledgePoints: KnowledgePoint[]
   questions: Question[]
 }
@@ -131,6 +169,7 @@ export interface ManifestSubject extends SubjectInfo {
   sha: string
   lectureFile?: string
   lectureSha?: string
+  examConfig?: ExamConfig
   questionCount: number
   eligibleCount: number
   kpCount: number
@@ -168,6 +207,12 @@ export type SyncVisualState = 'disconnected' | 'syncing' | 'offline_dirty' | 'of
 export interface DraftItem {
   selected: string[]
   excluded: string[]
+  textAnswer?: string
+  rubricScores?: Record<string, RubricHitState>
+  manualScoreOverride?: number
+  gradingStatus?: GradingStatus
+  selfGradedAt?: number
+  aiComment?: string
   note: string
   noteUpdatedAt?: number
   revealed?: boolean
@@ -199,9 +244,16 @@ export interface ActiveRun {
 export interface SettledItem {
   questionId: number
   canonicalId: number
+  questionType?: QuestionType
   selected: string[]
   correctOptionIds: string[]
   acceptedAnswerSets?: string[][]
+  textAnswer?: string
+  gradingStatus?: GradingStatus
+  rubricScores?: Record<string, RubricHitState>
+  manualScoreOverride?: number
+  selfGradedAt?: number
+  aiComment?: string
   outcome: QuestionOutcome
   earnedScore: number
   maxScore: number
@@ -234,6 +286,7 @@ export interface SettledRun {
   omissionCount: number
   wrongCount: number
   skippedCount: number
+  pendingCount?: number
   startedAt: number
   settledAt: number
   updatedAt: number
@@ -252,7 +305,7 @@ export interface StarredQuestionRecord {
 }
 
 export interface SyncableProgress {
-  schemaVersion: 1
+  schemaVersion: 1 | 2
   updatedAt: number
   activeRuns: Record<string, ActiveRun>
   settledRuns: Record<string, SettledRun>

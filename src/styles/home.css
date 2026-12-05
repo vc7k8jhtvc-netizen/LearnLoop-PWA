@@ -828,6 +828,11 @@
   color: var(--wrong);
 }
 
+.paperSubBtn.subjective {
+  background: var(--ai-bg);
+  color: var(--ai-ink);
+}
+
 /* Knowledge Points Browser */
 .kpToolbar {
   display: flex;
@@ -1406,4 +1411,32 @@
 .searchInput,
 .archivePolicySelect {
   border-color: var(--input-border);
+}
+
+/* Case analysis search cards */
+.searchCaseMaterialTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.searchExpandRefAns {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+  font-family: var(--font-serif);
+  font-size: calc(0.92rem * var(--reading-scale));
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
 }

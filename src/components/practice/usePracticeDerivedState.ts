@@ -1,9 +1,20 @@
 import { useMemo } from 'preact/hooks'
-import { classifyAnswer, formatAnswerMatchLabel, scoreQuestion } from '../../lib/scoring'
+import {
+  classifyAnswer,
+  formatAnswerMatchLabel,
+  getQuestionMaxScore,
+  isDraftAnswered,
+  isSettledItemAnswered,
+  isSettledItemPending,
+  isSubjectiveQuestion,
+  scoreQuestion,
+  scoreSubjectiveQuestion,
+} from '../../lib/scoring'
 import { buildDisplayedOptions } from '../../lib/shuffle'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
+  CaseMaterial,
   DraftItem,
   Question,
   SettledItem,
@@ -22,7 +33,7 @@ interface UsePracticeDerivedStateParams {
 }
 
 /**
- * Derives current question, displayed options, answer/score evaluations,
+ * Derives current question, case material, displayed options, answer/score evaluations,
  * and progress counters for an active or settled practice run.
  */
 export function usePracticeDerivedState({
@@ -38,6 +49,10 @@ export function usePracticeDerivedState({
 
   const qById = useMemo(() => new Map(pack.questions.map((q) => [q.id, q])), [pack])
   const kpById = useMemo(() => new Map(pack.knowledgePoints.map((k) => [k.id, k])), [pack])
+  const caseMaterialsById = useMemo(
+    () => new Map<string, CaseMaterial>((pack.caseMaterials ?? []).map((cm) => [cm.id, cm])),
+    [pack.caseMaterials],
+  )
 
   const questions: Question[] = useMemo(
     () => run.questionIds.map((id) => qById.get(id)).filter((q): q is Question => Boolean(q)),
@@ -47,6 +62,8 @@ export function usePracticeDerivedState({
     () => (activeRun ? activeRun.questionIds.filter((id) => !qById.has(id)).length : 0),
     [activeRun, qById],
   )
+
+  const hasSubjectiveQuestions = useMemo(() => questions.some((q) => q.type === 'short_answer'), [questions])
 
   const rawIndex =
     activeRun && !isSettled
@@ -63,10 +80,11 @@ export function usePracticeDerivedState({
   }, [settledRun])
 
   const currentQuestion = questions[currentIndex]
+  const activeCaseMaterial = currentQuestion?.caseId ? caseMaterialsById.get(currentQuestion.caseId) : undefined
 
   const displayedOptions = useMemo(
     () =>
-      currentQuestion
+      currentQuestion && currentQuestion.type !== 'short_answer'
         ? buildDisplayedOptions(
             currentQuestion.options,
             run.shuffleOptions ? `${run.id}:${currentQuestion.id}` : undefined,
@@ -84,6 +102,7 @@ export function usePracticeDerivedState({
     () => (isSettled ? (currentSettledItem?.selected ?? []) : (currentDraft?.selected ?? [])),
     [isSettled, currentSettledItem?.selected, currentDraft?.selected],
   )
+  const currentTextAnswer = isSettled ? (currentSettledItem?.textAnswer ?? '') : (currentDraft?.textAnswer ?? '')
   const currentExcluded = isSettled ? [] : (currentDraft?.excluded ?? [])
   const currentFlagged = Boolean(isSettled ? currentSettledItem?.flagged : currentDraft?.flagged)
   const currentStarred = Boolean(
@@ -106,12 +125,37 @@ export function usePracticeDerivedState({
   )
 
   const currentMatchType = useMemo(() => {
-    if (!currentQuestion || !isRevealed) return null
+    if (!currentQuestion || !isRevealed || isSubjectiveQuestion(currentQuestion)) return null
     return classifyAnswer(currentQuestion.type, currentSelected, effectiveCorrectOptionIds, effectiveAcceptedAnswerSets)
   }, [currentQuestion, isRevealed, currentSelected, effectiveCorrectOptionIds, effectiveAcceptedAnswerSets])
 
   const currentScore = useMemo(() => {
     if (!currentQuestion || !isRevealed) return null
+    if (isSubjectiveQuestion(currentQuestion)) {
+      const maxScore =
+        isSettled && currentSettledItem ? currentSettledItem.maxScore : getQuestionMaxScore(currentQuestion)
+      const rubricScores = isSettled ? currentSettledItem?.rubricScores : currentDraft?.rubricScores
+      const manualScoreOverride = isSettled
+        ? currentSettledItem?.manualScoreOverride
+        : currentDraft?.manualScoreOverride
+      const gradingStatus = isSettled
+        ? (currentSettledItem?.gradingStatus ?? 'pending')
+        : (currentDraft?.gradingStatus ?? 'pending')
+      const subj = scoreSubjectiveQuestion({
+        rubric: currentQuestion.rubric,
+        maxScore,
+        rubricScores,
+        manualScoreOverride,
+        gradingStatus,
+      })
+      return {
+        outcome: subj.outcome,
+        earnedScore: subj.earnedScore,
+        maxScore: subj.maxScore,
+        label: subj.label,
+        gradingStatus: subj.gradingStatus,
+      }
+    }
     if (isSettled && currentSettledItem) {
       return {
         outcome: currentSettledItem.outcome,
@@ -131,15 +175,22 @@ export function usePracticeDerivedState({
           ? `漏选（+${score.earnedScore}分）`
           : formatAnswerMatchLabel(currentMatchType ?? 'skipped', currentQuestion.type),
     }
-  }, [currentQuestion, isRevealed, isSettled, currentSettledItem, currentSelected, currentMatchType])
+  }, [currentQuestion, isRevealed, isSettled, currentSettledItem, currentDraft, currentSelected, currentMatchType])
 
   const answeredCount = useMemo(() => {
     if (settledRun) {
-      return settledRun.items.filter((it) => it.selected.length > 0).length
+      return settledRun.items.filter((it) => isSettledItemAnswered(it)).length
     }
     if (!activeRun) return 0
-    return questions.filter((q) => (activeRun.drafts[q.id]?.selected.length ?? 0) > 0).length
+    return questions.filter((q) => isDraftAnswered(q, activeRun.drafts[q.id])).length
   }, [activeRun, settledRun, questions])
+
+  const pendingCount = useMemo(() => {
+    if (settledRun) {
+      return settledRun.items.filter((it) => isSettledItemPending(it)).length
+    }
+    return 0
+  }, [settledRun])
 
   const flaggedCount = useMemo(() => {
     if (settledRun) {
@@ -155,7 +206,7 @@ export function usePracticeDerivedState({
     if (!settledRun) return 0
     return settledRun.items.reduce((count, item) => {
       const question = qById.get(item.questionId)
-      if (!question) return count
+      if (!question || question.type === 'short_answer') return count
       return classifyAnswer(question.type, item.selected, item.correctOptionIds, item.acceptedAnswerSets) === 'mixed'
         ? count + 1
         : count
@@ -184,7 +235,10 @@ export function usePracticeDerivedState({
     run,
     qById,
     kpById,
+    caseMaterialsById,
+    activeCaseMaterial,
     questions,
+    hasSubjectiveQuestions,
     missingQuestionCount,
     currentIndex,
     settledByQid,
@@ -193,6 +247,7 @@ export function usePracticeDerivedState({
     currentDraft,
     currentSettledItem,
     currentSelected,
+    currentTextAnswer,
     currentExcluded,
     currentFlagged,
     currentStarred,
@@ -203,6 +258,7 @@ export function usePracticeDerivedState({
     effectiveAcceptedAnswerSets,
     currentScore,
     answeredCount,
+    pendingCount,
     flaggedCount,
     unansweredCount,
     settledMixedCount,

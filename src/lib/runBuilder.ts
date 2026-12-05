@@ -1,4 +1,4 @@
-import { scoreQuestion } from './scoring'
+import { getQuestionMaxScore, roundToHalf, scoreQuestion, scoreSubjectiveQuestion } from './scoring'
 import type {
   ActiveRun,
   Question,
@@ -67,6 +67,49 @@ export function formatSkippedQuestionsNotice(
   return `${parts.join('、')}，${verb} ${actualCount} 题`
 }
 
+export function recomputeSettledRunTotals(items: readonly SettledItem[]): {
+  totalScore: number
+  maxScore: number
+  correctCount: number
+  omissionCount: number
+  wrongCount: number
+  skippedCount: number
+  pendingCount: number
+} {
+  let totalScore = 0
+  let maxScore = 0
+  let correctCount = 0
+  let omissionCount = 0
+  let wrongCount = 0
+  let skippedCount = 0
+  let pendingCount = 0
+  for (const item of items) {
+    totalScore += item.earnedScore
+    maxScore += item.maxScore
+    if (item.gradingStatus === 'pending') {
+      pendingCount += 1
+      skippedCount += 1
+    } else if (item.outcome === 'correct') {
+      correctCount += 1
+    } else if (item.outcome === 'omission') {
+      omissionCount += 1
+    } else if (item.outcome === 'wrong') {
+      wrongCount += 1
+    } else {
+      skippedCount += 1
+    }
+  }
+  return {
+    totalScore: roundToHalf(totalScore),
+    maxScore: roundToHalf(maxScore),
+    correctCount,
+    omissionCount,
+    wrongCount,
+    skippedCount,
+    pendingCount,
+  }
+}
+
 export function buildSettledRunFromActive(
   active: ActiveRun,
   pack: SubjectPack,
@@ -76,13 +119,6 @@ export function buildSettledRunFromActive(
   const qById = new Map(pack.questions.map((q) => [q.id, q]))
   const now = opts?.now ?? Date.now()
   const missingQuestionIds: number[] = []
-
-  let totalScore = 0
-  let maxScore = 0
-  let correctCount = 0
-  let omissionCount = 0
-  let wrongCount = 0
-  let skippedCount = 0
 
   const items: SettledItem[] = []
   const seenQuestionIds = new Set<number>()
@@ -95,19 +131,54 @@ export function buildSettledRunFromActive(
       continue
     }
     const draft = active.drafts[qid]
+    const canonicalNoteTs = questionNotes[String(q.canonicalId)]?.updatedAt
+    const noteUpdatedAt = draft?.note
+      ? (draft.noteUpdatedAt ?? canonicalNoteTs ?? draft.updatedAt ?? now)
+      : (draft?.noteUpdatedAt ?? 0)
+
+    if (q.type === 'short_answer') {
+      const qMax = getQuestionMaxScore(q)
+      const isGradedInStudy =
+        active.mode === 'study' && (draft?.gradingStatus === 'self' || draft?.gradingStatus === 'ai_assisted')
+      const subRes = scoreSubjectiveQuestion({
+        rubric: q.rubric,
+        maxScore: qMax,
+        rubricScores: isGradedInStudy ? draft?.rubricScores : undefined,
+        manualScoreOverride: isGradedInStudy ? draft?.manualScoreOverride : undefined,
+        gradingStatus: isGradedInStudy ? draft.gradingStatus : 'pending',
+      })
+      items.push({
+        questionId: q.id,
+        canonicalId: q.canonicalId,
+        questionType: 'short_answer',
+        selected: [],
+        correctOptionIds: [],
+        textAnswer: draft?.textAnswer ?? '',
+        gradingStatus: subRes.gradingStatus,
+        ...(isGradedInStudy && draft?.rubricScores && Object.keys(draft.rubricScores).length > 0
+          ? { rubricScores: { ...draft.rubricScores } }
+          : {}),
+        ...(isGradedInStudy && typeof draft?.manualScoreOverride === 'number'
+          ? { manualScoreOverride: roundToHalf(draft.manualScoreOverride) }
+          : {}),
+        ...(isGradedInStudy ? { selfGradedAt: draft?.selfGradedAt ?? now } : {}),
+        ...(isGradedInStudy && draft?.aiComment ? { aiComment: draft.aiComment } : {}),
+        outcome: subRes.outcome,
+        earnedScore: subRes.earnedScore,
+        maxScore: subRes.maxScore,
+        note: draft?.note ?? '',
+        noteUpdatedAt,
+        ...(draft?.flagged ? { flagged: true } : {}),
+      })
+      continue
+    }
+
     const selected = draft?.selected ?? []
     const res = scoreQuestion(q, selected)
-    totalScore += res.earnedScore
-    maxScore += res.maxScore
-    if (res.outcome === 'correct') correctCount += 1
-    else if (res.outcome === 'omission') omissionCount += 1
-    else if (res.outcome === 'wrong') wrongCount += 1
-    else skippedCount += 1
-
-    const canonicalNoteTs = questionNotes[String(q.canonicalId)]?.updatedAt
     items.push({
       questionId: q.id,
       canonicalId: q.canonicalId,
+      ...(q.type === 'indefinite_choice' ? { questionType: 'indefinite_choice' as const } : {}),
       selected: [...selected],
       correctOptionIds: [...q.correctOptionIds],
       ...(q.acceptedAnswerSets ? { acceptedAnswerSets: q.acceptedAnswerSets } : {}),
@@ -115,9 +186,7 @@ export function buildSettledRunFromActive(
       earnedScore: res.earnedScore,
       maxScore: res.maxScore,
       note: draft?.note ?? '',
-      noteUpdatedAt: draft?.note
-        ? (draft.noteUpdatedAt ?? canonicalNoteTs ?? draft.updatedAt ?? now)
-        : (draft?.noteUpdatedAt ?? 0),
+      noteUpdatedAt,
       ...(draft?.flagged ? { flagged: true } : {}),
     })
   }
@@ -126,6 +195,7 @@ export function buildSettledRunFromActive(
     return { settled: null, missingQuestionIds }
   }
 
+  const totals = recomputeSettledRunTotals(items)
   const resolvedElapsedMs =
     typeof opts?.finalElapsedMs === 'number' && Number.isFinite(opts.finalElapsedMs) && opts.finalElapsedMs >= 0
       ? Math.max(active.elapsedMs ?? 0, Math.round(opts.finalElapsedMs))
@@ -151,12 +221,13 @@ export function buildSettledRunFromActive(
       mode: active.mode,
       questionIds: items.map((it) => it.questionId),
       items,
-      totalScore,
-      maxScore,
-      correctCount,
-      omissionCount,
-      wrongCount,
-      skippedCount,
+      totalScore: totals.totalScore,
+      maxScore: totals.maxScore,
+      correctCount: totals.correctCount,
+      omissionCount: totals.omissionCount,
+      wrongCount: totals.wrongCount,
+      skippedCount: totals.skippedCount,
+      ...(totals.pendingCount > 0 ? { pendingCount: totals.pendingCount } : {}),
       startedAt: active.createdAt,
       settledAt: now,
       updatedAt: now,

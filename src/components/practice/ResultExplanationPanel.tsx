@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { formatCorrectAnswer, normalizeOptionIds } from '../../lib/scoring'
+import type { SubjectiveGradeUpdate } from '../../hooks/useProgressActions'
+import { formatCorrectAnswer, isSubjectiveQuestion, normalizeOptionIds } from '../../lib/scoring'
 import { formatDisplayedAnswerIds, formatDisplayedCorrectAnswer, type DisplayedOption } from '../../lib/shuffle'
 import type {
   CanonicalQuestionStat,
+  DraftItem,
+  GradingStatus,
   KnowledgePoint,
   Question,
   QuestionOutcome,
@@ -19,11 +22,13 @@ import {
   SparklesIcon,
   XCircleIcon,
 } from '../Icons'
+import { SubjectiveRubricPanel } from './SubjectiveRubricPanel'
 
 interface Props {
   pack: SubjectPack
   stats: Map<number, CanonicalQuestionStat>
   currentQuestion: Question
+  currentDraft?: DraftItem
   currentSettledItem?: SettledItem
   isSettled: boolean
   shuffleOptions: boolean
@@ -36,11 +41,15 @@ interface Props {
     earnedScore: number
     maxScore: number
     label: string
+    gradingStatus?: GradingStatus
   }
   linkedKps: KnowledgePoint[]
   autoAdvancePending: boolean
   onCancelAutoAdvance: () => void
   onCopySingleReview: () => void
+  onCopyGradingPrompt?: () => void
+  onUpdateSubjectiveGrade?: (update: SubjectiveGradeUpdate) => void
+  onOpenAiImport?: (triggerEl: HTMLElement | null) => void
   onStartKpPractice?: (kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') => void
   onOpenLecture?: (kp: KnowledgePoint, triggerEl?: HTMLElement | null) => void
 }
@@ -49,6 +58,7 @@ export function ResultExplanationPanel({
   pack,
   stats,
   currentQuestion,
+  currentDraft,
   currentSettledItem,
   isSettled,
   shuffleOptions,
@@ -61,6 +71,9 @@ export function ResultExplanationPanel({
   autoAdvancePending,
   onCancelAutoAdvance,
   onCopySingleReview,
+  onCopyGradingPrompt,
+  onUpdateSubjectiveGrade,
+  onOpenAiImport,
   onStartKpPractice,
   onOpenLecture,
 }: Props) {
@@ -99,18 +112,30 @@ export function ResultExplanationPanel({
     return { totalCount, unseenCount, wrongCount }
   }, [pack.questions, selectedKp, stats])
 
+  const isSubjective = isSubjectiveQuestion(currentQuestion)
   const settledCorrectLabel = formatCorrectAnswer(effectiveCorrectOptionIds, effectiveAcceptedAnswerSets)
   const packCorrectLabel = formatCorrectAnswer(currentQuestion.correctOptionIds, currentQuestion.acceptedAnswerSets)
-  const hasErrataDiff = Boolean(isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel)
-
+  const hasErrataDiff = Boolean(
+    !isSubjective && isSettled && currentSettledItem && packCorrectLabel !== settledCorrectLabel,
+  )
   const lectureRef = currentQuestion.lectureRef
 
+  const subjRubricScores = isSettled ? currentSettledItem?.rubricScores : currentDraft?.rubricScores
+  const subjOverride = isSettled ? currentSettledItem?.manualScoreOverride : currentDraft?.manualScoreOverride
+  const subjStatus = isSettled ? currentSettledItem?.gradingStatus : currentDraft?.gradingStatus
+  const subjAiComment = isSettled ? currentSettledItem?.aiComment : currentDraft?.aiComment
+  const isSubjPending = isSubjective && (subjStatus === 'pending' || subjStatus === undefined)
+
+  const bannerTone = isSubjPending ? 'pending' : currentScore.outcome
+
   return (
-    <section className="resultPanel" aria-label="解析与关联讲义">
-      <div className={`resultBanner ${currentScore.outcome}`}>
+    <section className="resultPanel" aria-label={isSubjective ? '评分要点与参考答案' : '解析与关联讲义'}>
+      <div className={`resultBanner ${bannerTone}`}>
         <div className="resultVerdict">
           <span className="resultVerdictIcon">
-            {currentScore.outcome === 'correct' ? (
+            {isSubjPending ? (
+              <AlertTriangleIcon size={20} />
+            ) : currentScore.outcome === 'correct' ? (
               <CheckCircleIcon size={20} />
             ) : currentScore.outcome === 'wrong' ? (
               <XCircleIcon size={20} />
@@ -120,47 +145,61 @@ export function ResultExplanationPanel({
           </span>
           <div>
             <strong>{currentScore.label}</strong>
-            <div className="answerCompareRow">
-              <span>
-                参考答案
-                <b className="ansPill correct">
-                  {shuffleOptions
-                    ? formatDisplayedCorrectAnswer(
-                        effectiveCorrectOptionIds,
-                        effectiveAcceptedAnswerSets,
-                        displayedOptions,
-                      )
-                    : settledCorrectLabel}
-                </b>
-                {shuffleOptions && <small className="origAnsHint">（原卷 {settledCorrectLabel}）</small>}
-                {hasErrataDiff && (
-                  <small className="origAnsHint">
-                    （题库勘误：
+            {isSubjective ? (
+              <div className="answerCompareRow">
+                <span>
+                  满分 <b className="ansPill correct">{currentScore.maxScore} 分</b>
+                </span>
+                <span>
+                  状态{' '}
+                  <b className={`ansPill ${isSubjPending ? 'skipped' : currentScore.outcome}`}>
+                    {subjStatus === 'ai_assisted' ? 'AI 辅助已评' : subjStatus === 'self' ? '已自评' : '待自评'}
+                  </b>
+                </span>
+              </div>
+            ) : (
+              <div className="answerCompareRow">
+                <span>
+                  参考答案
+                  <b className="ansPill correct">
                     {shuffleOptions
-                      ? `${formatDisplayedCorrectAnswer(
-                          currentQuestion.correctOptionIds,
-                          currentQuestion.acceptedAnswerSets,
+                      ? formatDisplayedCorrectAnswer(
+                          effectiveCorrectOptionIds,
+                          effectiveAcceptedAnswerSets,
                           displayedOptions,
-                        )} / 原卷 ${packCorrectLabel}`
-                      : packCorrectLabel}
-                    ）
-                  </small>
-                )}
-              </span>
-              <span>
-                你的作答
-                <b className={`ansPill ${currentScore.outcome}`}>
-                  {currentSelected.length > 0
-                    ? shuffleOptions
-                      ? formatDisplayedAnswerIds(currentSelected, displayedOptions)
-                      : normalizeOptionIds(currentSelected).join('')
-                    : '未作答'}
-                </b>
-                {shuffleOptions && currentSelected.length > 0 && (
-                  <small className="origAnsHint">（原卷 {normalizeOptionIds(currentSelected).join('')}）</small>
-                )}
-              </span>
-            </div>
+                        )
+                      : settledCorrectLabel}
+                  </b>
+                  {shuffleOptions && <small className="origAnsHint">（原卷 {settledCorrectLabel}）</small>}
+                  {hasErrataDiff && (
+                    <small className="origAnsHint">
+                      （题库勘误：
+                      {shuffleOptions
+                        ? `${formatDisplayedCorrectAnswer(
+                            currentQuestion.correctOptionIds,
+                            currentQuestion.acceptedAnswerSets,
+                            displayedOptions,
+                          )} / 原卷 ${packCorrectLabel}`
+                        : packCorrectLabel}
+                      ）
+                    </small>
+                  )}
+                </span>
+                <span>
+                  你的作答
+                  <b className={`ansPill ${currentScore.outcome}`}>
+                    {currentSelected.length > 0
+                      ? shuffleOptions
+                        ? formatDisplayedAnswerIds(currentSelected, displayedOptions)
+                        : normalizeOptionIds(currentSelected).join('')
+                      : '未作答'}
+                  </b>
+                  {shuffleOptions && currentSelected.length > 0 && (
+                    <small className="origAnsHint">（原卷 {normalizeOptionIds(currentSelected).join('')}）</small>
+                  )}
+                </span>
+              </div>
+            )}
           </div>
         </div>
         <div className="resultBannerActions">
@@ -179,13 +218,41 @@ export function ResultExplanationPanel({
         </div>
       </div>
 
+      {isSubjective && onUpdateSubjectiveGrade && (
+        <div className="explanationBody rubricBodyWrap">
+          <SubjectiveRubricPanel
+            question={currentQuestion}
+            rubricScores={subjRubricScores}
+            manualScoreOverride={subjOverride}
+            gradingStatus={subjStatus}
+            aiComment={subjAiComment}
+            onUpdateGrade={onUpdateSubjectiveGrade}
+            onOpenAiImport={onOpenAiImport}
+            onCopyGradingPrompt={onCopyGradingPrompt}
+          />
+        </div>
+      )}
+
       <div className="explanationBody">
-        <div className="explanationHeading">参考解析</div>
-        <ExplanationText
-          text={currentQuestion.explanation.trim() || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
-          imagePaths={currentQuestion.explanationImagePaths}
-          imageAltTexts={currentQuestion.explanationImageAltTexts}
-        />
+        {isSubjective && currentQuestion.referenceAnswer?.trim() && (
+          <div className="referenceAnswerBlock">
+            <div className="explanationHeading">参考答案</div>
+            <ExplanationText text={currentQuestion.referenceAnswer.trim()} />
+          </div>
+        )}
+
+        {(!isSubjective ||
+          currentQuestion.explanation.trim() ||
+          (currentQuestion.explanationImagePaths?.length ?? 0) > 0) && (
+          <>
+            <div className="explanationHeading">{isSubjective ? '规范依据与拓展解析' : '参考解析'}</div>
+            <ExplanationText
+              text={currentQuestion.explanation.trim() || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
+              imagePaths={currentQuestion.explanationImagePaths}
+              imageAltTexts={currentQuestion.explanationImageAltTexts}
+            />
+          </>
+        )}
 
         {linkedKps.length > 0 && (
           <>

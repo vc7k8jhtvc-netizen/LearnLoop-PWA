@@ -10,6 +10,7 @@ import { QuestionGridPanel } from './QuestionGridPanel'
 export function PracticeSidePane() {
   const {
     questions,
+    caseMaterialsById,
     currentIndex,
     currentQuestion,
     answeredCount,
@@ -58,6 +59,7 @@ export function PracticeSidePane() {
         <div className="sidePaneGridScroll">
           <QuestionGridPanel
             questions={questions}
+            caseMaterialsById={caseMaterialsById}
             currentIndex={currentIndex}
             currentQuestionId={currentQuestionId}
             noteDraft={noteDraft}

@@ -1,6 +1,10 @@
 import type { ManifestSubject, PackManifest, SubjectLecturePack, SubjectPack } from '../types'
 import { normalizeAcceptedAnswerSets } from './scoring'
-import { isSafeRelativeDataPath as isSafeRelativePackPath } from './dataContract.mjs'
+import {
+  isSafeRelativeDataPath as isSafeRelativePackPath,
+  isValidHalfStepScore,
+  isValidQuestionType,
+} from './dataContract.mjs'
 
 const DATA_CACHE_PREFIX = 'learnloop-pwa-data-'
 const packCache = new Map<string, SubjectPack>()
@@ -82,6 +86,14 @@ export function validateManifest(raw: unknown): PackManifest {
         isSafeRelativePackPath(sub.file) &&
         typeof sub.sha === 'string' &&
         validLecture &&
+        (sub.examConfig === undefined ||
+          (sub.examConfig &&
+            typeof sub.examConfig === 'object' &&
+            typeof sub.examConfig.fullScore === 'number' &&
+            sub.examConfig.fullScore > 0 &&
+            typeof sub.examConfig.durationSec === 'number' &&
+            sub.examConfig.durationSec > 0 &&
+            typeof sub.examConfig.paperSummary === 'string')) &&
         typeof sub.questionCount === 'number' &&
         typeof sub.eligibleCount === 'number' &&
         typeof sub.kpCount === 'number' &&
@@ -116,19 +128,51 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
     )
   }
 
+  const caseMaterialIds = new Set<string>()
+  if (pack.caseMaterials !== undefined) {
+    assertCondition(Array.isArray(pack.caseMaterials), '题库包 caseMaterials 格式无效')
+    for (const cm of pack.caseMaterials) {
+      const validCmImages =
+        cm?.imagePaths === undefined ||
+        (Array.isArray(cm.imagePaths) &&
+          cm.imagePaths.every((img) => typeof img === 'string' && isSafeRelativePackPath(img)))
+      assertCondition(
+        cm &&
+          typeof cm.id === 'string' &&
+          cm.id.trim().length > 0 &&
+          !caseMaterialIds.has(cm.id) &&
+          typeof cm.year === 'string' &&
+          typeof cm.caseNo === 'number' &&
+          (cm.kind === 'objective' || cm.kind === 'subjective') &&
+          typeof cm.title === 'string' &&
+          cm.title.trim().length > 0 &&
+          typeof cm.content === 'string' &&
+          cm.content.trim().length > 0 &&
+          validCmImages,
+        `题库包存在无效案例背景（id=${String((cm as { id?: unknown } | undefined)?.id ?? '未知')}）`,
+      )
+      caseMaterialIds.add(cm.id)
+    }
+  }
+
   let eligibleCount = 0
   for (const q of pack.questions) {
-    const validOptions =
-      Array.isArray(q?.options) &&
-      q.options.length > 0 &&
-      q.options.every(
-        (opt) =>
-          opt &&
-          typeof opt.id === 'string' &&
-          opt.id.trim().length > 0 &&
-          typeof opt.text === 'string' &&
-          (opt.imagePath === undefined || (typeof opt.imagePath === 'string' && isSafeRelativePackPath(opt.imagePath))),
-      )
+    const isShortAnswer = q?.type === 'short_answer'
+    const validCaseRef = q?.caseId === undefined || (typeof q.caseId === 'string' && caseMaterialIds.has(q.caseId))
+    const validMaxScore = q?.maxScore === undefined || (isValidHalfStepScore(q.maxScore) && q.maxScore > 0)
+    const validOptions = isShortAnswer
+      ? Array.isArray(q?.options) && q.options.length === 0
+      : Array.isArray(q?.options) &&
+        q.options.length > 0 &&
+        q.options.every(
+          (opt) =>
+            opt &&
+            typeof opt.id === 'string' &&
+            opt.id.trim().length > 0 &&
+            typeof opt.text === 'string' &&
+            (opt.imagePath === undefined ||
+              (typeof opt.imagePath === 'string' && isSafeRelativePackPath(opt.imagePath))),
+        )
     const validStemImages =
       q?.imagePaths === undefined ||
       (Array.isArray(q.imagePaths) && q.imagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
@@ -137,23 +181,46 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
       (Array.isArray(q.explanationImagePaths) &&
         q.explanationImagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
     const optionIds = validOptions ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase())) : null
-    const hasUniqueOptionIds = Boolean(optionIds && optionIds.size === q.options.length)
+    const hasUniqueOptionIds = isShortAnswer || Boolean(optionIds && optionIds.size === q.options.length)
     const normalizedCorrectIds =
       Array.isArray(q?.correctOptionIds) &&
       q.correctOptionIds.every((cid) => typeof cid === 'string' && Boolean(optionIds?.has(cid.trim().toUpperCase())))
         ? q.correctOptionIds.map((cid) => cid.trim().toUpperCase())
         : null
     const uniqueCorrectIds = normalizedCorrectIds ? new Set(normalizedCorrectIds) : null
-    const validCorrectIds = Boolean(
-      normalizedCorrectIds &&
-      uniqueCorrectIds &&
-      normalizedCorrectIds.length > 0 &&
-      uniqueCorrectIds.size === normalizedCorrectIds.length &&
-      ((q?.type === 'single_choice' && normalizedCorrectIds.length === 1) ||
-        (q?.type === 'multiple_choice' &&
-          normalizedCorrectIds.length >= 2 &&
-          normalizedCorrectIds.length <= (q?.options?.length ?? 0))),
-    )
+    const validCorrectIds = isShortAnswer
+      ? Array.isArray(q?.correctOptionIds) && q.correctOptionIds.length === 0
+      : Boolean(
+          normalizedCorrectIds &&
+          uniqueCorrectIds &&
+          normalizedCorrectIds.length > 0 &&
+          uniqueCorrectIds.size === normalizedCorrectIds.length &&
+          ((q?.type === 'single_choice' && normalizedCorrectIds.length === 1) ||
+            (q?.type === 'multiple_choice' &&
+              normalizedCorrectIds.length >= 2 &&
+              normalizedCorrectIds.length <= (q?.options?.length ?? 0)) ||
+            (q?.type === 'indefinite_choice' &&
+              normalizedCorrectIds.length >= 1 &&
+              normalizedCorrectIds.length <= (q?.options?.length ?? 0))),
+        )
+    const validRubric =
+      !isShortAnswer ||
+      (typeof q?.referenceAnswer === 'string' &&
+        q.referenceAnswer.trim().length > 0 &&
+        isValidHalfStepScore(q?.maxScore) &&
+        (q.maxScore as number) > 0 &&
+        Array.isArray(q?.rubric) &&
+        q.rubric.length > 0 &&
+        q.rubric.every(
+          (r) =>
+            r &&
+            typeof r.id === 'string' &&
+            r.id.trim().length > 0 &&
+            typeof r.text === 'string' &&
+            r.text.trim().length > 0 &&
+            isValidHalfStepScore(r.score) &&
+            r.score > 0,
+        ))
     assertCondition(
       q &&
         typeof q.id === 'number' &&
@@ -161,15 +228,18 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         typeof q.questionNo === 'number' &&
         typeof q.year === 'string' &&
         typeof q.sourceLabel === 'string' &&
-        (q.type === 'single_choice' || q.type === 'multiple_choice') &&
+        isValidQuestionType(q.type) &&
         typeof q.stem === 'string' &&
         q.stem.trim().length > 0 &&
         typeof q.explanation === 'string' &&
+        validCaseRef &&
+        validMaxScore &&
         validOptions &&
         hasUniqueOptionIds &&
         validStemImages &&
         validExplanationImages &&
         validCorrectIds &&
+        validRubric &&
         Array.isArray(q.kpIds),
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
     )

@@ -7,6 +7,25 @@ export function isSafeRelativeDataPath(file) {
     .every((part) => part !== '' && part !== '.' && part !== '..')
 }
 
+export const VALID_QUESTION_TYPES = new Set(['single_choice', 'multiple_choice', 'indefinite_choice', 'short_answer'])
+
+export function isValidQuestionType(type) {
+  return VALID_QUESTION_TYPES.has(type)
+}
+
 export function isAnswerSetSizeValid(type, size) {
-  return type === 'single_choice' ? size === 1 : type === 'multiple_choice' && size >= 2
+  if (type === 'single_choice') return size === 1
+  if (type === 'multiple_choice') return size >= 2
+  if (type === 'indefinite_choice') return size >= 1
+  if (type === 'short_answer') return size === 0
+  return false
+}
+
+export function isValidHalfStepScore(value) {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    Math.abs(value * 2 - Math.round(value * 2)) < 1e-6
+  )
 }

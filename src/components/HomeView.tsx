@@ -272,11 +272,16 @@ export function HomeView({
     scopeTabRefs.current[nextTab]?.focus()
   }
 
-  function startAnnualPaper(year: string, mode: 'all' | 'multi' | 'unseen' | 'wrong' = 'all') {
+  function startAnnualPaper(
+    year: string,
+    mode: 'all' | 'multi' | 'objective_cases' | 'subjective_cases' | 'unseen' | 'wrong' = 'all',
+  ) {
     if (!pack) return
     const qs = eligibleQuestions.filter((q) => {
       if (q.year !== year) return false
       if (mode === 'multi') return q.type === 'multiple_choice'
+      if (mode === 'objective_cases') return q.type === 'indefinite_choice'
+      if (mode === 'subjective_cases') return q.type === 'short_answer'
       if (mode === 'unseen') {
         const st = stats.get(q.canonicalId)
         return !st || st.attemptCount === 0
@@ -294,6 +299,8 @@ export function HomeView({
     const titleMap = {
       all: `${year}年真题整卷`,
       multi: `${year}年真题 · 多选题`,
+      objective_cases: `${year}年真题 · 客观案例`,
+      subjective_cases: `${year}年真题 · 主观案例`,
       unseen: `${year}年真题 · 未做题`,
       wrong: `${year}年真题 · 错题`,
     }
@@ -309,23 +316,35 @@ export function HomeView({
 
   function startMockExam(strategy: 'balanced' | 'weak_first') {
     if (!pack) return
+    const policy = pack.examConfig?.mockPolicy
     const picked = buildMockExamQuestions(eligibleQuestions, stats, {
       strategy,
+      policy,
       seed: `${pack.subject.code}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
     })
     if (picked.length === 0) {
       onNotify('暂无足够题目组成仿真模考', 'error')
       return
     }
-    const singleCount = picked.filter((q) => q.type === 'single_choice').length
-    const multiCount = picked.filter((q) => q.type === 'multiple_choice').length
+    const isCaseExam =
+      policy === 'case_3_3' || picked.some((q) => q.type === 'short_answer' || q.type === 'indefinite_choice')
     const strategyLabel = strategy === 'weak_first' ? '薄弱优先' : '均衡随机'
+    let subtitle: string
+    if (isCaseExam) {
+      const objCaseIds = new Set(picked.filter((q) => q.type !== 'short_answer' && q.caseId).map((q) => q.caseId))
+      const subjCaseIds = new Set(picked.filter((q) => q.type === 'short_answer' && q.caseId).map((q) => q.caseId))
+      subtitle = `${pack.subject.shortName} · ${objCaseIds.size}客观+${subjCaseIds.size}主观案例（${picked.length}小题）`
+    } else {
+      const singleCount = picked.filter((q) => q.type === 'single_choice').length
+      const multiCount = picked.filter((q) => q.type === 'multiple_choice').length
+      subtitle = `${pack.subject.shortName} · ${singleCount}单+${multiCount}多`
+    }
     onStartRun({
       subjectCode: pack.subject.code,
       title: `跨年仿真模考 · ${strategyLabel}`,
-      subtitle: `${pack.subject.shortName} · ${singleCount}单+${multiCount}多`,
+      subtitle,
       scopeKind: 'mock',
-      timerLimitSec: 9000,
+      timerLimitSec: pack.examConfig?.durationSec ?? 9000,
       questionIds: picked.map((q) => q.id),
     })
   }
@@ -408,6 +427,7 @@ export function HomeView({
       runTitle,
       entries,
       kpById,
+      caseMaterials: resolvedPack.caseMaterials,
       template: opts?.template ?? progress.promptTemplate?.text,
       scopeLabel,
     })
@@ -472,7 +492,7 @@ export function HomeView({
 
     const header = (opts?.template ?? progress.promptTemplate?.text ?? '').trim()
     const basePrompt = buildReviewPrompt({
-      subjectName: '技术实务 + 综合能力联查',
+      subjectName: Array.from(new Set(batch.map((h) => h.subjectShortName))).join(' + ') + '联查',
       runTitle,
       entries: [],
       kpById: new Map(),

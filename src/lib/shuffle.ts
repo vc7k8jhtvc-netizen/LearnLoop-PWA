@@ -1,4 +1,4 @@
-import type { QuestionOption } from '../types'
+import type { Question, QuestionOption } from '../types'
 
 export const DISPLAY_OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const
 
@@ -41,6 +41,39 @@ export function shuffleWithSeed<T>(items: readonly T[], seed: string): T[] {
     copy[j] = tmp
   }
   return copy
+}
+
+/**
+ * Shuffles question IDs while keeping questions sharing the same `caseId`
+ * grouped together and preserving their internal sequential order.
+ * Questions without `caseId` act as singleton groups (identical to `shuffleWithSeed`).
+ */
+export function shuffleQuestionsPreservingCases(
+  questionIds: readonly number[],
+  qById: ReadonlyMap<number, Pick<Question, 'id' | 'caseId'>>,
+  seed: string,
+): number[] {
+  if (questionIds.length <= 1) return [...questionIds]
+  const hasAnyCase = questionIds.some((id) => Boolean(qById.get(id)?.caseId))
+  if (!hasAnyCase) return shuffleWithSeed(questionIds, seed)
+
+  const groups: number[][] = []
+  const groupIndexByCase = new Map<string, number>()
+  for (const id of questionIds) {
+    const caseId = qById.get(id)?.caseId
+    if (caseId) {
+      const existingIdx = groupIndexByCase.get(caseId)
+      if (existingIdx !== undefined) {
+        groups[existingIdx].push(id)
+      } else {
+        groupIndexByCase.set(caseId, groups.length)
+        groups.push([id])
+      }
+    } else {
+      groups.push([id])
+    }
+  }
+  return shuffleWithSeed(groups, seed).flat()
 }
 
 /**

@@ -11,6 +11,7 @@ import { QuestionGridPanel } from './QuestionGridPanel'
 export function PracticeMobileDockAndDrawer() {
   const {
     questions,
+    caseMaterialsById,
     currentIndex,
     currentQuestion,
     answeredCount,
@@ -134,6 +135,7 @@ export function PracticeMobileDockAndDrawer() {
             <div className="drawerBody">
               <QuestionGridPanel
                 questions={questions}
+                caseMaterialsById={caseMaterialsById}
                 currentIndex={currentIndex}
                 currentQuestionId={currentQuestionId}
                 noteDraft={noteDraft}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { getQuestionTypeLabel, isDraftAnswered, isSubjectiveQuestion } from '../../lib/scoring'
 import { buildDisplayedOptions, formatDisplayedAnswerIds } from '../../lib/shuffle'
 import { FlagIcon, XIcon } from '../Icons'
 import { usePracticeContext } from './PracticeContext'
@@ -50,23 +51,37 @@ export function SubmitSummaryModal() {
       const draft = activeRun.drafts[question.id]
       const selected = draft?.selected ?? []
       const note = question.id === currentQuestionId ? noteDraft : (draft?.note ?? '')
-      const displayed = buildDisplayedOptions(
-        question.options,
-        activeRun.shuffleOptions ? `${activeRun.id}:${question.id}` : undefined,
-      )
+      const isSubj = isSubjectiveQuestion(question)
+      const answered = isDraftAnswered(question, draft)
+      let answerLabel = ''
+      if (isSubj) {
+        const textLen = Array.from((draft?.textAnswer ?? '').trim()).length
+        if (draft?.gradingStatus === 'self' || draft?.gradingStatus === 'ai_assisted') {
+          answerLabel = textLen > 0 ? `已填 ${textLen} 字 · 已自评` : '已自评'
+        } else if (textLen > 0) {
+          answerLabel = `已填 ${textLen} 字（交卷后待自评）`
+        }
+      } else if (selected.length > 0) {
+        const displayed = buildDisplayedOptions(
+          question.options,
+          activeRun.shuffleOptions ? `${activeRun.id}:${question.id}` : undefined,
+        )
+        answerLabel = formatDisplayedAnswerIds(selected, displayed)
+      }
       return {
         index,
         question,
         selected,
         note,
+        answered,
         flagged: Boolean(draft?.flagged),
-        answerLabel: selected.length > 0 ? formatDisplayedAnswerIds(selected, displayed) : '',
+        answerLabel,
       }
     })
   }, [isModalActive, activeRun, questions, currentQuestionId, noteDraft])
 
   const filteredEntries = useMemo(() => {
-    if (summaryFilter === 'unanswered') return summaryEntries.filter((e) => !e.answerLabel)
+    if (summaryFilter === 'unanswered') return summaryEntries.filter((e) => !e.answered)
     if (summaryFilter === 'flagged') return summaryEntries.filter((e) => e.flagged)
     return summaryEntries
   }, [summaryEntries, summaryFilter])
@@ -110,6 +125,9 @@ export function SubmitSummaryModal() {
               {unansweredCount > 0
                 ? `还有 ${unansweredCount} 题留空，交卷后将按跳过计分。请先核对题号、存疑题和笔记。`
                 : '全部题目均已作答。交卷后将固定本轮成绩与作答（交卷后仍可继续补充笔记）。'}
+              {questions.some((q) => q.type === 'short_answer') &&
+                activeRun?.mode === 'exam' &&
+                ' 本轮含主观简答题，交卷后将进入「待自评」状态，可对照评分要点或粘贴 AI 评分 JSON 补齐总分。'}
             </p>
 
             {missingQuestionCount > 0 && (
@@ -184,9 +202,7 @@ export function SubmitSummaryModal() {
                     <span className="summaryItemNo">{entry.index + 1}</span>
                     <span className="summaryItemMain">
                       <span className="summaryItemTop">
-                        <span className="summaryType">
-                          {entry.question.type === 'multiple_choice' ? '多选' : '单选'}
-                        </span>
+                        <span className="summaryType">{getQuestionTypeLabel(entry.question.type, true)}</span>
                         <span className={`summaryStatus${entry.answerLabel ? ' answered' : ''}`}>
                           {entry.answerLabel ? '已答' : '留空'}
                         </span>

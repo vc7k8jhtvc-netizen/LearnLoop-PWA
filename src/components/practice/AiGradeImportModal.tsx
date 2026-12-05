@@ -1,0 +1,247 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { buildAiGradingSchemaSnippet, parseAiGradePayload, type ParsedAiGradeItem } from '../../lib/aiGradeImport'
+import { copyTextToClipboard } from '../../lib/prompt'
+import type { Question } from '../../types'
+import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
+
+interface AiGradeImportModalProps {
+  open: boolean
+  questions: readonly Question[]
+  currentScoreByQid: ReadonlyMap<number, { earnedScore?: number; gradingStatus?: string }>
+  triggerEl: HTMLElement | null
+  onClose: () => void
+  onApply: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
+  onCopyGradingPrompt?: () => void
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+function formatNum(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}
+
+/**
+ * Focus-trapped dialog allowing learners to paste external AI grading JSON
+ * (raw JSON, Markdown ```json block, or JSON embedded inside prose),
+ * preview parsed scores/warnings, and backfill subjective grades offline.
+ */
+export function AiGradeImportModal({
+  open,
+  questions,
+  currentScoreByQid,
+  triggerEl,
+  onClose,
+  onApply,
+  onCopyGradingPrompt,
+  onNotify,
+}: AiGradeImportModalProps) {
+  const [rawText, setRawText] = useState('')
+  const [appendCommentToNote, setAppendCommentToNote] = useState(false)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+
+  useEffect(() => {
+    if (!open) {
+      setRawText('')
+      setAppendCommentToNote(false)
+    }
+  }, [open])
+
+  useFocusTrap({
+    active: open,
+    containerRef: dialogRef,
+    initialFocusRef: textareaRef,
+    triggerEl,
+    onEscape: onClose,
+  })
+
+  const parseResult = useMemo(() => {
+    if (!open || !rawText.trim()) return null
+    return parseAiGradePayload(rawText, questions)
+  }, [open, rawText, questions])
+
+  const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
+
+  const canConfirm = Boolean(parseResult && parseResult.errors.length === 0 && parseResult.items.length > 0)
+
+  async function handleCopySchema() {
+    const snippet = buildAiGradingSchemaSnippet(questions)
+    const ok = await copyTextToClipboard(snippet)
+    onNotify(ok ? '已复制 JSON 示例模板' : '复制失败，请检查剪贴板权限', ok ? 'success' : 'error')
+  }
+
+  if (!open) return null
+
+  return (
+    <div
+      className="summaryBackdrop aiImportBackdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <section
+        ref={dialogRef}
+        className="summarySheet aiImportSheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-grade-import-title"
+        aria-describedby="ai-grade-import-desc"
+      >
+        <div className="summaryContent">
+          <header className="summaryHead">
+            <div className="summaryHeadTop">
+              <div>
+                <span className="summaryEyebrow">离线一键回填</span>
+                <h2 id="ai-grade-import-title">导入 AI 主观题评分 JSON</h2>
+              </div>
+              <button type="button" className="iconToolBtn sm" aria-label="关闭 AI 评分导入弹窗" onClick={onClose}>
+                <XIcon size={16} />
+              </button>
+            </div>
+            <p id="ai-grade-import-desc" className="summaryIntro">
+              可直接粘贴外部 AI（ChatGPT / Gemini / Claude / DeepSeek 等）的完整回复，系统会自动提取其中的{' '}
+              <code>```json</code> 代码块并校验要点分值（当前练习含 {subjectiveCount} 道主观题）。
+            </p>
+            <div className="aiImportHelperRow">
+              {onCopyGradingPrompt && (
+                <button type="button" className="btn sm soft" onClick={onCopyGradingPrompt}>
+                  <SparklesIcon size={13} />
+                  <span>复制本轮判分 Prompt</span>
+                </button>
+              )}
+              <button type="button" className="btn sm ghost" onClick={() => void handleCopySchema()}>
+                复制 JSON 格式示例
+              </button>
+            </div>
+          </header>
+
+          <div className="summaryBody aiImportBody">
+            <label htmlFor="ai-grade-json-input" className="srOnly">
+              粘贴 AI 返回的评分 JSON 内容
+            </label>
+            <textarea
+              ref={textareaRef}
+              id="ai-grade-json-input"
+              className="aiImportTextarea"
+              rows={7}
+              value={rawText}
+              placeholder={
+                '粘贴 AI 回复全文或 JSON，例如：\n{"grades":[{"questionId":910025,"rubricScores":{"r1":1,"r2":0.5},"comment":"要点1准确"}]}'
+              }
+              onInput={(e) => setRawText((e.target as HTMLTextAreaElement).value)}
+            />
+
+            <label className="aiImportCheckboxRow">
+              <input
+                type="checkbox"
+                checked={appendCommentToNote}
+                onChange={(e) => setAppendCommentToNote((e.target as HTMLInputElement).checked)}
+              />
+              <span>同时将 AI 评语追加到题目复盘笔记中</span>
+            </label>
+
+            <div className="aiImportFeedback" aria-live="polite">
+              {parseResult && parseResult.errors.length > 0 && (
+                <div className="aiImportAlert error" role="alert">
+                  <div className="aiImportAlertHead">
+                    <AlertTriangleIcon size={15} />
+                    <strong>发现 {parseResult.errors.length} 处错误，已阻止回填</strong>
+                  </div>
+                  <ul>
+                    {parseResult.errors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {parseResult && parseResult.warnings.length > 0 && (
+                <div className="aiImportAlert warn" role="status">
+                  <div className="aiImportAlertHead">
+                    <AlertTriangleIcon size={15} />
+                    <strong>提示</strong>
+                  </div>
+                  <ul>
+                    {parseResult.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {parseResult && parseResult.items.length > 0 && (
+                <div className="aiImportPreviewWrap">
+                  <div className="aiImportPreviewHead">
+                    <CheckCircleIcon size={15} />
+                    <strong>可回填 {parseResult.items.length} 道主观题预览</strong>
+                  </div>
+                  <div className="aiImportTableScroll">
+                    <table className="aiImportTable">
+                      <thead>
+                        <tr>
+                          <th>题号</th>
+                          <th>当前得分</th>
+                          <th>回填后</th>
+                          <th>评语 / 提醒</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {parseResult.items.map((item) => {
+                          const prev = currentScoreByQid.get(item.questionId)
+                          const prevLabel =
+                            !prev || prev.gradingStatus === 'pending' || prev.earnedScore === undefined
+                              ? '待评'
+                              : `${formatNum(prev.earnedScore)} 分`
+                          return (
+                            <tr key={item.questionId}>
+                              <td>
+                                <div className="aiImportSource">{item.sourceLabel}</div>
+                                <small className="aiImportQid">#{item.questionId}</small>
+                              </td>
+                              <td>{prevLabel}</td>
+                              <td>
+                                <strong className="aiImportNewScore">
+                                  {formatNum(item.computedScore)} / {formatNum(item.maxScore)} 分
+                                </strong>
+                              </td>
+                              <td>
+                                {item.comment && <div className="aiImportComment">{item.comment}</div>}
+                                {item.warnings.map((w, idx) => (
+                                  <div key={idx} className="aiImportRowWarn">
+                                    ⚠ {w}
+                                  </div>
+                                ))}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <footer className="summaryFooter">
+          <button type="button" className="btn soft summaryBackEdit" onClick={onClose}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn primary summarySubmit"
+            disabled={!canConfirm}
+            onClick={() => {
+              if (!parseResult || !canConfirm) return
+              onApply(parseResult.items, { appendCommentToNote })
+              onClose()
+            }}
+          >
+            确认回填{parseResult && canConfirm ? `（${parseResult.items.length} 题）` : ''}
+          </button>
+        </footer>
+      </section>
+    </div>
+  )
+}

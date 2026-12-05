@@ -1,8 +1,11 @@
 import type {
   ActiveRun,
   DraftItem,
+  GradingStatus,
   MistakeAnnotation,
   QuestionNoteRecord,
+  QuestionOutcome,
+  RubricHitState,
   SettledItem,
   SettledRun,
   StarredQuestionRecord,
@@ -13,10 +16,13 @@ import {
   abandonActiveRunMarker,
   createEmptyProgress,
   getOwn,
+  hasSubjectiveProgressData,
   isSafeObjectKey,
   sanitizeImportedProgress,
   sanitizeProgressWithReport,
 } from './progressSanitize'
+import { recomputeSettledRunTotals } from './runBuilder'
+import { isSubjectiveSettledItem } from './scoring'
 
 export { type SanitizeReport, createEmptyProgress, sanitizeImportedProgress, sanitizeProgressWithReport }
 
@@ -39,11 +45,61 @@ export function stableJson(value: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(obj[k])}`).join(',')}}`
 }
 
+const GRADING_STATUS_RANK: Record<GradingStatus, number> = {
+  auto: 0,
+  pending: 1,
+  ai_assisted: 2,
+  self: 3,
+}
+
+interface SubjectiveGradeBundle {
+  gradingStatus?: GradingStatus
+  rubricScores?: Record<string, RubricHitState>
+  manualScoreOverride?: number
+  selfGradedAt?: number
+  aiComment?: string
+  earnedScore?: number
+  outcome?: QuestionOutcome
+}
+
+function compareGradeBundles(a: SubjectiveGradeBundle, b: SubjectiveGradeBundle): number {
+  const tsDiff = (a.selfGradedAt ?? -1) - (b.selfGradedAt ?? -1)
+  if (tsDiff !== 0) return tsDiff
+  const rankA = a.gradingStatus ? GRADING_STATUS_RANK[a.gradingStatus] : 0
+  const rankB = b.gradingStatus ? GRADING_STATUS_RANK[b.gradingStatus] : 0
+  if (rankA !== rankB) return rankA - rankB
+  const ovA = a.manualScoreOverride ?? -1
+  const ovB = b.manualScoreOverride ?? -1
+  if (ovA !== ovB) return ovA - ovB
+  return compareStrings(stableJson(a), stableJson(b))
+}
+
+function hasDraftGradeBundle(item: DraftItem): boolean {
+  return (
+    item.gradingStatus !== undefined ||
+    item.rubricScores !== undefined ||
+    item.manualScoreOverride !== undefined ||
+    item.selfGradedAt !== undefined ||
+    item.aiComment !== undefined
+  )
+}
+
+function cloneRubricScores(scores?: Record<string, RubricHitState>): Record<string, RubricHitState> | undefined {
+  if (!scores) return undefined
+  const keys = Object.keys(scores).filter(isSafeObjectKey).sort(compareStrings)
+  if (keys.length === 0) return undefined
+  const out: Record<string, RubricHitState> = {}
+  for (const k of keys) out[k] = scores[k]
+  return out
+}
+
 function cloneDraftItem(item: DraftItem): DraftItem {
+  const rubricScores = cloneRubricScores(item.rubricScores)
   return {
     ...item,
     selected: [...item.selected],
     excluded: [...item.excluded],
+    ...(rubricScores ? { rubricScores } : {}),
   }
 }
 
@@ -74,6 +130,7 @@ function cloneSettledRun(run: SettledRun): SettledRun {
       selected: [...item.selected],
       correctOptionIds: [...item.correctOptionIds],
       ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
+      ...(item.rubricScores ? { rubricScores: cloneRubricScores(item.rubricScores) } : {}),
       ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
     })),
   }
@@ -111,8 +168,10 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     if (star) starredQuestions[key] = { ...star }
   }
   const hasStarred = Object.keys(starredQuestions).length > 0
+  const schemaVersion: 1 | 2 =
+    progress.schemaVersion === 2 || hasSubjectiveProgressData(activeRuns, settledRuns) ? 2 : 1
   return {
-    schemaVersion: 1,
+    schemaVersion,
     updatedAt: progress.updatedAt,
     activeRuns,
     settledRuns,
@@ -163,8 +222,18 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
     secondary = primary === b ? a : b
   } else {
     const cmp = compareStrings(
-      stableJson({ selected: b.selected, excluded: b.excluded, flagged: Boolean(b.flagged) }),
-      stableJson({ selected: a.selected, excluded: a.excluded, flagged: Boolean(a.flagged) }),
+      stableJson({
+        selected: b.selected,
+        excluded: b.excluded,
+        textAnswer: b.textAnswer ?? null,
+        flagged: Boolean(b.flagged),
+      }),
+      stableJson({
+        selected: a.selected,
+        excluded: a.excluded,
+        textAnswer: a.textAnswer ?? null,
+        flagged: Boolean(a.flagged),
+      }),
     )
     primary = cmp >= 0 ? b : a
     secondary = primary === b ? a : b
@@ -183,11 +252,39 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
     winningNoteTs = noteTsA
   }
 
+  let gradeWinner: DraftItem | null = null
+  if (hasDraftGradeBundle(a) || hasDraftGradeBundle(b)) {
+    const bundleA: SubjectiveGradeBundle = {
+      gradingStatus: a.gradingStatus,
+      rubricScores: cloneRubricScores(a.rubricScores),
+      manualScoreOverride: a.manualScoreOverride,
+      selfGradedAt: a.selfGradedAt,
+      aiComment: a.aiComment,
+    }
+    const bundleB: SubjectiveGradeBundle = {
+      gradingStatus: b.gradingStatus,
+      rubricScores: cloneRubricScores(b.rubricScores),
+      manualScoreOverride: b.manualScoreOverride,
+      selfGradedAt: b.selfGradedAt,
+      aiComment: b.aiComment,
+    }
+    gradeWinner = compareGradeBundles(bundleB, bundleA) >= 0 ? b : a
+  }
+  const winningRubric = gradeWinner ? cloneRubricScores(gradeWinner.rubricScores) : undefined
+  const hasTextAnswer = primary.textAnswer !== undefined || secondary.textAnswer !== undefined
+  const winningTextAnswer = primary.textAnswer !== undefined ? primary.textAnswer : secondary.textAnswer
+
   const revealed = Boolean(primary.revealed || secondary.revealed)
   const flagged = Boolean(primary.flagged)
   return {
     selected: [...primary.selected],
     excluded: [...primary.excluded],
+    ...(hasTextAnswer && winningTextAnswer !== undefined ? { textAnswer: winningTextAnswer } : {}),
+    ...(winningRubric ? { rubricScores: winningRubric } : {}),
+    ...(gradeWinner?.manualScoreOverride !== undefined ? { manualScoreOverride: gradeWinner.manualScoreOverride } : {}),
+    ...(gradeWinner?.gradingStatus !== undefined ? { gradingStatus: gradeWinner.gradingStatus } : {}),
+    ...(gradeWinner?.selfGradedAt !== undefined ? { selfGradedAt: gradeWinner.selfGradedAt } : {}),
+    ...(gradeWinner?.aiComment !== undefined ? { aiComment: gradeWinner.aiComment } : {}),
     note: winningNote,
     ...(winningNoteTs > 0 || a.noteUpdatedAt !== undefined || b.noteUpdatedAt !== undefined
       ? { noteUpdatedAt: winningNoteTs }
@@ -277,6 +374,7 @@ function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
 }
 
 function settledRunImmutableKey(run: SettledRun): string {
+  const hasSubjective = run.items.some((it) => isSubjectiveSettledItem(it))
   return stableJson({
     id: run.id,
     subjectCode: run.subjectCode,
@@ -291,27 +389,45 @@ function settledRunImmutableKey(run: SettledRun): string {
     timerLimitSec: run.timerLimitSec ?? null,
     mode: run.mode,
     questionIds: run.questionIds,
-    totalScore: run.totalScore,
-    maxScore: run.maxScore,
-    correctCount: run.correctCount,
-    omissionCount: run.omissionCount,
-    wrongCount: run.wrongCount,
-    skippedCount: run.skippedCount,
+    ...(hasSubjective
+      ? { maxScore: run.maxScore }
+      : {
+          totalScore: run.totalScore,
+          maxScore: run.maxScore,
+          correctCount: run.correctCount,
+          omissionCount: run.omissionCount,
+          wrongCount: run.wrongCount,
+          skippedCount: run.skippedCount,
+        }),
     startedAt: run.startedAt,
     settledAt: run.settledAt,
-    items: run.items.map((it) => ({
-      questionId: it.questionId,
-      canonicalId: it.canonicalId,
-      selected: it.selected,
-      correctOptionIds: it.correctOptionIds,
-      acceptedAnswerSets: it.acceptedAnswerSets ?? null,
-      outcome: it.outcome,
-      earnedScore: it.earnedScore,
-      maxScore: it.maxScore,
-      note: it.note,
-      noteUpdatedAt: it.noteUpdatedAt,
-      flagged: Boolean(it.flagged),
-    })),
+    items: run.items.map((it) => {
+      if (isSubjectiveSettledItem(it)) {
+        return {
+          questionId: it.questionId,
+          canonicalId: it.canonicalId,
+          questionType: 'short_answer',
+          textAnswer: it.textAnswer ?? '',
+          maxScore: it.maxScore,
+          note: it.note,
+          noteUpdatedAt: it.noteUpdatedAt,
+          flagged: Boolean(it.flagged),
+        }
+      }
+      return {
+        questionId: it.questionId,
+        canonicalId: it.canonicalId,
+        selected: it.selected,
+        correctOptionIds: it.correctOptionIds,
+        acceptedAnswerSets: it.acceptedAnswerSets ?? null,
+        outcome: it.outcome,
+        earnedScore: it.earnedScore,
+        maxScore: it.maxScore,
+        note: it.note,
+        noteUpdatedAt: it.noteUpdatedAt,
+        flagged: Boolean(it.flagged),
+      }
+    }),
   })
 }
 
@@ -332,12 +448,48 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
       selected: [...item.selected],
       correctOptionIds: [...item.correctOptionIds],
       ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
+      ...(item.rubricScores ? { rubricScores: cloneRubricScores(item.rubricScores) } : {}),
       ...(item.reviewNote !== undefined ? { reviewNote: item.reviewNote } : {}),
       ...(item.reviewNoteUpdatedAt !== undefined ? { reviewNoteUpdatedAt: item.reviewNoteUpdatedAt } : {}),
       ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
     }
     const peer = otherByQid.get(item.questionId)
     if (!peer) return clonedItem
+
+    if (isSubjectiveSettledItem(clonedItem) && isSubjectiveSettledItem(peer)) {
+      const curBundle: SubjectiveGradeBundle = {
+        gradingStatus: clonedItem.gradingStatus ?? 'pending',
+        rubricScores: cloneRubricScores(clonedItem.rubricScores),
+        manualScoreOverride: clonedItem.manualScoreOverride,
+        selfGradedAt: clonedItem.selfGradedAt,
+        aiComment: clonedItem.aiComment,
+        earnedScore: clonedItem.earnedScore,
+        outcome: clonedItem.outcome,
+      }
+      const peerBundle: SubjectiveGradeBundle = {
+        gradingStatus: peer.gradingStatus ?? 'pending',
+        rubricScores: cloneRubricScores(peer.rubricScores),
+        manualScoreOverride: peer.manualScoreOverride,
+        selfGradedAt: peer.selfGradedAt,
+        aiComment: peer.aiComment,
+        earnedScore: peer.earnedScore,
+        outcome: peer.outcome,
+      }
+      if (compareGradeBundles(peerBundle, curBundle) > 0) {
+        clonedItem.gradingStatus = peer.gradingStatus ?? 'pending'
+        const nextRubric = cloneRubricScores(peer.rubricScores)
+        if (nextRubric) clonedItem.rubricScores = nextRubric
+        else delete clonedItem.rubricScores
+        if (peer.manualScoreOverride !== undefined) clonedItem.manualScoreOverride = peer.manualScoreOverride
+        else delete clonedItem.manualScoreOverride
+        if (peer.selfGradedAt !== undefined) clonedItem.selfGradedAt = peer.selfGradedAt
+        else delete clonedItem.selfGradedAt
+        if (peer.aiComment !== undefined) clonedItem.aiComment = peer.aiComment
+        else delete clonedItem.aiComment
+        clonedItem.earnedScore = peer.earnedScore
+        clonedItem.outcome = peer.outcome
+      }
+    }
 
     if ((peer.reviewNoteUpdatedAt ?? 0) > (clonedItem.reviewNoteUpdatedAt ?? 0)) {
       clonedItem.reviewNote = peer.reviewNote ?? ''
@@ -367,12 +519,31 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
     }
     return clonedItem
   })
-  return {
+  const hasSubjective = mergedItems.some((it) => isSubjectiveSettledItem(it))
+  if (!hasSubjective) {
+    return {
+      ...base,
+      questionIds: [...base.questionIds],
+      items: mergedItems,
+      updatedAt: Math.max(a.updatedAt, b.updatedAt),
+    }
+  }
+  const totals = recomputeSettledRunTotals(mergedItems)
+  const mergedRun: SettledRun = {
     ...base,
     questionIds: [...base.questionIds],
     items: mergedItems,
+    totalScore: totals.totalScore,
+    maxScore: totals.maxScore,
+    correctCount: totals.correctCount,
+    omissionCount: totals.omissionCount,
+    wrongCount: totals.wrongCount,
+    skippedCount: totals.skippedCount,
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   }
+  if (totals.pendingCount > 0) mergedRun.pendingCount = totals.pendingCount
+  else delete mergedRun.pendingCount
+  return mergedRun
 }
 
 function mergeStarredQuestion(
@@ -739,7 +910,7 @@ function clearProgressRecordsInternal(
   const hasStarred = Object.keys(starredQuestions).length > 0
   return {
     progress: {
-      schemaVersion: 1,
+      schemaVersion: progress.schemaVersion === 2 || hasSubjectiveProgressData(activeRuns, settledRuns) ? 2 : 1,
       updatedAt: Math.max(progress.updatedAt || 0, effectiveNow),
       activeRuns,
       settledRuns,
@@ -896,8 +1067,12 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     promptTemplate = { ...(aTpl ?? bTpl)! }
   }
 
+  const schemaVersion: 1 | 2 =
+    local.schemaVersion === 2 || remote.schemaVersion === 2 || hasSubjectiveProgressData(activeRuns, settledRuns)
+      ? 2
+      : 1
   return {
-    schemaVersion: 1,
+    schemaVersion,
     updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
     activeRuns,
     settledRuns,

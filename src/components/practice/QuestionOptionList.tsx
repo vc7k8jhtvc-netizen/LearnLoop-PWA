@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { OptionTap } from '../../hooks/useProgressActions'
 import type { DisplayedOption } from '../../lib/shuffle'
 import type { Question } from '../../types'
-import { selectAnswerSetForReview } from '../../lib/scoring'
+import { isMultiSelectQuestionType, selectAnswerSetForReview } from '../../lib/scoring'
 import { ImageLightbox } from '../ImageLightbox'
 import { CheckIcon, XIcon } from '../Icons'
 
@@ -24,7 +24,7 @@ interface Props {
 }
 
 /**
- * Interactive option list supporting single/multiple selection, 300ms double-tap
+ * Interactive option list supporting single/multiple/indefinite selection, 300ms double-tap
  * & context-menu exclusion, answer reveal styling, and option image zoom lightbox.
  */
 export function QuestionOptionList({
@@ -71,6 +71,10 @@ export function QuestionOptionList({
     [questionType, selected, effectiveCorrectOptionIds, effectiveAcceptedAnswerSets],
   )
 
+  if (questionType === 'short_answer') {
+    return null
+  }
+
   function getOptionStateClass(optId: string): string {
     const isChosen = selected.includes(optId)
     if (!isRevealed) {
@@ -108,7 +112,7 @@ export function QuestionOptionList({
       return <span className="optExcludedPill">已排除</span>
     }
     if (stateCls === 'missedCorrect') {
-      return <span className="optMissedPill">{questionType === 'multiple_choice' ? '漏选' : '正解'}</span>
+      return <span className="optMissedPill">{isMultiSelectQuestionType(questionType) ? '漏选' : '正解'}</span>
     }
     return null
   }

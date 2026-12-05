@@ -20,6 +20,7 @@ export interface UsePracticeShortcutsOptions {
   hasActiveRun: boolean
   isStudyMode: boolean
   isRevealed: boolean
+  isSubjective?: boolean
   hasCurrentQuestion: boolean
   currentIndex: number
   questionsLength: number
@@ -35,7 +36,8 @@ export interface UsePracticeShortcutsOptions {
 
 /**
  * Registers desktop keyboard shortcuts during a practice session while ignoring
- * IME composition, form inputs, interactive elements on Enter, and open dialogs.
+ * IME composition, form inputs (except Ctrl/Cmd+Enter inside subjective answer box),
+ * interactive elements on Enter, and open dialogs.
  */
 export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void {
   const optionsRef = useRef(options)
@@ -48,6 +50,23 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
       if (opts.blocked) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const target = e.target as HTMLElement | null
+
+      // Allow Ctrl/Cmd+Enter inside the subjective answer textarea to reveal answer in study mode
+      if (
+        target &&
+        target.tagName === 'TEXTAREA' &&
+        target.dataset.subjectiveAnswer === 'true' &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        e.key === 'Enter'
+      ) {
+        if (opts.isSubjective && opts.isStudyMode && !opts.isSettled && opts.hasActiveRun && !opts.isRevealed) {
+          e.preventDefault()
+          opts.onCheckStudyAnswer()
+        }
+        return
+      }
+
       if (
         target &&
         (target.tagName === 'TEXTAREA' ||
@@ -83,7 +102,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
           return
         }
         e.preventDefault()
-        if (opts.isStudyMode && !opts.isRevealed && opts.hasSelected) {
+        if (opts.isStudyMode && !opts.isRevealed && (opts.hasSelected || opts.isSubjective)) {
           opts.onCheckStudyAnswer()
         } else if (opts.currentIndex < opts.questionsLength - 1) {
           opts.onGoToIndex(opts.currentIndex + 1)
@@ -93,7 +112,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
 
       if (opts.disableCharacterShortcuts) return
       if (e.shiftKey) {
-        if (!opts.isTimedRun && !opts.isRevealed && opts.hasCurrentQuestion) {
+        if (!opts.isTimedRun && !opts.isRevealed && opts.hasCurrentQuestion && !opts.isSubjective) {
           const match = opts.displayedOptions.find((d) => d.displayLetter === e.key.toUpperCase())
           if (match) {
             e.preventDefault()
@@ -108,7 +127,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         return
       }
 
-      if (!opts.isRevealed && opts.hasCurrentQuestion) {
+      if (!opts.isRevealed && opts.hasCurrentQuestion && !opts.isSubjective) {
         const keyUpper = e.key.toUpperCase()
         const digitIdx = ['1', '2', '3', '4', '5'].indexOf(keyUpper)
         const match =

@@ -1,12 +1,14 @@
 import { createContext, type RefObject } from 'preact'
 import { useContext, type MutableRef } from 'preact/hooks'
-import type { OptionTap } from '../../hooks/useProgressActions'
+import type { OptionTap, SubjectiveGradeUpdate } from '../../hooks/useProgressActions'
 import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
 import type { SyncVisualMeta } from '../../lib/autoSync'
 import type { DisplayedOption } from '../../lib/shuffle'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
+  CaseMaterial,
+  DraftItem,
   MistakeReason,
   Question,
   SettledItem,
@@ -24,15 +26,19 @@ export interface PracticeContextValue {
   isSettled: boolean
   isRevealed: boolean
   questions: Question[]
+  caseMaterialsById: ReadonlyMap<string, CaseMaterial>
+  activeCaseMaterial?: CaseMaterial
   missingQuestionCount: number
   currentIndex: number
   currentQuestion: Question
+  currentDraft?: DraftItem
   qStat?: CanonicalQuestionStat
   currentSettledItem?: SettledItem
   settledByQid: Map<number, SettledItem>
   displayedOptions: DisplayedOption[]
   selected: string[]
   excluded: string[]
+  textAnswer: string
   flagged: boolean
   starred: boolean
   effectiveCorrectOptionIds: string[]
@@ -40,9 +46,11 @@ export interface PracticeContextValue {
   resetTapToken: number
   answeredCount: number
   unansweredCount: number
+  pendingCount: number
   flaggedCount: number
   noteCount: number
   wrongOrSkipCount: number
+  hasSubjectiveQuestions: boolean
   progressAnswered: number
   progressPct: number
   originalSettledNote: string
@@ -84,6 +92,9 @@ export interface PracticeContextValue {
   onToggleStar: () => void
   onToggleOption: (optionId: string) => OptionTap | undefined
   onToggleExclude: (optionId: string, tap?: OptionTap) => void
+  onChangeTextAnswer: (value: string) => void
+  onUpdateSubjectiveGrade: (update: SubjectiveGradeUpdate) => void
+  onOpenAiImport: (triggerEl: HTMLElement | null) => void
   onCheckCurrentInStudyMode: () => void
   onToggleAutoAdvance?: () => void
   onGoToIndex: (index: number) => void

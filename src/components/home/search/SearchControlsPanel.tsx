@@ -25,6 +25,9 @@ interface Props {
   crossSubject: boolean
   canSearchLectures: boolean
   canCrossSearch: boolean
+  crossSubjectCount?: number
+  hasCaseMaterials?: boolean
+  availableQuestionTypes?: ReadonlySet<string>
   hasLoadedTargetLectures: boolean
   searchTokens: readonly string[]
   isQueryPending: boolean
@@ -64,6 +67,9 @@ export function SearchControlsPanel({
   crossSubject,
   canSearchLectures,
   canCrossSearch,
+  crossSubjectCount = 2,
+  hasCaseMaterials = false,
+  availableQuestionTypes,
   hasLoadedTargetLectures,
   searchTokens,
   isQueryPending,
@@ -98,7 +104,9 @@ export function SearchControlsPanel({
           placeholder={
             searchTarget === 'lectures'
               ? '搜 2026 精讲正文、规范表格或随堂例题，如：防火间距 12…'
-              : '搜题干、选项、解析或笔记，支持空格多词如：防火间距 厂房…'
+              : hasCaseMaterials
+                ? '搜案例背景、题干、选项、参考答案、解析或笔记，如：防火间距 厂房…'
+                : '搜题干、选项、解析或笔记，支持空格多词如：防火间距 厂房…'
           }
         />
         {searchQuery && (
@@ -163,7 +171,7 @@ export function SearchControlsPanel({
                 className={crossSubject ? 'active' : ''}
                 onClick={() => onChangeCrossSubject(true)}
               >
-                两科联查（实务+综合）
+                {crossSubjectCount >= 3 ? `全科联查（${crossSubjectCount}科）` : '两科联查（实务+综合）'}
               </button>
             </div>
           )}
@@ -200,18 +208,26 @@ export function SearchControlsPanel({
                   ['all', '全题型'],
                   ['single_choice', '单选'],
                   ['multiple_choice', '多选'],
+                  ['indefinite_choice', '不定项'],
+                  ['short_answer', '主观题'],
                 ] as const
-              ).map(([tKey, label]) => (
-                <button
-                  key={tKey}
-                  type="button"
-                  aria-pressed={searchType === tKey}
-                  className={searchType === tKey ? 'active' : ''}
-                  onClick={() => onChangeSearchType(tKey)}
-                >
-                  {label}
-                </button>
-              ))}
+              )
+                .filter(([tKey]) => {
+                  if (tKey === 'all') return true
+                  if (!availableQuestionTypes) return tKey === 'single_choice' || tKey === 'multiple_choice'
+                  return availableQuestionTypes.has(tKey)
+                })
+                .map(([tKey, label]) => (
+                  <button
+                    key={tKey}
+                    type="button"
+                    aria-pressed={searchType === tKey}
+                    className={searchType === tKey ? 'active' : ''}
+                    onClick={() => onChangeSearchType(tKey)}
+                  >
+                    {label}
+                  </button>
+                ))}
             </div>
           </div>
 

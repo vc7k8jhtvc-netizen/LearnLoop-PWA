@@ -6,18 +6,23 @@ import { ChevronDownIcon, PlayIcon } from '../Icons'
 interface Props {
   yearSummaries: YearSummary[]
   eligibleQuestions: Question[]
-  onStartAnnualPaper: (year: string, mode?: 'all' | 'multi' | 'unseen' | 'wrong') => void
+  onStartAnnualPaper: (
+    year: string,
+    mode?: 'all' | 'multi' | 'objective_cases' | 'subjective_cases' | 'unseen' | 'wrong',
+  ) => void
 }
 
 export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnualPaper }: Props) {
   const [expandedYear, setExpandedYear] = useState<string | null>(null)
 
-  const multiCountByYear = useMemo(() => {
-    const map = new Map<string, number>()
+  const countsByYear = useMemo(() => {
+    const map = new Map<string, { multi: number; objCase: number; subjCase: number }>()
     for (const q of eligibleQuestions) {
-      if (q.type === 'multiple_choice') {
-        map.set(q.year, (map.get(q.year) ?? 0) + 1)
-      }
+      const cur = map.get(q.year) ?? { multi: 0, objCase: 0, subjCase: 0 }
+      if (q.type === 'multiple_choice') cur.multi += 1
+      else if (q.type === 'indefinite_choice') cur.objCase += 1
+      else if (q.type === 'short_answer') cur.subjCase += 1
+      map.set(q.year, cur)
     }
     return map
   }, [eligibleQuestions])
@@ -35,8 +40,16 @@ export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnua
               ? ys.latestSubsetRun
               : null
           const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
-          const multiCount = multiCountByYear.get(ys.year) ?? 0
-          const hasSubActions = multiCount > 0 || ys.wrongLatestCount > 0 || (ys.answeredCount > 0 && unseenCount > 0)
+          const yearTypeCounts = countsByYear.get(ys.year) ?? { multi: 0, objCase: 0, subjCase: 0 }
+          const multiCount = yearTypeCounts.multi
+          const objCaseCount = yearTypeCounts.objCase
+          const subjCaseCount = yearTypeCounts.subjCase
+          const hasSubActions =
+            multiCount > 0 ||
+            objCaseCount > 0 ||
+            subjCaseCount > 0 ||
+            ys.wrongLatestCount > 0 ||
+            (ys.answeredCount > 0 && unseenCount > 0)
           const isExpanded = expandedYear === ys.year
 
           return (
@@ -106,6 +119,24 @@ export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnua
                       onClick={() => onStartAnnualPaper(ys.year, 'multi')}
                     >
                       仅多选 ({multiCount})
+                    </button>
+                  )}
+                  {objCaseCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn sm paperSubBtn multi"
+                      onClick={() => onStartAnnualPaper(ys.year, 'objective_cases')}
+                    >
+                      客观案例 ({objCaseCount})
+                    </button>
+                  )}
+                  {subjCaseCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn sm paperSubBtn subjective"
+                      onClick={() => onStartAnnualPaper(ys.year, 'subjective_cases')}
+                    >
+                      主观案例 ({subjCaseCount})
                     </button>
                   )}
                   {ys.wrongLatestCount > 0 && (

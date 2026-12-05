@@ -1,17 +1,20 @@
 import { buildSettledReviewEntry, type ReviewEntry } from '../../lib/prompt'
 import { scoreQuestion } from '../../lib/scoring'
 import { buildDisplayedOptions, type DisplayedOption } from '../../lib/shuffle'
-import type { CanonicalQuestionStat, Question, QuestionOutcome, SettledItem, SettledRun } from '../../types'
+import type { CanonicalQuestionStat, DraftItem, Question, QuestionOutcome, SettledItem, SettledRun } from '../../types'
 
-export type PracticeReviewScope = 'single' | 'wrong' | 'wrong_or_flagged' | 'all'
+export type PracticeReviewScope = 'single' | 'wrong' | 'wrong_or_flagged' | 'all' | 'subjective_grading'
 
 export interface CollectPracticeReviewParams {
   scope: PracticeReviewScope
   currentQuestion: Question
   currentIndex: number
   isSettled: boolean
+  currentDraft?: DraftItem
   currentSettledItem?: SettledItem
   settledRun?: SettledRun
+  activeDrafts?: Readonly<Record<number, DraftItem>>
+  questions?: readonly Question[]
   shuffleOptions: boolean
   displayedOptions: DisplayedOption[]
   currentSelected: string[]
@@ -27,16 +30,19 @@ export interface CollectPracticeReviewParams {
 }
 
 /**
- * Collects formatted AI review entries and scope label for single-question
- * or batch settled-run clipboard export.
+ * Collects formatted AI review entries and scope label for single-question,
+ * subjective grading, or batch settled-run clipboard export.
  */
 export function collectPracticeReviewEntries({
   scope,
   currentQuestion,
   currentIndex,
   isSettled,
+  currentDraft,
   currentSettledItem,
   settledRun,
+  activeDrafts,
+  questions,
   shuffleOptions,
   displayedOptions,
   currentSelected,
@@ -58,7 +64,7 @@ export function collectPracticeReviewEntries({
           item: currentSettledItem,
           liveReviewNote: noteDraft,
           historyStat: stats.get(currentQuestion.canonicalId),
-          ...(shuffleOptions ? { displayedOptions } : {}),
+          ...(shuffleOptions && currentQuestion.type !== 'short_answer' ? { displayedOptions } : {}),
         }),
       ]
     } else {
@@ -71,14 +77,65 @@ export function collectPracticeReviewEntries({
           outcome: score.outcome,
           earnedScore: score.earnedScore,
           maxScore: score.maxScore,
+          ...(currentDraft?.textAnswer !== undefined ? { textAnswer: currentDraft.textAnswer } : {}),
+          ...(currentDraft?.gradingStatus !== undefined ? { gradingStatus: currentDraft.gradingStatus } : {}),
+          ...(currentDraft?.rubricScores ? { rubricScores: currentDraft.rubricScores } : {}),
+          ...(currentDraft?.manualScoreOverride !== undefined
+            ? { manualScoreOverride: currentDraft.manualScoreOverride }
+            : {}),
+          ...(currentDraft?.aiComment ? { aiComment: currentDraft.aiComment } : {}),
           note: noteDraft,
           flagged: currentFlagged,
           historyStat: stats.get(currentQuestion.canonicalId),
-          ...(shuffleOptions ? { displayedOptions } : {}),
+          ...(shuffleOptions && currentQuestion.type !== 'short_answer' ? { displayedOptions } : {}),
         },
       ]
     }
     scopeLabel = `第 ${currentIndex + 1} 题单题复盘`
+  } else if (scope === 'subjective_grading') {
+    if (settledRun) {
+      const pendingFirst = settledRun.items
+        .map((item, idx) => ({ item, idx, q: qById.get(item.questionId) }))
+        .filter((x): x is { item: SettledItem; idx: number; q: Question } =>
+          Boolean(x.q && x.q.type === 'short_answer'),
+        )
+      const pendingOnly = pendingFirst.filter((x) => x.item.gradingStatus === 'pending')
+      const chosen = pendingOnly.length > 0 ? pendingOnly : pendingFirst
+      entries = chosen.map(({ item, idx, q }) =>
+        buildSettledReviewEntry({
+          index: idx,
+          question: q,
+          item,
+          ...(item.questionId === currentQuestion.id ? { liveReviewNote: noteDraft } : {}),
+          historyStat: stats.get(q.canonicalId),
+        }),
+      )
+      scopeLabel = pendingOnly.length > 0 ? '待自评主观题（JSON判分）' : '本轮全部主观题（JSON判分）'
+    } else if (questions && activeDrafts) {
+      entries = questions
+        .map((q, idx): ReviewEntry | null => {
+          if (q.type !== 'short_answer') return null
+          const d = activeDrafts[q.id]
+          const baseScore = scoreQuestion(q, [])
+          return {
+            index: idx,
+            question: q,
+            selected: [],
+            outcome: baseScore.outcome,
+            earnedScore: baseScore.earnedScore,
+            maxScore: baseScore.maxScore,
+            textAnswer: d?.textAnswer ?? '',
+            gradingStatus: d?.gradingStatus ?? 'pending',
+            ...(d?.rubricScores ? { rubricScores: d.rubricScores } : {}),
+            ...(d?.manualScoreOverride !== undefined ? { manualScoreOverride: d.manualScoreOverride } : {}),
+            note: q.id === currentQuestion.id ? noteDraft : (d?.note ?? ''),
+            flagged: Boolean(d?.flagged),
+            historyStat: stats.get(q.canonicalId),
+          }
+        })
+        .filter((x): x is ReviewEntry => Boolean(x))
+      scopeLabel = '主观题判分（JSON）'
+    }
   } else if (settledRun) {
     const raw = settledRun.items
       .map((item, idx): ReviewEntry | null => {
@@ -90,7 +147,7 @@ export function collectPracticeReviewEntries({
           item,
           ...(item.questionId === currentQuestion.id ? { liveReviewNote: noteDraft } : {}),
           historyStat: stats.get(q.canonicalId),
-          ...(settledRun.shuffleOptions
+          ...(settledRun.shuffleOptions && q.type !== 'short_answer'
             ? { displayedOptions: buildDisplayedOptions(q.options, `${settledRun.id}:${q.id}`) }
             : {}),
         })

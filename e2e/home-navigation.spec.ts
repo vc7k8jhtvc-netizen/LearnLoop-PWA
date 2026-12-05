@@ -436,7 +436,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(page.locator('.bankItem')).toHaveCount(1)
 
     await page.locator('#home-scope-tab-search').click()
-    const crossBtn = page.getByRole('button', { name: /两科联查/ })
+    const crossBtn = page.getByRole('button', { name: /全科联查（3科）/ })
     await expect(crossBtn).toBeVisible({ timeout: 10_000 })
     await crossBtn.click()
     await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('防火间距')

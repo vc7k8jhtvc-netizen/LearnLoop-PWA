@@ -500,6 +500,9 @@ export function App() {
     handleToggleStar,
     handleChangeIndex,
     handleSubmitRun,
+    handleChangeTextAnswer,
+    handleUpdateSubjectiveGrade,
+    handleApplyAiGrades,
     handleUpdateSettledReviewNote,
     handleUpdateMistakeAnnotation,
     handleAbandonRun,
@@ -814,6 +817,9 @@ export function App() {
               onToggleStar={handleToggleStar}
               onChangeIndex={handleChangeIndex}
               onSubmitRun={handleSubmitRun}
+              onChangeTextAnswer={handleChangeTextAnswer}
+              onUpdateSubjectiveGrade={handleUpdateSubjectiveGrade}
+              onApplyAiGrades={handleApplyAiGrades}
               onUpdateSettledReviewNote={handleUpdateSettledReviewNote}
               onUpdateMistakeAnnotation={handleUpdateMistakeAnnotation}
               onRetestWrongFromRun={handleRetestWrongFromRun}

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-05",
   "subjects": [
     {
       "code": "fire_technical",
@@ -43,6 +43,31 @@
       ],
       "lectureFile": "data/fire_comprehensive_lectures.json",
       "lectureSha": "95e3f41c53e4"
+    },
+    {
+      "code": "fire_case",
+      "name": "消防安全案例分析",
+      "shortName": "案例分析",
+      "exam": "一级注册消防工程师",
+      "file": "data/fire_case.json",
+      "sha": "62915cc469cd",
+      "examConfig": {
+        "fullScore": 120,
+        "durationSec": 10800,
+        "paperSummary": "120 分 · 3 客观案例 + 3 主观案例 · 180 分钟",
+        "mockPolicy": "case_3_3"
+      },
+      "questionCount": 247,
+      "eligibleCount": 247,
+      "kpCount": 15,
+      "years": [
+        "2026",
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "2021"
+      ]
     }
   ]
 }

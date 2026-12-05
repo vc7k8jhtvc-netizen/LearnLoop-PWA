@@ -7,7 +7,7 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../types'
-import { scoreQuestion } from './scoring'
+import { isSubjectiveSettledItem, scoreQuestion } from './scoring'
 import { isValidBeijingTimestamp } from './progressSanitize'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -202,7 +202,17 @@ export function buildKnowledgePointAdaptiveStats(
       const stat = stats.get(kpId)
       if (!stat) continue
 
-      if (item.selected.length === 0) continue
+      const isSubj = question?.type === 'short_answer' || isSubjectiveSettledItem(item)
+      if (isSubj) {
+        if (
+          item.gradingStatus === 'pending' ||
+          (item.gradingStatus !== 'self' && item.gradingStatus !== 'ai_assisted')
+        ) {
+          continue
+        }
+      } else if (item.selected.length === 0) {
+        continue
+      }
 
       let isDueAtAttempt = dueAtRunStartByKp.get(kpId)
       if (isDueAtAttempt === undefined) {
@@ -214,7 +224,15 @@ export function buildKnowledgePointAdaptiveStats(
       const lastSeen = stat.lastSeenAtByQuestion[canonicalId]
       if (lastSeen === undefined || run.settledAt > lastSeen) stat.lastSeenAtByQuestion[canonicalId] = run.settledAt
 
-      const outcome: QuestionOutcome = question ? scoreQuestion(question, item.selected).outcome : item.outcome
+      // Subjective items are never re-scored against objective answer keys;
+      // a self/AI grade strictly below 50% resets adaptive validation stage as 'wrong'.
+      const outcome: QuestionOutcome = isSubj
+        ? item.maxScore > 0 && item.earnedScore / item.maxScore < 0.5
+          ? 'wrong'
+          : item.outcome
+        : question
+          ? scoreQuestion(question, item.selected).outcome
+          : item.outcome
       stat.attemptCount += 1
       if (!stat.answeredCanonicalIds.includes(canonicalId)) {
         stat.answeredCanonicalIds.push(canonicalId)

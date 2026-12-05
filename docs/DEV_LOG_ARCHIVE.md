@@ -6,6 +6,14 @@
 
 ## 迭代记录
 
+### 2026-12-05 12:50（UTC+8） · 自动版本升级至 v1.8.1
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.1。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
+### 2026-12-05 12:17（UTC+8） · 自动版本升级至 v1.8.0
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.0。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 ### 2026-12-05 12:12（UTC+8） · Apple Liquid Glass UI 全面重构
 
 - 导航、分段控件、操作坞、弹窗与讲义浮层统一为 Apple Liquid Glass 双层结构；正文、题干和选项使用高遮罩阅读表面，避免玻璃叠玻璃影响可读性。

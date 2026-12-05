@@ -10,6 +10,7 @@ import type { SubjectPack } from '../../../types'
 export const MATCH_FIELD_LABELS: Record<SearchMatchedField, string> = {
   stem: '题干',
   options: '选项',
+  background: '案例背景',
   explanation: '解析',
   note: '笔记',
 }

@@ -1,8 +1,8 @@
-import type { LectureBlock, LectureEntry, LectureTableData, Question, QuestionNoteRecord } from '../types'
+import type { CaseMaterial, LectureBlock, LectureEntry, LectureTableData, Question, QuestionNoteRecord } from '../types'
 
 export type SearchFieldScope = 'all' | 'stem_options' | 'explanation' | 'notes'
-export type SearchTypeFilter = 'all' | 'single_choice' | 'multiple_choice'
-export type SearchMatchedField = 'stem' | 'options' | 'explanation' | 'note'
+export type SearchTypeFilter = 'all' | 'single_choice' | 'multiple_choice' | 'indefinite_choice' | 'short_answer'
+export type SearchMatchedField = 'stem' | 'options' | 'background' | 'explanation' | 'note'
 export type LectureSearchScope = 'all' | 'tables' | 'content' | 'examples'
 export type LectureSearchBlockKind = 'title' | 'section' | 'table' | 'text' | 'example' | 'note'
 
@@ -19,6 +19,7 @@ export const HOT_FIRE_SEARCH_KEYWORDS = [
 
 export interface QuestionSearchMatch {
   question: Question
+  caseMaterial?: CaseMaterial
   noteText: string
   matchedFields: SearchMatchedField[]
   snippet: string
@@ -27,10 +28,13 @@ export interface QuestionSearchMatch {
 }
 
 export function getQuestionSearchSnippet(
-  hit: Pick<QuestionSearchMatch, 'question' | 'noteText' | 'snippetField'>,
+  hit: Pick<QuestionSearchMatch, 'question' | 'caseMaterial' | 'noteText' | 'snippetField'>,
   tokens: readonly string[],
 ): string {
-  const { question, noteText, snippetField } = hit
+  const { question, caseMaterial, noteText, snippetField } = hit
+  if (snippetField === 'background' && caseMaterial) {
+    return buildSnippetAround(`${caseMaterial.title}：${caseMaterial.content}`, tokens)
+  }
   if (snippetField === 'options') {
     const matches = question.options.filter((option) => {
       const lower = option.text.toLowerCase()
@@ -43,7 +47,8 @@ export function getQuestionSearchSnippet(
     )
   }
   if (snippetField === 'note') return buildSnippetAround(noteText, tokens)
-  if (snippetField === 'explanation') return buildSnippetAround(question.explanation, tokens)
+  if (snippetField === 'explanation')
+    return buildSnippetAround(question.referenceAnswer || question.explanation, tokens)
   return ''
 }
 
@@ -69,7 +74,8 @@ function getQuestionIndex(questions: readonly Question[]): Map<number, IndexedQu
     map.set(q.id, {
       stemLower: q.stem.toLowerCase(),
       optionsLower: optionLowers.join('\n'),
-      explanationLower: q.explanation.toLowerCase(),
+      explanationLower: `${q.referenceAnswer ?? ''}
+${q.explanation}`.toLowerCase(),
     })
   }
   searchIndexCache.set(questions, map)
@@ -114,6 +120,7 @@ function buildSnippetAround(text: string, tokens: readonly string[], maxLen = 96
  */
 export function searchQuestions(opts: {
   questions: readonly Question[]
+  caseMaterials?: readonly CaseMaterial[]
   questionNotes: Record<string, QuestionNoteRecord>
   query: string
   scope: SearchFieldScope
@@ -131,6 +138,16 @@ export function searchQuestions(opts: {
   const typeFilter = opts.typeFilter ?? 'all'
   const yearFilter = opts.yearFilter ?? 'all'
   const indexMap = getQuestionIndex(opts.questions)
+  const caseById = new Map<string, { mat: CaseMaterial; lower: string }>()
+  if (opts.caseMaterials) {
+    for (const cm of opts.caseMaterials) {
+      caseById.set(cm.id, {
+        mat: cm,
+        lower: `${cm.title}
+${cm.content}`.toLowerCase(),
+      })
+    }
+  }
 
   const results: QuestionSearchMatch[] = []
 
@@ -145,13 +162,19 @@ export function searchQuestions(opts: {
     const optionsLower = includeStemOptions
       ? (indexed?.optionsLower ?? q.options.map((o) => o.text.toLowerCase()).join('\n'))
       : ''
-    const explanationLower = includeExplanation ? (indexed?.explanationLower ?? q.explanation.toLowerCase()) : ''
+    const caseEntry = q.caseId ? caseById.get(q.caseId) : undefined
+    const bgLower = includeStemOptions && caseEntry ? caseEntry.lower : ''
+    const explanationLower = includeExplanation
+      ? (indexed?.explanationLower ??
+        `${q.referenceAnswer ?? ''}
+${q.explanation}`.toLowerCase())
+      : ''
     const noteLower = includeNotes ? noteText.toLowerCase() : ''
 
     if (
       !tokens.every(
         (tok) =>
-          (includeStemOptions && (stemLower.includes(tok) || optionsLower.includes(tok))) ||
+          (includeStemOptions && (stemLower.includes(tok) || optionsLower.includes(tok) || bgLower.includes(tok))) ||
           (includeExplanation && explanationLower.includes(tok)) ||
           (includeNotes && noteLower.includes(tok)),
       )
@@ -164,6 +187,7 @@ export function searchQuestions(opts: {
 
     const stemHit = includeStemOptions && tokens.some((tok) => stemLower.includes(tok))
     const optionsHit = includeStemOptions && tokens.some((tok) => optionsLower.includes(tok))
+    const bgHit = includeStemOptions && Boolean(bgLower) && tokens.some((tok) => bgLower.includes(tok))
     const stemAll = includeStemOptions && tokens.every((tok) => stemLower.includes(tok))
     const optionsAll = includeStemOptions && tokens.every((tok) => optionsLower.includes(tok))
     const noteHit = includeNotes && tokens.some((tok) => noteLower.includes(tok))
@@ -177,6 +201,10 @@ export function searchQuestions(opts: {
       matchedFields.push('options')
       score += 5 + (optionsAll ? 3 : 0)
     }
+    if (bgHit) {
+      matchedFields.push('background')
+      score += 3
+    }
     if (noteHit) {
       matchedFields.push('note')
       score += 4
@@ -185,16 +213,35 @@ export function searchQuestions(opts: {
       matchedFields.push('explanation')
       score += 2
     }
-    if (includeStemOptions && (stemLower.includes(normalizedPhrase) || optionsLower.includes(normalizedPhrase))) {
+    if (
+      includeStemOptions &&
+      (stemLower.includes(normalizedPhrase) ||
+        optionsLower.includes(normalizedPhrase) ||
+        bgLower.includes(normalizedPhrase))
+    ) {
       score += 3
     }
 
-    const snippetField = optionsHit ? 'options' : noteHit ? 'note' : explanationHit ? 'explanation' : undefined
+    const snippetField = optionsHit
+      ? 'options'
+      : noteHit
+        ? 'note'
+        : bgHit && !stemHit
+          ? 'background'
+          : explanationHit
+            ? 'explanation'
+            : bgHit
+              ? 'background'
+              : undefined
+    const caseMaterial = caseEntry?.mat
     results.push({
       question: q,
+      ...(caseMaterial ? { caseMaterial } : {}),
       noteText,
       matchedFields,
-      snippet: opts.deferSnippets ? '' : getQuestionSearchSnippet({ question: q, noteText, snippetField }, tokens),
+      snippet: opts.deferSnippets
+        ? ''
+        : getQuestionSearchSnippet({ question: q, caseMaterial, noteText, snippetField }, tokens),
       snippetField,
       score,
     })

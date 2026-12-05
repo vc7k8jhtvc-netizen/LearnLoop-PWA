@@ -1,5 +1,5 @@
 import { resolveQuestionLectureLink } from '../../../lib/lectureLink'
-import { formatCorrectAnswer } from '../../../lib/scoring'
+import { formatCorrectAnswer, getQuestionTypeLabel } from '../../../lib/scoring'
 import { getQuestionSearchSnippet } from '../../../lib/search'
 import type { CanonicalQuestionStat, KnowledgePoint, RunScopeKind, StarredQuestionRecord } from '../../../types'
 import { ExplanationText } from '../../ExplanationText'
@@ -93,8 +93,18 @@ export function QuestionSearchResults({
             <article key={expandKey} className="bankItem">
               <div className="bankItemHead">
                 <div className="bankHeadLeft">
-                  <span className={`typeBadge ${q.type === 'multiple_choice' ? 'multi' : 'single'}`}>
-                    {q.type === 'multiple_choice' ? '多选' : '单选'}
+                  <span
+                    className={`typeBadge ${
+                      q.type === 'short_answer'
+                        ? 'subjective'
+                        : q.type === 'indefinite_choice'
+                          ? 'indefinite'
+                          : q.type === 'multiple_choice'
+                            ? 'multi'
+                            : 'single'
+                    }`}
+                  >
+                    {getQuestionTypeLabel(q.type, true)}
                   </span>
                   {crossSubject && canCrossSearch && <span className="bankSubjectTag">{match.subjectShortName}</span>}
                   <span className="bankSource">{q.sourceLabel}</span>
@@ -185,22 +195,46 @@ export function QuestionSearchResults({
                       ))}
                     </div>
                   )}
-                  <div className="searchExpandOptions">
-                    {q.options.map((opt) => (
-                      <div key={opt.id} className="searchExpandOpt">
-                        <div>
-                          <b>{opt.id}.</b> {renderSearchHighlighted(opt.text, searchTokens)}
-                        </div>
-                        {opt.imagePath && (
-                          <img src={opt.imagePath} alt={`选项 ${opt.id} 配图`} className="optImage" loading="lazy" />
-                        )}
+                  {match.caseMaterial && (
+                    <div className="searchCaseMaterialTag">
+                      <strong>所属案例：</strong>
+                      <span>
+                        {match.caseMaterial.year}年 · {match.caseMaterial.title}
+                      </span>
+                    </div>
+                  )}
+                  {q.type === 'short_answer' ? (
+                    q.referenceAnswer?.trim() && (
+                      <div className="searchExpandExp searchExpandRefAns">
+                        <div className="searchExpandAns">参考答案（{q.maxScore ?? 4} 分）：</div>
+                        <ExplanationText text={q.referenceAnswer.trim()} highlightTokens={searchTokens} />
                       </div>
-                    ))}
-                  </div>
-                  <div className="searchExpandAns">
-                    参考答案：
-                    <b>{formatCorrectAnswer(q.correctOptionIds, q.acceptedAnswerSets)}</b>
-                  </div>
+                    )
+                  ) : (
+                    <>
+                      <div className="searchExpandOptions">
+                        {q.options.map((opt) => (
+                          <div key={opt.id} className="searchExpandOpt">
+                            <div>
+                              <b>{opt.id}.</b> {renderSearchHighlighted(opt.text, searchTokens)}
+                            </div>
+                            {opt.imagePath && (
+                              <img
+                                src={opt.imagePath}
+                                alt={`选项 ${opt.id} 配图`}
+                                className="optImage"
+                                loading="lazy"
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="searchExpandAns">
+                        参考答案：
+                        <b>{formatCorrectAnswer(q.correctOptionIds, q.acceptedAnswerSets)}</b>
+                      </div>
+                    </>
+                  )}
                   {(q.explanation.trim() || (q.explanationImagePaths && q.explanationImagePaths.length > 0)) && (
                     <div className="searchExpandExp">
                       <ExplanationText

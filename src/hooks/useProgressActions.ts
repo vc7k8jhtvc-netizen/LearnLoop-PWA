@@ -11,20 +11,31 @@ import {
   restoreProgressFromBackup,
 } from '../lib/merge'
 
+import type { ParsedAiGradeItem } from '../lib/aiGradeImport'
+import { hasSubjectiveProgressData, sanitizeRubricScores } from '../lib/progressSanitize'
 import {
   type StartRunOptions,
   buildSettledRunFromActive,
   filterEligibleQuestionIds,
   formatSkippedQuestionsNotice,
   normalizeSubtitleQuestionCount,
+  recomputeSettledRunTotals,
 } from '../lib/runBuilder'
-import { normalizeOptionIds } from '../lib/scoring'
-import { shuffleWithSeed } from '../lib/shuffle'
+import {
+  getQuestionMaxScore,
+  isMultiSelectQuestionType,
+  normalizeOptionIds,
+  roundToHalf,
+  scoreSubjectiveQuestion,
+} from '../lib/scoring'
+import { shuffleQuestionsPreservingCases, shuffleWithSeed } from '../lib/shuffle'
 import type {
   ActiveRun,
   DraftItem,
   LocalSettings,
   MistakeReason,
+  QuestionType,
+  RubricHitState,
   SettledRun,
   SubjectPack,
   SyncableProgress,
@@ -34,6 +45,13 @@ export interface OptionTap {
   previousSelected: string[]
   wasExcluded: boolean
   resultingDraft: Pick<DraftItem, 'selected' | 'excluded' | 'updatedAt'>
+}
+
+export interface SubjectiveGradeUpdate {
+  rubricScores: Record<string, RubricHitState>
+  manualScoreOverride?: number
+  gradingStatus: 'self' | 'ai_assisted'
+  aiComment?: string
 }
 
 export { type StartRunOptions, buildSettledRunFromActive, filterEligibleQuestionIds, normalizeSubtitleQuestionCount }
@@ -60,6 +78,15 @@ function generateRunId(): string {
 function getOwnRecord<T>(rec: Record<string, T> | undefined | null, key: string): T | undefined {
   if (!rec) return undefined
   return Object.prototype.hasOwnProperty.call(rec, key) ? rec[key] : undefined
+}
+
+function resolveSchemaVersion(
+  prevVersion: 1 | 2,
+  activeRuns: Record<string, ActiveRun>,
+  settledRuns: Record<string, SettledRun>,
+): 1 | 2 {
+  if (prevVersion === 2) return 2
+  return hasSubjectiveProgressData(activeRuns, settledRuns) ? 2 : 1
 }
 
 /**
@@ -119,14 +146,20 @@ export function useProgressActions({
       const useShuffleOptions = opts.shuffleOptions ?? Boolean(settingsRef.current.shuffleOptions)
       const questionIds =
         useShuffleQuestions && rawQuestionIds.length > 1
-          ? shuffleWithSeed(rawQuestionIds, `q:${runId}`)
+          ? pack?.caseMaterials && pack.caseMaterials.length > 0
+            ? shuffleQuestionsPreservingCases(
+                rawQuestionIds,
+                new Map(pack.questions.map((q) => [q.id, q])),
+                `q:${runId}`,
+              )
+            : shuffleWithSeed(rawQuestionIds, `q:${runId}`)
           : rawQuestionIds
 
       const defaultTimerLimit =
         opts.timerLimitSec !== undefined
           ? opts.timerLimitSec
           : settingsRef.current.defaultMode === 'exam' && (opts.isFullPaper || opts.scopeKind === 'mock')
-            ? 9000
+            ? (pack?.examConfig?.durationSec ?? 9000)
             : undefined
 
       const newRun: ActiveRun = {
@@ -212,7 +245,14 @@ export function useProgressActions({
           updatedAt: 0,
         }
         const answerChanged =
-          patch.selected !== undefined || patch.excluded !== undefined || patch.flagged !== undefined
+          patch.selected !== undefined ||
+          patch.excluded !== undefined ||
+          patch.flagged !== undefined ||
+          patch.textAnswer !== undefined ||
+          patch.rubricScores !== undefined ||
+          patch.manualScoreOverride !== undefined ||
+          patch.gradingStatus !== undefined ||
+          patch.aiComment !== undefined
         const nextDraft: DraftItem = {
           ...oldDraft,
           ...patch,
@@ -233,22 +273,24 @@ export function useProgressActions({
           nextDraft.noteUpdatedAt = editedAt
           nextNotes[String(cid)] = { canonicalId: cid, text: patch.note, updatedAt: editedAt }
         }
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, editedAt),
-          questionNotes: nextNotes,
-          activeRuns: {
-            ...prev.activeRuns,
-            [runId]: {
-              ...existingRun,
-              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-              updatedAt: Math.max(existingRun.updatedAt, editedAt),
-              drafts: {
-                ...existingRun.drafts,
-                [questionId]: nextDraft,
-              },
+        const nextActiveRuns = {
+          ...prev.activeRuns,
+          [runId]: {
+            ...existingRun,
+            currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+            updatedAt: Math.max(existingRun.updatedAt, editedAt),
+            drafts: {
+              ...existingRun.drafts,
+              [questionId]: nextDraft,
             },
           },
+        }
+        return {
+          ...prev,
+          schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
+          updatedAt: Math.max(prev.updatedAt, editedAt),
+          questionNotes: nextNotes,
+          activeRuns: nextActiveRuns,
         }
       })
     },
@@ -256,12 +298,8 @@ export function useProgressActions({
   )
 
   const handleToggleOption = useCallback(
-    (
-      runId: string,
-      questionId: number,
-      questionType: 'single_choice' | 'multiple_choice',
-      optionId: string,
-    ): OptionTap | undefined => {
+    (runId: string, questionId: number, questionType: QuestionType, optionId: string): OptionTap | undefined => {
+      if (questionType === 'short_answer') return undefined
       const now = Date.now()
       let tap: OptionTap | undefined
       commitProgress((prev) => {
@@ -275,14 +313,13 @@ export function useProgressActions({
         }
         if (existingRun.mode === 'study' && oldDraft.revealed) return prev
         const nextExcluded = oldDraft.excluded.filter((id) => id !== optionId)
-        const nextSelected =
-          questionType === 'single_choice'
-            ? oldDraft.selected.includes(optionId)
-              ? []
-              : [optionId]
-            : oldDraft.selected.includes(optionId)
-              ? oldDraft.selected.filter((id) => id !== optionId)
-              : normalizeOptionIds([...oldDraft.selected, optionId])
+        const nextSelected = !isMultiSelectQuestionType(questionType)
+          ? oldDraft.selected.includes(optionId)
+            ? []
+            : [optionId]
+          : oldDraft.selected.includes(optionId)
+            ? oldDraft.selected.filter((id) => id !== optionId)
+            : normalizeOptionIds([...oldDraft.selected, optionId])
         const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
         const resultingDraft = { selected: nextSelected, excluded: nextExcluded, updatedAt }
         tap = {
@@ -416,12 +453,11 @@ export function useProgressActions({
           updatedAt: 0,
         }
         const nextFlagged = !oldDraft.flagged
+        const { flagged: _oldFlagged, ...restDraft } = oldDraft
         const nextDraft: DraftItem = {
+          ...restDraft,
           selected: [...oldDraft.selected],
           excluded: [...oldDraft.excluded],
-          note: oldDraft.note,
-          ...(oldDraft.noteUpdatedAt !== undefined ? { noteUpdatedAt: oldDraft.noteUpdatedAt } : {}),
-          ...(oldDraft.revealed !== undefined ? { revealed: oldDraft.revealed } : {}),
           ...(nextFlagged ? { flagged: true } : {}),
           updatedAt: now,
         }
@@ -531,28 +567,397 @@ export function useProgressActions({
         (prev) => {
           const nextActive = { ...prev.activeRuns }
           delete nextActive[runId]
+          const nextSettled = { ...prev.settledRuns, [runId]: settled }
           return {
             ...prev,
+            schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActive, nextSettled),
             updatedAt: now,
             activeRuns: nextActive,
-            settledRuns: { ...prev.settledRuns, [runId]: settled },
+            settledRuns: nextSettled,
           }
         },
         { urgentSync: true, reason: 'submit' },
       )
 
       onNavigateToPractice(runId, true)
+      const pendingSuffix =
+        settled.pendingCount && settled.pendingCount > 0 ? `（另有 ${settled.pendingCount} 道主观题待自评）` : ''
       if (missingQuestionIds.length > 0) {
         notify(
-          `交卷完成：${settled.totalScore} / ${settled.maxScore} 分（已自动排除 ${missingQuestionIds.length} 道当前题库缺失题，实计 ${settled.items.length} 题）`,
+          `交卷完成：${settled.totalScore} / ${settled.maxScore} 分${pendingSuffix}（已自动排除 ${missingQuestionIds.length} 道当前题库缺失题，实计 ${settled.items.length} 题）`,
           'info',
           5000,
         )
       } else {
-        notify(`交卷完成：${settled.totalScore} / ${settled.maxScore} 分`, 'success')
+        notify(`交卷完成：${settled.totalScore} / ${settled.maxScore} 分${pendingSuffix}`, 'success')
       }
     },
     [commitProgress, notify, onNavigateToPractice, packsRef, progressRef],
+  )
+
+  const handleChangeTextAnswer = useCallback(
+    (runId: string, questionId: number, textAnswer: string) => {
+      const now = Date.now()
+      commitProgress((prev) => {
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
+        if (!existingRun) return prev
+        const oldDraft = existingRun.drafts[questionId] ?? {
+          selected: [],
+          excluded: [],
+          note: '',
+          updatedAt: 0,
+        }
+        if (existingRun.mode === 'study' && oldDraft.revealed) return prev
+        if ((oldDraft.textAnswer ?? '') === textAnswer) return prev
+        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+        const nextActiveRuns = {
+          ...prev.activeRuns,
+          [runId]: {
+            ...existingRun,
+            currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+            updatedAt: Math.max(existingRun.updatedAt, updatedAt),
+            drafts: {
+              ...existingRun.drafts,
+              [questionId]: {
+                ...oldDraft,
+                textAnswer,
+                updatedAt,
+              },
+            },
+          },
+        }
+        return {
+          ...prev,
+          schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
+          updatedAt: Math.max(prev.updatedAt, updatedAt),
+          activeRuns: nextActiveRuns,
+        }
+      })
+    },
+    [commitProgress],
+  )
+
+  const handleUpdateSubjectiveGrade = useCallback(
+    (runId: string, questionId: number, update: SubjectiveGradeUpdate, isSettled = false) => {
+      const now = Date.now()
+      commitProgress((prev) => {
+        if (isSettled) {
+          const existing = getOwnRecord(prev.settledRuns, runId)
+          if (!existing) return prev
+          const targetItem = existing.items.find((it) => it.questionId === questionId)
+          if (!targetItem) return prev
+          const pack = packsRef.current[existing.subjectCode]
+          const question = pack?.questions.find((q) => q.id === questionId)
+          const maxScore = question ? getQuestionMaxScore(question) : targetItem.maxScore
+          const cleanRubric = sanitizeRubricScores(update.rubricScores) ?? {}
+          const override =
+            typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
+              ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
+              : undefined
+          const scored = scoreSubjectiveQuestion({
+            rubric: question?.rubric,
+            maxScore,
+            rubricScores: cleanRubric,
+            manualScoreOverride: override,
+            gradingStatus: update.gradingStatus,
+          })
+          const gradedAt = Math.max(now, (targetItem.selfGradedAt ?? 0) + 1)
+          const nextItems = existing.items.map((it) => {
+            if (it.questionId !== questionId) return it
+            const { manualScoreOverride: _oldOv, aiComment: oldAiComment, ...restItem } = it
+            const nextAiComment = update.aiComment !== undefined ? update.aiComment.trim() || undefined : oldAiComment
+            return {
+              ...restItem,
+              questionType: 'short_answer' as const,
+              earnedScore: scored.earnedScore,
+              maxScore,
+              outcome: scored.outcome,
+              gradingStatus: update.gradingStatus,
+              rubricScores: cleanRubric,
+              ...(override !== undefined ? { manualScoreOverride: override } : {}),
+              selfGradedAt: gradedAt,
+              ...(nextAiComment ? { aiComment: nextAiComment } : {}),
+            }
+          })
+          const totals = recomputeSettledRunTotals(nextItems)
+          const { pendingCount: _oldPending, ...restRun } = existing
+          const nextSettledRuns = {
+            ...prev.settledRuns,
+            [runId]: {
+              ...restRun,
+              items: nextItems,
+              totalScore: totals.totalScore,
+              maxScore: totals.maxScore,
+              correctCount: totals.correctCount,
+              omissionCount: totals.omissionCount,
+              wrongCount: totals.wrongCount,
+              skippedCount: totals.skippedCount,
+              ...(totals.pendingCount > 0 ? { pendingCount: totals.pendingCount } : {}),
+              updatedAt: Math.max(existing.updatedAt, gradedAt),
+            },
+          }
+          return {
+            ...prev,
+            schemaVersion: resolveSchemaVersion(prev.schemaVersion, prev.activeRuns, nextSettledRuns),
+            updatedAt: Math.max(prev.updatedAt, gradedAt),
+            settledRuns: nextSettledRuns,
+          }
+        }
+
+        const existingRun = getOwnRecord(prev.activeRuns, runId)
+        if (!existingRun) return prev
+        const oldDraft = existingRun.drafts[questionId] ?? {
+          selected: [],
+          excluded: [],
+          note: '',
+          updatedAt: 0,
+        }
+        const pack = packsRef.current[existingRun.subjectCode]
+        const question = pack?.questions.find((q) => q.id === questionId)
+        const maxScore = question ? getQuestionMaxScore(question) : 4
+        const cleanRubric = sanitizeRubricScores(update.rubricScores) ?? {}
+        const override =
+          typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
+            ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
+            : undefined
+        const gradedAt = Math.max(now, (oldDraft.selfGradedAt ?? 0) + 1, oldDraft.updatedAt + 1)
+        const { manualScoreOverride: _oldOv, aiComment: oldAiComment, ...restDraft } = oldDraft
+        const nextAiComment = update.aiComment !== undefined ? update.aiComment.trim() || undefined : oldAiComment
+        const nextDraft: DraftItem = {
+          ...restDraft,
+          revealed: true,
+          gradingStatus: update.gradingStatus,
+          rubricScores: cleanRubric,
+          ...(override !== undefined ? { manualScoreOverride: override } : {}),
+          selfGradedAt: gradedAt,
+          ...(nextAiComment ? { aiComment: nextAiComment } : {}),
+          updatedAt: gradedAt,
+        }
+        const nextActiveRuns = {
+          ...prev.activeRuns,
+          [runId]: {
+            ...existingRun,
+            currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+            updatedAt: Math.max(existingRun.updatedAt, gradedAt),
+            drafts: {
+              ...existingRun.drafts,
+              [questionId]: nextDraft,
+            },
+          },
+        }
+        return {
+          ...prev,
+          schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
+          updatedAt: Math.max(prev.updatedAt, gradedAt),
+          activeRuns: nextActiveRuns,
+        }
+      })
+    },
+    [commitProgress, packsRef],
+  )
+
+  const handleApplyAiGrades = useCallback(
+    (
+      runId: string,
+      parsedItems: readonly ParsedAiGradeItem[],
+      isSettled: boolean,
+      opts?: { appendCommentToNote?: boolean },
+    ) => {
+      if (parsedItems.length === 0) return
+      const now = Date.now()
+      let appliedCount = 0
+      const byQid = new Map(parsedItems.map((it) => [it.questionId, it]))
+      const appendComment = Boolean(opts?.appendCommentToNote)
+
+      commitProgress(
+        (prev) => {
+          if (isSettled) {
+            const existing = getOwnRecord(prev.settledRuns, runId)
+            if (!existing) return prev
+            const pack = packsRef.current[existing.subjectCode]
+            const qById = new Map((pack?.questions ?? []).map((q) => [q.id, q]))
+            let latestTs = existing.updatedAt
+            const nextNotes = { ...prev.questionNotes }
+
+            const nextItems = existing.items.map((it) => {
+              const parsed = byQid.get(it.questionId)
+              if (!parsed) return it
+              const question = qById.get(it.questionId)
+              const maxScore = question ? getQuestionMaxScore(question) : it.maxScore
+              const cleanRubric = sanitizeRubricScores(parsed.rubricScores) ?? {}
+              const override =
+                parsed.manualScoreOverride !== undefined
+                  ? Math.min(maxScore, Math.max(0, roundToHalf(parsed.manualScoreOverride)))
+                  : undefined
+              const scored = scoreSubjectiveQuestion({
+                rubric: question?.rubric,
+                maxScore,
+                rubricScores: cleanRubric,
+                manualScoreOverride: override,
+                gradingStatus: 'ai_assisted',
+              })
+              const gradedAt = Math.max(now, (it.selfGradedAt ?? 0) + 1)
+              latestTs = Math.max(latestTs, gradedAt)
+              appliedCount += 1
+
+              const { manualScoreOverride: _oldOv, ...restItem } = it
+              let nextReviewNote = it.reviewNote
+              let nextReviewNoteUpdatedAt = it.reviewNoteUpdatedAt
+              if (appendComment && parsed.comment) {
+                const tag = `[AI评语] ${parsed.comment}`
+                const base = (it.reviewNote ?? '').trim()
+                if (!base.includes(tag)) {
+                  nextReviewNote = base
+                    ? `${base}
+${tag}`
+                    : tag
+                  nextReviewNoteUpdatedAt = Math.max(gradedAt, (it.reviewNoteUpdatedAt ?? 0) + 1)
+                  latestTs = Math.max(latestTs, nextReviewNoteUpdatedAt)
+                  if (!getOwnRecord(nextNotes, String(it.canonicalId))) {
+                    nextNotes[String(it.canonicalId)] = {
+                      canonicalId: it.canonicalId,
+                      text: nextReviewNote,
+                      updatedAt: nextReviewNoteUpdatedAt,
+                    }
+                  }
+                }
+              }
+
+              return {
+                ...restItem,
+                questionType: 'short_answer' as const,
+                earnedScore: scored.earnedScore,
+                maxScore,
+                outcome: scored.outcome,
+                gradingStatus: 'ai_assisted' as const,
+                rubricScores: cleanRubric,
+                ...(override !== undefined ? { manualScoreOverride: override } : {}),
+                selfGradedAt: gradedAt,
+                ...(parsed.comment ? { aiComment: parsed.comment } : {}),
+                ...(nextReviewNote !== undefined ? { reviewNote: nextReviewNote } : {}),
+                ...(nextReviewNoteUpdatedAt !== undefined ? { reviewNoteUpdatedAt: nextReviewNoteUpdatedAt } : {}),
+              }
+            })
+
+            if (appliedCount === 0) return prev
+            const totals = recomputeSettledRunTotals(nextItems)
+            const { pendingCount: _oldPending, ...restRun } = existing
+            const nextSettledRuns = {
+              ...prev.settledRuns,
+              [runId]: {
+                ...restRun,
+                items: nextItems,
+                totalScore: totals.totalScore,
+                maxScore: totals.maxScore,
+                correctCount: totals.correctCount,
+                omissionCount: totals.omissionCount,
+                wrongCount: totals.wrongCount,
+                skippedCount: totals.skippedCount,
+                ...(totals.pendingCount > 0 ? { pendingCount: totals.pendingCount } : {}),
+                updatedAt: latestTs,
+              },
+            }
+            return {
+              ...prev,
+              schemaVersion: resolveSchemaVersion(prev.schemaVersion, prev.activeRuns, nextSettledRuns),
+              updatedAt: Math.max(prev.updatedAt, latestTs),
+              questionNotes: nextNotes,
+              settledRuns: nextSettledRuns,
+            }
+          }
+
+          const existingRun = getOwnRecord(prev.activeRuns, runId)
+          if (!existingRun) return prev
+          const pack = packsRef.current[existingRun.subjectCode]
+          const qById = new Map((pack?.questions ?? []).map((q) => [q.id, q]))
+          const nextDrafts = { ...existingRun.drafts }
+          const nextNotes = { ...prev.questionNotes }
+          let latestTs = existingRun.updatedAt
+
+          for (const qid of existingRun.questionIds) {
+            const parsed = byQid.get(qid)
+            if (!parsed) continue
+            const question = qById.get(qid)
+            const oldDraft = nextDrafts[qid] ?? {
+              selected: [],
+              excluded: [],
+              note: '',
+              updatedAt: 0,
+            }
+            const cleanRubric = sanitizeRubricScores(parsed.rubricScores) ?? {}
+            const maxScore = question ? getQuestionMaxScore(question) : parsed.maxScore
+            const override =
+              parsed.manualScoreOverride !== undefined
+                ? Math.min(maxScore, Math.max(0, roundToHalf(parsed.manualScoreOverride)))
+                : undefined
+            const gradedAt = Math.max(now, (oldDraft.selfGradedAt ?? 0) + 1, oldDraft.updatedAt + 1)
+            latestTs = Math.max(latestTs, gradedAt)
+            appliedCount += 1
+
+            let nextNote = oldDraft.note
+            let nextNoteUpdatedAt = oldDraft.noteUpdatedAt
+            if (appendComment && parsed.comment) {
+              const tag = `[AI评语] ${parsed.comment}`
+              const base = oldDraft.note.trim()
+              if (!base.includes(tag)) {
+                nextNote = base
+                  ? `${base}
+${tag}`
+                  : tag
+                const cid = question?.canonicalId ?? qid
+                nextNoteUpdatedAt = Math.max(
+                  gradedAt,
+                  (oldDraft.noteUpdatedAt ?? 0) + 1,
+                  (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
+                )
+                latestTs = Math.max(latestTs, nextNoteUpdatedAt)
+                nextNotes[String(cid)] = { canonicalId: cid, text: nextNote, updatedAt: nextNoteUpdatedAt }
+              }
+            }
+
+            const { manualScoreOverride: _oldOv, ...restDraft } = oldDraft
+            nextDrafts[qid] = {
+              ...restDraft,
+              note: nextNote,
+              ...(nextNoteUpdatedAt !== undefined ? { noteUpdatedAt: nextNoteUpdatedAt } : {}),
+              revealed: true,
+              gradingStatus: 'ai_assisted',
+              rubricScores: cleanRubric,
+              ...(override !== undefined ? { manualScoreOverride: override } : {}),
+              selfGradedAt: gradedAt,
+              ...(parsed.comment ? { aiComment: parsed.comment } : {}),
+              updatedAt: gradedAt,
+            }
+          }
+
+          if (appliedCount === 0) return prev
+          const nextActiveRuns = {
+            ...prev.activeRuns,
+            [runId]: {
+              ...existingRun,
+              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+              updatedAt: latestTs,
+              drafts: nextDrafts,
+            },
+          }
+          return {
+            ...prev,
+            schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
+            updatedAt: Math.max(prev.updatedAt, latestTs),
+            questionNotes: nextNotes,
+            activeRuns: nextActiveRuns,
+          }
+        },
+        isSettled ? { urgentSync: true } : undefined,
+      )
+
+      if (appliedCount > 0) {
+        notify(`已成功回填 ${appliedCount} 道主观题 AI 评分`, 'success')
+      } else {
+        notify('未匹配到可更新的主观题', 'info')
+      }
+    },
+    [commitProgress, notify, packsRef],
   )
 
   const handleUpdateSettledReviewNote = useCallback(
@@ -657,9 +1062,12 @@ export function useProgressActions({
 
   const handleRetestWrongFromRun = useCallback(
     (run: SettledRun) => {
-      const wrongIds = run.items.filter((it) => it.outcome !== 'correct').map((it) => it.questionId)
+      const wrongIds = run.items
+        .filter((it) => it.outcome !== 'correct' && it.gradingStatus !== 'pending')
+        .map((it) => it.questionId)
       if (wrongIds.length === 0) {
-        notify('本轮已全部答对', 'info')
+        const hasPending = run.items.some((it) => it.gradingStatus === 'pending')
+        notify(hasPending ? '请先完成待评主观题自评后再重练错题' : '本轮已全部答对', 'info')
         return
       }
       const pack = packsRef.current[run.subjectCode]
@@ -779,6 +1187,9 @@ export function useProgressActions({
     handleToggleStar,
     handleChangeIndex,
     handleSubmitRun,
+    handleChangeTextAnswer,
+    handleUpdateSubjectiveGrade,
+    handleApplyAiGrades,
     handleUpdateSettledReviewNote,
     handleUpdateMistakeAnnotation,
     handleAbandonRun,

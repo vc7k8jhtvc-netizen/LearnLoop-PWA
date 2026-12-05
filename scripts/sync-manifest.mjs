@@ -2,7 +2,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isAnswerSetSizeValid, isSafeRelativeDataPath } from '../src/lib/dataContract.mjs'
+import {
+  isAnswerSetSizeValid,
+  isSafeRelativeDataPath,
+  isValidHalfStepScore,
+  isValidQuestionType,
+} from '../src/lib/dataContract.mjs'
 import { writeFilesAtomically } from './write-files-atomically.mjs'
 
 const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/
@@ -119,6 +124,55 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     kpMap.set(kp.id, kp)
   }
 
+  const caseMaterialIds = new Set()
+  if (pack.caseMaterials !== undefined) {
+    if (!Array.isArray(pack.caseMaterials)) {
+      throw new Error(`${sub.code}: caseMaterials 必须为数组`)
+    }
+    for (const cm of pack.caseMaterials) {
+      if (
+        !cm ||
+        typeof cm.id !== 'string' ||
+        !cm.id.trim() ||
+        typeof cm.year !== 'string' ||
+        !pack.years.includes(cm.year) ||
+        typeof cm.caseNo !== 'number' ||
+        !Number.isInteger(cm.caseNo) ||
+        cm.caseNo <= 0 ||
+        (cm.kind !== 'objective' && cm.kind !== 'subjective') ||
+        typeof cm.title !== 'string' ||
+        !cm.title.trim() ||
+        typeof cm.content !== 'string' ||
+        !cm.content.trim()
+      ) {
+        throw new Error(`${sub.code}: 存在无效案例背景记录 (${String(cm?.id ?? 'unknown')})`)
+      }
+      if (caseMaterialIds.has(cm.id)) {
+        throw new Error(`${sub.code}: 存在重复案例背景 id ${cm.id}`)
+      }
+      caseMaterialIds.add(cm.id)
+      if (cm.imagePaths !== undefined) {
+        if (!Array.isArray(cm.imagePaths)) {
+          throw new Error(`${sub.code}: 案例 ${cm.id} imagePaths 必须为数组`)
+        }
+        for (const imgPath of cm.imagePaths) {
+          const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${sub.code} 案例 ${cm.id} 配图`)
+          if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
+            throw new Error(`${sub.code}: 案例 ${cm.id} 配图文件不存在 (${imgPath})`)
+          }
+        }
+        if (
+          cm.imagePaths.length > 0 &&
+          (!Array.isArray(cm.imageAltTexts) ||
+            cm.imageAltTexts.length < cm.imagePaths.length ||
+            cm.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
+        ) {
+          throw new Error(`${sub.code}: 案例 ${cm.id} 配图缺少具体替代文本（禁止空值或“题图 N”占位）`)
+        }
+      }
+    }
+  }
+
   const seenQuestionIds = new Set()
   const usedKpIds = new Set()
   const yearSet = new Set()
@@ -136,7 +190,7 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
       typeof q.questionNo !== 'number' ||
       typeof q.year !== 'string' ||
       typeof q.sourceLabel !== 'string' ||
-      (q.type !== 'single_choice' && q.type !== 'multiple_choice') ||
+      !isValidQuestionType(q.type) ||
       typeof q.stem !== 'string' ||
       typeof q.explanation !== 'string' ||
       !Array.isArray(q.kpIds)
@@ -175,8 +229,21 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
     if (PLACEHOLDER_EXPLANATION_RE.test(trimmedExplanation)) {
       placeholderExplanationCount += 1
     }
-    if (!Array.isArray(q.options) || q.options.length === 0) {
-      throw new Error(`${sub.code}: 题目 ${q.id} 选项为空`)
+    if (q.caseId !== undefined) {
+      if (typeof q.caseId !== 'string' || !caseMaterialIds.has(q.caseId)) {
+        throw new Error(`${sub.code}: 题目 ${q.id} 引用不存在的案例背景 ${String(q.caseId)}`)
+      }
+    }
+    if (q.maxScore !== undefined && (!isValidHalfStepScore(q.maxScore) || q.maxScore <= 0)) {
+      throw new Error(`${sub.code}: 题目 ${q.id} maxScore 必须为大于 0 的 0.5 步长数字`)
+    }
+    const isShortAnswer = q.type === 'short_answer'
+    if (
+      !Array.isArray(q.options) ||
+      (!isShortAnswer && q.options.length === 0) ||
+      (isShortAnswer && q.options.length !== 0)
+    ) {
+      throw new Error(`${sub.code}: 题目 ${q.id} 选项数量与题型不匹配`)
     }
     const optIds = new Set()
     for (const opt of q.options) {
@@ -242,8 +309,39 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
       }
     }
 
-    if (!Array.isArray(q.correctOptionIds) || q.correctOptionIds.length === 0) {
-      throw new Error(`${sub.code}: 题目 ${q.id} 缺少正确答案`)
+    if (
+      !Array.isArray(q.correctOptionIds) ||
+      (!isShortAnswer && q.correctOptionIds.length === 0) ||
+      (isShortAnswer && q.correctOptionIds.length !== 0)
+    ) {
+      throw new Error(`${sub.code}: 题目 ${q.id} 答案数组与题型不匹配`)
+    }
+    if (isShortAnswer) {
+      if (typeof q.referenceAnswer !== 'string' || !q.referenceAnswer.trim()) {
+        throw new Error(`${sub.code}: 主观题 ${q.id} 缺少参考答案 referenceAnswer`)
+      }
+      if (!isValidHalfStepScore(q.maxScore) || q.maxScore <= 0) {
+        throw new Error(`${sub.code}: 主观题 ${q.id} 缺少有效的 maxScore`)
+      }
+      if (!Array.isArray(q.rubric) || q.rubric.length === 0) {
+        throw new Error(`${sub.code}: 主观题 ${q.id} 缺少评分要点 rubric`)
+      }
+      const seenRubricIds = new Set()
+      for (const r of q.rubric) {
+        if (
+          !r ||
+          typeof r.id !== 'string' ||
+          !r.id.trim() ||
+          seenRubricIds.has(r.id) ||
+          typeof r.text !== 'string' ||
+          !r.text.trim() ||
+          !isValidHalfStepScore(r.score) ||
+          r.score <= 0
+        ) {
+          throw new Error(`${sub.code}: 主观题 ${q.id} 存在无效或重复评分要点`)
+        }
+        seenRubricIds.add(r.id)
+      }
     }
     const seenCorrectIds = new Set()
     for (const ansId of q.correctOptionIds) {
@@ -264,6 +362,12 @@ function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourc
       (q.correctOptionIds.length < 2 || q.correctOptionIds.length > q.options.length)
     ) {
       throw new Error(`${sub.code}: 多选题 ${q.id} 答案数量异常`)
+    }
+    if (
+      q.type === 'indefinite_choice' &&
+      (q.correctOptionIds.length < 1 || q.correctOptionIds.length > q.options.length)
+    ) {
+      throw new Error(`${sub.code}: 不定项选择题 ${q.id} 答案数量异常`)
     }
 
     if (q.acceptedAnswerSets !== undefined) {

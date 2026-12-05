@@ -1,17 +1,21 @@
 import type {
   ActiveRun,
   DraftItem,
+  GradingStatus,
   MistakeAnnotation,
   MistakeReason,
   PracticeMode,
   QuestionNoteRecord,
   QuestionOutcome,
+  QuestionType,
+  RubricHitState,
   RunScopeKind,
   SettledItem,
   SettledRun,
   StarredQuestionRecord,
   SyncableProgress,
 } from '../types'
+import { isValidHalfStepScore, isValidQuestionType } from './dataContract.mjs'
 import { isMistakeReason } from './mistakeAnnotations'
 
 // Older clients preserve the operation map on round trips. Existing cloud clear IDs are JSON arrays.
@@ -42,8 +46,13 @@ const VALID_SCOPES = new Set<RunScopeKind>([
   'all',
 ])
 const VALID_OUTCOMES = new Set<QuestionOutcome>(['correct', 'omission', 'wrong', 'skipped'])
+const VALID_GRADING_STATUSES = new Set<GradingStatus>(['auto', 'pending', 'self', 'ai_assisted'])
+const VALID_SUBJECTIVE_STATUSES = new Set<GradingStatus>(['pending', 'self', 'ai_assisted'])
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const SCORE_EPSILON = 1e-6
+const MAX_TEXT_ANSWER_LEN = 50_000
+const MAX_AI_COMMENT_LEN = 4_000
+const MAX_RUBRIC_KEYS = 64
 
 export function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val)
@@ -79,6 +88,57 @@ export function sanitizeOptionIds(arr: string[]): string[] {
   return out
 }
 
+export function sanitizeRubricScores(raw: unknown): Record<string, RubricHitState> | null {
+  if (!isPlainObject(raw)) return null
+  const entries = Object.entries(raw)
+  if (entries.length > MAX_RUBRIC_KEYS) return null
+  const out: Record<string, RubricHitState> = {}
+  for (const [k, v] of entries) {
+    if (!isSafeObjectKey(k) || k.length > 64) return null
+    if (v !== 0 && v !== 0.5 && v !== 1) return null
+    out[k] = v
+  }
+  return out
+}
+
+export function hasSubjectiveProgressData(
+  activeRuns: Record<string, ActiveRun>,
+  settledRuns: Record<string, SettledRun>,
+): boolean {
+  for (const run of Object.values(activeRuns)) {
+    for (const draft of Object.values(run.drafts)) {
+      if (
+        draft.textAnswer !== undefined ||
+        draft.rubricScores !== undefined ||
+        draft.manualScoreOverride !== undefined ||
+        draft.gradingStatus !== undefined ||
+        draft.selfGradedAt !== undefined ||
+        draft.aiComment !== undefined
+      ) {
+        return true
+      }
+    }
+  }
+  for (const run of Object.values(settledRuns)) {
+    if (run.pendingCount !== undefined && run.pendingCount > 0) return true
+    for (const item of run.items) {
+      if (
+        item.questionType === 'short_answer' ||
+        item.questionType === 'indefinite_choice' ||
+        item.textAnswer !== undefined ||
+        item.gradingStatus !== undefined ||
+        item.rubricScores !== undefined ||
+        item.manualScoreOverride !== undefined ||
+        item.selfGradedAt !== undefined ||
+        item.aiComment !== undefined
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 export function isPositiveIntArray(val: unknown): val is number[] {
   return Array.isArray(val) && val.every((x) => Number.isInteger(x) && x > 0)
 }
@@ -111,9 +171,52 @@ function validateDraftItem(raw: unknown): DraftItem | null {
   if (raw.revealed !== undefined && typeof raw.revealed !== 'boolean') return null
   if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
+  let textAnswer: string | undefined
+  if (raw.textAnswer !== undefined) {
+    if (typeof raw.textAnswer !== 'string' || raw.textAnswer.length > MAX_TEXT_ANSWER_LEN) return null
+    textAnswer = raw.textAnswer.replace(/\r\n?/g, '\n')
+  }
+
+  let rubricScores: Record<string, RubricHitState> | undefined
+  if (raw.rubricScores !== undefined) {
+    const clean = sanitizeRubricScores(raw.rubricScores)
+    if (!clean) return null
+    if (Object.keys(clean).length > 0) rubricScores = clean
+  }
+
+  let manualScoreOverride: number | undefined
+  if (raw.manualScoreOverride !== undefined) {
+    if (!isValidHalfStepScore(raw.manualScoreOverride) || (raw.manualScoreOverride as number) > 200) return null
+    manualScoreOverride = Math.round((raw.manualScoreOverride as number) * 2) / 2
+  }
+
+  let gradingStatus: GradingStatus | undefined
+  if (raw.gradingStatus !== undefined) {
+    if (!VALID_GRADING_STATUSES.has(raw.gradingStatus as GradingStatus)) return null
+    gradingStatus = raw.gradingStatus as GradingStatus
+  }
+
+  let selfGradedAt: number | undefined
+  if (raw.selfGradedAt !== undefined) {
+    if (!isValidBeijingTimestamp(raw.selfGradedAt)) return null
+    selfGradedAt = raw.selfGradedAt
+  }
+
+  let aiComment: string | undefined
+  if (raw.aiComment !== undefined) {
+    if (typeof raw.aiComment !== 'string' || raw.aiComment.length > MAX_AI_COMMENT_LEN) return null
+    if (raw.aiComment.trim()) aiComment = raw.aiComment.replace(/\r\n?/g, '\n')
+  }
+
   return {
     selected: sanitizeOptionIds(raw.selected),
     excluded: sanitizeOptionIds(raw.excluded),
+    ...(textAnswer !== undefined ? { textAnswer } : {}),
+    ...(rubricScores ? { rubricScores } : {}),
+    ...(manualScoreOverride !== undefined ? { manualScoreOverride } : {}),
+    ...(gradingStatus !== undefined ? { gradingStatus } : {}),
+    ...(selfGradedAt !== undefined ? { selfGradedAt } : {}),
+    ...(aiComment !== undefined ? { aiComment } : {}),
     note: raw.note,
     ...(raw.noteUpdatedAt !== undefined ? { noteUpdatedAt: raw.noteUpdatedAt } : {}),
     ...(raw.revealed === true ? { revealed: true } : {}),
@@ -142,9 +245,7 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
   }
   if (!isNonNegativeNum(raw.createdAt) || !isNonNegativeNum(raw.updatedAt)) return null
   if (raw.elapsedMs !== undefined && (!isFiniteNum(raw.elapsedMs) || raw.elapsedMs < 0)) return null
-  if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) {
-    return null
-  }
+  if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) return null
   if (!isPlainObject(raw.drafts)) return null
 
   const drafts: Record<number, DraftItem> = {}
@@ -170,7 +271,6 @@ function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
     ...(typeof raw.shuffleOptions === 'boolean' ? { shuffleOptions: raw.shuffleOptions } : {}),
     ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs > 0 ? { elapsedMs: raw.elapsedMs } : {}),
     ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0 ? { timerLimitSec: raw.timerLimitSec } : {}),
-
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     currentIndex: raw.currentIndex,
@@ -199,6 +299,27 @@ function isOutcomeConsistentWithScore(
   }
 }
 
+function isSubjectiveOutcomeConsistent(
+  gradingStatus: GradingStatus,
+  outcome: QuestionOutcome,
+  earnedScore: number,
+  maxScore: number,
+): boolean {
+  if (gradingStatus === 'pending') {
+    return outcome === 'skipped' && Math.abs(earnedScore) <= SCORE_EPSILON
+  }
+  switch (outcome) {
+    case 'correct':
+      return Math.abs(earnedScore - maxScore) <= SCORE_EPSILON
+    case 'omission':
+      return earnedScore > 0 && earnedScore < maxScore - SCORE_EPSILON
+    case 'wrong':
+      return Math.abs(earnedScore) <= SCORE_EPSILON
+    case 'skipped':
+      return false
+  }
+}
+
 function validateMistakeAnnotation(raw: unknown): MistakeAnnotation | undefined {
   if (!isPlainObject(raw)) return undefined
   if (!Array.isArray(raw.reasons) || !raw.reasons.every(isMistakeReason)) return undefined
@@ -215,10 +336,16 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   if (!isPlainObject(raw)) return null
   if (!Number.isInteger(raw.questionId) || (raw.questionId as number) <= 0) return null
   if (!Number.isInteger(raw.canonicalId) || (raw.canonicalId as number) <= 0) return null
+  if (raw.questionType !== undefined && !isValidQuestionType(raw.questionType)) return null
   if (!isStringArray(raw.selected) || !isStringArray(raw.correctOptionIds)) return null
+
+  const questionType = raw.questionType as QuestionType | undefined
   const selected = sanitizeOptionIds(raw.selected)
   const correctOptionIds = sanitizeOptionIds(raw.correctOptionIds)
-  if (correctOptionIds.length === 0) return null
+  const isSubjective =
+    questionType === 'short_answer' ||
+    (raw.gradingStatus !== undefined && VALID_SUBJECTIVE_STATUSES.has(raw.gradingStatus as GradingStatus))
+
   if (!VALID_OUTCOMES.has(raw.outcome as QuestionOutcome)) return null
   if (
     !isFiniteNum(raw.earnedScore) ||
@@ -230,11 +357,86 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   ) {
     return null
   }
+  if (typeof raw.note !== 'string') return null
+  if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
+
+  if (isSubjective) {
+    if (correctOptionIds.length > 0 || selected.length > 0) return null
+    const gradingStatus: GradingStatus =
+      raw.gradingStatus !== undefined ? (raw.gradingStatus as GradingStatus) : 'pending'
+    if (!VALID_SUBJECTIVE_STATUSES.has(gradingStatus)) return null
+    if (!isValidHalfStepScore(raw.earnedScore) || !isValidHalfStepScore(raw.maxScore)) return null
+    if (!isSubjectiveOutcomeConsistent(gradingStatus, raw.outcome as QuestionOutcome, raw.earnedScore, raw.maxScore)) {
+      return null
+    }
+    let textAnswer = ''
+    if (raw.textAnswer !== undefined) {
+      if (typeof raw.textAnswer !== 'string' || raw.textAnswer.length > MAX_TEXT_ANSWER_LEN) return null
+      textAnswer = raw.textAnswer.replace(/\r\n?/g, '\n')
+    }
+    let rubricScores: Record<string, RubricHitState> | undefined
+    if (raw.rubricScores !== undefined) {
+      const clean = sanitizeRubricScores(raw.rubricScores)
+      if (!clean) return null
+      if (Object.keys(clean).length > 0) rubricScores = clean
+    }
+    let manualScoreOverride: number | undefined
+    if (raw.manualScoreOverride !== undefined) {
+      if (
+        !isValidHalfStepScore(raw.manualScoreOverride) ||
+        (raw.manualScoreOverride as number) > raw.maxScore + SCORE_EPSILON
+      ) {
+        return null
+      }
+      manualScoreOverride = Math.round((raw.manualScoreOverride as number) * 2) / 2
+    }
+    let selfGradedAt: number | undefined
+    if (raw.selfGradedAt !== undefined) {
+      if (!isValidBeijingTimestamp(raw.selfGradedAt)) return null
+      selfGradedAt = raw.selfGradedAt
+    }
+    let aiComment: string | undefined
+    if (raw.aiComment !== undefined) {
+      if (typeof raw.aiComment !== 'string' || raw.aiComment.length > MAX_AI_COMMENT_LEN) return null
+      if (raw.aiComment.trim()) aiComment = raw.aiComment.replace(/\r\n?/g, '\n')
+    }
+
+    const reviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
+    const reviewNoteUpdatedAt =
+      reviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
+        ? raw.reviewNoteUpdatedAt
+        : undefined
+    const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
+    return {
+      questionId: raw.questionId as number,
+      canonicalId: raw.canonicalId as number,
+      questionType: 'short_answer',
+      selected: [],
+      correctOptionIds: [],
+      textAnswer,
+      gradingStatus,
+      ...(rubricScores ? { rubricScores } : {}),
+      ...(manualScoreOverride !== undefined ? { manualScoreOverride } : {}),
+      ...(selfGradedAt !== undefined ? { selfGradedAt } : {}),
+      ...(aiComment !== undefined ? { aiComment } : {}),
+      outcome: raw.outcome as QuestionOutcome,
+      earnedScore: Math.round(raw.earnedScore * 2) / 2,
+      maxScore: Math.round(raw.maxScore * 2) / 2,
+      note: raw.note,
+      noteUpdatedAt: raw.noteUpdatedAt,
+      ...(reviewNote !== undefined ? { reviewNote } : {}),
+      ...(reviewNoteUpdatedAt !== undefined ? { reviewNoteUpdatedAt } : {}),
+      ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
+      ...(raw.flagged === true ? { flagged: true } : {}),
+    }
+  }
+
+  // Objective item validation (preserves strict v1 contract)
+  if (raw.gradingStatus !== undefined && raw.gradingStatus !== 'auto') return null
+  if (correctOptionIds.length === 0) return null
   if (!isOutcomeConsistentWithScore(raw.outcome as QuestionOutcome, selected.length, raw.earnedScore, raw.maxScore)) {
     return null
   }
-  if (typeof raw.note !== 'string') return null
-  if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
   let acceptedAnswerSets: string[][] | undefined
   if (raw.acceptedAnswerSets !== undefined) {
@@ -257,6 +459,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   return {
     questionId: raw.questionId as number,
     canonicalId: raw.canonicalId as number,
+    ...(questionType ? { questionType } : {}),
     selected,
     correctOptionIds,
     ...(acceptedAnswerSets ? { acceptedAnswerSets } : {}),
@@ -300,6 +503,8 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     typeof raw.skippedCount !== 'number' ||
     !Number.isInteger(raw.skippedCount) ||
     raw.skippedCount < 0 ||
+    (raw.pendingCount !== undefined &&
+      (typeof raw.pendingCount !== 'number' || !Number.isInteger(raw.pendingCount) || raw.pendingCount < 0)) ||
     !isValidBeijingTimestamp(raw.startedAt) ||
     !isValidBeijingTimestamp(raw.settledAt) ||
     !isValidBeijingTimestamp(raw.updatedAt)
@@ -307,9 +512,7 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     return null
   }
   if (raw.elapsedMs !== undefined && (!isFiniteNum(raw.elapsedMs) || raw.elapsedMs < 0)) return null
-  if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) {
-    return null
-  }
+  if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) return null
 
   const items: SettledItem[] = []
   const seenItemQids = new Set<number>()
@@ -319,6 +522,7 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
   let actualOmission = 0
   let actualWrong = 0
   let actualSkipped = 0
+  let actualPending = 0
 
   for (const rawItem of raw.items) {
     const clean = validateSettledItem(rawItem)
@@ -329,6 +533,7 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     seenItemQids.add(clean.questionId)
     sumEarned += clean.earnedScore
     sumMax += clean.maxScore
+    if (clean.gradingStatus === 'pending') actualPending += 1
     if (clean.outcome === 'correct') actualCorrect += 1
     else if (clean.outcome === 'omission') actualOmission += 1
     else if (clean.outcome === 'wrong') actualWrong += 1
@@ -341,7 +546,8 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     raw.correctCount !== actualCorrect ||
     raw.omissionCount !== actualOmission ||
     raw.wrongCount !== actualWrong ||
-    raw.skippedCount !== actualSkipped
+    raw.skippedCount !== actualSkipped ||
+    (raw.pendingCount !== undefined && raw.pendingCount !== actualPending)
   ) {
     return null
   }
@@ -374,6 +580,7 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
     omissionCount: raw.omissionCount,
     wrongCount: raw.wrongCount,
     skippedCount: raw.skippedCount,
+    ...(actualPending > 0 ? { pendingCount: actualPending } : {}),
     startedAt: raw.startedAt,
     settledAt: raw.settledAt,
     updatedAt: raw.updatedAt,
@@ -381,14 +588,14 @@ function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
 }
 
 /**
- * Deeply validates imported or stored SyncableProgress snapshots,
+ * Deeply validates imported or stored SyncableProgress snapshots (schemaVersion 1 & 2),
  * quarantining malformed runs/notes instead of letting corrupt entries crash the UI.
  */
 export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   if (!isPlainObject(raw)) {
     throw new Error('导入文件格式无效：不是 JSON 对象')
   }
-  if (raw.schemaVersion !== 1) {
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) {
     throw new Error(`不支持的备份版本：${String(raw.schemaVersion ?? '未知')}`)
   }
 
@@ -535,9 +742,11 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     }
   }
 
+  const schemaVersion: 1 | 2 = raw.schemaVersion === 2 || hasSubjectiveProgressData(activeRuns, settledRuns) ? 2 : 1
+
   return {
     progress: {
-      schemaVersion: 1,
+      schemaVersion,
       updatedAt: isNonNegativeNum(raw.updatedAt) ? raw.updatedAt : Date.now(),
       activeRuns,
       settledRuns,

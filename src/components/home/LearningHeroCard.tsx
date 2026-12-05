@@ -25,7 +25,13 @@ interface ResumeRunCardProps {
 
 export function ResumeRunCard({ run, primary = false, onResumeRun, onAbandonRun }: ResumeRunCardProps) {
   const [abandonTrigger, setAbandonTrigger] = useState<HTMLButtonElement | null>(null)
-  const answeredCount = Object.values(run.drafts).filter((d) => d.selected.length > 0).length
+  const answeredCount = Object.values(run.drafts).filter(
+    (d) =>
+      d.selected.length > 0 ||
+      Boolean(d.textAnswer?.trim()) ||
+      d.gradingStatus === 'self' ||
+      d.gradingStatus === 'ai_assisted',
+  ).length
   const pct = run.questionIds.length > 0 ? Math.round((answeredCount / run.questionIds.length) * 100) : 0
 
   return (
@@ -146,7 +152,13 @@ export function LearningHeroCard({
   const prefsSummary = [modeLabel, shuffleQuestions && '乱序', shuffleOptions && '洗牌'].filter(Boolean).join(' · ')
 
   const activeAnswered = primaryActiveRun
-    ? Object.values(primaryActiveRun.drafts).filter((d) => d.selected.length > 0).length
+    ? Object.values(primaryActiveRun.drafts).filter(
+        (d) =>
+          d.selected.length > 0 ||
+          Boolean(d.textAnswer?.trim()) ||
+          d.gradingStatus === 'self' ||
+          d.gradingStatus === 'ai_assisted',
+      ).length
     : 0
 
   return (
@@ -351,7 +363,11 @@ export function LearningHeroCard({
       {mockTrigger && onStartMockExam && (
         <ActionDialog
           title="跨年仿真模考"
-          description="120 分 · 80 道单选 + 20 道多选 · 150 分钟倒计时"
+          description={
+            currentSubject?.examConfig
+              ? `${currentSubject.examConfig.fullScore} 分 · ${currentSubject.examConfig.paperSummary} · ${Math.round(currentSubject.examConfig.durationSec / 60)} 分钟倒计时`
+              : '120 分 · 80 道单选 + 20 道多选 · 150 分钟倒计时'
+          }
           triggerEl={mockTrigger}
           onClose={() => setMockTrigger(null)}
         >
