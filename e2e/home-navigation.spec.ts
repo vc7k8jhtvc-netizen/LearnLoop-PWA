@@ -146,7 +146,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await page.getByRole('button', { name: '逐题看' }).click()
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
 
-    const optionCount = await page.locator('.optBtn').count()
+    const optionButtons = page.locator('.optBtn')
+    await expect(optionButtons.first()).toBeVisible()
+    const optionCount = await optionButtons.count()
     expect(optionCount).toBeGreaterThanOrEqual(4)
     expect(optionCount).toBeLessThanOrEqual(5)
     await expect(page.locator('.optLetter')).toHaveText(
