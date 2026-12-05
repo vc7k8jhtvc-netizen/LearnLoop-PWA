@@ -452,6 +452,9 @@ test.describe('LearnLoop PWA E2E & Accessibility Regression Suite', () => {
     await expect(page.locator('.toast')).toContainText('1 条格式异常条目被自动隔离跳过')
 
     await clickMainNavigation(page, '记录')
+    const accentSummaryTile = page.locator('.summaryTile.accent').first()
+    await expect(accentSummaryTile).toBeVisible()
+    expect(await accentSummaryTile.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient')
     await expect(page.getByText('E2E 合法历史记录')).toBeVisible()
     await expect(page.getByText('E2E 畸形作弊记录')).toHaveCount(0)
 

@@ -1083,6 +1083,20 @@ select:focus {
   gap: 14px;
 }
 
+.summaryTile.accent {
+  border-color: var(--brand-border);
+  background: linear-gradient(145deg, var(--brand-soft) 0%, var(--glass-fill-strong) 72%);
+  box-shadow: var(--glass-inner-current), var(--shadow-card);
+}
+
+.summaryTile.accent .summaryTileLabel {
+  color: var(--ink-secondary);
+}
+
+.summaryTile.accent .summaryTileLabel svg,
+.summaryTile.accent .summaryTileValue {
+  color: var(--brand);
+}
 .summaryTileValue {
   letter-spacing: -0.05em;
 }
