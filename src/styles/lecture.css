@@ -36,31 +36,21 @@
   white-space: nowrap;
 }
 
-.kpLectureBtn:hover {
-  border-color: var(--brand-border);
-  background: var(--brand-soft);
-}
-
 /* Practice Explanation Panel Lecture Quick Action */
 .kpLectureQuickBtn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 5px 11px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--teal-border);
   background: var(--teal-soft);
   color: var(--teal);
   font-size: 12px;
-  font-weight: 660;
+  font-weight: 600;
   transition:
     background 0.15s,
     border-color 0.15s;
-}
-
-.kpLectureQuickBtn:hover {
-  border-color: var(--teal);
-  background: var(--surface-hover);
 }
 
 .kpQuickPanelHeadingWrap {
@@ -86,7 +76,7 @@
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--ink-secondary);
@@ -100,7 +90,8 @@
   inset: 0;
   z-index: var(--z-modal);
   background: var(--scrim);
-  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  backdrop-filter: blur(14px) saturate(120%);
   display: flex;
   justify-content: flex-end;
 }
@@ -124,9 +115,20 @@
   justify-content: space-between;
   gap: 12px;
   padding: calc(20px + var(--safe-top)) max(24px, var(--safe-right)) 18px max(24px, var(--safe-left));
-  border-bottom: 1px solid var(--rail-line);
-  background: var(--rail-bg);
+  border-bottom: 1px solid var(--line);
+  background:
+    radial-gradient(circle at 12% -20%, rgba(10, 132, 255, 0.14), transparent 52%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.94) 0%, rgba(236, 244, 255, 0.9) 100%);
+  color: var(--ink);
+  box-shadow: var(--glass-inner-current);
   flex-shrink: 0;
+}
+
+:root[data-theme='dark'] .lectureSheetHeader {
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+  background:
+    radial-gradient(circle at 12% -20%, rgba(75, 184, 255, 0.24), transparent 50%),
+    linear-gradient(140deg, #151c29 0%, #111827 56%, #17152a 100%);
 }
 
 .lectureSheetHeaderMain {
@@ -147,11 +149,11 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--rail-accent);
-  color: var(--rail-accent-ink);
+  border-radius: var(--radius-xs);
+  background: var(--brand-solid);
+  color: var(--brand-ink);
   font-size: 11.5px;
-  font-weight: 660;
+  font-weight: 600;
 }
 
 .lecturePageBadge {
@@ -159,11 +161,12 @@
   align-items: center;
   gap: 3px;
   padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--rail-hover);
-  color: var(--rail-ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--glass-fill);
+  color: var(--ink-secondary);
   font-size: 11.5px;
-  font-weight: 620;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -171,9 +174,10 @@
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--rail-hover);
-  color: var(--rail-pending);
+  border: 1px solid var(--omission-border);
+  border-radius: var(--radius-xs);
+  background: var(--omission-bg);
+  color: var(--omission);
   font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -181,36 +185,32 @@
 
 .lectureSheetTitle {
   margin: 0;
+  font-family: var(--font-serif);
   font-size: clamp(1.125rem, 3.2vw, 1.5rem);
   font-weight: 700;
   line-height: 1.4;
-  color: var(--rail-ink);
+  letter-spacing: -0.015em;
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 
 .lectureChapterSub {
   margin-top: 4px;
   font-size: 12px;
-  color: var(--rail-muted);
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .lectureSheetHeader .lectureCloseBtn {
   flex-shrink: 0;
-  border-color: var(--rail-line);
-  background: var(--rail-hover);
-  color: var(--rail-ink);
-  box-shadow: none;
-}
-
-.lectureSheetHeader .lectureCloseBtn:hover {
-  border-color: var(--rail-track);
-  background: var(--rail-hover);
-  color: var(--rail-accent);
+  border-color: var(--glass-border);
+  background: var(--glass-fill);
+  color: var(--ink-secondary);
+  box-shadow: var(--glass-inner-current);
 }
 
 .lectureSheetHeader :focus-visible {
-  outline-color: var(--rail-accent);
+  outline-color: var(--focus-outline);
 }
 
 /* Search & Example / Table Cloze Toggle Bar */
@@ -249,12 +249,12 @@
   flex-wrap: wrap;
   margin-bottom: 12px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--teal-border);
   background: var(--teal-soft);
   color: var(--teal);
   font-size: 12.5px;
-  font-weight: 560;
+  font-weight: 500;
 }
 
 .tableClozeChip {
@@ -264,7 +264,7 @@
   min-width: 34px;
   padding: 1px 7px;
   margin: 0 2px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   border: 1px dashed var(--brand-border);
   background: var(--brand-soft);
   color: var(--brand);
@@ -278,11 +278,6 @@
     background 0.14s,
     border-color 0.14s,
     color 0.14s;
-}
-
-.tableClozeChip:hover {
-  border-color: var(--brand);
-  background: var(--selected-hover);
 }
 
 .tableClozeChip.revealed {
@@ -304,7 +299,7 @@
   min-height: 36px;
   padding: 0 32px 0 32px;
   border: 1px solid var(--input-border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface-soft-subtle);
   color: var(--ink);
   font-size: 13.5px;
@@ -365,7 +360,7 @@
   background: var(--surface);
   color: var(--ink-secondary);
   font-size: 12px;
-  font-weight: 580;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
   transition:
@@ -381,16 +376,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.lectureSecPill:hover {
-  border-color: var(--brand-border);
-  color: var(--brand);
-}
-
 .lectureSecPill.active {
   border-color: var(--brand-border);
   background: var(--brand-soft);
   color: var(--brand);
-  font-weight: 660;
+  font-weight: 600;
 }
 
 /* Scrollable Reading Body */
@@ -428,7 +418,7 @@
   flex-wrap: wrap;
   margin-bottom: 12px;
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--brand-soft);
   color: var(--brand);
   font-size: 12.5px;
@@ -450,7 +440,8 @@
   padding: 14px 14px 16px;
   border: 1px solid var(--brand-border);
   border-radius: var(--radius-lg);
-  background: var(--surface-soft-subtle);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .lectureSectionHead {
@@ -474,7 +465,7 @@
 
 .lectureSectionPages {
   font-size: 11.5px;
-  font-weight: 620;
+  font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -509,7 +500,7 @@
 .lectureTableBlock.targeted {
   padding: 8px 10px;
   border-left: 3px solid var(--seal);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--omission-bg-soft);
 }
 
@@ -517,13 +508,13 @@
   display: inline-block;
   margin-right: 7px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: var(--surface-soft);
   border: 1px solid var(--line);
   color: var(--muted);
   font-family: var(--font-sans);
   font-size: 11px;
-  font-weight: 660;
+  font-weight: 600;
   vertical-align: 1px;
   font-variant-numeric: tabular-nums;
 }
@@ -543,7 +534,7 @@
 
 .lectureNoteCallout {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--omission-border);
   background: var(--omission-bg-soft);
   color: var(--ink-secondary);
@@ -559,7 +550,7 @@
 /* Collapsible Embedded Examples */
 .lectureExampleCard {
   border: 1px dashed var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: var(--surface-soft-subtle);
   overflow: hidden;
 }
@@ -596,7 +587,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: var(--brand-soft);
   color: var(--brand);
   font-size: 11px;
@@ -615,7 +606,7 @@
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 660;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -643,7 +634,7 @@
 
 .lectureExampleStem {
   color: var(--ink);
-  font-weight: 560;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -675,12 +666,12 @@
 .lectureExampleAnswerBox {
   margin-top: 10px;
   padding: 8px 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--correct-border);
   background: var(--correct-bg);
   color: var(--correct);
   font-size: calc(13.5px * var(--reading-scale, 1));
-  font-weight: 640;
+  font-weight: 600;
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -717,11 +708,6 @@
   white-space: nowrap;
 }
 
-.kpLectureInlineBtn:hover {
-  border-color: var(--teal);
-  background: var(--teal-soft);
-}
-
 .kpRow.lectureOnlyRow {
   background: var(--surface-soft-subtle);
 }
@@ -739,17 +725,13 @@
 
 .lectureSearchShowAllBtn {
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   border: 1px solid var(--brand-border);
   background: var(--surface);
   color: var(--brand);
   font-size: 12px;
-  font-weight: 640;
+  font-weight: 600;
   white-space: nowrap;
-}
-
-.lectureSearchShowAllBtn:hover {
-  background: var(--surface-hover);
 }
 
 /* Full-text Lecture Search Hits & Question-Expand Lecture Link */
@@ -765,7 +747,7 @@
 }
 
 .lectureHitTitle {
-  font-weight: 660;
+  font-weight: 600;
 }
 
 .lectureHitMeta {
@@ -846,9 +828,6 @@
   }
 }
 
-.lectureOverlay {
-  -webkit-backdrop-filter: blur(3px);
-}
 .tableClozeChip {
   min-height: 32px;
   min-width: 32px;

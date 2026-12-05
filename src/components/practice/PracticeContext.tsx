@@ -12,7 +12,7 @@ import type {
   SettledItem,
   SettledRun,
   SyncVisualState,
-  ThemeMode,
+  ResolvedTheme,
 } from '../../types'
 import type { PracticeTimerHandle } from './PracticeTimerButton'
 import type { GridFilter } from './QuestionGridPanel'
@@ -55,7 +55,7 @@ export interface PracticeContextValue {
   summaryOpen: boolean
   summaryTriggerEl: HTMLElement | null
   summaryFallbackRestoreRef: RefObject<HTMLElement>
-  theme: ThemeMode
+  theme: ResolvedTheme
   syncConnected: boolean
   syncing: boolean
   resolvedSyncState: SyncVisualState

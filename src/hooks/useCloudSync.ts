@@ -67,7 +67,7 @@ export interface CloudSyncControllerDeps {
   saveProgressFn?: (progress: SyncableProgress) => Promise<SaveProgressResult | void>
   acknowledgeRevisionFn?: (revision: number) => void
   clearRemoteCacheFn?: () => void
-  confirmPlaintextMigrationFn?: () => boolean
+  confirmPlaintextMigrationFn?: () => boolean | Promise<boolean>
   loadPendingCloudClearFn?: () => Promise<PendingCloudClear | PendingCloudClear[] | null>
   savePendingCloudClearFn?: (intent: PendingCloudClear) => Promise<void>
   clearPendingCloudClearFn?: (intent: PendingCloudClear) => Promise<void>
@@ -448,13 +448,18 @@ export class CloudSyncController {
           break syncFlow
         }
         if (err instanceof RemotePlaintextError && !silent && !allowPlaintextMigration) {
-          const confirmFn =
-            this.deps.confirmPlaintextMigrationFn ??
-            (() =>
-              window.confirm(
-                '检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。',
-              ))
-          shouldRetryWithPlaintext = confirmFn()
+          const confirmFn = this.deps.confirmPlaintextMigrationFn
+          shouldRetryWithPlaintext = confirmFn ? Boolean(await confirmFn()) : false
+          if (this.progressResetEpoch !== resetEpoch) {
+            this.cancelAfterProgressReset()
+            return
+          }
+          if (this.syncConfigEpoch !== syncEpoch) {
+            cancelledByConfig = true
+            this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+            this.setSyncState({ syncPending: true })
+            break syncFlow
+          }
         }
         if (!shouldRetryWithPlaintext) {
           this.pendingResync = null
@@ -577,6 +582,7 @@ export interface UseCloudSyncOptions {
   setProgress: (next: SyncableProgress) => void
   reconcileActiveRouteAfterMerge: (mergedLatest: SyncableProgress, sourceLabel: string) => void
   onMissingCredentials?: () => void
+  confirmPlaintextMigration?: () => boolean | Promise<boolean>
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
 }
 
@@ -594,6 +600,7 @@ export function useCloudSync({
   setProgress,
   reconcileActiveRouteAfterMerge,
   onMissingCredentials,
+  confirmPlaintextMigration,
   notify,
 }: UseCloudSyncOptions) {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -611,6 +618,7 @@ export function useCloudSync({
     setProgress,
     reconcileActiveRouteAfterMerge,
     onMissingCredentials,
+    confirmPlaintextMigration,
     notify,
   })
   latestCallbacksRef.current = {
@@ -618,6 +626,7 @@ export function useCloudSync({
     setProgress,
     reconcileActiveRouteAfterMerge,
     onMissingCredentials,
+    confirmPlaintextMigration,
     notify,
   }
 
@@ -636,6 +645,7 @@ export function useCloudSync({
       reconcileActiveRouteAfterMerge: (mergedLatest, sourceLabel) =>
         latestCallbacksRef.current.reconcileActiveRouteAfterMerge(mergedLatest, sourceLabel),
       onMissingCredentials: () => latestCallbacksRef.current.onMissingCredentials?.(),
+      confirmPlaintextMigrationFn: () => latestCallbacksRef.current.confirmPlaintextMigration?.() ?? false,
       notify: (msg, tone, durationMs) => latestCallbacksRef.current.notify(msg, tone, durationMs),
       loadPendingCloudClearFn: loadCloudClearOperations,
       savePendingCloudClearFn: saveCloudClearOperation,

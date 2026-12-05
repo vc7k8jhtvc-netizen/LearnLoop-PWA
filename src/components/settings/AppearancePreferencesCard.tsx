@@ -1,5 +1,5 @@
 import type { FontScale, LocalSettings, PracticeMode, ThemeMode } from '../../types'
-import { EyeIcon, FileTextIcon, MoonIcon, SunIcon } from '../Icons'
+import { EyeIcon, FileTextIcon, MonitorIcon, MoonIcon, SunIcon } from '../Icons'
 
 const FONT_SCALE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; hint: string }> = [
   { value: 'normal', label: '标准', hint: '100%' },
@@ -18,7 +18,7 @@ interface Props {
  * shuffle/auto-advance toggles, and reading font scaling.
  */
 export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify }: Props) {
-  const currentTheme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
+  const currentTheme: ThemeMode = settings.theme === 'dark' || settings.theme === 'system' ? settings.theme : 'light'
 
   function handleSelectTheme(theme: ThemeMode) {
     void onUpdateSettings((prev) => ({ ...prev, theme }))
@@ -40,7 +40,7 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
 
       <div className="prefGroup">
         <div className="prefLabel">界面外观</div>
-        <div className="themeCardGrid">
+        <div className="themeCardGrid threeCols">
           <button
             type="button"
             className={`themeChoiceCard${currentTheme === 'light' ? ' active' : ''}`}
@@ -74,6 +74,24 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
                 <MoonIcon size={14} /> 液态玻璃 · 夜间
               </strong>
               <span>深空玻璃、冷蓝光晕与高对比文字</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className={`themeChoiceCard${currentTheme === 'system' ? ' active' : ''}`}
+            aria-pressed={currentTheme === 'system'}
+            onClick={() => handleSelectTheme('system')}
+          >
+            <span className="themeSwatch system" aria-hidden="true">
+              <i />
+              <b />
+            </span>
+            <div className="themeChoiceText">
+              <strong>
+                <MonitorIcon size={14} /> 跟随系统
+              </strong>
+              <span>自动同步设备浅色 / 深色外观</span>
             </div>
           </button>
         </div>

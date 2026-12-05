@@ -144,7 +144,8 @@ export interface PackManifest {
 }
 
 export type PracticeMode = 'exam' | 'study'
-export type ThemeMode = 'light' | 'dark'
+export type ResolvedTheme = 'light' | 'dark'
+export type ThemeMode = ResolvedTheme | 'system'
 export type FontScale = 'normal' | 'large' | 'xlarge'
 export type ReviewStage = 'unseen' | 'wrong' | 'consolidating' | 'mastered'
 export type RunScopeKind = 'annual' | 'kp' | 'wrong' | 'notes' | 'retest' | 'search' | 'mock' | 'adaptive' | 'all'

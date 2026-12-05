@@ -1,13 +1,52 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#be472e" />
-      <stop offset="100%" stop-color="#9a321e" />
+      <stop offset="0%" stop-color="#35a7ff" />
+      <stop offset="56%" stop-color="#086be0" />
+      <stop offset="100%" stop-color="#3642d9" />
     </linearGradient>
+    <radialGradient id="glowTop" cx="28%" cy="16%" r="58%">
+      <stop offset="0%" stop-color="#b8f2ff" stop-opacity="0.58" />
+      <stop offset="55%" stop-color="#7cdbff" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#7cdbff" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowBottom" cx="82%" cy="90%" r="52%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="glassPane" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06" />
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#04235c" flood-opacity="0.34" />
+    </filter>
   </defs>
-  <rect width="512" height="512" rx="96" fill="url(#bg)" />
-  <rect x="34" y="34" width="444" height="444" rx="68" fill="none" stroke="#fffcf5" stroke-opacity="0.48" stroke-width="10" />
-  <path d="M126 164c0-16 13-29 29-29h71c16 0 29 13 29 29v198c0-16-13-29-29-29h-71c-16 0-29-13-29-29V164z" fill="none" stroke="#fffcf5" stroke-width="24" stroke-linejoin="round" />
-  <path d="M386 164c0-16-13-29-29-29h-71c-16 0-29 13-29 29v198c0-16 13-29 29-29h71c16 0 29-13 29-29V164z" fill="none" stroke="#fffcf5" stroke-width="24" stroke-linejoin="round" />
-  <circle cx="340" cy="196" r="24" fill="#f3d47a" />
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <rect width="512" height="512" rx="112" fill="url(#glowTop)" />
+  <rect width="512" height="512" rx="112" fill="url(#glowBottom)" />
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="url(#rim)" stroke-width="8" />
+  <g filter="url(#softShadow)">
+    <path
+      d="M126 168c0-16 13-29 29-29h72c16 0 29 13 29 29v194c0-16-13-29-29-29h-72c-16 0-29-13-29-29V168z"
+      fill="url(#glassPane)"
+      stroke="#ffffff"
+      stroke-width="22"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M386 168c0-16-13-29-29-29h-72c-16 0-29 13-29 29v194c0-16 13-29 29-29h72c16 0 29-13 29-29V168z"
+      fill="url(#glassPane)"
+      stroke="#ffffff"
+      stroke-width="22"
+      stroke-linejoin="round"
+    />
+    <circle cx="338" cy="200" r="24" fill="#baf8ff" />
+    <circle cx="331" cy="193" r="7" fill="#ffffff" fill-opacity="0.88" />
+  </g>
 </svg>

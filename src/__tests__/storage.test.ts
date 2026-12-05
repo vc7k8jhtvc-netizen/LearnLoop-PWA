@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEmptyProgress } from '../lib/merge'
 import {
@@ -20,6 +23,7 @@ import {
   loadSettings,
   loadSyncCredentials,
   mergePendingCloudClear,
+  normalizeThemeMode,
   parseImportedBackupWithReport,
   resetProgressStorage,
   resetStorageStateForTests,
@@ -1440,5 +1444,119 @@ describe('storage security and durability', () => {
     } finally {
       unsub()
     }
+  })
+})
+
+describe('theme mode normalization and theme-init.js bootstrap', () => {
+  afterEach(() => {
+    resetStorageStateForTests()
+    vi.unstubAllGlobals()
+  })
+
+  it('normalizes valid theme modes including system and defaults unknown values to light', () => {
+    expect(normalizeThemeMode('light')).toBe('light')
+    expect(normalizeThemeMode('dark')).toBe('dark')
+    expect(normalizeThemeMode('system')).toBe('system')
+    expect(normalizeThemeMode(undefined)).toBe('light')
+    expect(normalizeThemeMode('auto')).toBe('light')
+  })
+
+  it('preserves theme: system across sanitize, saveSettings, loadSettings, and legacy migration', async () => {
+    const mockIdb = createMockIndexedDb()
+    const localStorageMock = createMockLocalStorage()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+    vi.stubGlobal('localStorage', localStorageMock as unknown as Storage)
+    resetStorageStateForTests()
+
+    const sanitized = sanitizeSettingsForStorage({ ...DEFAULT_LOCAL_SETTINGS, theme: 'system' })
+    expect(sanitized.theme).toBe('system')
+
+    await saveSettings({ ...DEFAULT_LOCAL_SETTINGS, theme: 'system' })
+    expect(localStorageMock.getItem(THEME_LOCAL_KEY)).toBe('system')
+
+    const loaded = await loadSettings()
+    expect(loaded.theme).toBe('system')
+
+    // Legacy localStorage migration keeps 'system'
+    const mockIdb2 = createMockIndexedDb()
+    const localStorageMock2 = createMockLocalStorage()
+    localStorageMock2.setItem(LEGACY_SETTINGS_LOCAL_KEY, JSON.stringify({ theme: 'system' }))
+    vi.stubGlobal('indexedDB', mockIdb2 as unknown as IDBFactory)
+    vi.stubGlobal('localStorage', localStorageMock2 as unknown as Storage)
+    resetStorageStateForTests()
+
+    const migrated = await loadSettings()
+    expect(migrated.theme).toBe('system')
+    expect(localStorageMock2.getItem(THEME_LOCAL_KEY)).toBe('system')
+    expect(localStorageMock2.getItem(LEGACY_SETTINGS_LOCAL_KEY)).toBeNull()
+  })
+
+  it('theme-init.js resolves system theme and syncs all theme-color meta tags plus apple status bar', () => {
+    const scriptPath = path.resolve(process.cwd(), 'public/theme-init.js')
+    const scriptCode = fs.readFileSync(scriptPath, 'utf8')
+
+    function runInit(storedTheme: string | null, prefersDark: boolean) {
+      const store = new Map<string, string>()
+      if (storedTheme !== null) store.set('learnloop:theme', storedTheme)
+      const themeMetas = [
+        {
+          content: '#eef4fc',
+          setAttribute(k: string, v: string) {
+            if (k === 'content') this.content = v
+          },
+        },
+        {
+          content: '#070a10',
+          setAttribute(k: string, v: string) {
+            if (k === 'content') this.content = v
+          },
+        },
+      ]
+      const appleMeta = {
+        content: 'default',
+        setAttribute(k: string, v: string) {
+          if (k === 'content') this.content = v
+        },
+      }
+      const dataset: Record<string, string> = {}
+      const sandbox = {
+        localStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => store.set(k, String(v)),
+          removeItem: (k: string) => store.delete(k),
+        },
+        window: {
+          matchMedia: (query: string) => ({ matches: query === '(prefers-color-scheme: dark)' && prefersDark }),
+        },
+        document: {
+          documentElement: { dataset },
+          querySelectorAll: (sel: string) => (sel === 'meta[name="theme-color"]' ? themeMetas : []),
+          querySelector: (sel: string) =>
+            sel === 'meta[name="apple-mobile-web-app-status-bar-style"]' ? appleMeta : null,
+        },
+      }
+      vm.runInNewContext(scriptCode, sandbox)
+      return {
+        theme: dataset.theme,
+        metaColors: themeMetas.map((m) => m.content),
+        appleStatus: appleMeta.content,
+      }
+    }
+
+    expect(runInit('system', true)).toEqual({
+      theme: 'dark',
+      metaColors: ['#070a10', '#070a10'],
+      appleStatus: 'black-translucent',
+    })
+    expect(runInit('system', false)).toEqual({
+      theme: 'light',
+      metaColors: ['#eef4fc', '#eef4fc'],
+      appleStatus: 'default',
+    })
+    expect(runInit('dark', false)).toEqual({
+      theme: 'dark',
+      metaColors: ['#070a10', '#070a10'],
+      appleStatus: 'black-translucent',
+    })
   })
 })

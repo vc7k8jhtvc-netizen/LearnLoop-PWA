@@ -45,7 +45,7 @@ export function BrandLogoIcon({ size = 22, className }: IconProps) {
         stroke-width="2.1"
         stroke-linejoin="round"
       />
-      <circle cx="20.5" cy="9.5" r="2.2" fill="var(--ok)" />
+      <circle cx="20.5" cy="9.5" r="2.2" fill="#baf8ff" />
     </svg>
   )
 }
@@ -409,6 +409,16 @@ export function ArrowUpDownIcon(p: IconProps) {
       <path d="M17 20V4" />
       <path d="m3 8 4-4 4 4" />
       <path d="M7 4v16" />
+    </Svg>
+  )
+}
+
+export function MonitorIcon(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <rect x="2.5" y="4" width="19" height="13" rx="2" />
+      <line x1="8" y1="20.5" x2="16" y2="20.5" />
+      <line x1="12" y1="17" x2="12" y2="20.5" />
     </Svg>
   )
 }

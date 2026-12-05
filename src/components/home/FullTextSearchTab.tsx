@@ -20,6 +20,7 @@ import type {
   SubjectLecturePack,
   SubjectPack,
 } from '../../types'
+import { ActionDialog } from '../ActionDialog'
 import type { LectureOpenRequest } from '../LectureDrawer'
 import { LectureSearchResults } from './search/LectureSearchResults'
 import { QuestionSearchResults } from './search/QuestionSearchResults'
@@ -327,6 +328,24 @@ export function FullTextSearchTab({
     return Array.from(map.entries())
   }, [searchMatches])
 
+  const [pendingLargeRun, setPendingLargeRun] = useState<{
+    subjectCode: string
+    subjectShortName: string
+    title: string
+    questionIds: number[]
+    triggerEl: HTMLElement | null
+  } | null>(null)
+
+  function launchSearchPractice(subjectCode: string, subjectShortName: string, title: string, questionIds: number[]) {
+    onStartRun({
+      subjectCode,
+      title,
+      subtitle: `${subjectShortName} · 共 ${questionIds.length} 题`,
+      scopeKind: 'search',
+      questionIds,
+    })
+  }
+
   function startSearchPracticeForHits(
     targetHits: readonly CrossSubjectSearchHit[],
     subjectCode: string,
@@ -335,21 +354,21 @@ export function FullTextSearchTab({
   ) {
     if (isQueryPending || targetHits.length === 0) return
     const chosen = limit ? targetHits.slice(0, limit) : targetHits
+    const currentQuery = debouncedSearchQuery.trim() || searchQuery.trim()
+    const label = currentQuery.slice(0, 18)
+    const title = `检索「${label}」${limit && targetHits.length > limit ? `（前 ${limit} 题）` : ''}`
+    const questionIds = chosen.map((m) => m.question.id)
     if (!limit && chosen.length > 150) {
-      const ok = window.confirm(
-        `当前检索命中 ${chosen.length} 题，直接全部组卷题量较大，是否确认开始？如需轻量练习可取消后选择「刷前 20 题」。`,
-      )
-      if (!ok) return
+      setPendingLargeRun({
+        subjectCode,
+        subjectShortName,
+        title,
+        questionIds,
+        triggerEl: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      })
+      return
     }
-    const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
-    const label = activeQuery.slice(0, 18)
-    onStartRun({
-      subjectCode,
-      title: `检索「${label}」${limit && targetHits.length > limit ? `（前 ${limit} 题）` : ''}`,
-      subtitle: `${subjectShortName} · 共 ${chosen.length} 题`,
-      scopeKind: 'search',
-      questionIds: chosen.map((m) => m.question.id),
-    })
+    launchSearchPractice(subjectCode, subjectShortName, title, questionIds)
   }
 
   async function handleCopySearchReview(batchIndex = 0, useCompareTemplate = false) {
@@ -475,6 +494,32 @@ export function FullTextSearchTab({
           onOpenLecture={onOpenLecture}
           onStartRun={onStartRun}
         />
+      )}
+
+      {pendingLargeRun && (
+        <ActionDialog
+          title="题量较大确认"
+          description={`当前检索命中 ${pendingLargeRun.questionIds.length} 题，直接全部组卷题量较大，是否确认开始？如需轻量练习可取消后选择「刷前 20 题」。`}
+          triggerEl={pendingLargeRun.triggerEl}
+          onClose={() => setPendingLargeRun(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setPendingLargeRun(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                const payload = pendingLargeRun
+                setPendingLargeRun(null)
+                launchSearchPractice(payload.subjectCode, payload.subjectShortName, payload.title, payload.questionIds)
+              }}
+            >
+              确认开始（{pendingLargeRun.questionIds.length} 题）
+            </button>
+          </div>
+        </ActionDialog>
       )}
     </section>
   )

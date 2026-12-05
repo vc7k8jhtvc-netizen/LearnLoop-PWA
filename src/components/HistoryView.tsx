@@ -5,6 +5,7 @@ import { buildDisplayedOptions } from '../lib/shuffle'
 import { buildHistoryDiagnostics, formatDurationHuman, type WeakKpEntry } from '../lib/stats'
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
+import { ActionDialog } from './ActionDialog'
 import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
 import {
   AwardIcon,
@@ -53,6 +54,7 @@ export function HistoryView({
   onNotify,
 }: Props) {
   const [filterSubject, setFilterSubject] = useState<string>('all')
+  const [pendingDelete, setPendingDelete] = useState<{ run: SettledRun; trigger: HTMLButtonElement } | null>(null)
 
   const runs = useMemo(() => {
     return Object.values(progress.settledRuns)
@@ -324,11 +326,8 @@ export function HistoryView({
                     className="btn sm ghost dangerGhost"
                     aria-label={`删除 ${run.title}`}
                     title="删除该条记录"
-                    onClick={() => {
-                      if (window.confirm(`确定删除「${run.title}」的练习记录吗？`)) {
-                        onDeleteRun(run.id)
-                      }
-                    }}
+                    aria-haspopup="dialog"
+                    onClick={(event) => setPendingDelete({ run, trigger: event.currentTarget })}
                   >
                     <TrashIcon size={15} />
                   </button>
@@ -337,6 +336,32 @@ export function HistoryView({
             )
           })}
         </section>
+      )}
+
+      {pendingDelete && (
+        <ActionDialog
+          title="删除练习记录"
+          description={`确定删除「${pendingDelete.run.title}」的练习记录吗？删除后将无法恢复。`}
+          triggerEl={pendingDelete.trigger}
+          onClose={() => setPendingDelete(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setPendingDelete(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                const targetId = pendingDelete.run.id
+                setPendingDelete(null)
+                onDeleteRun(targetId)
+              }}
+            >
+              确认删除
+            </button>
+          </div>
+        </ActionDialog>
       )}
     </main>
   )

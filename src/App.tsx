@@ -7,11 +7,12 @@ import type {
   PracticeMode,
   SyncCredentials,
   SyncableProgress,
-  ThemeMode,
+  ResolvedTheme,
 } from './types'
 import { type ClearProgressOptions, createEmptyProgress } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
+  THEME_LOCAL_KEY,
   buildSyncTargetBinding,
   isSameSyncTarget,
   loadCloudClearOperations,
@@ -38,6 +39,7 @@ import {
   subscribeSwStatus,
   type SwStatus,
 } from './lib/swRegister'
+import { ActionDialog } from './components/ActionDialog'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
 import type { LectureOpenRequest } from './components/LectureDrawer'
@@ -57,12 +59,31 @@ export function App() {
   const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
 
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
-  const [settings, setSettings] = useState<LocalSettings>(() => ({
-    ...DEFAULT_LOCAL_SETTINGS,
-    ...(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
-      ? { theme: 'dark' as const }
-      : {}),
-  }))
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+  })
+  const [settings, setSettings] = useState<LocalSettings>(() => {
+    try {
+      const savedPref = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_LOCAL_KEY) : null
+      if (savedPref === 'dark' || savedPref === 'light' || savedPref === 'system') {
+        return { ...DEFAULT_LOCAL_SETTINGS, theme: savedPref }
+      }
+    } catch {
+      // Ignore storage read errors during initial boot
+    }
+    return {
+      ...DEFAULT_LOCAL_SETTINGS,
+      ...(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
+        ? { theme: 'dark' as const }
+        : {}),
+    }
+  })
+  const [plaintextMigrationDialog, setPlaintextMigrationDialog] = useState<{
+    triggerEl: HTMLElement | null
+    resolve: (ok: boolean) => void
+  } | null>(null)
+  const plaintextMigrationResolverRef = useRef<((ok: boolean) => void) | null>(null)
   // Credentials are persisted solely inside IndexedDB (never written to localStorage)
   const [syncCreds, setSyncCreds] = useState<SyncCredentials>({
     githubToken: '',
@@ -87,7 +108,23 @@ export function App() {
   const syncCredsRef = useRef(syncCreds)
   syncCredsRef.current = syncCreds
 
-  const theme: ThemeMode = settings.theme === 'dark' ? 'dark' : 'light'
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = (event: MediaQueryListEvent | MediaQueryList) => setSystemPrefersDark(event.matches)
+    sync(mq)
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync)
+      return () => mq.removeEventListener('change', sync)
+    }
+    mq.addListener(sync)
+    return () => mq.removeListener(sync)
+  }, [])
+
+  const theme: ResolvedTheme =
+    settings.theme === 'system' ? (systemPrefersDark ? 'dark' : 'light') : settings.theme === 'dark' ? 'dark' : 'light'
+  const themeRef = useRef(theme)
+  themeRef.current = theme
 
   // Apply theme & reading font scale to document root (and PWA status bar)
   useEffect(() => {
@@ -173,6 +210,24 @@ export function App() {
     notify('请在设置中填入 GitHub Token 与至少 8 位加密口令以开启加密云同步', 'info')
   }, [navigateRoute, notify])
 
+  const confirmPlaintextMigration = useCallback(() => {
+    return new Promise<boolean>((resolve) => {
+      plaintextMigrationResolverRef.current?.(false)
+      plaintextMigrationResolverRef.current = resolve
+      setPlaintextMigrationDialog({
+        triggerEl: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+        resolve,
+      })
+    })
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      plaintextMigrationResolverRef.current?.(false)
+      plaintextMigrationResolverRef.current = null
+    }
+  }, [])
+
   const {
     isOnline,
     syncing,
@@ -198,6 +253,7 @@ export function App() {
     setProgress,
     reconcileActiveRouteAfterMerge,
     onMissingCredentials: handleMissingSyncCredentials,
+    confirmPlaintextMigration,
     notify,
   })
 
@@ -423,9 +479,10 @@ export function App() {
   )
 
   const handleToggleTheme = useCallback(() => {
+    const nextTheme: ResolvedTheme = themeRef.current === 'dark' ? 'light' : 'dark'
     void commitSettings((prev) => ({
       ...prev,
-      theme: prev.theme === 'dark' ? 'light' : 'dark',
+      theme: nextTheme,
     }))
   }, [commitSettings])
 
@@ -640,6 +697,47 @@ export function App() {
     </Suspense>
   ) : null
 
+  const plaintextMigrationDialogNode = plaintextMigrationDialog ? (
+    <ActionDialog
+      title="确认加密迁移远端明文"
+      description="检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。"
+      triggerEl={plaintextMigrationDialog.triggerEl}
+      onClose={() => {
+        const res = plaintextMigrationDialog.resolve
+        plaintextMigrationResolverRef.current = null
+        setPlaintextMigrationDialog(null)
+        res(false)
+      }}
+    >
+      <div className="actionDialogActions">
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => {
+            const res = plaintextMigrationDialog.resolve
+            plaintextMigrationResolverRef.current = null
+            setPlaintextMigrationDialog(null)
+            res(false)
+          }}
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => {
+            const res = plaintextMigrationDialog.resolve
+            plaintextMigrationResolverRef.current = null
+            setPlaintextMigrationDialog(null)
+            res(true)
+          }}
+        >
+          合并并加密覆写
+        </button>
+      </div>
+    </ActionDialog>
+  ) : null
+
   const toastNode = (
     <>
       <div className="srOnly" role="status" aria-live="polite" aria-atomic="true">
@@ -695,6 +793,7 @@ export function App() {
             onNotify={notify}
           />
           {lectureDrawerNode}
+          {plaintextMigrationDialogNode}
           {toastNode}
         </>
       )
@@ -862,6 +961,7 @@ export function App() {
       <AppBottomTabBar activeView={route.view} onNavigate={(next) => navigateRoute(next)} />
 
       {lectureDrawerNode}
+      {plaintextMigrationDialogNode}
       {toastNode}
     </div>
   )

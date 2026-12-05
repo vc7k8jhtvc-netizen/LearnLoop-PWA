@@ -1,4 +1,4 @@
-/* LearnLoop-PWA · Modular Stylesheet Entry */
+/* LearnLoop-PWA · Modular Liquid Glass Stylesheet Entry */
 @import './tokens.css';
 @import './base.css';
 @import './home.css';
@@ -6,4 +6,3 @@
 @import './lecture.css';
 @import './settings.css';
 @import './responsive.css';
-@import './glass.css';

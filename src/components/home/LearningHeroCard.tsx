@@ -24,6 +24,7 @@ interface ResumeRunCardProps {
 }
 
 export function ResumeRunCard({ run, primary = false, onResumeRun, onAbandonRun }: ResumeRunCardProps) {
+  const [abandonTrigger, setAbandonTrigger] = useState<HTMLButtonElement | null>(null)
   const answeredCount = Object.values(run.drafts).filter((d) => d.selected.length > 0).length
   const pct = run.questionIds.length > 0 ? Math.round((answeredCount / run.questionIds.length) * 100) : 0
 
@@ -56,15 +57,36 @@ export function ResumeRunCard({ run, primary = false, onResumeRun, onAbandonRun 
           className="btn sm ghost"
           aria-label="放弃未完成练习"
           title="放弃本次草稿"
-          onClick={() => {
-            if (window.confirm(`确定放弃未完成的「${run.title}」吗？草稿将被清除。`)) {
-              onAbandonRun(run.id)
-            }
-          }}
+          aria-haspopup="dialog"
+          onClick={(event) => setAbandonTrigger(event.currentTarget)}
         >
           <XIcon size={15} />
         </button>
       </div>
+      {abandonTrigger && (
+        <ActionDialog
+          title="放弃未完成练习"
+          description={`确定放弃未完成的「${run.title}」吗？当前作答草稿将被清除且无法恢复。`}
+          triggerEl={abandonTrigger}
+          onClose={() => setAbandonTrigger(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setAbandonTrigger(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                setAbandonTrigger(null)
+                onAbandonRun(run.id)
+              }}
+            >
+              确认放弃
+            </button>
+          </div>
+        </ActionDialog>
+      )}
     </div>
   )
 }
@@ -117,6 +139,7 @@ export function LearningHeroCard({
 }: LearningHeroCardProps) {
   const [prefsOpen, setPrefsOpen] = useState(false)
   const [mockTrigger, setMockTrigger] = useState<HTMLButtonElement | null>(null)
+  const [abandonPrimaryTrigger, setAbandonPrimaryTrigger] = useState<HTMLButtonElement | null>(null)
   const [mockStrategy, setMockStrategy] = useState<'balanced' | 'weak_first'>('balanced')
 
   const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
@@ -196,11 +219,8 @@ export function LearningHeroCard({
             <button
               type="button"
               className="btn ghost"
-              onClick={() => {
-                if (window.confirm(`确定放弃未完成的「${primaryActiveRun.title}」吗？草稿将被清除。`)) {
-                  onAbandonRun(primaryActiveRun.id)
-                }
-              }}
+              aria-haspopup="dialog"
+              onClick={(event) => setAbandonPrimaryTrigger(event.currentTarget)}
             >
               放弃草稿
             </button>
@@ -301,6 +321,31 @@ export function LearningHeroCard({
             </button>
           </div>
         </div>
+      )}
+
+      {abandonPrimaryTrigger && primaryActiveRun && (
+        <ActionDialog
+          title="放弃未完成练习"
+          description={`确定放弃未完成的「${primaryActiveRun.title}」吗？当前作答草稿将被清除且无法恢复。`}
+          triggerEl={abandonPrimaryTrigger}
+          onClose={() => setAbandonPrimaryTrigger(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setAbandonPrimaryTrigger(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                setAbandonPrimaryTrigger(null)
+                onAbandonRun(primaryActiveRun.id)
+              }}
+            >
+              确认放弃
+            </button>
+          </div>
+        </ActionDialog>
       )}
 
       {mockTrigger && onStartMockExam && (

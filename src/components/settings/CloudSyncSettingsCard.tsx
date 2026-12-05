@@ -8,6 +8,7 @@ import {
 } from '../../lib/crypto'
 import { rotateSyncPassphrase, testGitHubConnection } from '../../lib/githubSync'
 import type { LocalSettings, SyncCredentials, SyncVisualState } from '../../types'
+import { ActionDialog } from '../ActionDialog'
 import { ChevronDownIcon, CloudIcon, RefreshIcon } from '../Icons'
 
 interface SyncConfigForm {
@@ -195,10 +196,10 @@ export function CloudSyncSettingsCard({
     }
   }
 
-  async function handleClearSavedCredentials() {
-    if (!window.confirm('确认从本机清除已保存的 GitHub Token 与同步加密口令吗？清除后需重新填写才能同步。')) {
-      return
-    }
+  const [clearCredsTrigger, setClearCredsTrigger] = useState<HTMLButtonElement | null>(null)
+
+  async function confirmClearSavedCredentials() {
+    setClearCredsTrigger(null)
     const empty: SyncCredentials = { githubToken: '', syncPassphrase: '' }
     const ok = await onUpdateCredentials(empty)
     if (ok) {
@@ -348,7 +349,12 @@ export function CloudSyncSettingsCard({
           轮换加密口令…
         </button>
         {(credForm.githubToken || credForm.syncPassphrase || syncUnlocked) && (
-          <button type="button" className="btn ghost" onClick={handleClearSavedCredentials}>
+          <button
+            type="button"
+            className="btn ghost"
+            aria-haspopup="dialog"
+            onClick={(event) => setClearCredsTrigger(event.currentTarget)}
+          >
             清除本机密钥
           </button>
         )}
@@ -533,6 +539,24 @@ export function CloudSyncSettingsCard({
             </div>
           </div>
         </div>
+      )}
+
+      {clearCredsTrigger && (
+        <ActionDialog
+          title="清除本机同步密钥"
+          description="确认从本机清除已保存的 GitHub Token 与同步加密口令吗？清除后需重新填写才能同步。"
+          triggerEl={clearCredsTrigger}
+          onClose={() => setClearCredsTrigger(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setClearCredsTrigger(null)}>
+              取消
+            </button>
+            <button type="button" className="btn danger" onClick={() => void confirmClearSavedCredentials()}>
+              确认清除
+            </button>
+          </div>
+        </ActionDialog>
       )}
     </section>
   )

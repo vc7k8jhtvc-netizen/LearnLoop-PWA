@@ -9,7 +9,7 @@ import type {
   SubjectPack,
   SyncVisualState,
   SyncableProgress,
-  ThemeMode,
+  ResolvedTheme,
 } from '../types'
 import { scoreQuestion } from '../lib/scoring'
 import { buildReviewPrompt, copyTextToClipboard } from '../lib/prompt'
@@ -42,7 +42,7 @@ interface Props {
   settledRun?: SettledRun
   progress: SyncableProgress
   stats: Map<number, CanonicalQuestionStat>
-  theme: ThemeMode
+  theme: ResolvedTheme
   syncConnected?: boolean
   syncing?: boolean
   syncVisualState?: SyncVisualState

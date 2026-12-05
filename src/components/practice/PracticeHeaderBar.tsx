@@ -123,8 +123,8 @@ export function PracticeHeaderBar() {
             type="button"
             className="iconToolBtn sm"
             onClick={onToggleTheme}
-            title={theme === 'dark' ? '切换清爽日间' : '切换护眼暗夜'}
-            aria-label={theme === 'dark' ? '切换清爽日间' : '切换护眼暗夜'}
+            title={theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'}
+            aria-label={theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'}
           >
             {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
           </button>

@@ -1,26 +1,66 @@
-/* ── Desktop Hover Micro-interactions ── */
+/* ── Desktop Hover Micro-interactions (strictly gated behind hover: hover) ── */
 @media (hover: hover) {
-  .iconToolBtn:hover,
-  .practiceBackBtn:hover {
-    background: var(--surface-soft);
+  .desktopNavItem:hover,
+  .appShell .desktopNavItem:hover,
+  .appShell .topbar .shellToolBtn:hover,
+  .subjectSegBtn:hover,
+  .heroStatBox.clickable:hover,
+  .heroPrefsTrigger:hover,
+  .paperRow:hover {
+    background: var(--glass-fill);
     color: var(--ink);
+  }
+  .iconToolBtn:hover,
+  .topbar .shellToolBtn:hover,
+  .practiceBackBtn:hover {
+    background: var(--glass-fill-strong);
+    color: var(--ink);
+  }
+  .scopeSegBtn:hover {
+    border-color: var(--glass-border);
+    background: var(--glass-fill);
+  }
+  .settingsNav button:hover {
+    background: var(--glass-fill-strong);
+    color: var(--brand);
   }
   .btn:not(:disabled):not(.primary):not(.ai):not(.danger):not(.dangerGhost):not(.paperSubBtn):hover {
     border-color: var(--brand-border);
-    background: var(--surface-soft);
+    background: var(--surface-hover);
+    color: var(--ink);
+    box-shadow:
+      var(--glass-inner-current),
+      0 8px 20px -16px rgba(20, 46, 83, 0.36);
   }
   .btn.danger:not(:disabled):hover {
     border-color: var(--wrong-solid);
     background: var(--wrong-solid);
     color: var(--solid-ink);
-    filter: brightness(1.08);
+    filter: brightness(1.06);
+  }
+  .btn.dangerGhost:hover {
+    color: var(--wrong);
+    background: var(--wrong-bg);
+  }
+  .btn.dangerOutline:hover:not(:disabled) {
+    border-color: var(--wrong);
   }
   .btn.primary:not(:disabled):hover {
-    border-color: transparent;
-    background: var(--brand-solid);
+    background: var(--brand-grad);
     color: var(--brand-ink);
-    filter: brightness(0.95);
     box-shadow: var(--brand-shadow-hover);
+  }
+  .heroFocus .btn.primary:hover:not(:disabled) {
+    background: var(--solid-ink);
+    color: #063d96;
+  }
+  .heroFocus .btn.soft:hover:not(:disabled) {
+    background: rgba(6, 20, 56, 0.4);
+    color: var(--solid-ink);
+  }
+  .heroFocus .btn.ghost:hover:not(:disabled) {
+    background: rgba(6, 20, 56, 0.32);
+    color: var(--solid-ink);
   }
   .btn.ai:not(:disabled):hover {
     border-color: var(--ai-border);
@@ -32,11 +72,8 @@
     color: var(--ink);
   }
   .btn.ghost:not(:disabled):hover {
-    background: var(--surface-soft);
+    background: var(--glass-fill);
     color: var(--ink);
-  }
-  .paperRow:hover {
-    background: var(--surface-soft-subtle);
   }
   .paperMainBtn:hover {
     border-color: var(--brand-solid);
@@ -59,7 +96,9 @@
   }
   .optBtn:not(:disabled):hover {
     border-color: var(--line-strong);
-    background: var(--surface-soft-subtle);
+    background: var(--surface-soft);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px -18px rgba(23, 48, 86, 0.4);
   }
   .optBtn.selected:not(:disabled):hover {
     border-color: var(--selected-border);
@@ -72,6 +111,112 @@
     border-color: var(--brand-solid);
     color: var(--solid-ink);
     filter: brightness(1.08);
+  }
+  .mistakeReasonBtn:hover {
+    border-color: var(--brand);
+  }
+  .summaryItem:hover {
+    border-color: var(--brand-border);
+    background: var(--surface-hover);
+  }
+  .practiceTimerBtn:hover {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  .qActionBtn:hover {
+    background: var(--surface-soft);
+    color: var(--ink);
+  }
+  .kpTagChip.interactive:hover {
+    background: var(--brand-solid);
+    border-color: var(--brand-solid);
+    color: var(--solid-ink);
+  }
+  .kpLectureBtn:hover {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+  }
+  .kpLectureQuickBtn:hover {
+    border-color: var(--teal);
+    background: var(--surface-hover);
+  }
+  .lectureSheetHeader .lectureCloseBtn:hover {
+    border-color: var(--brand-border);
+    background: var(--glass-fill-strong);
+    color: var(--brand);
+  }
+  .tableClozeChip:hover {
+    border-color: var(--brand);
+    background: var(--selected-hover);
+  }
+  .lectureSecPill:hover {
+    border-color: var(--brand-border);
+    color: var(--brand);
+  }
+  .kpLectureInlineBtn:hover {
+    border-color: var(--teal);
+    background: var(--teal-soft);
+  }
+  .lectureSearchShowAllBtn:hover {
+    background: var(--surface-hover);
+  }
+}
+
+/* ── Tablet & Mobile Liquid Glass Proportions ── */
+@media (max-width: 767px) {
+  .topbarInner {
+    min-height: 58px;
+  }
+  .brandMark {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-md);
+  }
+  .brandName {
+    font-size: 1.08rem;
+  }
+  .pageWrap {
+    padding-top: 22px;
+  }
+  .pageTitle {
+    font-size: clamp(1.85rem, 9.5vw, 2.55rem);
+  }
+  .learningHeroCard {
+    gap: 12px;
+  }
+  .heroFocus {
+    border-radius: var(--radius-2xl);
+  }
+  .heroOverview,
+  .questionCard,
+  .sectionCard,
+  .historyCard,
+  .paperListCard,
+  .summaryTile,
+  .bankItem,
+  .diagCard {
+    border-radius: var(--radius-xl);
+  }
+  .scopeSegmentBar {
+    border-radius: var(--radius-lg);
+  }
+  .scopeSegBtn {
+    border-radius: var(--radius-md);
+  }
+  .practiceBar {
+    margin: max(8px, var(--safe-top)) 10px 0;
+    border-radius: var(--radius-xl);
+  }
+  .mobileDock {
+    right: max(10px, var(--safe-right));
+    left: max(10px, var(--safe-left));
+    border-radius: var(--radius-xl);
+  }
+  .bottomTabBar {
+    right: max(10px, var(--safe-right));
+    left: max(10px, var(--safe-left));
+    border-radius: var(--radius-xl);
   }
 }
 
@@ -125,6 +270,22 @@
 }
 
 @media (max-width: 420px) {
+  .topbar {
+    margin-right: 9px;
+    margin-left: 9px;
+    border-radius: var(--radius-xl);
+  }
+  .topbarInner {
+    padding-left: max(9px, var(--safe-left));
+    padding-right: max(7px, var(--safe-right));
+  }
+  .heroFocusHeadline {
+    font-size: 1.48rem;
+  }
+  .scopeSegBtn {
+    gap: 4px;
+    font-size: 0.7rem;
+  }
   .paperRow {
     padding: 12px 13px;
   }
@@ -217,8 +378,8 @@
   background: var(--highlight-bg);
   color: var(--highlight-ink);
   padding: 0 2px;
-  border-radius: 4px;
-  font-weight: 660;
+  border-radius: var(--radius-xs);
+  font-weight: 600;
 }
 
 .searchMatchBadges {
@@ -234,7 +395,7 @@
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 620;
+  font-weight: 600;
   background: var(--brand-soft);
   color: var(--brand);
   border: 1px solid var(--brand-border);
@@ -246,7 +407,7 @@
   line-height: 1.6;
   color: var(--ink-secondary);
   padding: 8px 11px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: var(--surface-soft);
   border: 1px solid var(--line);
   overflow-wrap: anywhere;
@@ -264,7 +425,7 @@
   max-width: 100%;
   margin-top: 2px;
   padding: 12px 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   background: var(--surface-soft);
   border: 1px solid var(--line);
   display: flex;
@@ -291,7 +452,7 @@
 .searchExpandAns {
   font-size: 13px;
   color: var(--correct);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .searchExpandExp {
@@ -309,7 +470,7 @@
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 11px;
-  font-weight: 620;
+  font-weight: 600;
   color: var(--muted);
   background: var(--surface-soft);
   border: 1px solid var(--line);
@@ -345,7 +506,7 @@
   border: 1px solid var(--correct-border);
   color: var(--correct);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -399,7 +560,7 @@
   caption-side: top;
   padding: 8px 10px 6px;
   text-align: left;
-  font-weight: 660;
+  font-weight: 600;
   font-size: calc(13.5px * var(--reading-scale, 1));
   line-height: 1.5;
   color: var(--ink);
@@ -537,17 +698,133 @@
   }
 }
 
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .appShell .topbar,
+  .topbar .shellToolBtn,
+  .bottomTabBar,
+  .desktopNav,
+  .iconToolBtn,
+  .scopeSegmentBar,
+  .modeSegment,
+  .subjectSegment,
+  .settingsNav,
+  .heroOverview,
+  .heroPrefsPanel,
+  .stickySelectionBar,
+  .practiceBar,
+  .mobileDock,
+  .sideCard,
+  .actionDialog,
+  .summarySheet,
+  .drawerSheet,
+  .updateBanner,
+  .toast:not(.error):not(.success) {
+    background: var(--surface);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root[data-theme='light'],
+  :root[data-theme='dark'] {
+    --glass-fill: var(--surface);
+    --glass-fill-strong: var(--surface);
+    --glass-fill-soft: var(--surface-soft);
+  }
+
+  .appShell .topbar,
+  .topbar,
+  .topbar .shellToolBtn,
+  .bottomTabBar,
+  .bottomTabItem.active,
+  .desktopNav,
+  .desktopNavItem.active,
+  .iconToolBtn,
+  .practiceBackBtn,
+  .scopeSegmentBar,
+  .scopeSegBtn.active,
+  .modeSegment,
+  .modeSegment button.active,
+  .subjectSegment,
+  .subjectSegBtn.active,
+  .settingsNav,
+  .settingsNav button.active,
+  .heroOverview,
+  .heroPrefsPanel,
+  .stickySelectionBar,
+  .practiceBar,
+  .mobileDock,
+  .sideCard,
+  .actionDialog,
+  .summarySheet,
+  .drawerSheet,
+  .lectureSheetHeader,
+  .updateBanner,
+  .sectionCard,
+  .historyCard,
+  .summaryTile:not(.accent),
+  .bankItem,
+  .diagCard,
+  .paperListCard,
+  .paperCard,
+  .bankHeaderCard,
+  .emptyState,
+  .resumeCard,
+  .extraResumeToggle,
+  .themeChoiceCard:not(.active),
+  .fontScaleCard:not(.active),
+  .pillTab:not(.active),
+  .btn:not(.primary):not(.danger):not(.ai):not(.ghost),
+  .toast:not(.error):not(.success) {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .actionDialogBackdrop,
+  .drawerBackdrop,
+  .summaryBackdrop,
+  .lectureOverlay,
+  .lightbox {
+    background: rgba(7, 13, 24, 0.72);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (hover: hover) {
+    .appShell .topbar .shellToolBtn:hover,
+    .topbar .shellToolBtn:hover,
+    .iconToolBtn:hover,
+    .practiceBackBtn:hover {
+      background: var(--surface-hover);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
 @media (prefers-contrast: more) {
-  :root {
-    --line: rgba(60, 40, 20, 0.3);
-    --line-strong: rgba(60, 40, 20, 0.48);
-    --input-border: #5c4f41;
+  :root,
+  :root[data-theme='light'] {
+    --line: rgba(16, 25, 40, 0.34);
+    --line-strong: rgba(16, 25, 40, 0.56);
+    --input-border: #2c3a4f;
+    --glass-border: rgba(16, 25, 40, 0.42);
+    --surface-card-border: rgba(16, 25, 40, 0.38);
+    --glass-fill: rgba(255, 255, 255, 0.86);
+    --glass-fill-strong: rgba(255, 255, 255, 0.96);
+    --surface-elevated: #ffffff;
   }
 
   :root[data-theme='dark'] {
-    --line: rgba(240, 228, 208, 0.28);
-    --line-strong: rgba(240, 228, 208, 0.48);
-    --input-border: #b0a390;
+    --line: rgba(235, 242, 255, 0.34);
+    --line-strong: rgba(235, 242, 255, 0.56);
+    --input-border: #9fb0c8;
+    --glass-border: rgba(235, 242, 255, 0.44);
+    --surface-card-border: rgba(235, 242, 255, 0.38);
+    --glass-fill: rgba(14, 20, 29, 0.9);
+    --glass-fill-strong: rgba(18, 25, 36, 0.98);
+    --surface-elevated: #141922;
   }
 }
 
@@ -575,17 +852,26 @@
     display: block !important;
   }
 
+  body::before {
+    display: none !important;
+  }
+
   html,
   body,
   .appShell,
-  .questionCard {
+  .sectionCard,
+  .questionCard,
+  .historyCard,
+  .summaryTile {
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 
   .questionCard {
     break-inside: avoid;
-    border: 1px solid #b8afa0 !important;
+    border: 1px solid #b8c4d4 !important;
   }
 }

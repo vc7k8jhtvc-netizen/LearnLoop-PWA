@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'preact/hooks'
 import type { ClearProgressOptions, RestoreProgressReport } from '../lib/merge'
 import type { SwStatus } from '../lib/swRegister'
 import type {
@@ -72,6 +73,39 @@ export function SettingsView({
   onArchiveSettledRuns,
   onNotify,
 }: Props) {
+  const [activeSectionId, setActiveSectionId] = useState<string>(SETTINGS_SECTIONS[0].id)
+
+  useEffect(() => {
+    const elements = SETTINGS_SECTIONS.map(({ id }) => document.getElementById(id)).filter(
+      (el): el is HTMLElement => el !== null,
+    )
+    if (elements.length === 0 || typeof IntersectionObserver === 'undefined') return
+
+    const visibleRatios = new Map<string, number>()
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          visibleRatios.set(entry.target.id, entry.isIntersecting ? entry.intersectionRatio : 0)
+        }
+        let bestId = ''
+        let bestRatio = 0
+        for (const { id } of SETTINGS_SECTIONS) {
+          const ratio = visibleRatios.get(id) ?? 0
+          if (ratio > bestRatio) {
+            bestRatio = ratio
+            bestId = id
+          }
+        }
+        if (bestId) {
+          setActiveSectionId(bestId)
+        }
+      },
+      { rootMargin: '-12% 0px -55% 0px', threshold: [0, 0.2, 0.5, 0.8, 1] },
+    )
+    for (const el of elements) observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <main className="pageWrap settingsPage">
       <header className="pageHeader">
@@ -85,8 +119,11 @@ export function SettingsView({
             <button
               key={id}
               type="button"
+              className={activeSectionId === id ? 'active' : undefined}
+              aria-current={activeSectionId === id ? 'location' : undefined}
               aria-controls={id}
               onClick={() => {
+                setActiveSectionId(id)
                 const section = document.getElementById(id)
                 section?.focus({ preventScroll: true })
                 section?.scrollIntoView({ block: 'start' })

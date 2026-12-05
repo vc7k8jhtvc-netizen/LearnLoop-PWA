@@ -371,6 +371,11 @@ async function idbPutProgressMerged(
   )
 }
 
+export function normalizeThemeMode(value: unknown): ThemeMode {
+  if (value === 'dark' || value === 'light' || value === 'system') return value
+  return 'light'
+}
+
 function persistThemePreference(theme: ThemeMode): void {
   try {
     globalThis.localStorage?.setItem(THEME_LOCAL_KEY, theme)
@@ -389,7 +394,7 @@ function sanitizeProgressSnapshot(raw: unknown): SyncableProgress | null {
 
 export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const theme: ThemeMode = obj.theme === 'dark' ? 'dark' : 'light'
+  const theme: ThemeMode = normalizeThemeMode(obj.theme)
   const defaultMode = obj.defaultMode === 'study' ? 'study' : 'exam'
   const fontScale: FontScale | undefined =
     obj.fontScale === 'large' || obj.fontScale === 'xlarge' ? obj.fontScale : undefined
@@ -735,7 +740,7 @@ async function flushWriteQueue(): Promise<void> {
         } else if (key === SETTINGS_KEY && !isDelete) {
           // Strict allowlist: sanitizeSettingsForStorage strips any token/passphrase before writing prefs
           const settings = sanitizeSettingsForStorage(latest.value)
-          persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')
+          persistThemePreference(normalizeThemeMode(settings.theme))
           const envelope: StorageEnvelope<LocalSettings> = {
             __v: 1,
             revision,
@@ -1088,7 +1093,7 @@ export async function loadSettings(): Promise<LocalSettings> {
   if (legacyRaw !== null) {
     try {
       const parsed = JSON.parse(legacyRaw) as Record<string, unknown> | null
-      if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) {
+      if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light' || parsed.theme === 'system')) {
         migratedTheme = parsed.theme
       }
     } catch {
@@ -1097,7 +1102,7 @@ export async function loadSettings(): Promise<LocalSettings> {
     removeLocalStorageItem(LEGACY_SETTINGS_LOCAL_KEY)
   }
   const storedTheme = readLocalStorageString(THEME_LOCAL_KEY)
-  if (storedTheme === 'dark' || storedTheme === 'light') {
+  if (storedTheme === 'dark' || storedTheme === 'light' || storedTheme === 'system') {
     migratedTheme = storedTheme
   }
 
@@ -1188,7 +1193,7 @@ export async function loadSettings(): Promise<LocalSettings> {
     })
   }
 
-  persistThemePreference(settings.theme === 'dark' ? 'dark' : 'light')
+  persistThemePreference(normalizeThemeMode(settings.theme))
   return settings
 }
 

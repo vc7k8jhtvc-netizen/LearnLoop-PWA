@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 30 个测试文件、268 项用例；Playwright + axe-core：`e2e/` 浏览器回归，由 GitHub Actions 覆盖 Chromium 与 WebKit |
+| 自动化测试 | Vitest：`src/__tests__/` 下 30 个测试文件、271 项用例；Playwright + axe-core：`e2e/` 21 条端到端回归，由 GitHub Actions 覆盖 Chromium 与 WebKit（42 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -33,8 +33,8 @@
    - GitHub Fine-grained PAT 与加密口令（`SyncCredentials`）**仅保存于本机 IndexedDB 专属键 `sync-creds-v1`**（一次填写长期免重输、不随本地备份导出），严禁写入 `localStorage`；无 IndexedDB 或隐私模式拦截（`SecurityError` / `InvalidStateError`）下写入非空密钥将显式拒绝且不更新内存已解锁状态，而不含密钥的非敏感 `LocalSettings` 经 `sanitizeSettingsForStorage` 白名单过滤后同步落盘至 `localStorage['learnloop:prefs-v1']` 作为真实回退（仅双端均失败时显式报错）；[storage.ts](../src/lib/storage.ts) 与 [theme-init.js](../public/theme-init.js) 启动时自动清除历史遗留的 `localStorage['learnloop:settings-v1']`，并将旧版 IndexedDB `settings-v1` 中的 `githubToken` 自动迁移至 `sync-creds-v1` 后净化原记录。
    - [index.html](../index.html) 启用严格 CSP（移除所有内联脚本，外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src 'self' https://api.github.com`）与 `Referrer-Policy: no-referrer`。
 4. **本地耐久存储、跨标签页同步与防抖队列**：[storage.ts](../src/lib/storage.ts) 在读取时合并 IndexedDB 和 `localStorage` 中的有效进度，按记录时间及删除标记解决冲突。退出和降级写入为镜像分配写入标识，供后续 IndexedDB 事务识别和吸收，并保护事务期间出现的新镜像。[useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 采纳跨标签页更新，处理重置、退出刷盘和保存失败提示，向云端调度转交本地变更。刷题笔记采用 350ms 防抖并在切题、交卷、失焦、卸载或退到后台时刷盘。崩溃恢复快照可在设置页导入。
-5. **「静谧研习 / Quiet Ink」清爽双主题与多端响应式布局**：
-   - 默认启用 Alabaster Quiet Light（`#f7f8fa` / `#ffffff`），支持一键切换 Deep Slate Ink Dark（`#0f1115` / `#161920`，主题偏好仍在 `localStorage['learnloop:theme']` 中仅保存 `'light' | 'dark'`）；以深钴蓝 `#2563eb` 为单一主强调色，采用「衬线标题/题干/解析（`--font-serif`）+ 无衬线界面控件（`--font-sans`）」排版层次，移除纸纹与装饰性背景，语义色、焦点环和双主题对比度统一由 [tokens.css](../src/styles/tokens.css) 承载并保持 WCAG AA（≥ 4.5:1）；`100dvh` 声明继续提供 `100vh` 回退，确保 Chrome/Edge 94+ 与 Safari/iOS 15.4+ 基线。Quiet Ink 组件覆盖已合并进 [base.css](../src/styles/base.css)、[home.css](../src/styles/home.css) 与 [practice.css](../src/styles/practice.css)，不再维护独立的 `redesign.css`。
+5. **Apple Liquid Glass 液态玻璃双层外观、三态主题与多端响应式布局**：
+   - 采用「浮层/导航液态玻璃（毛玻璃 + 内高光）+ 静态阅读表面高遮罩实体卡」双层结构，默认日间雾蓝（`#eef4fc`），支持在日间、深空夜间（`#070a10`）与「跟随系统」三态间切换（`localStorage['learnloop:theme']` 持久化 `'light' | 'dark' | 'system'`，[theme-init.js](../public/theme-init.js) 与 [App.tsx](../src/App.tsx) 同步更新全部 `meta[name="theme-color"]` 与 iOS 状态栏）；以 Apple 钴蓝（日间 `--brand: #005cc2` / 夜间 `#69d4ff`）为主强调色，保留「衬线标题/题干/解析（`--font-serif`）+ 无衬线界面控件与等宽数字（`--font-sans` / `tabular-nums`）」排版层次；语义色、Hero 渐变、不透明 Toast 与回退规则（`prefers-reduced-transparency` / `prefers-contrast` / `pointer: coarse`）统一保持 WCAG AA（≥ 4.5:1）；独立覆盖层 `glass.css` 已合入各模块样式文件，[responsive.css](../src/styles/responsive.css) 固定最后加载并收敛全部 `@media (hover: hover)` 规则。
    - 主导航采用 `960px` 主断点：`>= 960px` 为 `232px` 左侧固定导航栏 + 右侧内容区；`< 960px` 使用紧凑顶栏，其中 `< 768px` 为原生底部 `TabBar`，`768–959px` 保留横向顶栏导航；`.topbar`、`appMainSlot` 与页面留白随断点切换，`html` 继续配置 `scroll-padding-top` / `scroll-padding-bottom` 保护自动滚动留白。
    - 刷题工作台断点 `960px`：`< 960px` 为单栏阅读卡片 + 固定底部操作坞 + 模态题卡抽屉 + 切题 `window.scrollTo` 回顶；`>= 960px` 为单栏专注阅读 + 头部按需展开的题卡/笔记侧栏，切题重置 `.readingPane.scrollTop`。
    - 交卷前核对：未结算练习的所有交卷入口先进入可逐题返回修改的摘要对话框，展示已答、留空和笔记统计；摘要不额外揭晓答案；原有「逐题看」核对流程不受影响。顶部进度条按已答题数计算，结算页标题区分错选、漏选及错漏混合，但持久化判分仍保持原有四态口径。
@@ -65,11 +65,18 @@
 
 15. 学习方式标签依次为「按讲义出题」「历年真题」「错题笔记」「全库检索」，默认选中「按讲义出题」，键盘导航与显示顺序一致。标签选中状态的文字和底色同步切换，过渡只作用于边框。讲次默认按讲义目录排序。自适应和跨年仿真模考使用学习进度卡中的主操作入口，模考策略在弹窗中选择。设置页清除操作在弹窗中选择范围、导出备份和确认，关闭时恢复焦点。
 
-16. **搜索、讲义与练习视图的模块边界**：全库检索保留 [FullTextSearchTab.tsx](../src/components/home/FullTextSearchTab.tsx) 作为状态与跨科目聚合入口，将控制区、题目结果、讲义结果和共享类型/高亮分别下沉到 `src/components/home/search/`；讲义抽屉保留加载、滚动定位和抽屉交互，将内容块渲染与过滤/展开辅助拆到 [LectureBlockList.tsx](../src/components/lecture/LectureBlockList.tsx) 与 [lectureDrawerHelpers.tsx](../src/components/lecture/lectureDrawerHelpers.tsx)。练习页通过 [PracticeContext.tsx](../src/components/practice/PracticeContext.tsx) 向头部、移动端抽屉、题卡、笔记、侧栏和交卷弹窗共享派生状态与操作，顶层继续持有运行、计时和提交生命周期。样式层删除重复的 `redesign.css`，将现行 Quiet Ink 主题与基础样式收敛到 `base.css`、`home.css`、`practice.css` 与 `responsive.css`，既有 `960px` / `768px` 断点和交互约定保持不变。
+16. **搜索、讲义与练习视图的模块边界**：全库检索保留 [FullTextSearchTab.tsx](../src/components/home/FullTextSearchTab.tsx) 作为状态与跨科目聚合入口，将控制区、题目结果、讲义结果和共享类型/高亮分别下沉到 `src/components/home/search/`；讲义抽屉保留加载、滚动定位和抽屉交互，将内容块渲染与过滤/展开辅助拆到 [LectureBlockList.tsx](../src/components/lecture/LectureBlockList.tsx) 与 [lectureDrawerHelpers.tsx](../src/components/lecture/lectureDrawerHelpers.tsx)。练习页通过 [PracticeContext.tsx](../src/components/practice/PracticeContext.tsx) 向头部、移动端抽屉、题卡、笔记、侧栏和交卷弹窗共享派生状态与操作，顶层继续持有运行、计时和提交生命周期。样式层已移除叠加覆盖文件 `glass.css`，将 Liquid Glass 样式原生合入 `tokens.css`、`base.css`、`home.css`、`practice.css`、`lecture.css`、`settings.css` 与 `responsive.css`（`responsive.css` 保持最终引入），全站确认弹窗统一使用 `ActionDialog`（零 `window.confirm`）。
 
 ---
 
 ## 迭代记录
+
+### 2026-12-05 14:40（UTC+8） · Liquid Glass 全量 UI 打磨（P0–P2）与样式架构统一
+
+- **P0 可访问性与交互一致性**：加深双主题 Hero 渐变与次按钮压暗玻璃底、修正 `--brand`（`#005cc2`）与错误/正确/青色实心徽章及不透明 `.toast.error` 对比度均 ≥ 4.5:1；移除 `.topbar`/`.practiceBar` 重复 `padding-top`；将 `HistoryDiagnosticsPanel` 的 `<p>`/`<ol>` 辅助文本移出 `<svg>`；全站 6 处 `window.confirm`（含异步云同步明文迁移）全部替换为 `ActionDialog`；重绘蓝系液态玻璃 PWA 图标（SVG 与无外框全出血 PNG）。
+- **P1 体验与视觉打磨**：新增 `'system'` 跟随系统主题并同步全部 `meta[name="theme-color"]`；统一主题切换无障碍文案；日间讲义抽屉顶栏改为亮色毛玻璃；设置页侧栏新增 `IntersectionObserver` 滚动高亮与三列主题卡，强化未选中主题/字号卡边界对比；统一字重至 `400/500/600/700`、结果数字改用无衬线 `tabular-nums`；修复移动端批量浮条底距与桌面端居中偏移、420px 下 44px 触控热区、减弱透明度悬停回退与高对比浅色边框。
+- **P2 性能与样式收敛**：删除 `src/styles/glass.css` 并原生合入 7 个基础样式文件（`responsive.css` 居末且收敛全部 `@media (hover: hover)`）；以 `body::before` 替代 `background-attachment: fixed`，移除 `liquidDrift` 无限模糊动画与静态卡片 `backdrop-filter`，清理 7 个冗余 token 及死类并规范圆角 token。
+- **验证**：`npm run data:check`、`typecheck`、`lint`、`format:check`、Vitest（30 文件 / 271 用例）与 `npm run build` 全部通过；新增系统主题、`theme-init.js` 与 Liquid Glass E2E 回归（Playwright WebKit 21/21 通过，Chromium 20/21 直接通过；云同步用例因沙箱无外网网卡致 Chromium `navigator.onLine=false`，模拟在线复测加密推送通过）。
 
 ### 2026-12-05 14:02（UTC+8） · 自动版本升级至 v1.8.4
 
@@ -114,22 +121,6 @@
 - 只从待修复或已到期的考点选题。同题间隔至少 24 小时，到期优先选本轮未验证的题，单题考点也能按时复习。
 - 到期跨日答对后升档，证据不足时档位停在 3 天，补足后逐档延长至 30 天。保留漏选回退和同批次按考点判定到期的规则。
 - Node 22.23.5 下通过 30 个测试文件、268 项用例、题库校验、TypeScript 检查和生产构建。回归覆盖选题、升档、冷却刷新与 30 天维护，构建产物已移除旧入口。
-
-### 2026-12-05 11:02（UTC+8） · 自动版本升级至 v1.7.1
-
-- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.7.1。
-- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
-
-### 2026-12-05 10:05（UTC+8） · 自动版本升级至 v1.7.0
-
-- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.7.0。
-- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
-
-### 2026-12-05 09:31（UTC+8） · 精简开发日志规则并启用滚动归档
-
-- 将 [AGENTS.md](../AGENTS.md) 的日志要求调整为数值/目录级基线、长期架构红线、2–4 条短迭代记录，并增加超过 15 条或 150 行时的自动归档规则。
-- 当前基线的逐文件清单已收敛为目录级概览；原有历史记录已迁至 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)，主日志保留本次记录与最近 8 条功能/修复记录。
-- 验证：git diff --check 与 Prettier 检查通过；本次仅修改协作规则与开发日志，无代码或题库变化。
 
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 

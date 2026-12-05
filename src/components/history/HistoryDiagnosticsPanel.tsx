@@ -109,15 +109,6 @@ export function HistoryDiagnosticsPanel({
 
               {coords.length >= 2 && <path d={pathD} className="trendPathLine" />}
 
-              <p className="srOnly">得分率走势图可用键盘聚焦，以下为各次练习的得分明细。</p>
-              <ol className="srOnly">
-                {coords.map(({ pt }) => (
-                  <li key={`sr-${pt.runId}`}>
-                    {formatBeijingShortDate(pt.settledAt)} {pt.title}：{pt.pct}%
-                  </li>
-                ))}
-              </ol>
-
               {coords.map(({ pt, x, y }, idx) => {
                 const showLabel =
                   coords.length <= 6 || idx === 0 || idx === coords.length - 1 || idx === Math.floor(coords.length / 2)
@@ -147,6 +138,14 @@ export function HistoryDiagnosticsPanel({
                 )
               })}
             </svg>
+            <p className="srOnly">得分率走势图可用键盘聚焦，以下为各次练习的得分明细。</p>
+            <ol className="srOnly">
+              {coords.map(({ pt }) => (
+                <li key={`sr-${pt.runId}`}>
+                  {formatBeijingShortDate(pt.settledAt)} {pt.title}：{pt.pct}%
+                </li>
+              ))}
+            </ol>
           </div>
         )}
       </section>
