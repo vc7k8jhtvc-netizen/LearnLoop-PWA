@@ -12,8 +12,9 @@ import { isValidBeijingTimestamp } from './progressSanitize'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
-const SAME_QUESTION_COOLDOWN_MS = 7 * DAY_MS
+const SAME_QUESTION_COOLDOWN_MS = DAY_MS
 const MIN_EVIDENCE_QUESTIONS = 5
+const MAX_INTERVAL_WITHOUT_EVIDENCE_DAYS = 3
 const VALIDATION_INTERVALS = [3, 7, 14, 30] as const
 const MAINTENANCE_INTERVALS = [1, 3, 7, 14, 30] as const
 
@@ -38,10 +39,6 @@ export interface AdaptiveReviewOptions {
 
 function beijingDayKey(ms: number): string {
   return new Date(ms + BEIJING_OFFSET_MS).toISOString().split('T')[0]
-}
-
-function questionCooldownMs(stat: KnowledgePointAdaptiveStat): number {
-  return stat.status === 'weak' ? DAY_MS : SAME_QUESTION_COOLDOWN_MS
 }
 
 function evidenceThreshold(stat: KnowledgePointAdaptiveStat): number {
@@ -116,19 +113,21 @@ function downgradeValidationOnOmission(stat: KnowledgePointAdaptiveStat, at: num
   stat.validationSteps = Math.max(0, stat.validationSteps - 2)
   stat.validationQuestionIds = [canonicalId]
   stat.lastValidationDay = beijingDayKey(at)
-  stat.intervalDays = stat.validationSteps > 0 ? intervalForValidation(stat) : 1
+  stat.intervalDays = VALIDATION_INTERVALS[stat.validationSteps - 1] ?? 1
   stat.nextReviewAt = at
 }
 
-function intervalForValidation(stat: KnowledgePointAdaptiveStat): number {
-  if (stat.validationSteps <= 0) return 1
-  const base = VALIDATION_INTERVALS[Math.min(stat.validationSteps - 1, VALIDATION_INTERVALS.length - 1)]
-  return stat.distinctAnswered < evidenceThreshold(stat) ? Math.min(base, 3) : base
-}
-
-function intervalForMaintenance(stat: KnowledgePointAdaptiveStat): number {
-  const base = MAINTENANCE_INTERVALS[Math.min(Math.max(0, stat.validationSteps - 1), MAINTENANCE_INTERVALS.length - 1)]
-  return stat.distinctAnswered < evidenceThreshold(stat) ? Math.min(base, 3) : base
+function advanceValidation(stat: KnowledgePointAdaptiveStat, at: number, dayKey: string) {
+  const intervals = stat.lastWrongAt === undefined ? MAINTENANCE_INTERVALS : VALIDATION_INTERVALS
+  // Cap the tier itself so meeting the evidence threshold can't unlock several intervals at once.
+  const maxStep =
+    stat.distinctAnswered < evidenceThreshold(stat)
+      ? intervals.indexOf(MAX_INTERVAL_WITHOUT_EVIDENCE_DAYS) + 1
+      : intervals.length
+  stat.validationSteps = Math.min(stat.validationSteps + 1, maxStep)
+  stat.lastValidationDay = dayKey
+  stat.intervalDays = intervals[stat.validationSteps - 1]
+  stat.nextReviewAt = at + stat.intervalDays * DAY_MS + 1
 }
 
 function allAvailableQuestionsValidated(
@@ -212,8 +211,8 @@ export function buildKnowledgePointAdaptiveStats(
       }
 
       const canonicalId = question ? question.canonicalId : item.canonicalId
-      const lastSeen = stat.lastSeenAtByQuestion[canonicalId] ?? 0
-      if (run.settledAt > lastSeen) stat.lastSeenAtByQuestion[canonicalId] = run.settledAt
+      const lastSeen = stat.lastSeenAtByQuestion[canonicalId]
+      if (lastSeen === undefined || run.settledAt > lastSeen) stat.lastSeenAtByQuestion[canonicalId] = run.settledAt
 
       const outcome: QuestionOutcome = question ? scoreQuestion(question, item.selected).outcome : item.outcome
       stat.attemptCount += 1
@@ -237,58 +236,34 @@ export function buildKnowledgePointAdaptiveStats(
       }
 
       const dayKey = beijingDayKey(run.settledAt)
+      const lastWrongAt = stat.lastWrongAt
+      if (lastWrongAt === undefined && stat.validationSteps === 0) {
+        stat.validationQuestionIds = [canonicalId]
+        advanceValidation(stat, run.settledAt, dayKey)
+        continue
+      }
+      if (lastWrongAt !== undefined && run.settledAt <= lastWrongAt) continue
 
-      if (stat.lastWrongAt !== undefined && run.settledAt > stat.lastWrongAt) {
-        let advancedValidation = false
-        // Due-gating: only advance spaced intervals when the attempt actually crosses nextReviewAt on a new day.
-        if (isDueAtAttempt && dayKey !== stat.lastValidationDay) {
-          if (!stat.validationQuestionIds.includes(canonicalId)) {
-            stat.validationQuestionIds.push(canonicalId)
-            stat.lastValidationDay = dayKey
-            stat.validationSteps += 1
-            advancedValidation = true
-          } else if (allAvailableQuestionsValidated(availableCanonicalsByKp.get(kpId), stat.validationQuestionIds)) {
-            stat.validationQuestionIds = [canonicalId]
-            stat.lastValidationDay = dayKey
-            stat.validationSteps += 1
-            advancedValidation = true
-          }
+      const isValidationDay = isDueAtAttempt && dayKey !== stat.lastValidationDay
+      if (isValidationDay) {
+        const alreadyValidated = stat.validationQuestionIds.includes(canonicalId)
+        if (
+          !alreadyValidated ||
+          allAvailableQuestionsValidated(availableCanonicalsByKp.get(kpId), stat.validationQuestionIds)
+        ) {
+          if (alreadyValidated) stat.validationQuestionIds = []
+          stat.validationQuestionIds.push(canonicalId)
+          advanceValidation(stat, run.settledAt, dayKey)
+          continue
         }
-        if (advancedValidation) {
-          stat.intervalDays = intervalForValidation(stat)
-          stat.nextReviewAt = run.settledAt + stat.intervalDays * DAY_MS + 1
-        } else if (stat.nextReviewAt === undefined || stat.nextReviewAt <= run.settledAt) {
-          // Same-day or same-wrong-question fix does not advance validationSteps,
-          // but pushes the next cross-day memory check to tomorrow instead of leaving it past-due.
-          stat.intervalDays = Math.max(1, stat.intervalDays)
-          stat.nextReviewAt = run.settledAt + DAY_MS + 1
-        }
-      } else if (stat.lastWrongAt === undefined) {
-        if (stat.validationSteps === 0) {
-          stat.validationSteps = 1
-          stat.validationQuestionIds = [canonicalId]
-          stat.lastValidationDay = dayKey
-          stat.intervalDays = intervalForMaintenance(stat)
-          stat.nextReviewAt = run.settledAt + stat.intervalDays * DAY_MS + 1
-        } else if (isDueAtAttempt && dayKey !== stat.lastValidationDay) {
-          if (!stat.validationQuestionIds.includes(canonicalId)) {
-            stat.validationQuestionIds.push(canonicalId)
-            stat.lastValidationDay = dayKey
-            stat.validationSteps += 1
-            stat.intervalDays = intervalForMaintenance(stat)
-            stat.nextReviewAt = run.settledAt + stat.intervalDays * DAY_MS + 1
-          } else if (allAvailableQuestionsValidated(availableCanonicalsByKp.get(kpId), stat.validationQuestionIds)) {
-            stat.validationQuestionIds = [canonicalId]
-            stat.lastValidationDay = dayKey
-            stat.validationSteps += 1
-            stat.intervalDays = intervalForMaintenance(stat)
-            stat.nextReviewAt = run.settledAt + stat.intervalDays * DAY_MS + 1
-          } else if (stat.nextReviewAt !== undefined && stat.nextReviewAt <= run.settledAt) {
-            // Re-answering an already-validated question when other unseen questions exist does not advance
-            // the interval, but defers the next prompt by 1 day instead of leaving it stuck past-due.
-            stat.nextReviewAt = run.settledAt + DAY_MS + 1
-          }
-        }
+      }
+
+      // Repeating a question without advancing schedules a cross-day check.
+      if (
+        (lastWrongAt !== undefined || isValidationDay) &&
+        (stat.nextReviewAt === undefined || stat.nextReviewAt <= run.settledAt)
+      ) {
+        stat.nextReviewAt = run.settledAt + DAY_MS + 1
       }
     }
   }
@@ -347,8 +322,8 @@ function splitReviewQuota(limit: number) {
 /**
  * Builds an on-demand anti-forgetting review set strictly from already-learned
  * knowledge points that currently need repair (weak) or have crossed their
- * scheduled review boundary (due). Strictly enforces same-question cooldown
- * and never pads with unlearned chapters or non-due maintenance KPs.
+ * scheduled review boundary (due). Prefers a different question for due
+ * checks and allows a repeat after one day if the pool is exhausted or cooling down.
  */
 export function selectAdaptiveReviewQuestions(
   pack: SubjectPack,
@@ -379,35 +354,35 @@ export function selectAdaptiveReviewQuestions(
   const selectedQuestionIds: number[] = []
   const pickedCountByKp = new Map<number, number>()
 
-  function getFreshCandidates(kpId: number): Question[] {
+  function getReviewCandidates(kpId: number): Question[] {
     const stat = stats.get(kpId)
     if (!stat) return []
     const answeredSet = answeredSetByKp.get(kpId)
-    const cooldownMs = questionCooldownMs(stat)
     return (questionsByKp.get(kpId) ?? [])
       .filter((q) => {
         if (!qById.has(q.id) || selectedCanonicalIds.has(q.canonicalId)) return false
-        const seenAt = stat.lastSeenAtByQuestion[q.canonicalId] ?? 0
-        return seenAt === 0 || nowMs - seenAt >= cooldownMs
+        const seenAt = stat.lastSeenAtByQuestion[q.canonicalId]
+        return seenAt === undefined || nowMs >= seenAt + SAME_QUESTION_COOLDOWN_MS
       })
       .sort((a, b) => {
         const aOutcome = stat.latestOutcomeByQuestion[a.canonicalId]
         const bOutcome = stat.latestOutcomeByQuestion[b.canonicalId]
         const aWrong = aOutcome === 'wrong' || aOutcome === 'omission' ? 0 : 1
         const bWrong = bOutcome === 'wrong' || bOutcome === 'omission' ? 0 : 1
+        const aValidated = stat.status === 'due' && stat.validationQuestionIds.includes(a.canonicalId) ? 1 : 0
+        const bValidated = stat.status === 'due' && stat.validationQuestionIds.includes(b.canonicalId) ? 1 : 0
         const aSeen = stat.lastSeenAtByQuestion[a.canonicalId] ?? 0
         const bSeen = stat.lastSeenAtByQuestion[b.canonicalId] ?? 0
         const aUnseen = answeredSet?.has(a.canonicalId) ? 1 : 0
         const bUnseen = answeredSet?.has(b.canonicalId) ? 1 : 0
-        return aWrong - bWrong || aUnseen - bUnseen || aSeen - bSeen || a.id - b.id
+        return aWrong - bWrong || aValidated - bValidated || aUnseen - bUnseen || aSeen - bSeen || a.id - b.id
       })
   }
 
   function pickQuestion(kpId: number, maxForKp: number): Question | undefined {
     const alreadyPicked = pickedCountByKp.get(kpId) ?? 0
     if (alreadyPicked >= maxForKp) return undefined
-    // Strictly respect cooldown for spaced review; immediate re-practice belongs in the wrong-question bank.
-    return getFreshCandidates(kpId)[0]
+    return getReviewCandidates(kpId)[0]
   }
 
   function pickFromBucket(
@@ -446,8 +421,8 @@ export function selectAdaptiveReviewQuestions(
 
   // Compute cooldown-eligible demand before selection mutates selectedCanonicalIds.
   const totalDemand =
-    weakKps.reduce((sum, stat) => sum + Math.min(weakCap(stat), getFreshCandidates(stat.kpId).length), 0) +
-    dueKps.reduce((sum, stat) => sum + Math.min(dueCap(), getFreshCandidates(stat.kpId).length), 0)
+    weakKps.reduce((sum, stat) => sum + Math.min(weakCap(stat), getReviewCandidates(stat.kpId).length), 0) +
+    dueKps.reduce((sum, stat) => sum + Math.min(dueCap(), getReviewCandidates(stat.kpId).length), 0)
 
   const quotas = splitReviewQuota(limit)
   let weakQuestionCount = pickFromBucket(weakKps, quotas.weak, weakCap)
@@ -504,9 +479,10 @@ export function findNextAdaptiveRefreshAt(
   }
   for (const stat of stats.values()) {
     consider(stat.nextReviewAt)
+    if (stat.status !== 'weak' && !stat.isDue) continue
     for (const seenAt of Object.values(stat.lastSeenAtByQuestion)) {
-      if (typeof seenAt === 'number' && Number.isFinite(seenAt) && seenAt > 0) {
-        consider(seenAt + questionCooldownMs(stat))
+      if (typeof seenAt === 'number' && Number.isFinite(seenAt) && seenAt >= 0) {
+        consider(seenAt + SAME_QUESTION_COOLDOWN_MS)
       }
     }
   }

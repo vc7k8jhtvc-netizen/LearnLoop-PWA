@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 30 个测试文件、263 项用例；Playwright + axe-core：`e2e/` 浏览器回归，由 GitHub Actions 覆盖 Chromium 与 WebKit |
+| 自动化测试 | Vitest：`src/__tests__/` 下 30 个测试文件、268 项用例；Playwright + axe-core：`e2e/` 浏览器回归，由 GitHub Actions 覆盖 Chromium 与 WebKit |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -47,7 +47,7 @@
    - [usePracticeTimer.ts](../src/hooks/usePracticeTimer.ts) 监听 `visibilitychange` / `pagehide` 在切后台时自动暂停并防抖落盘净耗时，真题整卷与 120 分随机模考（`scopeKind: 'mock'`）默认启用 `9000s`（150 分钟）温和倒计时（余 30m / 10m / 0m 柔和 Toast 提示，不强制收卷）。
    - [stats.ts](../src/lib/stats.ts) 按既有结算流水推导「错题（`wrong`）→ 答对一次进入巩固（`consolidating`）→ 3 天后（`259,200,000ms`）到期提醒 → 连续答对 2 次掌握（`mastered`）」周期，`buildHistoryDiagnostics` 与 [HistoryDiagnosticsPanel.tsx](../src/components/history/HistoryDiagnosticsPanel.tsx) 基于纯 SVG 渲染得分率走势、单/多选统计、TOP 10 薄弱考点一键重练（含直达对应讲义）与全站按题去重的「错因画像」分科重练；该层仍为单题历史口径，首页「知识点自适应」使用第 9 条的独立调度。
    - [App.tsx](../src/App.tsx) 采用纯 Hash 路由（`#/home`、`#/history`、`#/settings`、`#/practice/<runId>`）绑定 `popstate`/`hashchange` 响应系统/浏览器返回并自动触发交卷前退出异步同步，严禁改写 `location.pathname`，保护静态相对 `./data/*.json` 资源寻址与 GitHub Pages 子路径部署；阅读字号通过 `document.documentElement.dataset.fontScale`（`normal`/`large`/`xlarge`）局部放大题目与解析字号而不挤压顶/底导航栏。
-9. **知识点级自适应与复盘证据链**：新增 [adaptive.ts](../src/lib/adaptive.ts)，从既有结算流水派生知识点级状态，使用主调度知识点归属、跨天不同题验证、7 天同题冷却、1/3/7/14/30 天节奏与薄弱/到期/交错/维护配额生成自适应题集；配合 [useReviewRefreshClock.ts](../src/hooks/useReviewRefreshClock.ts) 基于有界定时器（1 小时上限防 32 位延迟溢出）及 `visibilitychange`/`pageshow` 回前台事件，在页面长期保持打开跨越复习时间边界时自动刷新自适应与单题巩固到期状态。原 [stats.ts](../src/lib/stats.ts) 的单题历史仍用于记录、错题本和诊断，不替代知识点调度。新增 [MistakeAnnotationPanel.tsx](../src/components/practice/MistakeAnnotationPanel.tsx)、[mistakeAnnotations.ts](../src/lib/mistakeAnnotations.ts) 与 `SettledItem.reviewNote` / `mistakeAnnotation`：交卷时的 `note` 作为只读证据保留，交卷后的补记与结构化错因独立合并，并经 `buildCanonicalMistakeAnnotations` 统一聚合至历史记录「错因画像」、错题本按错因筛选/预览、笔记手册导出及首页/检索 AI 复盘 Markdown 复制；继续使用 `schemaVersion: 1` 的可选字段兼容旧备份。
+9. **知识点级自适应与复盘证据链**：[adaptive.ts](../src/lib/adaptive.ts) 从既有结算流水派生主考点的复习状态，按薄弱和到期考点分配题量。同题至少间隔 24 小时，到期优先用变式做跨日验证，按 1/3/7/14/30 天逐档延长间隔，覆盖证据不足时停在 3 天。配合 [useReviewRefreshClock.ts](../src/hooks/useReviewRefreshClock.ts) 基于有界定时器（1 小时上限防 32 位延迟溢出）及 `visibilitychange`/`pageshow` 回前台事件，在页面长期保持打开跨越复习时间边界时自动刷新自适应与单题巩固到期状态。原 [stats.ts](../src/lib/stats.ts) 的单题历史仍用于记录、错题本和诊断，不替代知识点调度。新增 [MistakeAnnotationPanel.tsx](../src/components/practice/MistakeAnnotationPanel.tsx)、[mistakeAnnotations.ts](../src/lib/mistakeAnnotations.ts) 与 `SettledItem.reviewNote` / `mistakeAnnotation`：交卷时的 `note` 作为只读证据保留，交卷后的补记与结构化错因独立合并，并经 `buildCanonicalMistakeAnnotations` 统一聚合至历史记录「错因画像」、错题本按错因筛选/预览、笔记手册导出及首页/检索 AI 复盘 Markdown 复制；继续使用 `schemaVersion: 1` 的可选字段兼容旧备份。
 
 10. **数据恢复与 SW 媒体预缓存边界（Issue #15 Batch 1）**：云同步配置以目标绑定（owner/repo/branch/path）+ epoch 双重复核，待清库意图必须 IndexedDB 与 localStorage 双端删除成功后才可移除；用户显式导入备份时采用“保留墓碑的 CRDT 合并”之外的独立恢复路径，对冲突轮次生成新 runId 并推进笔记/收藏时间戳。Service Worker 的 68 张题图不再阻塞 activate，改由前端空闲消息触发、5 个并发 worker 与 12 秒单请求超时保护。
     设置页单独查询当前发布的题图缓存数量。手动下载与自动预缓存复用同一次任务，下载结束后回报实际缓存结果。离线重开时可直接通过 Cache Storage 检查当前数据包和题图缓存。
@@ -71,17 +71,17 @@
 
 ## 迭代记录
 
+### 2026-12-05 10:53（UTC+8） · 今日温故重构与间隔修正
+
+- 首页「今日温故」显示本轮题数，只从待修复或已到期的考点选题。同题间隔至少 24 小时，到期优先选本轮未验证的题，单题考点也能按时复习。
+- 到期跨日答对后升档，证据不足时档位停在 3 天，补足后逐档延长至 30 天。保留漏选回退和同批次按考点判定到期的规则。
+- 提交前在 Node 22.23.5 下复验通过 30 个测试文件、268 项用例、题库校验、TypeScript 检查和生产构建。回归覆盖从选题到升档、冷却到点刷新及 30 天持续维护。
+
 ### 2026-12-05 10:05（UTC+8） · 自动版本升级至 v1.7.0
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.7.0。
 - **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
-
-### 2026-12-05 10:03（UTC+8） · 抗遗忘复习重构并更名为「今日温故」
-
-- `selectAdaptiveReviewQuestions` 仅从已学且处于「待修复」或「已到期」的考点按需出题，严格执行同题冷却且不再用未学章节补齐；首页入口更名为「今日温故」并展示待复习题数。
-- 引入到期门控、动态证据阈值与少选回退一档，拆分 `memoryStage` / `coverageRatio`；同批次按考点固定到期状态，避免首题更新 `nextReviewAt` 后漏计后续题。
-- 验证：`npm test` 通过 30 个测试文件、263 项用例；`npm run build` 完成题库校验、TypeScript 检查与生产构建。题库数量、年份与 SHA-256 均未变化。
 
 ### 2026-12-05 09:31（UTC+8） · 精简开发日志规则并启用滚动归档
 
@@ -134,11 +134,6 @@
 - 结构化表格按逻辑列定位首列，纵向合并的首列标签居中，横向合并单元格保持原有正文对齐。键值表按逻辑列推断行头，修复两科 63 张表中 171 个续行正文被渲染为表头的问题，其中 60 个单元格恢复数字挖空。合并格重叠时回退到 Markdown。
 - 讲义和真题解析表按列数及阅读字号确定最小宽度。两列表在窄屏换行，宽表保留表格区域的横向滚动和键盘操作。
 - 提交前在 Node 22.23.5 下复验通过 30 个测试文件、260 项单测、题库校验、TypeScript 和生产构建。逐表核对两科 611 张讲义表的网格。浏览器抽查实务 P40、P121、P272 在 375 像素下的对齐、挖空和滚动，以及第 902830 题在 320 像素下的解析表与搜索高亮。新增两条浏览器回归用例，随 Chromium 和 WebKit CI 执行。
-
-### 2026-12-04 14:08（UTC+8） · 讲义普通表格左列居中修正
-
-- 上一版仅覆盖 `keyValue` 表，普通讲义表格的左侧表头与行标签仍继承左上对齐。现由 [ExplanationText.tsx](../src/components/ExplanationText.tsx) 按逻辑 `gridCol` 标记最左列，Markdown 回退表格按首列索引同步标记；[responsive.css](../src/styles/responsive.css) 统一设置水平、垂直居中，`rowSpan` 后续行的第二列不会误套用。
-- 本地视觉实测 P261「火灾危险等级」表：首列表头、轻危险级、中危险级均为 `text-align: center` / `vertical-align: middle`，第二列「Ⅱ级」仍保持左对齐。30 个测试文件 259 项、题库校验、TypeScript、Lint、Prettier 与生产构建全部通过。
 
 ---
 

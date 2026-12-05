@@ -41,6 +41,11 @@
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.9。
 - **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 
+### 2026-12-04 14:08（UTC+8） · 讲义普通表格左列居中修正
+
+- 上一版仅覆盖 `keyValue` 表，普通讲义表格的左侧表头与行标签仍继承左上对齐。现由 [ExplanationText.tsx](../src/components/ExplanationText.tsx) 按逻辑 `gridCol` 标记最左列，Markdown 回退表格按首列索引同步标记；[responsive.css](../src/styles/responsive.css) 统一设置水平、垂直居中，`rowSpan` 后续行的第二列不会误套用。
+- 本地视觉实测 P261「火灾危险等级」表：首列表头、轻危险级、中危险级均为 `text-align: center` / `vertical-align: middle`，第二列「Ⅱ级」仍保持左对齐。30 个测试文件 259 项、题库校验、TypeScript、Lint、Prettier 与生产构建全部通过。
+
 ### 2026-12-04 13:43（UTC+8） · 自动版本升级至 v1.5.8
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.5.8。
