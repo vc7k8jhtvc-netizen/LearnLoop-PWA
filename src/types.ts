@@ -322,6 +322,7 @@ export interface CanonicalQuestionStat {
 }
 
 export type KnowledgePointAdaptiveStage = 'unseen' | 'weak' | 'due' | 'insufficient' | 'stable'
+export type KnowledgePointMemoryStage = 'unseen' | 'relearning' | 'learning' | 'review' | 'maintenance'
 
 export interface KnowledgePointAdaptiveStat {
   kpId: number
@@ -341,6 +342,8 @@ export interface KnowledgePointAdaptiveStat {
   isDue: boolean
   validationSteps: number
   status: KnowledgePointAdaptiveStage
+  memoryStage: KnowledgePointMemoryStage
+  coverageRatio: number
   answeredCanonicalIds: number[]
   validationQuestionIds: number[]
   lastValidationDay?: string

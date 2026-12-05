@@ -69,6 +69,7 @@ interface LearningHeroCardProps {
   currentSubject?: ManifestSubject
   subjectOverview: SubjectOverviewMetrics
   hasAdaptiveReview: boolean
+  adaptiveReviewCount?: number
   practiceMode: PracticeMode
   shuffleQuestions: boolean
   shuffleOptions: boolean
@@ -87,6 +88,7 @@ export function LearningHeroCard({
   currentSubject,
   subjectOverview,
   hasAdaptiveReview,
+  adaptiveReviewCount = 0,
   practiceMode,
   shuffleQuestions,
   shuffleOptions,
@@ -131,7 +133,7 @@ export function LearningHeroCard({
           <p className="heroFocusSub">
             {primaryActiveRun
               ? `已完成 ${activeAnswered} / ${primaryActiveRun.questionIds.length} 题 · ${primaryActiveRun.mode === 'study' ? '逐题看解析' : '模考交卷'}`
-              : '按网课进度一章一练，或直接开启自适应错题复习。'}
+              : '按网课进度一章一练，再靠今日温故守住已学记忆。'}
           </p>
         </div>
 
@@ -176,7 +178,11 @@ export function LearningHeroCard({
             onClick={onStartQuickSmartPractice}
           >
             <PlayIcon size={13} />
-            <span>{hasAdaptiveReview ? '自适应复习' : '立刻开练'}</span>
+            <span>
+              {hasAdaptiveReview
+                ? `今日温故${adaptiveReviewCount > 0 ? `（${adaptiveReviewCount} 题）` : ''}`
+                : '立刻开练'}
+            </span>
           </button>
         )}
         {onStartMockExam && (

@@ -45,6 +45,28 @@ function question(id: number, kpIds: number[], canonicalId = id): Question {
   }
 }
 
+function multiQuestion(id: number, kpIds: number[], canonicalId = id): Question {
+  return {
+    id,
+    canonicalId,
+    sourceKey: `fire-technical|2026|MQ${id}`,
+    year: '2026',
+    questionNo: id,
+    sourceLabel: `2026年真题 第${id}题`,
+    type: 'multiple_choice',
+    stem: `多选题干${id}`,
+    options: [
+      { id: 'A', text: '正确A' },
+      { id: 'B', text: '正确B' },
+      { id: 'C', text: '正确C' },
+      { id: 'D', text: '错误D' },
+    ],
+    correctOptionIds: ['A', 'B', 'C'],
+    explanation: '解析',
+    kpIds,
+  }
+}
+
 function pack(questions: Question[], knowledgePoints: KnowledgePoint[]): SubjectPack {
   return {
     schemaVersion: 1,
@@ -76,6 +98,22 @@ function item(questionId: number, correct: boolean, canonicalId = questionId): S
   }
 }
 
+function multiItem(questionId: number, selected: string[], canonicalId = questionId): SettledItem {
+  const isCorrect = selected.length === 3 && selected.every((opt) => ['A', 'B', 'C'].includes(opt))
+  const isOmission = !isCorrect && selected.length > 0 && selected.every((opt) => ['A', 'B', 'C'].includes(opt))
+  return {
+    questionId,
+    canonicalId,
+    selected,
+    correctOptionIds: ['A', 'B', 'C'],
+    outcome: isCorrect ? 'correct' : isOmission ? 'omission' : 'wrong',
+    earnedScore: isCorrect ? 2 : isOmission ? selected.length * 0.5 : 0,
+    maxScore: 2,
+    note: '',
+    noteUpdatedAt: 0,
+  }
+}
+
 function skippedItem(questionId: number, canonicalId = questionId): SettledItem {
   return {
     questionId,
@@ -92,6 +130,7 @@ function skippedItem(questionId: number, canonicalId = questionId): SettledItem 
 
 function run(id: string, settledAt: number, items: SettledItem[]): SettledRun {
   const correctCount = items.filter((entry) => entry.outcome === 'correct').length
+  const omissionCount = items.filter((entry) => entry.outcome === 'omission').length
   const wrongCount = items.filter((entry) => entry.outcome === 'wrong').length
   const skippedCount = items.filter((entry) => entry.outcome === 'skipped').length
   return {
@@ -103,10 +142,10 @@ function run(id: string, settledAt: number, items: SettledItem[]): SettledRun {
     mode: 'study',
     questionIds: items.map((entry) => entry.questionId),
     items,
-    totalScore: correctCount,
-    maxScore: items.length,
+    totalScore: items.reduce((sum, entry) => sum + entry.earnedScore, 0),
+    maxScore: items.reduce((sum, entry) => sum + entry.maxScore, 0),
     correctCount,
-    omissionCount: 0,
+    omissionCount,
     wrongCount,
     skippedCount,
     startedAt: settledAt - 100,
@@ -126,10 +165,12 @@ describe('knowledge-point adaptive scheduling', () => {
     const stats = buildKnowledgePointAdaptiveStats(p, { settledRuns }, now)
     expect(stats.get(10)?.attemptCount).toBe(1)
     expect(stats.get(10)?.status).toBe('weak')
+    expect(stats.get(10)?.memoryStage).toBe('relearning')
+    expect(stats.get(10)?.coverageRatio).toBe(0.5)
     expect(findNextAdaptiveRefreshAt(stats, now)).toBe(BASE + DAY)
   })
 
-  it('assigns one primary KP, prevents same-wrong-question bypass, and rotates small KPs on cross-day review', () => {
+  it('assigns one primary KP, enforces due-gating, and graduates small KPs beyond 3 days', () => {
     const q1 = question(1, [10, 11])
     const q2 = question(2, [11])
     const p = pack([q1, q2], [kp(10, 'section'), kp(11, 'topic')])
@@ -139,32 +180,60 @@ describe('knowledge-point adaptive scheduling', () => {
       ...createEmptyProgress(),
       settledRuns: {
         r1: run('r1', BASE, [item(1, false), item(2, true)]),
-        // Day 1: retrying the exact wrong question q1 must NOT advance validation
-        r2: run('r2', BASE + DAY, [item(1, true)]),
-        // Day 2: different question q2 advances validation step 1 -> validationQuestionIds = [1, 2]
-        r3: run('r3', BASE + 2 * DAY, [item(2, true)]),
-        // Day 3: all 2 available questions are validated; cross-day correct rotates pool and pushes nextReviewAt
-        r4: run('r4', BASE + 3 * DAY, [item(1, true)]),
+        // Day 1 (after nextReviewAt): retrying exact wrong question q1 does NOT advance validation; defers to Day 2
+        r2: run('r2', BASE + DAY + 10, [item(1, true)]),
+        // Day 2 (after nextReviewAt): different question q2 advances validation step 1 (3 days) -> nextReviewAt = Day 5
+        r3: run('r3', BASE + 2 * DAY + 20, [item(2, true)]),
+        // Day 5 (after nextReviewAt): all 2 available questions validated; rotates pool and climbs to step 2 (7 days)
+        r4: run('r4', BASE + 5 * DAY + 30, [item(1, true)]),
       },
     }
 
-    const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 7 * DAY)
-    const stat = stats.get(11)
-    expect(stat?.distinctAnswered).toBe(2)
-    expect(stat?.validationSteps).toBe(1)
-    expect(stat?.intervalDays).toBe(3)
-    expect(stat?.validationQuestionIds).toEqual([1])
-    expect(stat?.nextReviewAt).toBe(BASE + 6 * DAY)
-    expect(stat?.isDue).toBe(true)
-    expect(stat?.status).toBe('due')
+    const midStats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 10 * DAY)
+    const midStat = midStats.get(11)
+    expect(midStat?.distinctAnswered).toBe(2)
+    expect(midStat?.coverageRatio).toBe(1)
+    expect(midStat?.validationSteps).toBe(2)
+    expect(midStat?.intervalDays).toBe(7)
+    expect(midStat?.validationQuestionIds).toEqual([1])
+    expect(midStat?.nextReviewAt).toBe(BASE + 12 * DAY + 31)
+    expect(midStat?.isDue).toBe(false)
+    expect(midStat?.status).toBe('stable')
+    expect(midStat?.memoryStage).toBe('review')
 
-    // Before BASE + 6 * DAY, the rotated small KP must not be stuck as due
-    const midStats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 5 * DAY)
-    expect(midStats.get(11)?.isDue).toBe(false)
-    expect(midStats.get(11)?.status).toBe('insufficient')
+    const dueStats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 13 * DAY)
+    expect(dueStats.get(11)?.isDue).toBe(true)
+    expect(dueStats.get(11)?.status).toBe('due')
   })
 
-  it('blocks same-day retry after wrong answer from advancing validation (P1-06)', () => {
+  it('prevents early reviews before nextReviewAt from inflating long intervals (due-gating)', () => {
+    const questions = [1, 2, 3, 4, 5].map((id) => question(id, [11]))
+    const p = pack(questions, [kp(11, 'topic')])
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        // Day 0: step 1 -> 1d (due at Day 1 + 1)
+        r1: run('r1', BASE, [item(1, true)]),
+        // Day 1 (due): step 2 -> 3d (due at Day 4 + 11)
+        r2: run('r2', BASE + DAY + 10, [item(2, true)]),
+        // Day 2 & Day 3 (EARLY, before Day 4): record coverage only, must NOT advance interval!
+        r3: run('r3', BASE + 2 * DAY + 20, [item(3, true)]),
+        r4: run('r4', BASE + 3 * DAY + 30, [item(4, true)]),
+        // Day 4 (due): step 3 -> 7d (NOT 30d!)
+        r5: run('r5', BASE + 4 * DAY + 40, [item(5, true)]),
+      },
+    }
+
+    const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 5 * DAY)
+    const stat = stats.get(11)
+    expect(stat?.distinctAnswered).toBe(5)
+    expect(stat?.coverageRatio).toBe(1)
+    expect(stat?.validationSteps).toBe(3)
+    expect(stat?.intervalDays).toBe(7)
+    expect(stat?.memoryStage).toBe('review')
+  })
+
+  it('blocks same-day retry after wrong answer from advancing validation and schedules cross-day check for tomorrow (P1-06)', () => {
     const q1 = question(1, [11])
     const q2 = question(2, [11])
     const p = pack([q1, q2], [kp(11, 'topic')])
@@ -177,11 +246,45 @@ describe('knowledge-point adaptive scheduling', () => {
       },
     }
 
-    const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 3000)
-    const stat = stats.get(11)
-    expect(stat?.validationSteps).toBe(0)
-    expect(stat?.validationQuestionIds).toEqual([1])
-    expect(stat?.isDue).toBe(true)
+    const sameDayStats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 3000)
+    const sameDayStat = sameDayStats.get(11)
+    expect(sameDayStat?.validationSteps).toBe(0)
+    expect(sameDayStat?.validationQuestionIds).toEqual([1])
+    expect(sameDayStat?.isDue).toBe(false)
+    expect(sameDayStat?.nextReviewAt).toBe(BASE + 2000 + DAY + 1)
+
+    // Becomes due the next day for genuine cross-day memory verification
+    const nextDayStats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 2000 + DAY + 1)
+    expect(nextDayStats.get(11)?.isDue).toBe(true)
+    expect(nextDayStats.get(11)?.status).toBe('due')
+  })
+
+  it('strictly enforces same-question cooldown instead of re-serving a wrong question 1 minute later', () => {
+    const q1 = question(1, [11])
+    const p = pack([q1], [kp(11, 'topic')])
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        r1: run('r1', BASE, [item(1, false)]),
+      },
+    }
+
+    // 1 minute after getting q1 wrong: still within 1-day cooldown -> must NOT appear in Today's Review
+    const oneMinuteLater = selectAdaptiveReviewQuestions(p, progress, [q1], {
+      limit: 15,
+      nowMs: BASE + 60_000,
+    })
+    expect(oneMinuteLater.questions).toHaveLength(0)
+    expect(oneMinuteLater.weakKpCount).toBe(1)
+    expect(oneMinuteLater.shortfall).toBe(0)
+
+    // After 1-day cooldown expires: q1 becomes eligible
+    const nextDay = selectAdaptiveReviewQuestions(p, progress, [q1], {
+      limit: 15,
+      nowMs: BASE + DAY,
+    })
+    expect(nextDay.questions.map((q) => q.id)).toEqual([1])
+    expect(nextDay.weakQuestionCount).toBe(1)
   })
 
   it('ignores skipped items for lastSeenAtByQuestion, keys by canonicalId, and falls back to qByCanonical (P1-08)', () => {
@@ -205,64 +308,108 @@ describe('knowledge-point adaptive scheduling', () => {
     expect(stat?.lastSeenAtByQuestion[100]).toBeUndefined()
   })
 
-  it('fills with coverage questions and reports exact selected counts for a new learner', () => {
+  it('returns zero review questions for a brand-new learner instead of pulling unlearned chapters', () => {
     const questions = [1, 2, 3, 4, 5].map((id) => question(id, [id * 10]))
     const points = [10, 20, 30, 40, 50].map((id) => kp(id))
     const p = pack(questions, points)
     const progress = createEmptyProgress()
 
     const selection = selectAdaptiveReviewQuestions(p, progress, questions, {
-      limit: 3,
+      limit: 15,
       nowMs: BASE,
     })
 
-    expect(selection.questions).toHaveLength(3)
-    expect(selection.coverageQuestionCount).toBe(3)
+    expect(selection.questions).toHaveLength(0)
     expect(selection.weakQuestionCount).toBe(0)
     expect(selection.dueQuestionCount).toBe(0)
+    expect(selection.coverageQuestionCount).toBe(0)
+    expect(selection.maintenanceQuestionCount).toBe(0)
     expect(selection.coverageKpCount).toBe(5)
     expect(selection.shortfall).toBe(0)
   })
 
-  it('selects weak, due and unseen knowledge points before maintenance and handles limit=1 (P2-2)', () => {
+  it('selects strictly weak and due learned KPs on demand without padding from unseen or fresh KPs (P2-2)', () => {
     const q1 = question(1, [10])
     const q2 = question(2, [20])
     const q3 = question(3, [30])
-    const p = pack([q1, q2, q3], [kp(10), kp(20), kp(30)])
-    const now = BASE + 5 * DAY
+    const q4 = question(4, [40])
+    const p = pack([q1, q2, q3, q4], [kp(10), kp(20), kp(30), kp(40)])
+    const now = BASE + 10 * DAY
     const progress = {
       ...createEmptyProgress(),
       settledRuns: {
         weak: run('weak', now - DAY, [item(1, false)]),
-        due: run('due', now - 2 * DAY, [item(2, true)]),
+        // q2 seen 8 days ago so it is both due and past the 7-day same-question cooldown
+        due: run('due', now - 8 * DAY, [item(2, true)]),
+        fresh: run('fresh', now - 1000, [item(4, true)]),
       },
     }
 
     const stats = buildKnowledgePointAdaptiveStats(p, progress, now)
-    const selection = selectAdaptiveReviewQuestions(p, progress, [q1, q2, q3], {
-      limit: 3,
+    const selection = selectAdaptiveReviewQuestions(p, progress, [q1, q2, q3, q4], {
+      limit: 15,
       nowMs: now,
       stats,
     })
 
-    expect(selection.questions.map((entry) => entry.id)).toEqual([1, 2, 3])
+    // Only weak (q1) and due (q2) are returned; unseen (q3) and fresh non-due (q4) are excluded
+    expect(selection.questions.map((entry) => entry.id)).toEqual([1, 2])
     expect(selection.weakQuestionCount).toBe(1)
     expect(selection.dueQuestionCount).toBe(1)
-    expect(selection.coverageQuestionCount).toBe(1)
+    expect(selection.coverageQuestionCount).toBe(0)
+    expect(selection.maintenanceQuestionCount).toBe(0)
     expect(selection.weakKpCount).toBe(1)
     expect(selection.dueKpCount).toBe(1)
     expect(selection.coverageKpCount).toBe(1)
     expect(selection.insufficientData).toBe(true)
     expect(selection.shortfall).toBe(0)
 
-    const singleSelection = selectAdaptiveReviewQuestions(p, progress, [q1, q2, q3], {
+    const singleSelection = selectAdaptiveReviewQuestions(p, progress, [q1, q2, q3, q4], {
       limit: 1,
       nowMs: now,
       stats,
     })
     expect(singleSelection.questions.map((entry) => entry.id)).toEqual([1])
     expect(singleSelection.weakQuestionCount).toBe(1)
-    expect(singleSelection.maintenanceQuestionCount).toBe(0)
+    expect(singleSelection.dueQuestionCount).toBe(0)
+  })
+
+  it('steps back one interval tier on multiple-choice omission instead of resetting to 1 day', () => {
+    const q1 = multiQuestion(1, [11])
+    const q2 = multiQuestion(2, [11])
+    const p = pack([q1, q2], [kp(11, 'topic')])
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        // Build up to validationSteps = 4 (14-day interval) with genuine due intervals:
+        // Day 0: step 1 (1d), Day 1+: step 2 (3d), Day 4+: step 3 (7d), Day 11+: step 4 (14d)
+        r1: run('r1', BASE, [multiItem(1, ['A', 'B', 'C'])]),
+        r2: run('r2', BASE + DAY + 10, [multiItem(2, ['A', 'B', 'C'])]),
+        r3: run('r3', BASE + 4 * DAY + 20, [multiItem(1, ['A', 'B', 'C'])]),
+        r4: run('r4', BASE + 11 * DAY + 30, [multiItem(2, ['A', 'B', 'C'])]),
+        // Day 25+: partial-credit omission on q1 drops steps from 4 -> 2 (instead of 0)
+        r5: run('r5', BASE + 25 * DAY + 40, [multiItem(1, ['A', 'B'])]),
+      },
+    }
+
+    const afterOmission = buildKnowledgePointAdaptiveStats(p, progress, BASE + 26 * DAY + 50)
+    expect(afterOmission.get(11)?.status).toBe('weak')
+    expect(afterOmission.get(11)?.memoryStage).toBe('relearning')
+    expect(afterOmission.get(11)?.validationSteps).toBe(2)
+
+    // Day 26+: answering q1 & q2 correctly steps to validationSteps = 3 -> 14 days (one tier below 30 days)
+    const recovered = {
+      ...progress,
+      settledRuns: {
+        ...progress.settledRuns,
+        r6: run('r6', BASE + 26 * DAY + 50, [multiItem(1, ['A', 'B', 'C']), multiItem(2, ['A', 'B', 'C'])]),
+      },
+    }
+    const afterRecovery = buildKnowledgePointAdaptiveStats(p, recovered, BASE + 27 * DAY)
+    expect(afterRecovery.get(11)?.validationSteps).toBe(3)
+    expect(afterRecovery.get(11)?.intervalDays).toBe(14)
+    expect(afterRecovery.get(11)?.status).toBe('stable')
+    expect(afterRecovery.get(11)?.memoryStage).toBe('maintenance')
   })
 
   it('finds next adaptive refresh boundary, clamps 30-day timer delays safely, and updates due status after crossing nextReviewAt (Issue #11 P2-9)', () => {
@@ -295,7 +442,7 @@ describe('knowledge-point adaptive scheduling', () => {
     expect(clampedDelay!).toBeLessThan(2_147_483_647)
     expect(computeReviewTimerDelayMs(null, t0)).toBeNull()
 
-    // Crossing nextReviewAt promotes KP to due and updates recommendation
+    // Crossing nextReviewAt promotes KP to due and picks unseen q2 (q1 is still in 7-day cooldown)
     const afterDueMs = statBefore.nextReviewAt!
     const afterStats = buildKnowledgePointAdaptiveStats(p, progress, afterDueMs)
     expect(afterStats.get(10)?.isDue).toBe(true)
@@ -307,6 +454,7 @@ describe('knowledge-point adaptive scheduling', () => {
     })
     expect(afterSelection.dueKpCount).toBe(1)
     expect(afterSelection.dueQuestionCount).toBe(1)
+    expect(afterSelection.questions.map((q) => q.id)).toEqual([2])
   })
 
   it('prioritizes the current wrong question inside a large weak KP and exits weak after its next-day recheck', () => {
@@ -345,23 +493,30 @@ describe('knowledge-point adaptive scheduling', () => {
     const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + DAY)
     expect(stats.get(11)?.attemptCount).toBe(0)
     expect(stats.get(11)?.status).toBe('unseen')
+    expect(stats.get(11)?.memoryStage).toBe('unseen')
+    expect(stats.get(11)?.coverageRatio).toBe(0)
   })
 
-  it('advances a single-question KP from a 1-day loop to the 3-day validation interval', () => {
+  it('advances a single-question KP across 3 -> 7 -> 14 -> 30 day due-gated validation intervals', () => {
     const q1 = question(1, [11])
     const p = pack([q1], [kp(11, 'topic')])
     const progress = {
       ...createEmptyProgress(),
       settledRuns: {
         r1: run('r1', BASE, [item(1, false)]),
-        r2: run('r2', BASE + DAY, [item(1, true)]),
-        r3: run('r3', BASE + 4 * DAY, [item(1, true)]),
+        r2: run('r2', BASE + DAY + 10, [item(1, true)]),
+        r3: run('r3', BASE + 4 * DAY + 20, [item(1, true)]),
+        r4: run('r4', BASE + 11 * DAY + 30, [item(1, true)]),
+        r5: run('r5', BASE + 25 * DAY + 40, [item(1, true)]),
       },
     }
-    const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 4 * DAY)
+    const stats = buildKnowledgePointAdaptiveStats(p, progress, BASE + 26 * DAY)
     const stat = stats.get(11)
-    expect(stat?.intervalDays).toBe(3)
-    expect(stat?.nextReviewAt).toBe(BASE + 7 * DAY)
-    expect(stat?.validationSteps).toBeGreaterThanOrEqual(2)
+    expect(stat?.validationSteps).toBe(4)
+    expect(stat?.intervalDays).toBe(30)
+    expect(stat?.nextReviewAt).toBe(BASE + 55 * DAY + 41)
+    expect(stat?.status).toBe('stable')
+    expect(stat?.memoryStage).toBe('maintenance')
+    expect(stat?.coverageRatio).toBe(1)
   })
 })

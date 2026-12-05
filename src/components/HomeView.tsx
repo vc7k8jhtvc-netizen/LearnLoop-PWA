@@ -305,8 +305,8 @@ export function HomeView({
     if (!pack) return
     if (adaptiveReview.questions.length > 0) {
       onStartRun({
-        title: `知识点自适应复习（${adaptiveReview.questions.length} 题）`,
-        subtitle: `${pack.subject.shortName} · 薄弱 / 到期 / 交错知识点`,
+        title: `今日温故（${adaptiveReview.questions.length} 题）`,
+        subtitle: `${pack.subject.shortName} · 待修复 ${adaptiveReview.weakQuestionCount} / 到期 ${adaptiveReview.dueQuestionCount}`,
         scopeKind: 'adaptive',
         questionIds: adaptiveReview.questions.map((q) => q.id),
       })
@@ -515,6 +515,7 @@ export function HomeView({
           currentSubject={currentSubject}
           subjectOverview={subjectOverview}
           hasAdaptiveReview={adaptiveReview.questions.length > 0}
+          adaptiveReviewCount={adaptiveReview.questions.length}
           practiceMode={practiceMode}
           shuffleQuestions={shuffleQuestions}
           shuffleOptions={shuffleOptions}

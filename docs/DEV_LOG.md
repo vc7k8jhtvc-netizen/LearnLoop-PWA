@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,200 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 30 个测试文件、260 项用例；Playwright + axe-core：`e2e/` 浏览器回归，由 GitHub Actions 覆盖 Chromium 与 WebKit |
+| 自动化测试 | Vitest：`src/__tests__/` 下 30 个测试文件、263 项用例；Playwright + axe-core：`e2e/` 浏览器回归，由 GitHub Actions 覆盖 Chromium 与 WebKit |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -72,6 +72,12 @@
 ## 迭代记录
 
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
+
+### 2026-12-05 10:03（UTC+8） · 抗遗忘复习重构并更名为「今日温故」
+
+- `selectAdaptiveReviewQuestions` 仅从已学且处于「待修复」或「已到期」的考点按需出题，严格执行同题冷却且不再用未学章节补齐；首页入口更名为「今日温故」并展示待复习题数。
+- 引入到期门控、动态证据阈值与少选回退一档，拆分 `memoryStage` / `coverageRatio`；同批次按考点固定到期状态，避免首题更新 `nextReviewAt` 后漏计后续题。
+- 验证：`npm test` 通过 30 个测试文件、263 项用例；`npm run build` 完成题库校验、TypeScript 检查与生产构建。题库数量、年份与 SHA-256 均未变化。
 
 ### 2026-12-05 09:31（UTC+8） · 精简开发日志规则并启用滚动归档
 
