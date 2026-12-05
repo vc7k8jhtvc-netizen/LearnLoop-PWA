@@ -1,6 +1,3 @@
-import type { MutableRef } from 'preact/hooks'
-import type { SyncVisualMeta } from '../../lib/autoSync'
-import type { ActiveRun, SettledRun, SyncVisualState, ThemeMode } from '../../types'
 import {
   ChevronLeftIcon,
   CloudIcon,
@@ -11,78 +8,48 @@ import {
   SparklesIcon,
   SunIcon,
 } from '../Icons'
-import { PracticeTimerButton, type PracticeTimerHandle } from './PracticeTimerButton'
+import { usePracticeContext } from './PracticeContext'
+import { PracticeTimerButton } from './PracticeTimerButton'
 import { formatScoreValue } from './SettledOverviewCard'
-
-interface Props {
-  run: ActiveRun | SettledRun
-  activeRun?: ActiveRun
-  settledRun?: SettledRun
-  isSettled: boolean
-  questionsLength: number
-  answeredCount: number
-  unansweredCount: number
-  flaggedCount: number
-  noteCount: number
-  wrongOrSkipCount: number
-  progressAnswered: number
-  progressPct: number
-  theme: ThemeMode
-  syncConnected: boolean
-  syncing: boolean
-  resolvedSyncState: SyncVisualState
-  syncMeta: SyncVisualMeta
-  isOnline: boolean
-  timerRef: MutableRef<PracticeTimerHandle | null>
-  onExit: () => void
-  onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
-  onSyncNow?: () => void
-  onFlushNote: () => void
-  onToggleTheme: () => void
-  onSubmitClick: (e?: Event) => void
-  showSidePaneToggle?: boolean
-  sidePaneOpen?: boolean
-  onToggleSidePane?: () => void
-  onCopyWrongReview: () => void
-  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
-}
 
 /**
  * Sticky practice focus top bar showing run status, timer, sync state,
  * theme toggle, submit/review action, and answer progress bar.
  */
-export function PracticeHeaderBar({
-  run,
-  activeRun,
-  settledRun,
-  isSettled,
-  questionsLength,
-  answeredCount,
-  unansweredCount,
-  flaggedCount,
-  noteCount,
-  wrongOrSkipCount,
-  progressAnswered,
-  progressPct,
-  theme,
-  syncConnected,
-  syncing,
-  resolvedSyncState,
-  syncMeta,
-  isOnline,
-  timerRef,
-  onExit,
-  onUpdateRunTimer,
-  onSyncNow,
-  onFlushNote,
-  onToggleTheme,
-  onSubmitClick,
-  showSidePaneToggle = false,
-  sidePaneOpen = false,
-  onToggleSidePane,
-  onCopyWrongReview,
-  onNotify,
-}: Props) {
+export function PracticeHeaderBar() {
+  const {
+    run,
+    activeRun,
+    settledRun,
+    isSettled,
+    questions,
+    answeredCount,
+    unansweredCount,
+    flaggedCount,
+    noteCount,
+    wrongOrSkipCount,
+    progressAnswered,
+    progressPct,
+    theme,
+    syncConnected,
+    syncing,
+    resolvedSyncState,
+    syncMeta,
+    isOnline,
+    timerRef,
+    onExit,
+    onUpdateRunTimer,
+    onSyncNow,
+    onFlushPracticeEdits: onFlushNote,
+    onToggleTheme,
+    onSubmitClick,
+    showSidePaneToggle,
+    sidePaneOpen,
+    onToggleSidePane,
+    onCopyWrongReview,
+    onNotify,
+  } = usePracticeContext()
+  const questionsLength = questions.length
   return (
     <header className="practiceBar" role="presentation">
       <div className="practiceBarInner">

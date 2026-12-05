@@ -1,49 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { RefObject } from 'preact'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { buildDisplayedOptions, formatDisplayedAnswerIds } from '../../lib/shuffle'
-import type { ActiveRun, Question } from '../../types'
 import { FlagIcon, XIcon } from '../Icons'
+import { usePracticeContext } from './PracticeContext'
 
 type SummaryFilter = 'all' | 'unanswered' | 'flagged'
 
-interface Props {
-  open: boolean
-  activeRun?: ActiveRun
-  isSettled: boolean
-  questions: Question[]
-  missingQuestionCount?: number
-  currentQuestionId?: number
-  noteDraft: string
-  answeredCount: number
-  unansweredCount: number
-  flaggedCount: number
-  noteCount: number
-  triggerEl: HTMLElement | null
-  fallbackRestoreRef: RefObject<HTMLElement>
-  onClose: () => void
-  onEditQuestion: (index: number) => void
-  onConfirmSubmit: () => void
-}
-
-export function SubmitSummaryModal({
-  open,
-  activeRun,
-  isSettled,
-  questions,
-  missingQuestionCount = 0,
-  currentQuestionId,
-  noteDraft,
-  answeredCount,
-  unansweredCount,
-  flaggedCount,
-  noteCount,
-  triggerEl,
-  fallbackRestoreRef,
-  onClose,
-  onEditQuestion,
-  onConfirmSubmit,
-}: Props) {
+export function SubmitSummaryModal() {
+  const {
+    summaryOpen: open,
+    activeRun,
+    isSettled,
+    questions,
+    missingQuestionCount,
+    currentQuestion,
+    noteDraft,
+    answeredCount,
+    unansweredCount,
+    flaggedCount,
+    noteCount,
+    summaryTriggerEl: triggerEl,
+    summaryFallbackRestoreRef: fallbackRestoreRef,
+    onCloseSummary: onClose,
+    onEditQuestionFromSummary: onEditQuestion,
+    onConfirmSubmit,
+  } = usePracticeContext()
+  const currentQuestionId = currentQuestion.id
   const summarySheetRef = useRef<HTMLDivElement | null>(null)
   const summaryCloseBtnRef = useRef<HTMLButtonElement | null>(null)
   const [summaryFilter, setSummaryFilter] = useState<SummaryFilter>('all')

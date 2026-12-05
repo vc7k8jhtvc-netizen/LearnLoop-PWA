@@ -1,45 +1,33 @@
-import type { MistakeReason, SettledItem } from '../../types'
-import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
 import { EditNoteIcon } from '../Icons'
 import { MistakeAnnotationPanel } from './MistakeAnnotationPanel'
+import { usePracticeContext } from './PracticeContext'
 
 interface Props {
   idSuffix: 'mobile' | 'desktop'
-  runId: string
-  questionId: number
-  isSettled: boolean
-  currentSettledItem?: SettledItem
-  originalSettledNote: string
-  noteDraft: string
-  noteDirty: boolean
-  saveState: ProgressSaveState
-  prevSavedNote: string
-  onCancelAutoAdvance: () => void
-  onNoteChange: (value: string, immediate?: boolean) => void
-  onFlushNote: () => void
-  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
 }
 
 /**
  * Renders the question note editor (active draft or settled read-only + review note)
  * along with previous note insertion and settled mistake annotation controls.
  */
-export function PracticeNoteEditor({
-  idSuffix,
-  runId,
-  questionId,
-  isSettled,
-  currentSettledItem,
-  originalSettledNote,
-  noteDraft,
-  noteDirty,
-  saveState,
-  prevSavedNote,
-  onCancelAutoAdvance,
-  onNoteChange,
-  onFlushNote,
-  onUpdateMistakeAnnotation,
-}: Props) {
+export function PracticeNoteEditor({ idSuffix }: Props) {
+  const {
+    run,
+    currentQuestion,
+    isSettled,
+    currentSettledItem,
+    originalSettledNote,
+    noteDraft,
+    noteDirty,
+    saveState,
+    prevSavedNote,
+    onCancelAutoAdvance,
+    onNoteChange,
+    onFlushNote,
+    onUpdateMistakeAnnotation,
+  } = usePracticeContext()
+  const runId = run.id
+  const questionId = currentQuestion.id
   const isSettledEditor = isSettled && Boolean(currentSettledItem)
   const statusText =
     noteDirty || saveState === 'saving'

@@ -1,29 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
-import { splitLectureExampleContent } from '../lib/lectureLink'
 import { countMaskableLectureTableBlock } from '../lib/tableMask'
 import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
-import {
-  getLectureBlockSearchText,
-  splitHighlightSegments,
-  tokenizeSearchQuery,
-  type LectureSearchScope,
-} from '../lib/search'
+import { tokenizeSearchQuery, type LectureSearchScope } from '../lib/search'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
-  LectureBlock,
   LectureEntry,
-  LectureSection,
   ManifestSubject,
   SubjectLecturePack,
   SubjectPack,
 } from '../types'
-import { ExplanationText } from './ExplanationText'
 import {
   BookOpenIcon,
   BookmarkIcon,
-  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   EyeIcon,
@@ -32,6 +22,17 @@ import {
   SearchIcon,
   XIcon,
 } from './Icons'
+import { LectureBlockList } from './lecture/LectureBlockList'
+import { escapeAttrValue, filterSectionBlocksForSearch } from './lecture/lectureDrawerHelpers'
+
+export {
+  escapeAttrValue,
+  filterSectionBlocksForSearch,
+  resolveExampleAnswerVisible,
+  resolveExampleExpanded,
+  type FilteredLectureBlock,
+  type FilteredLectureSection,
+} from './lecture/lectureDrawerHelpers'
 
 export interface LectureOpenRequest {
   subjectCode: string
@@ -53,143 +54,6 @@ interface Props {
   onClose: () => void
   onStartKpPractice?: (subjectCode: string, kp: KnowledgePoint) => void
   onStartQuestionPractice?: (subjectCode: string, questionId: number) => void
-}
-
-function renderHighlighted(text: string, tokens: readonly string[]) {
-  if (tokens.length === 0 || !text) return text
-  return splitHighlightSegments(text, tokens).map((seg, idx) =>
-    seg.hit ? (
-      <mark key={idx} className="searchHitMark">
-        {seg.text}
-      </mark>
-    ) : (
-      <span key={idx}>{seg.text}</span>
-    ),
-  )
-}
-
-export function escapeAttrValue(value: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
-    return CSS.escape(value)
-  }
-  return value.replace(/["\\]/g, '\\$&')
-}
-
-export function resolveExampleExpanded(opts: {
-  key: string
-  overrides: Readonly<Record<string, boolean>>
-  expandAll: boolean
-  isLinkedMatch: boolean
-  isSearchMatch: boolean
-}): boolean {
-  if (Object.prototype.hasOwnProperty.call(opts.overrides, opts.key)) {
-    return Boolean(opts.overrides[opts.key])
-  }
-  return Boolean(opts.expandAll || opts.isLinkedMatch || opts.isSearchMatch)
-}
-
-export function resolveExampleAnswerVisible(opts: {
-  key: string
-  overrides: Readonly<Record<string, boolean>>
-  isLinkedMatch: boolean
-  answerSearchHit: boolean
-}): boolean {
-  if (Object.prototype.hasOwnProperty.call(opts.overrides, opts.key)) {
-    return Boolean(opts.overrides[opts.key])
-  }
-  return Boolean(opts.isLinkedMatch || opts.answerSearchHit)
-}
-
-export interface FilteredLectureBlock {
-  blk: LectureBlock
-  origIndex: number
-  isSearchMatch: boolean
-}
-
-export interface FilteredLectureSection {
-  sectionTitleHit: boolean
-  visibleBlocks: FilteredLectureBlock[]
-  hitCount: number
-}
-
-function blockAllowedForScope(kind: LectureBlock['kind'], scope: LectureSearchScope): boolean {
-  if (scope === 'all') return true
-  if (scope === 'tables') return kind === 'table'
-  if (scope === 'examples') return kind === 'example'
-  return kind === 'heading' || kind === 'text' || kind === 'note'
-}
-
-export function filterSectionBlocksForSearch(
-  sec: LectureSection,
-  searchTokens: readonly string[],
-  lectureContextLower = '',
-  scope: LectureSearchScope = 'all',
-): FilteredLectureSection {
-  if (searchTokens.length === 0) {
-    return {
-      sectionTitleHit: false,
-      visibleBlocks: sec.blocks.map((blk, origIndex) => ({
-        blk,
-        origIndex,
-        isSearchMatch: false,
-      })),
-      hitCount: 0,
-    }
-  }
-
-  const lowerTitle = sec.title.toLowerCase()
-  const hasContext = lectureContextLower.length > 0
-  const sectionTitleHit = hasContext
-    ? searchTokens.some((t) => lowerTitle.includes(t)) &&
-      searchTokens.every((t) => lowerTitle.includes(t) || lectureContextLower.includes(t))
-    : searchTokens.every((t) => lowerTitle.includes(t))
-
-  const blockMatches = sec.blocks.map((blk) => {
-    if (!blockAllowedForScope(blk.kind, scope)) return false
-    const lower = getLectureBlockSearchText(blk).toLowerCase()
-    if (!hasContext) {
-      return searchTokens.every((t) => lower.includes(t))
-    }
-    return (
-      searchTokens.some((t) => lower.includes(t)) &&
-      searchTokens.every((t) => lower.includes(t) || lowerTitle.includes(t) || lectureContextLower.includes(t))
-    )
-  })
-  const matchedBlockCount = blockMatches.filter(Boolean).length
-  const hitCount = (sectionTitleHit ? 1 : 0) + matchedBlockCount
-
-  if (sectionTitleHit && matchedBlockCount === 0) {
-    return {
-      sectionTitleHit: true,
-      visibleBlocks: sec.blocks
-        .map((blk, origIndex) => ({ blk, origIndex, isSearchMatch: false }))
-        .filter(({ blk }) => blockAllowedForScope(blk.kind, scope)),
-      hitCount,
-    }
-  }
-
-  const visibleBlocks: FilteredLectureBlock[] = []
-  for (let i = 0; i < sec.blocks.length; i += 1) {
-    const blk = sec.blocks[i]
-    const isMatch = blockMatches[i]
-    if (blk.kind === 'heading') {
-      let hasMatchingChild = false
-      for (let j = i + 1; j < sec.blocks.length; j += 1) {
-        if (sec.blocks[j].kind === 'heading') break
-        if (blockMatches[j]) {
-          hasMatchingChild = true
-          break
-        }
-      }
-      if (isMatch || hasMatchingChild) {
-        visibleBlocks.push({ blk, origIndex: i, isSearchMatch: isMatch })
-      }
-    } else if (isMatch) {
-      visibleBlocks.push({ blk, origIndex: i, isSearchMatch: true })
-    }
-  }
-
-  return { sectionTitleHit, visibleBlocks, hitCount }
 }
 
 export function LectureDrawer({
@@ -442,170 +306,6 @@ export function LectureDrawer({
     setReloadNonce((n) => n + 1)
   }
 
-  function renderBlock(blk: LectureBlock, secId: string, bIdx: number, showPageBadge: boolean, isSearchMatch: boolean) {
-    const blkKey = `${secId}-${bIdx}`
-    const isLinkedMatch = Boolean(
-      isTargetLecture && request.highlightQuestionId && blk.linkedQuestionId === request.highlightQuestionId,
-    )
-    const isTargetPageHit = Boolean(
-      isTargetLecture && request.targetPage && blk.page === request.targetPage && showPageBadge,
-    )
-
-    if (blk.kind === 'heading') {
-      return (
-        <h4 key={blkKey} className="lectureSubHeading" data-lecture-page={showPageBadge ? blk.page : undefined}>
-          {renderHighlighted(blk.text, searchTokens)}
-        </h4>
-      )
-    }
-
-    if (blk.kind === 'note') {
-      return (
-        <div
-          key={blkKey}
-          className={`lectureNoteCallout${isTargetPageHit ? ' targeted' : ''}`}
-          data-lecture-page={showPageBadge ? blk.page : undefined}
-        >
-          {renderHighlighted(blk.text, searchTokens)}
-        </div>
-      )
-    }
-
-    if (blk.kind === 'table') {
-      return (
-        <div
-          key={blkKey}
-          className={`lectureTableBlock${isTargetPageHit ? ' targeted' : ''}`}
-          data-lecture-page={showPageBadge ? blk.page : undefined}
-        >
-          {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}
-          <ExplanationText
-            text={blk.text}
-            structuredTable={blk.table}
-            highlightTokens={searchTokens}
-            maskTableNumbers={maskTableNumbers}
-          />
-        </div>
-      )
-    }
-
-    if (blk.kind === 'example') {
-      const expanded = resolveExampleExpanded({
-        key: blkKey,
-        overrides: expandedExamples,
-        expandAll: expandAllExamples,
-        isLinkedMatch,
-        isSearchMatch,
-      })
-      const { stem, body, answer } = splitLectureExampleContent(blk.text)
-      const qMeta = blk.linkedQuestionId ? questionMetaById.get(blk.linkedQuestionId) : undefined
-      const qStat = qMeta ? stats?.get(qMeta.canonicalId) : undefined
-      const canPracticeLinked = Boolean(
-        blk.linkedQuestionId && qMeta && !qMeta.isolated && onStartQuestionPractice && !isLinkedMatch,
-      )
-      const answerSearchHit = Boolean(
-        answer && searchTokens.length > 0 && searchTokens.some((tok) => answer.toLowerCase().includes(tok)),
-      )
-      const answerVisible = resolveExampleAnswerVisible({
-        key: blkKey,
-        overrides: revealedAnswers,
-        isLinkedMatch,
-        answerSearchHit,
-      })
-      const hasBodyContent = Boolean(body || answer || canPracticeLinked)
-
-      let linkedStatusLabel: string | null = null
-      let linkedStatusTone = 'unseen'
-      if (qMeta && stats) {
-        if (qStat && (qStat.latestOutcome === 'wrong' || qStat.latestOutcome === 'omission')) {
-          linkedStatusLabel = '待修错题'
-          linkedStatusTone = 'wrong'
-        } else if (qStat && qStat.latestOutcome === 'correct') {
-          linkedStatusLabel = '已答对'
-          linkedStatusTone = 'correct'
-        } else {
-          linkedStatusLabel = '未做'
-          linkedStatusTone = 'unseen'
-        }
-      }
-
-      return (
-        <div
-          key={blkKey}
-          className={`lectureExampleCard${isLinkedMatch ? ' exactMatch' : ''}`}
-          data-linked-qid={blk.linkedQuestionId}
-          data-lecture-page={showPageBadge ? blk.page : undefined}
-        >
-          <button
-            type="button"
-            className="lectureExampleToggle"
-            aria-expanded={expanded}
-            onClick={() => toggleExample(blkKey, expanded)}
-          >
-            <span className="lectureExampleHead">
-              <span className={`lectureExampleTag${isLinkedMatch ? ' exact' : ''}`}>
-                {isLinkedMatch ? '本题原题' : qMeta ? `题库 ${qMeta.year} #${qMeta.questionNo}` : '随堂例题'}
-              </span>
-              {linkedStatusLabel && (
-                <span className={`lectureExampleStatus ${linkedStatusTone}`}>{linkedStatusLabel}</span>
-              )}
-              <span className="lectureExamplePage">P{blk.page}</span>
-              <span className="lectureExampleStem">{renderHighlighted(stem, searchTokens)}</span>
-            </span>
-            <ChevronDownIcon size={15} className={`lectureExampleChevron${expanded ? ' open' : ''}`} />
-          </button>
-          {expanded && hasBodyContent && (
-            <div className="lectureExampleBody">
-              {body && <p className="lectureExampleText">{renderHighlighted(body, searchTokens)}</p>}
-              {answer && answerVisible && (
-                <div className="lectureExampleAnswerBox">{renderHighlighted(answer, searchTokens)}</div>
-              )}
-              {(answer || canPracticeLinked) && (
-                <div className="lectureExampleBodyFoot">
-                  {answer && (
-                    <button
-                      type="button"
-                      className={`btn sm ghost lectureExampleAnsBtn${answerVisible ? ' active' : ''}`}
-                      aria-expanded={answerVisible}
-                      onClick={() => toggleExampleAnswer(blkKey, answerVisible)}
-                    >
-                      <EyeIcon size={12} />
-                      <span>{answerVisible ? '隐藏答案' : '查看答案'}</span>
-                    </button>
-                  )}
-                  {canPracticeLinked && blk.linkedQuestionId && onStartQuestionPractice && (
-                    <button
-                      type="button"
-                      className="btn sm soft lectureExamplePracticeBtn"
-                      onClick={() => {
-                        onClose()
-                        onStartQuestionPractice(request.subjectCode, blk.linkedQuestionId!)
-                      }}
-                    >
-                      <PlayIcon size={11} />
-                      <span>单题去刷</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )
-    }
-
-    return (
-      <p
-        key={blkKey}
-        className={`lecturePara${isTargetPageHit ? ' targeted' : ''}`}
-        data-lecture-page={showPageBadge ? blk.page : undefined}
-      >
-        {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}
-        {renderHighlighted(blk.text, searchTokens)}
-      </p>
-    )
-  }
-
   const displayTitle = lecture?.title ?? currentKp?.title ?? '讲义内容'
   const displayChapter = lecture?.chapter ?? currentKp?.chapter ?? ''
   const displayPages = lecture
@@ -767,71 +467,31 @@ export function LectureDrawer({
               </button>
             </div>
           ) : (
-            <>
-              {maskTableNumbers && maskableTableCellCount > 0 && (
-                <div className="lectureClozeBanner" role="status">
-                  <span>数字挖空背诵已开启：点击表格中的「···」逐个揭晓规范数值</span>
-                  <button type="button" className="lectureSearchShowAllBtn" onClick={() => setMaskTableNumbers(false)}>
-                    显示全部数字
-                  </button>
-                </div>
-              )}
-              {searchTokens.length > 0 && (
-                <div className="lectureSearchSummary" role="status">
-                  <span>
-                    {searchHitCount > 0 ? (
-                      <>
-                        本讲匹配 <b>{searchHitCount}</b> 处内容
-                      </>
-                    ) : (
-                      <>本讲标题/大纲命中关键词，已展示全文</>
-                    )}
-                  </span>
-                  <button type="button" className="lectureSearchShowAllBtn" onClick={() => setSearchQuery('')}>
-                    显示本讲全文
-                  </button>
-                </div>
-              )}
-              {(searchTokens.length > 0 && searchHitCount === 0 && lectureMetaMatched
-                ? lecture.sections.map((sec) => ({
-                    sec,
-                    sectionTitleHit: false,
-                    visibleBlocks: sec.blocks.map((blk, origIndex) => ({
-                      blk,
-                      origIndex,
-                      isSearchMatch: false,
-                    })),
-                  }))
-                : filteredSections
-              ).map(({ sec, sectionTitleHit, visibleBlocks }) => {
-                if (searchTokens.length > 0 && searchHitCount > 0 && visibleBlocks.length === 0 && !sectionTitleHit) {
-                  return null
-                }
-                const isTargetedSec = isTargetLecture && request.targetSectionId === sec.id
-                let lastMarkedPage = -1
-                const renderedBlocks = visibleBlocks.map(({ blk, origIndex, isSearchMatch }) => {
-                  const showPage = blk.page !== lastMarkedPage
-                  if (showPage) lastMarkedPage = blk.page
-                  return renderBlock(blk, sec.id, origIndex, showPage, isSearchMatch)
-                })
-
-                return (
-                  <section
-                    key={sec.id}
-                    className={`lectureSection${isTargetedSec ? ' targeted' : ''}`}
-                    data-lecture-sec={sec.id}
-                  >
-                    <div className="lectureSectionHead">
-                      <h3 className="lectureSectionTitle">{renderHighlighted(sec.title, searchTokens)}</h3>
-                      <span className="lectureSectionPages">
-                        {sec.pageEnd !== sec.pageStart ? `P${sec.pageStart}–P${sec.pageEnd}` : `P${sec.pageStart}`}
-                      </span>
-                    </div>
-                    <div className="lectureSectionContent">{renderedBlocks}</div>
-                  </section>
-                )
-              })}
-            </>
+            <LectureBlockList
+              lecture={lecture}
+              subjectCode={request.subjectCode}
+              isTargetLecture={isTargetLecture}
+              targetPage={request.targetPage}
+              targetSectionId={request.targetSectionId}
+              highlightQuestionId={request.highlightQuestionId}
+              searchTokens={searchTokens}
+              searchHitCount={searchHitCount}
+              lectureMetaMatched={lectureMetaMatched}
+              filteredSections={filteredSections}
+              maskTableNumbers={maskTableNumbers}
+              maskableTableCellCount={maskableTableCellCount}
+              expandAllExamples={expandAllExamples}
+              expandedExamples={expandedExamples}
+              revealedAnswers={revealedAnswers}
+              questionMetaById={questionMetaById}
+              stats={stats}
+              onToggleExample={toggleExample}
+              onToggleExampleAnswer={toggleExampleAnswer}
+              onDisableTableMask={() => setMaskTableNumbers(false)}
+              onClearSearch={() => setSearchQuery('')}
+              onClose={onClose}
+              onStartQuestionPractice={onStartQuestionPractice}
+            />
           )}
         </div>
 

@@ -1,7 +1,4 @@
 import { useEffect, useState } from 'preact/hooks'
-import type { DisplayedOption } from '../../lib/shuffle'
-import type { OptionTap } from '../../hooks/useProgressActions'
-import type { ActiveRun, CanonicalQuestionStat, Question } from '../../types'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -14,79 +11,49 @@ import {
   StarIcon,
 } from '../Icons'
 import { QuestionStem } from '../QuestionStem'
+import { usePracticeContext } from './PracticeContext'
 import { QuestionOptionList } from './QuestionOptionList'
-
-interface Props {
-  question: Question
-  currentIndex: number
-  questionsLength: number
-  qStat?: CanonicalQuestionStat
-  activeRun?: ActiveRun
-  isSettled: boolean
-  isRevealed: boolean
-  shuffleOptions: boolean
-  displayedOptions: DisplayedOption[]
-  selected: string[]
-  excluded: string[]
-  flagged: boolean
-  starred: boolean
-  effectiveCorrectOptionIds: string[]
-  effectiveAcceptedAnswerSets?: string[][]
-  resetTapToken: number
-  autoAdvanceOnCorrect: boolean
-  hasToggleFlag: boolean
-  hasToggleStar: boolean
-  hasToggleAutoAdvance: boolean
-  onToggleFlag: () => void
-  onToggleStar: () => void
-  onToggleOption: (optionId: string) => OptionTap | undefined
-  onToggleExclude: (optionId: string, tap?: OptionTap) => void
-  onCheckCurrentInStudyMode: () => void
-  onToggleAutoAdvance?: () => void
-  onGoToIndex: (index: number) => void
-  onSubmitClick: (e?: Event) => void
-  onCopyReview: () => void
-  onCancelAutoAdvance: () => void
-  onLightboxOpenChange: (open: boolean) => void
-}
 
 /**
  * Paper-like reading card displaying question metadata, notices, stem,
  * interactive options, study-mode check button, and desktop navigation footer.
  */
-export function QuestionReadingCard({
-  question,
-  currentIndex,
-  questionsLength,
-  qStat,
-  activeRun,
-  isSettled,
-  isRevealed,
-  shuffleOptions,
-  displayedOptions,
-  selected,
-  excluded,
-  flagged,
-  starred,
-  effectiveCorrectOptionIds,
-  effectiveAcceptedAnswerSets,
-  resetTapToken,
-  autoAdvanceOnCorrect,
-  hasToggleFlag,
-  hasToggleStar,
-  hasToggleAutoAdvance,
-  onToggleFlag,
-  onToggleStar,
-  onToggleOption,
-  onToggleExclude,
-  onCheckCurrentInStudyMode,
-  onToggleAutoAdvance,
-  onGoToIndex,
-  onSubmitClick,
-  onCopyReview,
-  onCancelAutoAdvance,
-  onLightboxOpenChange,
-}: Props) {
+export function QuestionReadingCard() {
+  const {
+    run,
+    currentQuestion: question,
+    currentIndex,
+    questions,
+    qStat,
+    activeRun,
+    isSettled,
+    isRevealed,
+    displayedOptions,
+    selected,
+    excluded,
+    flagged,
+    starred,
+    effectiveCorrectOptionIds,
+    effectiveAcceptedAnswerSets,
+    resetTapToken,
+    autoAdvanceOnCorrect,
+    hasToggleFlag,
+    hasToggleStar,
+    hasToggleAutoAdvance,
+    onToggleFlag,
+    onToggleStar,
+    onToggleOption,
+    onToggleExclude,
+    onCheckCurrentInStudyMode,
+    onToggleAutoAdvance,
+    onGoToIndex,
+    onSubmitClick,
+    onCopyDockSettledReview: onCopyReview,
+    onCancelAutoAdvance,
+    onLightboxOpenChange,
+  } = usePracticeContext()
+  const questionsLength = questions.length
+  const shuffleOptions = Boolean(run.shuffleOptions)
   const [noticeOpen, setNoticeOpen] = useState(false)
 
   useEffect(() => {

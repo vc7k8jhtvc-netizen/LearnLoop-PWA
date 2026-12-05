@@ -20,6 +20,7 @@ import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
 import type { ProgressSaveState } from '../hooks/useProgressPersistence'
 import type { OptionTap, StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
+import { PracticeProvider, type PracticeContextValue } from './practice/PracticeContext'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
 import { flushMistakeAnnotation } from './practice/MistakeAnnotationPanel'
@@ -567,240 +568,181 @@ export function PracticeView({
     syncVisualState ?? (syncConnected ? (!isOnline ? 'offline' : 'synced') : 'disconnected')
   const syncMeta = getSyncVisualMeta(resolvedSyncState)
 
+  const practiceContextValue: PracticeContextValue = {
+    run,
+    activeRun,
+    settledRun,
+    isSettled,
+    isRevealed,
+    questions,
+    missingQuestionCount,
+    currentIndex,
+    currentQuestion,
+    qStat,
+    currentSettledItem,
+    settledByQid,
+    displayedOptions,
+    selected: currentSelected,
+    excluded: currentExcluded,
+    flagged: currentFlagged,
+    starred: currentStarred,
+    effectiveCorrectOptionIds,
+    effectiveAcceptedAnswerSets,
+    resetTapToken,
+    answeredCount,
+    unansweredCount,
+    flaggedCount,
+    noteCount,
+    wrongOrSkipCount,
+    progressAnswered,
+    progressPct,
+    originalSettledNote,
+    noteDraft,
+    noteDirty,
+    saveState,
+    prevSavedNote,
+    gridFilter,
+    drawerOpen,
+    summaryOpen,
+    summaryTriggerEl: summaryTriggerRef.current,
+    summaryFallbackRestoreRef: summaryTriggerRef,
+    theme,
+    syncConnected,
+    syncing,
+    resolvedSyncState,
+    syncMeta,
+    isOnline,
+    timerRef,
+    showSidePaneToggle: isDesktop,
+    sidePaneOpen,
+    autoAdvanceOnCorrect,
+    disableCharacterShortcuts,
+    hasToggleFlag: Boolean(onToggleFlag),
+    hasToggleStar: Boolean(onToggleStar),
+    hasToggleAutoAdvance: Boolean(onToggleAutoAdvance),
+    onExit: handleExitView,
+    onUpdateRunTimer,
+    onSyncNow,
+    onFlushPracticeEdits: flushPracticeEdits,
+    onToggleTheme,
+    onToggleSidePane: () => setSidePaneOpen((v) => !v),
+    onSubmitClick: handleSubmitClick,
+    onCopyWrongReview: () => void copyReviewScope('wrong'),
+    onCopySingleReview: () => void copyReviewScope('single'),
+    onCopyDockSettledReview: () => void copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single'),
+    onNotify,
+    onToggleFlag: () => {
+      if (activeRun) onToggleFlag?.(activeRun.id, currentQuestion.id)
+    },
+    onToggleStar: () => onToggleStar?.(currentQuestion.canonicalId),
+    onToggleOption: (optId) => {
+      if (!activeRun) return
+      return onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optId)
+    },
+    onToggleExclude: (optId, override) => {
+      if (!activeRun) return
+      onToggleExclude(activeRun.id, currentQuestion.id, optId, override)
+    },
+    onCheckCurrentInStudyMode: handleCheckCurrentInStudyMode,
+    onToggleAutoAdvance,
+    onGoToIndex: goToIndex,
+    onCancelAutoAdvance: cancelAutoAdvance,
+    onLightboxOpenChange: setOptionLightboxOpen,
+    onChangeGridFilter: setGridFilter,
+    onNoteChange: handleNoteChange,
+    onFlushNote: flushNote,
+    onUpdateMistakeAnnotation,
+    onOpenDrawer: () => {
+      cancelAutoAdvance()
+      setDrawerOpen(true)
+    },
+    onCloseDrawer: () => setDrawerOpen(false),
+    onCloseSummary: () => setSummaryOpen(false),
+    onEditQuestionFromSummary: handleSummaryEdit,
+    onConfirmSubmit: handleFinalSubmit,
+  }
+
   return (
-    <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
-      <PracticeHeaderBar
-        run={run}
-        activeRun={activeRun}
-        settledRun={settledRun}
-        isSettled={isSettled}
-        questionsLength={questions.length}
-        answeredCount={answeredCount}
-        unansweredCount={unansweredCount}
-        flaggedCount={flaggedCount}
-        noteCount={noteCount}
-        wrongOrSkipCount={wrongOrSkipCount}
-        progressAnswered={progressAnswered}
-        progressPct={progressPct}
-        theme={theme}
-        syncConnected={syncConnected}
-        syncing={syncing}
-        resolvedSyncState={resolvedSyncState}
-        syncMeta={syncMeta}
-        isOnline={isOnline}
-        timerRef={timerRef}
-        onExit={handleExitView}
-        onUpdateRunTimer={onUpdateRunTimer}
-        onSyncNow={onSyncNow}
-        onFlushNote={flushPracticeEdits}
-        onToggleTheme={onToggleTheme}
-        showSidePaneToggle={isDesktop}
-        sidePaneOpen={sidePaneOpen}
-        onToggleSidePane={() => setSidePaneOpen((v) => !v)}
-        onSubmitClick={handleSubmitClick}
-        onCopyWrongReview={() => void copyReviewScope('wrong')}
-        onNotify={onNotify}
-      />
+    <PracticeProvider value={practiceContextValue}>
+      <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
+        <PracticeHeaderBar />
 
-      {/* Responsive Study Workspace */}
-      <div className={`practiceWorkspace${isDesktop && sidePaneOpen ? ' withSidePane' : ''}`}>
-        {/* LEFT PANE: Reading Card, Options, Explanation */}
-        <main ref={readingPaneRef} className="readingPane">
-          {settledRun && (
-            <SettledOverviewCard
-              titleRef={reportTitleRef}
-              settledRun={settledRun}
-              settledMixedCount={settledMixedCount}
-              wrongOrSkipCount={wrongOrSkipCount}
-              flaggedCount={flaggedCount}
-              wrongAndFlaggedCount={wrongAndFlaggedCount}
-              onCopyReviewScope={copyReviewScope}
-              onRetestWrongFromRun={onRetestWrongFromRun}
-            />
-          )}
-
-          <QuestionReadingCard
-            question={currentQuestion}
-            currentIndex={currentIndex}
-            questionsLength={questions.length}
-            qStat={qStat}
-            activeRun={activeRun}
-            isSettled={isSettled}
-            isRevealed={isRevealed}
-            shuffleOptions={Boolean(run.shuffleOptions)}
-            displayedOptions={displayedOptions}
-            selected={currentSelected}
-            excluded={currentExcluded}
-            flagged={currentFlagged}
-            starred={currentStarred}
-            effectiveCorrectOptionIds={effectiveCorrectOptionIds}
-            effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
-            resetTapToken={resetTapToken}
-            autoAdvanceOnCorrect={autoAdvanceOnCorrect}
-            hasToggleFlag={Boolean(onToggleFlag)}
-            hasToggleStar={Boolean(onToggleStar)}
-            hasToggleAutoAdvance={Boolean(onToggleAutoAdvance)}
-            onToggleFlag={() => {
-              if (activeRun) onToggleFlag?.(activeRun.id, currentQuestion.id)
-            }}
-            onToggleStar={() => onToggleStar?.(currentQuestion.canonicalId)}
-            onToggleOption={(optId) => {
-              if (!activeRun) return
-              return onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optId)
-            }}
-            onToggleExclude={(optId, override) => {
-              if (!activeRun) return
-              onToggleExclude(activeRun.id, currentQuestion.id, optId, override)
-            }}
-            onCheckCurrentInStudyMode={handleCheckCurrentInStudyMode}
-            onToggleAutoAdvance={onToggleAutoAdvance}
-            onGoToIndex={goToIndex}
-            onSubmitClick={handleSubmitClick}
-            onCopyReview={() => void copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single')}
-            onCancelAutoAdvance={cancelAutoAdvance}
-            onLightboxOpenChange={setOptionLightboxOpen}
-          />
-
-          {isRevealed && currentScore && (
-            <ResultExplanationPanel
-              pack={pack}
-              stats={stats}
-              currentQuestion={currentQuestion}
-              currentSettledItem={currentSettledItem}
-              isSettled={isSettled}
-              shuffleOptions={Boolean(run.shuffleOptions)}
-              displayedOptions={displayedOptions}
-              effectiveCorrectOptionIds={effectiveCorrectOptionIds}
-              effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
-              currentSelected={currentSelected}
-              currentScore={currentScore}
-              linkedKps={linkedKps}
-              autoAdvancePending={autoAdvancePending}
-              onCancelAutoAdvance={cancelAutoAdvance}
-              onCopySingleReview={() => void copyReviewScope('single')}
-              onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
-              onOpenLecture={
-                onOpenLecture
-                  ? (kp, triggerEl) => {
-                      cancelAutoAdvance()
-                      const ref = currentQuestion.lectureRef
-                      const matchesRef = Boolean(ref && ref.kpId === kp.id)
-                      onOpenLecture({
-                        subjectCode: pack.subject.code,
-                        kpId: kp.id,
-                        targetPage: matchesRef ? ref!.page : (kp.pageStart ?? undefined),
-                        targetSectionId: matchesRef ? ref!.sectionId : undefined,
-                        highlightQuestionId:
-                          matchesRef && ref!.matchType === 'verbatim' ? currentQuestion.id : undefined,
-                        matchType: matchesRef ? ref!.matchType : undefined,
-                        triggerEl,
-                      })
-                    }
-                  : undefined
-              }
-            />
-          )}
-
-          {/* Mobile Inline Reasoning / Note Editor */}
-          {!isDesktop && (
-            <section className="mobileNoteSection" aria-label="思路、笔记与错因复盘">
-              <PracticeNoteEditor
-                idSuffix="mobile"
-                runId={run.id}
-                questionId={currentQuestion.id}
-                isSettled={isSettled}
-                currentSettledItem={currentSettledItem}
-                originalSettledNote={originalSettledNote}
-                noteDraft={noteDraft}
-                noteDirty={noteDirty}
-                saveState={saveState}
-                prevSavedNote={prevSavedNote}
-                onCancelAutoAdvance={cancelAutoAdvance}
-                onNoteChange={handleNoteChange}
-                onFlushNote={flushNote}
-                onUpdateMistakeAnnotation={onUpdateMistakeAnnotation}
+        {/* Responsive Study Workspace */}
+        <div className={`practiceWorkspace${isDesktop && sidePaneOpen ? ' withSidePane' : ''}`}>
+          {/* LEFT PANE: Reading Card, Options, Explanation */}
+          <main ref={readingPaneRef} className="readingPane">
+            {settledRun && (
+              <SettledOverviewCard
+                titleRef={reportTitleRef}
+                settledRun={settledRun}
+                settledMixedCount={settledMixedCount}
+                wrongOrSkipCount={wrongOrSkipCount}
+                flaggedCount={flaggedCount}
+                wrongAndFlaggedCount={wrongAndFlaggedCount}
+                onCopyReviewScope={copyReviewScope}
+                onRetestWrongFromRun={onRetestWrongFromRun}
               />
-            </section>
-          )}
-        </main>
+            )}
 
-        {/* RIGHT PANE (Desktop Split-Screen Study Companion >= 960px) */}
-        {isDesktop && sidePaneOpen && (
-          <PracticeSidePane
-            disableCharacterShortcuts={disableCharacterShortcuts}
-            runId={run.id}
-            questions={questions}
-            currentIndex={currentIndex}
-            currentQuestionId={currentQuestion.id}
-            answeredCount={answeredCount}
-            gridFilter={gridFilter}
-            activeRun={activeRun}
-            isSettled={isSettled}
-            isRevealed={isRevealed}
-            hasSelected={currentSelected.length > 0}
-            currentSettledItem={currentSettledItem}
-            originalSettledNote={originalSettledNote}
-            noteDraft={noteDraft}
-            noteDirty={noteDirty}
-            saveState={saveState}
-            prevSavedNote={prevSavedNote}
-            settledByQid={settledByQid}
-            onChangeGridFilter={setGridFilter}
-            onSelectIndex={goToIndex}
-            onCancelAutoAdvance={cancelAutoAdvance}
-            onNoteChange={handleNoteChange}
-            onFlushNote={flushNote}
-            onUpdateMistakeAnnotation={onUpdateMistakeAnnotation}
-            onCheckCurrentInStudyMode={handleCheckCurrentInStudyMode}
-            onSubmitClick={handleSubmitClick}
-            onCopySingleReview={() => void copyReviewScope('single')}
-          />
-        )}
+            <QuestionReadingCard />
+
+            {isRevealed && currentScore && (
+              <ResultExplanationPanel
+                pack={pack}
+                stats={stats}
+                currentQuestion={currentQuestion}
+                currentSettledItem={currentSettledItem}
+                isSettled={isSettled}
+                shuffleOptions={Boolean(run.shuffleOptions)}
+                displayedOptions={displayedOptions}
+                effectiveCorrectOptionIds={effectiveCorrectOptionIds}
+                effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
+                currentSelected={currentSelected}
+                currentScore={currentScore}
+                linkedKps={linkedKps}
+                autoAdvancePending={autoAdvancePending}
+                onCancelAutoAdvance={cancelAutoAdvance}
+                onCopySingleReview={() => void copyReviewScope('single')}
+                onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
+                onOpenLecture={
+                  onOpenLecture
+                    ? (kp, triggerEl) => {
+                        cancelAutoAdvance()
+                        const ref = currentQuestion.lectureRef
+                        const matchesRef = Boolean(ref && ref.kpId === kp.id)
+                        onOpenLecture({
+                          subjectCode: pack.subject.code,
+                          kpId: kp.id,
+                          targetPage: matchesRef ? ref!.page : (kp.pageStart ?? undefined),
+                          targetSectionId: matchesRef ? ref!.sectionId : undefined,
+                          highlightQuestionId:
+                            matchesRef && ref!.matchType === 'verbatim' ? currentQuestion.id : undefined,
+                          matchType: matchesRef ? ref!.matchType : undefined,
+                          triggerEl,
+                        })
+                      }
+                    : undefined
+                }
+              />
+            )}
+
+            {/* Mobile Inline Reasoning / Note Editor */}
+            {!isDesktop && (
+              <section className="mobileNoteSection" aria-label="思路、笔记与错因复盘">
+                <PracticeNoteEditor idSuffix="mobile" />
+              </section>
+            )}
+          </main>
+
+          {/* RIGHT PANE (Desktop Split-Screen Study Companion >= 960px) */}
+          {isDesktop && sidePaneOpen && <PracticeSidePane />}
+        </div>
+
+        {/* Mobile Bottom Dock (< 960px) & Question Grid Drawer */}
+        <PracticeMobileDockAndDrawer />
+
+        <SubmitSummaryModal />
       </div>
-
-      {/* Mobile Bottom Dock (< 960px) & Question Grid Drawer */}
-      <PracticeMobileDockAndDrawer
-        questions={questions}
-        currentIndex={currentIndex}
-        currentQuestionId={currentQuestion.id}
-        answeredCount={answeredCount}
-        isSettled={isSettled}
-        isRevealed={isRevealed}
-        drawerOpen={drawerOpen}
-        gridFilter={gridFilter}
-        noteDraft={noteDraft}
-        activeRun={activeRun}
-        settledByQid={settledByQid}
-        onOpenDrawer={() => {
-          cancelAutoAdvance()
-          setDrawerOpen(true)
-        }}
-        onCloseDrawer={() => setDrawerOpen(false)}
-        onChangeGridFilter={setGridFilter}
-        onGoToIndex={goToIndex}
-        onSubmitClick={handleSubmitClick}
-        onCopySingleReview={() => void copyReviewScope('single')}
-        onCopyDockSettledReview={() => void copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single')}
-      />
-
-      <SubmitSummaryModal
-        open={summaryOpen}
-        activeRun={activeRun}
-        isSettled={isSettled}
-        questions={questions}
-        missingQuestionCount={missingQuestionCount}
-        currentQuestionId={currentQuestion.id}
-        noteDraft={noteDraft}
-        answeredCount={answeredCount}
-        unansweredCount={unansweredCount}
-        flaggedCount={flaggedCount}
-        noteCount={noteCount}
-        triggerEl={summaryTriggerRef.current}
-        fallbackRestoreRef={summaryTriggerRef}
-        onClose={() => setSummaryOpen(false)}
-        onEditQuestion={handleSummaryEdit}
-        onConfirmSubmit={handleFinalSubmit}
-      />
-    </div>
+    </PracticeProvider>
   )
 }

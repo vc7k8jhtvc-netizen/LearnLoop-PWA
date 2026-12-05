@@ -1,0 +1,113 @@
+import { createContext, type RefObject } from 'preact'
+import { useContext, type MutableRef } from 'preact/hooks'
+import type { OptionTap } from '../../hooks/useProgressActions'
+import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
+import type { SyncVisualMeta } from '../../lib/autoSync'
+import type { DisplayedOption } from '../../lib/shuffle'
+import type {
+  ActiveRun,
+  CanonicalQuestionStat,
+  MistakeReason,
+  Question,
+  SettledItem,
+  SettledRun,
+  SyncVisualState,
+  ThemeMode,
+} from '../../types'
+import type { PracticeTimerHandle } from './PracticeTimerButton'
+import type { GridFilter } from './QuestionGridPanel'
+
+export interface PracticeContextValue {
+  run: ActiveRun | SettledRun
+  activeRun?: ActiveRun
+  settledRun?: SettledRun
+  isSettled: boolean
+  isRevealed: boolean
+  questions: Question[]
+  missingQuestionCount: number
+  currentIndex: number
+  currentQuestion: Question
+  qStat?: CanonicalQuestionStat
+  currentSettledItem?: SettledItem
+  settledByQid: Map<number, SettledItem>
+  displayedOptions: DisplayedOption[]
+  selected: string[]
+  excluded: string[]
+  flagged: boolean
+  starred: boolean
+  effectiveCorrectOptionIds: string[]
+  effectiveAcceptedAnswerSets?: string[][]
+  resetTapToken: number
+  answeredCount: number
+  unansweredCount: number
+  flaggedCount: number
+  noteCount: number
+  wrongOrSkipCount: number
+  progressAnswered: number
+  progressPct: number
+  originalSettledNote: string
+  noteDraft: string
+  noteDirty: boolean
+  saveState: ProgressSaveState
+  prevSavedNote: string
+  gridFilter: GridFilter
+  drawerOpen: boolean
+  summaryOpen: boolean
+  summaryTriggerEl: HTMLElement | null
+  summaryFallbackRestoreRef: RefObject<HTMLElement>
+  theme: ThemeMode
+  syncConnected: boolean
+  syncing: boolean
+  resolvedSyncState: SyncVisualState
+  syncMeta: SyncVisualMeta
+  isOnline: boolean
+  timerRef: MutableRef<PracticeTimerHandle | null>
+  showSidePaneToggle: boolean
+  sidePaneOpen: boolean
+  autoAdvanceOnCorrect: boolean
+  disableCharacterShortcuts: boolean
+  hasToggleFlag: boolean
+  hasToggleStar: boolean
+  hasToggleAutoAdvance: boolean
+  onExit: () => void
+  onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
+  onSyncNow?: () => void
+  onFlushPracticeEdits: () => void
+  onToggleTheme: () => void
+  onToggleSidePane: () => void
+  onSubmitClick: (e?: Event) => void
+  onCopyWrongReview: () => void
+  onCopySingleReview: () => void
+  onCopyDockSettledReview: () => void
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+  onToggleFlag: () => void
+  onToggleStar: () => void
+  onToggleOption: (optionId: string) => OptionTap | undefined
+  onToggleExclude: (optionId: string, tap?: OptionTap) => void
+  onCheckCurrentInStudyMode: () => void
+  onToggleAutoAdvance?: () => void
+  onGoToIndex: (index: number) => void
+  onCancelAutoAdvance: () => void
+  onLightboxOpenChange: (open: boolean) => void
+  onChangeGridFilter: (filter: GridFilter) => void
+  onNoteChange: (value: string, immediate?: boolean) => void
+  onFlushNote: () => void
+  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
+  onOpenDrawer: () => void
+  onCloseDrawer: () => void
+  onCloseSummary: () => void
+  onEditQuestionFromSummary: (index: number) => void
+  onConfirmSubmit: () => void
+}
+
+const PracticeContext = createContext<PracticeContextValue | null>(null)
+
+export const PracticeProvider = PracticeContext.Provider
+
+export function usePracticeContext(): PracticeContextValue {
+  const ctx = useContext(PracticeContext)
+  if (!ctx) {
+    throw new Error('usePracticeContext must be used inside PracticeProvider')
+  }
+  return ctx
+}

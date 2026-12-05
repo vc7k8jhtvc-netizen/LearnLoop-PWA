@@ -1,52 +1,33 @@
 import { useRef } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import type { ActiveRun, Question, SettledItem } from '../../types'
 import { ChevronLeftIcon, ChevronRightIcon, GridIcon, SparklesIcon, XIcon } from '../Icons'
-import { QuestionGridPanel, type GridFilter } from './QuestionGridPanel'
-
-interface Props {
-  questions: Question[]
-  currentIndex: number
-  currentQuestionId: number
-  answeredCount: number
-  isSettled: boolean
-  isRevealed: boolean
-  drawerOpen: boolean
-  gridFilter: GridFilter
-  noteDraft: string
-  activeRun?: ActiveRun
-  settledByQid: Map<number, SettledItem>
-  onOpenDrawer: () => void
-  onCloseDrawer: () => void
-  onChangeGridFilter: (filter: GridFilter) => void
-  onGoToIndex: (index: number) => void
-  onSubmitClick: (e?: Event) => void
-  onCopySingleReview: () => void
-  onCopyDockSettledReview: () => void
-}
+import { usePracticeContext } from './PracticeContext'
+import { QuestionGridPanel } from './QuestionGridPanel'
 
 /**
  * Mobile bottom dock (< 960px) paired with the accessible question grid drawer
  * and colocated focus-trap / trigger restoration refs.
  */
-export function PracticeMobileDockAndDrawer({
-  questions,
-  currentIndex,
-  currentQuestionId,
-  answeredCount,
-  isSettled,
-  drawerOpen,
-  gridFilter,
-  noteDraft,
-  activeRun,
-  settledByQid,
-  onOpenDrawer,
-  onCloseDrawer,
-  onChangeGridFilter,
-  onGoToIndex,
-  onSubmitClick,
-  onCopyDockSettledReview,
-}: Props) {
+export function PracticeMobileDockAndDrawer() {
+  const {
+    questions,
+    currentIndex,
+    currentQuestion,
+    answeredCount,
+    isSettled,
+    drawerOpen,
+    gridFilter,
+    noteDraft,
+    activeRun,
+    settledByQid,
+    onOpenDrawer,
+    onCloseDrawer,
+    onChangeGridFilter,
+    onGoToIndex,
+    onSubmitClick,
+    onCopyDockSettledReview,
+  } = usePracticeContext()
+  const currentQuestionId = currentQuestion.id
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)

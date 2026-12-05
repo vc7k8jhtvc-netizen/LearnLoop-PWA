@@ -1,70 +1,29 @@
-import type { ActiveRun, MistakeReason, Question, SettledItem } from '../../types'
 import { GridIcon, SparklesIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
-import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
-import { QuestionGridPanel, type GridFilter } from './QuestionGridPanel'
-
-interface Props {
-  runId: string
-  questions: Question[]
-  currentIndex: number
-  currentQuestionId: number
-  answeredCount: number
-  gridFilter: GridFilter
-  activeRun?: ActiveRun
-  isSettled: boolean
-  isRevealed: boolean
-  hasSelected: boolean
-  currentSettledItem?: SettledItem
-  originalSettledNote: string
-  noteDraft: string
-  noteDirty: boolean
-  saveState: ProgressSaveState
-  prevSavedNote: string
-  settledByQid: Map<number, SettledItem>
-  onChangeGridFilter: (filter: GridFilter) => void
-  onSelectIndex: (index: number) => void
-  onCancelAutoAdvance: () => void
-  onNoteChange: (value: string, immediate?: boolean) => void
-  onFlushNote: () => void
-  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
-  onCheckCurrentInStudyMode: () => void
-  onSubmitClick: (e?: Event) => void
-  disableCharacterShortcuts: boolean
-  onCopySingleReview: () => void
-}
+import { usePracticeContext } from './PracticeContext'
+import { QuestionGridPanel } from './QuestionGridPanel'
 
 /**
  * Desktop split-screen sidebar (>= 960px) housing the question grid, note &
  * mistake annotation editor, footer submit/review buttons, and shortcut hints.
  */
-export function PracticeSidePane({
-  runId,
-  questions,
-  currentIndex,
-  currentQuestionId,
-  answeredCount,
-  gridFilter,
-  activeRun,
-  isSettled,
-  isRevealed,
-  currentSettledItem,
-  originalSettledNote,
-  noteDraft,
-  noteDirty,
-  saveState,
-  prevSavedNote,
-  settledByQid,
-  onChangeGridFilter,
-  onSelectIndex,
-  onCancelAutoAdvance,
-  onNoteChange,
-  onFlushNote,
-  onUpdateMistakeAnnotation,
-
-  onCopySingleReview,
-  disableCharacterShortcuts,
-}: Props) {
+export function PracticeSidePane() {
+  const {
+    questions,
+    currentIndex,
+    currentQuestion,
+    answeredCount,
+    gridFilter,
+    activeRun,
+    isRevealed,
+    noteDraft,
+    settledByQid,
+    onChangeGridFilter,
+    onGoToIndex: onSelectIndex,
+    disableCharacterShortcuts,
+    onCopySingleReview,
+  } = usePracticeContext()
+  const currentQuestionId = currentQuestion.id
   return (
     <aside className="sidePane" aria-label="题卡与笔记栏">
       <div className="sideCard sidePaneGridBox">
@@ -111,22 +70,7 @@ export function PracticeSidePane({
       </div>
 
       <div className="sideCard sidePaneNoteBox">
-        <PracticeNoteEditor
-          idSuffix="desktop"
-          runId={runId}
-          questionId={currentQuestionId}
-          isSettled={isSettled}
-          currentSettledItem={currentSettledItem}
-          originalSettledNote={originalSettledNote}
-          noteDraft={noteDraft}
-          noteDirty={noteDirty}
-          saveState={saveState}
-          prevSavedNote={prevSavedNote}
-          onCancelAutoAdvance={onCancelAutoAdvance}
-          onNoteChange={onNoteChange}
-          onFlushNote={onFlushNote}
-          onUpdateMistakeAnnotation={onUpdateMistakeAnnotation}
-        />
+        <PracticeNoteEditor idSuffix="desktop" />
       </div>
 
       <div className="sidePaneFooter">

@@ -1,39 +1,16 @@
 /* Learning Hero Dashboard Card */
 .learningHeroCard {
   position: relative;
-  padding: 24px 18px 16px;
+  padding: 24px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-card);
-  margin-bottom: 14px;
+  margin-bottom: 20px;
   overflow: hidden;
-}
-
-.learningHeroCard::before {
-  content: '';
-  position: absolute;
-  top: 10px;
-  left: 18px;
-  right: 18px;
-  height: 5px;
-  background: linear-gradient(180deg, var(--rule) 0 1.5px, transparent 1.5px 3.5px, var(--rule) 3.5px 5px);
-  opacity: 0.85;
-}
-
-.heroMainRow {
   display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.progressRingWrap {
-  position: relative;
-  width: 84px;
-  height: 84px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .progressRingSvg {
@@ -44,14 +21,6 @@
   fill: none;
   stroke: var(--surface-soft);
   stroke-width: 7;
-}
-
-.progressRingFill {
-  fill: none;
-  stroke: url(#learnloopRingGrad);
-  stroke-width: 7;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .progressRingCenter {
@@ -80,43 +49,49 @@
   margin-top: 2px;
 }
 
-.heroInfoCol {
-  flex: 1;
-  min-width: 0;
+.heroFocusHead {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.heroTopLine {
-  display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.heroSectionTag {
+.heroFocusEyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand);
+  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+}
+
+.heroFocusHeadline {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: 15px;
+  font-size: 21px;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  line-height: 1.35;
   color: var(--ink);
+}
+
+.heroFocusSub {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
 }
 
 .heroPrefsTrigger {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
+  padding: 5px 11px;
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--surface-soft);
-  color: var(--ink-secondary);
-  font-size: 12px;
+  color: var(--muted);
+  font-size: 12.5px;
   font-weight: 600;
+  flex-shrink: 0;
   transition:
     border-color 0.15s,
     background 0.15s,
@@ -127,10 +102,10 @@
   transition: transform 0.16s ease;
 }
 
+.heroPrefsTrigger:hover,
 .heroPrefsTrigger.open {
-  border-color: var(--brand-border);
-  background: var(--brand-soft);
-  color: var(--brand);
+  color: var(--ink);
+  background: var(--surface-hover);
 }
 
 .heroPrefsTrigger.open svg {
@@ -142,17 +117,19 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 9px 11px;
+  gap: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-soft);
 }
 
 .heroMetricsGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 
 .heroStatBox {
@@ -161,22 +138,24 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 3px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--surface-soft-subtle);
   text-align: left;
   transition:
     background 0.15s,
+    border-color 0.15s,
     transform 0.12s;
 }
 
 .heroStatBox.clickable:hover {
-  background: var(--wrong-bg);
+  border-color: var(--line-strong);
+  background: var(--surface-soft);
 }
 
 .heroStatLabel {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-weight: 560;
 }
@@ -199,7 +178,7 @@
 }
 
 .heroStatBox.correct .heroStatValue {
-  color: var(--correct);
+  color: var(--ink);
 }
 
 .heroStatBox.wrong .heroStatValue {
@@ -207,18 +186,13 @@
 }
 
 /* Practice actions and current draft */
-.heroEmbeddedResume {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
 .heroPracticeActions {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
+  gap: 10px;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .heroPracticeActions .btn,
@@ -369,38 +343,61 @@
   flex-shrink: 0;
 }
 
-/* Scope Segment Bar (讲义章节 / 历年真题 / 错题笔记 / 全库检索) */
+/* Scope Segment Bar (按讲义出题 / 历年真题 / 错题笔记 / 全库检索) */
 .scopeSegmentBar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: transparent;
+  border: 0;
   padding: 0;
-  border-bottom: 1px solid var(--line-strong);
-  margin-bottom: 16px;
+  margin-bottom: 18px;
+  box-shadow: none;
 }
 
 .scopeSegBtn {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   min-height: 44px;
-  padding: 0 8px;
-  border-radius: 8px 8px 0 0;
-  font-size: 14px;
-  font-weight: 640;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 13.5px;
+  font-weight: 500;
   letter-spacing: 0.03em;
-  color: var(--muted);
+  color: var(--ink-secondary);
   white-space: nowrap;
-  transition:
-    background 0.16s,
-    color 0.16s,
-    box-shadow 0.16s;
+  /* Switch text and background together to keep the tab label legible. */
+  transition: border-color 0.16s;
+}
+
+.scopeSegBtn:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
 .scopeSegBtn.active {
-  color: var(--ink);
-  box-shadow: inset 0 -2.5px 0 var(--brand);
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+  box-shadow: none;
+}
+
+.scopeSegBtn.active .tabCountBadge {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--surface);
+}
+
+.paperCard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
 }
 
 .tabCountBadge {
@@ -1115,16 +1112,16 @@
   top: 0;
   z-index: var(--z-sticky);
   border-bottom: 1px solid var(--line);
-  background: var(--surface-glass);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   padding-top: var(--safe-top);
 }
 
 .practiceBarInner {
-  max-width: 1360px;
+  max-width: 1180px;
   margin: 0 auto;
-  height: 58px;
+  height: 52px;
   padding: 0 max(14px, var(--safe-right)) 0 max(12px, var(--safe-left));
   display: flex;
   align-items: center;
@@ -1154,9 +1151,9 @@
 }
 
 .practiceBarTitle strong {
-  font-family: var(--font-serif);
-  font-size: 15px;
-  font-weight: 700;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--ink);
   white-space: nowrap;
@@ -1165,7 +1162,7 @@
 }
 
 .practiceBarTitle span {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
