@@ -1,4 +1,4 @@
-import { GridIcon, SparklesIcon } from '../Icons'
+import { GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import { usePracticeContext } from './PracticeContext'
 import { QuestionGridPanel } from './QuestionGridPanel'
@@ -19,6 +19,8 @@ export function PracticeSidePane() {
     isRevealed,
     noteDraft,
     settledByQid,
+    isSidePaneOverlay,
+    onCloseSidePane,
     onChangeGridFilter,
     onGoToIndex: onSelectIndex,
     disableCharacterShortcuts,
@@ -27,6 +29,20 @@ export function PracticeSidePane() {
   const currentQuestionId = currentQuestion.id
   return (
     <aside className="sidePane" aria-label="题卡与笔记栏">
+      {isSidePaneOverlay && (
+        <div className="sidePaneOverlayHead">
+          <span className="sidePaneOverlayTitle">答题卡与笔记</span>
+          <button
+            type="button"
+            className="iconToolBtn sm"
+            aria-label="关闭题卡与笔记浮层"
+            title="关闭 (Esc)"
+            onClick={onCloseSidePane}
+          >
+            <XIcon size={16} />
+          </button>
+        </div>
+      )}
       <div className="sideCard sidePaneGridBox">
         <div className="sideCardHead">
           <span className="sideCardTitle">

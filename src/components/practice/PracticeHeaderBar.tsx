@@ -45,6 +45,7 @@ export function PracticeHeaderBar() {
     onSubmitClick,
     showSidePaneToggle,
     sidePaneOpen,
+    hasSidePaneIndicator,
     onToggleSidePane,
     onCopyWrongReview,
     onNotify,
@@ -109,13 +110,15 @@ export function PracticeHeaderBar() {
           {showSidePaneToggle && onToggleSidePane && (
             <button
               type="button"
-              className={`iconToolBtn sm${sidePaneOpen ? ' active' : ''}`}
+              className={`btn sm soft sidePaneToggleBtn${sidePaneOpen ? ' active' : ''}`}
               aria-pressed={sidePaneOpen}
               onClick={onToggleSidePane}
               title={sidePaneOpen ? '收起答题卡与笔记' : '展开答题卡与笔记'}
               aria-label={sidePaneOpen ? '收起答题卡与笔记' : '展开答题卡与笔记'}
             >
-              <GridIcon size={16} />
+              <GridIcon size={15} />
+              <span className="sidePaneToggleLabel">答题卡与笔记</span>
+              {!sidePaneOpen && hasSidePaneIndicator && <span className="sidePaneToggleDot" aria-hidden="true" />}
             </button>
           )}
 

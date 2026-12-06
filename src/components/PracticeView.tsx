@@ -174,7 +174,7 @@ export function PracticeView({
     open: false,
     triggerEl: null,
   })
-  const [sidePaneOpen, setSidePaneOpen] = useState(false)
+  const [sidePanePref, setSidePanePref] = useState<boolean | null>(null)
   const reportTitleRef = useRef<HTMLHeadingElement | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
@@ -183,6 +183,7 @@ export function PracticeView({
   const [resetTapToken, setResetTapToken] = useState(0)
   const [autoAdvancePending, setAutoAdvancePending] = useState(false)
   const isDesktop = useIsDesktop()
+  const isWideDesktop = useIsDesktop('(min-width: 1200px)')
 
   const autoAdvanceTimerRef = useRef<number | null>(null)
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
@@ -245,6 +246,9 @@ export function PracticeView({
     settledIdx,
   })
 
+  const sidePaneOpen = sidePanePref ?? !activeCaseMaterial
+  const isSidePaneOverlay = isDesktop && !isWideDesktop && Boolean(activeCaseMaterial) && sidePaneOpen
+
   const {
     noteDraft,
     noteDirty,
@@ -259,6 +263,15 @@ export function PracticeView({
     onCommitActiveNote: (rId, qId, note) => onUpdateDraft(rId, qId, { note }),
     onCommitSettledReviewNote: onUpdateSettledReviewNote,
   })
+
+  const hasSidePaneIndicator = Boolean(
+    noteDraft.trim() ||
+    originalSettledNote.trim() ||
+    (isSettled &&
+      currentSettledItem &&
+      currentSettledItem.outcome !== 'correct' &&
+      !currentSettledItem.mistakeAnnotation?.reasons.length),
+  )
 
   const noteCount = useMemo(() => {
     if (settledRun) return settledRun.items.filter((item) => item.note.trim().length > 0).length
@@ -325,6 +338,31 @@ export function PracticeView({
     setSummaryOpen(false)
     setAiImportState({ open: false, triggerEl: null })
   }, [run.id, isSettled, cancelAutoAdvance])
+
+  useEffect(() => {
+    setSidePanePref(null)
+  }, [run.id])
+
+  const hasHigherModalOpen =
+    drawerOpen ||
+    caseDrawerOpen ||
+    caseLightboxOpen ||
+    aiImportState.open ||
+    summaryOpen ||
+    optionLightboxOpen ||
+    lectureOpen
+
+  useEffect(() => {
+    if (!isSidePaneOverlay || hasHigherModalOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.key !== 'Escape') return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      e.preventDefault()
+      setSidePanePref(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isSidePaneOverlay, hasHigherModalOpen])
 
   // Cancel pending auto-advance and scroll active reading pane to top on question switch
   // (CaseMaterialPane maintains its own scrollTop independently within the same caseId)
@@ -733,6 +771,8 @@ export function PracticeView({
     timerRef,
     showSidePaneToggle: isDesktop,
     sidePaneOpen,
+    isSidePaneOverlay,
+    hasSidePaneIndicator,
     autoAdvanceOnCorrect,
     disableCharacterShortcuts,
     hasToggleFlag: Boolean(onToggleFlag),
@@ -743,7 +783,8 @@ export function PracticeView({
     onSyncNow,
     onFlushPracticeEdits: flushPracticeEdits,
     onToggleTheme,
-    onToggleSidePane: () => setSidePaneOpen((v) => !v),
+    onToggleSidePane: () => setSidePanePref(!sidePaneOpen),
+    onCloseSidePane: () => setSidePanePref(false),
     onSubmitClick: handleSubmitClick,
     onCopyWrongReview: () => void copyReviewScope('wrong'),
     onCopySingleReview: () => void copyReviewScope('single'),
@@ -910,6 +951,9 @@ export function PracticeView({
           </main>
 
           {/* RIGHT PANE (Desktop Split-Screen Study Companion >= 960px) */}
+          {isSidePaneOverlay && (
+            <div className="sidePaneOverlayBackdrop" aria-hidden="true" onClick={() => setSidePanePref(false)} />
+          )}
           {isDesktop && sidePaneOpen && <PracticeSidePane />}
         </div>
 

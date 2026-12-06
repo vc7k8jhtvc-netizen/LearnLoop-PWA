@@ -72,6 +72,8 @@ export interface PracticeContextValue {
   timerRef: MutableRef<PracticeTimerHandle | null>
   showSidePaneToggle: boolean
   sidePaneOpen: boolean
+  isSidePaneOverlay: boolean
+  hasSidePaneIndicator: boolean
   autoAdvanceOnCorrect: boolean
   disableCharacterShortcuts: boolean
   hasToggleFlag: boolean
@@ -83,6 +85,7 @@ export interface PracticeContextValue {
   onFlushPracticeEdits: () => void
   onToggleTheme: () => void
   onToggleSidePane: () => void
+  onCloseSidePane: () => void
   onSubmitClick: (e?: Event) => void
   onCopyWrongReview: () => void
   onCopySingleReview: () => void

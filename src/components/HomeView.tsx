@@ -582,7 +582,12 @@ export function HomeView({
       <header className="pageHeader homePageHeader">
         <h1 className="pageTitle">学习工作台</h1>
         {subjects.length > 0 && (
-          <div className="subjectSegment" role="tablist" aria-label="选择科目">
+          <div
+            className="subjectSegment"
+            role="tablist"
+            aria-label="选择科目"
+            style={{ '--subject-cols': Math.max(1, Math.min(subjects.length, 3)) }}
+          >
             {subjects.map((sub, idx) => {
               const active = sub.code === currentSubjectCode
               return (
@@ -598,10 +603,11 @@ export function HomeView({
                   aria-selected={active}
                   aria-controls="subject-dashboard-panel"
                   className={`subjectSegBtn${active ? ' active' : ''}`}
+                  title={sub.name}
                   onClick={() => handleSubjectSwitch(sub.code)}
                   onKeyDown={(e) => handleSubjectTabKeyDown(e, idx)}
                 >
-                  <span className="subjectSegTitle">{sub.name}</span>
+                  <span className="subjectSegTitle">{sub.shortName}</span>
                   <span className="subjectSegMeta">
                     {sub.eligibleCount} 题 · {sub.kpCount} 考点
                   </span>

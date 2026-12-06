@@ -5,9 +5,9 @@
 
 .subjectSegment {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--subject-cols, 3), minmax(0, 1fr));
   gap: 4px;
-  width: min(100%, 376px);
+  width: min(100%, 468px);
   padding: 5px;
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-xl);
@@ -24,6 +24,7 @@
   flex-direction: column;
   justify-content: center;
   gap: 3px;
+  min-width: 0;
   min-height: 52px;
   padding: 6px 10px;
   border: 1px solid transparent;
@@ -42,6 +43,9 @@
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .subjectSegBtn.active .subjectSegTitle {
@@ -52,6 +56,9 @@
   color: var(--muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .learningHeroCard {
@@ -627,10 +634,7 @@
 }
 
 .paperCard {
-  border: 1px solid var(--surface-card-border);
-  border-radius: var(--radius-2xl);
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  background: transparent;
 }
 
 .tabCountBadge {
@@ -838,10 +842,11 @@
   flex-direction: column;
   gap: 12px;
   margin-bottom: 16px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  padding: 14px 16px;
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card), var(--glass-inner-current);
 }
 
 .searchField {
@@ -981,9 +986,11 @@
 .kpList {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--radius-2xl);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  overflow: hidden;
 }
 
 .kpRow {
@@ -1001,14 +1008,6 @@
 
 .kpRow + .kpRow {
   border-top: 1px solid var(--line);
-}
-
-.kpRow:first-child {
-  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
-}
-
-.kpRow:last-child {
-  border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px);
 }
 
 .kpRow.selected {
@@ -1238,7 +1237,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 0;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
@@ -1276,8 +1275,8 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: 0;
+  padding-top: 10px;
   border-top: 1px dashed var(--line);
 }
 
@@ -1385,34 +1384,186 @@
 }
 
 .bankHeaderCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   padding: 14px 16px;
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-xl);
   background: var(--surface-elevated);
   box-shadow: var(--shadow-card), var(--glass-inner-current);
 }
+
+.bankHeaderCard .settingsActions {
+  margin-top: 2px;
+}
+
 .kpMetaChip.adaptive {
   border: 1px solid var(--input-border);
   background: var(--surface-soft);
   color: var(--ink-secondary);
 }
+
 .kpMetaChip.adaptive.weak {
   color: var(--wrong);
   border-color: var(--wrong-border);
+  background: var(--wrong-bg);
 }
+
 .kpMetaChip.adaptive.due {
-  color: var(--seal);
-  border-color: var(--brand-border);
+  color: var(--omission);
+  border-color: var(--omission-border);
+  background: var(--omission-bg);
 }
+
 .kpMetaChip.adaptive.coverage {
   color: var(--ink-secondary);
 }
-.searchInput,
-.archivePolicySelect {
-  border-color: var(--input-border);
+
+.heroShuffleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-/* Case analysis search cards */
+/* Full-text search & case analysis search cards */
+.searchHotChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.searchHotLabel {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.searchFilterControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.searchHitMark {
+  background: var(--highlight-bg);
+  color: var(--highlight-ink);
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
+  font-weight: 600;
+}
+
+.searchMatchBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.searchFieldBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid var(--brand-border);
+}
+
+.searchSnippet {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.searchCardActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.searchExpandPanel {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.searchExpandOptions {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: calc(13px * var(--reading-scale, 1));
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.searchExpandOpt b {
+  color: var(--ink);
+  margin-right: 4px;
+}
+
+.searchExpandAns {
+  font-size: 13px;
+  color: var(--correct);
+  font-weight: 600;
+}
+
+.searchExpandExp {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: calc(13px * var(--reading-scale, 1));
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.searchExpandPanel .searchNoticePanel {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+}
+
+.searchExpandPanel .searchNoticePanel svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--omission);
+}
+
+.searchExpandPanel .stemImages {
+  margin-top: 0;
+}
+
+.searchExpandExp .explanationImages {
+  margin-top: 8px;
+}
+
+.searchExpandOpt .optImage {
+  margin-top: 6px;
+}
+
 .searchCaseMaterialTag {
   display: inline-flex;
   align-items: center;

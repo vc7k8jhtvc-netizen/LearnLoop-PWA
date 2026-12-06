@@ -538,7 +538,7 @@
   width: 100%;
   min-height: 44px;
   padding: 0 13px;
-  border: 1.5px solid var(--line);
+  border: 1.5px solid var(--input-border);
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   color: var(--ink);
@@ -634,6 +634,16 @@
 }
 
 .rotationFieldGrid .fieldGroup {
+  margin-top: 0;
+}
+
+.prefToggleStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prefToggleStack .checkboxRow {
   margin-top: 0;
 }
 
@@ -788,31 +798,6 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-
-.searchExpandPanel .searchNoticePanel {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 0;
-}
-
-.searchExpandPanel .searchNoticePanel svg {
-  flex-shrink: 0;
-  margin-top: 3px;
-  color: var(--omission);
-}
-
-.searchExpandPanel .stemImages {
-  margin-top: 0;
-}
-
-.searchExpandExp .explanationImages {
-  margin-top: 8px;
-}
-
-.searchExpandOpt .optImage {
-  margin-top: 6px;
 }
 
 .promptTextarea {
@@ -1091,7 +1076,8 @@
   backdrop-filter: blur(16px) saturate(120%);
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom))
+    max(16px, var(--safe-left));
   cursor: zoom-out;
 }
 
@@ -1579,11 +1565,6 @@
   color: var(--brand);
 }
 
-.textInput,
-.noteTextarea,
-.promptTextarea {
-  border-color: var(--input-border);
-}
 @media (pointer: coarse) {
   .linkToggleBtn,
   .checkboxRow,

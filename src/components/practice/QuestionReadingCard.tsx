@@ -72,78 +72,85 @@ export function QuestionReadingCard() {
   return (
     <article className="questionCard">
       <div className="qMetaRow">
-        <div className="qMetaQuietSummary">
-          <span className="qOrdinalBadge">
-            <b>{currentIndex + 1}</b>
-            <small> / {questionsLength}</small>
-          </span>
-          <span
-            className={`qMetaType${isSubjective ? ' subjective' : question.type === 'indefinite_choice' ? ' indefinite' : ''}`}
-          >
-            {typeLabel} {Number.isInteger(maxScore) ? maxScore : maxScore.toFixed(1)}分
-          </span>
-          {isSubjective && question.scoreSource === 'estimated' && (
-            <span className="qScoreSourceChip" title="原卷未公布该小问细分分值，按整道案例满分分配">
-              估算分
+        <div className="qMetaPrimaryRow">
+          <div className="qMetaQuietSummary">
+            <span className="qOrdinalBadge">
+              <b>{currentIndex + 1}</b>
+              <small> / {questionsLength}</small>
             </span>
-          )}
-          <span className="qSourceLabel">{question.sourceLabel}</span>
-          {qStat && qStat.attemptCount > 0 && (
-            <span className={qStat.latestOutcome === 'wrong' ? 'qMetaWrong' : undefined}>
-              做过 {qStat.attemptCount} 次 ·{' '}
-              {isSubjective ? `未满 ${qStat.wrongCount + qStat.omissionCount}` : `错 ${qStat.wrongCount}`}
-              {!isSubjective && qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
-            </span>
-          )}
-          {question.notice && (
-            <button
-              type="button"
-              className="chip warn interactive"
-              aria-expanded={noticeOpen}
-              onClick={() => {
-                onCancelAutoAdvance()
-                setNoticeOpen((v) => !v)
-              }}
+            <span
+              className={`qMetaType${isSubjective ? ' subjective' : question.type === 'indefinite_choice' ? ' indefinite' : ''}`}
             >
-              <AlertTriangleIcon size={12} />
-              <span>{question.notice.label}</span>
-              <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
-            </button>
-          )}
+              {typeLabel} {Number.isInteger(maxScore) ? maxScore : maxScore.toFixed(1)}分
+            </span>
+            {isSubjective && question.scoreSource === 'estimated' && (
+              <span className="qScoreSourceChip" title="原卷未公布该小问细分分值，按整道案例满分分配">
+                估算分
+              </span>
+            )}
+          </div>
+
+          <div className="qActionGroup">
+            {!isSettled && activeRun && hasToggleFlag && (
+              <button
+                type="button"
+                className={`qActionBtn${flagged ? ' flagged' : ''}`}
+                aria-pressed={flagged}
+                title="标记存疑以便交卷前复查（快捷键 F）"
+                onClick={onToggleFlag}
+              >
+                <FlagIcon size={13} filled={flagged} />
+                <span>{flagged ? '已标疑' : '存疑'}</span>
+              </button>
+            )}
+            {isSettled && flagged && (
+              <span className="qFlagStaticBadge">
+                <FlagIcon size={12} filled />
+                <span>曾标疑</span>
+              </span>
+            )}
+            {hasToggleStar && (
+              <button
+                type="button"
+                className={`qActionBtn${starred ? ' starred' : ''}`}
+                aria-pressed={starred}
+                title={starred ? '取消收藏' : '加入收藏夹'}
+                onClick={onToggleStar}
+              >
+                <StarIcon size={13} filled={starred} />
+                <span>{starred ? '已收藏' : '收藏'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="qActionGroup">
-          {!isSettled && activeRun && hasToggleFlag && (
-            <button
-              type="button"
-              className={`qActionBtn${flagged ? ' flagged' : ''}`}
-              aria-pressed={flagged}
-              title="标记存疑以便交卷前复查（快捷键 F）"
-              onClick={onToggleFlag}
-            >
-              <FlagIcon size={13} filled={flagged} />
-              <span>{flagged ? '已标疑' : '存疑'}</span>
-            </button>
-          )}
-          {isSettled && flagged && (
-            <span className="qFlagStaticBadge">
-              <FlagIcon size={12} filled />
-              <span>曾标疑</span>
-            </span>
-          )}
-          {hasToggleStar && (
-            <button
-              type="button"
-              className={`qActionBtn${starred ? ' starred' : ''}`}
-              aria-pressed={starred}
-              title={starred ? '取消收藏' : '加入收藏夹'}
-              onClick={onToggleStar}
-            >
-              <StarIcon size={13} filled={starred} />
-              <span>{starred ? '已收藏' : '收藏'}</span>
-            </button>
-          )}
-        </div>
+        {(question.sourceLabel || (qStat && qStat.attemptCount > 0) || question.notice) && (
+          <div className="qMetaSecondaryRow">
+            {question.sourceLabel && <span className="qSourceLabel">{question.sourceLabel}</span>}
+            {qStat && qStat.attemptCount > 0 && (
+              <span className={qStat.latestOutcome === 'wrong' ? 'qMetaWrong' : undefined}>
+                做过 {qStat.attemptCount} 次 ·{' '}
+                {isSubjective ? `未满 ${qStat.wrongCount + qStat.omissionCount}` : `错 ${qStat.wrongCount}`}
+                {!isSubjective && qStat.omissionCount > 0 ? ` · 少选 ${qStat.omissionCount}` : ''}
+              </span>
+            )}
+            {question.notice && (
+              <button
+                type="button"
+                className="chip warn interactive"
+                aria-expanded={noticeOpen}
+                onClick={() => {
+                  onCancelAutoAdvance()
+                  setNoticeOpen((v) => !v)
+                }}
+              >
+                <AlertTriangleIcon size={12} />
+                <span>{question.notice.label}</span>
+                <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {question.type === 'indefinite_choice' && !isRevealed && (

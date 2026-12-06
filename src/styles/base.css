@@ -751,6 +751,16 @@ select,
   box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
   -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
+  animation: dialogRise var(--duration-quick) var(--ease-out);
+}
+
+@keyframes dialogRise {
+  from {
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
 }
 
 .actionDialogTitle {
@@ -1005,4 +1015,107 @@ select:focus {
 
 .legendDot.pending {
   background: var(--ai-ink);
+}
+
+/* Shared toggle chips & rich explanation tables */
+.shuffleToggleChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.shuffleToggleChip.active {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+
+.explanationRich {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.explanationTableWrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.explanationTable {
+  width: 100%;
+  min-width: calc(5em * var(--explanation-table-columns));
+  border-collapse: collapse;
+  border-style: hidden;
+  font-size: calc(13.5px * var(--reading-scale, 1));
+  line-height: 1.5;
+  text-align: left;
+}
+
+.explanationTableCaption {
+  caption-side: top;
+  padding: 8px 10px 6px;
+  text-align: left;
+  font-weight: 600;
+  font-size: calc(13.5px * var(--reading-scale, 1));
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--surface-soft-subtle);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.explanationTable th,
+.explanationTable td {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.explanationTable thead th {
+  background: var(--surface-soft);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: pre-line;
+  vertical-align: middle;
+}
+
+.explanationTable tbody th {
+  background: var(--surface-soft-subtle);
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+}
+
+.explanationTable .explanationTableFirstColumn {
+  text-align: center;
+  vertical-align: middle;
+}
+
+.explanationTableKeyValue th.explanationTableFirstColumn {
+  width: 24%;
+  min-width: 72px;
+  max-width: 150px;
 }
