@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 07d07772dc69`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 7e7b8a7bfcbc`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图存放在 `public/data/images/fire_case/`；15 条已对照现行规范复核的 `verification_pending` 提示；`sha: 442e702b34b6`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 34 个测试文件、317 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 27 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（54 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 34 个测试文件、318 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 27 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（54 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -39,9 +39,9 @@
 
 ### 2026-12-06 17:43（UTC+8） · 全站 UI 布局精修、桌面侧栏可发现性与 CSS 模块化治理（P1–P3）
 
-- **首页布局与视觉统一**：[HomeView.tsx](../src/components/HomeView.tsx) 与 [home.css](../src/styles/home.css) 将三科切换器改造为动态 `--subject-cols` 单行三列短名展示；将 `.paperCard` 扁平化消除「历年真题」双层套卡；为 `.bankHeaderCard` 补齐垂直 `gap` 消除检索与分批行零间距贴边；将 `.kpToolbar`/`.kpList` 升级为统一立体卡片材质并修正 `.kpMetaChip.adaptive.due` 琥珀色语义。
+- **首页与记录页视觉统一**：[HomeView.tsx](../src/components/HomeView.tsx) 与 [home.css](../src/styles/home.css) 将三科切换器改造为动态 `--subject-cols` 单行三列短名展示，扁平化 `.paperCard`、补齐 `.bankHeaderCard` 垂直 `gap`、统一 `.kpToolbar`/`.kpList` 立体卡片材质并修正 `.kpMetaChip.adaptive.due` 琥珀色语义；[settings.css](../src/styles/settings.css) 与 [responsive.css](../src/styles/responsive.css) 同步移除学习记录页 `.summaryTile.accent` 的蓝色边框与渐变底色，保持第 3 张（蓝字）与第 4 张（绿字）仅数字着色、卡片统一白底及减少透明回退一致，并更新 [sync-storage-sw.spec.ts](../e2e/sync-storage-sw.spec.ts) 对应样式断言。
 - **刷题工作台与微交互打磨**：[PracticeView.tsx](../src/components/PracticeView.tsx)、[PracticeHeaderBar.tsx](../src/components/practice/PracticeHeaderBar.tsx) 与 [PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 为桌面端常规练习默认展开「答题卡与笔记」并升级带文字与未读圆点的顶栏切换按钮，在 `960–1199px` 案例分析浮层补齐遮罩、`Esc` 关闭、关闭按钮与 `--shadow-float` 液态玻璃景深；[QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 改为双行题头减负；为弹窗与抽屉补充纯 `transform` 微动效（规避 WebKit `opacity` 对比度竞态）。
-- **样式归位与守护验证**：将原分散在 [responsive.css](../src/styles/responsive.css) 与 [settings.css](../src/styles/settings.css) 的非响应式规则归位至所属样式模块并清理重复边框覆写，实现 CSS 自定义属性与顶层单选择器零未定义/零重复；新增 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts)（8 用例），`format:check`、`lint`、`typecheck`、`npm test`（34 文件 / 317 用例）、`npm run build` 与 `version:check` 全部通过。
+- **样式归位与守护验证**：将原分散在 [responsive.css](../src/styles/responsive.css) 与 [settings.css](../src/styles/settings.css) 的非响应式规则归位至所属样式模块并清理重复边框覆写，实现 CSS 自定义属性与顶层单选择器零未定义/零重复；新增 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts)（9 用例），`format:check`、`lint`、`typecheck`、`npm test`（34 文件 / 318 用例）、`npm run build` 与 `version:check` 全部通过。
 
 ### 2026-12-06 17:07（UTC+8） · Playwright E2E 并发加速与 `axe-core` 去重
 

@@ -521,7 +521,7 @@
   .updateBanner,
   .sectionCard,
   .historyCard,
-  .summaryTile:not(.accent),
+  .summaryTile,
   .bankItem,
   .diagCard,
   .paperListCard,

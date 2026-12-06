@@ -132,9 +132,23 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await expect(page.locator('.toast')).toContainText('1 条格式异常条目被自动隔离跳过')
 
     await clickMainNavigation(page, '记录')
+    const firstSummaryTile = page.locator('.summaryTile').first()
     const accentSummaryTile = page.locator('.summaryTile.accent').first()
     await expect(accentSummaryTile).toBeVisible()
-    expect(await accentSummaryTile.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient')
+    const tileStyle = await firstSummaryTile.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const valueColor = getComputedStyle(el.querySelector('.summaryTileValue')!).color
+      return { bg: cs.backgroundColor, bgImg: cs.backgroundImage, border: cs.borderTopColor, valueColor }
+    })
+    const accentStyle = await accentSummaryTile.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const valueColor = getComputedStyle(el.querySelector('.summaryTileValue')!).color
+      return { bg: cs.backgroundColor, bgImg: cs.backgroundImage, border: cs.borderTopColor, valueColor }
+    })
+    expect(accentStyle.bgImg).toBe('none')
+    expect(accentStyle.bg).toBe(tileStyle.bg)
+    expect(accentStyle.border).toBe(tileStyle.border)
+    expect(accentStyle.valueColor).not.toBe(tileStyle.valueColor)
     await expect(page.getByText('E2E 合法历史记录')).toBeVisible()
     await expect(page.getByText('E2E 畸形作弊记录')).toHaveCount(0)
 

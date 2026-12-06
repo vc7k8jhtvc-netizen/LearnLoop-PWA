@@ -162,4 +162,18 @@ describe('UI polish and CSS integrity guards', () => {
       expect(kf, `${label} ${name} must not animate opacity`).not.toContain('opacity')
     }
   })
+
+  it('keeps .summaryTile.accent card surface unified with standard tiles while retaining numeric highlight', () => {
+    const settingsCss = read('src/styles/settings.css')
+    const responsiveCss = read('src/styles/responsive.css')
+
+    expect(settingsCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
+    const accentValBlock = settingsCss.match(/\.summaryTile\.accent\s+\.summaryTileValue\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(accentValBlock).toContain('var(--brand)')
+    const passValBlock = settingsCss.match(/\.summaryTile\.pass\s+\.summaryTileValue\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(passValBlock).toContain('var(--correct)')
+
+    expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.summaryTile,/)
+    expect(responsiveCss).not.toContain('.summaryTile:not(.accent)')
+  })
 })
