@@ -285,14 +285,14 @@ describe('tableDrill', () => {
     expect(pickRandomTableId(entries.slice(0, 2), null, () => Number.NaN)).toBe(entries[0].id)
   })
 
-  it('extracts unique, well-formed maskable tables from both real subject lecture packs', () => {
-    for (const code of ['fire_technical', 'fire_comprehensive']) {
+  it('extracts unique, well-formed maskable tables from all three real subject lecture packs', () => {
+    for (const code of ['fire_technical', 'fire_comprehensive', 'fire_case']) {
       const pack = JSON.parse(fs.readFileSync(path.join(ROOT, `public/data/${code}.json`), 'utf8')) as SubjectPack
       const lecturePack = JSON.parse(
         fs.readFileSync(path.join(ROOT, `public/data/${code}_lectures.json`), 'utf8'),
       ) as SubjectLecturePack
       const entries = extractMaskableTables(pack, lecturePack)
-      expect(entries.length, code).toBeGreaterThan(100)
+      expect(entries.length, code).toBeGreaterThan(80)
       const uniqueIds = new Set(entries.map((e) => e.id))
       expect(uniqueIds.size, `${code} unique table ids`).toBe(entries.length)
       expect(entries.every((e) => e.maskableCount > 0 && e.caption.length > 0)).toBe(true)

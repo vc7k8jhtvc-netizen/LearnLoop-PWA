@@ -58,7 +58,9 @@ export function writeFilesAtomically(files) {
       }
     }
     if (recoveryErrors.length)
-      throw new AggregateError([error, ...recoveryErrors], 'Replacement failed and backups were retained')
+      throw new AggregateError([error, ...recoveryErrors], 'Replacement failed and backups were retained', {
+        cause: error,
+      })
     throw error
   } finally {
     for (const item of staged) {

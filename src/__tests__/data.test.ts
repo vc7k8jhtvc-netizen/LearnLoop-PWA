@@ -101,7 +101,7 @@ describe('question bank and manifest integrity', () => {
     expect(orphanSummary).toEqual({
       fire_technical: 5,
       fire_comprehensive: 4,
-      fire_case: 0,
+      fire_case: 13,
     })
   })
 
@@ -256,7 +256,7 @@ describe('question bank and manifest integrity', () => {
 
     for (const sub of manifest.subjects) {
       if (!sub.lectureFile) {
-        expect(['fire_technical', 'fire_comprehensive']).not.toContain(sub.code)
+        expect(['fire_technical', 'fire_comprehensive', 'fire_case']).not.toContain(sub.code)
         expect(sub.lectureSha).toBeUndefined()
         continue
       }
@@ -307,6 +307,7 @@ describe('question bank and manifest integrity', () => {
     // Lock key remapped questions to prevent regression to pre-audit scrambled 2021-2025 mappings
     const tech = new Map(packs.get('fire_technical')!.questions.map((q) => [q.id, q]))
     const comp = new Map(packs.get('fire_comprehensive')!.questions.map((q) => [q.id, q]))
+    const fc = new Map(packs.get('fire_case')!.questions.map((q) => [q.id, q]))
 
     expect(tech.get(902676)?.kpIds).toEqual([552])
     expect(tech.get(902676)?.lectureRef?.page).toBe(294)
@@ -326,5 +327,11 @@ describe('question bank and manifest integrity', () => {
     expect(comp.get(903571)?.lectureRef?.page).toBe(71)
     expect(comp.get(903772)?.kpIds).toEqual([628])
     expect(comp.get(903772)?.lectureRef?.page).toBe(22)
+
+    expect(fc.get(910025)?.kpIds[0]).toBe(901)
+    expect(fc.get(910025)?.lectureRef?.page).toBe(6)
+    expect(fc.get(910155)?.kpIds).toContain(961)
+    expect(fc.get(910197)?.lectureRef?.matchType).toBe('verbatim')
+    expect(fc.get(910244)?.lectureRef?.matchType).toBe('verbatim')
   })
 })

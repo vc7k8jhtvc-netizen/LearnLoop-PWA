@@ -557,7 +557,7 @@ async function fetchRemoteProgress(
 
   assertRemotePayloadSizeWithinLimit(data.size, '文件')
 
-  let rawText = ''
+  let rawText: string
   if (typeof data.content === 'string' && data.encoding === 'base64') {
     assertRemoteBase64WithinLimit(data.content)
     rawText = decodeUtf8Base64(data.content)

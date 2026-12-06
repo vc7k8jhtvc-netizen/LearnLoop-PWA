@@ -5,7 +5,7 @@ import { buildAiGradingSchemaSnippet, extractJsonCandidates, parseAiGradePayload
 import { buildKnowledgePointAdaptiveStats } from '../lib/adaptive'
 import { buildNotesMarkdownHandbook } from '../lib/exportNotes'
 import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
-import { validateManifest, validateSubjectPack } from '../lib/packLoader'
+import { validateLecturePack, validateManifest, validateSubjectPack } from '../lib/packLoader'
 import {
   hasSubjectiveProgressData,
   sanitizeImportedProgress,
@@ -757,7 +757,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
 
     expect(pack.caseMaterials).toHaveLength(36)
     expect(pack.questions).toHaveLength(247)
-    expect(pack.knowledgePoints).toHaveLength(15)
+    expect(pack.knowledgePoints).toHaveLength(62)
     expect(pack.examConfig).toMatchObject({
       fullScore: 120,
       durationSec: 10800,
@@ -859,7 +859,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
       expect((txt.match(/“/g) ?? []).length).toBe((txt.match(/”/g) ?? []).length)
       expect(txt).not.toMatch(/洒水喷头头|警铃声声强|顶板的距不大于|情况的进行确认|建筑（室）室|（可写）/)
     }
-    expect(pack.questions.find((q) => q.id === 910155)?.kpIds).toEqual([914])
+    expect(pack.questions.find((q) => q.id === 910155)?.kpIds[0]).toBe(961)
     expect(pack.questions.find((q) => q.id === 910139)?.explanation).not.toContain('如图')
   })
 
@@ -914,5 +914,33 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
     expect(byId.get(910169)?.notice?.detail).toContain('B2')
     expect(byId.get(910176)?.notice?.label).toContain('已复核')
     expect(byId.get(910029)?.rubric?.[3]?.text).toContain('12.76m²')
+  })
+
+  it('validates fire_case_lectures.json 62 lectures (901-962) and all 247 question lectureRef anchors', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const caseEntry = manifest.subjects.find((s) => s.code === 'fire_case')!
+    expect(caseEntry.lectureFile).toBe('data/fire_case_lectures.json')
+    expect(caseEntry.lectureSha).toBeTruthy()
+
+    const pack = validateSubjectPack(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, caseEntry.file), 'utf-8')),
+      caseEntry,
+    )
+    const lecturePack = validateLecturePack(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, caseEntry.lectureFile!), 'utf-8')),
+      'fire_case',
+    )
+    expect(lecturePack.schemaVersion).toBe(1)
+    expect(lecturePack.subjectCode).toBe('fire_case')
+    expect(lecturePack.lectures).toHaveLength(62)
+    expect(lecturePack.lectures.map((l) => l.kpId)).toEqual(Array.from({ length: 62 }, (_, i) => 901 + i))
+
+    const lecMap = new Map(lecturePack.lectures.map((l) => [l.kpId, l]))
+    for (const q of pack.questions) {
+      expect(q.lectureRef, `Q${q.id} missing lectureRef`).toBeDefined()
+      const lec = lecMap.get(q.lectureRef!.kpId)
+      expect(lec, `Q${q.id} missing target lecture ${q.lectureRef!.kpId}`).toBeDefined()
+      expect(lec!.sections.some((s) => s.id === q.lectureRef!.sectionId)).toBe(true)
+    }
   })
 })

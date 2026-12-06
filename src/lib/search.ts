@@ -548,7 +548,7 @@ export function searchLectures(opts: {
         const phraseHit = blk.lower.includes(normalizedPhrase)
         const searchKind = blockKindToSearchKind(blk.block.kind)
 
-        let score = 0
+        let score: number
         if (searchKind === 'table') {
           score = blockDirectAll ? 15 : blockDirectAny ? 10 : 7
         } else if (searchKind === 'text') {

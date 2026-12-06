@@ -1263,8 +1263,8 @@ export function requestPersistentStorage(): void {
 }
 
 export async function exportRawStorageSnapshot(): Promise<string> {
-  let idbProgress: unknown = null
-  let idbSettings: unknown = null
+  let idbProgress: unknown
+  let idbSettings: unknown
   let idbProgressError: unknown = null
   try {
     idbProgress = (await idbGetRaw(PROGRESS_KEY)) ?? null

@@ -50,7 +50,7 @@
       "shortName": "案例分析",
       "exam": "一级注册消防工程师",
       "file": "data/fire_case.json",
-      "sha": "ca9d5e3ef9f2",
+      "sha": "2ea9e53185ad",
       "examConfig": {
         "fullScore": 120,
         "durationSec": 10800,
@@ -59,7 +59,7 @@
       },
       "questionCount": 247,
       "eligibleCount": 247,
-      "kpCount": 15,
+      "kpCount": 62,
       "years": [
         "2026",
         "2025",
@@ -67,7 +67,9 @@
         "2023",
         "2022",
         "2021"
-      ]
+      ],
+      "lectureFile": "data/fire_case_lectures.json",
+      "lectureSha": "2a3ef8cc29ba"
     }
   ]
 }

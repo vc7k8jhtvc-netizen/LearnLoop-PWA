@@ -218,6 +218,7 @@ describe('lecture integration helpers', () => {
     for (const [code, expectedZeroCount] of [
       ['fire_technical', 5],
       ['fire_comprehensive', 4],
+      ['fire_case', 13],
     ] as const) {
       const pack = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, `public/data/${code}.json`), 'utf-8')) as SubjectPack
       const lecPack = JSON.parse(

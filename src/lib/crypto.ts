@@ -490,6 +490,6 @@ export async function decryptProgress(
     if (err instanceof Error && (err.message.includes('安全限制') || err.message.includes('不支持 Gzip'))) {
       throw err
     }
-    throw new Error('同步解密成功但数据格式损坏')
+    throw new Error('同步解密成功但数据格式损坏', { cause: err })
   }
 }

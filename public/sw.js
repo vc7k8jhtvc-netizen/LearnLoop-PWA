@@ -55,7 +55,7 @@ function offlineResponse(isNavigate = false) {
 
 function isCacheableResponse(res, requestUrl) {
   if (!res || res.status !== 200 || res.type !== 'basic' || res.redirected) return false
-  let pathname = ''
+  let pathname
   try {
     pathname = new URL(typeof requestUrl === 'string' ? requestUrl : requestUrl?.url).pathname
   } catch {

@@ -277,7 +277,7 @@ function readDynamicTrees(reader: BitReader): { litTree: HuffmanTree; distTree: 
     if (sym < 16) {
       lengths[idx++] = sym
     } else {
-      let repeat = 0
+      let repeat: number
       let value = 0
       if (sym === 16) {
         if (idx === 0) throw new Error(CORRUPT_GZIP_ERR)
@@ -307,7 +307,7 @@ function readDynamicTrees(reader: BitReader): { litTree: HuffmanTree; distTree: 
 }
 
 function inflateMember(reader: BitReader, out: OutputBuffer, memberStart: number): void {
-  let bfinal = 0
+  let bfinal: number
   do {
     bfinal = reader.readBits(1)
     const btype = reader.readBits(2)

@@ -476,6 +476,7 @@ describe('service worker and CSP security configuration', () => {
     const realPacks = collectManifestDataAssets(path.join(ROOT_DIR, 'public'))
     expect(realPacks).toEqual([
       './data/fire_case.json',
+      './data/fire_case_lectures.json',
       './data/fire_comprehensive.json',
       './data/fire_comprehensive_lectures.json',
       './data/fire_technical.json',

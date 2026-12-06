@@ -169,8 +169,8 @@ function runCli(argv) {
   }
 
   const currentVersion = checkVersionConsistency(ROOT_DIR)
-  let level = 'none'
-  let nextVersion = currentVersion
+  let level
+  let nextVersion
 
   const setIdx = argv.indexOf('--set')
   if (setIdx !== -1 && argv[setIdx + 1]) {

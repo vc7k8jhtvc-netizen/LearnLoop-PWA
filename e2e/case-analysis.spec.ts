@@ -219,4 +219,22 @@ test.describe('fire safety case analysis workflow', () => {
     const box = await hitBtn.boundingBox()
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
   })
+
+  test('fire_case lecture tab exposes table drill and opens LectureDrawer with 0 axe violations', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 820 })
+    await switchToFireCase(page)
+
+    const drillBtn = page.getByRole('button', { name: /规范表抽背/ })
+    await expect(drillBtn).toBeVisible()
+    const lec01Btn = page.getByRole('button', { name: /查看 第01讲 建筑分类与耐火等级（一）/ }).first()
+    await expect(lec01Btn).toBeVisible()
+    await lec01Btn.click()
+
+    const dialog = page.locator('.lectureSheet[role="dialog"]')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('.lectureSectionTitle').first()).toBeVisible({ timeout: 15_000 })
+    await expectNoAxeViolations(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+  })
 })

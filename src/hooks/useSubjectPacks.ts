@@ -143,7 +143,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
     }
 
     async function loadPacks() {
-      let manifest: PackManifest | null = null
+      let manifest: PackManifest
       let primarySubject: ManifestSubject | undefined
 
       try {
