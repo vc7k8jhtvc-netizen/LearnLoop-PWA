@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-05）
+## 当前基线（截至 2026-12-06）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -13,9 +13,9 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 道不定项选择 + 108 道主观简答，2021–2026 每年满分 120 分，12 张核验案例附图存放在 `public/data/images/fire_case/`；12 条历史规范 `verification_pending` 提示；`sha: 62915cc469cd`），15 个案例专题考点（`901–915`，0 孤立考点） |
+| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 道不定项选择 + 108 道主观简答，2021–2026 每年满分 120 分，12 张核验案例附图存放在 `public/data/images/fire_case/`；14 条已对照现行规范复核的 `verification_pending` 提示；`sha: cd74ed673125`），15 个案例专题考点（`901–915`，0 孤立考点） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 32 个测试文件、291 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 26 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（52 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 32 个测试文件、293 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 26 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（52 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -56,7 +56,6 @@
 
 12. **无障碍与工程卫生（Issue #15 Batch 3）**：讲义抽屉与练习弹层统一使用 44px 热区，焦点陷阱以 getClientRects 和计算样式判定可见性，桌面断点自动关闭移动抽屉；表格挖空、讲义检索作用域和 375px 顶栏均按窄屏约束处理。讲义与 Markdown 解析表格中，仅占首列的单元格水平、垂直居中。结构化表格按合并后的网格定位首列，键值表沿用该坐标推断行头，跨列说明按正文对齐。最小表宽随列数与阅读字号调整，宽表在表格区域横向滚动。暗夜色板、输入边框、Safari 遮罩前缀、常驻 aria-live 与 Shift+A–E 非限时排除键共同满足 WCAG 2.2 AA；设置页可关闭字符快捷键，方向键与 Enter 仍可使用；构建期校验真题与讲义例题的双向关联，E2E axe 门禁纳入 moderate。
 
-
 13. **语义版本自动发布与版本化部署**：[bump-version.mjs](../scripts/bump-version.mjs) 根据 Conventional Commits 推导 major/minor/patch，校验并同步 package.json 与 package-lock.json，并在版本提交前更新当前基线和北京时间迭代记录；[auto-version.yml](../.github/workflows/auto-version.yml) 以 chore(release) 提交同步 package.json、package-lock.json 与开发日志，并从最近一次版本提交之后的 Conventional Commits 推导下一版本；不创建 Git 标签。应用版本由 [vite.config.ts](../vite.config.ts) 注入设置页；[deploy.yml](../.github/workflows/deploy.yml) 读取对应运行及尝试次数上传的提交 SHA，再检出、测试和部署该提交。
 
 ---
@@ -70,6 +69,16 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-06 08:25（UTC+8） · 《消防安全案例分析》14 条现行消防规范复核回写
+
+- **规范口径修订与勘误**：回写 `scripts/extract-fire-case.py` 并重抽 `public/data/fire_case.json`（`sha: cd74ed673125`，同步 `manifest.json`）：按 `GB 55037-2022` 修订 `Q910195`（§7.1.10(3)(4) 直通室外地面楼层 `2.00h` 无开口隔墙及各层入口标识）与 `Q910244`（§4.2.2(3) 直接服务于生产、`2.00h` 隔墙、§6.4.3(8) 门不低于乙级并移除过期水印评分要点）；勘误 `Q910197` 第⑥条（依 `GB 50974-2014` §11.0.19 移除“未设置消火栓按钮”计分，重配 5 条要点合计 4.0 分）；修复 `Q910026` 参考答案断行错位与 `Q910175` D 项净高算式（`4.5m×10%`）；将 `MANUAL_RUBRIC_OVERRIDES` 扩至 12 题（总要点维持 421 条），全部 14 条 `MANUAL_NOTICES` 细化精确条文号并标注 `Q910176` 等复核结论（保持 0 题隔离）。
+- **回归验证**：`src/__tests__/caseAnalysis.test.ts` 新增 14 条规范复核回写守卫用例；`data:check`、`format:check`、`lint`、`typecheck`、`npm test`（32 文件 / 293 用例）与 `build` 全绿。
+
+### 2026-12-05 23:18（UTC+8） · 《消防安全案例分析》题库 P1/P2/P3 质量精修与回归守卫
+
+- **脚本与题库修复**：更新 `scripts/extract-fire-case.py` 并重抽 `public/data/fire_case.json`（`sha: 57e5aa02852d`，同步 `manifest.json`）：补标 `Q910176`、`Q910244` 过期/新规 `notice`（12→14 条）；`MANUAL_RUBRIC_OVERRIDES` 原子重切 9 道主观题要点（407→421 条，消除单条要点与碎片切分）；修复 15 处 `#` 号 OCR 误识、选项重复前缀 `E、`、`Q910004` 题干重复短语、叠字/漏字及 `Q910139` 无配图「如图」引用；`assign_kp_ids` 改为题内文本优先并收紧 `KP 906/909/914` 正则（修正 47 题跨系统串标）；全库统一 `m²`/`m³`/`℃`/`×`、中英文引号与括号、2026 估分抬头、2025 `答：` 前缀与 35 题干尾标点。
+- **回归验证**：`src/__tests__/caseAnalysis.test.ts` 新增内容与格式质量守卫用例；`data:check`、`format:check`、`lint`、`typecheck`、`npm test`（32 文件 / 292 用例）与 `build` 全绿。
 
 ### 2026-12-05 20:08（UTC+8） · 自动版本升级至 v1.10.0
 
@@ -122,15 +131,6 @@
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.3。
 - **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
-### 2026-12-05 13:09（UTC+8） · 自动版本升级至 v1.8.2
-
-- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.2。
-- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
-### 2026-12-05 12:58（UTC+8） · 推送后 CI 监控约定
-
-- 项目协作规则新增推送后自动监控 GitHub Actions 的强制约定，覆盖构建、Chromium、WebKit、axe-core 与 Pages 部署。
-- 失败时必须主动读取日志、修复可复现问题并重新推送监控到成功；最终需向用户报告工作流、修复提交、CI 结论与线上状态。
-
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 
 ---

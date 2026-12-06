@@ -812,4 +812,107 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
     })
     expect(new Set(weakFirst.map((q) => q.caseId)).size).toBe(6)
   })
+
+  it('enforces fire_case P1/P2/P3 content, notice, rubric, and formatting invariants', () => {
+    const manifest = validateManifest(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data/manifest.json'), 'utf-8')) as unknown,
+    )
+    const caseEntry = manifest.subjects.find((s) => s.code === 'fire_case')!
+    const pack = validateSubjectPack(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data/fire_case.json'), 'utf-8')) as unknown,
+      caseEntry,
+    )
+
+    const allTexts: string[] = []
+    for (const cm of pack.caseMaterials ?? []) {
+      allTexts.push(cm.content)
+    }
+    let noticeCount = 0
+    for (const q of pack.questions) {
+      allTexts.push(q.stem, q.explanation)
+      if (q.referenceAnswer) allTexts.push(q.referenceAnswer)
+      for (const opt of q.options) {
+        expect(opt.text, `Q${q.id}:${opt.id} duplicate option prefix`).not.toMatch(/^[A-E][.．、]/)
+        allTexts.push(opt.text)
+      }
+      if (q.notice) noticeCount += 1
+      const blob = `${q.stem}\n${q.explanation}\n${q.referenceAnswer ?? ''}`
+      if (/考点已过期|【新规】|新规规定/.test(blob)) {
+        expect(q.notice, `Q${q.id} missing verification_pending notice`).toBeDefined()
+      }
+      if (q.type === 'short_answer') {
+        expect(q.rubric?.length ?? 0, `Q${q.id} rubric count >= 2`).toBeGreaterThanOrEqual(2)
+        expect(q.referenceAnswer ?? '', `Q${q.id} no leading 答：`).not.toMatch(/^答：/)
+        for (const r of q.rubric ?? []) {
+          allTexts.push(r.text)
+          expect(r.keywords?.length ?? 0, `Q${q.id}:${r.id} keywords non-empty`).toBeGreaterThan(0)
+        }
+      }
+    }
+    expect(noticeCount).toBe(14)
+
+    for (const txt of allTexts) {
+      expect(txt).not.toContain('"')
+      expect(txt).not.toContain('㎡')
+      expect(txt).not.toContain('°C')
+      expect(txt).not.toMatch(/[\d\s/／每]m[23](?![0-9A-Za-z])/)
+      expect((txt.match(/“/g) ?? []).length).toBe((txt.match(/”/g) ?? []).length)
+      expect(txt).not.toMatch(/洒水喷头头|警铃声声强|顶板的距不大于|情况的进行确认|建筑（室）室|（可写）/)
+    }
+    expect(pack.questions.find((q) => q.id === 910155)?.kpIds).toEqual([914])
+    expect(pack.questions.find((q) => q.id === 910139)?.explanation).not.toContain('如图')
+  })
+
+  it('verifies current fire-code review writebacks across all 14 flagged questions', () => {
+    const manifest = validateManifest(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data/manifest.json'), 'utf-8')) as unknown,
+    )
+    const caseEntry = manifest.subjects.find((s) => s.code === 'fire_case')!
+    const pack = validateSubjectPack(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data/fire_case.json'), 'utf-8')) as unknown,
+      caseEntry,
+    )
+    const byId = new Map(pack.questions.map((q) => [q.id, q]))
+    const flagged = pack.questions.filter((q) => q.notice)
+    expect(flagged).toHaveLength(14)
+    for (const q of flagged) {
+      const notice = q.notice!
+      expect(notice.level).toBe('verification_pending')
+      expect(notice.detail).not.toContain('"')
+      expect(notice.detail).not.toContain('㎡')
+      expect((notice.detail.match(/“/g) ?? []).length).toBe((notice.detail.match(/”/g) ?? []).length)
+    }
+
+    const q195 = byId.get(910195)!
+    expect(q195.referenceAnswer).toContain('直通室外地面的楼层')
+    expect(q195.referenceAnswer).toContain('无开口的防火隔墙')
+    expect(q195.referenceAnswer).not.toContain('考点已过期')
+    expect(q195.rubric?.reduce((s, r) => s + r.score, 0)).toBe(4)
+
+    const q244 = byId.get(910244)!
+    expect(q244.referenceAnswer).toContain('直接服务于生产')
+    expect(q244.referenceAnswer).toContain('2.00h')
+    expect(q244.rubric).toHaveLength(4)
+    expect(q244.rubric?.every((r) => !r.text.includes('考点已过期'))).toBe(true)
+    expect(q244.rubric?.reduce((s, r) => s + r.score, 0)).toBe(4)
+
+    const q026 = byId.get(910026)!
+    expect(q026.referenceAnswer).not.toContain('地上：1个防火分区地下一层')
+    expect(q026.referenceAnswer).toContain('地上各层：每层至少划分1个防火分区')
+    expect(q026.rubric?.reduce((s, r) => s + r.score, 0)).toBe(4)
+
+    const q197 = byId.get(910197)!
+    expect(q197.referenceAnswer).toContain('11.0.19')
+    expect(q197.rubric).toHaveLength(5)
+    expect(q197.rubric?.every((r) => !r.text.includes('消火栓按钮'))).toBe(true)
+    expect(q197.rubric?.reduce((s, r) => s + r.score, 0)).toBe(4)
+
+    const q175 = byId.get(910175)!
+    expect(q175.explanation).toContain('4.5m×10%')
+    expect(q175.explanation).not.toContain('600mm＞5.4m×10%')
+
+    expect(byId.get(910169)?.notice?.detail).toContain('B2')
+    expect(byId.get(910176)?.notice?.label).toContain('已复核')
+    expect(byId.get(910029)?.rubric?.[3]?.text).toContain('12.76m²')
+  })
 })

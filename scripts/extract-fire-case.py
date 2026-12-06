@@ -133,7 +133,7 @@ KNOWLEDGE_POINTS_DEF: list[dict[str, Any]] = [
         'title': '消防给水及消火栓系统',
         'group': '消防设施应用案例',
         'chapter': '第二篇 消防设施应用案例分析',
-        'regex': r'消火栓|消防水泵|消防水池|高位消防水箱|水泵接合器|稳压泵|市政供水|转输|减压水箱|干式消火栓|控制柜|流量开关|低压压力开关',
+        'regex': r'消火栓|消防水泵|消防水池|高位消防水箱|水泵接合器|稳压泵|市政供水|转输|减压水箱|干式消火栓|消防水泵控制柜|水泵控制柜|流量开关|低压压力开关',
     },
     {
         'id': 907,
@@ -157,7 +157,7 @@ KNOWLEDGE_POINTS_DEF: list[dict[str, Any]] = [
         'title': '防烟与排烟系统',
         'group': '消防设施应用案例',
         'chapter': '第二篇 消防设施应用案例分析',
-        'regex': r'排烟|防烟|加压送风|挡烟垂壁|排烟防火阀|280℃|压差|风速|风量|送风口|可开启外窗|防风雨篷|防烟分区',
+        'regex': r'排烟|防烟|加压送风|挡烟垂壁|排烟防火阀|280℃|(?:前室|楼梯间|走道|余压|送风).{0,8}压差|压差.{0,6}Pa|风速|风量|送风口|可开启外窗|防风雨篷|防烟分区',
     },
     {
         'id': 910,
@@ -197,7 +197,7 @@ KNOWLEDGE_POINTS_DEF: list[dict[str, Any]] = [
         'title': '消防安全管理与隐患整改',
         'group': '消防安全管理案例',
         'chapter': '第三篇 消防安全管理案例分析',
-        'regex': r'消防安全管理|防火巡查|应急疏散预案|演练|动火|消防档案|告知承诺|公众聚集场所|重大火灾隐患|法律责任|延伸调查|立案查处|消防控制室.*值班|微型消防站|补漆',
+        'regex': r'消防安全管理|防火巡查|应急疏散预案|演练|动火|消防档案|告知承诺|公众聚集场所|重大火灾隐患|法律责任|延伸调查|立案查处|消防控制室.*值班|微型消防站|补漆|涂漆|油漆|易燃液体|隐患整改|防范措施|原料.{0,6}半成品',
     },
     {
         'id': 915,
@@ -252,33 +252,161 @@ OFFICIAL_SUB_SCORES: dict[tuple[str, int, int], float] = {
     ('2023', 4, 6): 5.0,
 }
 
-# 经人工核验的勘误/待复核提示
+# 经人工核验与现行消防规范复核的勘误/提示（14 题，全部保持 verification_pending 非隔离）
 MANUAL_NOTICES: dict[str, dict[str, str]] = {
     'fire-case|2026|C4-S2': {
         'level': 'verification_pending',
-        'label': '原卷排版勘误提示',
-        'detail': '原题源参考答案存在断行错位（“（1）地上：1个防火分区地下一层。（2）2个防火分区”），已保留原意并提示按“地上1个、地下一层2个、地下二层1个”核对。',
+        'label': '原卷排版已修复（已复核）',
+        'detail': '已修复原题源参考答案断行错位（原为“（1）地上：1个防火分区地下一层。（2）2个防火分区”），按现行 GB 55037-2022 §4.3.16（无自喷前提）整理为地上各层1个、地下一层2个（设备用房1000m²、管理用房500m²）、地下二层1个（普通车道汽车库1500m²）。另提示：背景中“2个商业服务网点跨地下一层至地上二层”不符合 GB 55037-2022 §4.3.2(4)。',
     },
     'fire-case|2026|C4-S5': {
         'level': 'verification_pending',
-        'label': '数据差异待复核',
-        'detail': '原题源背景与答案中前室尺寸存在差异（5.8m×2.2m=12.76㎡ 与 5.0m×2.2m=11.00㎡ 跨越 12㎡ 关键阈值），建议结合 GB 55037-2022 与官方真题复核。',
+        'label': '数据差异已复核',
+        'detail': '原题源背景与答案中合用前室净尺寸存在差异（背景 5.8m×2.2m=12.76m²，原答案 5.0m×2.2m=11.00m²）。依据 GB 55037-2022 §4.3.2(2)、§2.2.8(2) 与 GB 50016-2014(2018) §5.5.28(2)(4)，剪刀楼梯梯段间隔墙应不低于1.00h，合用前室使用面积应不小于12.0m²且短边不小于2.4m：按背景尺寸仅短边不达标，按答案尺寸则面积与短边均不达标。',
     },
     'fire-case|2026|C4-S6': {
         'level': 'verification_pending',
-        'label': '答案口径提示',
-        'detail': '题干询问“应设置哪些消防设施”，原题源参考答案仅列出灭火救援设施（消防车道、登高操作场地、灭火救援窗），自评时建议补充室内外消火栓、火灾自动报警、防排烟及应急照明等系统。',
-    },
-    'fire-case|2022|C2-Q8': {
-        'level': 'verification_pending',
-        'label': '规范附表说明',
-        'detail': '原解析提及 GB 51251-2017 表 4.2.4 防烟分区最大允许面积与长边最大允许长度：净高 ≤3m 为 500㎡/24m；3m＜H≤6m 为 1000㎡/36m；H＞6m 为 2000㎡/60m（不大于自然排烟或有对流条件限值）。',
+        'label': '答案口径提示（已复核）',
+        'detail': '原题源参考答案仅列出灭火救援设施（消防车道、登高操作场地、灭火救援窗，对应 GB 55037-2022 §3.4.3 / §3.4.6 / §2.2.3）。依据现行规范，自评时还应补充：消防水泵接合器（§8.1.12(2)(8)）、地下二层停车数大于10辆汽车库自动灭火系统（§8.1.10；49m住宅未超100m不强制）、加压送风楼梯间顶部常闭式应急排烟窗（§2.2.4）及火灾自动报警系统（§8.3.2，联动防排烟或商业设施超标情形）等。',
     },
     'fire-case|2026|C5-S6': {
         'level': 'verification_pending',
-        'label': '题干与答案差异提示',
-        'detail': '原题源题干与参考答案对缺陷描述存在“灭火器箱破损”与“灭火器筒体有凹坑”差异；依据 GB 55036-2022 §10.0.8，箱体破损属维修项而筒体严重凹坑须报废替换，自评时请注意区分。',
+        'label': '题干与答案差异（已复核）',
+        'detail': '铭牌朝外与挂钩顶面离地不大于1.50m符合 GB 50140-2005 §5.1.3。原题源背景描述为“1具灭火器箱有破损”（应修复或更换箱体，不报废灭火器），参考答案误写为“1具灭火器筒体有凹坑”；依据 GB 55036-2022 §10.0.7~10.0.8（已废止 GB 50444-2008 §5.3.2），仅筒体锈蚀面积不小于1/3且表面有凹坑、或明显变形及机械损伤严重时须强制报废并等效替换。',
     },
+    'fire-case|2023|C6-S1': {
+        'level': 'verification_pending',
+        'label': '分值平衡与规范说明',
+        'detail': '原 2023 年 PDF 大标题误标“每题 25 分共 75 分”，本卷按实际小题分值 24+24+26=74 分与 23 道客观题（46 分）配平为 120 分。另经复核，GB 50261-2017 末端试水 0.94~1.5L/s 放水检测及水力警铃故障分析口径现行有效。',
+    },
+    'fire-case|2022|C1-Q2': {
+        'level': 'verification_pending',
+        'label': '规范口径细化（已复核）',
+        'detail': '原 GB 50116-2013 §11.2.2 强条已被 GB 55036-2022 废止；依据现行 GB 55036-2022 §12.0.16，供电线路与消防联动控制线路应采用燃烧性能不低于 B2 级的耐火铜芯电线电缆，报警总线等传输线路应采用燃烧性能不低于 B2 级的铜芯电线电缆。明敷穿金属管（GB 50116 §11.2.3）与总线短路隔离器不超32点（GB 55036 §12.0.4）仍有效，历史真题答案 BCDE 维持不变。',
+    },
+    'fire-case|2022|C1-Q6': {
+        'level': 'verification_pending',
+        'label': '新旧规范口径提示',
+        'detail': '原 GB 50016 §10.1.5 强条已废止并整合至 GB 55037-2022 §10.1.4 及表 10.1.4；参照 GB 51309-2018 §3.2.4（大于100m民建不小于1.5h，医疗/养老/大于100000m²公建/大于20000m²地下不小于1.0h，其他不小于0.5h），本题涉考5栋高校建筑（最高60m、最大62000m²）均按不小于0.5h核定，答案 BCDE 不变（建议对照官方版表 10.1.4 复核附表细节）。',
+    },
+    'fire-case|2022|C2-Q8': {
+        'level': 'verification_pending',
+        'label': '规范附表说明（已修正算式）',
+        'detail': 'GB 51251-2017 表 4.2.4 与 §4.2.2 现行有效：防烟分区最大允许面积与长边最大允许长度为净高≤3m取500m²/24m，3m＜H≤6m取1000m²/36m，H＞6m取2000m²/60m。另已修正原解析 D 项算式瑕疵（吊顶开孔率20%≤25%，应取吊顶下净高4.5m而非层高5.4m，600mm≥max(4.5m×10%, 500mm)=500mm，结论不变）。',
+    },
+    'fire-case|2022|C2-Q9': {
+        'level': 'verification_pending',
+        'label': '规范已复核（答案有效）',
+        'detail': '原解析误标“部分考点已过期”，实际仅为强条迁移：现行 GB 55036-2022 §11.2.5 仍规定前室/合用前室余压 25Pa~30Pa、防烟楼梯间余压 40Pa~50Pa，§11.2.3 仍规定自然通风独立前室可开启外窗面积不小于2.0m²（合用前室不小于3.0m²），核心数值未变，原答案 BCDE 完全成立。',
+    },
+    'fire-case|2022|C3-Q18': {
+        'level': 'verification_pending',
+        'label': '规范已复核（答案有效）',
+        'detail': '原 GB 50016 §6.2.7 强条已废止；现行 GB 55037-2022 §4.1.4(3) 要求油浸变压器室等设甲级防火门窗，普通通风空调机房与干式变配电室设在不低于2.00h隔墙上的门按 §6.4.3(8) 不低于乙级（地下室变配电室通向走道实务仍采用甲级），C 项甲级门高于底线仍合规；A 项厨房开口按 §4.1.3(2) 与 §6.4.8 核验，原答案 ABCD 不变。',
+    },
+    'fire-case|2022|C4-S5': {
+        'level': 'verification_pending',
+        'label': '规范更新修订',
+        'detail': '现行 GB 55037-2022 §7.1.10(3)(4) 已替代旧规 GB 50016 §6.4.4(3)：取消首层允许设乙级防火门连通的规定，改为在直通室外地面的楼层采用耐火极限不低于2.00h且无开口的防火隔墙分隔，并在楼梯各楼层入口处均设明显标识。已按现行规范修订参考答案与评分要点（要点1、3对应 §7.1.10(2)、§4.1.7(4) 与 §4.1.8(3)）。',
+    },
+    'fire-case|2022|C5-S1': {
+        'level': 'verification_pending',
+        'label': '分值平衡与答案勘误',
+        'detail': '原 2022 年 PDF 卷首误标客观题 21 道，实际收录 23 道（46 分）；主观题按 24+25+25=74 分平衡，使整卷总分保持 120 分。另经复核，原参考答案第⑥条“未设置消火栓按钮”与 GB 50974-2014 §11.0.19 冲突（消火栓按钮不宜作为直接启动消防水泵的开关，仅可作报警信号开关或启动干式消火栓系统快速启闭装置）；本题排查地上一层湿式消火栓未自动启泵，已移除第⑥条计分并按要点①~⑤重配4.0分。',
+    },
+    'fire-case|2022|C6-S1': {
+        'level': 'verification_pending',
+        'label': '分值平衡与规范说明',
+        'detail': '原 2022 年 PDF 卷首误标客观题 21 道，实际收录 23 道（46 分）；主观题按 24+25+25=74 分平衡，使整卷总分保持 120 分。另经复核，依据 GB 55036-2022 §8.0.2（耐超压、密闭、门向疏散方向开启且自行关闭）与 GB 50370-2005 §3.2.5（围护结构及门窗不宜低于0.50h）；原 GB 50370 §3.2.7“净高2/3以上”仅针对七氟丙烷，本题 IG541 错在泄压口未设于外墙且被玻璃罩封堵。',
+    },
+    'fire-case|2021|C6-S3': {
+        'level': 'verification_pending',
+        'label': '规范更新修订',
+        'detail': '现行 GB 55037-2022 §4.2.2(3) 已替代旧规 GB 50016 §3.3.5：丙类厂房内仅允许设置直接服务于生产的办公室、休息室等辅助用房，防火隔墙耐火极限由2.50h调整为不低于2.00h，楼板不低于1.00h，至少设1个独立安全出口；连通门窗耐火性能依 §6.4.3(8) 不应低于乙级（建筑高度大于100m时为甲级）。已按现行口径修订参考答案并移除原卷过期水印评分要点。',
+    },
+}
+
+# 经人工质量审计与规范复核重切的主观题原子评分要点（12 题：总分精确等于 maxScore，步长 0.5 分）
+MANUAL_RUBRIC_OVERRIDES: dict[str, list[tuple[str, float]]] = {
+    'fire-case|2026|C4-S2': [
+        ('（1）地上各层：每层至少划分1个防火分区', 1.5),
+        ('（2）地下一层：至少划分2个防火分区（设备用房1000m²、管理用房500m²）', 1.0),
+        ('（3）地下二层：至少划分1个防火分区（普通车道汽车库1500m²）', 1.5),
+    ],
+    'fire-case|2026|C4-S5': [
+        ('住宅部分与商业服务网点部分的疏散楼梯不能共用', 1.0),
+        ('理由：住宅部分与非住宅部分的安全出口和疏散楼梯应分别独立设置', 1.0),
+        ('问题①：剪刀楼梯梯段之间的防火隔墙耐火极限为0.5h，低于1.00h，不符合要求', 1.0),
+        ('问题②：楼梯间前室与消防电梯前室合用，合用前室短边2.2m小于2.4m，不符合要求（背景5.8m×2.2m=12.76m²，原答案5.0m×2.2m=11.00m²）', 1.0),
+    ],
+    'fire-case|2025|C6-S3': [
+        ('存在的问题：（1）屋顶水箱进水管阀门关闭', 0.5),
+        ('存在的问题：（2）水箱水位在箱体1/2处', 0.5),
+        ('保证措施：（1）设置有效容积满足规范要求的高位消防水箱', 0.5),
+        ('保证措施：（2）高位消防水箱出水管应位于最低水位以下', 0.5),
+        ('保证措施：（3）进水管应设置带有指示启闭装置的阀门，确保处于开启状态', 0.5),
+        ('保证措施：（4）进水管管径应满足8h充满水的要求且不应小于DN32，宜设液位阀或浮球阀', 0.5),
+        ('保证措施：（5）消防控制柜或控制盘应能显示高水位、低水位报警信号及正常水位', 0.5),
+        ('保证措施：（6）显著位置悬挂“消防用水严禁挪用”警示牌；（7）合用水箱时确保消防水量不被占用', 0.5),
+    ],
+    'fire-case|2025|C6-S6': [
+        ('可用喷头类型：（1）采用标准覆盖面积洒水喷头', 0.5),
+        ('可用喷头类型：（2）采用标准响应喷头、特殊响应喷头或快速响应喷头', 0.5),
+        ('可用喷头类型：（3）采用流量系数不小于80的喷头', 0.5),
+        ('可用喷头类型：（4）通透面积占吊顶总面积比例大于70%时，喷头设于吊顶上方，采用直立型喷头', 0.5),
+        ('可用喷头类型：（5）通透面积占吊顶总面积比例不大于70%时，吊顶上方采用直立型喷头，下方采用下垂型喷头', 0.5),
+        ('应考虑的因素：（1）喷头安装方式、覆盖面积、设置场所火灾危险等级、布置形式和障碍物影响', 0.5),
+        ('应考虑的因素：（2）有无吊顶、吊顶类型、障碍物影响及梁的类型、间距和高度', 0.5),
+        ('应考虑的因素：（3）闷顶和技术夹层内的净空高度、配电线路保护、风管保温材料和可燃物情况', 0.5),
+    ],
+    'fire-case|2024|C5-S3': [
+        ('前室与疏散走道之间的压差应为25Pa~30Pa', 1.5),
+        ('原因1：电源电压低、达不到转速或风机故障', 0.5),
+        ('原因2：管道内调节阀门开度不足', 0.5),
+        ('原因3：风管、软连接破损或连接口漏气', 0.5),
+        ('原因4：风管过长或配用的风机风量过小', 0.5),
+        ('原因5：风口开启过多', 0.5),
+    ],
+    'fire-case|2024|C5-S4': [
+        ('原因1：执行器损坏', 1.5),
+        ('原因2：叶片转轴锈死', 1.5),
+        ('原因3：阀体内有异物，卡住叶片', 1.0),
+    ],
+    'fire-case|2023|C5-S5': [
+        ('火灾隐患（1）：外墙保温采用B1级阻燃型聚苯乙烯板不正确，人员密集场所应采用不低于A级保温材料', 1.0),
+        ('火灾隐患（2）：首层防护层厚度10mm不正确，应不小于15mm', 1.0),
+        ('整改（1）：报上级主管人员', 0.5),
+        ('整改（2）：消防安全管理人或部门消防安全责任人组织对报告的火灾隐患进行认定，并对整改情况进行确认', 0.5),
+        ('整改（3）：在火灾隐患整改期间，应采取相应的安全保障措施', 1.0),
+    ],
+    'fire-case|2023|C6-S3': [
+        ('常开阀门：6水流指示器前信号阀，12供水侧信号阀', 1.0),
+        ('常闭阀门：4末端试水装置试水阀，13试水阀，8泡沫液控制阀', 1.0),
+        ('措施（1）：报警阀进出口的控制阀应采用信号阀，不采用信号阀时应设锁定阀位的锁具', 1.0),
+        ('措施（2）：水流指示器前应采用信号阀', 1.0),
+    ],
+    'fire-case|2022|C4-S5': [
+        ('（1）地下采用封闭楼梯间，不正确。理由：室内地面与室外出入口地坪高差大于10m或3层及以上的地下、半地下建筑（室），应采用防烟楼梯间', 1.5),
+        ('（2）地上地下共用楼梯间未做分隔，不正确。理由：按现行GB 55037-2022 §7.1.10(3)(4)，地下与地上楼层的疏散楼梯间应在直通室外地面的楼层采用耐火极限不低于2.00h且无开口的防火隔墙分隔，并在楼梯各楼层入口处均设置明显标识', 1.5),
+        ('（3）消控室、消防水泵房疏散门未直通室外，不正确。理由：应直通室外或安全出口', 1.0),
+    ],
+    'fire-case|2022|C5-S1': [
+        ('①水泵低压压力开关和高位水箱流量开关设定值错误或者存在故障', 1.0),
+        ('②水泵控制柜故障或者设置在手动状态', 0.5),
+        ('③水泵故障或者水泵主电源故障', 0.5),
+        ('④消防水泵控制线路故障', 1.0),
+        ('⑤出水干管低压压力开关和高位水箱流量开关到水泵控制柜之间的线路存在故障', 1.0),
+    ],
+    'fire-case|2022|C5-S3': [
+        ('应选用直立型洒水喷头', 2.0),
+        ('或选用干式下垂型洒水喷头', 2.0),
+    ],
+    'fire-case|2021|C6-S3': [
+        ('（1）丙类厂房内不应设置宿舍，仅允许设置直接服务于生产的办公室、休息室等辅助用房', 1.0),
+        ('（2）应采用耐火极限不低于2.00h的防火隔墙（旧规2.50h）和不低于1.00h的楼板与厂房内其他部位分隔', 1.0),
+        ('（3）应设置至少1个独立的安全出口', 1.0),
+        ('（4）隔墙上需开设连通门、窗时，应采用防火门、防火窗；依GB 55037-2022 §6.4.3(8)，耐火性能不应低于乙级防火门（建筑高度大于100m时为甲级）', 1.0),
+    ],
 }
 
 
@@ -300,9 +428,15 @@ def clean_ocr_text(text: str) -> str:
     s = re.sub(r'【\s*233\s*网校独家解析\s*】\s*', '', s)
     s = re.sub(r'【\s*233\s*网校参考答案\s*】\s*[A-Ea-e,，、\s]*', '', s)
     s = re.sub(r'【\s*解析\s*】\s*[:：]?\s*', '', s)
-    # 修复 OCR 编号 1" -> 1#
-    s = re.sub(r'(\d)"(?=[避展驱楼号、，,。])', r'\1#', s)
-    s = s.replace('GB S0016', 'GB 50016').replace('GBS0016', 'GB 50016')
+    # 修复 OCR 编号 1" -> 1#（保留 "CO2" / "N2" / "119" 等成对引号）
+    s = re.sub(r'(?<!CO)(?<!N)(?<!11)(\d)"(?=[避展驱楼号四一二三、，,。\-~～至）\)]|\s*CO2)', r'\1#', s)
+    s = s.replace('洒水喷头头', '洒水喷头')
+    s = s.replace('警铃声声强', '警铃声强')
+    s = s.replace('喷头与顶板的距不大于', '喷头与顶板的距离不大于')
+    s = s.replace('对整改情况的进行确认', '对整改情况进行确认')
+    s = s.replace('地下、半地下建筑（室）室', '地下、半地下建筑（室）')
+    s = s.replace('不正确（可写）。', '不正确。')
+    s = s.replace('GB S0016', 'GB 50016').replace('2893.25m2：地下', '2893.25m2；地下').replace('GBS0016', 'GB 50016')
     s = s.replace('灯其进行检查', '灯具进行检查')
     s = s.replace('符合标准要的有', '符合标准要求的有')
     s = s.replace('0.20Mpas', '0.20MPa').replace('0.22Mpa', '0.22MPa')
@@ -346,7 +480,8 @@ def clean_ocr_text(text: str) -> str:
 def clean_case_body(text: str) -> str:
     """清理案例背景正文，尽量保留自然段落便于分栏阅读。"""
     s = text.replace('\u3000', ' ').replace('\u2003', ' ').replace('\xa0', ' ')
-    s = re.sub(r'(\d)"(?=[避展驱楼号、，,。])', r'\1#', s)
+    s = re.sub(r'(?<!CO)(?<!N)(?<!11)(\d)"(?=[避展驱楼号四一二三、，,。\-~～至）\)]|\s*CO2)', r'\1#', s)
+    s = s.replace('“乙公司"', '“乙公司”')
     s = s.replace('GB S0016', 'GB 50016')
     s = s.replace('0.20Mpas', '0.20MPa').replace('0.22Mpa', '0.22MPa')
     s = s.replace('窗琨的钢化玻璃窗', '窗框的钢化玻璃窗')
@@ -427,6 +562,7 @@ def parse_options_block(block: str) -> tuple[str, list[dict[str, str]]]:
         start = m.end()
         end = ordered[i + 1].start() if i + 1 < len(ordered) else len(block)
         opt_text = clean_ocr_text(block[start:end]).replace('\n', ' ').strip()
+        opt_text = re.sub(rf'^{m.group(1)}\s*[\.．、]\s*', '', opt_text).strip()
         assert opt_text, f'空选项 {m.group(1)} in {block[:120]}'
         opts.append({'id': m.group(1), 'text': opt_text})
     return clean_stem(stem_raw), opts
@@ -581,8 +717,22 @@ def split_answer_into_points(ans_text: str) -> list[tuple[str, float | None]]:
     return [(c, None) for c in chunks]
 
 
-def build_rubric(ans_text: str, max_score: float) -> list[dict[str, Any]]:
+def build_rubric(ans_text: str, max_score: float, source_key: str | None = None) -> list[dict[str, Any]]:
     """构建 0.5 分步长的评分要点数组，保证总分精确等于 max_score。"""
+    if source_key and source_key in MANUAL_RUBRIC_OVERRIDES:
+        override = MANUAL_RUBRIC_OVERRIDES[source_key]
+        assert abs(sum(sc for _, sc in override) - max_score) < 1e-6, (
+            f'MANUAL_RUBRIC_OVERRIDES 总分不匹配 {source_key}: {sum(sc for _, sc in override)} vs {max_score}'
+        )
+        return [
+            {
+                'id': f'r{idx}',
+                'text': pt_text,
+                'score': float(sc),
+                'keywords': extract_keywords(pt_text),
+            }
+            for idx, (pt_text, sc) in enumerate(override, start=1)
+        ]
     raw_points = split_answer_into_points(ans_text)
     max_items = int(round(max_score * 2))
     while len(raw_points) > max_items:
@@ -618,38 +768,45 @@ def build_rubric(ans_text: str, max_score: float) -> list[dict[str, Any]]:
 
 
 def assign_kp_ids(stem: str, answer_or_opts: str, explanation: str, case_content: str) -> list[int]:
-    """按加权正则匹配 1–3 个最相关专题知识点 (901–916)。"""
-    scored: list[tuple[float, int]] = []
+    """按题内文本优先匹配 1–3 个最相关专题知识点 (901–916)，避免整案例跨系统标签噪音。"""
+    local_scored: list[tuple[float, int]] = []
+    bg_scored: list[tuple[float, int]] = []
     for kp in KNOWLEDGE_POINTS_DEF:
         rx = re.compile(kp['regex'], re.I)
-        w = (
+        q_w = (
             3.0 * len(rx.findall(stem + ' ' + answer_or_opts))
             + 1.5 * len(rx.findall(explanation))
-            + 0.5 * len(rx.findall(case_content))
         )
-        if w > 0:
-            scored.append((w, kp['id']))
-    scored.sort(key=lambda x: (-x[0], x[1]))
-    if not scored:
-        return [914]
-    top_w = scored[0][0]
-    chosen = [scored[0][1]]
-    for w, kid in scored[1:3]:
-        if w >= max(3.0, top_w * 0.4):
-            chosen.append(kid)
-    return chosen
+        bg_w = 0.25 * len(rx.findall(case_content))
+        if q_w > 0:
+            # 仅对题内已命中的考点施加轻微背景加成用于打破平局，防止未提及系统串标
+            local_scored.append((q_w + min(bg_w, 1.0), kp['id']))
+        elif bg_w > 0:
+            bg_scored.append((bg_w, kp['id']))
+    if local_scored:
+        local_scored.sort(key=lambda x: (-x[0], x[1]))
+        top_w = local_scored[0][0]
+        chosen = [local_scored[0][1]]
+        for w, kid in local_scored[1:3]:
+            if w >= max(3.0, top_w * 0.45):
+                chosen.append(kid)
+        return chosen
+    if bg_scored:
+        bg_scored.sort(key=lambda x: (-x[0], x[1]))
+        return [bg_scored[0][1]]
+    return [914]
 
 
 def detect_notice(source_key: str, text_blob: str, year: str, case_no: int, sub_no: int | None) -> dict[str, str] | None:
     if source_key in MANUAL_NOTICES:
-        return MANUAL_NOTICES[source_key]
-    if '该考点已过期' in text_blob or '本考点已过期' in text_blob:
+        return dict(MANUAL_NOTICES[source_key])
+    if '考点已过期' in text_blob:
         return {
             'level': 'verification_pending',
             'label': '规范更新提示',
             'detail': '原题源解析标注该考点已过期或依据旧版规范命制，作答与复盘请以现行 GB 55037-2022 / GB 55036-2022 等通用规范为准。',
         }
-    if '【新规规定】' in text_blob or '新规规定' in text_blob:
+    if '【新规规定】' in text_blob or '新规规定' in text_blob or '【新规】' in text_blob:
         return {
             'level': 'verification_pending',
             'label': '新旧规范口径提示',
@@ -838,7 +995,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
                 source_key = f'fire-case|2026|C{cno}-S{sno}'
                 ref_ans = sub_answers[si]
                 # 2026 案例6 第6问后如混入“（注：”等不影响，保持清洁
-                rubric = build_rubric(ref_ans, sub_scores[si])
+                rubric = build_rubric(ref_ans, sub_scores[si], source_key)
                 notice = detect_notice(source_key, sub_stems[si] + '\n' + ref_ans, '2026', cno, sno)
                 q_obj = {
                     'sourceKey': source_key,
@@ -854,7 +1011,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
                     'correctOptionIds': [],
                     'referenceAnswer': ref_ans,
                     'rubric': rubric,
-                    'explanation': f'参考答案要点（共 {sub_scores[si]:g} 分，按要点 0 / 0.5 / 1 三态自评）：\n{ref_ans}',
+                    'explanation': f'参考答案要点（参考估分 {sub_scores[si]:g} 分，按要点 0 / 0.5 / 1 三态自评）：\n{ref_ans}',
                     'kpIds': assign_kp_ids(sub_stems[si], ref_ans, ref_ans, body),
                 }
                 if notice:
@@ -1229,7 +1386,7 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
                 qno = total_obj + bi * 6 + sno
                 source_key = f'fire-case|{y}|C{cno}-S{sno}'
                 ref_ans = sub_ans_list[si]
-                rubric = build_rubric(ref_ans, sub_scores[si])
+                rubric = build_rubric(ref_ans, sub_scores[si], source_key)
                 notice = detect_notice(source_key, sub_stems[si] + '\n' + ref_ans, y, cno, sno)
                 src_hint = '原卷分值' if score_source == 'official' else '参考估分'
                 q_obj = {
@@ -1336,7 +1493,7 @@ def main() -> int:
 
     pack = {
         'schemaVersion': 1,
-        'exportedAt': '2026-12-05T11:00:00+08:00',
+        'exportedAt': '2026-12-06T08:25:00+08:00',
         'baseline': '2021-2026 真题与 12 张核验原理图',
         'subject': {
             'code': 'fire_case',
@@ -1356,17 +1513,153 @@ def main() -> int:
         'questions': questions,
     }
 
+    def _normalize_text(s: str) -> str:
+        # 1. OCR 编号 #（确保在直引号配对前处理）
+        s = re.sub(r'(?<!CO)(?<!N)(?<!11)(\d)"(?=[避展驱楼号四一二三、，,。\-~～至）\)]|\s*CO2)', r'\1#', s)
+        # 2. 单位统一：m² / m³ / ℃，并去除数字与单位间多余空格
+        s = s.replace('㎡', 'm²').replace('°C', '℃')
+        s = re.sub(r'(\d)m\s+2(?=[。；，、）\)\s/／]|$)', r'\1m²', s)
+        s = re.sub(r'(\d)m\s+3(?=[。；，、）\)\s/／]|$)', r'\1m³', s)
+        s = re.sub(r'(?<=[\d\s/／每])m2(?![0-9A-Za-z])', 'm²', s)
+        s = re.sub(r'(?<=[\d\s/／每])m3(?![0-9A-Za-z])', 'm³', s)
+        s = re.sub(
+            r'(?<=\d)[ \t]+(m²|m³|℃|%|MPa|kPa|Pa|kW|mm|cm|km|min|h|dB|kg|m/s|L/s)(?![A-Za-z])',
+            r'\1',
+            s,
+        )
+        # 3. 乘号统一为 ×（含 5.0mx2.2m / 3mx4mx2m / 60000x1.2 / 1.5m*1.5m / 长 x 宽）
+        for _ in range(3):
+            s = re.sub(r'(\d+(?:\.\d+)?(?:m|mm|cm)?)\s*[xX*]\s*(?=\d)', r'\1×', s)
+        s = re.sub(r'长\s*[xX]\s*宽', '长×宽', s)
+        # 4. 半全角混配括号归一化
+        s = re.sub(r'\(([^()（）]{1,28})）', r'（\1）', s)
+        s = re.sub(r'（([^()（）]{1,28})\)', r'（\1）', s)
+        # 5. 修复未闭合中文引号，并将成对 ASCII 直双引号转为中文引号
+        s = s.replace('“乙公司"', '“乙公司”')
+        s = s.replace('“声光警报器启动/停止"', '“声光警报器启动/停止”')
+        s = s.replace('“故障“指示灯', '“故障”指示灯').replace('”门故障“指示灯', '“门故障”指示灯')
+        s = re.sub(r'和“编号$', '和“编号”', s)
+        s = s.replace('关于该建筑消防控制室的关于该建筑消防控制室的值班管理', '关于该建筑消防控制室的值班管理')
+        s = s.replace('对整改情况的进行确认', '对整改情况进行确认')
+        if s.count('"') % 2 == 0 and '"' in s:
+            _parts = s.split('"')
+            _rebuilt = [_parts[0]]
+            for _pi in range(1, len(_parts)):
+                _rebuilt.append(('“' if _pi % 2 == 1 else '”') + _parts[_pi])
+            s = ''.join(_rebuilt)
+        # 6. 中文字符后的英文逗号/分号/问号归一化
+        s = re.sub(r'(?<=[\u4e00-\u9fff]),\s*(?=（[0-9]+）)', '。', s)
+        s = re.sub(r'(?<=[\u4e00-\u9fff]),', '，', s)
+        s = re.sub(r'(?<=[\u4e00-\u9fff]);', '；', s)
+        s = re.sub(r'(?<=[\u4e00-\u9fff\d）\)])\?', '？', s)
+        return s
+
     for _cm in materials:
-        _cm['content'] = re.sub(r'(\d)m\s+2(?=[。；，、）\)\s]|$)', r'\1m²', _cm['content'])
-        _cm['content'] = re.sub(r'(\d)m\s+3(?=[。；，、）\)\s]|$)', r'\1m³', _cm['content'])
+        _cm['content'] = _normalize_text(_cm['content'])
+
+    _interr_period_re = re.compile(r'(?:如何|哪些|什么|几|多少|是否|为什么|吗)')
+    _imperative_re = re.compile(r'(?:说明|简述|分析|指出|提出|阐述|列出|写出|回答)')
+
     for _q in questions:
-        for _fld in ('stem', 'explanation', 'referenceAnswer'):
-            if isinstance(_q.get(_fld), str):
-                _q[_fld] = re.sub(r'(\d)m\s+2(?=[。；，、）\)\s]|$)', r'\1m²', _q[_fld])
-                _q[_fld] = re.sub(r'(\d)m\s+3(?=[。；，、）\)\s]|$)', r'\1m³', _q[_fld])
-        _exp = _q['explanation'].rstrip()
-        if _exp.endswith(('；', ';')):
-            _q['explanation'] = _exp[:-1] + '。'
+        _sk = _q['sourceKey']
+        # 题干归一化与尾标点补全
+        _st = _normalize_text(_q['stem']).strip()
+        # 统一 2023 C4 题干尾部的官方分值括号格式 `(3分)` -> `（3分）`
+        _st = re.sub(r'\s*[（(]\s*(\d+)\s*分\s*[）)]$', r'（\1分）', _st)
+        if _q['type'] == 'indefinite_choice':
+            if _st.endswith('（ ）'):
+                _st += '。'
+        else:
+            if _st.endswith(('，', ',')):
+                _st = _st[:-1] + '。'
+            elif re.search(r'[\u4e00-\u9fff]$', _st):
+                _st += '。'
+            elif _st.endswith('。'):
+                _last_sent = re.split(r'[？?。；]', _st.rstrip('。'))[-1]
+                if _interr_period_re.search(_last_sent) and not _imperative_re.search(_last_sent):
+                    _st = _st[:-1] + '？'
+        _q['stem'] = _st
+
+        for _opt in _q.get('options', []):
+            _opt['text'] = _normalize_text(_opt['text']).strip()
+
+        if _q['type'] == 'short_answer':
+            _ref = _q['referenceAnswer'].strip()
+            # 去除 2025 年重复题干（Q910084）
+            if _sk == 'fire-case|2025|C6-S6':
+                _ref = re.sub(
+                    r'^地上一层临时展厅可采用的洒水喷头类型有哪些[？?]对喷头布置情况进行检查[，,]应考虑哪些因素[？?]\s*',
+                    '',
+                    _ref,
+                )
+            # 去除 2026 C4-S5 重复前缀“理由：1）不能共用；”
+            if _sk == 'fire-case|2026|C4-S5':
+                _ref = _ref.replace(
+                    '不能共用。理由：1）不能共用；理由：住宅部分与非住宅部分',
+                    '不能共用。理由：住宅部分与非住宅部分',
+                )
+            # 修复 2026 C4-S2（Q910026）原卷断行错位
+            if _sk == 'fire-case|2026|C4-S2':
+                _ref = (
+                    '（1）地上各层：每层至少划分1个防火分区。\n'
+                    '（2）地下一层：至少划分2个防火分区（设备用房1000m²、管理用房500m²）。\n'
+                    '（3）地下二层：至少划分1个防火分区（普通车道汽车库1500m²）。'
+                )
+            # 按现行 GB 55037-2022 §7.1.10(3)(4) 修订 2022 C4-S5（Q910195）
+            if _sk == 'fire-case|2022|C4-S5':
+                _ref = (
+                    '（1）地下采用封闭楼梯间，不正确。理由：室内地面与室外出入口地坪高差大于10m或3层及以上的地下、半地下建筑（室），应采用防烟楼梯间。\n'
+                    '（2）地上地下共用楼梯间未做分隔，不正确。理由：依据现行 GB 55037-2022 §7.1.10(3)(4)，地下楼层与地上楼层的疏散楼梯间，应在直通室外地面的楼层采用耐火极限不低于2.00h且无开口的防火隔墙分隔（旧规 GB 50016 §6.4.4(3) 允许设乙级防火门已取消），并在楼梯的各楼层入口处均设置明显的标识。\n'
+                    '（3）消控室、消防水泵房疏散门未直通室外，不正确。理由：应直通室外或安全出口。'
+                )
+            # 2022 C5-S1（Q910197）第⑥条勘误标注（不计分）
+            if _sk == 'fire-case|2022|C5-S1':
+                assert '⑥未设置消火栓按钮。' in _ref, f'Unexpected Q910197 ref: {_ref}'
+                _ref = _ref.replace(
+                    '⑥未设置消火栓按钮。',
+                    '⑥原题源列“未设置消火栓按钮”【已复核不采信：依 GB 50974-2014 §11.0.19，消火栓按钮不宜直接启动消防水泵】。',
+                )
+            # 按现行 GB 55037-2022 §4.2.2(3) 与 §6.4.3(8) 修订 2021 C6-S3（Q910244）并移除水印
+            if _sk == 'fire-case|2021|C6-S3':
+                _ref = (
+                    '（1）丙类厂房内不应设置宿舍，仅允许设置直接服务于生产的办公室、休息室等辅助用房。\n'
+                    '（2）应采用耐火极限不低于2.00h的防火隔墙（旧规 GB 50016 §3.3.5 为2.50h）和不低于1.00h的楼板与厂房内其他部位分隔。\n'
+                    '（3）应设置至少1个独立的安全出口。\n'
+                    '（4）隔墙上需开设连通门、窗时，应采用防火门、防火窗；依据 GB 55037-2022 §6.4.3(8)，耐火性能不应低于乙级防火门（建筑高度大于100m时为甲级）。'
+                )
+            # 去除 2025 年 14 题前导 `答：`
+            _ref = re.sub(r'^(?:参考)?答案?\s*[:：]\s*', '', _ref).strip()
+            # 剥离参考答案内联分值标注 `(1分)` / `(0.5)`（rubric 已在此前按显式分值切分）
+            _ref = re.sub(r'\s*[（(]\s*(?:\d+(?:\.5)?\s*分|\d+\.5)\s*[）)]\s*', '', _ref)
+            _ref = _normalize_text(_ref).rstrip()
+            if _ref.endswith(('；', ';', '，', ',')):
+                _ref = _ref[:-1] + '。'
+            _q['referenceAnswer'] = _ref
+            _src_hint = '原卷分值' if _q.get('scoreSource') == 'official' else '参考估分'
+            _q['explanation'] = f'参考答案要点（{_src_hint} {_q["maxScore"]:g} 分，按要点 0 / 0.5 / 1 三态自评）：\n{_ref}'
+            for _r in _q['rubric']:
+                _rt = _normalize_text(_r['text']).strip(' ；;，,')
+                _r['text'] = _rt
+                _r['keywords'] = extract_keywords(_rt)
+        else:
+            _exp = _normalize_text(_q['explanation']).rstrip()
+            # Q910139 解析原含两处无配图“如图”引用，改写为自洽文字接线说明
+            if _sk == 'fire-case|2023|C2-Q13':
+                _exp = _exp.replace('（电磁型驱动装置）如图：', '（电磁型驱动装置），其启动控制回路原理如下：')
+                _exp = _exp.replace('如图中的1C+和1C-', '如常见的1C+和1C-端子')
+            # Q910175（2022 C2-Q8）D 项净高算式修正（开孔率 20%≤25% 应取吊顶下净高 4.5m）
+            if _sk == 'fire-case|2022|C2-Q8':
+                assert '600mm＞5.4m×10%' in _exp, f'Unexpected Q910175 exp: {_exp}'
+                _exp = _exp.replace(
+                    '600mm＞5.4m×10%',
+                    '600mm≥max(4.5m×10%, 500mm)=500mm（原解析误用层高5.4m计算，开孔率20%≤25%应取吊顶下净高4.5m，结论不变）',
+                )
+            if _exp.endswith(('；', ';')):
+                _exp = _exp[:-1] + '。'
+            _q['explanation'] = _exp
+
+        if _q.get('notice'):
+            _q['notice']['detail'] = _normalize_text(_q['notice']['detail'])
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)

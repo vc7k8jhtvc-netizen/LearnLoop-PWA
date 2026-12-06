@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-05",
+  "updatedAt": "2026-12-06",
   "subjects": [
     {
       "code": "fire_technical",
@@ -50,7 +50,7 @@
       "shortName": "案例分析",
       "exam": "一级注册消防工程师",
       "file": "data/fire_case.json",
-      "sha": "62915cc469cd",
+      "sha": "cd74ed673125",
       "examConfig": {
         "fullScore": 120,
         "durationSec": 10800,
