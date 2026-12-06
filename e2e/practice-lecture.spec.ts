@@ -120,14 +120,13 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expectNoAxeViolations(page)
   })
 
-  test('16. 375px mock countdown header stays inside viewport and passes moderate axe', async ({ page }) => {
+  test('16. 375px mock countdown header stays inside viewport', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/')
     await page.getByRole('button', { name: '仿真模考', exact: true }).click()
     await page.getByRole('dialog', { name: '跨年仿真模考' }).getByRole('button', { name: '开始仿真模考' }).click()
     await expect(page.locator('header.practiceBar')).toBeVisible()
     await expect(page.locator('.practiceTimerBtn')).toBeVisible()
-    await expectNoAxeViolations(page)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)
   })

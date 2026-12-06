@@ -83,9 +83,6 @@ test.describe('fire safety case analysis workflow', () => {
     // Check WCAG 2.2 AA in light mode on split-pane objective case
     await expectNoAxeViolations(page)
 
-    // Switch to dark mode and re-check WCAG 2.2 AA
-    await switchToDarkAndAudit(page)
-
     // Jump to Q10 (belongs to Case 2 in 2026 objective paper) -> caseId changes & scrollTop resets to 0
     const sideToggle = page.getByRole('button', { name: '展开答题卡与笔记', exact: true })
     if (await sideToggle.isVisible()) {

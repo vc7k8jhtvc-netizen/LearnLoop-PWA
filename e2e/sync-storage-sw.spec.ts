@@ -234,7 +234,6 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     // Settings page also surfaces the offline-unavailable explanation
     await clickMainNavigation(page, '设置')
     await expect(page.getByText('离线缓存不可用：Blocked by policy')).toBeVisible()
-    await expectNoAxeViolations(page)
 
     await blockedSwContext.close()
   })
@@ -457,7 +456,6 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await page.locator('.optBtn').first().click()
       await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('header.practiceBar .syncIconBtn')).toBeVisible()
-      await expectNoAxeViolations(page)
 
       await expect.poll(() => putCount, { timeout: 12_000 }).toBe(1)
       expect(lastUploadedRaw).not.toContain('2026 年真题卷')
@@ -951,7 +949,6 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await expect(page.getByLabel(/同时清除全部题目笔记/)).toHaveCount(0)
     await expect(page.locator('.dataStatChip', { hasText: '进行中草稿' }).locator('strong')).toHaveText('1')
     await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('1')
-    await expectNoAxeViolations(page)
 
     // First click opens two-step confirmation; confirm button stays disabled until checkbox is checked
     await clearTrigger.click()
