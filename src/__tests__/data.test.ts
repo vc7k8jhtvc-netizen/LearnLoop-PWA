@@ -101,7 +101,7 @@ describe('question bank and manifest integrity', () => {
     expect(orphanSummary).toEqual({
       fire_technical: 5,
       fire_comprehensive: 4,
-      fire_case: 13,
+      fire_case: 12,
     })
   })
 

@@ -849,7 +849,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
         }
       }
     }
-    expect(noticeCount).toBe(14)
+    expect(noticeCount).toBe(15)
 
     for (const txt of allTexts) {
       expect(txt).not.toContain('"')
@@ -863,7 +863,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
     expect(pack.questions.find((q) => q.id === 910139)?.explanation).not.toContain('如图')
   })
 
-  it('verifies current fire-code review writebacks across all 14 flagged questions', () => {
+  it('verifies current fire-code review writebacks across all 15 flagged questions', () => {
     const manifest = validateManifest(
       JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'data/manifest.json'), 'utf-8')) as unknown,
     )
@@ -874,7 +874,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
     )
     const byId = new Map(pack.questions.map((q) => [q.id, q]))
     const flagged = pack.questions.filter((q) => q.notice)
-    expect(flagged).toHaveLength(14)
+    expect(flagged).toHaveLength(15)
     for (const q of flagged) {
       const notice = q.notice!
       expect(notice.level).toBe('verification_pending')
@@ -914,6 +914,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
     expect(byId.get(910169)?.notice?.detail).toContain('B2')
     expect(byId.get(910176)?.notice?.label).toContain('已复核')
     expect(byId.get(910029)?.rubric?.[3]?.text).toContain('12.76m²')
+    expect(byId.get(910050)?.notice?.detail).toContain('GB 35181-2025')
   })
 
   it('validates fire_case_lectures.json 62 lectures (901-962) and all 247 question lectureRef anchors', () => {
@@ -941,6 +942,244 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
       const lec = lecMap.get(q.lectureRef!.kpId)
       expect(lec, `Q${q.id} missing target lecture ${q.lectureRef!.kpId}`).toBeDefined()
       expect(lec!.sections.some((s) => s.id === q.lectureRef!.sectionId)).toBe(true)
+    }
+  })
+
+  it('enforces fire_case P0-P3 polish, verbatim parity, clean keywords, and lecture table integrity', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const caseEntry = manifest.subjects.find((s) => s.code === 'fire_case')!
+    const pack = validateSubjectPack(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, caseEntry.file), 'utf-8')),
+      caseEntry,
+    )
+    const lecturePack = validateLecturePack(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, caseEntry.lectureFile!), 'utf-8')),
+      'fire_case',
+    )
+    const byId = new Map(pack.questions.map((q) => [q.id, q]))
+    const cmById = new Map((pack.caseMaterials ?? []).map((cm) => [cm.id, cm]))
+    const kpMap = new Map(pack.knowledgePoints.map((kp) => [kp.id, kp]))
+    const lecMap = new Map(lecturePack.lectures.map((l) => [l.kpId, l]))
+
+    // P0 objective answers & explanation consistency
+    expect(byId.get(910006)?.correctOptionIds.join('')).toBe('ABD')
+    expect(byId.get(910009)?.correctOptionIds.join('')).toBe('BCD')
+    expect(byId.get(910009)?.explanation).toContain('D正确')
+    expect(byId.get(910020)?.correctOptionIds.join('')).toBe('ABE')
+    expect(byId.get(910020)?.explanation).not.toContain('ABD正确')
+    expect(byId.get(910044)?.correctOptionIds.join('')).toBe('BCDE')
+    expect(byId.get(910044)?.explanation).toContain('D选项正确')
+    expect(byId.get(910052)?.correctOptionIds.join('')).toBe('ABCE')
+    expect(byId.get(910144)?.correctOptionIds.join('')).toBe('BD')
+    expect(byId.get(910102)?.correctOptionIds.join('')).toBe('BCD')
+    expect(byId.get(910050)?.correctOptionIds.join('')).toBe('ABDE')
+    expect(byId.get(910050)?.notice?.detail).toContain('GB 35181-2025')
+    expect(byId.get(910011)?.correctOptionIds.join('')).toBe('ABE')
+    expect(byId.get(910011)?.explanation).toContain('故本题选ABE')
+
+    // Linked example parity across 63 linked lecture examples (22 objective)
+    let linkedTotal = 0
+    let linkedObj = 0
+    for (const lec of lecturePack.lectures) {
+      for (const sec of lec.sections) {
+        for (const blk of sec.blocks) {
+          if (blk.kind !== 'example' || blk.linkedQuestionId == null) continue
+          linkedTotal += 1
+          const linkedQ = byId.get(blk.linkedQuestionId)
+          expect(linkedQ, `Missing linked question Q${blk.linkedQuestionId}`).toBeDefined()
+          if (linkedQ!.type === 'indefinite_choice') {
+            linkedObj += 1
+            const ansMatch = blk.text.match(/【答案】\s*([A-E]+)/)
+            expect(ansMatch, `KP${lec.kpId} Q${linkedQ!.id} missing 【答案】`).toBeTruthy()
+            expect(ansMatch![1].split('').sort().join('')).toBe([...linkedQ!.correctOptionIds].sort().join(''))
+          }
+        }
+      }
+    }
+    expect(linkedTotal).toBe(63)
+    expect(linkedObj).toBe(22)
+    const kp956Linked = lecMap
+      .get(956)!
+      .sections.flatMap((s) => s.blocks)
+      .find((b) => b.linkedQuestionId === 910102)
+    expect(kp956Linked?.text).toContain('【答案】BCD')
+
+    // P0 case backgrounds, options, & subjective completeness
+    const c2026c3 = cmById.get('2026-C3')?.content ?? ''
+    expect(c2026c3).not.toContain('透风')
+    expect(c2026c3.endsWith('未开启。')).toBe(true)
+    expect(cmById.get('2026-C5')?.content).not.toContain('一至八层')
+
+    const q17OptB = byId.get(910017)?.options?.find((o) => o.id === 'B')?.text ?? ''
+    const q17OptC = byId.get(910017)?.options?.find((o) => o.id === 'C')?.text ?? ''
+    expect(q17OptB.length).toBeGreaterThan(0)
+    expect(q17OptC.length).toBeGreaterThan(0)
+    expect(q17OptB.includes(q17OptC)).toBe(false)
+    expect(q17OptC.includes(q17OptB)).toBe(false)
+
+    expect(byId.get(910032)?.referenceAnswer).toContain('处理：')
+    expect(byId.get(910121)?.referenceAnswer).toContain('功能：')
+    expect(byId.get(910039)?.referenceAnswer).toContain('PVC-C')
+    expect(byId.get(910039)?.referenceAnswer).toContain('粘接')
+    expect(byId.get(910027)?.rubric).toHaveLength(2)
+    expect(byId.get(910027)?.rubric?.every((r) => r.text.includes('住宅部分'))).toBe(true)
+    expect(byId.get(910175)?.explanation).toContain('| --- |')
+    for (const seq of ['（1）', '（2）', '（3）', '（4）', '（5）', '（6）']) {
+      expect(byId.get(910042)?.referenceAnswer).toContain(seq)
+    }
+    expect(byId.get(910033)?.explanation).not.toContain('风机风机')
+    expect(byId.get(910033)?.referenceAnswer).not.toContain('风机风机')
+    expect(byId.get(910031)?.stem).toContain('建筑消防设施检测技术规范')
+
+    // P1 rubric keywords & primary KP routing
+    const genericJudgments = new Set([
+      '不符合要求',
+      '符合要求',
+      '不正确',
+      '正确',
+      '不合理',
+      '合理',
+      '错误',
+      '存在问题',
+      '满足要求',
+      '不满足要求',
+    ])
+    for (const q of pack.questions) {
+      for (const r of q.rubric ?? []) {
+        const kws = r.keywords ?? []
+        expect(kws.length, `Q${q.id} ${r.id} empty keywords`).toBeGreaterThan(0)
+        for (const kw of kws) {
+          expect(kw.trim().length, `Q${q.id} ${r.id} blank keyword`).toBeGreaterThan(0)
+          expect(kw, `Q${q.id} ${r.id} edge particle keyword: ${kw}`).not.toMatch(/^[以是而被等]|[以是而被等]$/)
+          expect(kw, `Q${q.id} ${r.id} broken slice keyword: ${kw}`).not.toMatch(
+            /(?:^[的了和或及与]|(?:的和|和寒|中观|及消|或值)$)/,
+          )
+        }
+        const strippedCore = r.text.replace(/^[（(]?\d+[）).、\s]*/, '').replace(/[，。；：、（）()\s]/g, '')
+        if (strippedCore.length > 6) {
+          expect(
+            kws.some((kw) => !genericJudgments.has(kw)),
+            `Q${q.id} ${r.id} only generic keywords: ${kws.join(',')}`,
+          ).toBe(true)
+        }
+      }
+      const refSec = lecMap.get(q.lectureRef!.kpId)?.sections.find((s) => s.id === q.lectureRef!.sectionId)
+      expect(q.lectureRef!.sectionTitle, `Q${q.id} stale sectionTitle`).toBe(refSec?.title)
+    }
+
+    for (const [qid, expectedKp] of [
+      [910109, 902],
+      [910156, 901],
+      [910112, 912],
+      [910145, 954],
+      [910242, 914],
+      [910050, 961],
+      [910002, 905],
+    ] as const) {
+      expect(byId.get(qid)?.kpIds[0], `Q${qid} primary KP mismatch`).toBe(expectedKp)
+    }
+
+    // P1/P2 image alts, case titles, & zero OCR/page-no artifacts
+    const c2026c2Alt = cmById.get('2026-C2')?.imageAltTexts?.[0] ?? ''
+    expect(c2026c2Alt).toContain('1#至4#七氟丙烷瓶组')
+    expect(c2026c2Alt).toContain('1#至5#氮气启动瓶')
+    const c2026c6Alt = cmById.get('2026-C6')?.imageAltTexts?.[0] ?? ''
+    expect(c2026c6Alt).toContain('1F至4F')
+    expect(c2026c6Alt).toContain('编号1至6')
+    expect(cmById.get('2024-C6')?.imageAltTexts?.[0]).toContain('编号1至7')
+    expect(cmById.get('2023-C6')?.imageAltTexts?.[0]).toContain('编号1至14')
+
+    for (const cm of pack.caseMaterials ?? []) {
+      expect(cm.title, `Bad case title ${cm.id}`).toMatch(/^案例[一二三四五六]（(?:客观不定项|主观简答)）· /)
+      expect(cm.title, `Truncated case title ${cm.id}`).not.toMatch(/月投入|工并|09年/)
+    }
+
+    const ocrTypoRe = new RegExp(
+      [
+        '10\\.01x',
+        '3\\.01x',
+        '1\\.01x',
+        'Bj级',
+        '机械接风口',
+        '改度报警',
+        '内部的点亮',
+        '应包通信',
+        '风机风机',
+        '实体层墙',
+        '(?<!疏)散走道',
+        'I 部',
+        '避难所',
+        '9日 4日',
+        '驱动装置\\.其管道',
+        'GB/T50720',
+        '建筑防烟排烟系统检测技术规范',
+        '2388',
+        '\\d+\\s*平(?=[，。；,\\s]|$)',
+        '(?<![A-Za-z])\\d+S(?![A-Za-z0-9])',
+        '(?:Kg|KG)(?![A-Za-z])',
+        '[ｍ１査〇~]',
+      ].join('|'),
+    )
+    const allTexts: string[] = []
+    for (const cm of pack.caseMaterials ?? []) {
+      allTexts.push(cm.title, cm.content, ...(cm.imageAltTexts ?? []))
+    }
+    for (const q of pack.questions) {
+      allTexts.push(q.stem, q.explanation)
+      if (q.referenceAnswer) allTexts.push(q.referenceAnswer)
+      for (const opt of q.options ?? []) allTexts.push(opt.text)
+      for (const r of q.rubric ?? []) allTexts.push(r.text)
+      if (q.notice) allTexts.push(q.notice.label, q.notice.detail)
+      for (const field of [q.stem, q.explanation, q.referenceAnswer ?? '']) {
+        expect(field, `ASCII colon in Q${q.id}`).not.toMatch(/(?<=[\u4e00-\u9fff]):/)
+      }
+    }
+    for (const txt of allTexts) {
+      expect(txt).not.toMatch(/[。！？]\d{1,3}$/)
+      expect(txt).not.toMatch(/(?:^|\n)(?:问题|【问题】)\s*$/)
+      expect(txt).not.toMatch(ocrTypoRe)
+    }
+
+    // Lecture table, title, & formula integrity
+    const tbl917 = lecMap.get(917)?.sections.find((s) => s.id === 's4')?.blocks[1]
+    expect(tbl917?.kind).toBe('table')
+    expect(tbl917?.table?.rows).toHaveLength(15)
+    const tbl917Json = JSON.stringify(tbl917?.table)
+    for (const val of ['4000', '3000', '8000', '6000', '500', '1000']) {
+      expect(tbl917Json).toContain(val)
+    }
+
+    for (const [kpId, secId, blkIdx] of [
+      [903, 's1', 3],
+      [907, 's5', 0],
+      [915, 's2', 4],
+      [951, 's3', 13],
+    ] as const) {
+      const blk = lecMap.get(kpId)?.sections.find((s) => s.id === secId)?.blocks[blkIdx]
+      expect(blk?.kind).toBe('table')
+      expect(blk?.table?.rows[0].isHeader).toBeFalsy()
+    }
+    expect(lecMap.get(930)?.sections.find((s) => s.id === 's2')?.blocks[1]?.table?.keyValue).toBe(true)
+
+    const kp946Json = JSON.stringify(lecMap.get(946))
+    expect(kp946Json).toContain('L1=Ak·v·N1')
+    expect(kp946Json).toContain('0.6(Al/Ag+1)')
+    expect(JSON.stringify(lecMap.get(947))).toContain("Hq=1.6+0.1H'")
+
+    for (const lec of lecturePack.lectures) {
+      expect(lec.title).toBe(kpMap.get(lec.kpId)?.title)
+      expect(lec.title).not.toMatch(/^[一二三四五六七八九十]+、/)
+      expect(JSON.stringify(lec)).not.toMatch(/[\d\s/／每或]m[23](?![0-9A-Za-z])|Mpa|30S|ｍ|井水井水|设置设置/)
+      for (const sec of lec.sections) {
+        for (const blk of sec.blocks) {
+          if (blk.kind !== 'table' || !blk.table) continue
+          for (const row of blk.table.rows) {
+            for (const cell of row.cells) {
+              expect(cell.text).not.toMatch(/\d{7,}|不限[不限\d]|(?:一级|二级|三级|四级){2}/)
+            }
+          }
+        }
+      }
     }
   })
 })

@@ -127,13 +127,26 @@ def restore_heading_space(text: str) -> str:
     )
 
 
+def normalize_lecture_title(title: str) -> str:
+    """统一第25–62讲标题风格，剥离讲次编号后的冗余章节中文序数前缀。"""
+    t = restore_heading_space(title.strip())
+    t = re.sub(r"^(第\d{1,2}讲\s+)[一二三四五六七八九十]+、", r"\1", t)
+    t = t.replace("、三、法律责任", "与法律责任")
+    return t
+
+
 def normalize_prose_text(text: str) -> str:
     if not text:
         return ""
     s = text.replace("\r\n", "\n").replace("\r", "\n")
-    s = s.replace("㎡", "m²").replace("°C", "℃").replace("％", "%").replace("／", "/")
+    s = s.replace("㎡", "m²").replace("°C", "℃").replace("％", "%").replace("／", "/").replace("ｍ", "m")
+    s = re.sub(r"(?<=[\d/／（(\s·或及与和、])m2(?![0-9A-Za-z])", "m²", s)
+    s = re.sub(r"(?<=[\d/／（(\s·或及与和、])m3(?![0-9A-Za-z])", "m³", s)
     s = re.sub(r"(?<=\d)\s*m[²2](?![0-9A-Za-z])", "m²", s)
     s = re.sub(r"(?<=\d)\s*m[³3](?![0-9A-Za-z])", "m³", s)
+    s = re.sub(r"P/Mpa\b", "P/MPa", s)
+    s = re.sub(r"(?<![A-Za-z])Mpa(?![A-Za-z])", "MPa", s)
+    s = re.sub(r"(?<![A-Za-z])(\d+(?:\.\d+)?)S(?![A-Za-z0-9])", r"\1s", s)
     s = re.sub(r"(?<=[\u4e00-\u9fff，。；：、（）《》【】])[ \t]+(?=[\u4e00-\u9fff，。；：、（）《》【】])", "", s)
     s = re.sub(r"[ \t]{2,}", " ", s)
     return restore_heading_space(s.strip())
@@ -303,12 +316,15 @@ def finalize_table_data(rows: list[dict[str, Any]], total_cols: int, caption: st
                     r["cells"][0]["isHeader"] = True
     else:
         header_rows = 1
-        if len(rows) > 2 and any(int(c.get("colSpan", 1)) > 1 for c in rows[0]["cells"]):
+        if total_cols == 1:
+            # 单列条目表不强制把第 0 项标作列头
+            header_rows = 0
+        elif len(rows) > 2 and any(int(c.get("colSpan", 1)) > 1 for c in rows[0]["cells"]):
             max_row0_span = max(int(c.get("rowSpan", 1)) for c in rows[0]["cells"])
             if max_row0_span <= min(3, len(rows) - 1):
                 header_rows = max(1, max_row0_span)
         changed = True
-        while changed and header_rows < len(rows):
+        while changed and 0 < header_rows < len(rows):
             changed = False
             for ri in range(header_rows):
                 for c in rows[ri]["cells"]:
@@ -796,7 +812,7 @@ def extract_lectures_structure(pages_data: list[dict[str, Any]]) -> list[dict[st
                 "kpId": kp_id,
                 "code": f"fire_case.lecture2026.lesson{lesson_no:03d}",
                 "lessonNo": lesson_no,
-                "title": txt,
+                "title": normalize_lecture_title(txt),
                 "chapter": get_lecture_chapter(lesson_no),
                 "pageStart": pno,
                 "pageEnd": pno,
@@ -1215,20 +1231,318 @@ def write_text_atomic_lf(target: Path, content: str) -> None:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def build_clean_kp917_table_251() -> dict[str, Any]:
+    """重建表 2-5-1（厂房层数与每个防火分区最大允许建筑面积，15×7 标准矩形网格）。"""
+    rows = [
+        {
+            "isHeader": True,
+            "cells": [
+                {"text": "火灾危险性类别", "rowSpan": 2, "isHeader": True},
+                {"text": "厂房的耐火等级", "rowSpan": 2, "isHeader": True},
+                {"text": "最多允许层数", "rowSpan": 2, "isHeader": True},
+                {"text": "每个防火分区的最大允许建筑面积/m²", "colSpan": 4, "isHeader": True},
+            ],
+        },
+        {
+            "isHeader": True,
+            "cells": [
+                {"text": "单层", "isHeader": True},
+                {"text": "多层", "isHeader": True},
+                {"text": "高层", "isHeader": True},
+                {"text": "地下或半地下", "isHeader": True},
+            ],
+        },
+        {
+            "cells": [
+                {"text": "甲", "rowSpan": 2},
+                {"text": "一级"},
+                {"text": "宜采用单层", "rowSpan": 2},
+                {"text": "4000"},
+                {"text": "3000"},
+                {"text": "--"},
+                {"text": "--"},
+            ]
+        },
+        {"cells": [{"text": "二级"}, {"text": "3000"}, {"text": "2000"}, {"text": "--"}, {"text": "--"}]},
+        {
+            "cells": [
+                {"text": "乙", "rowSpan": 2},
+                {"text": "一级"},
+                {"text": "不限"},
+                {"text": "5000"},
+                {"text": "4000"},
+                {"text": "2000"},
+                {"text": "--"},
+            ]
+        },
+        {"cells": [{"text": "二级"}, {"text": "6"}, {"text": "4000"}, {"text": "3000"}, {"text": "1500"}, {"text": "--"}]},
+        {
+            "cells": [
+                {"text": "丙", "rowSpan": 3},
+                {"text": "一级"},
+                {"text": "不限"},
+                {"text": "不限"},
+                {"text": "6000"},
+                {"text": "3000"},
+                {"text": "500"},
+            ]
+        },
+        {"cells": [{"text": "二级"}, {"text": "不限"}, {"text": "8000"}, {"text": "4000"}, {"text": "2000"}, {"text": "--"}]},
+        {"cells": [{"text": "三级"}, {"text": "2"}, {"text": "3000"}, {"text": "2000"}, {"text": "--"}, {"text": "--"}]},
+        {
+            "cells": [
+                {"text": "丁", "rowSpan": 3},
+                {"text": "一、二级"},
+                {"text": "不限"},
+                {"text": "不限"},
+                {"text": "不限"},
+                {"text": "4000"},
+                {"text": "1000"},
+            ]
+        },
+        {"cells": [{"text": "三级"}, {"text": "3"}, {"text": "4000"}, {"text": "2000"}, {"text": "--"}, {"text": "--"}]},
+        {"cells": [{"text": "四级"}, {"text": "1"}, {"text": "1000"}, {"text": "--"}, {"text": "--"}, {"text": "--"}]},
+        {
+            "cells": [
+                {"text": "戊", "rowSpan": 3},
+                {"text": "一、二级"},
+                {"text": "不限"},
+                {"text": "不限"},
+                {"text": "不限"},
+                {"text": "6000"},
+                {"text": "1000"},
+            ]
+        },
+        {"cells": [{"text": "三级"}, {"text": "3"}, {"text": "5000"}, {"text": "3000"}, {"text": "--"}, {"text": "--"}]},
+        {"cells": [{"text": "四级"}, {"text": "1"}, {"text": "1500"}, {"text": "--"}, {"text": "--"}, {"text": "--"}]},
+    ]
+    return {
+        "rows": rows,
+        "caption": "表2-5-1 厂房的层数和每个防火分区的最大允许建筑面积",
+    }
+
+
+def polish_lecture_and_case(
+    lecture_pack: dict[str, Any],
+    case_pack: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """对讲义包与重映射后的案例题库执行全量结构、表格、公式、标题与主考点精修（幂等）。"""
+    lectures = lecture_pack["lectures"]
+    lec_by_kp = {lec["kpId"]: lec for lec in lectures}
+
+    # 1. 讲义标题规范化 + 块级精修
+    for lec in lectures:
+        lec["title"] = normalize_lecture_title(lec["title"])
+        kp_id = lec["kpId"]
+        for sec in lec["sections"]:
+            for blk in sec["blocks"]:
+                kind = blk.get("kind")
+                txt = blk.get("text", "")
+
+                # KP917 表2-5-1 彻底重构
+                if (
+                    kp_id == 917
+                    and kind == "table"
+                    and blk.get("table")
+                    and (blk["table"].get("caption") or "").startswith("表2-5-1")
+                ):
+                    rebuilt = build_clean_kp917_table_251()
+                    blk["table"] = rebuilt
+                    blk["text"] = TBL.build_markdown_fallback(rebuilt)
+                    continue
+
+                # KP929 消防给水管道选材表清洗
+                if (
+                    kp_id == 929
+                    and kind == "table"
+                    and blk.get("table")
+                    and "球墨铸铁管" in txt
+                    and "系统工作压力" in txt
+                ):
+                    for row in blk["table"]["rows"]:
+                        for cell in row["cells"]:
+                            ct = normalize_prose_text(cell["text"])
+                            ct = ct.replace("球墨铸铁管钢丝网骨架塑料复合管", "球墨铸铁管、钢丝网骨架塑料复合管")
+                            ct = ct.replace(
+                                "钢丝网骨架塑料复合管加厚钢管无缝钢管",
+                                "钢丝网骨架塑料复合管、加厚钢管、无缝钢管",
+                            )
+                            ct = ct.replace("热浸锌加厚钢管热浸锌无缝钢管", "热浸锌加厚钢管、热浸锌无缝钢管")
+                            cell["text"] = ct
+                    blk["text"] = TBL.build_markdown_fallback(blk["table"])
+                    continue
+
+                # KP946 机械加压送风量公式与系数表修复
+                if kp_id == 946 and sec["id"] == "s2":
+                    if "门开启时，达到规定风速值所需的送风量" in txt:
+                        blk["text"] = (
+                            "（2）门开启时，达到规定风速值所需的送风量应按下式计算："
+                            "L1=Ak·v·N1。式中：Ak—一层内开启门的截面面积（m²）；"
+                            "v—门洞断面风速（m/s）；Al—楼梯间疏散门的总面积（m²）；Ag—前室疏散门的总面积（m²）。"
+                        )
+                        continue
+                    if "设计疏散门开启的楼层数量" in txt:
+                        blk["text"] = (
+                            "N1—设计疏散门开启的楼层数量；楼梯间：采用常开风口，"
+                            "当地上楼梯间为24m以下时，设计2层内的疏散门开启，取N1=2；"
+                            "当地上楼梯间为24m及以上时，设计3层内的疏散门开启，取N1=3；"
+                            "当为地下楼梯间时，设计1层内的疏散门开启，取N1=1。"
+                        )
+                        continue
+                    if kind == "table" and blk.get("table") and "自然通风" in txt:
+                        for row in blk["table"]["rows"]:
+                            for cell in row["cells"]:
+                                if "0.6" in cell["text"] and "A" in cell["text"]:
+                                    cell["text"] = "0.6(Al/Ag+1)"
+                        blk["text"] = TBL.build_markdown_fallback(blk["table"])
+                        continue
+
+                # KP947 最小清晰高度公式修复
+                if kp_id == 947 and "最小清晰高度应按下式计算" in txt:
+                    blk["text"] = (
+                        "（1）走道、室内空间净高不大于3m的区域，其最小清晰高度不宜小于其净高的1/2，"
+                        "其他区域的最小清晰高度应按下式计算：Hq=1.6+0.1H'；"
+                        "式中：Hq—最小清晰高度（m）；H'—对于单层空间，取排烟空间的建筑净高度（m）；"
+                        "对于多层空间，取最高疏散楼层的层高（m）。"
+                    )
+                    continue
+
+                # KP929 / KP944 叠词修复
+                if kp_id == 929 and "井水井水" in txt:
+                    txt = txt.replace("井水井水作为消防水源", "井水作为消防水源")
+                if kp_id == 944 and "设置设置" in txt:
+                    txt = txt.replace("1.出口标志灯的设置设置在出入口", "1.出口标志灯的设置：设置在出入口")
+
+                # KP956 Q910102 例题答案与题库一致
+                if kp_id == 956 and kind == "example" and blk.get("linkedQuestionId") == 910102:
+                    txt = re.sub(r"【答案】\s*CD\b", "【答案】BCD", txt)
+
+                blk["text"] = normalize_prose_text(txt)
+
+                # 结构化表格统一清洗（含单列清单表去除假表头、KP930 keyValue、单元格单位归一）
+                if kind == "table" and blk.get("table"):
+                    tbl = blk["table"]
+                    if tbl.get("caption"):
+                        tbl["caption"] = normalize_prose_text(tbl["caption"])
+                    rows = tbl.get("rows", [])
+                    for row in rows:
+                        for cell in row["cells"]:
+                            cell["text"] = normalize_prose_text(cell["text"])
+                    is_single_col = all(
+                        len(r["cells"]) == 1 and int(r["cells"][0].get("colSpan", 1)) == 1 for r in rows
+                    )
+                    if is_single_col and not tbl.get("keyValue") and rows:
+                        rows[0].pop("isHeader", None)
+                        rows[0]["cells"][0].pop("isHeader", None)
+                    if kp_id == 930 and len(rows) == 1 and len(rows[0]["cells"]) == 2:
+                        tbl["keyValue"] = True
+                        rows[0].pop("isHeader", None)
+                        rows[0]["cells"][0]["isHeader"] = True
+                    assert verify_structured_table_invariants(tbl), f"表格不变量校验失败: KP{kp_id} {sec['id']}"
+
+    # 2. 同步 case_pack.knowledgePoints 标题与讲义一致
+    for kp in case_pack.get("knowledgePoints", []):
+        lec = lec_by_kp.get(kp["id"])
+        if lec:
+            kp["title"] = lec["title"]
+
+    # 3. 修正主考点（kpIds[0]）与 topic lectureRef，同时保证全部 verbatim 双向关联合法
+    kp_overrides: dict[int, tuple[list[int], dict[str, Any] | None]] = {
+        910109: ([902, 901], None),
+        910156: ([901, 902, 923], None),
+        910112: ([912, 911], None),
+        910145: ([954, 955], None),
+        910242: ([914, 917, 901], None),
+        910050: (
+            [961, 962],
+            {
+                "kpId": 961,
+                "page": 288,
+                "sectionId": "s1",
+                "sectionTitle": "一、大型商业综合体防火安全管理",
+                "matchType": "topic",
+            },
+        ),
+        910002: (
+            [905, 911],
+            {
+                "kpId": 911,
+                "page": 64,
+                "sectionId": "s5",
+                "sectionTitle": "二、医疗建筑的避难间",
+                "matchType": "topic",
+            },
+        ),
+    }
+
+    q_by_id = {q["id"]: q for q in case_pack["questions"]}
+    for qid, (new_kps, new_ref) in kp_overrides.items():
+        q = q_by_id.get(qid)
+        if not q:
+            continue
+        q["kpIds"] = list(new_kps)
+        if new_ref is not None:
+            q["lectureRef"] = dict(new_ref)
+        elif q.get("lectureRef") and q["lectureRef"]["kpId"] not in q["kpIds"]:
+            q["kpIds"].append(q["lectureRef"]["kpId"])
+
+    # 4. 校验全部 63 条 verbatim 例题在客观题上答案 100% 一致
+    for lec in lectures:
+        for sec in lec["sections"]:
+            for blk in sec["blocks"]:
+                qid = blk.get("linkedQuestionId")
+                if qid is None:
+                    continue
+                q = q_by_id[qid]
+                if q["type"] == "indefinite_choice":
+                    m = re.search(r"(?:【(?:参考)?答案】|答案[：:])\s*([A-E]{1,5})", blk["text"])
+                    assert m, f"讲义例题缺少答案标记: KP{lec['kpId']} Q{qid}"
+                    lec_ans = "".join(sorted(set(m.group(1))))
+                    pack_ans = "".join(sorted(q["correctOptionIds"]))
+                    assert lec_ans == pack_ans, (
+                        f"verbatim 答案不一致 Q{qid} (KP{lec['kpId']}): pack={pack_ans} vs lec={lec_ans}"
+                    )
+
+    return lecture_pack, case_pack
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="抽取 2026 《消防安全案例分析》离线讲义并重映射题库考点")
-    parser.add_argument("--pdf", type=Path, required=True, help="2026 案例分析教材精讲班 PDF 路径")
+    parser = argparse.ArgumentParser(description="抽取或精修 2026 《消防安全案例分析》离线讲义并重映射题库考点")
+    parser.add_argument("--polish-existing", action="store_true", help="原地精修已有讲义包与案例题库（无需原始 PDF）")
+    parser.add_argument("--pdf", type=Path, default=None, help="2026 案例分析教材精讲班 PDF 路径")
     parser.add_argument("--case-json", type=Path, default=Path("public/data/fire_case.json"))
     parser.add_argument("--output-lectures", type=Path, default=Path("public/data/fire_case_lectures.json"))
     parser.add_argument("--cache", type=Path, default=None, help="可选页级抽取缓存 JSON 路径")
     parser.add_argument("--dry-run", action="store_true", help="仅统计与校验，不回写文件")
     args = parser.parse_args()
 
-    if not args.pdf.is_file() and not (args.cache and args.cache.is_file()):
-        print(f"[ERROR] 未找到 PDF 文件: {args.pdf}", file=sys.stderr)
-        return 1
     if not args.case_json.is_file():
         print(f"[ERROR] 未找到案例题库文件: {args.case_json}", file=sys.stderr)
+        return 1
+
+    if args.polish_existing:
+        if not args.output_lectures.is_file():
+            print(f"[ERROR] 未找到讲义包文件: {args.output_lectures}", file=sys.stderr)
+            return 1
+        lecture_pack = json.loads(args.output_lectures.read_text(encoding="utf-8"))
+        case_pack = json.loads(args.case_json.read_text(encoding="utf-8"))
+        polish_lecture_and_case(lecture_pack, case_pack)
+        lectures = lecture_pack["lectures"]
+        table_count = sum(1 for l in lectures for s in l["sections"] for b in s["blocks"] if b["kind"] == "table")
+        example_count = sum(1 for l in lectures for s in l["sections"] for b in s["blocks"] if b["kind"] == "example")
+        used_kp_ids = {kp_id for q in case_pack["questions"] if not q.get("isolated") for kp_id in q["kpIds"]}
+        zero_kps = [l["title"] for l in lectures if l["kpId"] not in used_kp_ids]
+        print(
+            f"polish: lectures={len(lectures)} tables={table_count} examples={example_count} "
+            f"zero_kps={len(zero_kps)}"
+        )
+        if not args.dry_run:
+            write_text_atomic_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
+            write_text_atomic_lf(args.case_json, json.dumps(case_pack, ensure_ascii=False, indent=2) + "\n")
+        return 0
+
+    if not args.pdf or (not args.pdf.is_file() and not (args.cache and args.cache.is_file())):
+        print(f"[ERROR] 未找到 PDF 文件: {args.pdf}", file=sys.stderr)
         return 1
 
     pages_data = extract_pdf_pages_cached(args.pdf, args.cache)
@@ -1242,6 +1556,14 @@ def main() -> int:
     case_pack = json.loads(args.case_json.read_text(encoding="utf-8"))
     remapped_case, summary = remap_questions_and_link_examples(case_pack, lectures)
 
+    lecture_pack = {
+        "schemaVersion": 1,
+        "subjectCode": "fire_case",
+        "sourceTitle": SOURCE_TITLE,
+        "lectures": lectures,
+    }
+    polish_lecture_and_case(lecture_pack, remapped_case)
+
     table_count = sum(1 for l in lectures for s in l["sections"] for b in s["blocks"] if b["kind"] == "table")
     example_count = sum(1 for l in lectures for s in l["sections"] for b in s["blocks"] if b["kind"] == "example")
 
@@ -1249,15 +1571,8 @@ def main() -> int:
     zero_kps = [l["title"] for l in lectures if l["kpId"] not in used_kp_ids]
 
     print(f"lectures={summary['lectures']} tables={table_count} examples={example_count}")
-    print(f"verbatim={summary['verbatim_links']} topic={summary['topic_links']} orphan_kps={summary['orphan_kps']}")
+    print(f"verbatim={summary['verbatim_links']} topic={summary['topic_links']} orphan_kps={len(zero_kps)}")
     print("zero_question_kps:", zero_kps)
-
-    lecture_pack = {
-        "schemaVersion": 1,
-        "subjectCode": "fire_case",
-        "sourceTitle": SOURCE_TITLE,
-        "lectures": lectures,
-    }
 
     if not args.dry_run:
         write_text_atomic_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")

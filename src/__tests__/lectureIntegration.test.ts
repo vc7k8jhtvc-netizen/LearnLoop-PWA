@@ -214,11 +214,11 @@ describe('lecture integration helpers', () => {
     expect(res.visibleBlocks.map((b) => b.blk.text)).toEqual(['| 丙类厂房 | 12m |'])
   })
 
-  it('verifies all 9 zero-question offline lecture KPs exist in lecture packs with valid pageStart', () => {
+  it('verifies all zero-question offline lecture KPs exist in lecture packs with valid pageStart', () => {
     for (const [code, expectedZeroCount] of [
       ['fire_technical', 5],
       ['fire_comprehensive', 4],
-      ['fire_case', 13],
+      ['fire_case', 12],
     ] as const) {
       const pack = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, `public/data/${code}.json`), 'utf-8')) as SubjectPack
       const lecPack = JSON.parse(
