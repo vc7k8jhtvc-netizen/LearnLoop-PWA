@@ -1,14 +1,19 @@
 import { useMemo, useRef, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from '../lib/prompt'
-import { isSettledItemAnswered, isSettledItemPending } from '../lib/scoring'
 import { buildDisplayedOptions } from '../lib/shuffle'
-import { buildHistoryDiagnostics, type PartBreakdownEntry, type WeakKpEntry } from '../lib/historyDiagnostics'
+import {
+  buildHistoryDiagnostics,
+  buildHistorySummary,
+  type PartBreakdownEntry,
+  type WeakKpEntry,
+} from '../lib/historyDiagnostics'
 import { formatDurationHuman } from '../lib/stats'
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
 import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
+import { HistorySummaryDashboard } from './history/HistorySummaryDashboard'
 import {
   AwardIcon,
   BookOpenIcon,
@@ -17,9 +22,7 @@ import {
   FlagIcon,
   RotateCcwIcon,
   SparklesIcon,
-  TargetIcon,
   TrashIcon,
-  TrendingUpIcon,
 } from './Icons'
 
 interface Props {
@@ -65,29 +68,7 @@ export function HistoryView({
       .sort((a, b) => b.settledAt - a.settledAt)
   }, [progress.settledRuns, filterSubject])
 
-  const summary = useMemo(() => {
-    let totalAnswered = 0
-    let passedCount = 0
-    let earnedSum = 0
-    let maxSum = 0
-    for (const r of runs) {
-      let runPending = 0
-      for (const it of r.items) {
-        if (isSettledItemPending(it)) {
-          runPending += 1
-          if ((it.textAnswer ?? '').trim().length > 0) totalAnswered += 1
-        } else {
-          if (isSettledItemAnswered(it)) totalAnswered += 1
-          earnedSum += it.earnedScore
-          maxSum += it.maxScore
-        }
-      }
-      if (runPending === 0 && r.maxScore > 0 && r.totalScore / r.maxScore >= 0.6) passedCount += 1
-    }
-    const hasGradedScore = maxSum > 0
-    const avgPct = hasGradedScore ? Math.round((earnedSum / maxSum) * 100) : 0
-    return { count: runs.length, totalAnswered, passedCount, avgPct, hasGradedScore }
-  }, [runs])
+  const summary = useMemo(() => buildHistorySummary(runs), [runs])
 
   const diagnostics = useMemo(() => buildHistoryDiagnostics(runs, packs, filterSubject), [runs, packs, filterSubject])
 
@@ -169,42 +150,8 @@ export function HistoryView({
         </h1>
       </header>
 
-      {/* Growth Overview Card */}
-      <section className="historySummaryGrid" aria-label="学习档案汇总">
-        <div className="summaryTile">
-          <span className="summaryTileLabel">
-            <FileTextIcon size={17} /> 完成练习
-          </span>
-          <strong className="summaryTileValue">
-            {summary.count}
-            <small> 轮</small>
-          </strong>
-        </div>
-        <div className="summaryTile">
-          <span className="summaryTileLabel">
-            <BookOpenIcon size={17} /> 累计作答
-          </span>
-          <strong className="summaryTileValue">
-            {summary.totalAnswered}
-            <small> 题</small>
-          </strong>
-        </div>
-        <div className="summaryTile accent">
-          <span className="summaryTileLabel">
-            <TrendingUpIcon size={17} /> 综合得分率
-          </span>
-          <strong className="summaryTileValue">{summary.hasGradedScore ? `${summary.avgPct}%` : '—'}</strong>
-        </div>
-        <div className="summaryTile pass">
-          <span className="summaryTileLabel">
-            <TargetIcon size={17} /> 得分率达到 60%
-          </span>
-          <strong className="summaryTileValue">
-            {summary.passedCount}
-            <small> 次</small>
-          </strong>
-        </div>
-      </section>
+      {/* Growth Overview Dashboard */}
+      <HistorySummaryDashboard summary={summary} />
 
       <div className="homeScopeBar">
         <div className="pillTabs" role="group" aria-label="按科目筛选记录">

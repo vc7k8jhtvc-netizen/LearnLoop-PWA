@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest'
+import { buildHistorySummary } from '../lib/historyDiagnostics'
+import type { SettledItem, SettledRun } from '../types'
+
+function makeItem(overrides: Partial<SettledItem> = {}): SettledItem {
+  return {
+    questionId: 1,
+    canonicalId: 1,
+    selected: ['A'],
+    correctOptionIds: ['A'],
+    outcome: 'correct',
+    earnedScore: 1,
+    maxScore: 1,
+    note: '',
+    noteUpdatedAt: 0,
+    ...overrides,
+  }
+}
+
+function makeRun(overrides: Partial<SettledRun> = {}): SettledRun {
+  return {
+    id: 'run-1',
+    subjectCode: 'fire_technical',
+    title: '练习 1',
+    subtitle: '技术实务',
+    scopeKind: 'annual',
+    mode: 'exam',
+    questionIds: [1],
+    items: [makeItem()],
+    totalScore: 1,
+    maxScore: 1,
+    correctCount: 1,
+    omissionCount: 0,
+    wrongCount: 0,
+    skippedCount: 0,
+    startedAt: 1000,
+    settledAt: 2000,
+    updatedAt: 2000,
+    ...overrides,
+  }
+}
+
+describe('buildHistorySummary', () => {
+  it('returns clean empty defaults when no runs are provided', () => {
+    expect(buildHistorySummary([])).toEqual({
+      count: 0,
+      gradedRunCount: 0,
+      pendingRunCount: 0,
+      passedCount: 0,
+      passRatePct: null,
+      totalAnswered: 0,
+      correctItems: 0,
+      omissionItems: 0,
+      wrongItems: 0,
+      pendingAnsweredItems: 0,
+      correctRatePct: null,
+      avgQuestionsPerRun: 0,
+      hasGradedScore: false,
+      avgPct: 0,
+      recentRuns: [],
+    })
+  })
+
+  it('aggregates mixed objective, omission, wrong, skipped, and pending subjective runs accurately', () => {
+    const passedRun = makeRun({
+      id: 'run-pass',
+      title: '达标卷',
+      settledAt: 1000,
+      totalScore: 3.5,
+      maxScore: 5,
+      items: [
+        makeItem({ questionId: 1, canonicalId: 1, outcome: 'correct', earnedScore: 1, maxScore: 1 }),
+        makeItem({
+          questionId: 2,
+          canonicalId: 2,
+          questionType: 'multiple_choice',
+          selected: ['A', 'B'],
+          correctOptionIds: ['A', 'B', 'C'],
+          outcome: 'omission',
+          earnedScore: 1,
+          maxScore: 2,
+        }),
+        makeItem({
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'self',
+          textAnswer: '已作答且部分得分',
+          outcome: 'omission',
+          earnedScore: 1.5,
+          maxScore: 2,
+        }),
+      ],
+    })
+
+    const failedRun = makeRun({
+      id: 'run-fail',
+      title: '未达标卷',
+      settledAt: 2000,
+      totalScore: 1,
+      maxScore: 3,
+      items: [
+        makeItem({ questionId: 4, canonicalId: 4, outcome: 'wrong', selected: ['B'], earnedScore: 0, maxScore: 1 }),
+        makeItem({ questionId: 5, canonicalId: 5, outcome: 'skipped', selected: [], earnedScore: 0, maxScore: 1 }),
+        makeItem({ questionId: 6, canonicalId: 6, outcome: 'correct', earnedScore: 1, maxScore: 1 }),
+      ],
+    })
+
+    const partialPendingRun = makeRun({
+      id: 'run-pending',
+      title: '待自评案例卷',
+      settledAt: 3000,
+      totalScore: 2,
+      maxScore: 12,
+      items: [
+        makeItem({ questionId: 7, canonicalId: 7, outcome: 'correct', earnedScore: 2, maxScore: 2 }),
+        makeItem({
+          questionId: 8,
+          canonicalId: 8,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          textAnswer: '考生写出两条防火间距',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 5,
+        }),
+        makeItem({
+          questionId: 9,
+          canonicalId: 9,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          textAnswer: '   ',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 5,
+        }),
+      ],
+    })
+
+    const summary = buildHistorySummary([failedRun, partialPendingRun, passedRun])
+
+    expect(summary.count).toBe(3)
+    expect(summary.gradedRunCount).toBe(2)
+    expect(summary.pendingRunCount).toBe(1)
+    expect(summary.passedCount).toBe(1)
+    expect(summary.passRatePct).toBe(50)
+
+    expect(summary.correctItems).toBe(3)
+    expect(summary.omissionItems).toBe(2)
+    expect(summary.wrongItems).toBe(1)
+    expect(summary.pendingAnsweredItems).toBe(1)
+    expect(summary.totalAnswered).toBe(
+      summary.correctItems + summary.omissionItems + summary.wrongItems + summary.pendingAnsweredItems,
+    )
+    expect(summary.totalAnswered).toBe(7)
+    expect(summary.correctRatePct).toBe(50)
+    expect(summary.avgQuestionsPerRun).toBe(2.3)
+
+    // Earned graded sum: 3.5 + 1 + 2 = 6.5; graded max sum: 5 + 3 + 2 = 10 => 65%
+    expect(summary.hasGradedScore).toBe(true)
+    expect(summary.avgPct).toBe(65)
+
+    // Chronological order preserved (1000 -> 2000 -> 3000)
+    expect(summary.recentRuns).toEqual([
+      { id: 'run-pass', title: '达标卷', pct: 70, passed: true, pending: false },
+      { id: 'run-fail', title: '未达标卷', pct: 33, passed: false, pending: false },
+      { id: 'run-pending', title: '待自评案例卷', pct: 100, passed: false, pending: true },
+    ])
+  })
+
+  it('caps recentRuns to the latest 8 runs in ascending chronological order', () => {
+    const runs = Array.from({ length: 10 }, (_, idx) => {
+      const order = idx + 1
+      return makeRun({
+        id: `run-${String(order).padStart(2, '0')}`,
+        title: `第 ${order} 轮`,
+        settledAt: order * 1000,
+        totalScore: order >= 6 ? 8 : 4,
+        maxScore: 10,
+        items: [makeItem({ earnedScore: order >= 6 ? 8 : 4, maxScore: 10, outcome: order >= 6 ? 'correct' : 'wrong' })],
+      })
+    })
+    // Pass in reversed order to verify sorting
+    const summary = buildHistorySummary([...runs].reverse())
+    expect(summary.count).toBe(10)
+    expect(summary.recentRuns).toHaveLength(8)
+    expect(summary.recentRuns.map((r) => r.id)).toEqual([
+      'run-03',
+      'run-04',
+      'run-05',
+      'run-06',
+      'run-07',
+      'run-08',
+      'run-09',
+      'run-10',
+    ])
+    expect(summary.passedCount).toBe(5)
+    expect(summary.passRatePct).toBe(50)
+  })
+
+  it('handles purely pending runs cleanly with null pct and zero graded counts', () => {
+    const purePending = makeRun({
+      id: 'pure-pending',
+      totalScore: 0,
+      maxScore: 20,
+      items: [
+        makeItem({
+          questionId: 10,
+          canonicalId: 10,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          textAnswer: '待自评作答文本',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 20,
+        }),
+      ],
+    })
+    const summary = buildHistorySummary([purePending])
+    expect(summary.count).toBe(1)
+    expect(summary.gradedRunCount).toBe(0)
+    expect(summary.pendingRunCount).toBe(1)
+    expect(summary.passedCount).toBe(0)
+    expect(summary.passRatePct).toBeNull()
+    expect(summary.hasGradedScore).toBe(false)
+    expect(summary.avgPct).toBe(0)
+    expect(summary.totalAnswered).toBe(1)
+    expect(summary.pendingAnsweredItems).toBe(1)
+    expect(summary.correctRatePct).toBeNull()
+    expect(summary.recentRuns).toEqual([
+      { id: 'pure-pending', title: '练习 1', pct: null, passed: false, pending: true },
+    ])
+  })
+})

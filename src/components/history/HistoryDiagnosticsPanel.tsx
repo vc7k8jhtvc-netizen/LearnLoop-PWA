@@ -77,6 +77,11 @@ export function HistoryDiagnosticsPanel({
   })
 
   const pathD = coords.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ')
+  const baseY = yAtPct(0)
+  const areaD =
+    coords.length >= 2
+      ? `${pathD} L ${coords[coords.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${coords[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
+      : ''
 
   const singleWrongPct = Math.max(0, 100 - typeBreakdown.singlePct)
   const visibleWeakKps = showAllWeakKps ? weakKps : weakKps.slice(0, 6)
@@ -106,6 +111,12 @@ export function HistoryDiagnosticsPanel({
         ) : (
           <div className="trendChartWrap" role="group" aria-label="得分率走势图" tabIndex={0}>
             <svg className="trendChartSvg" viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label={trendAria}>
+              <defs>
+                <linearGradient id="history-trend-area-grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.2" />
+                  <stop offset="100%" stopColor="var(--brand)" stopOpacity="0" />
+                </linearGradient>
+              </defs>
               <line x1={padL} y1={yAtPct(100)} x2={svgW - padR} y2={yAtPct(100)} stroke="var(--line)" strokeWidth="1" />
               <line x1={padL} y1={passY} x2={svgW - padR} y2={passY} className="trendPassLine" />
               <line x1={padL} y1={yAtPct(0)} x2={svgW - padR} y2={yAtPct(0)} stroke="var(--line)" strokeWidth="1" />
@@ -120,6 +131,7 @@ export function HistoryDiagnosticsPanel({
                 0%
               </text>
 
+              {coords.length >= 2 && <path d={areaD} className="trendAreaFill" />}
               {coords.length >= 2 && <path d={pathD} className="trendPathLine" />}
 
               {coords.map(({ pt, x, y }, idx) => {
