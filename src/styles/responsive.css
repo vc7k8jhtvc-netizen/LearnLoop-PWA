@@ -1,5 +1,10 @@
 /* ── Desktop Hover Micro-interactions (strictly gated behind hover: hover) ── */
 @media (hover: hover) {
+  .tableDrillListItem:hover {
+    border-color: var(--brand-border);
+    background: var(--surface);
+  }
+
   .desktopNavItem:hover,
   .appShell .desktopNavItem:hover,
   .appShell .topbar .shellToolBtn:hover,
@@ -668,6 +673,8 @@
 
 @media (pointer: coarse) {
   .btn.sm,
+  button.chip,
+  a.chip,
   .pillTab,
   .shuffleToggleChip,
   .bankSubChip {
@@ -733,6 +740,15 @@
   .updateBanner,
   .toast:not(.error):not(.success) {
     background: var(--surface);
+  }
+
+  .drawerBackdrop,
+  .summaryBackdrop,
+  .actionDialogBackdrop,
+  .caseDrawerBackdrop,
+  .aiImportBackdrop,
+  .lectureOverlay {
+    background: rgba(11, 17, 29, 0.72);
   }
 }
 
@@ -852,6 +868,10 @@
   .toast,
   .drawerBackdrop,
   .summaryBackdrop,
+  .actionDialogBackdrop,
+  .caseDrawerBackdrop,
+  .aiImportBackdrop,
+  .lectureOverlay,
   .lightbox,
   .stickySelectionBar,
   .updateBannerWrap {

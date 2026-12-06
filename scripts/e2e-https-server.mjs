@@ -137,6 +137,9 @@ export async function createHttpsStaticServer(options) {
   let activeRootDir = path.resolve(options.rootDir)
   const host = options.host ?? '127.0.0.1'
   const port = options.port ?? 0
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new RangeError(`Invalid port: ${String(options.port)} (expected integer 0..65535)`)
+  }
   const resolveDir = options.resolveDir
   const { key, cert } = generateSelfSignedCert()
 
@@ -145,7 +148,17 @@ export async function createHttpsStaticServer(options) {
   const server = https.createServer({ key, cert }, async (req, res) => {
     try {
       const reqUrl = new URL(req.url ?? '/', `https://${host}`)
-      const pathname = decodeURIComponent(reqUrl.pathname)
+      let pathname
+      try {
+        pathname = decodeURIComponent(reqUrl.pathname)
+      } catch (err) {
+        if (err instanceof URIError) {
+          res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end('Bad Request')
+          return
+        }
+        throw err
+      }
 
       if (req.method === 'GET' && pathname === '/__e2e_metrics__') {
         res.writeHead(200, {
@@ -194,9 +207,16 @@ export async function createHttpsStaticServer(options) {
         return
       }
 
-      const ext = path.extname(targetPath).toLowerCase()
+      const [realRoot, realTarget] = await Promise.all([fs.realpath(rootDir), fs.realpath(targetPath)])
+      if (!realTarget.startsWith(realRoot + path.sep) && realTarget !== realRoot) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Forbidden')
+        return
+      }
+
+      const ext = path.extname(realTarget).toLowerCase()
       const contentType = MIME_TYPES[ext] ?? 'application/octet-stream'
-      const body = await fs.readFile(targetPath)
+      const body = await fs.readFile(realTarget)
       res.writeHead(200, {
         'Content-Type': contentType,
         'Content-Length': String(body.byteLength),
@@ -252,7 +272,11 @@ function parseCliArgs(argv) {
   let host = '127.0.0.1'
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--port' && argv[i + 1]) {
-      port = Number(argv[++i])
+      const rawPort = argv[++i]
+      port = Number(rawPort)
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new RangeError(`Invalid --port value: ${rawPort} (expected integer 0..65535)`)
+      }
     } else if (argv[i] === '--dir' && argv[i + 1]) {
       dir = argv[++i]
     } else if (argv[i] === '--host' && argv[i + 1]) {

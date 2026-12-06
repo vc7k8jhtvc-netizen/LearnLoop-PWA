@@ -1,5 +1,5 @@
 import { buildSettledReviewEntry, type ReviewEntry } from '../../lib/prompt'
-import { scoreQuestion } from '../../lib/scoring'
+import { getQuestionMaxScore, scoreQuestion, scoreSubjectiveQuestion } from '../../lib/scoring'
 import { buildDisplayedOptions, type DisplayedOption } from '../../lib/shuffle'
 import type { CanonicalQuestionStat, DraftItem, Question, QuestionOutcome, SettledItem, SettledRun } from '../../types'
 
@@ -116,16 +116,22 @@ export function collectPracticeReviewEntries({
         .map((q, idx): ReviewEntry | null => {
           if (q.type !== 'short_answer') return null
           const d = activeDrafts[q.id]
-          const baseScore = scoreQuestion(q, [])
+          const subScore = scoreSubjectiveQuestion({
+            rubric: q.rubric,
+            maxScore: getQuestionMaxScore(q),
+            rubricScores: d?.rubricScores,
+            manualScoreOverride: d?.manualScoreOverride,
+            gradingStatus: d?.gradingStatus ?? 'pending',
+          })
           return {
             index: idx,
             question: q,
             selected: [],
-            outcome: baseScore.outcome,
-            earnedScore: baseScore.earnedScore,
-            maxScore: baseScore.maxScore,
+            outcome: subScore.outcome,
+            earnedScore: subScore.earnedScore,
+            maxScore: subScore.maxScore,
             textAnswer: d?.textAnswer ?? '',
-            gradingStatus: d?.gradingStatus ?? 'pending',
+            gradingStatus: subScore.gradingStatus,
             ...(d?.rubricScores ? { rubricScores: d.rubricScores } : {}),
             ...(d?.manualScoreOverride !== undefined ? { manualScoreOverride: d.manualScoreOverride } : {}),
             note: q.id === currentQuestion.id ? noteDraft : (d?.note ?? ''),

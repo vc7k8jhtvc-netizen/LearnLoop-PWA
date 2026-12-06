@@ -70,16 +70,25 @@ describe('2026-12-02 deep audit regression tests', () => {
     expect(escapeAttrValue('s1"quote\\slash')).not.toBe('s1"quote\\slash')
   })
 
-  it('pins every GitHub Actions uses: entry in deploy.yml to a 40-char commit SHA', () => {
-    const yml = fs.readFileSync(path.join(ROOT_DIR, '.github/workflows/deploy.yml'), 'utf-8')
-    const usesLines = yml
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l.startsWith('uses:'))
-    expect(usesLines.length).toBeGreaterThanOrEqual(5)
-    for (const line of usesLines) {
-      expect(line).toMatch(/^uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}(\s+#.*)?$/)
+  it('pins every GitHub Actions uses: entry across all workflow files to a 40-char commit SHA', () => {
+    const wfDir = path.join(ROOT_DIR, '.github/workflows')
+    const files = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/i.test(f))
+    expect(files.length).toBeGreaterThanOrEqual(2)
+    let totalUses = 0
+    for (const file of files) {
+      const yml = fs.readFileSync(path.join(wfDir, file), 'utf-8')
+      const usesLines = yml
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => /^(?:-\s+)?uses:\s*/.test(l))
+      totalUses += usesLines.length
+      for (const line of usesLines) {
+        expect(line, `${file}: ${line}`).toMatch(
+          /^(?:-\s+)?uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}(\s+#.*)?$/,
+        )
+      }
     }
+    expect(totalUses).toBeGreaterThanOrEqual(8)
   })
 
   it('enforces strict schema validation in validateLecturePack', () => {

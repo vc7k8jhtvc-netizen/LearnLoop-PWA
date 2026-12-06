@@ -40,6 +40,7 @@ interface Props {
   onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
   onUpdateSyncConfig: (settings: LocalSettings, credentials: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
+  onRotatePassphrase?: (nextPassphrase: string) => Promise<{ rotatedAt: number; sha?: string }>
   onUpdatePromptTemplate: (text: string) => void
   onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
   onRestoreHistoryArchive: (imported: SyncableProgress) => number
@@ -66,6 +67,7 @@ export function SettingsView({
   onUpdateCredentials,
   onUpdateSyncConfig,
   onSyncNow,
+  onRotatePassphrase,
   onUpdatePromptTemplate,
   onImportProgress,
   onRestoreHistoryArchive,
@@ -146,6 +148,7 @@ export function SettingsView({
             onUpdateCredentials={onUpdateCredentials}
             onUpdateSyncConfig={onUpdateSyncConfig}
             onSyncNow={onSyncNow}
+            onRotatePassphrase={onRotatePassphrase}
             onNotify={onNotify}
           />
 

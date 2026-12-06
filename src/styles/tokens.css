@@ -86,7 +86,7 @@
 
   --selected-bg: rgba(0, 122, 255, 0.1);
   --selected-hover: rgba(0, 122, 255, 0.15);
-  --selected-border: rgba(0, 114, 235, 0.64);
+  --selected-border: rgba(0, 102, 214, 0.78);
 
   --seal: #b4232f;
   --seal-solid: #c62834;
@@ -98,7 +98,7 @@
   --ai-border: rgba(117, 91, 232, 0.26);
   --ai-ink: #4e36bd;
 
-  --ok: #11753c;
+  --ok: #0f6b36;
   --correct: var(--ok);
   --correct-solid: #147a42;
   --correct-bg: rgba(20, 122, 66, 0.1);

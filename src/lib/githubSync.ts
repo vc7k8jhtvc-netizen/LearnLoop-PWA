@@ -1,5 +1,6 @@
 import type { LocalSettings, SyncCredentials, SyncableProgress } from '../types'
 import {
+  ENCRYPTED_PROGRESS_FORMAT,
   MAX_ENCRYPTED_ENVELOPE_B64_CHARS,
   MAX_ENCRYPTED_ENVELOPE_BYTES,
   MIN_SYNC_PASSPHRASE_LENGTH,
@@ -37,6 +38,7 @@ export interface SyncResult {
 
 export interface SyncOptions extends ClearScopeCutoffs {
   allowPlaintextMigration?: boolean
+  expectedPlaintextSha?: string
   bypassCache?: boolean
   clearOptions?: ClearProgressOptions
   clearRequestedAt?: number
@@ -45,9 +47,13 @@ export interface SyncOptions extends ClearScopeCutoffs {
 
 export class RemotePlaintextError extends Error {
   readonly code = 'REMOTE_PLAINTEXT_REJECTED'
-  constructor() {
+  readonly sha?: string
+  readonly summary?: string
+  constructor(details?: { sha?: string; summary?: string }) {
     super('远端同步文件为未加密明文，已拒绝自动合并以防篡改；如确需迁移历史明文进度，请手动确认迁移')
     this.name = 'RemotePlaintextError'
+    this.sha = details?.sha
+    this.summary = details?.summary
   }
 }
 
@@ -579,7 +585,9 @@ async function fetchRemoteProgress(
     assertRemoteBase64WithinLimit(blob.content)
     rawText = decodeUtf8Base64(blob.content)
   } else {
-    return { progress: createEmptyProgress(), sha: data.sha, wasPlaintext: false }
+    throw new GitHubSyncError('远端同步响应缺少文件内容与版本摘要，已中止同步以保护本地进度', {
+      retryable: false,
+    })
   }
 
   assertRemotePayloadSizeWithinLimit(new TextEncoder().encode(rawText).byteLength, '解码内容')
@@ -630,12 +638,43 @@ async function fetchRemoteProgress(
     remoteCache = null
   }
 
-  // Security: refuse silent plaintext downgrade unless user explicitly confirms legacy migration
-  if (!options?.allowPlaintextMigration) {
-    throw new RemotePlaintextError()
+  // Distinguish unsupported future/malformed encrypted envelopes from legacy plaintext
+  if (
+    parsedJson !== null &&
+    typeof parsedJson === 'object' &&
+    !Array.isArray(parsedJson) &&
+    (parsedJson as Record<string, unknown>).format === ENCRYPTED_PROGRESS_FORMAT
+  ) {
+    throw new GitHubSyncError('远端加密同步文件版本不受支持或加密参数已损坏，请更新应用后再试', {
+      retryable: false,
+    })
   }
 
-  const legacyPlain = sanitizeImportedProgress(parsedJson)
+  const buildPlaintextSummary = (raw: unknown): string => {
+    try {
+      const preview = sanitizeImportedProgress(raw)
+      return `已交卷 ${Object.keys(preview.settledRuns).length} 轮 / 进行中 ${Object.keys(preview.activeRuns).length} 轮 / 笔记 ${Object.keys(preview.questionNotes).length} 条`
+    } catch {
+      return '未加密明文 JSON'
+    }
+  }
+
+  // Security: refuse silent plaintext downgrade unless user explicitly confirms legacy migration
+  if (
+    !options?.allowPlaintextMigration ||
+    (options.expectedPlaintextSha && data.sha !== options.expectedPlaintextSha)
+  ) {
+    throw new RemotePlaintextError({ sha: data.sha, summary: buildPlaintextSummary(parsedJson) })
+  }
+
+  const rawLegacyPlain = sanitizeImportedProgress(parsedJson)
+  // Strip deletion tombstones & cloud clear markers from untrusted legacy plaintext
+  const legacyPlain: SyncableProgress = {
+    ...rawLegacyPlain,
+    deletedRunIds: {},
+    ...(rawLegacyPlain.appliedCloudClears ? { appliedCloudClears: undefined } : {}),
+  }
+  delete legacyPlain.appliedCloudClears
   return {
     progress: legacyPlain,
     sha: data.sha,
@@ -916,7 +955,10 @@ export async function rotateSyncPassphrase(
     try {
       put = await putRemoteProgress(settings, nextCredentials, remoteState.progress, remoteState.sha, effectiveNow)
     } catch (error) {
-      if (!(error instanceof TypeError) && !(error instanceof GitHubSyncError && error.retryable)) throw error
+      const isAbort = error instanceof Error && error.name === 'AbortError'
+      if (!isAbort && !(error instanceof TypeError) && !(error instanceof GitHubSyncError && error.retryable)) {
+        throw error
+      }
       const verified = await verifyNextPassphrase()
       if (verified) return verified
       throw new GitHubSyncError('口令轮换结果待确认，请恢复联网后使用相同的新口令重试', { retryable: true })

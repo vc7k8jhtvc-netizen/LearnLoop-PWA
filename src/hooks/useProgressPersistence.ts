@@ -6,7 +6,7 @@ import {
   flushProgressMirrorSync,
   getProgressResetGeneration,
   hasPendingProgressWrite,
-  loadProgress,
+  loadProgressWithRevision,
   saveProgress,
   subscribeProgressChanges,
   type SaveProgressResult,
@@ -87,6 +87,7 @@ export function useProgressPersistence({
   const resetEpochRef = useRef(0)
   const saveSequenceRef = useRef(0)
   const pendingSnapshotRef = useRef<SyncableProgress | null>(null)
+  const mirrorFlushedRef = useRef(false)
   const [saveState, setSaveState] = useState<ProgressSaveState>('saved')
 
   const adoptProgress = useCallback(
@@ -110,6 +111,7 @@ export function useProgressPersistence({
       const resetEpoch = resetEpochRef.current
       const sequence = ++saveSequenceRef.current
       pendingSnapshotRef.current = snapshot
+      mirrorFlushedRef.current = false
       setSaveState('saving')
       const saved = await persistProgressSnapshot(snapshot, {
         isCurrent: () => resetEpochRef.current === resetEpoch,
@@ -119,8 +121,11 @@ export function useProgressPersistence({
         onError: onSaveError,
       })
       if (resetEpochRef.current !== resetEpoch || saveSequenceRef.current !== sequence) return
-      if (saved) pendingSnapshotRef.current = null
-      setSaveState(pendingSnapshotRef.current ? 'error' : 'saved')
+      if (saved) {
+        pendingSnapshotRef.current = null
+        mirrorFlushedRef.current = false
+      }
+      setSaveState(pendingSnapshotRef.current && !mirrorFlushedRef.current ? 'error' : 'saved')
     },
     [adoptMergedProgress, onLocalMutation, onSaveError, progressRef],
   )
@@ -138,9 +143,10 @@ export function useProgressPersistence({
       }
 
       const generation = getProgressResetGeneration()
-      void loadProgress()
-        .then((external) => {
+      void loadProgressWithRevision()
+        .then(({ progress: external, idbRevision }) => {
           if (sequenceRef.current !== sequence) return
+          if (idbRevision !== null) acknowledgeProgressRevision(idbRevision)
           if (getProgressResetGeneration() !== generation) {
             resetEpochRef.current += 1
             pendingSnapshotRef.current = null
@@ -168,7 +174,7 @@ export function useProgressPersistence({
     const flushOnHide = () => {
       if (!hydratedRef.current || (!pendingSnapshotRef.current && !hasPendingProgressWrite())) return
       if (flushProgressMirrorSync(progressRef.current)) {
-        pendingSnapshotRef.current = null
+        mirrorFlushedRef.current = true
         setSaveState('saved')
       }
     }

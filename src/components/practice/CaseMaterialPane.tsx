@@ -143,7 +143,7 @@ export function CaseMaterialPane({
             </div>
             <h2 className="casePaneTitle">{material.title}</h2>
           </div>
-          <div ref={scrollContainerRef} className="casePaneScroll" tabIndex={0} aria-label="案例背景正文">
+          <div ref={scrollContainerRef} className="casePaneScroll" role="region" tabIndex={0} aria-label="案例背景正文">
             <CaseMaterialContent material={material} onZoomImage={handleOpenZoom} />
           </div>
         </aside>

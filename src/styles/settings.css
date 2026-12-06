@@ -763,10 +763,9 @@
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-xl);
   background: var(--glass-fill-strong);
-  box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
+  box-shadow: var(--glass-inner-current), var(--shadow-card);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  box-shadow: var(--shadow-card);
 }
 
 .updateBannerText {
@@ -1112,7 +1111,9 @@
 
 .lightbox img {
   max-width: 96vw;
-  max-height: 92vh;
+  max-height: calc(100vh - 96px);
+  max-height: calc(100dvh - 96px);
+  object-fit: contain;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--radius-xl);
   background: var(--surface);
@@ -1584,7 +1585,9 @@
   border-color: var(--input-border);
 }
 @media (pointer: coarse) {
-  .linkToggleBtn {
+  .linkToggleBtn,
+  .checkboxRow,
+  .archivePolicySelect {
     min-height: 44px;
   }
 }

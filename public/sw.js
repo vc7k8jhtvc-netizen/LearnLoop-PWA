@@ -27,6 +27,9 @@ const MEDIA_ASSETS = /*__MEDIA_ASSETS__*/ []
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 
 let trimMediaCacheInFlight = null
+let pendingMediaTrimReserve = 0
+let pendingMediaTrimRepair = false
+const downloadedBuffers = new WeakMap()
 let dataPrecacheInFlight = null
 let mediaPrecacheInFlight = null
 const dataDownloads = new Map()
@@ -61,6 +64,9 @@ function isCacheableResponse(res, requestUrl) {
   if (/\.json$/i.test(pathname)) {
     const contentType = res.headers.get('content-type') || ''
     if (!/application\/(?:[^;]+\+)?json/i.test(contentType)) return false
+  } else if (/\.(?:png|jpe?g|webp|gif|svg|avif|ico)$/i.test(pathname)) {
+    const contentType = res.headers.get('content-type') || ''
+    if (!/^image\//i.test(contentType)) return false
   }
   return true
 }
@@ -140,7 +146,10 @@ async function fetchWithTimeout(request, timeoutMs) {
   })
   const download = async () => {
     const response = await fetch(request, { signal: controller?.signal })
-    if (response.ok && response.body) await response.clone().arrayBuffer()
+    if (response.ok && response.body) {
+      const buf = await response.clone().arrayBuffer()
+      downloadedBuffers.set(response, buf)
+    }
     return response
   }
   try {
@@ -177,31 +186,49 @@ function isDataPath(pathname) {
 const pinnedMediaUrls = new Set(MEDIA_ASSETS.map(resolveAssetUrl))
 
 function trimMediaCache(cache, reserve = 0, repairQuota = false) {
+  pendingMediaTrimReserve += Math.max(0, reserve)
+  pendingMediaTrimRepair = pendingMediaTrimRepair || Boolean(repairQuota)
   if (trimMediaCacheInFlight) return trimMediaCacheInFlight
   trimMediaCacheInFlight = (async () => {
-    const keys = await cache.keys()
-    const removable = keys.filter((request) => !pinnedMediaUrls.has(request.url))
-    const budget = Math.max(MAX_MEDIA_CACHE_ENTRIES, pinnedMediaUrls.size)
-    const excess = repairQuota ? removable.length : Math.max(0, keys.length - budget + reserve)
-    await Promise.all(removable.slice(0, excess).map((req) => cache.delete(req)))
+    while (pendingMediaTrimReserve > 0 || pendingMediaTrimRepair) {
+      const curReserve = pendingMediaTrimReserve
+      const curRepair = pendingMediaTrimRepair
+      pendingMediaTrimReserve = 0
+      pendingMediaTrimRepair = false
+      const keys = await cache.keys()
+      const removable = keys.filter((request) => !pinnedMediaUrls.has(request.url))
+      const budget = Math.max(MAX_MEDIA_CACHE_ENTRIES, pinnedMediaUrls.size)
+      const excess = curRepair ? removable.length : Math.max(0, keys.length - budget + curReserve)
+      if (excess > 0) {
+        await Promise.all(removable.slice(0, excess).map((req) => cache.delete(req)))
+      }
+    }
   })().finally(() => {
     trimMediaCacheInFlight = null
+    pendingMediaTrimReserve = 0
+    pendingMediaTrimRepair = false
   })
   return trimMediaCacheInFlight
 }
 
 async function saveMediaResponse(cache, request, response) {
   const retryResponse = response.clone()
+  let usedRetry = false
   try {
     if (!(await cache.match(request, { ignoreVary: true }))) await trimMediaCache(cache, 1)
     await cache.put(request, response)
   } catch (error) {
     if (error?.name !== 'QuotaExceededError') return
+    usedRetry = true
     try {
       await trimMediaCache(cache, 0, true)
       await cache.put(request, retryResponse)
     } catch {
       // Partial downloads remain available and can be retried from settings.
+    }
+  } finally {
+    if (!usedRetry && retryResponse.body && typeof retryResponse.body.cancel === 'function') {
+      retryResponse.body.cancel().catch(() => {})
     }
   }
 }
@@ -226,15 +253,21 @@ async function shortSha256(bytes) {
   return Array.from(new Uint8Array(digest).slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+async function readResponseBuffer(response) {
+  const cached = downloadedBuffers.get(response)
+  if (cached) return cached
+  return response.clone().arrayBuffer()
+}
+
 async function matchesShellHash(asset, response) {
   const expected = SHELL_HASHES[asset]
-  return !expected || (await shortSha256(await response.clone().arrayBuffer())) === expected
+  return !expected || (await shortSha256(await readResponseBuffer(response))) === expected
 }
 
 async function precacheDataManifest() {
   const dataCache = await caches.open(DATA_CACHE_NAME)
   const existing = await dataCache.match('./data/manifest.json', { ignoreVary: true })
-  if (!existing) {
+  if (!existing || !(await matchesDataHash('./data/manifest.json', existing))) {
     try {
       const res = await fetchForPrecache('./data/manifest.json')
       if (await matchesDataHash('./data/manifest.json', res)) await dataCache.put('./data/manifest.json', res)
@@ -247,7 +280,7 @@ async function precacheDataManifest() {
 async function matchesDataHash(asset, response) {
   const expected = DATA_HASHES[asset]
   if (!expected) return true
-  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await response.clone().arrayBuffer())
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readResponseBuffer(response))
   const normalized = text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n')
   return (await shortSha256(new TextEncoder().encode(normalized))) === expected
 }
@@ -394,14 +427,15 @@ self.addEventListener('message', (event) => {
     }
   } else if (
     data.type === 'EVICT_DATA_CACHE' &&
-    data.stamp &&
-    DATA_CACHE_NAME === `${CACHE_PREFIX}data-${data.stamp}`
+    ((data.stamp && DATA_CACHE_NAME === `${CACHE_PREFIX}data-${data.stamp}`) ||
+      (!data.stamp && typeof data.url === 'string'))
   ) {
     const evictPromise = (async () => {
       const url = new URL(data.url, self.location.href)
       const base = new URL('./', self.location.href)
       if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || !isDataPath(url.pathname)) return
       const asset = './' + url.pathname.slice(base.pathname.length)
+      if (!data.stamp && asset !== './data/manifest.json') return
       const cache = await caches.open(DATA_CACHE_NAME)
       const cached = await cache.match(url.href, { ignoreVary: true })
       if (cached && (!DATA_HASHES[asset] || !(await matchesDataHash(asset, cached)))) {
@@ -430,7 +464,8 @@ async function hasExistingAppCaches() {
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const isReleaseUpgrade = Boolean(self.registration && self.registration.active) || (await hasExistingAppCaches())
+      const hadExistingShellCache = await hasExistingAppCaches()
+      const isReleaseUpgrade = Boolean(self.registration && self.registration.active) || hadExistingShellCache
       const existingKeys = await caches.keys()
       const install = await Promise.allSettled([
         precacheAppShell(),
@@ -445,7 +480,7 @@ self.addEventListener('install', (event) => {
       }
       // Only skip waiting automatically on first install (no active controller) to prevent
       // tearing manifest/pack versions for already-open tabs during release upgrades.
-      if (!self.registration || !self.registration.active) {
+      if (!self.registration || !self.registration.active || !hadExistingShellCache) {
         return self.skipWaiting()
       }
     })(),
@@ -506,7 +541,20 @@ self.addEventListener('fetch', (event) => {
           const response = await fetchWithTimeout(request, NAVIGATE_TIMEOUT_MS)
           if (response.status >= 500) return offlineResponse(true)
           if (isCacheableResponse(response, request.url)) {
-            if (!(await matchesShellHash('./index.html', response))) return offlineResponse(true)
+            if (!(await matchesShellHash('./index.html', response))) {
+              if (self.registration) {
+                const recoverUpdate = (async () => {
+                  if (typeof self.registration.update === 'function') {
+                    await self.registration.update()
+                  }
+                  if (self.registration.waiting && typeof self.registration.waiting.postMessage === 'function') {
+                    self.registration.waiting.postMessage({ type: 'SKIP_WAITING' })
+                  }
+                })().catch(() => {})
+                if (typeof event.waitUntil === 'function') event.waitUntil(recoverUpdate)
+              }
+              return offlineResponse(true)
+            }
             if (cache) {
               const copy = response.clone()
               event.waitUntil(

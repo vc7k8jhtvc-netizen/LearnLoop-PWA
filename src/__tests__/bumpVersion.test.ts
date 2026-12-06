@@ -24,6 +24,8 @@ describe('automatic version bumping script', () => {
 
   it('classifies Conventional Commits and ignores release commits', () => {
     expect(classifyCommits(['chore(release): v1.4.1 [skip ci]'])).toBe('none')
+    expect(classifyCommits(['docs: tweak\n\n[ci skip]'])).toBe('none')
+    expect(classifyCommits(['docs: tweak\n\n[skip ci]'])).toBe('none')
     expect(classifyCommits(['fix(sw): avoid duplicate precache'])).toBe('patch')
     expect(classifyCommits(['fix: small bug', 'feat(lecture): hide empty cloze toggle'])).toBe('minor')
     expect(classifyCommits(['feat!: redesign storage schema', 'fix: minor'])).toBe('major')
@@ -90,7 +92,9 @@ describe('automatic version bumping script', () => {
       const logPath = path.join(tmpDir, 'docs', 'DEV_LOG.md')
       const log = fs.readFileSync(logPath, 'utf-8')
       expect(log).toContain('| 应用版本 | ' + tick + 'v1.4.1' + tick + ' |')
-      expect(log).toMatch(/自动版本升级至 v1[.]4[.]1/)
+      expect(log).not.toMatch(/自动版本升级至/)
+      fs.writeFileSync(logPath, log.replace('v1.4.1', 'v1.4.0'), 'utf-8')
+      expect(() => checkVersionConsistency(tmpDir)).toThrow(/DEV_LOG\.md/)
       fs.writeFileSync(logPath, log.replace('## 迭代记录', '## 已归档'), 'utf-8')
       expect(() => syncVersionFiles('1.4.2', { rootDir: tmpDir })).toThrow(/迭代记录/)
       expect(checkVersionConsistency(tmpDir)).toBe('1.4.1')

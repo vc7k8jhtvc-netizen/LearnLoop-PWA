@@ -9,6 +9,7 @@ import {
   getSyncRetryAfterMs,
   isRetryableSyncError,
   promotePostClearLocalRecords,
+  rotateSyncPassphrase,
   syncWithGitHub,
   type SyncOptions,
   type SyncResult,
@@ -197,6 +198,7 @@ export class CloudSyncController {
     allowPlaintextMigration = false,
     chainDepth = 0,
     trigger?: AutoSyncTrigger,
+    expectedPlaintextSha?: string,
   ): Promise<void> {
     const creds = this.deps.getCredentials()
     const settingsAtStart = this.deps.getSettings()
@@ -235,6 +237,7 @@ export class CloudSyncController {
     this.setSyncState({ syncing: true, syncError: false })
 
     let shouldRetryWithPlaintext = false
+    let plaintextRetrySha: string | undefined
     let syncSucceeded = false
     let cancelledByConfig = false
 
@@ -252,6 +255,10 @@ export class CloudSyncController {
           }
         }
 
+        if (this.progressResetEpoch !== resetEpoch) {
+          this.cancelAfterProgressReset()
+          return
+        }
         const currentTarget = buildSyncTargetBinding(this.deps.getSettings())
         if (
           this.syncConfigEpoch !== syncEpoch ||
@@ -273,6 +280,7 @@ export class CloudSyncController {
         const beforeRequest = this.deps.getProgress()
         const result = await syncFn(beforeRequest, settingsAtStart, creds, {
           allowPlaintextMigration,
+          ...(expectedPlaintextSha ? { expectedPlaintextSha } : {}),
           ...(effectiveClearOptions ? { clearOptions: effectiveClearOptions } : {}),
           ...(consumedPendingClear
             ? {
@@ -386,10 +394,11 @@ export class CloudSyncController {
           const configAdvanced = this.syncConfigEpoch !== syncEpoch
           if (resetAdvanced || configAdvanced) {
             if (resetAdvanced) {
-              this.scheduler?.onSyncCancelled({ keepDirty: this.hasActivePendingCloudClear() })
+              this.cancelAfterProgressReset()
             } else {
               cancelledByConfig = true
               this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
+              this.setSyncState({ syncPending: true })
             }
             break syncFlow
           }
@@ -450,6 +459,7 @@ export class CloudSyncController {
         if (err instanceof RemotePlaintextError && !silent && !allowPlaintextMigration) {
           const confirmFn = this.deps.confirmPlaintextMigrationFn
           shouldRetryWithPlaintext = confirmFn ? Boolean(await confirmFn()) : false
+          if (shouldRetryWithPlaintext) plaintextRetrySha = err.sha
           if (this.progressResetEpoch !== resetEpoch) {
             this.cancelAfterProgressReset()
             return
@@ -499,7 +509,7 @@ export class CloudSyncController {
     }
 
     if (shouldRetryWithPlaintext) {
-      await this.runSync(false, true, chainDepth)
+      await this.runSync(false, true, chainDepth, trigger, plaintextRetrySha)
       return
     }
     const queued = this.pendingResync
@@ -513,10 +523,38 @@ export class CloudSyncController {
       await this.runSync(queued.silent, false, chainDepth + 1)
     } else {
       if (queued && chainDepth >= MAX_SYNC_CHAIN_DEPTH) {
-        this.scheduler?.markDirty()
+        this.scheduler?.onSyncCancelled({ keepDirty: true, reschedule: true })
         this.setSyncState({ syncPending: true })
       }
       this.pendingResync = null
+    }
+  }
+
+  async rotatePassphrase(nextPassphrase: string): Promise<{ rotatedAt: number; sha?: string }> {
+    if (this.syncingInFlight) {
+      throw new Error('当前正在同步中，请等待本次同步完成后再轮换口令')
+    }
+    const settingsAtStart = this.deps.getSettings()
+    const credsAtStart = this.deps.getCredentials()
+    this.scheduler?.onSyncStarted()
+    this.syncingInFlight = true
+    this.setSyncState({ syncing: true, syncError: false })
+    try {
+      const result = await rotateSyncPassphrase(settingsAtStart, credsAtStart, nextPassphrase)
+      this.scheduler?.onSyncCancelled({
+        keepDirty: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
+        reschedule: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
+      })
+      return result
+    } catch (err) {
+      this.scheduler?.onSyncCancelled({
+        keepDirty: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
+        reschedule: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
+      })
+      throw err
+    } finally {
+      this.syncingInFlight = false
+      this.setSyncState({ syncing: false })
     }
   }
 
@@ -748,6 +786,13 @@ export function useCloudSync({
     return (await controllerRef.current?.registerPendingCloudClear(options, requestedAt)) ?? null
   }, [])
 
+  const rotatePassphrase = useCallback(async (nextPassphrase: string) => {
+    if (!controllerRef.current) {
+      throw new Error('同步控制器尚未初始化')
+    }
+    return controllerRef.current.rotatePassphrase(nextPassphrase)
+  }, [])
+
   const syncConnected = hasValidSyncCredentials(syncCreds)
   const syncVisualState: SyncVisualState = !syncConnected
     ? 'disconnected'
@@ -774,6 +819,7 @@ export function useCloudSync({
     syncVisualState,
     syncMeta,
     runSync,
+    rotatePassphrase,
     hydratePendingCloudClear,
     registerPendingCloudClear,
     onLocalProgressMutated,

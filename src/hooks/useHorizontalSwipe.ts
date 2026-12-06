@@ -66,9 +66,16 @@ export function useHorizontalSwipe({
       if ((window.visualViewport?.scale ?? 1) > 1.05) return
       const target = e.target
       const targetElement = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
+      const touchX = e.touches[0].clientX
+      const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0
+      if (touchX < 20 || (viewportWidth > 0 && touchX > viewportWidth - 20)) {
+        return
+      }
       if (
         targetElement &&
-        (targetElement.closest('textarea, input, select, [role="dialog"]') ||
+        (targetElement.closest(
+          'textarea, input, select, [contenteditable="true"], [contenteditable=""], [role="dialog"]',
+        ) ||
           hasHorizontallyScrollableAncestor(target, pane))
       ) {
         return
@@ -77,7 +84,7 @@ export function useHorizontalSwipe({
       const selectedText = window.getSelection?.()?.toString().trim()
       if (selectedText) return
       stateRef.current = {
-        x: e.touches[0].clientX,
+        x: touchX,
         y: e.touches[0].clientY,
         time: performance.now(),
         contextKey: contextRef.current,

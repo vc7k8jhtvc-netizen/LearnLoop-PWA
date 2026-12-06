@@ -26,7 +26,11 @@ permissions:
 
 jobs:
   bump-version:
-    if: github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(release):') && !contains(github.event.head_commit.message, '[skip ci]')
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      !(github.actor == 'github-actions[bot]' && startsWith(github.event.head_commit.message, 'chore(release):')) &&
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      !contains(github.event.head_commit.message, '[ci skip]')
     permissions:
       contents: write
     concurrency: auto-version-main
@@ -38,6 +42,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -47,13 +52,18 @@ jobs:
       - name: Bump the current main and record the release commit
         env:
           BUMP_MODE: ${{ inputs.bump || 'auto' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           case "$BUMP_MODE" in auto|patch|minor|major) ;; *) exit 1 ;; esac
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git_auth() {
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" "$@"
+          }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3; do
-            git fetch --no-tags origin refs/heads/main
+            git_auth fetch --no-tags origin refs/heads/main
             BASE=$(git rev-parse FETCH_HEAD)
             git switch --detach "$BASE"
             RESULT=$(node scripts/bump-version.mjs "--$BUMP_MODE" --json)
@@ -62,14 +72,14 @@ jobs:
               NEXT=$(node -e "console.log(JSON.parse(process.argv[1]).nextVersion)" "$RESULT")
               git add package.json package-lock.json docs/DEV_LOG.md
               git commit -m "chore(release): v${NEXT} [skip ci]"
-              if git push origin HEAD:main; then
+              if git_auth push origin HEAD:main; then
                 git rev-parse HEAD > release-sha.txt
                 exit 0
               fi
-              git fetch --no-tags origin refs/heads/main
+              git_auth fetch --no-tags origin refs/heads/main
               [[ "$(git rev-parse FETCH_HEAD)" != "$BASE" ]] || exit 1
             else
-              git fetch --no-tags origin refs/heads/main
+              git_auth fetch --no-tags origin refs/heads/main
               if [[ "$(git rev-parse FETCH_HEAD)" == "$BASE" ]]; then
                 git rev-parse HEAD > release-sha.txt
                 exit 0

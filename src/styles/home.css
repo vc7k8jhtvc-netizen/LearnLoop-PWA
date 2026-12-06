@@ -433,11 +433,10 @@
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   background: var(--glass-fill);
-  box-shadow: var(--glass-inner-current);
+  box-shadow: var(--glass-inner-current), var(--shadow-xs);
   color: var(--ink-secondary);
   font-size: 13px;
   font-weight: 600;
-  box-shadow: var(--shadow-xs);
   transition:
     border-color 0.15s,
     background 0.15s;
@@ -942,7 +941,7 @@
   max-width: 100%;
   min-height: var(--control-h);
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink-secondary);

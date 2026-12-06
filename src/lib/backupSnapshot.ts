@@ -1,5 +1,5 @@
 import type { LocalSettings } from '../types'
-import { HISTORY_ARCHIVE_FORMAT } from './historyArchive'
+import { HISTORY_ARCHIVE_FORMAT } from './historyArchiveFormat'
 import { getResetGeneration, isEnvelope, unwrapEnvelope } from './idbClient'
 import { type SanitizeReport, canonicalProgressFingerprint, mergeProgress, sanitizeProgressWithReport } from './merge'
 

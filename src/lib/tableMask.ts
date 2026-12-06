@@ -45,7 +45,7 @@ const SERIAL_COLUMN_RE = /^(?:序号|编号|序)$/
 const AREA_HEADER_RE = /面积|㎡|m[²2]|平方米/i
 
 const UNIT_SOURCE =
-  '(?:℃|%|％|MPa|kPa|Pa|m/s²|m／s²|m/s|m／s|L/\\(min[·.]m[²2]\\)|L/\\(min·m²\\)|L/min|L/s|kW|mW|kV|W|V|kN|N|kg|t|mA|㎡|m[²³23]|mm|cm|km|min|m|h|s|dB|小时|分钟|平方米|立方米|毫米|兆帕|万元|度|倍|层|人|具|只|台|套|座|处|次|年|月|日|天|周|秒|米|升|元)'
+  '(?:℃|%|％|MPa|kPa|Pa|m/s²|m／s²|m/s|m／s|L/\\(min[·.]m[²2]\\)|L/min|L/s|kW|mW|kV|W|V|kN|N|kg|t|mA|㎡|m[²³23]|mm|cm|km|min|m|h|s|dB|小时|分钟|平方米|立方米|毫米|兆帕|万元|度|倍|层|人|具|只|台|套|座|处|次|年|月|日|天|周|秒|米|升|元)'
 
 const PARAMETER_RE = new RegExp(
   `(?:[≤≥＜＞<>]\\s*${RANGE_SOURCE}(?:\\s*${UNIT_SOURCE})?|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE})(?![A-Za-z／/])`,
@@ -92,7 +92,7 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
     if (
       isStandardCodePrefix(cellText, start) ||
       prevChar === '第' ||
-      (matchedText.endsWith('年') && FOUR_DIGIT_YEAR_RE.test(matchedText.slice(0, -1))) ||
+      (matchedText.endsWith('年') && FOUR_DIGIT_YEAR_RE.test(matchedText.slice(0, -1).trim())) ||
       nextChar === '号'
     ) {
       continue
@@ -226,7 +226,9 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
     })
   }
 
-  const columnHeaders = columnHeaderParts.map((parts) => (parts ? parts.join(' / ') : ''))
+  const columnHeaders = Array.from({ length: columnCount }, (_, col) =>
+    columnHeaderParts[col] ? columnHeaderParts[col].join(' / ') : '',
+  )
 
   for (const r of resolvedRows) {
     if (r.isHeaderRow) continue

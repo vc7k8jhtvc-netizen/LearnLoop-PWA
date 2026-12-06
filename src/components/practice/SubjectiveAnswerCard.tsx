@@ -73,9 +73,13 @@ export function SubjectiveAnswerCard({
   return (
     <section className="subjectiveCard" aria-label="主观题作答区">
       <div className="subjectiveCardHead">
-        <label htmlFor={textareaId} className="subjectiveLabel">
-          {readOnly ? '我的文字作答' : '分条作答（支持要点简写，满分为 ' + maxScore + ' 分）'}
-        </label>
+        {readOnly ? (
+          <span className="subjectiveLabel">我的文字作答</span>
+        ) : (
+          <label htmlFor={textareaId} className="subjectiveLabel">
+            {'分条作答（支持要点简写，满分为 ' + maxScore + ' 分）'}
+          </label>
+        )}
         <div className="subjectiveHeadMeta">
           <span className="subjectiveCharCount">{charCount} 字</span>
           {canHighlight && (

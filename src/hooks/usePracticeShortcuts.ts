@@ -51,54 +51,52 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const target = e.target as HTMLElement | null
 
-      // Allow Ctrl/Cmd+Enter inside the subjective answer textarea to reveal answer in study mode
-      if (
-        target &&
-        target.tagName === 'TEXTAREA' &&
-        target.dataset.subjectiveAnswer === 'true' &&
-        (e.ctrlKey || e.metaKey) &&
-        !e.altKey &&
-        e.key === 'Enter'
-      ) {
-        if (opts.isSubjective && opts.isStudyMode && !opts.isSettled && opts.hasActiveRun && !opts.isRevealed) {
-          e.preventDefault()
-          opts.onCheckStudyAnswer()
-        }
-        return
-      }
-
-      if (
+      const isEditableTarget = Boolean(
         target &&
         (target.tagName === 'TEXTAREA' ||
           target.tagName === 'INPUT' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
+          target.isContentEditable),
+      )
+      const isSubjectiveTextarea = Boolean(
+        target && target.tagName === 'TEXTAREA' && target.dataset.subjectiveAnswer === 'true',
+      )
+
+      // Allow Ctrl/Cmd+Enter on subjective study cards (inside answer textarea or outside other inputs)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Enter' && (isSubjectiveTextarea || !isEditableTarget)) {
+        if (opts.isSubjective && opts.isStudyMode && !opts.isSettled && opts.hasActiveRun && !opts.isRevealed) {
+          e.preventDefault()
+          opts.onCheckStudyAnswer()
+          return
+        }
+        if (isSubjectiveTextarea) return
+      }
+
+      if (isEditableTarget) {
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
 
       if (e.key === 'ArrowLeft') {
-        if (hasHorizontallyScrollableAncestor(target)) return
-        e.preventDefault()
-        opts.onGoToIndex(opts.currentIndex - 1)
+        if (e.shiftKey || hasHorizontallyScrollableAncestor(target)) return
+        if (opts.currentIndex > 0) {
+          e.preventDefault()
+          opts.onGoToIndex(opts.currentIndex - 1)
+        }
         return
       }
       if (e.key === 'ArrowRight') {
-        if (hasHorizontallyScrollableAncestor(target)) return
-        e.preventDefault()
-        opts.onGoToIndex(opts.currentIndex + 1)
+        if (e.shiftKey || hasHorizontallyScrollableAncestor(target)) return
+        if (opts.currentIndex < opts.questionsLength - 1) {
+          e.preventDefault()
+          opts.onGoToIndex(opts.currentIndex + 1)
+        }
         return
       }
       if (e.key === 'Enter' && !opts.isSettled && opts.hasActiveRun) {
-        if (
-          target &&
-          (target.tagName === 'BUTTON' ||
-            target.tagName === 'A' ||
-            target.tagName === 'SUMMARY' ||
-            target.getAttribute('role') === 'button' ||
-            target.closest('button, a, summary, [role="button"]'))
-        ) {
+        const interactiveSelector =
+          'button, a, summary, [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="link"]'
+        if (target && (target.matches(interactiveSelector) || target.closest(interactiveSelector))) {
           return
         }
         e.preventDefault()

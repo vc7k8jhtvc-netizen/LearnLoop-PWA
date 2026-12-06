@@ -6,9 +6,10 @@ import {
   measureUtf8JsonBytes,
 } from './crypto'
 import { stableJson, cloneProgress, mergeProgress } from './merge'
-import { getOwn, isSafeObjectKey } from './progressSanitize'
+import { getOwn, hasSubjectiveProgressData, isSafeObjectKey } from './progressSanitize'
 
-export const HISTORY_ARCHIVE_FORMAT = 'learnloop-history-archive'
+import { HISTORY_ARCHIVE_FORMAT } from './historyArchiveFormat'
+export { HISTORY_ARCHIVE_FORMAT }
 export const HISTORY_RETENTION_RECOMMENDED_RUNS = 200
 
 const MS_PER_DAY = 86_400_000
@@ -257,7 +258,7 @@ export function buildSettledRunArchive(
   }
 
   const archiveProgress: SyncableProgress = {
-    schemaVersion: 1,
+    schemaVersion: hasSubjectiveProgressData({}, archivedRunsRecord) ? 2 : 1,
     updatedAt: maxArchivedUpdatedAt,
     activeRuns: {},
     settledRuns: archivedRunsRecord,
@@ -325,14 +326,19 @@ export function restoreHistoryArchive(
     )
   }
 
-  const restorationSnapshot = cloneProgress(archived)
+  const clonedArchived = cloneProgress(archived)
   const restorationMarkers: Record<string, number> = {}
   for (const runId of restoredRunIds) {
     restorationMarkers[runId] = restoredAt
   }
-  restorationSnapshot.restoredRunIds = {
-    ...(restorationSnapshot.restoredRunIds || {}),
-    ...restorationMarkers,
+  const restorationSnapshot: SyncableProgress = {
+    schemaVersion: hasSubjectiveProgressData({}, clonedArchived.settledRuns) ? 2 : 1,
+    updatedAt: Math.max(clonedArchived.updatedAt || 0, restoredAt),
+    activeRuns: {},
+    settledRuns: clonedArchived.settledRuns,
+    deletedRunIds: {},
+    restoredRunIds: restorationMarkers,
+    questionNotes: clonedArchived.questionNotes,
   }
 
   const merged = mergeProgress(current, restorationSnapshot)

@@ -253,25 +253,40 @@ export function useProgressActions({
           patch.manualScoreOverride !== undefined ||
           patch.gradingStatus !== undefined ||
           patch.aiComment !== undefined
+        const isNoopEmptyNote = patch.note === '' && !oldDraft.note
+        const effectiveNoteChanged = patch.note !== undefined && patch.note !== oldDraft.note && !isNoopEmptyNote
+        if (!answerChanged && patch.revealed === undefined && patch.note !== undefined && !effectiveNoteChanged) {
+          return prev
+        }
+        const textAnswerTs =
+          patch.textAnswer !== undefined
+            ? Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
+            : oldDraft.textAnswerUpdatedAt
+        const draftUpdatedAt = answerChanged
+          ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0)
+          : oldDraft.updatedAt
         const nextDraft: DraftItem = {
           ...oldDraft,
           ...patch,
-          noteUpdatedAt: patch.note !== undefined ? now : oldDraft.noteUpdatedAt,
-          updatedAt: answerChanged ? now : oldDraft.updatedAt,
+          ...(textAnswerTs !== undefined && (patch.textAnswer !== undefined || oldDraft.textAnswer !== undefined)
+            ? { textAnswerUpdatedAt: textAnswerTs }
+            : {}),
+          noteUpdatedAt: effectiveNoteChanged ? now : oldDraft.noteUpdatedAt,
+          updatedAt: draftUpdatedAt,
         }
         const nextNotes = { ...prev.questionNotes }
-        let editedAt = now
-        if (patch.note !== undefined) {
+        let editedAt = Math.max(now, draftUpdatedAt)
+        if (effectiveNoteChanged) {
           const pack = packsRef.current[existingRun.subjectCode]
           const q = pack?.questions.find((item) => item.id === questionId)
           const cid = q?.canonicalId ?? questionId
           editedAt = Math.max(
-            now,
+            editedAt,
             (oldDraft.noteUpdatedAt ?? oldDraft.updatedAt) + 1,
             (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
           )
           nextDraft.noteUpdatedAt = editedAt
-          nextNotes[String(cid)] = { canonicalId: cid, text: patch.note, updatedAt: editedAt }
+          nextNotes[String(cid)] = { canonicalId: cid, text: patch.note!, updatedAt: editedAt }
         }
         const nextActiveRuns = {
           ...prev.activeRuns,
@@ -609,7 +624,8 @@ export function useProgressActions({
         }
         if (existingRun.mode === 'study' && oldDraft.revealed) return prev
         if ((oldDraft.textAnswer ?? '') === textAnswer) return prev
-        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+        const textAnswerUpdatedAt = Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
+        const updatedAt = Math.max(textAnswerUpdatedAt, oldDraft.updatedAt + 1)
         const nextActiveRuns = {
           ...prev.activeRuns,
           [runId]: {
@@ -621,6 +637,7 @@ export function useProgressActions({
               [questionId]: {
                 ...oldDraft,
                 textAnswer,
+                textAnswerUpdatedAt,
                 updatedAt,
               },
             },
@@ -968,6 +985,7 @@ ${tag}`
         if (!existing) return prev
         const targetItem = existing.items.find((item) => item.questionId === questionId)
         if (!targetItem) return prev
+        if ((targetItem.reviewNote ?? '') === note) return prev
         const editedAt = Math.max(now, (targetItem.reviewNoteUpdatedAt ?? 0) + 1)
         const originalNote = targetItem.note.trim()
         const reviewNote = note.trim()
@@ -1019,15 +1037,16 @@ ${tag}`
         ) {
           return prev
         }
-        const mistakeAnnotation = { reasons: uniqueReasons, note: trimmedNote, updatedAt: now }
+        const editedAt = Math.max(now, (previousAnnotation?.updatedAt ?? 0) + 1)
+        const mistakeAnnotation = { reasons: uniqueReasons, note: trimmedNote, updatedAt: editedAt }
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, editedAt),
           settledRuns: {
             ...prev.settledRuns,
             [runId]: {
               ...existing,
-              updatedAt: now,
+              updatedAt: Math.max(existing.updatedAt, editedAt),
               items: existing.items.map((it) =>
                 it.questionId === questionId
                   ? {

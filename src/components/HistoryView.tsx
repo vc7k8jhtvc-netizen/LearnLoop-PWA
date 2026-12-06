@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'preact/hooks'
+import { useMemo, useRef, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from '../lib/prompt'
-import { isSettledItemAnswered } from '../lib/scoring'
+import { isSettledItemAnswered, isSettledItemPending } from '../lib/scoring'
 import { buildDisplayedOptions } from '../lib/shuffle'
-import { buildHistoryDiagnostics, formatDurationHuman, type PartBreakdownEntry, type WeakKpEntry } from '../lib/stats'
+import { buildHistoryDiagnostics, type PartBreakdownEntry, type WeakKpEntry } from '../lib/historyDiagnostics'
+import { formatDurationHuman } from '../lib/stats'
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
@@ -56,6 +57,7 @@ export function HistoryView({
 }: Props) {
   const [filterSubject, setFilterSubject] = useState<string>('all')
   const [pendingDelete, setPendingDelete] = useState<{ run: SettledRun; trigger: HTMLButtonElement } | null>(null)
+  const pageHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
   const runs = useMemo(() => {
     return Object.values(progress.settledRuns)
@@ -69,13 +71,22 @@ export function HistoryView({
     let earnedSum = 0
     let maxSum = 0
     for (const r of runs) {
-      totalAnswered += r.items.filter((it) => isSettledItemAnswered(it)).length
-      earnedSum += r.totalScore
-      maxSum += r.maxScore
-      if (r.maxScore > 0 && r.totalScore / r.maxScore >= 0.6) passedCount += 1
+      let runPending = 0
+      for (const it of r.items) {
+        if (isSettledItemPending(it)) {
+          runPending += 1
+          if ((it.textAnswer ?? '').trim().length > 0) totalAnswered += 1
+        } else {
+          if (isSettledItemAnswered(it)) totalAnswered += 1
+          earnedSum += it.earnedScore
+          maxSum += it.maxScore
+        }
+      }
+      if (runPending === 0 && r.maxScore > 0 && r.totalScore / r.maxScore >= 0.6) passedCount += 1
     }
-    const avgPct = maxSum > 0 ? Math.round((earnedSum / maxSum) * 100) : 0
-    return { count: runs.length, totalAnswered, passedCount, avgPct }
+    const hasGradedScore = maxSum > 0
+    const avgPct = hasGradedScore ? Math.round((earnedSum / maxSum) * 100) : 0
+    return { count: runs.length, totalAnswered, passedCount, avgPct, hasGradedScore }
   }, [runs])
 
   const diagnostics = useMemo(() => buildHistoryDiagnostics(runs, packs, filterSubject), [runs, packs, filterSubject])
@@ -153,7 +164,9 @@ export function HistoryView({
   return (
     <main className="pageWrap historyPage">
       <header className="pageHeader">
-        <h1 className="pageTitle">学习记录</h1>
+        <h1 ref={pageHeadingRef} className="pageTitle" tabIndex={-1}>
+          学习记录
+        </h1>
       </header>
 
       {/* Growth Overview Card */}
@@ -180,7 +193,7 @@ export function HistoryView({
           <span className="summaryTileLabel">
             <TrendingUpIcon size={17} /> 综合得分率
           </span>
-          <strong className="summaryTileValue">{summary.count > 0 ? `${summary.avgPct}%` : '—'}</strong>
+          <strong className="summaryTileValue">{summary.hasGradedScore ? `${summary.avgPct}%` : '—'}</strong>
         </div>
         <div className="summaryTile pass">
           <span className="summaryTileLabel">
@@ -359,6 +372,7 @@ export function HistoryView({
           title="删除练习记录"
           description={`确定删除「${pendingDelete.run.title}」的练习记录吗？删除后将无法恢复。`}
           triggerEl={pendingDelete.trigger}
+          fallbackRestoreRef={pageHeadingRef}
           onClose={() => setPendingDelete(null)}
         >
           <div className="actionDialogActions">

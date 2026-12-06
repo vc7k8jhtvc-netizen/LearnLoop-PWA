@@ -1,6 +1,28 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4))
+
+function sleepSync(ms) {
+  Atomics.wait(SLEEP_BUFFER, 0, 0, ms)
+}
+
+function renameSyncWithRetry(src, dest, maxAttempts = 5) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      fs.renameSync(src, dest)
+      return
+    } catch (error) {
+      const code = error && typeof error === 'object' ? error.code : undefined
+      if (!RETRYABLE_RENAME_CODES.has(code) || attempt === maxAttempts) {
+        throw error
+      }
+      sleepSync(20 * attempt)
+    }
+  }
+}
+
 /** Stage every replacement and its original before changing any target. */
 export function writeFilesAtomically(files) {
   const staged = []
@@ -21,7 +43,7 @@ export function writeFilesAtomically(files) {
     }
 
     for (const item of staged) {
-      fs.renameSync(item.replacement, item.target)
+      renameSyncWithRetry(item.replacement, item.target)
       item.replaced = true
     }
   } catch (error) {
@@ -29,7 +51,7 @@ export function writeFilesAtomically(files) {
     for (const item of staged.slice().reverse()) {
       if (!item.replaced) continue
       try {
-        fs.renameSync(item.backup, item.target)
+        renameSyncWithRetry(item.backup, item.target)
       } catch (recoveryError) {
         item.keepBackup = true
         recoveryErrors.push(new Error('Restore from ' + item.backup, { cause: recoveryError }))
@@ -40,7 +62,13 @@ export function writeFilesAtomically(files) {
     throw error
   } finally {
     for (const item of staged) {
-      if (!item.keepBackup) fs.rmSync(item.directory, { recursive: true, force: true })
+      if (!item.keepBackup) {
+        try {
+          fs.rmSync(item.directory, { recursive: true, force: true })
+        } catch {
+          // Never mask original write or rollback errors during temp cleanup
+        }
+      }
     }
   }
 }

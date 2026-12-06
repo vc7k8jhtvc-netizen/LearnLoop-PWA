@@ -67,7 +67,7 @@ export function useFocusTrap({
     activeTrapStack.push(handleEscape)
 
     const initialTarget = initialFocusRef?.current
-    if (initialTarget) {
+    if (isRestorableFocusTarget(initialTarget)) {
       initialTarget.focus()
     } else if (containerRef.current) {
       const visible = getVisibleFocusableElements(containerRef.current)
@@ -111,7 +111,6 @@ export function useFocusTrap({
       }
     }
 
-    const fallbackRestoreTarget = fallbackRestoreRef?.current ?? null
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
@@ -123,6 +122,9 @@ export function useFocusTrap({
         document.body.style.overflow = savedBodyOverflow
         savedBodyOverflow = null
       }
+      // Read lazily on unmount so callers can swap or mount fallback targets while dialog is open
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      const fallbackRestoreTarget = fallbackRestoreRef?.current ?? null
       const target = isRestorableFocusTarget(restoreTarget)
         ? restoreTarget
         : isRestorableFocusTarget(fallbackRestoreTarget)

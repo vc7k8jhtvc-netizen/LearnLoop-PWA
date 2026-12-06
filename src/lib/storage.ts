@@ -499,7 +499,12 @@ export function buildSyncTargetBinding(
 
 /** Returns true when two sync target bindings refer to the same remote file. */
 export function isSameSyncTarget(a: SyncTargetBinding, b: SyncTargetBinding): boolean {
-  return a.owner === b.owner && a.repo === b.repo && a.branch === b.branch && a.path === b.path
+  return (
+    a.owner.toLowerCase() === b.owner.toLowerCase() &&
+    a.repo.toLowerCase() === b.repo.toLowerCase() &&
+    a.branch === b.branch &&
+    a.path === b.path
+  )
 }
 
 export function getCloudClearOperationId(intent: PendingCloudClear): string {
@@ -726,7 +731,11 @@ async function flushWriteQueue(): Promise<void> {
                 observeRevision(PROGRESS_KEY, revision)
               }
             }
-            const existingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+            const rawExistingLocal = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
+            const existingLocal =
+              rawExistingLocal && getResetGeneration(rawExistingLocal.resetGeneration) === latest.generation
+                ? rawExistingLocal
+                : null
             const shouldWriteLocalMirror =
               !idbSaved ||
               (!pendingWrites.has(PROGRESS_KEY) &&
@@ -855,7 +864,10 @@ function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> 
   })
 }
 
-export async function loadProgress(): Promise<SyncableProgress> {
+export async function loadProgressWithRevision(): Promise<{
+  progress: SyncableProgress
+  idbRevision: number | null
+}> {
   const startEpoch = progressResetEpoch
   let idbSnapshot: ReturnType<typeof unwrapEnvelope<unknown>> = null
 
@@ -868,7 +880,7 @@ export async function loadProgress(): Promise<SyncableProgress> {
   if (progressResetEpoch !== startEpoch) {
     // A reset completed while IndexedDB was being read. Do not acknowledge or
     // revive the pre-reset snapshot; restart against the post-reset stores.
-    return loadProgress()
+    return loadProgressWithRevision()
   }
 
   const generation = newestResetGeneration(getResetGeneration(idbSnapshot?.resetGeneration), readLocalResetGeneration())
@@ -881,13 +893,20 @@ export async function loadProgress(): Promise<SyncableProgress> {
   const mirror = local && getResetGeneration(local.resetGeneration) === generation ? local : null
   const idbProgress = idb && sanitizeProgressSnapshot(idb.data)
   const mirrorProgress = mirror && sanitizeProgressSnapshot(mirror.data)
-  if (idb && idbProgress) acknowledgeProgressRevision(idb.revision)
   observeRevision(PROGRESS_KEY, Math.max(idb?.revision ?? 0, mirror?.revision ?? 0))
-  return idbProgress && mirrorProgress
-    ? canonicalProgressFingerprint(idbProgress) === canonicalProgressFingerprint(mirrorProgress)
-      ? idbProgress
-      : mergeProgress(idbProgress, mirrorProgress)
-    : (idbProgress ?? mirrorProgress ?? createEmptyProgress())
+  const progress =
+    idbProgress && mirrorProgress
+      ? canonicalProgressFingerprint(idbProgress) === canonicalProgressFingerprint(mirrorProgress)
+        ? idbProgress
+        : mergeProgress(idbProgress, mirrorProgress)
+      : (idbProgress ?? mirrorProgress ?? createEmptyProgress())
+  return { progress, idbRevision: idb && idbProgress ? idb.revision : null }
+}
+
+export async function loadProgress(): Promise<SyncableProgress> {
+  const { progress, idbRevision } = await loadProgressWithRevision()
+  if (idbRevision !== null) acknowledgeProgressRevision(idbRevision)
+  return progress
 }
 
 /**
@@ -1095,6 +1114,22 @@ export async function acknowledgeCloudClearOperation(intent: PendingCloudClear):
   if ((!existing || getCloudClearOperationId(existing) === operationId) && !removeLocalStorageItem(key)) {
     throw new Error('无法安全移除已执行的云端清除标记')
   }
+  if (intent.operationId) {
+    const legacyExisting = sanitizePendingCloudClear(
+      unwrapEnvelope<unknown>(readLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY))?.data,
+    )
+    if (legacyExisting && getCloudClearOperationId(legacyExisting) === operationId) {
+      removeLocalStorageItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
+    }
+    try {
+      await idbUpdateRaw(PENDING_CLOUD_CLEAR_KEY, (raw) => {
+        const legacyIdb = sanitizePendingCloudClear(unwrapEnvelope<unknown>(raw)?.data)
+        return legacyIdb && getCloudClearOperationId(legacyIdb) === operationId ? undefined : raw
+      })
+    } catch (error) {
+      if (!isIdbUnavailableError(error)) throw error
+    }
+  }
 }
 
 export async function loadSettings(): Promise<LocalSettings> {
@@ -1139,16 +1174,23 @@ export async function loadSettings(): Promise<LocalSettings> {
 
       let migratedOk = true
       if (legacyToken) {
-        const existingCreds = await loadSyncCredentials()
-        if (!existingCreds.githubToken) {
-          try {
+        try {
+          const credsRaw = await idbGetRaw(SYNC_CREDS_KEY)
+          const credsUnwrapped = unwrapEnvelope<unknown>(credsRaw)
+          if (credsUnwrapped) {
+            observeRevision(SYNC_CREDS_KEY, credsUnwrapped.revision)
+          }
+          const existingCreds = credsUnwrapped
+            ? sanitizeCredentials(credsUnwrapped.data)
+            : { githubToken: '', syncPassphrase: '' }
+          if (!existingCreds.githubToken) {
             await saveSyncCredentials({
               githubToken: legacyToken,
               syncPassphrase: existingCreds.syncPassphrase,
             })
-          } catch {
-            migratedOk = false
           }
+        } catch {
+          migratedOk = false
         }
       }
 

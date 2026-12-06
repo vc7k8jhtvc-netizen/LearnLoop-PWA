@@ -126,18 +126,30 @@ function createMockSwHarness(
     fetch: async (reqOrUrl: string | Request, init?: RequestInit) => {
       const req = typeof reqOrUrl === 'string' ? new SandboxRequest(resolveKey(reqOrUrl)) : reqOrUrl
       let res = await fetchImpl(req, init)
-      if (
-        res &&
-        /\.json$/i.test(new URL(req.url).pathname) &&
-        (!res.headers.get('content-type') || res.headers.get('content-type')?.startsWith('text/plain'))
-      ) {
-        const headers = new Headers(res.headers)
-        headers.set('Content-Type', 'application/json; charset=utf-8')
-        res = new Response(res.body, {
-          status: res.status,
-          statusText: res.statusText,
-          headers,
-        })
+      if (res && (!res.headers.get('content-type') || res.headers.get('content-type')?.startsWith('text/plain'))) {
+        const reqPath = new URL(req.url).pathname
+        const inferredType = /\.json$/i.test(reqPath)
+          ? 'application/json; charset=utf-8'
+          : /\.svg$/i.test(reqPath)
+            ? 'image/svg+xml'
+            : /\.webp$/i.test(reqPath)
+              ? 'image/webp'
+              : /\.png$/i.test(reqPath)
+                ? 'image/png'
+                : /\.jpe?g$/i.test(reqPath)
+                  ? 'image/jpeg'
+                  : /\.(?:gif|avif|ico)$/i.test(reqPath)
+                    ? 'image/png'
+                    : null
+        if (inferredType) {
+          const headers = new Headers(res.headers)
+          headers.set('Content-Type', inferredType)
+          res = new Response(res.body, {
+            status: res.status,
+            statusText: res.statusText,
+            headers,
+          })
+        }
       }
 
       if (res && res.type === 'default') {
@@ -724,6 +736,10 @@ describe('service worker and CSP security configuration', () => {
       }
       if (req.url.endsWith('/data/fire_technical.json')) {
         return new Response(JSON.stringify({ packRelease: releaseTag }), { status: 200 })
+      }
+      if (/\.(svg|png|webp|jpe?g)$/i.test(new URL(req.url).pathname)) {
+        const mime = req.url.endsWith('.svg') ? 'image/svg+xml' : 'image/png'
+        return new Response(releaseTag, { status: 200, headers: { 'Content-Type': mime } })
       }
       return new Response(`<html>${releaseTag}</html>`, {
         status: 200,

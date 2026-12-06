@@ -28,7 +28,7 @@ export interface SubjectiveScoreResult extends ScoreResult {
 
 export function roundToHalf(value: number): number {
   if (!Number.isFinite(value)) return 0
-  return Math.round(value * 2) / 2
+  return Math.round(value * 2) / 2 || 0
 }
 
 export function isChoiceQuestionType(type: QuestionType): boolean {
@@ -70,7 +70,7 @@ export function getQuestionTypeLabel(type: QuestionType, short = false): string 
 
 export function getQuestionMaxScore(question: Pick<Question, 'type' | 'maxScore'>): number {
   if (typeof question.maxScore === 'number' && Number.isFinite(question.maxScore) && question.maxScore > 0) {
-    return roundToHalf(question.maxScore)
+    return Math.max(0.5, roundToHalf(question.maxScore))
   }
   if (question.type === 'multiple_choice' || question.type === 'indefinite_choice') return 2
   if (question.type === 'short_answer') return 4
@@ -170,17 +170,17 @@ export function scoreAnswer(
   acceptedAnswerSets?: readonly (readonly string[])[],
   customMaxScore?: number,
 ): ScoreResult {
+  const hasValidCustomMax = typeof customMaxScore === 'number' && Number.isFinite(customMaxScore) && customMaxScore > 0
   if (type === 'short_answer') {
-    const maxScore = typeof customMaxScore === 'number' && customMaxScore > 0 ? roundToHalf(customMaxScore) : 4
+    const maxScore = hasValidCustomMax ? Math.max(0.5, roundToHalf(customMaxScore)) : 4
     return { outcome: 'skipped', earnedScore: 0, maxScore, label: '待自评' }
   }
 
-  const maxScore =
-    typeof customMaxScore === 'number' && customMaxScore > 0
-      ? roundToHalf(customMaxScore)
-      : type === 'multiple_choice' || type === 'indefinite_choice'
-        ? 2
-        : 1
+  const maxScore = hasValidCustomMax
+    ? Math.max(0.5, roundToHalf(customMaxScore))
+    : type === 'multiple_choice' || type === 'indefinite_choice'
+      ? 2
+      : 1
   const selected = normalizeOptionIds(selectedRaw)
   if (selected.length === 0) {
     return { outcome: 'skipped', earnedScore: 0, maxScore, label: '未作答' }
@@ -262,7 +262,7 @@ export function scoreSubjectiveQuestion(params: {
       hitHalfCount += 1
     }
   }
-  const roundedRubricSum = Math.min(maxScore, Math.max(0, roundToHalf(rawSum)))
+  const roundedRubricSum = Math.min(maxScore, Math.max(0, Math.floor((rawSum + 1e-9) * 2) / 2))
 
   const isPending = params.gradingStatus === 'pending' || params.gradingStatus === undefined
   const hasOverride = typeof params.manualScoreOverride === 'number' && Number.isFinite(params.manualScoreOverride)

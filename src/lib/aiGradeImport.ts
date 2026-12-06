@@ -81,34 +81,36 @@ export function extractJsonCandidates(input: string): string[] {
     push(trimmed)
   }
 
-  // Balanced scanner for embedded JSON inside prose
+  // Single-pass O(n) stack scanner for embedded JSON inside prose
   const balanced: string[] = []
-  for (let i = 0; i < trimmed.length; i++) {
-    const ch = trimmed[i]
-    if (ch !== '{' && ch !== '[') continue
-    const closeChar = ch === '{' ? '}' : ']'
-    let depth = 0
-    let inString = false
-    let escaped = false
-    for (let j = i; j < trimmed.length; j++) {
-      const c = trimmed[j]
-      if (inString) {
-        if (escaped) escaped = false
-        else if (c === '\\') escaped = true
-        else if (c === '"') inString = false
-        continue
-      }
-      if (c === '"') {
-        inString = true
-      } else if (c === ch) {
-        depth += 1
-      } else if (c === closeChar) {
-        depth -= 1
-        if (depth === 0) {
-          balanced.push(trimmed.slice(i, j + 1))
-          i = j
-          break
+  const MAX_BALANCED_CANDIDATES = 32
+  const stack: Array<{ close: '}' | ']'; start: number }> = []
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < trimmed.length && balanced.length < MAX_BALANCED_CANDIDATES; i++) {
+    const c = trimmed[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (c === '\\') escaped = true
+      else if (c === '"') inString = false
+      continue
+    }
+    if (c === '"') {
+      if (stack.length > 0) inString = true
+    } else if (c === '{' || c === '[') {
+      stack.push({ close: c === '{' ? '}' : ']', start: i })
+    } else if ((c === '}' || c === ']') && stack.length > 0) {
+      const top = stack[stack.length - 1]
+      if (top.close === c) {
+        stack.pop()
+        if (stack.length === 0) {
+          balanced.push(trimmed.slice(top.start, i + 1))
+        } else if (c === '}' && stack.length <= 2) {
+          const slice = trimmed.slice(top.start, i + 1)
+          if (slice.includes('"grades"')) balanced.push(slice)
         }
+      } else {
+        stack.length = 0
       }
     }
   }

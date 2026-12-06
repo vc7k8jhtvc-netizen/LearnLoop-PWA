@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks'
+import type { RefObject } from 'preact'
+import { useRef, useState } from 'preact/hooks'
 import type { ActiveRun, ManifestSubject, PracticeMode } from '../../types'
 import { ActionDialog } from '../ActionDialog'
 import {
@@ -19,11 +20,18 @@ import {
 interface ResumeRunCardProps {
   run: ActiveRun
   primary?: boolean
+  fallbackRestoreRef?: RefObject<HTMLElement>
   onResumeRun: (runId: string) => void
   onAbandonRun: (runId: string) => void
 }
 
-export function ResumeRunCard({ run, primary = false, onResumeRun, onAbandonRun }: ResumeRunCardProps) {
+export function ResumeRunCard({
+  run,
+  primary = false,
+  fallbackRestoreRef,
+  onResumeRun,
+  onAbandonRun,
+}: ResumeRunCardProps) {
   const [abandonTrigger, setAbandonTrigger] = useState<HTMLButtonElement | null>(null)
   const answeredCount = Object.values(run.drafts).filter(
     (d) =>
@@ -74,6 +82,7 @@ export function ResumeRunCard({ run, primary = false, onResumeRun, onAbandonRun 
           title="放弃未完成练习"
           description={`确定放弃未完成的「${run.title}」吗？当前作答草稿将被清除且无法恢复。`}
           triggerEl={abandonTrigger}
+          fallbackRestoreRef={fallbackRestoreRef}
           onClose={() => setAbandonTrigger(null)}
         >
           <div className="actionDialogActions">
@@ -161,12 +170,16 @@ export function LearningHeroCard({
       ).length
     : 0
 
+  const heroHeadlineRef = useRef<HTMLHeadingElement | null>(null)
+
   return (
     <section className="learningHeroCard" aria-label="学习进度概览">
       <div className="heroFocus">
         <div className="heroFocusCopy">
           <div className="heroFocusEyebrow">{primaryActiveRun ? '未完成练习' : '科目学习进度'}</div>
-          <h2 className="heroFocusHeadline">{primaryActiveRun?.title ?? currentSubject?.name ?? '学习进度'}</h2>
+          <h2 ref={heroHeadlineRef} className="heroFocusHeadline" tabIndex={-1}>
+            {primaryActiveRun?.title ?? currentSubject?.name ?? '学习进度'}
+          </h2>
           {primaryActiveRun && (
             <p className="heroFocusSub">
               已答 {activeAnswered} / {primaryActiveRun.questionIds.length} 题 ·{' '}
@@ -340,6 +353,7 @@ export function LearningHeroCard({
           title="放弃未完成练习"
           description={`确定放弃未完成的「${primaryActiveRun.title}」吗？当前作答草稿将被清除且无法恢复。`}
           triggerEl={abandonPrimaryTrigger}
+          fallbackRestoreRef={heroHeadlineRef}
           onClose={() => setAbandonPrimaryTrigger(null)}
         >
           <div className="actionDialogActions">
@@ -365,7 +379,20 @@ export function LearningHeroCard({
           title="跨年仿真模考"
           description={
             currentSubject?.examConfig
-              ? `${currentSubject.examConfig.fullScore} 分 · ${currentSubject.examConfig.paperSummary} · ${Math.round(currentSubject.examConfig.durationSec / 60)} 分钟倒计时`
+              ? (() => {
+                  const cfg = currentSubject.examConfig
+                  const mins = Math.round(cfg.durationSec / 60)
+                  const summary = cfg.paperSummary
+                  const parts: string[] = []
+                  if (!new RegExp(`\\b${cfg.fullScore}\\s*分`).test(summary)) {
+                    parts.push(`${cfg.fullScore} 分`)
+                  }
+                  parts.push(summary)
+                  if (!new RegExp(`\\b${mins}\\s*分钟`).test(summary)) {
+                    parts.push(`${mins} 分钟倒计时`)
+                  }
+                  return parts.join(' · ')
+                })()
               : '120 分 · 80 道单选 + 20 道多选 · 150 分钟倒计时'
           }
           triggerEl={mockTrigger}

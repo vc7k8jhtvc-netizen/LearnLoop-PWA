@@ -191,13 +191,6 @@
   padding: 0 4px;
 }
 
-@media (hover: hover) {
-  .tableDrillListItem:hover {
-    border-color: var(--brand-border);
-    background: var(--surface);
-  }
-}
-
 @media (pointer: coarse) {
   .tableDrillListItem {
     min-height: 52px;

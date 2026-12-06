@@ -831,9 +831,14 @@
 }
 
 @media (pointer: coarse) {
+  .lectureSearchInput {
+    min-height: 44px;
+    padding-right: 48px;
+  }
   .lectureSearchClear {
     min-width: 44px;
     min-height: 44px;
+    right: 2px;
   }
   .tableClozeChip,
   .lectureSearchShowAllBtn {

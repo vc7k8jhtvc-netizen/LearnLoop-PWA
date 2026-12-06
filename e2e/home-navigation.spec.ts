@@ -168,9 +168,10 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
 
     // 2. Switch to 全库检索 tab, search, expand answer, and launch a search drill
     await page.locator('#home-scope-tab-search').click()
-    await expectNoAxeViolations(page)
 
     const searchInput = page.getByRole('searchbox', { name: '全题库关键词检索' })
+    await expect(searchInput).toBeVisible()
+    await expectNoAxeViolations(page)
     await searchInput.fill('防火间距')
     await expect(page.locator('mark.searchHitMark').first()).toContainText('防火间距')
 
@@ -217,7 +218,15 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(notice).toBeVisible()
     await notice.getByRole('button', { name: '留在本题' }).click()
     await expect(notice).toBeHidden()
-    await page.waitForTimeout(1_050)
+    const unexpectedlyAdvanced = await page
+      .locator('.qOrdinalBadge b')
+      .filter({ hasText: /^2$/ })
+      .waitFor({ state: 'visible', timeout: 1_100 })
+      .then(
+        () => true,
+        () => false,
+      )
+    expect(unexpectedlyAdvanced).toBe(false)
     await expect(page.locator('.qOrdinalBadge b')).toHaveText('1')
 
     await clickPracticeNext(page)

@@ -158,8 +158,10 @@ export function buildSettledRunFromActive(
         ...(isGradedInStudy && draft?.rubricScores && Object.keys(draft.rubricScores).length > 0
           ? { rubricScores: { ...draft.rubricScores } }
           : {}),
-        ...(isGradedInStudy && typeof draft?.manualScoreOverride === 'number'
-          ? { manualScoreOverride: roundToHalf(draft.manualScoreOverride) }
+        ...(isGradedInStudy &&
+        typeof draft?.manualScoreOverride === 'number' &&
+        Number.isFinite(draft.manualScoreOverride)
+          ? { manualScoreOverride: Math.min(qMax, Math.max(0, roundToHalf(draft.manualScoreOverride))) }
           : {}),
         ...(isGradedInStudy ? { selfGradedAt: draft?.selfGradedAt ?? now } : {}),
         ...(isGradedInStudy && draft?.aiComment ? { aiComment: draft.aiComment } : {}),

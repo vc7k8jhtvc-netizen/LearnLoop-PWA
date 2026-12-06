@@ -185,7 +185,7 @@ describe('question bank and manifest integrity', () => {
     expect(technical.get(902894)?.explanation).toContain('36m³')
     expect(technical.get(902899)?.options.find((o) => o.id === 'D')?.text).toBe('干式系统')
     expect(technical.get(902900)?.stem).toContain('保护面积应为（）m²')
-    expect(technical.get(903126)?.options.find((o) => o.id === 'B')?.text).toContain('(min·㎡)')
+    expect(technical.get(903126)?.options.find((o) => o.id === 'B')?.text).toContain('(min·m²)')
 
     expect(comprehensive.get(903170)?.stem).toContain('3200m²')
     expect(comprehensive.get(903178)?.options.find((o) => o.id === 'D')?.text).toBe('演练的最佳顺序建议')
@@ -228,7 +228,10 @@ describe('question bank and manifest integrity', () => {
         .filter((q) => q.notice?.level === 'verification_pending')
         .map((q) => q.id)
         .sort((a, b) => a - b),
-    ).toEqual([902731, 902742, 902845])
+    ).toEqual([
+      902684, 902709, 902729, 902731, 902742, 902751, 902845, 902854, 903190, 903233, 903240, 903265, 903293, 903300,
+      903306,
+    ])
     expect(technical.get(902773)?.notice).toBeUndefined()
     expect(technical.get(902939)?.notice).toBeUndefined()
     expect(comprehensive.get(903242)?.notice).toBeUndefined()

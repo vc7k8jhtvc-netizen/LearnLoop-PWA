@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import type { HistoryDiagnostics, PartBreakdownEntry, WeakKpEntry } from '../../lib/stats'
+import type { HistoryDiagnostics, PartBreakdownEntry, WeakKpEntry } from '../../lib/historyDiagnostics'
 import { formatDurationHuman } from '../../lib/stats'
 import { AlertTriangleIcon, BookOpenIcon, ClockIcon, LayersIcon, TargetIcon, TrendingUpIcon } from '../Icons'
 
@@ -134,7 +134,8 @@ export function HistoryDiagnosticsPanel({
                       className={`trendPointDot${pt.pct >= 60 ? ' pass' : ''}`}
                     >
                       <title>
-                        {pt.title}：{pt.score}/{pt.maxScore} 分 ({pt.pct}%)
+                        {pt.title}：{pt.score}/{pt.gradedMaxScore ?? pt.maxScore} 分 ({pt.pct}%)
+                        {pt.pendingCount ? ` · 含 ${pt.pendingCount} 题待批` : ''}
                       </title>
                     </circle>
                     {showLabel && (
@@ -156,6 +157,7 @@ export function HistoryDiagnosticsPanel({
               {coords.map(({ pt }) => (
                 <li key={`sr-${pt.runId}`}>
                   {formatBeijingShortDate(pt.settledAt)} {pt.title}：{pt.pct}%
+                  {pt.pendingCount ? `（含 ${pt.pendingCount} 题待批）` : ''}
                 </li>
               ))}
             </ol>

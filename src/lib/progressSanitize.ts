@@ -176,6 +176,7 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     if (typeof raw.textAnswer !== 'string' || raw.textAnswer.length > MAX_TEXT_ANSWER_LEN) return null
     textAnswer = raw.textAnswer.replace(/\r\n?/g, '\n')
   }
+  if (raw.textAnswerUpdatedAt !== undefined && !isNonNegativeNum(raw.textAnswerUpdatedAt)) return null
 
   let rubricScores: Record<string, RubricHitState> | undefined
   if (raw.rubricScores !== undefined) {
@@ -212,6 +213,9 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     selected: sanitizeOptionIds(raw.selected),
     excluded: sanitizeOptionIds(raw.excluded),
     ...(textAnswer !== undefined ? { textAnswer } : {}),
+    ...(textAnswer !== undefined && raw.textAnswerUpdatedAt !== undefined
+      ? { textAnswerUpdatedAt: raw.textAnswerUpdatedAt }
+      : {}),
     ...(rubricScores ? { rubricScores } : {}),
     ...(manualScoreOverride !== undefined ? { manualScoreOverride } : {}),
     ...(gradingStatus !== undefined ? { gradingStatus } : {}),
@@ -340,6 +344,14 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   if (!isStringArray(raw.selected) || !isStringArray(raw.correctOptionIds)) return null
 
   const questionType = raw.questionType as QuestionType | undefined
+  if (
+    questionType !== undefined &&
+    questionType !== 'short_answer' &&
+    raw.gradingStatus !== undefined &&
+    raw.gradingStatus !== 'auto'
+  ) {
+    return null
+  }
   const selected = sanitizeOptionIds(raw.selected)
   const correctOptionIds = sanitizeOptionIds(raw.correctOptionIds)
   const isSubjective =
@@ -401,10 +413,14 @@ function validateSettledItem(raw: unknown): SettledItem | null {
       if (raw.aiComment.trim()) aiComment = raw.aiComment.replace(/\r\n?/g, '\n')
     }
 
-    const reviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
+    const rawReviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
     const reviewNoteUpdatedAt =
-      reviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
+      rawReviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
         ? raw.reviewNoteUpdatedAt
+        : undefined
+    const reviewNote =
+      rawReviewNote !== undefined && (rawReviewNote !== '' || reviewNoteUpdatedAt !== undefined)
+        ? rawReviewNote
         : undefined
     const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
     return {
@@ -449,10 +465,14 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     }
   }
 
-  const reviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
+  const rawReviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
   const reviewNoteUpdatedAt =
-    reviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
-      ? raw.reviewNoteUpdatedAt
+    rawReviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
+      ? (raw.reviewNoteUpdatedAt as number)
+      : undefined
+  const reviewNote =
+    rawReviewNote !== undefined && (rawReviewNote !== '' || reviewNoteUpdatedAt !== undefined)
+      ? rawReviewNote
       : undefined
 
   const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
@@ -644,7 +664,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const restoredRunIds: Record<string, number> = {}
   if (isPlainObject(raw.restoredRunIds)) {
     for (const [key, val] of Object.entries(raw.restoredRunIds)) {
-      if (isSafeObjectKey(key) && isFiniteNum(val) && val >= 0) {
+      if (isSafeObjectKey(key) && isFiniteNum(val) && val > 0) {
         restoredRunIds[key] = val
       } else {
         droppedRestoredIds += 1
@@ -670,10 +690,10 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   for (const runId of runIdsWithDeletionOrRestore) {
     const deletedAt = getOwn(deletedRunIds, runId) ?? 0
     const restoredAt = getOwn(restoredRunIds, runId) ?? 0
-    if (restoredAt <= deletedAt) {
+    if (deletedAt > 0 && restoredAt <= deletedAt) {
       delete settledRuns[runId]
       delete activeRuns[runId]
-    } else {
+    } else if (restoredAt > 0) {
       // Restored history is settled-only; never let the marker revive an active draft.
       delete activeRuns[runId]
     }

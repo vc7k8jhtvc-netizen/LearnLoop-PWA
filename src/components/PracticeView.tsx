@@ -27,7 +27,7 @@ import { CaseMaterialPane } from './practice/CaseMaterialPane'
 import { PracticeProvider, type PracticeContextValue } from './practice/PracticeContext'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
-import { flushMistakeAnnotation } from './practice/MistakeAnnotationPanel'
+import { flushAllMistakeAnnotations, flushMistakeAnnotation } from './practice/MistakeAnnotationPanel'
 import { PracticeNoteEditor } from './practice/PracticeNoteEditor'
 import { PracticeSidePane } from './practice/PracticeSidePane'
 import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
@@ -422,6 +422,7 @@ export function PracticeView({
 
   function flushPracticeEdits() {
     flushNote()
+    flushAllMistakeAnnotations()
     if (!isSettled && activeRun) {
       const latestMs = timerRef.current?.flush()
       if (latestMs !== undefined) {
@@ -517,6 +518,7 @@ export function PracticeView({
 
   function handleOpenAiImport(triggerEl: HTMLElement | null) {
     cancelAutoAdvance()
+    flushNote()
     setAiImportState({ open: true, triggerEl })
   }
 
@@ -552,7 +554,14 @@ export function PracticeView({
   }
 
   usePracticeShortcuts({
-    blocked: drawerOpen || caseDrawerOpen || caseLightboxOpen || aiImportState.open || summaryOpen || lectureOpen,
+    blocked:
+      drawerOpen ||
+      caseDrawerOpen ||
+      caseLightboxOpen ||
+      aiImportState.open ||
+      summaryOpen ||
+      optionLightboxOpen ||
+      lectureOpen,
     disableCharacterShortcuts,
     isSettled,
     hasActiveRun: Boolean(activeRun),
@@ -916,7 +925,10 @@ export function PracticeView({
             currentScoreByQid={currentScoreByQid}
             triggerEl={aiImportState.triggerEl}
             onClose={() => setAiImportState({ open: false, triggerEl: null })}
-            onApply={(items, opts) => onApplyAiGrades(run.id, items, isSettled, opts)}
+            onApply={(items, opts) => {
+              flushNote()
+              onApplyAiGrades(run.id, items, isSettled, opts)
+            }}
             onCopyGradingPrompt={() => void copyReviewScope('subjective_grading', { useGradingPreset: true })}
             onNotify={onNotify}
           />

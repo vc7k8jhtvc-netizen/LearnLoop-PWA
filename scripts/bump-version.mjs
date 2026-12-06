@@ -46,7 +46,7 @@ export function classifyCommits(messages) {
     const msg = String(raw ?? '').trim()
     if (!msg) continue
     const firstLine = msg.split(/\r?\n/)[0] ?? ''
-    if (/^chore\(release\):/i.test(firstLine) || /\[skip ci\]/i.test(firstLine)) {
+    if (/^chore\(release\):/i.test(firstLine) || /\[(?:skip ci|ci skip)\]/i.test(msg)) {
       continue
     }
     if (/^[a-z]+(?:\([^)]+\))?!:/i.test(firstLine) || /^BREAKING[\s-]CHANGE:/im.test(msg)) {
@@ -86,29 +86,13 @@ export function readGitCommitsSinceLastRelease(rootDir) {
     .filter(Boolean)
 }
 
-function formatBeijingTimestamp(date = new Date()) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Shanghai',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    })
-      .formatToParts(date)
-      .map(({ type, value }) => [type, value]),
-  )
-  return parts.year + '-' + parts.month + '-' + parts.day + ' ' + parts.hour + ':' + parts.minute
-}
+const DEV_LOG_BASELINE_RE = /^\| 应用版本 \|[^\n]+\|$/m
 
 function renderDevLogVersion(logPath, prevVersion, nextVersion) {
   const content = fs.readFileSync(logPath, 'utf-8').replace(/\r\n/g, '\n')
   const tick = String.fromCharCode(96)
   const previousLabel = tick + 'v' + prevVersion + tick
-  const baseline = /^\| 应用版本 \|[^\n]+\|$/m
-  const baselineRow = baseline.exec(content)?.[0]
+  const baselineRow = DEV_LOG_BASELINE_RE.exec(content)?.[0]
   if (!baselineRow?.includes(previousLabel)) {
     throw new Error('DEV_LOG.md does not contain the current baseline version ' + previousLabel)
   }
@@ -116,16 +100,7 @@ function renderDevLogVersion(logPath, prevVersion, nextVersion) {
   if (!content.includes(marker)) {
     throw new Error('DEV_LOG.md is missing the 迭代记录 section')
   }
-  const entry = [
-    '### ' + formatBeijingTimestamp() + '（UTC+8） · 自动版本升级至 v' + nextVersion,
-    '',
-    '- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v' + nextVersion + '。',
-    '- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。',
-    '',
-  ].join('\n')
-  return content
-    .replace(baseline, () => baselineRow.replace(previousLabel, tick + 'v' + nextVersion + tick))
-    .replace(marker, () => marker + entry)
+  return content.replace(DEV_LOG_BASELINE_RE, () => baselineRow.replace(previousLabel, tick + 'v' + nextVersion + tick))
 }
 
 export function syncVersionFiles(nextVersion, opts = {}) {
@@ -169,6 +144,15 @@ export function checkVersionConsistency(rootDir = ROOT_DIR) {
     const lock = JSON.parse(fs.readFileSync(lockPath, 'utf-8'))
     if (lock.version !== pkg.version || (lock.packages?.[''] && lock.packages[''].version !== pkg.version)) {
       throw new Error(`Version mismatch: package.json=${pkg.version}, package-lock.json=${lock.version ?? 'missing'}`)
+    }
+  }
+  const logPath = path.join(rootDir, 'docs', 'DEV_LOG.md')
+  if (fs.existsSync(logPath)) {
+    const content = fs.readFileSync(logPath, 'utf-8').replace(/\r\n/g, '\n')
+    const expectedLabel = '`v' + pkg.version + '`'
+    const baselineRow = DEV_LOG_BASELINE_RE.exec(content)?.[0]
+    if (!baselineRow?.includes(expectedLabel)) {
+      throw new Error(`Version mismatch: DEV_LOG.md baseline row does not contain ${expectedLabel}`)
     }
   }
   return pkg.version

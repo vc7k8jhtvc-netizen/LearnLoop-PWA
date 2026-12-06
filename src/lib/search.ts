@@ -48,7 +48,7 @@ export function getQuestionSearchSnippet(
   }
   if (snippetField === 'note') return buildSnippetAround(noteText, tokens)
   if (snippetField === 'explanation')
-    return buildSnippetAround(question.referenceAnswer || question.explanation, tokens)
+    return buildSnippetAround([question.referenceAnswer, question.explanation].filter(Boolean).join('\n'), tokens)
   return ''
 }
 

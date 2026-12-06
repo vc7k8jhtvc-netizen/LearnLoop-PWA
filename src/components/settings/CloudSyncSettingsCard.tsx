@@ -45,6 +45,7 @@ interface Props {
   onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
   onUpdateSyncConfig: (settings: LocalSettings, credentials: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
+  onRotatePassphrase?: (nextPassphrase: string) => Promise<{ rotatedAt: number; sha?: string }>
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -60,11 +61,13 @@ export function CloudSyncSettingsCard({
   onUpdateCredentials,
   onUpdateSyncConfig,
   onSyncNow,
+  onRotatePassphrase,
   onNotify,
 }: Props) {
   const [syncForm, setSyncForm] = useState<SyncConfigForm>(() => pickSyncForm(settings))
   const [syncDirty, setSyncDirty] = useState(false)
   const syncDirtyRef = useRef(false)
+  const saveConfigBtnRef = useRef<HTMLButtonElement | null>(null)
   const [credForm, setCredForm] = useState<SyncCredentials>(syncCredentials)
   const [credDirty, setCredDirty] = useState(false)
   const credDirtyRef = useRef(false)
@@ -172,7 +175,11 @@ export function CloudSyncSettingsCard({
 
     setRotating(true)
     try {
-      await rotateSyncPassphrase(settings, syncCredentials, next)
+      if (onRotatePassphrase) {
+        await onRotatePassphrase(next)
+      } else {
+        await rotateSyncPassphrase(settings, syncCredentials, next)
+      }
       const saved = await onUpdateCredentials({
         ...syncCredentials,
         syncPassphrase: next,
@@ -324,7 +331,7 @@ export function CloudSyncSettingsCard({
       </label>
 
       <div className="settingsActions">
-        <button type="button" className="btn primary" onClick={handleSaveSyncSettings}>
+        <button ref={saveConfigBtnRef} type="button" className="btn primary" onClick={handleSaveSyncSettings}>
           保存配置
         </button>
         <button
@@ -546,6 +553,7 @@ export function CloudSyncSettingsCard({
           title="清除本机同步密钥"
           description="确认从本机清除已保存的 GitHub Token 与同步加密口令吗？清除后需重新填写才能同步。"
           triggerEl={clearCredsTrigger}
+          fallbackRestoreRef={saveConfigBtnRef}
           onClose={() => setClearCredsTrigger(null)}
         >
           <div className="actionDialogActions">

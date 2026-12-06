@@ -53,7 +53,7 @@
     {
       "name": "全库检索",
       "short_name": "检索",
-      "description": "两科真题与 2026 精讲讲义联合搜索",
+      "description": "三科真题与 2026 精讲讲义联合搜索",
       "url": "./#/home?tab=search",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },

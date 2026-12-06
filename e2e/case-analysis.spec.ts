@@ -38,9 +38,10 @@ async function switchToDarkAndAudit(page: Page) {
   if (await themeToggle.isVisible()) {
     await themeToggle.click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-    await page.waitForTimeout(320)
     await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)))
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     })
     await expectNoAxeViolations(page)
   }
@@ -74,10 +75,11 @@ test.describe('fire safety case analysis workflow', () => {
     }
 
     // Wait for Q1->Q2 button enabled opacity transition to settle before axe scan
-    await page.waitForTimeout(260)
     await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)))
     })
+    await expect(page.locator('.desktopCardNav button').first()).toHaveCSS('opacity', '1')
     // Check WCAG 2.2 AA in light mode on split-pane objective case
     await expectNoAxeViolations(page)
 
@@ -111,10 +113,12 @@ test.describe('fire safety case analysis workflow', () => {
     await textarea.type('A1F 防火分区超限')
     await expect(textarea).toHaveValue('A1F 防火分区超限')
 
-    const flagBtn = page.locator('button[aria-label*="标疑"], button[aria-label*="存疑"]').first()
-    if (await flagBtn.isVisible()) {
-      await expect(flagBtn).toHaveAttribute('aria-pressed', 'false')
-    }
+    const flagBtn = page
+      .locator('.questionCard')
+      .getByRole('button', { name: /^(存疑|已标疑)$/ })
+      .first()
+    await expect(flagBtn).toBeVisible()
+    await expect(flagBtn).toHaveAttribute('aria-pressed', 'false')
 
     // Reveal via Ctrl+Enter
     await textarea.press('Control+Enter')

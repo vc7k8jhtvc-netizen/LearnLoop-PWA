@@ -86,6 +86,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
     let idleKind: 'idle' | 'timeout' | null = null
     let idleId: number | null = null
     let extraDelayId: number | null = null
+    let cancelSwWait: (() => void) | null = null
 
     const waitForSwReadyOrFail = async (): Promise<void> => {
       if (!import.meta.env.PROD) return
@@ -103,10 +104,16 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
         const finish = () => {
           if (done) return
           done = true
+          if (cancelSwWait === finish) cancelSwWait = null
           window.clearTimeout(timer)
           sw.removeEventListener('controllerchange', onControllerChange)
           unsub()
           resolve()
+        }
+        cancelSwWait = finish
+        if (cancelled) {
+          finish()
+          return
         }
         const onControllerChange = () => {
           if (sw.controller) finish()
@@ -214,6 +221,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
     void loadPacks()
     return () => {
       cancelled = true
+      cancelSwWait?.()
       if (extraDelayId !== null) {
         window.clearTimeout(extraDelayId)
       }

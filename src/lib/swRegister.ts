@@ -4,7 +4,7 @@ export type SwStatus =
   | { state: 'idle' }
   | { state: 'preparing' }
   | { state: 'unsupported'; reason: string }
-  | { state: 'registered' }
+  | { state: 'registered'; updateError?: string }
   | { state: 'update_available' }
   | { state: 'failed'; reason: string }
 
@@ -129,23 +129,13 @@ export function activateWaitingServiceWorker(): boolean {
   return false
 }
 
-export interface MediaCacheStatus {
-  cached: number
-  total: number
-  caching: boolean
-}
-
-async function readMediaCacheStatus(): Promise<MediaCacheStatus | null> {
-  if (typeof caches === 'undefined' || typeof document === 'undefined') return null
-  const { cacheName, paths } = __OFFLINE_MEDIA__
-  try {
-    const cache = (await caches.has(cacheName)) ? await caches.open(cacheName) : null
-    const cachedUrls = new Set(((await cache?.keys()) ?? []).map(({ url }) => url))
-    const cached = paths.filter((path) => cachedUrls.has(new URL(path, document.baseURI).href)).length
-    return { cached, total: paths.length, caching: false }
-  } catch {
-    return null
-  }
+/** Returns the currently controlling or active service worker for MessageChannel queries. */
+export function getActiveSwWorker(): SwWorkerLike | null {
+  const controller =
+    typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+      ? (navigator.serviceWorker.controller as SwWorkerLike | null)
+      : null
+  return controller ?? (activeRegistration?.active as SwWorkerLike | null) ?? null
 }
 
 async function hasOfflineData(): Promise<boolean> {
@@ -155,9 +145,11 @@ async function hasOfflineData(): Promise<boolean> {
     const stamp = getManifestDataStamp()
     const cacheName = `learnloop-pwa-data-${stamp}`
     if (!stamp || !(await caches.has(cacheName))) return false
-    const shellName = (await caches.keys()).find((name) =>
-      new RegExp(`^learnloop-pwa-[a-f0-9]{12}-${stamp}$`).test(name),
-    )
+    const shellRe = new RegExp(`^learnloop-pwa-[a-f0-9]{12}-${stamp}$`)
+    const shellName = (await caches.keys())
+      .slice()
+      .reverse()
+      .find((name) => shellRe.test(name))
     if (!shellName) return false
     const shell = await caches.open(shellName)
     if (!(await shell.match(new URL('index.html', document.baseURI).href, { ignoreVary: true }))) return false
@@ -175,46 +167,7 @@ async function hasOfflineData(): Promise<boolean> {
   }
 }
 
-async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'): Promise<MediaCacheStatus | null> {
-  const controller =
-    typeof navigator !== 'undefined' && 'serviceWorker' in navigator
-      ? (navigator.serviceWorker.controller as SwWorkerLike | null)
-      : null
-  const target = controller ?? (activeRegistration?.active as SwWorkerLike | undefined)
-  if (!target?.postMessage || typeof MessageChannel !== 'function') return null
-  const send = target.postMessage.bind(target)
-  return new Promise((resolve) => {
-    const channel = new MessageChannel()
-    const finish = (status: MediaCacheStatus | null) => {
-      clearTimeout(timeout)
-      channel.port1.close()
-      resolve(status)
-    }
-    // Explicit downloads can take several batches of image requests on a slow connection.
-    const timeout = setTimeout(() => finish(null), type === 'PRECACHE_MEDIA' ? 240_000 : 3_000)
-    channel.port1.onmessage = ({ data }) => {
-      const valid =
-        data &&
-        Number.isSafeInteger(data.cached) &&
-        Number.isSafeInteger(data.total) &&
-        data.cached >= 0 &&
-        data.cached <= data.total &&
-        typeof data.caching === 'boolean'
-      finish(valid ? data : null)
-    }
-    try {
-      send({ type }, [channel.port2])
-    } catch {
-      channel.port2.close()
-      finish(null)
-    }
-  })
-}
-
-export async function getMediaCacheStatus(): Promise<MediaCacheStatus | null> {
-  return (await queryMediaCache('GET_MEDIA_CACHE_STATUS')) ?? readMediaCacheStatus()
-}
-export const requestMediaPrecache = () => queryMediaCache('PRECACHE_MEDIA')
+export { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from './mediaCacheStatus'
 
 /**
  * Triggers activation of a waiting Service Worker and reloads once on controllerchange,
@@ -382,8 +335,8 @@ function attachWorkerStatusListener(
         })
       } else {
         updateStatus({
-          state: 'failed',
-          reason: '新版本离线缓存更新失败，当前仍使用旧缓存，请稍后重试',
+          state: 'registered',
+          updateError: '新版本离线缓存更新失败，当前仍使用旧缓存，请稍后重试',
         })
       }
     } else if (state === 'installed') {

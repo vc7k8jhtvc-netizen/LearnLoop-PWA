@@ -383,7 +383,11 @@ async function deleteFromDataCache(url: string, stamp: string | null): Promise<v
   const controller = globalThis.navigator?.serviceWorker?.controller
   if (controller) {
     try {
-      if (stamp) controller.postMessage({ type: 'EVICT_DATA_CACHE', url: fullUrl, stamp })
+      if (stamp) {
+        controller.postMessage({ type: 'EVICT_DATA_CACHE', url: fullUrl, stamp })
+      } else if (url === './data/manifest.json') {
+        controller.postMessage({ type: 'EVICT_DATA_CACHE', url: fullUrl })
+      }
     } catch {
       // Best-effort SW eviction notification.
     }

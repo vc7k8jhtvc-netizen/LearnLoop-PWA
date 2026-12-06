@@ -290,7 +290,7 @@ export function TableDrillDrawer({
           {loading ? (
             <div className="lectureEmptyState">正在加载 {subject.shortName} 离线讲义规范表…</div>
           ) : error ? (
-            <div className="lectureEmptyState error">
+            <div className="lectureEmptyState error" role="alert">
               <div>{error}</div>
               <button type="button" className="btn sm soft" onClick={handleRetry}>
                 <RefreshIcon size={13} />

@@ -589,9 +589,9 @@ def extract_keywords(text: str) -> list[str]:
         seen.add(t)
         kws.append(t)
 
-    # 1. 优先提取关键数字+单位 / 规范代号 / 耐火等级
+    # 1. 优先提取关键数字+单位 / 规范代号 / 耐火等级（长单位优先并加字母边界，避免 30min/50mm 被截断为 30m/50m）
     for m in re.finditer(
-        r'(?:\d+(?:\.\d+)?\s*(?:[~～\-]\s*\d+(?:\.\d+)?)?\s*(?:m²|㎡|m³|mm|m|MPa|kPa|Pa|L/s|℃|h|min|s|dB|%|具|个|套|只|瓶|层|倍|级|A|B))|(?:IP\d{2})|(?:GB/?T?\s*\d{4,5}(?:-\d{4})?)|(?:MF/ABC\d+)|(?:IG541)|(?:CO2)|(?:PVC-C)|(?:K-ZST[A-Z]*\d+)',
+        r'(?:\d+(?:\.\d+)?\s*(?:[~～\-]\s*\d+(?:\.\d+)?)?\s*(?:m²|㎡|m³|min(?![a-zA-Z])|mm(?![a-zA-Z])|m(?![a-zA-Z])|MPa|kPa|Pa(?![a-zA-Z])|L/s|℃|h(?![a-zA-Z])|s(?![a-zA-Z])|dB(?![a-zA-Z])|%|具|个|套|只|瓶|层|倍|级|A(?![a-zA-Z])|B(?![a-zA-Z])))|(?:IP\d{2})|(?:GB/?T?\s*\d{4,5}(?:-\d{4})?)|(?:MF/ABC\d+)|(?:IG541)|(?:CO2)|(?:PVC-C)|(?:K-ZST[A-Z]*\d+)',
         text,
     ):
         add(m.group(0).replace(' ', ''))
@@ -610,10 +610,18 @@ def extract_keywords(text: str) -> list[str]:
         '排烟风机', '排烟防火阀', '排烟阀', '加压送风机', '加压送风口', '挡烟垂壁', '可开启外窗', '防风雨篷',
         '七氟丙烷', '选择阀', '启动气瓶', '电磁阀', '泄压口', '集流管', '模拟喷气', '泡沫液', '水成膜',
         '灭火器', '报废', '送修', '铭牌', '可燃气体', '自动灭火装置', '紧急切断', '应急照明', '集中电源',
-        '控制模块', '联动传输线路', '反馈线路', '总线控制盘', '正确', '不正确', '符合要求', '不符合要求', '不能共用',
+        '控制模块', '联动传输线路', '反馈线路', '总线控制盘', '不正确', '正确', '不符合要求', '符合要求', '不能共用',
     ]
+    positive_guarded = {'正确': '不正确', '符合要求': '不符合要求'}
     for term in domain_terms:
-        if term in text:
+        neg_counterpart = positive_guarded.get(term)
+        if neg_counterpart:
+            matched = neg_counterpart not in seen and bool(
+                re.search(rf'(?<!不)(?<!不能)(?<!未){re.escape(term)}', text)
+            )
+        else:
+            matched = term in text
+        if matched:
             add(term)
             if len(kws) >= 5:
                 break

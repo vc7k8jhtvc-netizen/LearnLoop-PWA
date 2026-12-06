@@ -6,6 +6,7 @@ import type { MistakeAnnotation, MistakeReason } from '../../types'
 interface Props {
   annotation?: MistakeAnnotation
   idSuffix: string
+  flushKey?: string
   onSave: (reasons: MistakeReason[], note: string) => void
 }
 
@@ -40,11 +41,29 @@ function hasSameDraft(
 }
 
 /** Flushes a mounted settled-question annotation editor before copy/export. */
-export function flushMistakeAnnotation(idSuffix: string): MistakeAnnotation | null {
-  return flushHandlers.get(idSuffix)?.() ?? null
+export function flushMistakeAnnotation(keyOrPrefix: string): MistakeAnnotation | null {
+  const direct = flushHandlers.get(keyOrPrefix)
+  if (direct) return direct()
+  const prefix = `${keyOrPrefix}:`
+  let latest: MistakeAnnotation | null = null
+  for (const [key, handler] of Array.from(flushHandlers.entries())) {
+    if (key.startsWith(prefix)) {
+      const flushed = handler()
+      if (flushed) latest = flushed
+    }
+  }
+  return latest
 }
 
-export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) {
+/** Flushes all currently mounted mistake annotation editors (e.g. before navigation/exit). */
+export function flushAllMistakeAnnotations(): void {
+  for (const handler of Array.from(flushHandlers.values())) {
+    handler()
+  }
+}
+
+export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave }: Props) {
+  const registrationKey = flushKey ? `${flushKey}:${idSuffix}` : idSuffix
   const [reasons, setReasons] = useState<MistakeReason[]>(() => normalizeReasons(annotation?.reasons ?? []))
   const [note, setNote] = useState(annotation?.note ?? '')
   const reasonsRef = useRef(reasons)
@@ -88,10 +107,10 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
       clearTimer()
       timerRef.current = setTimeout(() => {
         timerRef.current = null
-        flushMistakeAnnotation(idSuffix)
+        flush()
       }, AUTOSAVE_DELAY_MS)
     },
-    [clearTimer, idSuffix],
+    [clearTimer, flush],
   )
 
   const annUpdatedAt = annotation?.updatedAt
@@ -115,7 +134,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
   }, [annUpdatedAt, annNote, annReasons, clearTimer])
 
   useEffect(() => {
-    flushHandlers.set(idSuffix, flush)
+    flushHandlers.set(registrationKey, flush)
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flush()
     }
@@ -124,11 +143,11 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, onSave }: Props) 
     window.addEventListener('pagehide', onPageHide, true)
     return () => {
       flush()
-      if (flushHandlers.get(idSuffix) === flush) flushHandlers.delete(idSuffix)
+      if (flushHandlers.get(registrationKey) === flush) flushHandlers.delete(registrationKey)
       document.removeEventListener('visibilitychange', onVisibilityChange, true)
       window.removeEventListener('pagehide', onPageHide, true)
     }
-  }, [flush, idSuffix])
+  }, [flush, registrationKey])
 
   function toggleReason(reason: MistakeReason) {
     const nextReasons = reasons.includes(reason) ? reasons.filter((item) => item !== reason) : [...reasons, reason]

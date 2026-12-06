@@ -13,7 +13,8 @@ import {
 } from '../../lib/historyArchive'
 import type { ClearProgressOptions, RestoreProgressReport } from '../../lib/merge'
 import { parseImportedBackupWithReport } from '../../lib/storage'
-import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus, type SwStatus } from '../../lib/swRegister'
+import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from '../../lib/mediaCacheStatus'
+import type { SwStatus } from '../../lib/swRegister'
 import type { ManifestSubject, SubjectPack, SyncableProgress } from '../../types'
 import { ActionDialog } from '../ActionDialog'
 import { ChevronDownIcon, DownloadIcon, FileTextIcon, RefreshIcon, TrashIcon, UploadIcon } from '../Icons'
@@ -95,17 +96,34 @@ export function LocalBackupCacheCard({
   useEffect(() => {
     if (!offlineReady) return
     let active = true
+    let interval: number | null = null
+    const stopPolling = () => {
+      if (interval !== null) {
+        window.clearInterval(interval)
+        interval = null
+      }
+    }
     const refresh = async () => {
       if (document.visibilityState === 'hidden') return
       const status = await getMediaCacheStatus()
-      if (active) setMediaStatus(status)
+      if (!active) return
+      if (status) {
+        setMediaStatus((prev) =>
+          prev && prev.cached === status.cached && prev.total === status.total && prev.caching === status.caching
+            ? prev
+            : status,
+        )
+        if (status.cached === status.total && !status.caching) {
+          stopPolling()
+        }
+      }
     }
     void refresh()
-    const interval = window.setInterval(refresh, 5000)
+    interval = window.setInterval(refresh, 5000)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       active = false
-      window.clearInterval(interval)
+      stopPolling()
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [offlineReady])
@@ -273,7 +291,7 @@ export function LocalBackupCacheCard({
   async function handlePrecacheMedia() {
     setMediaCaching(true)
     const status = await requestMediaPrecache()
-    setMediaStatus(status)
+    if (status) setMediaStatus(status)
     setMediaCaching(false)
     if (!status || status.cached < status.total) {
       onNotify('部分题图尚未缓存，请联网重试', 'error')
@@ -324,6 +342,21 @@ export function LocalBackupCacheCard({
               <button type="button" className="btn sm primary" onClick={onApplySwUpdate}>
                 <RefreshIcon size={14} />
                 <span>立即更新并刷新</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {swStatus.state === 'registered' && swStatus.updateError && (
+        <div className="securityCallout" role="status">
+          <strong>后台更新未完成：</strong>
+          {swStatus.updateError}。
+          {onRetrySw && (
+            <div className="settingsActions" style={{ marginTop: 10 }}>
+              <button type="button" className="btn sm soft" onClick={onRetrySw}>
+                <RefreshIcon size={14} />
+                <span>重试更新检查</span>
               </button>
             </div>
           )}

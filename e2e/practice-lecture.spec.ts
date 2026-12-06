@@ -143,18 +143,18 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
 
     const dialog = page.locator('[role="dialog"]')
     await expect(dialog).toBeVisible()
+    await expect(dialog.locator('.lectureToolsBar')).toBeVisible()
     // 第01讲 has text-only comparison tables (0 maskable numeric cells), so the cloze button must stay hidden
     await expect(dialog.getByRole('button', { name: '数字挖空' })).toHaveCount(0)
 
-    // Toggle an example card expand/collapse if present
+    // Toggle an example card expand/collapse unconditionally once lecture content finishes loading
     const exBtn = dialog.locator('button[aria-expanded]').first()
-    if (await exBtn.count()) {
-      const before = await exBtn.getAttribute('aria-expanded')
-      await exBtn.click()
-      await expect(exBtn).toHaveAttribute('aria-expanded', before === 'true' ? 'false' : 'true')
-      await exBtn.click()
-      await expect(exBtn).toHaveAttribute('aria-expanded', before ?? 'false')
-    }
+    await expect(exBtn).toBeVisible()
+    const before = await exBtn.getAttribute('aria-expanded')
+    await exBtn.click()
+    await expect(exBtn).toHaveAttribute('aria-expanded', before === 'true' ? 'false' : 'true')
+    await exBtn.click()
+    await expect(exBtn).toHaveAttribute('aria-expanded', before ?? 'false')
 
     await expectNoAxeViolations(page)
     await page.keyboard.press('Escape')

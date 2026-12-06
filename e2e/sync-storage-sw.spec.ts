@@ -249,8 +249,24 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await page.waitForFunction(() => Boolean(localStorage.getItem('learnloop:progress-v1')))
     await page.locator('button.practiceBackBtn').click()
     await expect(page.locator('.learningHeroCard')).toBeVisible()
-    // Ensure exit timer flush finishes before taking the pre-crash baseline snapshot
-    await page.waitForTimeout(200)
+    // Ensure exit timer flush settles before taking the pre-crash baseline snapshot
+    await page.waitForFunction(() => {
+      const raw = localStorage.getItem('learnloop:progress-v1')
+      if (!raw) return false
+      try {
+        const parsed = JSON.parse(raw) as {
+          data?: { activeRuns?: Record<string, { updatedAt?: number; drafts?: Record<string, unknown> }> }
+          activeRuns?: Record<string, { updatedAt?: number; drafts?: Record<string, unknown> }>
+        }
+        const runs = Object.values((parsed.data ?? parsed).activeRuns ?? {})
+        return runs.length > 0 && Object.keys(runs[0]?.drafts ?? {}).length > 0
+      } catch {
+        return false
+      }
+    })
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
 
     const savedBeforeCrash = await page.evaluate(() => localStorage.getItem('learnloop:progress-v1'))
     expect(savedBeforeCrash).toBeTruthy()
@@ -399,6 +415,31 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
         await route.fulfill({ status: 404, headers: corsHeaders, body: '{}' })
       })
 
+      const hostOffline = await page.evaluate(() => navigator.onLine === false)
+      if (hostOffline) {
+        await context.addInitScript(() => {
+          Object.defineProperty(Navigator.prototype, 'onLine', {
+            configurable: true,
+            get() {
+              return sessionStorage.getItem('__e2e_mock_offline') !== '1'
+            },
+          })
+        })
+      }
+      const setNetworkOffline = async (offline: boolean) => {
+        if (hostOffline) {
+          await page.evaluate((off) => {
+            sessionStorage.setItem('__e2e_mock_offline', off ? '1' : '0')
+          }, offline)
+        }
+        await context.setOffline(offline)
+        if (hostOffline) {
+          await page.evaluate((off) => {
+            window.dispatchEvent(new Event(off ? 'offline' : 'online'))
+          }, offline)
+        }
+      }
+
       await page.goto('/')
       await expectLectureTabReady(page)
 
@@ -459,17 +500,30 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
 
       // 5. Offline edit defers silently with explicit offline-dirty indicator, then online reconnect flushes
-      await context.setOffline(true)
+      await setNetworkOffline(true)
       await expect(page.locator('header.practiceBar .syncIconBtn.offline')).toBeVisible()
       await jumpToQuestion(page, 3)
       await page.locator('.optBtn').first().click()
       await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toBeVisible()
       await expect(page.locator('.practiceBarTitle span')).toContainText('离线暂存')
-      await page.waitForTimeout(300)
+      await page.waitForFunction(() => {
+        const raw = localStorage.getItem('learnloop:progress-v1')
+        if (!raw) return false
+        try {
+          const parsed = JSON.parse(raw) as {
+            data?: { activeRuns?: Record<string, { drafts?: Record<string, { selected?: string[] }> }> }
+            activeRuns?: Record<string, { drafts?: Record<string, { selected?: string[] }> }>
+          }
+          const drafts = Object.values((parsed.data ?? parsed).activeRuns ?? {})[0]?.drafts ?? {}
+          return Object.values(drafts).filter((d) => Array.isArray(d.selected) && d.selected.length > 0).length >= 3
+        } catch {
+          return false
+        }
+      })
       expect(putCount).toBe(2)
       await expect(page.locator('.toast.error')).toHaveCount(0)
 
-      await context.setOffline(false)
+      await setNetworkOffline(false)
       await expect.poll(() => putCount, { timeout: 10_000 }).toBe(3)
       await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toHaveCount(0)
     })

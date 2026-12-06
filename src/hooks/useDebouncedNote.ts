@@ -128,6 +128,15 @@ export function useDebouncedNote({
       }
       setNoteDraft(nextValue)
       lastFlushedRef.current = null
+      if (nextValue === committedNoteRef.current) {
+        if (noteTimerRef.current !== null) {
+          window.clearTimeout(noteTimerRef.current)
+          noteTimerRef.current = null
+        }
+        pendingNoteRef.current = null
+        setNoteDirty(false)
+        return
+      }
       pendingNoteRef.current = {
         runId,
         questionId,

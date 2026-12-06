@@ -71,6 +71,11 @@ function compareGradeBundles(a: SubjectiveGradeBundle, b: SubjectiveGradeBundle)
   const ovA = a.manualScoreOverride ?? -1
   const ovB = b.manualScoreOverride ?? -1
   if (ovA !== ovB) return ovA - ovB
+  const commentDiff = Number(Boolean(a.aiComment)) - Number(Boolean(b.aiComment))
+  if (commentDiff !== 0) return commentDiff
+  const rubricCountA = a.rubricScores ? Object.keys(a.rubricScores).length : 0
+  const rubricCountB = b.rubricScores ? Object.keys(b.rubricScores).length : 0
+  if (rubricCountA !== rubricCountB) return rubricCountA - rubricCountB
   return compareStrings(stableJson(a), stableJson(b))
 }
 
@@ -93,14 +98,32 @@ function cloneRubricScores(scores?: Record<string, RubricHitState>): Record<stri
   return out
 }
 
+function cloneAppliedCloudClears(...sources: Array<Record<string, true> | undefined>): Record<string, true> {
+  const keys = Array.from(new Set(sources.flatMap((src) => (src ? Object.keys(src) : []))))
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
+  const out: Record<string, true> = {}
+  for (const key of keys) {
+    if (sources.some((src) => getOwn(src, key) === true)) {
+      out[key] = true
+    }
+  }
+  return out
+}
+
 function cloneDraftItem(item: DraftItem): DraftItem {
   const rubricScores = cloneRubricScores(item.rubricScores)
-  return {
+  const copy: DraftItem = {
     ...item,
     selected: [...item.selected],
     excluded: [...item.excluded],
-    ...(rubricScores ? { rubricScores } : {}),
   }
+  if (rubricScores) {
+    copy.rubricScores = rubricScores
+  } else {
+    delete copy.rubricScores
+  }
+  return copy
 }
 
 function cloneActiveRun(run: ActiveRun): ActiveRun {
@@ -177,7 +200,10 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     settledRuns,
     deletedRunIds,
     ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
-    ...(progress.appliedCloudClears ? { appliedCloudClears: { ...progress.appliedCloudClears } } : {}),
+    ...(() => {
+      const cleaned = cloneAppliedCloudClears(progress.appliedCloudClears)
+      return Object.keys(cleaned).length > 0 ? { appliedCloudClears: cleaned } : {}
+    })(),
     questionNotes,
     ...(hasStarred ? { starredQuestions } : {}),
     ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
@@ -211,6 +237,13 @@ function resolveNoteTimestamp(item: DraftItem): number {
   return item.note.trim().length > 0 ? item.updatedAt : 0
 }
 
+function resolveTextAnswerTimestamp(item: DraftItem): number {
+  if (typeof item.textAnswerUpdatedAt === 'number' && Number.isFinite(item.textAnswerUpdatedAt)) {
+    return item.textAnswerUpdatedAt
+  }
+  return item.textAnswer !== undefined ? item.updatedAt : 0
+}
+
 function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): DraftItem {
   if (!a) return cloneDraftItem(b!)
   if (!b) return cloneDraftItem(a)
@@ -225,13 +258,11 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
       stableJson({
         selected: b.selected,
         excluded: b.excluded,
-        textAnswer: b.textAnswer ?? null,
         flagged: Boolean(b.flagged),
       }),
       stableJson({
         selected: a.selected,
         excluded: a.excluded,
-        textAnswer: a.textAnswer ?? null,
         flagged: Boolean(a.flagged),
       }),
     )
@@ -271,8 +302,28 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
     gradeWinner = compareGradeBundles(bundleB, bundleA) >= 0 ? b : a
   }
   const winningRubric = gradeWinner ? cloneRubricScores(gradeWinner.rubricScores) : undefined
-  const hasTextAnswer = primary.textAnswer !== undefined || secondary.textAnswer !== undefined
-  const winningTextAnswer = primary.textAnswer !== undefined ? primary.textAnswer : secondary.textAnswer
+  const hasTextA = a.textAnswer !== undefined
+  const hasTextB = b.textAnswer !== undefined
+  const hasTextAnswer = hasTextA || hasTextB
+  let winningTextAnswer: string | undefined
+  let winningTextTs = 0
+  if (hasTextA && hasTextB) {
+    const textTsA = resolveTextAnswerTimestamp(a)
+    const textTsB = resolveTextAnswerTimestamp(b)
+    if (textTsB !== textTsA) {
+      winningTextAnswer = textTsB > textTsA ? b.textAnswer : a.textAnswer
+      winningTextTs = Math.max(textTsA, textTsB)
+    } else {
+      winningTextAnswer = compareStrings(b.textAnswer!, a.textAnswer!) >= 0 ? b.textAnswer : a.textAnswer
+      winningTextTs = textTsA
+    }
+  } else if (hasTextA) {
+    winningTextAnswer = a.textAnswer
+    winningTextTs = resolveTextAnswerTimestamp(a)
+  } else if (hasTextB) {
+    winningTextAnswer = b.textAnswer
+    winningTextTs = resolveTextAnswerTimestamp(b)
+  }
 
   const revealed = Boolean(primary.revealed || secondary.revealed)
   const flagged = Boolean(primary.flagged)
@@ -280,6 +331,10 @@ function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): Dra
     selected: [...primary.selected],
     excluded: [...primary.excluded],
     ...(hasTextAnswer && winningTextAnswer !== undefined ? { textAnswer: winningTextAnswer } : {}),
+    ...(hasTextAnswer &&
+    (winningTextTs > 0 || a.textAnswerUpdatedAt !== undefined || b.textAnswerUpdatedAt !== undefined)
+      ? { textAnswerUpdatedAt: winningTextTs }
+      : {}),
     ...(winningRubric ? { rubricScores: winningRubric } : {}),
     ...(gradeWinner?.manualScoreOverride !== undefined ? { manualScoreOverride: gradeWinner.manualScoreOverride } : {}),
     ...(gradeWinner?.gradingStatus !== undefined ? { gradingStatus: gradeWinner.gradingStatus } : {}),
@@ -417,6 +472,7 @@ function settledRunImmutableKey(run: SettledRun): string {
       return {
         questionId: it.questionId,
         canonicalId: it.canonicalId,
+        questionType: it.questionType ?? null,
         selected: it.selected,
         correctOptionIds: it.correctOptionIds,
         acceptedAnswerSets: it.acceptedAnswerSets ?? null,
@@ -457,6 +513,7 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
     if (!peer) return clonedItem
 
     if (isSubjectiveSettledItem(clonedItem) && isSubjectiveSettledItem(peer)) {
+      clonedItem.gradingStatus = clonedItem.gradingStatus ?? 'pending'
       const curBundle: SubjectiveGradeBundle = {
         gradingStatus: clonedItem.gradingStatus ?? 'pending',
         rubricScores: cloneRubricScores(clonedItem.rubricScores),
@@ -503,6 +560,7 @@ function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
 
     if (typeof clonedItem.reviewNoteUpdatedAt !== 'number' || clonedItem.reviewNoteUpdatedAt <= 0) {
       delete clonedItem.reviewNoteUpdatedAt
+      if (clonedItem.reviewNote === '') delete clonedItem.reviewNote
     }
 
     if (peer.mistakeAnnotation) {
@@ -724,6 +782,7 @@ export function restoreProgressFromBackup(
 
   const revivedImport: SyncableProgress = {
     ...imported,
+    restoredRunIds: undefined,
     appliedCloudClears: undefined,
     updatedAt: effectiveNow,
     settledRuns,
@@ -916,7 +975,10 @@ function clearProgressRecordsInternal(
       settledRuns,
       deletedRunIds,
       ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
-      ...(progress.appliedCloudClears ? { appliedCloudClears: { ...progress.appliedCloudClears } } : {}),
+      ...(() => {
+        const cleaned = cloneAppliedCloudClears(progress.appliedCloudClears)
+        return Object.keys(cleaned).length > 0 ? { appliedCloudClears: cleaned } : {}
+      })(),
       questionNotes,
       ...(hasStarred ? { starredQuestions } : {}),
       ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
@@ -1014,7 +1076,7 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
   )
     .filter(isSafeObjectKey)
     .sort(compareStrings)
-  const appliedCloudClears = { ...local.appliedCloudClears, ...remote.appliedCloudClears }
+  const appliedCloudClears = cloneAppliedCloudClears(local.appliedCloudClears, remote.appliedCloudClears)
   for (const runId of activeIds) {
     // Settled (even if subsequently tombstoned) always wins over active for the same run ID
     if (everSettledIds.has(runId) || getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) continue
@@ -1024,7 +1086,7 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     const merged = a && b ? mergeActiveRun(a, b) : cloneActiveRun((a ?? b)!)
     const deletedAt = getOwn(deletedRunIds, runId) ?? 0
     const restoredAt = getOwn(restoredRunIds, runId) ?? 0
-    if (deletedAt > 0 && deletedAt >= restoredAt) continue
+    if (restoredAt > 0 || (deletedAt > 0 && deletedAt >= restoredAt)) continue
     activeRuns[runId] = merged
   }
 

@@ -22,7 +22,7 @@ import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
 import type { HomeTabId } from '../hooks/useHashRoute'
 import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
 import { buildReviewPrompt, copyTextToClipboard, formatSingleQuestionBlock, sliceReviewBatch } from '../lib/prompt'
-import { scoreQuestion } from '../lib/scoring'
+import { isSubjectiveSettledItem, scoreQuestion } from '../lib/scoring'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { AnnualPapersTab } from './home/AnnualPapersTab'
 import type { CrossSubjectSearchHit } from './home/FullTextSearchTab'
@@ -138,6 +138,7 @@ export function HomeView({
   const refreshAdaptiveNow = useCallback(() => setAdaptiveNowMs(Date.now()), [])
   const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const scopeTabRefs = useRef<Partial<Record<HomeTab, HTMLButtonElement | null>>>({})
+  const pageMainRef = useRef<HTMLElement | null>(null)
   const scopeBarRef = useRef<HTMLDivElement>(null)
 
   const activeRuns = useMemo(() => {
@@ -320,6 +321,7 @@ export function HomeView({
     const picked = buildMockExamQuestions(eligibleQuestions, stats, {
       strategy,
       policy,
+      ...(pack.examConfig?.fullScore ? { fullScore: pack.examConfig.fullScore } : {}),
       seed: `${pack.subject.code}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
     })
     if (picked.length === 0) {
@@ -360,22 +362,39 @@ export function HomeView({
     })
   }
 
-  function collectLatestSelectionMap(subjectCode: string) {
-    const latestSelectionByCanonical = new Map<number, { selected: string[]; settledAt: number }>()
+  function collectLatestAttemptMap(subjectCode: string) {
+    const latestByCanonical = new Map<
+      number,
+      {
+        selected: string[]
+        settledAt: number
+        isSubjective: boolean
+        item: SyncableProgress['settledRuns'][string]['items'][number]
+      }
+    >()
     for (const run of Object.values(progress.settledRuns)) {
       if (run.subjectCode !== subjectCode) continue
       for (const item of run.items) {
-        if (item.selected.length === 0) continue
-        const prev = latestSelectionByCanonical.get(item.canonicalId)
+        const isSubj = isSubjectiveSettledItem(item)
+        if (isSubj) {
+          const hasSubjAttempt =
+            Boolean(item.textAnswer?.trim()) || item.gradingStatus === 'self' || item.gradingStatus === 'ai_assisted'
+          if (!hasSubjAttempt) continue
+        } else if (item.selected.length === 0) {
+          continue
+        }
+        const prev = latestByCanonical.get(item.canonicalId)
         if (!prev || run.settledAt >= prev.settledAt) {
-          latestSelectionByCanonical.set(item.canonicalId, {
+          latestByCanonical.set(item.canonicalId, {
             selected: item.selected,
             settledAt: run.settledAt,
+            isSubjective: isSubj,
+            item,
           })
         }
       }
     }
-    return latestSelectionByCanonical
+    return latestByCanonical
   }
 
   const currentMistakeAnnotations = useMemo(
@@ -396,7 +415,7 @@ export function HomeView({
     if (!resolvedPack || targetQuestions.length === 0) return
     const kpById = new Map(resolvedPack.knowledgePoints.map((k) => [k.id, k]))
     const subjectStats = statsBySubject?.[resolvedPack.subject.code] ?? stats
-    const latestSelectionByCanonical = collectLatestSelectionMap(resolvedPack.subject.code)
+    const latestAttemptByCanonical = collectLatestAttemptMap(resolvedPack.subject.code)
     const subjectAnnotations =
       resolvedPack === pack
         ? currentMistakeAnnotations
@@ -404,11 +423,30 @@ export function HomeView({
     const { batch } = sliceReviewBatch(targetQuestions, opts?.batchIndex ?? 0, 30)
 
     const entries = batch.map((q: Question, idx: number) => {
-      const latest = latestSelectionByCanonical.get(q.canonicalId)
-      const selected = latest?.selected ?? []
-      const res = scoreQuestion(q, selected)
+      const latest = latestAttemptByCanonical.get(q.canonicalId)
       const note = progress.questionNotes[String(q.canonicalId)]?.text ?? ''
       const mistakeAnnotation = subjectAnnotations.get(q.canonicalId)
+      if (q.type === 'short_answer' && latest?.isSubjective) {
+        const it = latest.item
+        return {
+          index: (opts?.batchIndex ?? 0) * 30 + idx,
+          question: q,
+          selected: [],
+          outcome: it.outcome,
+          earnedScore: it.earnedScore,
+          maxScore: it.maxScore,
+          textAnswer: it.textAnswer ?? '',
+          gradingStatus: it.gradingStatus ?? 'pending',
+          ...(it.rubricScores ? { rubricScores: it.rubricScores } : {}),
+          ...(it.manualScoreOverride !== undefined ? { manualScoreOverride: it.manualScoreOverride } : {}),
+          ...(it.aiComment ? { aiComment: it.aiComment } : {}),
+          note,
+          ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
+          historyStat: subjectStats.get(q.canonicalId),
+        }
+      }
+      const selected = latest?.selected ?? []
+      const res = scoreQuestion(q, selected)
       return {
         index: (opts?.batchIndex ?? 0) * 30 + idx,
         question: q,
@@ -447,7 +485,7 @@ export function HomeView({
     if (hits.length === 0) return
     const { batch } = sliceReviewBatch(hits, opts?.batchIndex ?? 0, 30)
     const kpCache = new Map<string, Map<number, (typeof hits)[number]['pack']['knowledgePoints'][number]>>()
-    const selectionCache = new Map<string, Map<number, { selected: string[]; settledAt: number }>>()
+    const selectionCache = new Map<string, ReturnType<typeof collectLatestAttemptMap>>()
     const annotationCache = new Map<string, Map<number, MistakeAnnotation>>()
     const allSettledRuns = Object.values(progress.settledRuns)
 
@@ -460,7 +498,7 @@ export function HomeView({
       }
       let latestMap = selectionCache.get(code)
       if (!latestMap) {
-        latestMap = collectLatestSelectionMap(code)
+        latestMap = collectLatestAttemptMap(code)
         selectionCache.set(code, latestMap)
       }
       let annMap = annotationCache.get(code)
@@ -470,10 +508,32 @@ export function HomeView({
       }
       const subjectStats = statsBySubject?.[code] ?? stats
       const latest = latestMap.get(hit.question.canonicalId)
-      const selected = latest?.selected ?? []
-      const res = scoreQuestion(hit.question, selected)
       const note = progress.questionNotes[String(hit.question.canonicalId)]?.text ?? ''
       const mistakeAnnotation = annMap.get(hit.question.canonicalId)
+      if (hit.question.type === 'short_answer' && latest?.isSubjective) {
+        const it = latest.item
+        return formatSingleQuestionBlock(
+          {
+            index: (opts?.batchIndex ?? 0) * 30 + idx,
+            question: hit.question,
+            selected: [],
+            outcome: it.outcome,
+            earnedScore: it.earnedScore,
+            maxScore: it.maxScore,
+            textAnswer: it.textAnswer ?? '',
+            gradingStatus: it.gradingStatus ?? 'pending',
+            ...(it.rubricScores ? { rubricScores: it.rubricScores } : {}),
+            ...(it.manualScoreOverride !== undefined ? { manualScoreOverride: it.manualScoreOverride } : {}),
+            ...(it.aiComment ? { aiComment: it.aiComment } : {}),
+            note,
+            ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
+            historyStat: subjectStats.get(hit.question.canonicalId),
+          },
+          kpById,
+        )
+      }
+      const selected = latest?.selected ?? []
+      const res = scoreQuestion(hit.question, selected)
       return formatSingleQuestionBlock(
         {
           index: (opts?.batchIndex ?? 0) * 30 + idx,
@@ -514,7 +574,11 @@ export function HomeView({
   const extraActiveRuns = activeRuns.slice(1)
 
   return (
-    <main className={`pageWrap homePage${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}>
+    <main
+      ref={pageMainRef}
+      tabIndex={-1}
+      className={`pageWrap homePage${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}
+    >
       <header className="pageHeader homePageHeader">
         <h1 className="pageTitle">学习工作台</h1>
         {subjects.length > 0 && (
@@ -593,7 +657,13 @@ export function HomeView({
             {extraRunsOpen && (
               <section className="resumeList" aria-label="其他未完成练习">
                 {extraActiveRuns.map((run) => (
-                  <ResumeRunCard key={run.id} run={run} onResumeRun={onResumeRun} onAbandonRun={onAbandonRun} />
+                  <ResumeRunCard
+                    key={run.id}
+                    run={run}
+                    fallbackRestoreRef={pageMainRef}
+                    onResumeRun={onResumeRun}
+                    onAbandonRun={onAbandonRun}
+                  />
                 ))}
               </section>
             )}

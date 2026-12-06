@@ -245,22 +245,23 @@ export function buildNotesMarkdownHandbook(opts: {
         )
       }
 
+      const escapeHtmlAngle = (s: string) => s.replace(/</g, '&lt;').replace(/>/g, '&gt;')
       if (item.firstNote) {
-        const quoted = item.firstNote
+        const quoted = escapeHtmlAngle(item.firstNote)
           .split(/\r?\n/)
           .map((l) => `  > ${l}`)
           .join('\n')
         lines.push(`- **首次提交笔记（只读）**：\n${quoted}`)
       }
       if (item.reviewNote) {
-        const quoted = item.reviewNote
+        const quoted = escapeHtmlAngle(item.reviewNote)
           .split(/\r?\n/)
           .map((l) => `  > ${l}`)
           .join('\n')
         lines.push(`- **复盘补记**：\n${quoted}`)
       }
       if (item.mistakeAnnotationText) {
-        const formatted = item.mistakeAnnotationText
+        const formatted = escapeHtmlAngle(item.mistakeAnnotationText)
           .split(/\r?\n/)
           .map((l, idx) => (idx === 0 ? l : `  ${l}`))
           .join('\n')

@@ -206,14 +206,14 @@ function stampServiceWorker(): Plugin {
       )
       shellHashes['./'] = shellHashes['./index.html']
       content = content
-        .replace(/__BUILD_STAMP__/g, buildStamp)
-        .replace(/__DATA_STAMP__/g, dataStamp)
-        .replace(/__MEDIA_STAMP__/g, mediaStamp)
-        .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(dataAssets))
-        .replace(/\/\*__DATA_HASHES__\*\/\s*\{\}/g, JSON.stringify(dataHashes))
-        .replace(/\/\*__SHELL_HASHES__\*\/\s*\{\}/g, JSON.stringify(shellHashes))
-        .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(buildAssets))
-        .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
+        .replace(/__BUILD_STAMP__/g, () => buildStamp)
+        .replace(/__DATA_STAMP__/g, () => dataStamp)
+        .replace(/__MEDIA_STAMP__/g, () => mediaStamp)
+        .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, () => JSON.stringify(dataAssets))
+        .replace(/\/\*__DATA_HASHES__\*\/\s*\{\}/g, () => JSON.stringify(dataHashes))
+        .replace(/\/\*__SHELL_HASHES__\*\/\s*\{\}/g, () => JSON.stringify(shellHashes))
+        .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, () => JSON.stringify(buildAssets))
+        .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, () => JSON.stringify(mediaAssets))
       fs.writeFileSync(swPath, content, 'utf-8')
     },
   }

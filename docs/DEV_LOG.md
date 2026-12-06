@@ -13,9 +13,9 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + Vitest 4 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 9a0a6203d89d`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a2d5e09edaa6`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 道不定项选择 + 108 道主观简答，2021–2026 每年满分 120 分，12 张核验案例附图存放在 `public/data/images/fire_case/`；14 条已对照现行规范复核的 `verification_pending` 提示；`sha: cd74ed673125`），15 个案例专题考点（`901–915`，0 孤立考点） |
+| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，源自 `LearnLoop` 备份 `20261123` + `2026-11-24` 内容审计 + `2026-11-29` 2026 真题导入 + `2026-12-01` 全量题图补全与全池清零解除隔离 + `2026-12-02` 深度审计修复 + `2026-12-02` 2026 教材精讲班讲义全量重映射与离线讲义包关联 + `2026-12-03` 解析配图替代文本补全）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903662`–`903761`、3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 07d07772dc69`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个暂无真题关联讲次；配套离线讲义包 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道随堂例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 2026 年真题 100 题 `903762`–`903861`、38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 7e7b8a7bfcbc`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个暂无真题关联讲次；配套离线讲义包 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道随堂例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 道不定项选择 + 108 道主观简答，2021–2026 每年满分 120 分，12 张核验案例附图存放在 `public/data/images/fire_case/`；14 条已对照现行规范复核的 `verification_pending` 提示；`sha: ca9d5e3ef9f2`），15 个案例专题考点（`901–915`，0 孤立考点） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 32 个测试文件、293 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 26 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（52 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 33 个测试文件、307 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 26 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（52 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -41,7 +41,7 @@
 6. **确定性可交换合并、深度一致性校验、两步安全恢复与分桶离线冷启动**：
    - [merge.ts](../src/lib/merge.ts) 独立记录 `DraftItem.noteUpdatedAt`，引入确定性内容 tie-breaker（含 `paperYear`/`isFullPaper`）保证 `merge(A, B) === merge(B, A)`，统一 `settledRuns` 墓碑判定为 `>=`，提供键序无关的 `canonicalProgressFingerprint` 供同步变更检测；`sanitizeProgressWithReport` 逐层深度校验并检查 `SettledRun` 题号集合/去重/计数与分值汇总、`SettledItem` 得分与 `outcome`/`selected` 一致性、`ActiveRun` 整数未越界索引与草稿键归属、拦截 `__proto__`/`constructor`/`prototype` 危险键并隔离损坏记录；顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 配合 [download.ts](../src/lib/download.ts) 提供严格两步安全恢复流程（导出失败立即中止重置并保持进度不变；导出后需用户勾选确认并二次确认影响范围方可执行清空）。
    - [vite.config.ts](../vite.config.ts) 在构建结束时从 `manifest.json` 动态收集全部科目包及配套讲义包（`lectureFile`）、计算 LF 归一化 `manifest.json` 哈希生成 `__DATA_STAMP__`、通过 `computeAppShellBuildStamp` 对 `dist/assets/` 的 JS/CSS 产物及全部 `CORE_ASSETS` 静态壳文件联合求哈希生成 `__BUILD_STAMP__`，并通过 `collectMediaAssets` / `computeMediaStamp` 收集 `dist/data/images/**` 题图与解析图并计算确定性内容哈希 `__MEDIA_STAMP__` 一并注入 [sw.js](../public/sw.js)；SW 将纯 App Shell（`CACHE_NAME = 'learnloop-pwa-__BUILD_STAMP__-__DATA_STAMP__'`）、`./data/manifest.json` + 题库包 + 离线讲义包（`DATA_CACHE_NAME`，install 阶段采用 `Promise.allSettled` 尽力预缓存避免单包瞬态波动阻断外壳安装）与 `./data/images/` 题图资源（`MEDIA_CACHE_NAME = 'learnloop-pwa-media-__MEDIA_STAMP__'`，在 `activate` 与 `PRECACHE_MEDIA` 消息中后台尽力预缓存，运行时 Cache-First + 200 条 FIFO 上限，纯文本勘误发布不失效图片缓存）彻底分桶，防止连续发版期活跃旧 SW 把新版 HTML 写入旧桶并与旧 `DATA_CACHE_NAME` 混配；预缓存响应经 `isCacheableResponse` 严格过滤（`status === 200 && type === 'basic' && !redirected`），导航采用基于 `CACHE_NAME` 的**版本化发布原子 Cache-First**，其余静态资源亦采用 Cache-First（全路径 `cache.match` 启用 `{ ignoreVary: true }` 规避 `crossorigin` 模块资源因 `Vary` 导致的离线 503，支持 `cache: 'reload'` 强制绕过缓存）；离线未命中统一返回 `503`，且仅清理自身 `learnloop-pwa-` 前缀缓存；[swRegister.ts](../src/lib/swRegister.ts) 以 `{ updateViaCache: 'none' }` 注册 SW、跟踪注册/安装与 `update_available` 状态，通过 [App.tsx](../src/App.tsx) 与 [SettingsView.tsx](../src/components/SettingsView.tsx) 提供非打扰升级入口与 `applyServiceWorkerUpdate` 平滑切换刷新，并在注册失败时明示「离线缓存不可用」。
-7. **不触发冗余 CI、最小权限、供应链固定与 E2E/axe 回归门禁**：[deploy.yml](../.github/workflows/deploy.yml) 在 `pull_request` / `workflow_dispatch` 时运行，并在 Auto Version Bump 成功完成后通过 `workflow_run` 以版本任务产物中记录的 commit SHA 执行构建与部署（避免同一代码重复构建）；自动版本工作流与 PR 对纯文档提交配置 `paths-ignore`，顶层权限最小化为 `contents: read`（`pages: write` / `id-token: write` 仅授予 `deploy` job），全部 GitHub Actions（含 `actions/cache@v4.3.0`）均固定到不可变 40 位 commit SHA；CI 依次执行 `npm audit --audit-level=high && npm audit --omit=dev --audit-level=moderate` 分级安全审计、覆盖 `src`/`vite.config.ts`/`playwright.config.ts`/`e2e` 的 `npm run typecheck`、`npm run data:check` 题库与索引校验、Vitest 单元测试、`npx vite build` 构建与由零依赖自签名 HTTPS 服务（[e2e-https-server.mjs](../scripts/e2e-https-server.mjs)）托管的 Playwright 桌面 Chromium + WebKit HTTPS + axe-core WCAG 2.0/2.1/2.2 A/AA 端到端回归测试（双端并行 `matrix.browser: [chromium, webkit]`，`22 条 × 2 端 = 44 项`，含用例内现代手机视口专项回归），本地 `npm run build` 同步串联 `npm run data:check && tsc --noEmit && vite build`。
+7. **不触发冗余 CI、最小权限、供应链固定与 E2E/axe 回归门禁**：[deploy.yml](../.github/workflows/deploy.yml) 在 `pull_request` / `workflow_dispatch` 时运行，并在 Auto Version Bump 成功完成后通过 `workflow_run` 以版本任务产物中记录的 commit SHA 执行构建与部署（避免同一代码重复构建）；自动版本工作流与 PR 对纯文档提交配置 `paths-ignore`，顶层权限最小化为 `contents: read`（`pages: write` / `id-token: write` 仅授予 `deploy` job），全部 GitHub Actions（含 `actions/cache@v4.3.0`）均固定到不可变 40 位 commit SHA；CI 依次执行 `npm audit --audit-level=high && npm audit --omit=dev --audit-level=moderate` 分级安全审计、覆盖 `src`/`vite.config.ts`/`playwright.config.ts`/`e2e` 的 `npm run typecheck`、`npm run data:check` 题库与索引校验、Vitest 单元测试、`npx vite build` 构建与由零依赖自签名 HTTPS 服务（[e2e-https-server.mjs](../scripts/e2e-https-server.mjs)）托管的 Playwright 桌面 Chromium + WebKit HTTPS + axe-core WCAG 2.0/2.1/2.2 A/AA 端到端回归测试（双端并行 `matrix.browser: [chromium, webkit]`，`26 条 × 2 端 = 52 项`，含用例内现代手机视口专项回归），本地 `npm run build` 同步串联 `npm run data:check && tsc --noEmit && vite build`。
 8. **v1.3/v1.4 进度兼容扩展、可见性计时、轻量间隔巩固与安全 Hash 返回**：
    - `DraftItem.flagged`、`SettledItem.flagged`、`ActiveRun.elapsedMs` / `timerLimitSec`、`SettledRun.elapsedMs` 与 `SyncableProgress.starredQuestions`（按 `updatedAt` + tie-breaker 执行可交换 LWW 合并）全部保持 `schemaVersion: 1` 向前/向后兼容，旧版本或空字段无痛合并。
    - [usePracticeTimer.ts](../src/hooks/usePracticeTimer.ts) 监听 `visibilitychange` / `pagehide` 在切后台时自动暂停并防抖落盘净耗时，真题整卷与 120 分随机模考（`scopeKind: 'mock'`）默认启用 `9000s`（150 分钟）温和倒计时（余 30m / 10m / 0m 柔和 Toast 提示，不强制收卷）。
@@ -49,14 +49,14 @@
    - [App.tsx](../src/App.tsx) 采用纯 Hash 路由（`#/home`、`#/history`、`#/settings`、`#/practice/<runId>`）绑定 `popstate`/`hashchange` 响应系统/浏览器返回并自动触发交卷前退出异步同步，严禁改写 `location.pathname`，保护静态相对 `./data/*.json` 资源寻址与 GitHub Pages 子路径部署；阅读字号通过 `document.documentElement.dataset.fontScale`（`normal`/`large`/`xlarge`）局部放大题目与解析字号而不挤压顶/底导航栏。
 9. **知识点级自适应与复盘证据链**：[adaptive.ts](../src/lib/adaptive.ts) 从既有结算流水派生主考点的复习状态，按薄弱和到期考点分配题量。同题至少间隔 24 小时，到期优先用变式做跨日验证，按 1/3/7/14/30 天逐档延长间隔，覆盖证据不足时停在 3 天。配合 [useReviewRefreshClock.ts](../src/hooks/useReviewRefreshClock.ts) 基于有界定时器（1 小时上限防 32 位延迟溢出）及 `visibilitychange`/`pageshow` 回前台事件，在页面长期保持打开跨越复习时间边界时自动刷新自适应与单题巩固到期状态。原 [stats.ts](../src/lib/stats.ts) 的单题历史仍用于记录、错题本和诊断，不替代知识点调度。新增 [MistakeAnnotationPanel.tsx](../src/components/practice/MistakeAnnotationPanel.tsx)、[mistakeAnnotations.ts](../src/lib/mistakeAnnotations.ts) 与 `SettledItem.reviewNote` / `mistakeAnnotation`：交卷时的 `note` 作为只读证据保留，交卷后的补记与结构化错因独立合并，并经 `buildCanonicalMistakeAnnotations` 统一聚合至历史记录「错因画像」、错题本按错因筛选/预览、笔记手册导出及首页/检索 AI 复盘 Markdown 复制；继续使用 `schemaVersion: 1` 的可选字段兼容旧备份。
 
-10. **数据恢复与 SW 媒体预缓存边界（Issue #15 Batch 1）**：云同步配置以目标绑定（owner/repo/branch/path）+ epoch 双重复核，待清库意图必须 IndexedDB 与 localStorage 双端删除成功后才可移除；用户显式导入备份时采用“保留墓碑的 CRDT 合并”之外的独立恢复路径，对冲突轮次生成新 runId 并推进笔记/收藏时间戳。Service Worker 的 68 张题图不再阻塞 activate，改由前端空闲消息触发、5 个并发 worker 与 12 秒单请求超时保护。
+10. **数据恢复与 SW 媒体预缓存边界（Issue #15 Batch 1）**：云同步配置以目标绑定（owner/repo/branch/path）+ epoch 双重复核，待清库意图必须 IndexedDB 与 localStorage 双端删除成功后才可移除；用户显式导入备份时采用“保留墓碑的 CRDT 合并”之外的独立恢复路径，对冲突轮次生成新 runId 并推进笔记/收藏时间戳。Service Worker 的 80 张题图不再阻塞 activate，改由前端空闲消息触发、5 个并发 worker 与 12 秒单请求超时保护。
     设置页单独查询当前发布的题图缓存数量。手动下载与自动预缓存复用同一次任务，下载结束后回报实际缓存结果。离线重开时可直接通过 Cache Storage 检查当前数据包和题图缓存。
 
 11. **学习状态与输入边界（Issue #15 Batch 2）**：错因补充说明使用 600ms 防抖并在切题、卸载、切后台与复制复盘前显式刷盘；显式空写不再生成墓碑。知识点自适应对当前错题优先重考并以 1 天冷却替代 7 天死锁，隔离题流水不再参与调度；巩固期 deadline 基于首次有效答对时间。计时器统一采用 performance.now 单调时钟，并在每次读取耗时时对休眠gap封顶。
 
 12. **无障碍与工程卫生（Issue #15 Batch 3）**：讲义抽屉与练习弹层统一使用 44px 热区，焦点陷阱以 getClientRects 和计算样式判定可见性，桌面断点自动关闭移动抽屉；表格挖空、讲义检索作用域和 375px 顶栏均按窄屏约束处理。讲义与 Markdown 解析表格中，仅占首列的单元格水平、垂直居中。结构化表格按合并后的网格定位首列，键值表沿用该坐标推断行头，跨列说明按正文对齐。最小表宽随列数与阅读字号调整，宽表在表格区域横向滚动。暗夜色板、输入边框、Safari 遮罩前缀、常驻 aria-live 与 Shift+A–E 非限时排除键共同满足 WCAG 2.2 AA；设置页可关闭字符快捷键，方向键与 Enter 仍可使用；构建期校验真题与讲义例题的双向关联，E2E axe 门禁纳入 moderate。
 
-13. **语义版本自动发布与版本化部署**：[bump-version.mjs](../scripts/bump-version.mjs) 根据 Conventional Commits 推导 major/minor/patch，校验并同步 package.json 与 package-lock.json，并在版本提交前更新当前基线和北京时间迭代记录；[auto-version.yml](../.github/workflows/auto-version.yml) 以 chore(release) 提交同步 package.json、package-lock.json 与开发日志，并从最近一次版本提交之后的 Conventional Commits 推导下一版本；不创建 Git 标签。应用版本由 [vite.config.ts](../vite.config.ts) 注入设置页；[deploy.yml](../.github/workflows/deploy.yml) 读取对应运行及尝试次数上传的提交 SHA，再检出、测试和部署该提交。
+13. **语义版本自动发布与版本化部署**：[bump-version.mjs](../scripts/bump-version.mjs) 根据 Conventional Commits 推导 major/minor/patch，校验并同步 package.json 与 package-lock.json，并在版本提交前同步当前基线版本号（不再插入空泛自动升版流水记录）；[auto-version.yml](../.github/workflows/auto-version.yml) 以 chore(release) 提交同步 package.json、package-lock.json 与开发日志，并从最近一次版本提交之后的 Conventional Commits 推导下一版本；不创建 Git 标签。应用版本由 [vite.config.ts](../vite.config.ts) 注入设置页；[deploy.yml](../.github/workflows/deploy.yml) 读取对应运行及尝试次数上传的提交 SHA，再检出、测试和部署该提交。
 
 ---
 
@@ -69,6 +69,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-06 12:15（UTC+8） · 全库多维只读审计修复（P1–P3 共 72 项，F-01–F-72）
+
+- **安全、持久化与云同步**：CRDT `merge.ts` 增加 `restoredRunIds` 归档恢复防复活、`DraftItem.textAnswerUpdatedAt` 独立合并、同时间戳 `aiComment`/`rubricScores` 细粒度 tie-breaker 与安全键过滤；`progressSanitize.ts` 拒绝客观题携带主观 `gradingStatus` 并清理空 `reviewNote`；`storage.ts` 增加 IDB 修订号确认、重置代次过滤、大小写无关同步目标比对与 legacy v1 清理；`githubSync.ts` 在 `RemotePlaintextError` 携带 `sha`/`summary` 并防 TOCTOU、拒绝未知未来信封与空 200 响应；`useCloudSync.ts` 互斥保护 `rotatePassphrase` 与超限链式重调度；`crypto.ts`/`backupFile.ts` 强化解码前 `salt`/`iv` 与体积校验；`aiGradeImport.ts` 改为线性 O(n) 栈扫描；`exportNotes.ts` 转义 `<`/`>`，`QuestionStem`/`ExplanationText` 校验相对图片路径。
+- **业务判分、PWA 与 UI/A11y**：`scoring.ts` 钳制 `manualScoreOverride`、要点半分向下取整至 0.5 并消除 `-0`；`stats.ts` 精确匹配 120 分 `case_3_3` 模考并排除 `pending` 待评分母；`sw.js` 加强 `hadExistingShellCache`/图片 MIME/循环 FIFO 裁剪与 `WeakMap` 缓冲；拆分 `historyArchiveFormat`/`historyDiagnostics`/`mediaCacheStatus` 使主包由 `293.92 kB` 降至 `290.58 kB`（gzip `92.78 kB`）；补齐 44px 粗指针热区、`1200px` 三栏案例断点、`--input-border`、双常驻 `aria-live`、`useFocusTrap` 懒回焦、`useHorizontalSwipe` 边缘防冲突、快捷键隔离与 `@media (hover: hover)` 收敛。
+- **题库、CI 与文档回归**：修复 `extract-fire-case.py` 否定词守卫与单位边界（更新 33 条要点关键词），补充 12 题旧规 `verification_pending` 提示，修正 `Q903291`/`Q903394`/`Q903509`/`Q903555`（`XF/T 1463`）/`Q903578`（`1#`/`2#` OCR）/`Q903649` 错字与全库 `㎡`→`m²`、`°C`→`℃`、`m2`→`m²`、引号与混配括号（`fire_technical: 07d07772dc69`、`fire_comprehensive: 7e7b8a7bfcbc`、`fire_case: ca9d5e3ef9f2`）；加固 `deploy.yml`/`auto-version.yml`/`e2e-https-server.mjs`/`write-files-atomically.mjs`/`bump-version.mjs` 与 `.nvmrc`（`22.14.0`）；消除全部 `waitForTimeout` 并新增 `auditFixes3.test.ts`（14 用例）。`data:check`、`version:check`、`format:check`、`lint`、`typecheck`、`test:coverage`（33 文件 / 307 用例，84.42%/75.1%/87.95%/88.18%）、`build` 与 Playwright 双端全量 E2E（Chromium 26/26 + WebKit 26/26 = 52/52）全部通过。注：ESLint v10 升级（`F-52`）因共享 `node_modules` 锁定 `eslint@9.39.5`（0 漏洞）暂保留，待上游执行 `npm install -D eslint@^10 @eslint/js@^10`。
 
 ### 2026-12-06 09:06（UTC+8） · 自动版本升级至 v1.10.1
 
@@ -113,27 +119,6 @@
 ### 2026-12-05 15:07（UTC+8） · 自动版本升级至 v1.8.5
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.5。
-- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
-### 2026-12-05 14:40（UTC+8） · Liquid Glass 全量 UI 打磨（P0–P2）与样式架构统一
-
-- **P0 可访问性与交互一致性**：加深双主题 Hero 渐变与次按钮压暗玻璃底、修正 `--brand`（`#005cc2`）与错误/正确/青色实心徽章及不透明 `.toast.error` 对比度均 ≥ 4.5:1；移除 `.topbar`/`.practiceBar` 重复 `padding-top`；将 `HistoryDiagnosticsPanel` 的 `<p>`/`<ol>` 辅助文本移出 `<svg>`；全站 6 处 `window.confirm`（含异步云同步明文迁移）全部替换为 `ActionDialog`；重绘蓝系液态玻璃 PWA 图标（SVG 与无外框全出血 PNG）。
-- **P1 体验与视觉打磨**：新增 `'system'` 跟随系统主题并同步全部 `meta[name="theme-color"]`；统一主题切换无障碍文案；日间讲义抽屉顶栏改为亮色毛玻璃；设置页侧栏新增 `IntersectionObserver` 滚动高亮与三列主题卡，强化未选中主题/字号卡边界对比；统一字重至 `400/500/600/700`、结果数字改用无衬线 `tabular-nums`；修复移动端批量浮条底距与桌面端居中偏移、420px 下 44px 触控热区、减弱透明度悬停回退与高对比浅色边框。
-- **P2 性能与样式收敛**：删除 `src/styles/glass.css` 并原生合入 7 个基础样式文件（`responsive.css` 居末且收敛全部 `@media (hover: hover)`）；以 `body::before` 替代 `background-attachment: fixed`，移除 `liquidDrift` 无限模糊动画与静态卡片 `backdrop-filter`，清理 7 个冗余 token 及死类并规范圆角 token。
-- **验证**：`npm run data:check`、`typecheck`、`lint`、`format:check`、Vitest（30 文件 / 271 用例）与 `npm run build` 全部通过；新增系统主题、`theme-init.js` 与 Liquid Glass E2E 回归（Playwright WebKit 21/21 通过，Chromium 20/21 直接通过；云同步用例因沙箱无外网网卡致 Chromium `navigator.onLine=false`，模拟在线复测加密推送通过）。
-
-### 2026-12-05 14:02（UTC+8） · 自动版本升级至 v1.8.4
-
-- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.4。
-- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
-### 2026-12-05 13:58（UTC+8） · Liquid Glass 刷题与无障碍回归修复
-
-- 移动刷题底栏在安全区内居中。短屏交卷弹层滚动摘要，底部「返回修改」「确认交卷」始终可操作。
-- 答题卡以外圈标识当前题并保留作答状态色。加深双主题主按钮蓝色，补齐桌面侧栏及移动工具按钮的减少透明度样式。
-- 通过 268 项单测、题库校验、类型检查和生产构建。Chrome 实测窄屏题目切换、横屏交卷、作答状态、主按钮对比度与减少透明度，现有浏览器用例已补充回归断言。
-
-### 2026-12-05 13:18（UTC+8） · 自动版本升级至 v1.8.3
-
-- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.3。
 - **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 

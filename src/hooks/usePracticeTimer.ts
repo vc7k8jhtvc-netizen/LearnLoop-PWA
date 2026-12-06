@@ -90,7 +90,7 @@ export function usePracticeTimer({
     const now = monotonicNow()
     const current =
       activeStartRef.current !== null
-        ? baseElapsedRef.current + Math.max(0, now - activeStartRef.current)
+        ? baseElapsedRef.current + Math.min(MAX_TICK_DELTA_MS, Math.max(0, now - activeStartRef.current))
         : baseElapsedRef.current
     if (initialElapsedMs > current + 2000) {
       baseElapsedRef.current = initialElapsedMs

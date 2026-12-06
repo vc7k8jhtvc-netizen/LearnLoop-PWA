@@ -140,7 +140,7 @@ export function AiGradeImportModal({
               <span>同时将 AI 评语追加到题目复盘笔记中</span>
             </label>
 
-            <div className="aiImportFeedback" aria-live="polite">
+            <div className="aiImportFeedback">
               {parseResult && parseResult.errors.length > 0 && (
                 <div className="aiImportAlert error" role="alert">
                   <div className="aiImportAlertHead">
@@ -179,10 +179,10 @@ export function AiGradeImportModal({
                     <table className="aiImportTable">
                       <thead>
                         <tr>
-                          <th>题号</th>
-                          <th>当前得分</th>
-                          <th>回填后</th>
-                          <th>评语 / 提醒</th>
+                          <th scope="col">题号</th>
+                          <th scope="col">当前得分</th>
+                          <th scope="col">回填后</th>
+                          <th scope="col">评语 / 提醒</th>
                         </tr>
                       </thead>
                       <tbody>

@@ -88,6 +88,7 @@ export function PracticeNoteEditor({ idSuffix }: Props) {
           key={`${runId}:${questionId}`}
           annotation={currentSettledItem.mistakeAnnotation}
           idSuffix={idSuffix}
+          flushKey={`${runId}:${questionId}`}
           onSave={(reasons, annotationNote) => onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote)}
         />
       )}

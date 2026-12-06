@@ -208,6 +208,7 @@ export interface DraftItem {
   selected: string[]
   excluded: string[]
   textAnswer?: string
+  textAnswerUpdatedAt?: number
   rubricScores?: Record<string, RubricHitState>
   manualScoreOverride?: number
   gradingStatus?: GradingStatus

@@ -883,7 +883,7 @@ input[type='search'],
 input[type='url'],
 textarea,
 select {
-  border-color: var(--line-strong);
+  border-color: var(--input-border);
   border-radius: var(--radius-md);
   background: var(--surface-soft-subtle);
   color: var(--ink);
@@ -895,10 +895,10 @@ select {
 .promptTextarea:focus,
 .archivePolicySelect:focus,
 .searchInput:focus,
-input:focus,
+input:not([type='checkbox']):not([type='radio']):focus,
 textarea:focus,
 select:focus {
-  border-color: var(--brand-border);
+  border-color: var(--brand);
   background: var(--surface);
   outline: 2px solid transparent;
   box-shadow: 0 0 0 3px var(--focus-ring);

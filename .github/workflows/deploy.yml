@@ -23,7 +23,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: pages-${{ github.event_name == 'push' && 'readme-check' || github.ref }}
@@ -48,8 +47,14 @@ jobs:
   build:
     if: >-
       github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
       release_sha: ${{ steps.identity.outputs.sha }}
@@ -72,7 +77,18 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.release.outputs.sha || github.sha }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
           persist-credentials: false
+
+      - name: Fail fast if superseded before install
+        if: github.event_name != 'pull_request'
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD ||
+            ! git diff --quiet HEAD FETCH_HEAD -- . ':(exclude)docs/**' ':(exclude)AGENTS.md' ':(exclude)README.md'; then
+            echo "::error::This release was superseded by a newer main commit. Abort build early."
+            exit 1
+          fi
 
       - name: Record built commit
         id: identity
@@ -102,11 +118,22 @@ jobs:
       - name: Validate question banks
         run: npm run data:check
 
+      - name: Check version consistency
+        run: npm run version:check
+
       - name: Run unit tests with coverage thresholds
         run: npm run test:coverage
 
       - name: Build PWA
         run: npx vite build
+
+      - name: Upload dist artifact for E2E
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-e2e-${{ github.run_attempt }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
@@ -139,8 +166,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build PWA for E2E
-        run: npx vite build
+      - name: Download dist artifact from build job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist-e2e-${{ github.run_attempt }}
+          path: dist
 
       - name: Cache Playwright browser (${{ matrix.browser }})
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -158,11 +188,11 @@ jobs:
             echo "::warning::Playwright apt dependency install stalled or failed; switching to fallback Ubuntu mirrors and retrying."
             sudo dpkg --configure -a || true
             if [ -f /etc/apt/apt-mirrors.txt ]; then
-              printf 'http://archive.ubuntu.com/ubuntu/\nhttp://azure.archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+              printf 'https://archive.ubuntu.com/ubuntu/\nhttps://azure.archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
             fi
             for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
               if [ -f "$f" ]; then
-                sudo sed -i -E 's#https?://[^/]*ec2\.archive\.ubuntu\.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' "$f"
+                sudo sed -i -E 's#https?://[^/]*ec2\.archive\.ubuntu\.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' "$f"
               fi
             done
             sudo env "PATH=$PATH" timeout --kill-after=15 300 npx playwright install-deps ${{ matrix.browser }}

@@ -6,6 +6,28 @@
 
 ## 迭代记录
 
+### 2026-12-05 14:40（UTC+8） · Liquid Glass 全量 UI 打磨（P0–P2）与样式架构统一
+
+- **P0 可访问性与交互一致性**：加深双主题 Hero 渐变与次按钮压暗玻璃底、修正 `--brand`（`#005cc2`）与错误/正确/青色实心徽章及不透明 `.toast.error` 对比度均 ≥ 4.5:1；移除 `.topbar`/`.practiceBar` 重复 `padding-top`；将 `HistoryDiagnosticsPanel` 的 `<p>`/`<ol>` 辅助文本移出 `<svg>`；全站 6 处 `window.confirm`（含异步云同步明文迁移）全部替换为 `ActionDialog`；重绘蓝系液态玻璃 PWA 图标（SVG 与无外框全出血 PNG）。
+- **P1 体验与视觉打磨**：新增 `'system'` 跟随系统主题并同步全部 `meta[name="theme-color"]`；统一主题切换无障碍文案；日间讲义抽屉顶栏改为亮色毛玻璃；设置页侧栏新增 `IntersectionObserver` 滚动高亮与三列主题卡，强化未选中主题/字号卡边界对比；统一字重至 `400/500/600/700`、结果数字改用无衬线 `tabular-nums`；修复移动端批量浮条底距与桌面端居中偏移、420px 下 44px 触控热区、减弱透明度悬停回退与高对比浅色边框。
+- **P2 性能与样式收敛**：删除 `src/styles/glass.css` 并原生合入 7 个基础样式文件（`responsive.css` 居末且收敛全部 `@media (hover: hover)`）；以 `body::before` 替代 `background-attachment: fixed`，移除 `liquidDrift` 无限模糊动画与静态卡片 `backdrop-filter`，清理 7 个冗余 token 及死类并规范圆角 token。
+- **验证**：`npm run data:check`、`typecheck`、`lint`、`format:check`、Vitest（30 文件 / 271 用例）与 `npm run build` 全部通过；新增系统主题、`theme-init.js` 与 Liquid Glass E2E 回归（Playwright WebKit 21/21 通过，Chromium 20/21 直接通过；云同步用例因沙箱无外网网卡致 Chromium `navigator.onLine=false`，模拟在线复测加密推送通过）。
+
+### 2026-12-05 14:02（UTC+8） · 自动版本升级至 v1.8.4
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.4。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
+### 2026-12-05 13:58（UTC+8） · Liquid Glass 刷题与无障碍回归修复
+
+- 移动刷题底栏在安全区内居中。短屏交卷弹层滚动摘要，底部「返回修改」「确认交卷」始终可操作。
+- 答题卡以外圈标识当前题并保留作答状态色。加深双主题主按钮蓝色，补齐桌面侧栏及移动工具按钮的减少透明度样式。
+- 通过 268 项单测、题库校验、类型检查和生产构建。Chrome 实测窄屏题目切换、横屏交卷、作答状态、主按钮对比度与减少透明度，现有浏览器用例已补充回归断言。
+
+### 2026-12-05 13:18（UTC+8） · 自动版本升级至 v1.8.3
+
+- **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.3。
+- **版本校验**：版本脚本已确认 package.json 与 package-lock.json 一致；自动版本工作流只同步版本号与日志，不创建标签。
+
 ### 2026-12-05 13:09（UTC+8） · 自动版本升级至 v1.8.2
 
 - **版本同步**：package.json 与 package-lock.json 已同步，当前基线版本更新为 v1.8.2。

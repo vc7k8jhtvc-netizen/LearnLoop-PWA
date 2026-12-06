@@ -13,6 +13,9 @@ export function assertBackupFileSize(size: number): void {
 
 const MAX_BACKUP_BUNDLE_BYTES = 128 * 1024 * 1024
 export function assertBackupBundleSize(size: number): void {
+  if (!Number.isFinite(size) || size < 0) {
+    throw new Error('无法读取备份总大小，请重新选择文件')
+  }
   if (size > MAX_BACKUP_BUNDLE_BYTES) throw new Error('备份超过 128 MiB，请缩小范围后分批导出。')
 }
 

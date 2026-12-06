@@ -418,6 +418,11 @@ export async function decryptProgress(
     throw new Error('远端加密参数超出安全范围')
   }
 
+  const cleanedSaltLen = envelope.salt.replace(/\s+/g, '').length
+  const cleanedIvLen = envelope.iv.replace(/\s+/g, '').length
+  if (cleanedSaltLen === 0 || cleanedSaltLen > 24 || cleanedIvLen === 0 || cleanedIvLen > 16) {
+    throw new Error('远端加密数据参数长度异常或密文已损坏')
+  }
   const isGzipped = envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
   const cleanedCiphertextLen = envelope.ciphertext.replace(/\s+/g, '').length
   const maxCiphertextB64Chars = isGzipped ? MAX_ENCRYPTED_ENVELOPE_B64_CHARS : MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS

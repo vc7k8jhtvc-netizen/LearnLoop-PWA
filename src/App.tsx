@@ -203,6 +203,7 @@ export function App() {
     syncVisualState,
     syncMeta,
     runSync,
+    rotatePassphrase,
     hydratePendingCloudClear,
     registerPendingCloudClear,
     onLocalProgressMutated,
@@ -645,7 +646,6 @@ export function App() {
   }
 
   useEffect(() => {
-    setLectureReq(null)
     setTableDrillTrigger(undefined)
   }, [route.view])
 
@@ -767,10 +767,13 @@ export function App() {
   const toastNode = (
     <>
       <div className="srOnly" role="status" aria-live="polite" aria-atomic="true">
-        {toast?.msg ?? ''}
+        {toast && toast.tone !== 'error' ? toast.msg : ''}
+      </div>
+      <div className="srOnly" role="alert" aria-live="assertive" aria-atomic="true">
+        {toast && toast.tone === 'error' ? toast.msg : ''}
       </div>
       {toast && (
-        <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
+        <div className={`toast ${toast.tone}`} aria-hidden="true">
           {toast.msg}
         </div>
       )}
@@ -990,6 +993,7 @@ export function App() {
               onUpdateCredentials={updateSyncCreds}
               onUpdateSyncConfig={updateSyncConfigBundle}
               onSyncNow={() => void runSync(false)}
+              onRotatePassphrase={rotatePassphrase}
               onUpdatePromptTemplate={handleUpdatePromptTemplate}
               onImportProgress={handleImportProgress}
               onRestoreHistoryArchive={handleRestoreHistoryArchive}
