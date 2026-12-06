@@ -115,6 +115,56 @@ export interface SubjectOverviewMetrics {
   pct: number
 }
 
+export interface HeroTelemetryDerived {
+  totalPool: number
+  remainingCount: number
+  clampedPct: number
+  clampedAccuracy: number
+  correctBankPct: number
+  wrongBankPct: number
+  wrongRatioPct: number
+  allWrongCleared: boolean
+}
+
+export function computeHeroTelemetry(overview: SubjectOverviewMetrics, fallbackTotal = 0): HeroTelemetryDerived {
+  const totalPool = overview.total || fallbackTotal || 0
+  const remainingCount = Math.max(0, totalPool - overview.answered)
+  const clampedPct = Math.max(0, Math.min(100, overview.pct))
+  const clampedAccuracy = Math.max(0, Math.min(100, overview.accuracy))
+  const correctBankPct = totalPool > 0 ? Math.min(100, Math.round((overview.correctLatest / totalPool) * 1000) / 10) : 0
+  const wrongBankPct =
+    totalPool > 0
+      ? Math.min(Math.max(0, 100 - correctBankPct), Math.round((overview.wrongLatest / totalPool) * 1000) / 10)
+      : 0
+  const wrongRatioPct =
+    overview.answered > 0 ? Math.max(0, Math.min(100, Math.round((overview.wrongLatest / overview.answered) * 100))) : 0
+  const allWrongCleared = overview.answered > 0 && overview.wrongLatest === 0
+  return {
+    totalPool,
+    remainingCount,
+    clampedPct,
+    clampedAccuracy,
+    correctBankPct,
+    wrongBankPct,
+    wrongRatioPct,
+    allWrongCleared,
+  }
+}
+
+const RING_CX = 66
+const RING_CY = 66
+const RING_OUTER_R = 54
+const RING_INNER_R = 42
+const RING_TICKS = Array.from({ length: 12 }, (_, idx) => idx * 30 - 90)
+
+function polarRingPoint(r: number, deg: number): { x: number; y: number } {
+  const rad = (deg * Math.PI) / 180
+  return {
+    x: Math.round((RING_CX + r * Math.cos(rad)) * 100) / 100,
+    y: Math.round((RING_CY + r * Math.sin(rad)) * 100) / 100,
+  }
+}
+
 interface LearningHeroCardProps {
   currentSubject?: ManifestSubject
   subjectOverview: SubjectOverviewMetrics
@@ -170,6 +220,15 @@ export function LearningHeroCard({
       ).length
     : 0
 
+  const telemetry = computeHeroTelemetry(subjectOverview, currentSubject?.eligibleCount ?? 0)
+  const accTone = telemetry.clampedAccuracy >= 60 ? 'pass' : 'warn'
+  const draftPct =
+    primaryActiveRun && primaryActiveRun.questionIds.length > 0
+      ? Math.min(100, Math.round((activeAnswered / primaryActiveRun.questionIds.length) * 100))
+      : 0
+  const outerTip = polarRingPoint(RING_OUTER_R, -90 + (telemetry.clampedPct / 100) * 360)
+  const innerTip = polarRingPoint(RING_INNER_R, -90 + (telemetry.clampedAccuracy / 100) * 360)
+
   const heroHeadlineRef = useRef<HTMLHeadingElement | null>(null)
 
   return (
@@ -180,28 +239,96 @@ export function LearningHeroCard({
           <h2 ref={heroHeadlineRef} className="heroFocusHeadline" tabIndex={-1}>
             {primaryActiveRun?.title ?? currentSubject?.name ?? '学习进度'}
           </h2>
-          {primaryActiveRun && (
-            <p className="heroFocusSub">
-              已答 {activeAnswered} / {primaryActiveRun.questionIds.length} 题 ·{' '}
-              {primaryActiveRun.mode === 'study' ? '逐题看解析' : '模考交卷'}
-            </p>
+          {primaryActiveRun ? (
+            <div className="heroDraftBox">
+              <p className="heroFocusSub heroDraftMeta">
+                <span>
+                  已答 {activeAnswered} / {primaryActiveRun.questionIds.length} 题
+                </span>
+                <span>{primaryActiveRun.mode === 'study' ? '逐题看解析' : '模考交卷'}</span>
+              </p>
+              <div className="heroDraftTrack" aria-hidden="true">
+                <div className="heroDraftFill" style={{ width: `${draftPct}%` }} />
+              </div>
+            </div>
+          ) : (
+            telemetry.totalPool > 0 && (
+              <p className="heroFocusSub">
+                共 {telemetry.totalPool} 道可练真题 · 尚余 {telemetry.remainingCount} 题未练
+              </p>
+            )
           )}
         </div>
-        <div className="heroCoverage">
-          <svg viewBox="0 0 120 120" aria-hidden="true">
-            <circle cx="60" cy="60" r="54" />
-            <circle
-              className="heroCoverageFill"
-              cx="60"
-              cy="60"
-              r="54"
-              pathLength="100"
-              strokeDasharray={`${subjectOverview.pct} 100`}
-              transform="rotate(-90 60 60)"
-            />
-          </svg>
-          <strong>{subjectOverview.total > 0 ? `${subjectOverview.pct}%` : '—'}</strong>
-          <span>题库覆盖</span>
+        <div className="heroRingCol">
+          <div className="heroCoverage">
+            <svg className="heroDualRingSvg" viewBox="0 0 132 132" aria-hidden="true" focusable="false">
+              {RING_TICKS.map((deg) => {
+                const p1 = polarRingPoint(31, deg)
+                const p2 = polarRingPoint(34, deg)
+                return <line key={deg} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} className="heroRingTick" />
+              })}
+              <circle cx={RING_CX} cy={RING_CY} r={RING_OUTER_R} className="heroCoverageTrack" />
+              {telemetry.clampedPct > 0 && (
+                <>
+                  <circle
+                    className="heroCoverageGlow"
+                    cx={RING_CX}
+                    cy={RING_CY}
+                    r={RING_OUTER_R}
+                    pathLength="100"
+                    strokeDasharray={`${telemetry.clampedPct} 100`}
+                    transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
+                  />
+                  <circle
+                    className="heroCoverageFill"
+                    cx={RING_CX}
+                    cy={RING_CY}
+                    r={RING_OUTER_R}
+                    pathLength="100"
+                    strokeDasharray={`${telemetry.clampedPct} 100`}
+                    transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
+                  />
+                  <circle cx={outerTip.x} cy={outerTip.y} r="3.4" className="heroCoverageTip" />
+                </>
+              )}
+              <circle cx={RING_CX} cy={RING_CY} r={RING_INNER_R} className="heroAccuracyTrack" />
+              {subjectOverview.answered > 0 && telemetry.clampedAccuracy > 0 && (
+                <>
+                  <circle
+                    className={`heroAccuracyGlow ${accTone}`}
+                    cx={RING_CX}
+                    cy={RING_CY}
+                    r={RING_INNER_R}
+                    pathLength="100"
+                    strokeDasharray={`${telemetry.clampedAccuracy} 100`}
+                    transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
+                  />
+                  <circle
+                    className={`heroAccuracyFill ${accTone}`}
+                    cx={RING_CX}
+                    cy={RING_CY}
+                    r={RING_INNER_R}
+                    pathLength="100"
+                    strokeDasharray={`${telemetry.clampedAccuracy} 100`}
+                    transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
+                  />
+                  <circle cx={innerTip.x} cy={innerTip.y} r="2.8" className={`heroAccuracyTip ${accTone}`} />
+                </>
+              )}
+            </svg>
+            <strong>{telemetry.totalPool > 0 ? `${telemetry.clampedPct}%` : '—'}</strong>
+            <span>题库覆盖</span>
+          </div>
+          <div className="heroRingPill">
+            <span>
+              <i className="heroRingDot coverage" aria-hidden="true" />
+              覆盖 {telemetry.totalPool > 0 ? `${telemetry.clampedPct}%` : '—'}
+            </span>
+            <span>
+              <i className={`heroRingDot ${subjectOverview.answered > 0 ? accTone : 'muted'}`} aria-hidden="true" />
+              正确 {subjectOverview.answered > 0 ? `${telemetry.clampedAccuracy}%` : '—'}
+            </span>
+          </div>
         </div>
         <div className="heroPracticeActions">
           {primaryActiveRun && (
@@ -256,32 +383,93 @@ export function LearningHeroCard({
       <div className="heroOverview">
         <div className="heroMetricsGrid">
           <div className="heroStatBox">
-            <span className="heroStatIcon">
-              <BookOpenIcon size={17} />
-            </span>
-            <span className="heroStatLabel">已刷题数</span>
-            <strong className="heroStatValue">
-              {subjectOverview.answered}
-              <small> / {subjectOverview.total || currentSubject?.eligibleCount || 0}</small>
-            </strong>
+            <div className="heroStatTop">
+              <span className="heroStatMeta">
+                <span className="heroStatIcon">
+                  <BookOpenIcon size={16} />
+                </span>
+                <span className="heroStatLabel">已刷题数</span>
+              </span>
+              <span className="heroStatReadout">
+                <strong className="heroStatValue">
+                  {subjectOverview.answered}
+                  <small> / {telemetry.totalPool}</small>
+                </strong>
+                <span className="heroStatBadge brand">{telemetry.clampedPct}%</span>
+              </span>
+            </div>
+            <div className="heroMeterTrack" aria-hidden="true">
+              <div className="heroMeterStack">
+                {telemetry.correctBankPct > 0 && (
+                  <span className="heroMeterFill correct" style={{ width: `${telemetry.correctBankPct}%` }} />
+                )}
+                {telemetry.wrongBankPct > 0 && (
+                  <span className="heroMeterFill wrong" style={{ width: `${telemetry.wrongBankPct}%` }} />
+                )}
+              </div>
+            </div>
           </div>
+
           <div className="heroStatBox correct">
-            <span className="heroStatIcon">
-              <CheckCircleIcon size={17} />
-            </span>
-            <span className="heroStatLabel">最近答对</span>
-            <strong className="heroStatValue">
-              {subjectOverview.correctLatest}
-              {subjectOverview.answered > 0 && <small> · {subjectOverview.accuracy}%</small>}
-            </strong>
+            <div className="heroStatTop">
+              <span className="heroStatMeta">
+                <span className="heroStatIcon">
+                  <CheckCircleIcon size={16} />
+                </span>
+                <span className="heroStatLabel">最近答对</span>
+              </span>
+              <span className="heroStatReadout">
+                <strong className="heroStatValue">
+                  {subjectOverview.correctLatest}
+                  <small> 题</small>
+                </strong>
+                {subjectOverview.answered > 0 ? (
+                  <span className={`heroStatBadge ${accTone}`}>{telemetry.clampedAccuracy}%</span>
+                ) : (
+                  <span className="heroStatBadge">—</span>
+                )}
+              </span>
+            </div>
+            <div className="heroMeterTrack" aria-hidden="true">
+              {subjectOverview.answered > 0 && telemetry.clampedAccuracy > 0 && (
+                <div className={`heroMeterFill ${accTone}`} style={{ width: `${telemetry.clampedAccuracy}%` }} />
+              )}
+              <span
+                className={`heroMeterPassTick${subjectOverview.answered > 0 && telemetry.clampedAccuracy >= 60 ? ' passed' : ''}`}
+              />
+            </div>
           </div>
+
           <button type="button" className="heroStatBox wrong clickable" onClick={onOpenWrongBank} title="查看待修错题">
-            <span className="heroStatIcon">
-              <EditNoteIcon size={17} />
-            </span>
-            <span className="heroStatLabel">待修错题</span>
-            <strong className="heroStatValue">{subjectOverview.wrongLatest}</strong>
-            <ChevronRightIcon size={15} className="heroStatArrow" />
+            <div className="heroStatTop">
+              <span className="heroStatMeta">
+                <span className={`heroStatIcon${telemetry.allWrongCleared ? ' cleared' : ''}`}>
+                  <EditNoteIcon size={16} />
+                </span>
+                <span className="heroStatLabel">待修错题</span>
+              </span>
+              <span className="heroStatReadout">
+                <strong className={`heroStatValue${telemetry.allWrongCleared ? ' cleared' : ''}`}>
+                  {subjectOverview.wrongLatest}
+                  <small> 题</small>
+                </strong>
+                {telemetry.allWrongCleared ? (
+                  <span className="heroStatBadge pass">已清零</span>
+                ) : (
+                  subjectOverview.wrongLatest > 0 && (
+                    <span className="heroStatBadge wrong">{telemetry.wrongRatioPct}%</span>
+                  )
+                )}
+                <ChevronRightIcon size={15} className="heroStatArrow" />
+              </span>
+            </div>
+            <div className="heroMeterTrack" aria-hidden="true">
+              {subjectOverview.wrongLatest > 0 ? (
+                <div className="heroMeterFill wrong" style={{ width: `${Math.max(4, telemetry.wrongRatioPct)}%` }} />
+              ) : (
+                telemetry.allWrongCleared && <div className="heroMeterFill correct" style={{ width: '100%' }} />
+              )}
+            </div>
           </button>
         </div>
         <button

@@ -351,6 +351,18 @@
   .summaryTileFoot {
     font-size: 0.6875rem;
   }
+  .heroCoverage {
+    width: 92px;
+    height: 92px;
+  }
+  .heroCoverage strong {
+    font-size: 1.2rem;
+  }
+  .heroRingPill {
+    gap: 6px;
+    padding: 2px 7px;
+    font-size: 0.6875rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

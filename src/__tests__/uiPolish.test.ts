@@ -1,6 +1,7 @@
 import fsSync from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { computeHeroTelemetry } from '../components/home/LearningHeroCard'
 
 const ROOT = path.resolve(__dirname, '../..')
 const STYLES_DIR = path.join(ROOT, 'src/styles')
@@ -190,5 +191,86 @@ describe('UI polish and CSS integrity guards', () => {
     expect(settingsCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
     expect(diagnosticsPanel).toContain('className="trendAreaFill"')
     expect(settingsCss).toContain('.trendAreaFill')
+  })
+
+  it('computes bounded hero telemetry ratios across normal, cleared, zero, and clamped states', () => {
+    expect(
+      computeHeroTelemetry({
+        total: 600,
+        answered: 128,
+        correctLatest: 89,
+        wrongLatest: 39,
+        accuracy: 70,
+        pct: 21,
+      }),
+    ).toEqual({
+      totalPool: 600,
+      remainingCount: 472,
+      clampedPct: 21,
+      clampedAccuracy: 70,
+      correctBankPct: 14.8,
+      wrongBankPct: 6.5,
+      wrongRatioPct: 30,
+      allWrongCleared: false,
+    })
+
+    expect(
+      computeHeroTelemetry(
+        {
+          total: 0,
+          answered: 0,
+          correctLatest: 0,
+          wrongLatest: 0,
+          accuracy: 0,
+          pct: 0,
+        },
+        247,
+      ),
+    ).toEqual({
+      totalPool: 247,
+      remainingCount: 247,
+      clampedPct: 0,
+      clampedAccuracy: 0,
+      correctBankPct: 0,
+      wrongBankPct: 0,
+      wrongRatioPct: 0,
+      allWrongCleared: false,
+    })
+
+    expect(
+      computeHeroTelemetry({
+        total: 100,
+        answered: 120,
+        correctLatest: 120,
+        wrongLatest: 0,
+        accuracy: 105,
+        pct: 120,
+      }),
+    ).toEqual({
+      totalPool: 100,
+      remainingCount: 0,
+      clampedPct: 100,
+      clampedAccuracy: 100,
+      correctBankPct: 100,
+      wrongBankPct: 0,
+      wrongRatioPct: 0,
+      allWrongCleared: true,
+    })
+  })
+
+  it('renders Scheme A dual concentric hero rings, pill legend, and threshold meters without breaking hooks', () => {
+    const heroTsx = read('src/components/home/LearningHeroCard.tsx')
+    const homeCss = read('src/styles/home.css')
+
+    expect(heroTsx).toContain('className="heroDualRingSvg" viewBox="0 0 132 132" aria-hidden="true"')
+    expect(heroTsx).toContain('heroCoverageFill')
+    expect(heroTsx).toContain('heroAccuracyFill')
+    expect(heroTsx).toContain('heroRingPill')
+    expect(heroTsx).toContain('heroMeterPassTick')
+    expect(heroTsx).toContain('className="heroFocus"')
+    expect(heroTsx).toContain('className="heroOverview"')
+    expect(heroTsx).toContain('className="heroStatBox wrong clickable"')
+    expect(homeCss).toContain('.heroMeterPassTick')
+    expect(homeCss).toContain('.heroDualRingSvg')
   })
 })

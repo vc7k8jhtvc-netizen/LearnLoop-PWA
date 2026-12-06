@@ -73,11 +73,11 @@
   isolation: isolate;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(84px, 17vw, 132px);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;
   min-width: 0;
-  padding: clamp(18px, 3.4vw, 32px);
+  padding: clamp(18px, 3.2vw, 28px);
   border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: var(--radius-hero);
   background: var(--hero-gradient);
@@ -121,7 +121,7 @@
 }
 
 .heroFocusEyebrow {
-  margin-bottom: 9px;
+  margin-bottom: 8px;
   color: rgba(255, 255, 255, 0.94);
   font-size: 0.8rem;
   font-weight: 600;
@@ -131,7 +131,7 @@
 .heroFocusHeadline {
   margin: 0;
   color: var(--solid-ink);
-  font-size: clamp(1.55rem, 3.1vw, 2.3rem);
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
   font-weight: 700;
   line-height: 1.24;
   letter-spacing: -0.015em;
@@ -147,44 +147,203 @@
   font-variant-numeric: tabular-nums;
 }
 
+.heroDraftBox {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-md);
+  background: rgba(6, 20, 56, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.heroDraftMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 0.78rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroDraftTrack {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.heroDraftFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--solid-ink);
+  transition: width 0.3s var(--ease-out);
+}
+
+.heroRingCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 .heroCoverage {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  aspect-ratio: 1;
-  gap: 3px;
+  width: clamp(98px, 17vw, 124px);
+  height: clamp(98px, 17vw, 124px);
+  gap: 2px;
   color: rgba(255, 255, 255, 0.94);
   font-size: 0.75rem;
   line-height: 1.15;
 }
 
-.heroCoverage svg {
+.heroDualRingSvg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   fill: none;
+  overflow: visible;
+}
+
+.heroRingTick {
   stroke: rgba(255, 255, 255, 0.24);
-  stroke-width: 4;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.heroCoverageTrack {
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 7.5;
+}
+
+.heroCoverageGlow {
+  stroke: rgba(186, 248, 255, 0.3);
+  stroke-width: 12;
+  stroke-linecap: round;
 }
 
 .heroCoverage .heroCoverageFill {
-  stroke: rgba(255, 255, 255, 0.96);
-  filter: drop-shadow(0 0 6px rgba(186, 248, 255, 0.5));
+  stroke: rgba(255, 255, 255, 0.98);
+  stroke-width: 7.5;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.36s var(--ease-out);
+}
+
+.heroCoverageTip {
+  fill: #0b4db5;
+  stroke: var(--solid-ink);
+  stroke-width: 2;
+}
+
+.heroAccuracyTrack {
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 6;
+}
+
+.heroAccuracyGlow {
+  stroke-width: 10;
+  stroke-linecap: round;
+  opacity: 0.3;
+}
+
+.heroAccuracyGlow.pass {
+  stroke: #6ef2a8;
+}
+
+.heroAccuracyGlow.warn {
+  stroke: #ffd36a;
+}
+
+.heroAccuracyFill {
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.36s var(--ease-out);
+}
+
+.heroAccuracyFill.pass {
+  stroke: #6ef2a8;
+}
+
+.heroAccuracyFill.warn {
+  stroke: #ffd36a;
+}
+
+.heroAccuracyTip {
+  fill: #0b4db5;
+  stroke-width: 1.8;
+}
+
+.heroAccuracyTip.pass {
+  stroke: #6ef2a8;
+}
+
+.heroAccuracyTip.warn {
+  stroke: #ffd36a;
 }
 
 .heroCoverage strong {
+  position: relative;
+  z-index: 1;
   color: var(--solid-ink);
-  font-size: clamp(1.3rem, 4vw, 1.95rem);
+  font-size: clamp(1.25rem, 3.6vw, 1.65rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
 }
 
 .heroCoverage span {
+  position: relative;
+  z-index: 1;
   color: rgba(255, 255, 255, 0.94);
+  font-size: 0.72rem;
+}
+
+.heroRingPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(6, 20, 56, 0.24);
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroRingDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.heroRingDot.coverage {
+  background: var(--solid-ink);
+}
+
+.heroRingDot.pass {
+  background: #6ef2a8;
+}
+
+.heroRingDot.warn {
+  background: #ffd36a;
+}
+
+.heroRingDot.muted {
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .heroPracticeActions {
@@ -244,35 +403,70 @@
 .heroMetricsGrid {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 10px 8px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 14px;
 }
 
 .heroStatBox {
   position: relative;
   min-width: 0;
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   justify-content: center;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 6px 8px;
+  align-items: stretch;
+  gap: 7px;
+  min-height: 54px;
+  padding: 10px 0;
   text-align: left;
 }
 
 .heroStatBox + .heroStatBox {
-  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+}
+
+.heroStatBox.clickable {
+  width: 100%;
+  margin: 2px -6px;
+  padding: 10px 6px;
+  border-radius: var(--radius-md);
+  transition: background var(--duration-quick);
+}
+
+.heroStatTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heroStatMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.heroStatReadout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .heroStatIcon {
-  display: none;
-  width: 32px;
-  height: 32px;
+  display: grid;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   place-items: center;
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
   background: var(--brand-soft);
   color: var(--brand);
+}
+
+.heroStatBox.correct .heroStatIcon {
+  background: var(--correct-bg);
+  color: var(--correct);
 }
 
 .heroStatBox.wrong .heroStatIcon {
@@ -280,19 +474,23 @@
   color: var(--wrong);
 }
 
+.heroStatBox.wrong .heroStatIcon.cleared {
+  background: var(--correct-bg);
+  color: var(--correct);
+}
+
 .heroStatLabel {
-  color: var(--muted);
-  font-size: 0.75rem;
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .heroStatValue {
   color: var(--ink);
-  font-size: 1.3rem;
+  font-size: 1.05rem;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 
 .heroStatValue small {
@@ -309,11 +507,96 @@
   color: var(--wrong);
 }
 
+.heroStatBox.wrong .heroStatValue.cleared {
+  color: var(--correct);
+}
+
+.heroStatBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroStatBadge.brand {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.heroStatBadge.pass {
+  background: var(--correct-bg);
+  color: var(--correct);
+}
+
+.heroStatBadge.warn {
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
+.heroStatBadge.wrong {
+  background: var(--wrong-bg);
+  color: var(--wrong);
+}
+
 .heroStatArrow {
-  position: absolute;
-  right: 8px;
-  top: 10px;
+  flex-shrink: 0;
   color: var(--muted);
+}
+
+.heroMeterTrack {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.heroMeterStack {
+  display: flex;
+  gap: 1.5px;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.heroMeterFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.32s var(--ease-out);
+}
+
+.heroMeterFill.correct,
+.heroMeterFill.pass {
+  background: var(--correct);
+}
+
+.heroMeterFill.warn {
+  background: var(--omission);
+}
+
+.heroMeterFill.wrong {
+  background: var(--wrong);
+}
+
+.heroMeterPassTick {
+  position: absolute;
+  left: 60%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ink-secondary);
+  opacity: 0.72;
+}
+
+.heroMeterPassTick.passed {
+  background: var(--correct);
+  opacity: 1;
 }
 
 .heroPrefsTrigger {
@@ -380,47 +663,13 @@
   }
 
   .learningHeroCard {
-    grid-template-columns: minmax(0, 2.2fr) minmax(250px, 1fr);
+    grid-template-columns: minmax(0, 2.05fr) minmax(260px, 1fr);
     gap: 16px;
     margin-bottom: 28px;
   }
 
   .heroFocus {
     min-height: 216px;
-  }
-
-  .heroMetricsGrid {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 6px 14px;
-  }
-
-  .heroStatBox {
-    flex-direction: row;
-    justify-content: flex-start;
-    align-items: center;
-    min-height: 48px;
-    gap: 8px;
-    padding: 7px 0;
-  }
-
-  .heroStatBox + .heroStatBox {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-
-  .heroStatIcon {
-    display: grid;
-  }
-
-  .heroStatLabel {
-    flex: 1;
-    font-size: 0.8125rem;
-  }
-
-  .heroStatArrow {
-    position: static;
-    margin-left: -3px;
-    flex: 0 0 15px;
   }
 }
 
