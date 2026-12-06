@@ -41,7 +41,7 @@
 
 - **案例真题全量精修（`fire_case.json`，`sha: 442e702b34b6`）**：修订真题答案与解析冲突并对齐全部 3 处 `verbatim` 冲突（`Q910052`=`ABCE`、`Q910144`=`BD`、`Q910102`=`BCD`），补充 `GB 35181-2025`（`Q910050`）使规范复核 `verification_pending` 提示增至 15 条；扩充 `MANUAL_RUBRIC_OVERRIDES` 至 19 题并重写关键词语义提取（消除残缺切片与泛化词）；核验修正 4 张案例附图 alt 文本、36 个案例标题、背景/选项错漏及全库 OCR/单位/标点问题；全部规则沉淀至 [extract-fire-case.py](../scripts/extract-fire-case.py) 并新增 `--polish-existing` 幂等模式。
 - **62 讲讲义精修与映射收口（`fire_case_lectures.json`，`lectureSha: d016515aeb8d`）**：重建 `KP917` 表 2-5-1 标准 15×7 表格，修复 4 张单列表误标表头、`KP930` 键值表、`KP946`/`KP947` 公式与 `KP956`（`Q910102`）例题答案，统一 62 讲标题前缀与单位；补齐 7 题主考点映射激活 `KP914`（纯讲义考点 13→12），全部固化进 [extract-fire-case-lectures.py](../scripts/extract-fire-case-lectures.py)；同步更新 [data.test.ts](../src/__tests__/data.test.ts)、[lectureIntegration.test.ts](../src/__tests__/lectureIntegration.test.ts) 并在 [caseAnalysis.test.ts](../src/__tests__/caseAnalysis.test.ts) 新增全维度精修与讲义表格回归守护。
-- **校验结果**：`data:check`、`version:check`、`format:check`、`lint`、`typecheck`、`npm test`（33 文件 / 309 用例）与 `npm run build` 全部通过。
+- **WebKit A11y 竞态修复与校验**：针对 WebKit CI 中 `LectureDrawer` 讲义加载完成瞬间「下一讲」按钮 `opacity` 过渡未结束引发的 `axe-core` 对比度误报，在 [helpers.ts](../e2e/helpers.ts) 的 `expectNoAxeViolations` 前统一等待有限 CSS 动画/过渡完成，并在 [case-analysis.spec.ts](../e2e/case-analysis.spec.ts) 增补 `opacity: 1` 守卫；`data:check`、`version:check`、`format:check`、`lint`、`typecheck`、`npm test`（33 文件 / 309 用例）与 `npm run build` 全部通过。
 
 ### 2026-12-06 14:40（UTC+8） · 《消防安全案例分析》62 讲离线讲义包入库、ESLint v10 升级与日志收敛
 
