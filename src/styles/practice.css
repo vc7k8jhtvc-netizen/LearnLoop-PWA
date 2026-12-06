@@ -9,21 +9,25 @@
 
 .practiceBar {
   position: sticky;
+  isolation: isolate;
   top: max(8px, var(--safe-top));
   z-index: var(--z-sticky);
   flex-shrink: 0;
   margin: max(8px, var(--safe-top)) 12px 0;
   padding-top: 0;
-  border: 1px solid var(--glass-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-xl);
-  background: var(--glass-fill-strong);
-  box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
-  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
+  background-color: var(--glass-optical-base);
+  background-image: var(--glass-optical-sheen);
+  box-shadow: var(--glass-optical-shadow);
+  -webkit-backdrop-filter: var(--glass-filter-strong);
+  backdrop-filter: var(--glass-filter-strong);
   overflow: hidden;
 }
 
 .practiceBarInner {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: 'back title actions';
@@ -1181,18 +1185,20 @@
 /* Mobile Practice Bottom Dock */
 .mobileDock {
   position: fixed;
+  isolation: isolate;
   inset: auto max(12px, var(--safe-right)) max(10px, var(--safe-bottom)) max(12px, var(--safe-left));
   z-index: var(--z-sticky);
   max-width: 780px;
   min-height: 64px;
   margin-inline: auto;
   padding: 8px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-xl);
-  background: var(--glass-fill-strong);
-  box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
-  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
+  background-color: var(--glass-optical-base);
+  background-image: var(--glass-optical-sheen);
+  box-shadow: var(--glass-optical-shadow);
+  -webkit-backdrop-filter: var(--glass-filter-strong);
+  backdrop-filter: var(--glass-filter-strong);
 }
 
 .practiceShell[data-keyboard-open='true'] .mobileDock {
@@ -1201,12 +1207,21 @@
   max-width: none;
   margin-top: 20px;
   padding: 12px 0 0;
+  border-color: transparent;
   background: transparent;
+  background-image: none;
+  box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
+.practiceShell[data-keyboard-open='true'] .mobileDock::before {
+  display: none;
+}
+
 .mobileDockMain {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 8px;

@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图存放在 `public/data/images/fire_technical/`；`sha: 07d07772dc69`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 7e7b8a7bfcbc`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图存放在 `public/data/images/fire_case/`；15 条已对照现行规范复核的 `verification_pending` 提示；`sha: 442e702b34b6`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 35 个测试文件、325 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 27 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（54 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 35 个测试文件、326 项用例（覆盖率门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 27 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（54 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-06 23:08（UTC+8） · 光学液态玻璃（Enhanced Liquid Glass）全端升级
+
+- **光学玻璃材质与指针高光**：在 [tokens.css](../src/styles/tokens.css)、[base.css](../src/styles/base.css)、[home.css](../src/styles/home.css) 与 [practice.css](../src/styles/practice.css) 引入增强光学校准通透度、曲面纵向镜面带、`135°` 光学倒角高光缘（`mask-composite: exclude`）及 [AppShellChrome.tsx](../src/components/AppShellChrome.tsx) / [PracticeHeaderBar.tsx](../src/components/practice/PracticeHeaderBar.tsx) 鼠标指针高光联动，阅读卡片继续保持高遮罩实体表面以满足 WCAG AA 对比度。
+- **弹性液态滑动胶囊与无障碍回退**：为 [AppShellChrome.tsx](../src/components/AppShellChrome.tsx)（桌面横/竖栏、底部 TabBar 按压缩放）与 [HomeView.tsx](../src/components/HomeView.tsx)（科目与学习方式段控 `::after` 胶囊）统一装配 `--ease-spring` 弹簧滑动胶囊；[responsive.css](../src/styles/responsive.css) 完整适配悬停隔离、`prefers-reduced-transparency` / `prefers-contrast` / `prefers-reduced-motion` 及 `@supports not` 降级回退。
+- **守护校验与构建**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增第 13 项光学液态玻璃守护（零重复选择器与零未定义变量）；`format:check`、`lint`、`typecheck`、`version:check`、`test:coverage`（35 文件 / 326 用例，84.52%/75.19%/87.98%/88.26%）与 `build` 全部通过。
 
 ### 2026-12-06 20:14（UTC+8） · 首页学习工作台升级为同心双环 + 侧边可视化微仪表（方案 A）
 

@@ -142,20 +142,64 @@ select,
   flex-direction: column;
 }
 
+.topbar::before,
+.bottomTabBar::before,
+.desktopNav::before,
+.practiceBar::before,
+.mobileDock::before,
+.subjectSegment::before,
+.scopeSegmentBar::before,
+.heroOverview::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: var(--glass-optical-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.topbar::after,
+.practiceBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    180px circle at var(--glass-mx, 50%) var(--glass-my, 20%),
+    var(--glass-glint-color),
+    transparent 70%
+  );
+  opacity: var(--glass-glint, 0);
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .topbar {
   position: relative;
+  isolation: isolate;
   z-index: var(--z-sticky);
   margin: max(8px, var(--safe-top)) 12px 0;
   padding-top: 0;
-  border: 1px solid var(--glass-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-xl);
-  background: var(--glass-fill-strong);
-  box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  background-color: var(--glass-optical-base);
+  background-image: var(--glass-optical-sheen);
+  box-shadow: var(--glass-optical-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
 }
 
 .topbarInner {
+  position: relative;
+  z-index: 2;
   min-height: 62px;
   max-width: var(--content-width);
   margin: 0 auto;
@@ -220,18 +264,39 @@ select,
 }
 
 .desktopNav {
+  position: relative;
+  isolation: isolate;
   padding: 5px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  background: var(--glass-fill-soft);
-  box-shadow: var(--glass-inner-current);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  backdrop-filter: blur(18px) saturate(145%);
+  background-color: var(--glass-optical-base);
+  background-image: var(--glass-optical-sheen);
+  box-shadow: var(--glass-optical-shadow);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+
+.desktopNavSpringPill {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  z-index: 0;
+  width: calc((100% - 10px - 8px) / 3);
+  border-radius: var(--radius-md);
+  background: var(--glass-capsule-bg);
+  box-shadow: var(--glass-capsule-shadow);
+  transform: translateX(calc(var(--tab-idx, 0) * (100% + 4px)));
+  transition: transform 0.44s var(--ease-spring);
+  pointer-events: none;
 }
 
 .desktopNavItem {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   min-height: var(--control-h);
   padding: 0 14px;
@@ -241,15 +306,13 @@ select,
   font-size: 0.9375rem;
   font-weight: 600;
   text-align: left;
+  transition:
+    color var(--duration-quick),
+    transform 0.18s var(--ease-spring);
 }
 
 .desktopNavItem.active {
-  border-color: var(--glass-border);
-  background: var(--glass-fill-strong);
   color: var(--brand);
-  box-shadow:
-    0 7px 18px -12px rgba(19, 52, 94, 0.44),
-    var(--glass-inner-current);
 }
 
 .topbarTools {
@@ -346,24 +409,53 @@ select,
 
 .bottomTabBar {
   position: fixed;
+  isolation: isolate;
   right: max(12px, var(--safe-right));
   bottom: max(10px, var(--safe-bottom));
   left: max(12px, var(--safe-left));
   z-index: calc(var(--z-sticky) + 5);
+  display: block;
   min-height: calc(var(--bottom-nav-h) + 2px);
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xl);
+  background-color: var(--glass-optical-base);
+  background-image: var(--glass-optical-sheen);
+  box-shadow: var(--glass-optical-shadow);
+  -webkit-backdrop-filter: var(--glass-filter-strong);
+  backdrop-filter: var(--glass-filter-strong);
+}
+
+.bottomTabTrack {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding: 7px;
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-xl);
-  background: var(--glass-fill-strong);
-  box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
-  -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
+  gap: 6px;
+}
+
+.bottomTabSpringPill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  width: calc((100% - 12px) / 3);
+  border-radius: var(--radius-lg);
+  background: var(--glass-capsule-bg);
+  box-shadow: var(--glass-capsule-shadow);
+  transform: translateX(calc(var(--tab-idx, 0) * (100% + 6px)));
+  transition: transform 0.44s var(--ease-spring);
+  pointer-events: none;
+}
+
+.bottomTabTrack.pressing .bottomTabSpringPill {
+  transform: translateX(calc(var(--tab-idx, 0) * (100% + 6px))) scale(1.03, 1.05);
 }
 
 .bottomTabItem {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -371,17 +463,20 @@ select,
   min-height: 50px;
   padding: 6px 4px;
   border-radius: var(--radius-lg);
-  color: var(--muted);
+  color: var(--ink-secondary);
   font-size: 0.75rem;
   font-weight: 600;
+  transition:
+    color var(--duration-quick),
+    transform 0.18s var(--ease-spring);
+}
+
+.bottomTabItem:active {
+  transform: scale(0.96);
 }
 
 .bottomTabItem.active {
-  background: var(--glass-fill-strong);
   color: var(--brand);
-  box-shadow:
-    0 6px 18px -13px rgba(19, 52, 94, 0.46),
-    var(--glass-inner-current);
 }
 
 .bottomTabItem.active svg {
@@ -417,8 +512,9 @@ select,
   }
 
   .desktopNav {
-    display: flex;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
   }
 
   .bottomTabBar {
@@ -453,18 +549,20 @@ select,
     flex-shrink: 0;
     margin: max(14px, var(--safe-top)) 0 14px 14px;
     padding: 0;
-    overflow-y: auto;
-    border: 1px solid var(--glass-border);
+    overflow: hidden;
+    border: 1px solid transparent;
     border-radius: var(--radius-2xl);
-    background: var(--glass-fill-strong);
+    background-color: var(--glass-optical-base);
+    background-image: var(--glass-optical-sheen);
     color: var(--ink);
-    box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
-    -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
-    backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturation));
+    box-shadow: var(--glass-optical-shadow);
+    -webkit-backdrop-filter: var(--glass-filter-strong);
+    backdrop-filter: var(--glass-filter-strong);
   }
 
   .appShell .topbarInner {
-    min-height: 100%;
+    height: 100%;
+    overflow-y: auto;
     padding: 20px 14px 16px;
     flex-direction: column;
     align-items: stretch;
@@ -489,24 +587,35 @@ select,
   }
 
   .appShell .desktopNav {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, 50px);
     gap: 5px;
     padding: 6px;
   }
 
+  .appShell .desktopNavSpringPill {
+    top: 6px;
+    right: 6px;
+    bottom: auto;
+    left: 6px;
+    width: auto;
+    height: 50px;
+    transform: translateY(calc(var(--tab-idx, 0) * (100% + 5px)));
+  }
+
   .appShell .desktopNavItem {
+    height: 50px;
     min-height: 50px;
+    justify-content: flex-start;
     padding: 0 13px;
     color: var(--ink-secondary);
   }
 
   .appShell .desktopNavItem.active {
-    border: 1px solid var(--glass-border);
-    background: var(--glass-fill-strong);
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--brand);
-    box-shadow:
-      var(--glass-inner-current),
-      0 9px 24px -20px rgba(17, 47, 88, 0.58);
+    box-shadow: none;
   }
 
   .appShell .topbarTools {

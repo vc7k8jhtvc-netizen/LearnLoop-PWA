@@ -37,10 +37,17 @@
   --reading-scale: 1;
   --duration-quick: 0.18s;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
+  --tab-idx: 0;
+  --subject-active: 0;
+  --scope-active: 0;
+  --glass-mx: 50%;
+  --glass-my: 20%;
+  --glass-glint: 0;
 
-  --glass-blur: 24px;
-  --glass-blur-strong: 34px;
-  --glass-saturation: 165%;
+  --glass-blur: 20px;
+  --glass-blur-strong: 24px;
+  --glass-saturation: 210%;
   --glass-border-light: rgba(255, 255, 255, 0.74);
   --glass-border-dark: rgba(255, 255, 255, 0.16);
   --glass-inner: inset 0 1px 0 rgba(255, 255, 255, 0.68);
@@ -132,6 +139,32 @@
   --glass-border: var(--glass-border-light);
   --glass-inner-current: var(--glass-inner);
   --glass-shadow-current: var(--glass-shadow);
+  --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) brightness(1.06) contrast(1.03);
+  --glass-filter-strong: blur(var(--glass-blur-strong)) saturate(215%) brightness(1.06) contrast(1.03);
+  --glass-optical-base: rgba(255, 255, 255, 0.36);
+  --glass-optical-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.1) 42%,
+    rgba(255, 255, 255, 0.03) 72%,
+    rgba(255, 255, 255, 0.26) 100%
+  );
+  --glass-optical-rim: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.28) 38%,
+    rgba(255, 255, 255, 0.16) 66%,
+    rgba(140, 218, 255, 0.68) 100%
+  );
+  --glass-optical-shadow:
+    0 20px 44px -18px rgba(15, 36, 74, 0.3), 0 4px 12px -6px rgba(15, 36, 74, 0.14),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.86), inset 0 -1.5px 2px rgba(25, 58, 118, 0.11),
+    inset 1px 0 1px rgba(255, 255, 255, 0.46);
+  --glass-capsule-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(244, 249, 255, 0.66) 100%);
+  --glass-capsule-shadow:
+    0 8px 20px -10px rgba(8, 56, 138, 0.36), inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(0, 92, 194, 0.14);
+  --glass-glint-color: rgba(255, 255, 255, 0.34);
 }
 
 :root[data-theme='dark'] {
@@ -214,6 +247,31 @@
   --glass-border: var(--glass-border-dark);
   --glass-inner-current: var(--glass-inner-dark);
   --glass-shadow-current: var(--glass-shadow-dark);
+  --glass-filter: blur(var(--glass-blur)) saturate(200%) brightness(1.12) contrast(1.04);
+  --glass-filter-strong: blur(var(--glass-blur-strong)) saturate(205%) brightness(1.14) contrast(1.04);
+  --glass-optical-base: rgba(18, 25, 38, 0.42);
+  --glass-optical-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.03) 44%,
+    rgba(0, 0, 0, 0.08) 76%,
+    rgba(125, 211, 255, 0.1) 100%
+  );
+  --glass-optical-rim: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.14) 36%,
+    rgba(255, 255, 255, 0.06) 66%,
+    rgba(105, 212, 255, 0.48) 100%
+  );
+  --glass-optical-shadow:
+    0 24px 52px -18px rgba(0, 0, 0, 0.84), inset 0 1.5px 1px rgba(255, 255, 255, 0.3),
+    inset 0 -1.5px 2px rgba(0, 0, 0, 0.52), inset 1px 0 1px rgba(255, 255, 255, 0.15);
+  --glass-capsule-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(105, 212, 255, 0.11) 100%);
+  --glass-capsule-shadow:
+    0 8px 22px -10px rgba(0, 0, 0, 0.7), inset 0 1.5px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0 rgba(105, 212, 255, 0.18);
+  --glass-glint-color: rgba(175, 232, 255, 0.22);
 }
 
 :root[data-font-scale='large'] {

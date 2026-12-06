@@ -273,4 +273,38 @@ describe('UI polish and CSS integrity guards', () => {
     expect(homeCss).toContain('.heroMeterPassTick')
     expect(homeCss).toContain('.heroDualRingSvg')
   })
+
+  it('implements optical Liquid Glass bevel rims, spring capsules, and reduced-transparency fallbacks', () => {
+    const tokensCss = read('src/styles/tokens.css')
+    const baseCss = read('src/styles/base.css')
+    const homeCss = read('src/styles/home.css')
+    const responsiveCss = read('src/styles/responsive.css')
+    const shellTsx = read('src/components/AppShellChrome.tsx')
+    const homeTsx = read('src/components/HomeView.tsx')
+
+    for (const token of [
+      '--glass-filter:',
+      '--glass-optical-base:',
+      '--glass-optical-rim:',
+      '--glass-capsule-bg:',
+      '--ease-spring:',
+    ]) {
+      expect(tokensCss).toContain(token)
+    }
+
+    expect(baseCss).toContain('mask-composite: exclude')
+    expect(baseCss).toContain('.bottomTabSpringPill')
+    expect(baseCss).toContain('.desktopNavSpringPill')
+    expect(homeCss).toContain('.subjectSegment::after')
+    expect(homeCss).toContain('.scopeSegmentBar::after')
+
+    // role="tablist" containers use ::after pseudo-elements for sliding capsules so only role="tab" buttons are DOM children
+    expect(homeTsx).toContain("'--subject-active': activeSubjectIdx")
+    expect(homeTsx).toContain("'--scope-active': activeScopeIdx")
+    expect(shellTsx).toContain('handleGlassPointerMove')
+    expect(shellTsx).toContain('bottomTabSpringPill')
+
+    expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.bottomTabSpringPill/)
+    expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.scopeSegmentBar::after/)
+  })
 })

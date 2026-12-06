@@ -5,10 +5,10 @@
     background: var(--surface);
   }
 
-  .desktopNavItem:hover,
-  .appShell .desktopNavItem:hover,
+  .desktopNavItem:not(.active):hover,
+  .appShell .desktopNavItem:not(.active):hover,
   .appShell .topbar .shellToolBtn:hover,
-  .subjectSegBtn:hover,
+  .subjectSegBtn:not(.active):hover,
   .heroStatBox.clickable:hover,
   .heroPrefsTrigger:hover,
   .paperRow:hover {
@@ -27,7 +27,7 @@
     background: var(--brand-soft);
     color: var(--brand);
   }
-  .scopeSegBtn:hover {
+  .scopeSegBtn:not(.active):hover {
     border-color: var(--glass-border);
     background: var(--glass-fill);
   }
@@ -465,6 +465,7 @@
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .appShell .topbar,
+  .topbar,
   .topbar .shellToolBtn,
   .bottomTabBar,
   .desktopNav,
@@ -485,6 +486,20 @@
   .updateBanner,
   .toast:not(.error):not(.success) {
     background: var(--surface);
+    border-color: var(--line-strong);
+  }
+
+  .topbar::before,
+  .topbar::after,
+  .bottomTabBar::before,
+  .desktopNav::before,
+  .practiceBar::before,
+  .practiceBar::after,
+  .mobileDock::before,
+  .subjectSegment::before,
+  .scopeSegmentBar::before,
+  .heroOverview::before {
+    display: none;
   }
 
   @media (min-width: 960px) and (max-width: 1199px) {
@@ -511,25 +526,24 @@
     --glass-fill: var(--surface);
     --glass-fill-strong: var(--surface);
     --glass-fill-soft: var(--surface-soft);
+    --glass-optical-base: var(--surface);
+    --glass-optical-sheen: none;
+    --glass-optical-rim: none;
+    --glass-capsule-bg: var(--surface-soft);
+    --glass-capsule-shadow: none;
   }
 
   .appShell .topbar,
   .topbar,
   .topbar .shellToolBtn,
   .bottomTabBar,
-  .bottomTabItem.active,
   .desktopNav,
-  .desktopNavItem.active,
   .iconToolBtn,
   .practiceBackBtn,
   .scopeSegmentBar,
-  .scopeSegBtn.active,
   .modeSegment,
-  .modeSegment button.active,
   .subjectSegment,
-  .subjectSegBtn.active,
   .settingsNav,
-  .settingsNav button.active,
   .heroOverview,
   .heroPrefsPanel,
   .stickySelectionBar,
@@ -560,8 +574,39 @@
   .btn:not(.primary):not(.danger):not(.ai):not(.ghost):not(.active),
   .toast:not(.error):not(.success) {
     background: var(--surface);
+    border-color: var(--line-strong);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+
+  .bottomTabItem.active,
+  .desktopNavItem.active,
+  .appShell .desktopNavItem.active,
+  .modeSegment button.active,
+  .subjectSegBtn.active,
+  .scopeSegBtn.active,
+  .settingsNav button.active {
+    background: var(--surface-soft);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .topbar::before,
+  .topbar::after,
+  .bottomTabBar::before,
+  .desktopNav::before,
+  .practiceBar::before,
+  .practiceBar::after,
+  .mobileDock::before,
+  .subjectSegment::before,
+  .subjectSegment::after,
+  .scopeSegmentBar::before,
+  .scopeSegmentBar::after,
+  .heroOverview::before,
+  .bottomTabSpringPill,
+  .desktopNavSpringPill {
+    display: none;
   }
 
   .actionDialogBackdrop,
@@ -607,6 +652,10 @@
     --surface-card-border: rgba(16, 25, 40, 0.38);
     --glass-fill: rgba(255, 255, 255, 0.86);
     --glass-fill-strong: rgba(255, 255, 255, 0.96);
+    --glass-optical-base: #ffffff;
+    --glass-optical-sheen: none;
+    --glass-capsule-bg: var(--surface-soft);
+    --glass-capsule-shadow: none;
     --surface-elevated: #ffffff;
   }
 
@@ -618,7 +667,23 @@
     --surface-card-border: rgba(235, 242, 255, 0.38);
     --glass-fill: rgba(14, 20, 29, 0.9);
     --glass-fill-strong: rgba(18, 25, 36, 0.98);
+    --glass-optical-base: #141922;
+    --glass-optical-sheen: none;
+    --glass-capsule-bg: var(--surface-soft);
+    --glass-capsule-shadow: none;
     --surface-elevated: #141922;
+  }
+
+  .topbar,
+  .appShell .topbar,
+  .bottomTabBar,
+  .desktopNav,
+  .practiceBar,
+  .mobileDock,
+  .subjectSegment,
+  .scopeSegmentBar,
+  .heroOverview {
+    border-color: var(--glass-border);
   }
 }
 

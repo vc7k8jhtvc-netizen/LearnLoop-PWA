@@ -1,3 +1,4 @@
+import { handleGlassPointerLeave, handleGlassPointerMove } from '../AppShellChrome'
 import {
   ChevronLeftIcon,
   CloudIcon,
@@ -52,7 +53,7 @@ export function PracticeHeaderBar() {
   } = usePracticeContext()
   const questionsLength = questions.length
   return (
-    <header className="practiceBar">
+    <header className="practiceBar" onPointerMove={handleGlassPointerMove} onPointerLeave={handleGlassPointerLeave}>
       <div className="practiceBarInner">
         <button type="button" className="practiceBackBtn" aria-label="返回" onClick={onExit}>
           <ChevronLeftIcon size={18} />

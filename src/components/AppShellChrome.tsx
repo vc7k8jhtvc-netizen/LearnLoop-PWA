@@ -1,3 +1,5 @@
+import type { JSX } from 'preact'
+import { useState } from 'preact/hooks'
 import type { AppRoute } from '../hooks/useHashRoute'
 import type { SyncVisualMeta } from '../lib/autoSync'
 import type { ResolvedTheme, SyncVisualState } from '../types'
@@ -12,6 +14,21 @@ import {
   SettingsIcon,
   SunIcon,
 } from './Icons'
+
+export function handleGlassPointerMove(e: JSX.TargetedPointerEvent<HTMLElement>) {
+  if (e.pointerType !== 'mouse') return
+  const rect = e.currentTarget.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  const x = ((e.clientX - rect.left) / rect.width) * 100
+  const y = ((e.clientY - rect.top) / rect.height) * 100
+  e.currentTarget.style.setProperty('--glass-mx', `${x.toFixed(1)}%`)
+  e.currentTarget.style.setProperty('--glass-my', `${y.toFixed(1)}%`)
+  e.currentTarget.style.setProperty('--glass-glint', '1')
+}
+
+export function handleGlassPointerLeave(e: JSX.TargetedPointerEvent<HTMLElement>) {
+  e.currentTarget.style.setProperty('--glass-glint', '0')
+}
 
 interface TopBarProps {
   activeView: AppRoute['view']
@@ -47,9 +64,10 @@ export function AppTopBar({
   onSyncNow,
 }: TopBarProps) {
   const themeAction = theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'
+  const activeNavIdx = MAIN_NAV.findIndex((item) => item.view === activeView)
 
   return (
-    <header className="topbar">
+    <header className="topbar" onPointerMove={handleGlassPointerMove} onPointerLeave={handleGlassPointerLeave}>
       <div className="topbarInner">
         <button type="button" className="brandBtn" onClick={() => onNavigate({ view: 'home' })}>
           <span className="brandMark" aria-hidden="true">
@@ -61,7 +79,8 @@ export function AppTopBar({
           </span>
         </button>
 
-        <nav className="desktopNav" aria-label="主导航">
+        <nav className="desktopNav" aria-label="主导航" style={{ '--tab-idx': Math.max(0, activeNavIdx) }}>
+          {activeNavIdx >= 0 && <span className="desktopNavSpringPill" aria-hidden="true" />}
           {MAIN_NAV.map(({ view, label, Icon }) => (
             <button
               key={view}
@@ -148,20 +167,33 @@ interface BottomTabBarProps {
 }
 
 export function AppBottomTabBar({ activeView, onNavigate }: BottomTabBarProps) {
+  const [pressing, setPressing] = useState(false)
+  const activeNavIdx = MAIN_NAV.findIndex((item) => item.view === activeView)
+
   return (
     <nav className="bottomTabBar" aria-label="底部导航">
-      {MAIN_NAV.map(({ view, label, Icon }) => (
-        <button
-          key={view}
-          type="button"
-          className={`bottomTabItem${activeView === view ? ' active' : ''}`}
-          aria-current={activeView === view ? 'page' : undefined}
-          onClick={() => onNavigate({ view })}
-        >
-          <Icon size={20} />
-          <span>{label}</span>
-        </button>
-      ))}
+      <div
+        className={`bottomTabTrack${pressing ? ' pressing' : ''}`}
+        style={{ '--tab-idx': Math.max(0, activeNavIdx) }}
+      >
+        {activeNavIdx >= 0 && <span className="bottomTabSpringPill" aria-hidden="true" />}
+        {MAIN_NAV.map(({ view, label, Icon }) => (
+          <button
+            key={view}
+            type="button"
+            className={`bottomTabItem${activeView === view ? ' active' : ''}`}
+            aria-current={activeView === view ? 'page' : undefined}
+            onPointerDown={() => setPressing(true)}
+            onPointerUp={() => setPressing(false)}
+            onPointerCancel={() => setPressing(false)}
+            onPointerLeave={() => setPressing(false)}
+            onClick={() => onNavigate({ view })}
+          >
+            <Icon size={20} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
     </nav>
   )
 }

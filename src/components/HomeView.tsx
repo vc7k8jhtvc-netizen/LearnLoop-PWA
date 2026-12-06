@@ -570,6 +570,14 @@ export function HomeView({
   }
 
   const currentSubject = subjects.find((s) => s.code === currentSubjectCode)
+  const activeSubjectIdx = Math.max(
+    0,
+    subjects.findIndex((s) => s.code === currentSubjectCode),
+  )
+  const activeScopeIdx = Math.max(
+    0,
+    SCOPE_TABS.findIndex((item) => item.id === tab),
+  )
   const primaryActiveRun = activeRuns[0]
   const extraActiveRuns = activeRuns.slice(1)
 
@@ -586,7 +594,10 @@ export function HomeView({
             className="subjectSegment"
             role="tablist"
             aria-label="选择科目"
-            style={{ '--subject-cols': Math.max(1, Math.min(subjects.length, 3)) }}
+            style={{
+              '--subject-cols': Math.max(1, Math.min(subjects.length, 3)),
+              '--subject-active': activeSubjectIdx,
+            }}
           >
             {subjects.map((sub, idx) => {
               const active = sub.code === currentSubjectCode
@@ -677,7 +688,13 @@ export function HomeView({
         )}
 
         {/* Study Scope Tabs */}
-        <div ref={scopeBarRef} className="scopeSegmentBar" role="tablist" aria-label="学习方式">
+        <div
+          ref={scopeBarRef}
+          className="scopeSegmentBar"
+          role="tablist"
+          aria-label="学习方式"
+          style={{ '--scope-active': activeScopeIdx }}
+        >
           {SCOPE_TABS.map(({ id, label, Icon }, index) => (
             <button
               key={id}
