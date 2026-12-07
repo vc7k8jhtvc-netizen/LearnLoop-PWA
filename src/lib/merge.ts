@@ -15,6 +15,7 @@ import type {
 import {
   type SanitizeReport,
   abandonActiveRunMarker,
+  countDroppedSanitizeEntries,
   createEmptyProgress,
   getOwn,
   hasSubjectiveProgressData,
@@ -25,7 +26,13 @@ import {
 import { recomputeSettledRunTotals } from './runBuilder'
 import { isSubjectiveSettledItem } from './scoring'
 
-export { type SanitizeReport, createEmptyProgress, sanitizeImportedProgress, sanitizeProgressWithReport }
+export {
+  type SanitizeReport,
+  countDroppedSanitizeEntries,
+  createEmptyProgress,
+  sanitizeImportedProgress,
+  sanitizeProgressWithReport,
+}
 
 function compareStrings(a: string, b: string): number {
   if (a === b) return 0

@@ -78,4 +78,39 @@ describe('persistProgressSnapshot', () => {
     expect(callbacks.acknowledge).not.toHaveBeenCalled()
     expect(callbacks.onError).toHaveBeenCalledTimes(1)
   })
+
+  it('acknowledges revision without re-saving when external snapshot already subsumes local state', async () => {
+    const initial = withNote(createEmptyProgress(), 1)
+    const externalSubsuming = withNote(initial, 2)
+    let adopted = initial
+    const acknowledge = vi.fn()
+    const onReconciled = vi.fn()
+    const onError = vi.fn()
+    const save = vi.fn<() => Promise<SaveProgressResult>>().mockResolvedValueOnce({
+      revision: 7,
+      idbSaved: true,
+      localSaved: true,
+      mergedExternal: true,
+      data: externalSubsuming,
+    })
+
+    const saved = await persistProgressSnapshot(initial, {
+      isCurrent: () => true,
+      getProgress: () => adopted,
+      adoptProgress: (next) => {
+        adopted = next
+      },
+      onReconciled,
+      onError,
+      save,
+      acknowledge,
+    })
+
+    expect(saved).toBe(true)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith(7)
+    expect(onReconciled).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(Object.keys(adopted.questionNotes)).toEqual(['1', '2'])
+  })
 })

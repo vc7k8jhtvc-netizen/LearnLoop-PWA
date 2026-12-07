@@ -112,7 +112,7 @@ export function usePracticeRunActions({
       }
       commitProgress((prev) => ({
         ...prev,
-        updatedAt: now,
+        updatedAt: Math.max(prev.updatedAt, now),
         activeRuns: { ...prev.activeRuns, [runId]: newRun },
       }))
       setCurrentSubjectCode(subjectCode)
@@ -398,22 +398,23 @@ export function usePracticeRunActions({
         }
         const nextFlagged = !oldDraft.flagged
         const { flagged: _oldFlagged, ...restDraft } = oldDraft
+        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
         const nextDraft: DraftItem = {
           ...restDraft,
           selected: [...oldDraft.selected],
           excluded: [...oldDraft.excluded],
           ...(nextFlagged ? { flagged: true } : {}),
-          updatedAt: now,
+          updatedAt,
         }
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, updatedAt),
           activeRuns: {
             ...prev.activeRuns,
             [runId]: {
               ...existingRun,
               currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-              updatedAt: now,
+              updatedAt: Math.max(existingRun.updatedAt, updatedAt),
               drafts: {
                 ...existingRun.drafts,
                 [questionId]: nextDraft,
@@ -445,10 +446,12 @@ export function usePracticeRunActions({
         if (nextElapsed === existingRun.elapsedMs && nextLimit === existingRun.timerLimitSec) {
           return prev
         }
+        const limitChanged = nextLimit !== existingRun.timerLimitSec
+        const updatedAt = limitChanged ? Math.max(now, existingRun.updatedAt + 1) : Math.max(now, existingRun.updatedAt)
         const { timerLimitSec: _oldTimerLimitSec, ...restRun } = existingRun
         return {
           ...prev,
-          updatedAt: now,
+          updatedAt: Math.max(prev.updatedAt, updatedAt),
           activeRuns: {
             ...prev.activeRuns,
             [runId]: {
@@ -456,7 +459,7 @@ export function usePracticeRunActions({
               currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
               ...(nextElapsed !== undefined && nextElapsed > 0 ? { elapsedMs: nextElapsed } : {}),
               ...(nextLimit !== undefined && nextLimit > 0 ? { timerLimitSec: nextLimit } : {}),
-              updatedAt: now,
+              updatedAt,
             },
           },
         }
@@ -539,7 +542,7 @@ export function usePracticeRunActions({
           return {
             ...prev,
             schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActive, nextSettled),
-            updatedAt: now,
+            updatedAt: Math.max(prev.updatedAt, now),
             activeRuns: nextActive,
             settledRuns: nextSettled,
           }

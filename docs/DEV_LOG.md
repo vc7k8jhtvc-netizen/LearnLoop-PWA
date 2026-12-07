@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 98c6f49a0018`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 14cc096b10f2`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；15 条已对照现行规范复核的 `verification_pending` 提示；`sha: c3b82d89e63f`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 36 个测试文件、344 项用例（覆盖 `src/lib/` 与 `src/hooks/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 27 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（54 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 37 个测试文件、354 项用例（覆盖 `src/lib/` 与 `src/hooks/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 27 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（54 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-07 10:25（UTC+8） · 远端异常记录防静默覆盖、时间戳单调钳位补全与覆盖率盲区补齐
+
+- **远端异常记录 fail-closed 保护**：在 [progressSanitize.ts](../src/lib/progressSanitize.ts) 与 [crypto.ts](../src/lib/crypto.ts) 新增 `countDroppedSanitizeEntries` 与 `decryptProgressWithReport`；[githubSync.ts](../src/lib/githubSync.ts) 在解密后检测到任何被丢弃记录时抛出不可自动重试的 `RemoteDroppedRecordsError`（同步与口令轮换均即时中止，零 `PUT` 且不污染缓存），明文预览同步提示异常条数。
+- **单调时间戳钳位补全**：为 [useProgressMaintenanceActions.ts](../src/hooks/progress/useProgressMaintenanceActions.ts) 的 `handleUpdatePromptTemplate` 及 [usePracticeRunActions.ts](../src/hooks/progress/usePracticeRunActions.ts) 的 `handleToggleFlag`、`handleUpdateRunTimer`、`handleStartRun`、`handleSubmitRun` 补齐 `Math.max(now, prev + 1)` 与顶层 `updatedAt` 单调递增保护，防止同步快时钟记录后顺序编辑被倒退覆盖。
+- **核心模块覆盖率盲区补齐与验证**：新增 [useProgressPersistenceHook.test.ts](../src/__tests__/useProgressPersistenceHook.test.ts) 并扩充 [crypto.test.ts](../src/__tests__/crypto.test.ts)、[githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[progressPersistence.test.ts](../src/__tests__/progressPersistence.test.ts)、[componentsAndHooks.test.ts](../src/__tests__/componentsAndHooks.test.ts) 与 [swRegister.test.ts](../src/__tests__/swRegister.test.ts)；`useProgressPersistence.ts`（`13.33% -> 98.88%`）、`useSubjectPacks.ts`（`56.21% -> 79.88%`）、`mediaCacheStatus.ts`（`59.25% -> 100%`）显著提升，全量 `test:coverage`（37 文件 / 354 用例，`85.11% / 74.54% / 89.07% / 88.88%`）、`format:check`、`lint`、`typecheck`、`data:check`、`version:check` 与 `build` 全部通过。
 
 ### 2026-12-07 09:39（UTC+8） · 首屏 CSS 懒加载拆分、80 张配图 WebP 压缩、规范表收藏云同步与模块/测试加固（P1–P2）
 

@@ -11,7 +11,7 @@ import {
   inspectProgressStorageHealth,
   previewSettledRunArchive,
 } from '../../lib/historyArchive'
-import type { ClearProgressOptions, RestoreProgressReport } from '../../lib/merge'
+import { type ClearProgressOptions, type RestoreProgressReport, countDroppedSanitizeEntries } from '../../lib/merge'
 import { parseImportedBackupWithReport } from '../../lib/storage'
 import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from '../../lib/mediaCacheStatus'
 import type { SwStatus } from '../../lib/swRegister'
@@ -200,13 +200,7 @@ export function LocalBackupCacheCard({
           restored.skippedStarredCount
         onNotify(`备份恢复完成：恢复 ${recoveredTotal} 条有效内容，跳过 ${skippedTotal} 条重复或无效记录。`)
       }
-      const droppedTotal =
-        report.droppedActiveRuns +
-        report.droppedSettledRuns +
-        report.droppedNotes +
-        report.droppedDeletedIds +
-        report.droppedRestoredIds +
-        report.droppedStarred
+      const droppedTotal = countDroppedSanitizeEntries(report)
       if (droppedTotal > 0) {
         onNotify(`已合并导入有效记录，另有 ${droppedTotal} 条格式异常条目被自动隔离跳过`, 'info')
       }

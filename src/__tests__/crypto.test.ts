@@ -9,6 +9,7 @@ import {
   MAX_ITERATIONS,
   MIN_SYNC_PASSPHRASE_LENGTH,
   decryptProgress,
+  decryptProgressWithReport,
   encryptProgress,
   formatByteSize,
   isEncryptedEnvelope,
@@ -328,5 +329,33 @@ describe('client-side progress encryption', () => {
     }
     expect(measureProgressPlaintextBytes(oversized)).toBeGreaterThan(MAX_ENCRYPT_PLAINTEXT_BYTES)
     await expect(encryptProgress(oversized, 'MySecretPass#2026', 10_000)).rejects.toThrow(/安全上限.*归档/)
+  })
+
+  it('surfaces dropped malformed records via decryptProgressWithReport while preserving decryptProgress return shape', async () => {
+    const rawWithInvalid = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      updatedAt: 5000,
+      activeRuns: {
+        bad_active: { id: 'mismatch-id', subjectCode: 'fire_technical' },
+      },
+      settledRuns: {
+        bad_settled: { id: 'bad_settled', subjectCode: 'fire_technical', items: [] },
+      },
+      questionNotes: {
+        '10': { canonicalId: 10, text: '有效笔记', updatedAt: 4000 },
+        bad_note: { canonicalId: 'NaN', text: 123 },
+      },
+    } as unknown as SyncableProgress
+
+    const envelope = await encryptProgress(rawWithInvalid, 'MySecretPass#2026', 10_000)
+    const report = await decryptProgressWithReport(envelope, 'MySecretPass#2026')
+    expect(report.droppedActiveRuns).toBe(1)
+    expect(report.droppedSettledRuns).toBe(1)
+    expect(report.droppedNotes).toBe(1)
+    expect(report.progress.questionNotes['10']?.text).toBe('有效笔记')
+
+    const progressOnly = await decryptProgress(envelope, 'MySecretPass#2026')
+    expect(progressOnly).toEqual(report.progress)
   })
 })

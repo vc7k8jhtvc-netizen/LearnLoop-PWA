@@ -1,5 +1,5 @@
 import type { SyncableProgress } from '../types'
-import { sanitizeImportedProgress } from './merge'
+import { type SanitizeReport, sanitizeProgressWithReport } from './merge'
 
 export const MIN_SYNC_PASSPHRASE_LENGTH = 8
 export const ENCRYPTED_PROGRESS_FORMAT = 'learnloop-encrypted-progress'
@@ -404,12 +404,13 @@ export async function encryptProgress(
 }
 
 /**
- * Decrypts a remote EncryptedProgressEnvelope (v1 plain or v2 compressed) and validates the snapshot.
+ * Decrypts a remote EncryptedProgressEnvelope (v1 plain or v2 compressed), validates the
+ * snapshot, and returns the full sanitization report including dropped record counts.
  */
-export async function decryptProgress(
+export async function decryptProgressWithReport(
   envelope: EncryptedProgressEnvelope,
   passphrase: string,
-): Promise<SyncableProgress> {
+): Promise<SanitizeReport> {
   const normalizedPassphrase = assertValidPassphrase(passphrase)
   if (!isEncryptedEnvelope(envelope)) {
     throw new Error('远端加密数据格式无效')
@@ -485,11 +486,21 @@ export async function decryptProgress(
     }
     const plainBytes = isGzipped ? await gunzipBytesWithLimit(decryptedBytes, MAX_DECOMPRESSED_BYTES) : decryptedBytes
     const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(plainBytes)
-    return sanitizeImportedProgress(JSON.parse(jsonText))
+    return sanitizeProgressWithReport(JSON.parse(jsonText))
   } catch (err) {
     if (err instanceof Error && (err.message.includes('安全限制') || err.message.includes('不支持 Gzip'))) {
       throw err
     }
     throw new Error('同步解密成功但数据格式损坏', { cause: err })
   }
+}
+
+/**
+ * Decrypts a remote EncryptedProgressEnvelope (v1 plain or v2 compressed) and validates the snapshot.
+ */
+export async function decryptProgress(
+  envelope: EncryptedProgressEnvelope,
+  passphrase: string,
+): Promise<SyncableProgress> {
+  return (await decryptProgressWithReport(envelope, passphrase)).progress
 }

@@ -6,7 +6,7 @@ import {
   MIN_SYNC_PASSPHRASE_LENGTH,
   base64ToBytes,
   bytesToBase64,
-  decryptProgress,
+  decryptProgressWithReport,
   encryptProgress,
   formatByteSize,
   hashPassphraseForCache,
@@ -17,13 +17,16 @@ import {
 import {
   type ClearProgressOptions,
   type ClearScopeCutoffs,
+  type SanitizeReport,
   canonicalProgressFingerprint,
   clearProgressRecords,
   clearProgressRecordsUpTo,
   cloneProgress,
+  countDroppedSanitizeEntries,
   createEmptyProgress,
   mergeProgress,
   sanitizeImportedProgress,
+  sanitizeProgressWithReport,
 } from './merge'
 import { normalizeStrictSyncPath } from './storage'
 
@@ -68,6 +71,47 @@ export class GitHubSyncError extends Error {
     this.status = opts.status
     this.retryable = opts.retryable
     this.retryAfterMs = opts.retryAfterMs
+  }
+}
+
+function formatDroppedSanitizeSummary(report: Omit<SanitizeReport, 'progress'>): string {
+  const parts: string[] = []
+  if (report.droppedSettledRuns > 0) parts.push(`已交卷 ${report.droppedSettledRuns} 轮`)
+  if (report.droppedActiveRuns > 0) parts.push(`进行中 ${report.droppedActiveRuns} 轮`)
+  if (report.droppedNotes > 0) parts.push(`笔记 ${report.droppedNotes} 条`)
+  if (report.droppedStarred > 0) parts.push(`收藏 ${report.droppedStarred} 条`)
+  if (report.droppedDeletedIds > 0) parts.push(`删除标记 ${report.droppedDeletedIds} 条`)
+  if (report.droppedRestoredIds > 0) parts.push(`恢复标记 ${report.droppedRestoredIds} 条`)
+  return parts.join('、') || '未知异常字段'
+}
+
+export class RemoteDroppedRecordsError extends GitHubSyncError {
+  readonly code = 'REMOTE_DROPPED_RECORDS_BLOCKED'
+  readonly sha?: string
+  readonly droppedTotal: number
+  readonly summary: string
+  readonly report: Omit<SanitizeReport, 'progress'>
+
+  constructor(details: { sha?: string; report: SanitizeReport | Omit<SanitizeReport, 'progress'> }) {
+    const cleanReport: Omit<SanitizeReport, 'progress'> = {
+      droppedActiveRuns: details.report.droppedActiveRuns,
+      droppedSettledRuns: details.report.droppedSettledRuns,
+      droppedNotes: details.report.droppedNotes,
+      droppedDeletedIds: details.report.droppedDeletedIds,
+      droppedRestoredIds: details.report.droppedRestoredIds,
+      droppedStarred: details.report.droppedStarred,
+    }
+    const droppedTotal = countDroppedSanitizeEntries(cleanReport)
+    const summary = formatDroppedSanitizeSummary(cleanReport)
+    super(
+      `远端加密进度包含 ${droppedTotal} 条异常或当前版本无法识别的记录（${summary}），已中止同步以防静默丢弃并覆写远端；请先更新应用，或在 GitHub 仓库检查远端文件后重试`,
+      { retryable: false },
+    )
+    this.name = 'RemoteDroppedRecordsError'
+    this.sha = details.sha
+    this.droppedTotal = droppedTotal
+    this.summary = summary
+    this.report = cleanReport
   }
 }
 
@@ -629,9 +673,9 @@ async function fetchRemoteProgress(
   }
 
   if (isEncryptedEnvelope(parsedJson)) {
-    let decrypted: SyncableProgress
+    let report: SanitizeReport
     try {
-      decrypted = await decryptProgress(parsedJson, credentials.syncPassphrase)
+      report = await decryptProgressWithReport(parsedJson, credentials.syncPassphrase)
     } catch (err) {
       if (getMatchingRemoteCache(cacheKey)) remoteCache = null
       throw err instanceof GitHubSyncError
@@ -640,6 +684,11 @@ async function fetchRemoteProgress(
             retryable: false,
           })
     }
+    if (countDroppedSanitizeEntries(report) > 0) {
+      if (getMatchingRemoteCache(cacheKey)) remoteCache = null
+      throw new RemoteDroppedRecordsError({ sha: data.sha, report })
+    }
+    const decrypted = report.progress
     const rawCanonical = canonicalProgressFingerprint(decrypted)
     if (typeof data.sha === 'string' && data.sha) {
       remoteCache = {
@@ -676,8 +725,11 @@ async function fetchRemoteProgress(
 
   const buildPlaintextSummary = (raw: unknown): string => {
     try {
-      const preview = sanitizeImportedProgress(raw)
-      return `已交卷 ${Object.keys(preview.settledRuns).length} 轮 / 进行中 ${Object.keys(preview.activeRuns).length} 轮 / 笔记 ${Object.keys(preview.questionNotes).length} 条`
+      const report = sanitizeProgressWithReport(raw)
+      const preview = report.progress
+      const dropped = countDroppedSanitizeEntries(report)
+      const base = `已交卷 ${Object.keys(preview.settledRuns).length} 轮 / 进行中 ${Object.keys(preview.activeRuns).length} 轮 / 笔记 ${Object.keys(preview.questionNotes).length} 条`
+      return dropped > 0 ? `${base}（另有 ${dropped} 条异常记录）` : base
     } catch {
       return '未加密明文 JSON'
     }
@@ -967,7 +1019,12 @@ export async function rotateSyncPassphrase(
   for (let attempt = 0; attempt < 2; attempt++) {
     const remoteState = await fetchRemoteProgress(settings, currentCredentials, { bypassCache: true }).catch(
       async (error: unknown) => {
-        if (error instanceof GitHubSyncError && error.status === undefined && !error.retryable) {
+        if (
+          error instanceof GitHubSyncError &&
+          !(error instanceof RemoteDroppedRecordsError) &&
+          error.status === undefined &&
+          !error.retryable
+        ) {
           const verified = await verifyNextPassphrase()
           if (verified) return verified
         }

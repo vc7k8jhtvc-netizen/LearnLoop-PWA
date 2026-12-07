@@ -831,6 +831,27 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   }
 }
 
+export function countDroppedSanitizeEntries(
+  report: Pick<
+    SanitizeReport,
+    | 'droppedActiveRuns'
+    | 'droppedSettledRuns'
+    | 'droppedNotes'
+    | 'droppedDeletedIds'
+    | 'droppedRestoredIds'
+    | 'droppedStarred'
+  >,
+): number {
+  return (
+    report.droppedActiveRuns +
+    report.droppedSettledRuns +
+    report.droppedNotes +
+    report.droppedDeletedIds +
+    report.droppedRestoredIds +
+    report.droppedStarred
+  )
+}
+
 export function sanitizeImportedProgress(raw: unknown): SyncableProgress {
   return sanitizeProgressWithReport(raw).progress
 }

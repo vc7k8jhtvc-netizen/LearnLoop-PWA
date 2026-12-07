@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ENCRYPTED_ENVELOPE_BYTES, decryptProgress, encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
 import {
   GitHubSyncError,
+  RemoteDroppedRecordsError,
   RemotePlaintextError,
   clearGitHubSyncCache,
   isRetryableSyncError,
@@ -1090,5 +1091,152 @@ describe('githubSync integration', () => {
     expect(uploadedPlaintext).not.toBeNull()
     expect(res.progress.starredTables?.['fire_technical:old_remote:t0']?.starred).toBe(false)
     expect(res.progress.starredTables?.['fire_technical:new_local:t0']?.starred).toBe(true)
+  })
+
+  it('aborts syncWithGitHub with RemoteDroppedRecordsError when remote encrypted snapshot drops records, issues zero PUTs, and avoids cache poisoning', async () => {
+    const rawRemoteWithFutureScope = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      updatedAt: 10_000,
+      activeRuns: {
+        future_run: {
+          id: 'future_run',
+          subjectCode: 'fire_technical',
+          title: '未来模式',
+          subtitle: '1题',
+          scopeKind: 'future_new_scope',
+          mode: 'study',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 9000,
+          updatedAt: 10_000,
+        },
+      },
+      settledRuns: {
+        bad_settled: {
+          id: 'bad_settled',
+          subjectCode: 'fire_technical',
+          items: [],
+        },
+      },
+      questionNotes: {
+        '7': { canonicalId: 7, text: '正常笔记', updatedAt: 9500 },
+      },
+    } as unknown as SyncableProgress
+    const brokenEnv = await encryptProgress(rawRemoteWithFutureScope, TEST_CREDS.syncPassphrase, 10_000)
+    const validRemote: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 12_000,
+      questionNotes: {
+        '7': { canonicalId: 7, text: '正常笔记', updatedAt: 9500 },
+      },
+    }
+    const validEnv = await encryptProgress(validRemote, TEST_CREDS.syncPassphrase, 10_000)
+
+    let remoteFixed = false
+    let putCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          const payload = remoteFixed ? validEnv : brokenEnv
+          return jsonResponse({
+            type: 'file',
+            sha: fakeSha(remoteFixed ? 32 : 31),
+            encoding: 'base64',
+            content: encodeUtf8Base64(JSON.stringify(payload)),
+          })
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          putCount += 1
+          return jsonResponse({ content: { sha: fakeSha(33) } }, 200)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    const localWithChanges: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 11_000,
+      questionNotes: {
+        '99': { canonicalId: 99, text: '本地新笔记', updatedAt: 11_000 },
+      },
+    }
+
+    let caught: unknown
+    try {
+      await syncWithGitHub(localWithChanges, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    } catch (err) {
+      caught = err
+    }
+
+    expect(caught).toBeInstanceOf(RemoteDroppedRecordsError)
+    expect(caught).toBeInstanceOf(GitHubSyncError)
+    expect(isRetryableSyncError(caught)).toBe(false)
+    const droppedErr = caught as RemoteDroppedRecordsError
+    expect(droppedErr.sha).toBe(fakeSha(31))
+    expect(droppedErr.droppedTotal).toBe(2)
+    expect(droppedErr.report.droppedActiveRuns).toBe(1)
+    expect(droppedErr.report.droppedSettledRuns).toBe(1)
+    expect(droppedErr.summary).toContain('已交卷 1 轮')
+    expect(droppedErr.summary).toContain('进行中 1 轮')
+    expect(putCount).toBe(0)
+
+    // Cache must remain unpoisoned and next sync succeeds cleanly once remote is repaired
+    remoteFixed = true
+    const repaired = await syncWithGitHub(localWithChanges, DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+    expect(repaired.pushed).toBe(true)
+    expect(repaired.progress.questionNotes['7']?.text).toBe('正常笔记')
+    expect(repaired.progress.questionNotes['99']?.text).toBe('本地新笔记')
+    expect(putCount).toBe(1)
+  })
+
+  it('aborts rotateSyncPassphrase with RemoteDroppedRecordsError in a single GET and zero PUTs when remote has dropped records', async () => {
+    const malformedRemote = {
+      ...createEmptyProgress(),
+      updatedAt: 5000,
+      questionNotes: {
+        'bad-key': { canonicalId: 1, text: 'broken key', updatedAt: 5000 },
+      },
+    } as unknown as SyncableProgress
+    const brokenEnv = await encryptProgress(malformedRemote, TEST_CREDS.syncPassphrase, 10_000)
+
+    let getCount = 0
+    let putCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          getCount += 1
+          return jsonResponse({
+            type: 'file',
+            sha: fakeSha(40),
+            encoding: 'base64',
+            content: encodeUtf8Base64(JSON.stringify(brokenEnv)),
+          })
+        }
+        if (method === 'PUT') {
+          putCount += 1
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    let caught: unknown
+    try {
+      await rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, 'Fire!Safe#2026-Rotated')
+    } catch (err) {
+      caught = err
+    }
+
+    expect(caught).toBeInstanceOf(RemoteDroppedRecordsError)
+    expect((caught as RemoteDroppedRecordsError).report.droppedNotes).toBe(1)
+    expect(getCount).toBe(1)
+    expect(putCount).toBe(0)
   })
 })

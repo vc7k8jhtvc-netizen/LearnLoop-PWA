@@ -26,7 +26,7 @@ import { useThemeMode } from '../hooks/useThemeMode'
 import { parseAiGradePayload } from '../lib/aiGradeImport'
 import { getSyncVisualMeta } from '../lib/autoSync'
 import { buildHistorySummary } from '../lib/historyDiagnostics'
-import { createEmptyProgress, stableJson } from '../lib/merge'
+import { createEmptyProgress, mergeProgress, stableJson } from '../lib/merge'
 import { clearPackCache } from '../lib/packLoader'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type {
@@ -684,6 +684,94 @@ describe('Preact components & hooks behavior with MiniDOM', () => {
       unmount()
     })
 
+    it('clamps prompt template, flag, timer, start, and submit timestamps monotonically against fast-clock remote state', () => {
+      const pack = makePack()
+      const future = Date.now() + 3_600_000
+      const remoteFastClock: SyncableProgress = {
+        ...createEmptyProgress(),
+        updatedAt: future + 50,
+        promptTemplate: { text: '快时钟旧模板', updatedAt: future },
+        activeRuns: {
+          run_fast: {
+            id: 'run_fast',
+            subjectCode: 'fire_technical',
+            title: '跨端测试',
+            subtitle: '共 2 题',
+            scopeKind: 'kp',
+            mode: 'study',
+            questionIds: [1, 2],
+            currentIndex: 0,
+            currentIndexUpdatedAt: future,
+            drafts: {
+              1: {
+                selected: ['A'],
+                excluded: [],
+                note: '',
+                flagged: false,
+                updatedAt: future + 10,
+              },
+            },
+            createdAt: future - 1000,
+            updatedAt: future + 20,
+          },
+        },
+      }
+      const progressRef = { current: remoteFastClock }
+      const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+      const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+      const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+        progressRef.current = updater(progressRef.current)
+      })
+
+      const { result, unmount } = renderHook(
+        (props) => useProgressActions(props),
+        {
+          currentSubjectCode: 'fire_technical',
+          packsRef,
+          progressRef,
+          settingsRef,
+          commitProgress,
+          setCurrentSubjectCode: vi.fn(),
+          onNavigateToPractice: vi.fn(),
+          notify: vi.fn(),
+        },
+        dom,
+      )
+
+      // Prompt template edit beats remote fast-clock timestamp on subsequent CRDT merge
+      result.current.handleUpdatePromptTemplate('本地后写新模板')
+      expect(progressRef.current.promptTemplate?.updatedAt).toBe(future + 1)
+      expect(progressRef.current.updatedAt).toBe(future + 50)
+      expect(mergeProgress(progressRef.current, remoteFastClock).promptTemplate?.text).toBe('本地后写新模板')
+
+      // Flagging a draft advances draft.updatedAt monotonically and beats fast-clock draft
+      result.current.handleToggleFlag('run_fast', 1)
+      expect(progressRef.current.activeRuns.run_fast.drafts[1].flagged).toBe(true)
+      expect(progressRef.current.activeRuns.run_fast.drafts[1].updatedAt).toBe(future + 11)
+      expect(mergeProgress(progressRef.current, remoteFastClock).activeRuns.run_fast.drafts[1].flagged).toBe(true)
+
+      // Timer elapsed update never rewinds run.updatedAt; changing timerLimitSec strictly increments it
+      result.current.handleUpdateRunTimer('run_fast', { elapsedMs: 5000 })
+      expect(progressRef.current.activeRuns.run_fast.updatedAt).toBe(future + 20)
+      result.current.handleUpdateRunTimer('run_fast', { timerLimitSec: 1800 })
+      expect(progressRef.current.activeRuns.run_fast.updatedAt).toBe(future + 21)
+      expect(mergeProgress(progressRef.current, remoteFastClock).activeRuns.run_fast.timerLimitSec).toBe(1800)
+
+      // Starting and submitting a run never rewind top-level progress.updatedAt
+      result.current.handleStartRun({
+        title: '第二轮',
+        subtitle: '共 1 题',
+        scopeKind: 'kp',
+        questionIds: [1],
+      })
+      expect(progressRef.current.updatedAt).toBe(future + 50)
+      result.current.handleSubmitRun('run_fast', 6000)
+      expect(progressRef.current.updatedAt).toBe(future + 50)
+      expect(progressRef.current.settledRuns.run_fast).toBeDefined()
+
+      unmount()
+    })
+
     it('synchronizes theme, meta tags, and OS color scheme via useThemeMode', () => {
       const onUpdateTheme = vi.fn()
       const { result, rerender, unmount } = renderHook(
@@ -802,6 +890,232 @@ describe('Preact components & hooks behavior with MiniDOM', () => {
 
       result.current.handleRetrySubject('unknown_subject')
       unmount()
+    })
+
+    it('falls back unknown active subject, preloads remaining subjects via idle/delay timers, dedupes loads, and retries failed subject packs', async () => {
+      const realSetTimeout = globalThis.setTimeout
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const waitUntil = async (predicate: () => boolean, timeoutMs = 1500) => {
+        const start = Date.now()
+        while (!predicate()) {
+          if (Date.now() - start > timeoutMs) {
+            throw new Error('Timed out waiting for async condition in useSubjectPacks test')
+          }
+          await new Promise<void>((resolve) => realSetTimeout(resolve, 2))
+        }
+      }
+
+      const pack1 = makePack()
+      const pack2: SubjectPack = {
+        ...pack1,
+        subject: {
+          code: 'fire_comprehensive',
+          name: '消防安全技术综合能力',
+          shortName: '综合能力',
+          exam: '一级注册消防工程师',
+        },
+      }
+      const pack3: SubjectPack = {
+        ...pack1,
+        subject: {
+          code: 'fire_case',
+          name: '消防安全案例分析',
+          shortName: '案例分析',
+          exam: '一级注册消防工程师',
+        },
+      }
+      const pack1Json = JSON.stringify(pack1)
+      const pack2Json = JSON.stringify(pack2)
+      const pack3Json = JSON.stringify(pack3)
+
+      const sub1: ManifestSubject = {
+        code: 'fire_technical',
+        name: pack1.subject.name,
+        shortName: pack1.subject.shortName,
+        exam: pack1.subject.exam,
+        file: 'data/fire_technical.json',
+        sha: shortSha256(pack1Json),
+        questionCount: pack1.questions.length,
+        eligibleCount: 3,
+        kpCount: pack1.knowledgePoints.length,
+        years: pack1.years,
+      }
+      const sub2: ManifestSubject = {
+        ...sub1,
+        code: 'fire_comprehensive',
+        name: pack2.subject.name,
+        shortName: pack2.subject.shortName,
+        file: 'data/fire_comprehensive.json',
+        sha: shortSha256(pack2Json),
+      }
+      const sub3: ManifestSubject = {
+        ...sub1,
+        code: 'fire_case',
+        name: pack3.subject.name,
+        shortName: pack3.subject.shortName,
+        file: 'data/fire_case.json',
+        sha: shortSha256(pack3Json),
+      }
+
+      const manifest: PackManifest = {
+        schemaVersion: 1,
+        updatedAt: '2026-12-07',
+        subjects: [sub1, sub2, sub3],
+      }
+
+      let failSub2 = true
+      let resolveDeferredSub3: ((res: Response) => void) | null = null
+      let deferSub3 = false
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL) => {
+          const url = String(input)
+          if (url.includes('manifest.json')) {
+            return new Response(JSON.stringify(manifest), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          }
+          if (url.includes('fire_technical.json')) {
+            return new Response(pack1Json, {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          }
+          if (url.includes('fire_comprehensive.json')) {
+            if (failSub2) return new Response('unavailable', { status: 503 })
+            return new Response(pack2Json, {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          }
+          if (url.includes('fire_case.json')) {
+            if (deferSub3) {
+              return await new Promise<Response>((resolve) => {
+                resolveDeferredSub3 = resolve
+              })
+            }
+            return new Response(pack3Json, {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+          }
+          return new Response('not found', { status: 404 })
+        }),
+      )
+
+      // Scenario A: requestIdleCallback branch + installing SW delay (2500ms) + unmount cancellation
+      const cancelIdleSpy = vi.fn()
+      const requestIdleSpy = vi.fn((cb: () => void) => {
+        globalThis.setTimeout(cb, 50)
+        return 42
+      })
+      dom.window.requestIdleCallback = requestIdleSpy
+      dom.window.cancelIdleCallback = cancelIdleSpy
+      const getRegA = vi.fn(async () => ({ installing: {} }))
+      vi.stubGlobal('navigator', {
+        serviceWorker: {
+          controller: null,
+          getRegistration: getRegA,
+        },
+      })
+
+      const notifyA = vi.fn()
+      const setCodeA = vi.fn()
+      const codeRefA = { current: 'nonexistent_code' }
+      const hookA = renderHook(
+        (props) => useSubjectPacks(props),
+        { currentSubjectCodeRef: codeRefA, setCurrentSubjectCode: setCodeA, notify: notifyA },
+        dom,
+      )
+
+      await waitUntil(() => Boolean(hookA.result.current.packs.fire_technical) && getRegA.mock.calls.length > 0)
+      expect(codeRefA.current).toBe('fire_technical')
+      expect(setCodeA).toHaveBeenCalledWith('fire_technical')
+      expect(hookA.result.current.loadingManifest).toBe(false)
+
+      // Advance past 2500ms installing SW delay so requestIdleCallback gets scheduled, then unmount before it runs
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(requestIdleSpy).toHaveBeenCalledTimes(1)
+      hookA.unmount()
+      expect(cancelIdleSpy).toHaveBeenCalledWith(42)
+
+      // Scenario B: setTimeout idle fallback + rejected getRegistration + cache hit + retry
+      clearPackCache()
+      delete dom.window.requestIdleCallback
+      delete dom.window.cancelIdleCallback
+      const getRegB = vi.fn(async () => {
+        throw new Error('SW disabled')
+      })
+      vi.stubGlobal('navigator', {
+        serviceWorker: {
+          controller: null,
+          getRegistration: getRegB,
+        },
+      })
+
+      const notifyB = vi.fn()
+      const setCodeB = vi.fn()
+      const codeRefB = { current: 'fire_technical' }
+      const hookB = renderHook(
+        (props) => useSubjectPacks(props),
+        { currentSubjectCodeRef: codeRefB, setCurrentSubjectCode: setCodeB, notify: notifyB },
+        dom,
+      )
+
+      await waitUntil(() => Boolean(hookB.result.current.packs.fire_technical) && getRegB.mock.calls.length > 0)
+
+      // Idle preload fires after 1200ms setTimeout: sub2 fails silently, sub3 succeeds
+      await vi.advanceTimersByTimeAsync(1200)
+      await waitUntil(
+        () =>
+          Boolean(hookB.result.current.packErrors.fire_comprehensive) && Boolean(hookB.result.current.packs.fire_case),
+      )
+      expect(notifyB).not.toHaveBeenCalled()
+
+      // Cache hit returns existing pack immediately
+      const cached = await hookB.result.current.loadSingleSubject(sub1)
+      expect(cached).toBe(hookB.result.current.packs.fire_technical)
+
+      // Non-silent active failure calls notify when subject matches currentSubjectCodeRef
+      codeRefB.current = 'fire_comprehensive'
+      await hookB.result.current.loadSingleSubject(sub2)
+      expect(notifyB).toHaveBeenCalledWith(expect.stringContaining('HTTP 503'), 'error')
+
+      // handleRetrySubject clears pack cache and succeeds when server recovers
+      failSub2 = false
+      hookB.result.current.handleRetrySubject('fire_comprehensive')
+      await waitUntil(() => Boolean(hookB.result.current.packs.fire_comprehensive))
+      expect(hookB.result.current.packErrors.fire_comprehensive).toBeUndefined()
+      expect(hookB.result.current.packs.fire_comprehensive?.questions).toHaveLength(4)
+      hookB.unmount()
+
+      // Scenario C: concurrent loadSingleSubject for an uncached subject dedupes in-flight call -> returns null
+      clearPackCache()
+      deferSub3 = true
+      const hookC = renderHook(
+        (props) => useSubjectPacks(props),
+        {
+          currentSubjectCodeRef: { current: 'fire_technical' },
+          setCurrentSubjectCode: vi.fn(),
+          notify: vi.fn(),
+        },
+        dom,
+      )
+      await waitUntil(() => Boolean(hookC.result.current.packs.fire_technical))
+      const p1 = hookC.result.current.loadSingleSubject(sub3)
+      const p2 = hookC.result.current.loadSingleSubject(sub3)
+      expect(await p2).toBeNull()
+      const resolveSub3 = resolveDeferredSub3 as ((res: Response) => void) | null
+      resolveSub3?.(
+        new Response(pack3Json, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      expect(await p1).not.toBeNull()
+      hookC.unmount()
     })
 
     it('debounces, flushes, and protects note edits via useDebouncedNote', () => {

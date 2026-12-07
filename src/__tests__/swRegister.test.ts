@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   applyServiceWorkerUpdate,
   checkForServiceWorkerUpdate,
+  getMediaCacheStatus,
   getSwStatus,
   registerAppServiceWorker,
   requestMediaPrecache,
@@ -339,5 +340,132 @@ describe('swRegister status and failure reporting', () => {
 
     for (const fn of Array.from(controllerListeners)) fn()
     expect(onReload).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('mediaCacheStatus offline fallback and MessageChannel handling', () => {
+  beforeEach(() => {
+    resetSwStatusForTests()
+  })
+
+  afterEach(() => {
+    resetSwStatusForTests()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('reads media cache counts directly from Cache Storage when no SW is active or SW replies invalidly', async () => {
+    const firstPath = __OFFLINE_MEDIA__.paths[0]
+    expect(firstPath).toBeTruthy()
+    const baseURI = 'https://learnloop.test/app/'
+    const firstHref = new URL(firstPath, baseURI).href
+    vi.stubGlobal('document', { baseURI })
+
+    const openMock = vi.fn(async () => ({
+      keys: vi.fn(async () => [{ url: firstHref }]),
+    }))
+    const hasMock = vi.fn(async () => true)
+    vi.stubGlobal('caches', { has: hasMock, open: openMock })
+
+    // No SW worker -> direct Cache Storage read
+    const direct = await getMediaCacheStatus()
+    expect(direct).toEqual({ cached: 1, total: __OFFLINE_MEDIA__.paths.length, caching: false })
+    expect(hasMock).toHaveBeenCalledWith(__OFFLINE_MEDIA__.cacheName)
+
+    // Invalid SW payload (cached > total) -> rejects SW result and falls back to Cache Storage
+    const postMessageInvalid = vi.fn((_msg: unknown, [port]: MessagePort[]) => {
+      port.postMessage({
+        cached: __OFFLINE_MEDIA__.paths.length + 5,
+        total: __OFFLINE_MEDIA__.paths.length,
+        caching: false,
+      })
+      port.close()
+    })
+    await registerAppServiceWorker({
+      container: {
+        register: vi.fn(async () => ({ active: { postMessage: postMessageInvalid } })),
+      },
+    })
+    await expect(getMediaCacheStatus()).resolves.toEqual({
+      cached: 1,
+      total: __OFFLINE_MEDIA__.paths.length,
+      caching: false,
+    })
+
+    // Valid SW payload is returned directly
+    resetSwStatusForTests()
+    const validStatus = { cached: 3, total: __OFFLINE_MEDIA__.paths.length, caching: true }
+    const postMessageValid = vi.fn((_msg: unknown, [port]: MessagePort[]) => {
+      port.postMessage(validStatus)
+      port.close()
+    })
+    await registerAppServiceWorker({
+      container: {
+        register: vi.fn(async () => ({ active: { postMessage: postMessageValid } })),
+      },
+    })
+    await expect(getMediaCacheStatus()).resolves.toEqual(validStatus)
+  })
+
+  it('handles missing Cache Storage, uninitialized cache, thrown errors, postMessage exceptions, and timeouts', async () => {
+    const baseURI = 'https://learnloop.test/app/'
+    vi.stubGlobal('document', { baseURI })
+
+    // Cache Storage unavailable
+    vi.stubGlobal('caches', undefined)
+    await expect(getMediaCacheStatus()).resolves.toBeNull()
+
+    // Cache bucket does not exist yet
+    vi.stubGlobal('caches', {
+      has: vi.fn(async () => false),
+      open: vi.fn(),
+    })
+    await expect(getMediaCacheStatus()).resolves.toEqual({
+      cached: 0,
+      total: __OFFLINE_MEDIA__.paths.length,
+      caching: false,
+    })
+
+    // Cache Storage throws
+    vi.stubGlobal('caches', {
+      has: vi.fn(async () => {
+        throw new Error('Quota error')
+      }),
+      open: vi.fn(),
+    })
+    await expect(getMediaCacheStatus()).resolves.toBeNull()
+
+    // postMessage throws during requestMediaPrecache & getMediaCacheStatus
+    const throwingPostMessage = vi.fn(() => {
+      throw new Error('Detached worker')
+    })
+    await registerAppServiceWorker({
+      container: {
+        register: vi.fn(async () => ({ active: { postMessage: throwingPostMessage } })),
+      },
+    })
+    await expect(requestMediaPrecache()).resolves.toBeNull()
+    await expect(getMediaCacheStatus()).resolves.toBeNull()
+
+    // MessageChannel timeout falls back to readMediaCacheStatus
+    resetSwStatusForTests()
+    vi.useFakeTimers()
+    vi.stubGlobal('caches', {
+      has: vi.fn(async () => false),
+      open: vi.fn(),
+    })
+    await registerAppServiceWorker({
+      container: {
+        register: vi.fn(async () => ({ active: { postMessage: vi.fn() } })),
+      },
+    })
+    const statusPromise = getMediaCacheStatus()
+    await vi.advanceTimersByTimeAsync(3000)
+    await expect(statusPromise).resolves.toEqual({
+      cached: 0,
+      total: __OFFLINE_MEDIA__.paths.length,
+      caching: false,
+    })
   })
 })

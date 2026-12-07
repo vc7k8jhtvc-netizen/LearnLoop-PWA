@@ -89,11 +89,14 @@ export function useProgressMaintenanceActions({
   const handleUpdatePromptTemplate = useCallback(
     (text: string) => {
       const now = Date.now()
-      commitProgress((prev) => ({
-        ...prev,
-        updatedAt: now,
-        promptTemplate: { text, updatedAt: now },
-      }))
+      commitProgress((prev) => {
+        const editedAt = Math.max(now, (prev.promptTemplate?.updatedAt ?? 0) + 1)
+        return {
+          ...prev,
+          updatedAt: Math.max(prev.updatedAt, editedAt),
+          promptTemplate: { text, updatedAt: editedAt },
+        }
+      })
     },
     [commitProgress],
   )
