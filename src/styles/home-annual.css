@@ -1,0 +1,261 @@
+/* Annual Exam Paper Unified List Card */
+.paperCard {
+  background: transparent;
+}
+
+.paperListCard {
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--radius-2xl);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  overflow: hidden;
+}
+
+.paperRow {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: background 0.15s;
+}
+
+.paperRow + .paperRow {
+  border-top: 1px solid var(--line);
+}
+
+.paperRowMain {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.paperRowInfo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.paperYearPill {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 48px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.paperRowBody {
+  min-width: 0;
+  flex: 1;
+}
+
+.paperRowHeadLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.paperTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+
+.paperRowMetaLine {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.paperSubsetMeta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.paperInlineTrack {
+  margin-top: 6px;
+  height: 4px;
+  max-width: 240px;
+}
+
+.paperCountTag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scorePill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scorePill.pass {
+  background: var(--correct-bg);
+  color: var(--correct);
+  border: 1px solid var(--correct-border);
+}
+
+.scorePill.warn {
+  background: var(--omission-bg);
+  color: var(--omission);
+  border: 1px solid var(--omission-border);
+}
+
+.paperRowActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.paperMainBtn {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.paperMoreBtn {
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.paperMoreBtn svg {
+  transition: transform 0.16s ease;
+}
+
+.paperMoreBtn.open {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.paperMoreBtn.open svg {
+  transform: rotate(180deg);
+}
+
+.paperSubActionsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 8px;
+  padding-left: 66px;
+  border-top: 1px dashed var(--line);
+}
+
+.paperSubBtn {
+  flex-shrink: 0;
+  border-color: transparent;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+}
+
+.paperSubBtn.multi {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.paperSubBtn.wrong {
+  background: var(--wrong-bg);
+  color: var(--wrong);
+}
+
+.paperSubBtn.subjective {
+  background: var(--ai-bg);
+  color: var(--ai-ink);
+}
+
+@media (hover: hover) {
+  .paperRow:hover {
+    background: var(--glass-fill);
+    color: var(--ink);
+  }
+
+  .paperMainBtn:hover {
+    border-color: var(--brand-solid);
+    background: var(--brand-solid);
+    color: var(--brand-ink);
+  }
+
+  .paperSubBtn.multi:hover {
+    background: var(--teal-solid);
+    color: var(--solid-ink);
+  }
+
+  .paperSubBtn.wrong:hover {
+    background: var(--wrong-solid);
+    color: var(--solid-ink);
+  }
+
+  .paperSubBtn.subjective:hover {
+    border-color: var(--ai-ink);
+    background: #4e36bd;
+    color: var(--solid-ink);
+  }
+}
+
+@media (max-width: 767px) {
+  .paperListCard {
+    border-radius: var(--radius-xl);
+  }
+}
+
+@media (max-width: 420px) {
+  .paperRow {
+    padding: 12px 13px;
+  }
+  .paperRowMain {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .paperRowActions {
+    justify-content: flex-end;
+    padding-left: 52px;
+  }
+  .paperRowActions .paperMainBtn {
+    flex: 1;
+  }
+  .paperSubActionsRow {
+    padding-left: 0;
+  }
+  .paperSubBtn {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .paperListCard,
+  .paperCard {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

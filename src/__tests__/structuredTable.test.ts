@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { filterSectionBlocksForSearch } from '../components/LectureDrawer'
-import { validateLecturePack } from '../lib/packLoader'
+import { validateLecturePack } from '../lib/lecturePackLoader'
 import { formatStructuredTableForSnippet, searchLectures } from '../lib/search'
 import {
   countMaskableLectureTableBlock,

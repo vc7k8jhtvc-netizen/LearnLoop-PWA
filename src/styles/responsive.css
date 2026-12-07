@@ -5,8 +5,7 @@
   .appShell .topbar .shellToolBtn:hover,
   .subjectSegBtn:not(.active):hover,
   .heroStatBox.clickable:hover,
-  .heroPrefsTrigger:hover,
-  .paperRow:hover {
+  .heroPrefsTrigger:hover {
     background: var(--glass-fill);
     color: var(--ink);
   }
@@ -69,26 +68,8 @@
     background: var(--glass-fill);
     color: var(--ink);
   }
-  .paperMainBtn:hover {
-    border-color: var(--brand-solid);
-    background: var(--brand-solid);
-    color: var(--brand-ink);
-  }
   .extraResumeToggle:hover {
     border-color: var(--brand-border);
-  }
-  .paperSubBtn.multi:hover {
-    background: var(--teal-solid);
-    color: var(--solid-ink);
-  }
-  .paperSubBtn.wrong:hover {
-    background: var(--wrong-solid);
-    color: var(--solid-ink);
-  }
-  .paperSubBtn.subjective:hover {
-    border-color: var(--ai-ink);
-    background: #4e36bd;
-    color: var(--solid-ink);
   }
   .kpRow:not(.selected):hover {
     background: var(--surface-soft-subtle);
@@ -147,9 +128,7 @@
   }
   .heroOverview,
   .sectionCard,
-  .paperListCard,
-  .kpList,
-  .bankItem {
+  .kpList {
     border-radius: var(--radius-xl);
   }
   .scopeSegmentBar {
@@ -213,28 +192,6 @@
     gap: 4px;
     font-size: 0.7rem;
   }
-  .paperRow {
-    padding: 12px 13px;
-  }
-  .paperRowMain {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-  .paperRowActions {
-    justify-content: flex-end;
-    padding-left: 52px;
-  }
-  .paperRowActions .paperMainBtn {
-    flex: 1;
-  }
-  .paperSubActionsRow {
-    padding-left: 0;
-  }
-  .paperSubBtn {
-    padding: 0 10px;
-    font-size: 12px;
-  }
   .heroCoverage {
     width: 92px;
     height: 92px;
@@ -277,7 +234,6 @@
   a.chip,
   .pillTab,
   .shuffleToggleChip,
-  .bankSubChip,
   .checkboxRow,
   .tableClozeChip,
   button.kpTagChip,
@@ -372,12 +328,8 @@
   .actionDialog,
   .updateBanner,
   .sectionCard,
-  .bankItem,
-  .paperListCard,
-  .paperCard,
   .kpToolbar,
   .kpList,
-  .bankHeaderCard,
   .emptyState,
   .resumeCard,
   .extraResumeToggle,

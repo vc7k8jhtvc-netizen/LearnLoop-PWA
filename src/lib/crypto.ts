@@ -1,7 +1,27 @@
 import type { SyncableProgress } from '../types'
 import { type SanitizeReport, sanitizeProgressWithReport } from './merge'
+import {
+  MAX_DECOMPRESSED_BYTES,
+  MAX_ENCRYPTED_ENVELOPE_B64_CHARS,
+  MAX_ENCRYPTED_ENVELOPE_BYTES,
+  MAX_ENCRYPT_PLAINTEXT_BYTES,
+  SYNC_PAYLOAD_WARN_BYTES,
+  formatByteSize,
+  measureProgressPlaintextBytes,
+  measureUtf8JsonBytes,
+} from './payloadMetrics'
 import { MIN_SYNC_PASSPHRASE_LENGTH, normalizeSyncPassphrase } from './syncCredentials'
 
+export {
+  MAX_DECOMPRESSED_BYTES,
+  MAX_ENCRYPTED_ENVELOPE_B64_CHARS,
+  MAX_ENCRYPTED_ENVELOPE_BYTES,
+  MAX_ENCRYPT_PLAINTEXT_BYTES,
+  SYNC_PAYLOAD_WARN_BYTES,
+  formatByteSize,
+  measureProgressPlaintextBytes,
+  measureUtf8JsonBytes,
+}
 export { MIN_SYNC_PASSPHRASE_LENGTH, isValidSyncPassphrase, normalizeSyncPassphrase } from './syncCredentials'
 export const ENCRYPTED_PROGRESS_FORMAT = 'learnloop-encrypted-progress'
 export const ENCRYPTED_PROGRESS_VERSION = 2
@@ -14,11 +34,6 @@ const SALT_BYTES = 16
 const IV_BYTES = 12
 const AES_GCM_TAG_BYTES = 16
 const AUTO_COMPRESS_MIN_BYTES = 512
-export const MAX_DECOMPRESSED_BYTES = 32 * 1024 * 1024
-export const SYNC_PAYLOAD_WARN_BYTES = 8 * 1024 * 1024
-export const MAX_ENCRYPT_PLAINTEXT_BYTES = 24 * 1024 * 1024
-export const MAX_ENCRYPTED_ENVELOPE_BYTES = 16 * 1024 * 1024
-export const MAX_ENCRYPTED_ENVELOPE_B64_CHARS = Math.ceil(MAX_ENCRYPTED_ENVELOPE_BYTES / 3) * 4
 const MAX_UNCOMPRESSED_CIPHERTEXT_BYTES = MAX_DECOMPRESSED_BYTES + AES_GCM_TAG_BYTES
 const MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS = Math.ceil(MAX_UNCOMPRESSED_CIPHERTEXT_BYTES / 3) * 4
 function createRuntimeCacheSalt(): string {
@@ -30,24 +45,6 @@ function createRuntimeCacheSalt(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 }
 const CACHE_KEY_SALT = createRuntimeCacheSalt()
-
-/** Formats a byte count into a human-readable B / KB / MB label. */
-export function formatByteSize(bytes: number): string {
-  const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0
-  if (safe < 1024) return `${Math.round(safe)} B`
-  if (safe < 1024 * 1024) return `${(safe / 1024).toFixed(1)} KB`
-  return `${(safe / (1024 * 1024)).toFixed(2)} MB`
-}
-
-/** Measures the exact UTF-8 byte length of any JSON-serializable payload. */
-export function measureUtf8JsonBytes(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value)).byteLength
-}
-
-/** Measures the UTF-8 plaintext byte size of a SyncableProgress snapshot before compression/encryption. */
-export function measureProgressPlaintextBytes(progress: SyncableProgress): number {
-  return measureUtf8JsonBytes(progress)
-}
 
 export type PayloadCompression = 'none' | 'gzip'
 

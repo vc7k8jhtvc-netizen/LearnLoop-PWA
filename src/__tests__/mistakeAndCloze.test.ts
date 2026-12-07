@@ -3,7 +3,7 @@ import { hasQuestionGridNote } from '../components/practice/QuestionGridPanel'
 import { buildNotesMarkdownHandbook } from '../lib/exportNotes'
 import { createEmptyProgress } from '../lib/merge'
 import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
-import { buildHistoryDiagnostics } from '../lib/stats'
+import { buildHistoryDiagnostics } from '../lib/historyDiagnostics'
 import { countMaskableTableCellsInMarkdown, splitMaskableTableCell } from '../lib/tableMask'
 import type { ManifestSubject, SettledRun, SubjectPack } from '../types'
 

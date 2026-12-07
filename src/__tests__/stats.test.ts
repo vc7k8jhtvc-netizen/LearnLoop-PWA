@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { buildHistoryDiagnostics } from '../lib/historyDiagnostics'
 import { createEmptyProgress } from '../lib/merge'
+import { buildMockExamQuestions } from '../lib/mockExamBuilder'
 import {
   CONSOLIDATION_INTERVAL_MS,
   MIN_CONSOLIDATION_GAP_MS,
-  buildHistoryDiagnostics,
-  buildMockExamQuestions,
   buildSubjectStats,
   buildYearSummaries,
   findNextConsolidationDueAt,

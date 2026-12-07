@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { loadSubjectLecturePack, validateLecturePack } from '../lib/lecturePackLoader'
 import {
   clearPackCache,
   computeShortSha256,
   loadManifest,
-  loadSubjectLecturePack,
   loadSubjectPack,
-  validateLecturePack,
   validateManifest,
   validateSubjectPack,
 } from '../lib/packLoader'

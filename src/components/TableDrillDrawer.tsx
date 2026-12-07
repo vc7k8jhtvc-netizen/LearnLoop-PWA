@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
-import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
+import { loadSubjectLecturePack } from '../lib/lecturePackLoader'
+import { clearPackCache } from '../lib/packLoader'
 import {
   collectTableCategories,
   extractMaskableTables,

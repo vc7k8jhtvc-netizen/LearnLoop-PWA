@@ -1,0 +1,196 @@
+/* Full-text search & case analysis search cards */
+.searchHotChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.searchHotLabel {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.searchFilterControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.searchHitMark {
+  background: var(--highlight-bg);
+  color: var(--highlight-ink);
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
+  font-weight: 600;
+}
+
+.searchMatchBadges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.searchFieldBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid var(--brand-border);
+}
+
+.searchSnippet {
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.searchCardActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.searchExpandPanel {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.searchExpandOptions {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: calc(13px * var(--reading-scale, 1));
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.searchExpandOpt b {
+  color: var(--ink);
+  margin-right: 4px;
+}
+
+.searchExpandAns {
+  font-size: 13px;
+  color: var(--correct);
+  font-weight: 600;
+}
+
+.searchExpandExp {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: calc(13px * var(--reading-scale, 1));
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.searchExpandPanel .searchNoticePanel {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+}
+
+.searchExpandPanel .searchNoticePanel svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--omission);
+}
+
+.searchExpandPanel .stemImages {
+  margin-top: 0;
+}
+
+.searchExpandExp .explanationImages {
+  margin-top: 8px;
+}
+
+.searchExpandOpt .optImage {
+  margin-top: 6px;
+}
+
+.searchCaseMaterialTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.searchExpandRefAns {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+  font-family: var(--font-serif);
+  font-size: calc(0.92rem * var(--reading-scale));
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+/* Full-text Lecture Search Hits & Question-Expand Lecture Link */
+.searchTargetRow {
+  justify-content: space-between;
+}
+
+.lectureHitHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lectureHitTitle {
+  font-weight: 600;
+}
+
+.lectureHitMeta {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.searchExpandLectureRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-strong);
+}

@@ -1,5 +1,5 @@
 import { useCallback } from 'preact/hooks'
-import { pruneSettledRuns, restoreHistoryArchive } from '../../lib/historyArchive'
+import { pruneSettledRuns, restoreHistoryArchive } from '../../lib/historyArchiveOps'
 import {
   type ClearProgressOptions,
   type ClearProgressResult,

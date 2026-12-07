@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { formatByteSize } from '../../lib/crypto'
+import { formatByteSize } from '../../lib/payloadMetrics'
 import { prepareBackupDownloads, readBackupFiles, type BackupDownload } from '../../lib/backupFile'
 import { downloadBlobFile, downloadTextFile } from '../../lib/download'
 import { buildNotesMarkdownHandbook, type HandbookScope } from '../../lib/exportNotes'

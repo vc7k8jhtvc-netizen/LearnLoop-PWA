@@ -2,12 +2,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  normalizeLineEndingsToLfBytes,
-  validateLecturePack,
-  validateManifest,
-  validateSubjectPack,
-} from '../lib/packLoader'
+import { validateLecturePack } from '../lib/lecturePackLoader'
+import { normalizeLineEndingsToLfBytes, validateManifest, validateSubjectPack } from '../lib/packLoader'
 
 const DATA_DIR = path.resolve(__dirname, '../../public/data')
 const PUBLIC_DIR = path.resolve(__dirname, '../../public')

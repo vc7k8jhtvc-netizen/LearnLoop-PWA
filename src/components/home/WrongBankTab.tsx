@@ -15,6 +15,7 @@ import type {
 } from '../../types'
 import type { LectureOpenRequest } from '../LectureDrawer'
 import { AlertTriangleIcon, BookOpenIcon, EditNoteIcon, PlayIcon, SparklesIcon, StarIcon } from '../Icons'
+import '../../styles/home-bank.css'
 
 export type BankFilterMode =
   'current_wrong' | 'due_review' | 'all_wrong' | 'wrong_only' | 'omission_only' | 'with_notes' | 'starred'

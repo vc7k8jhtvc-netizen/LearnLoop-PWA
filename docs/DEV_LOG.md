@@ -37,6 +37,10 @@
 
 ## 迭代记录
 
+### 2026-12-07 11:30（UTC+8） · 分阶段模块化拆分与首屏边界收口
+
+- **阶段 1（首屏减负与路由/Tab 边界解耦）**：抽离无副作用 [payloadMetrics.ts](../src/lib/payloadMetrics.ts) 与 [historyArchiveOps.ts](../src/lib/historyArchiveOps.ts) 切断 `historyArchive → crypto` 首屏依赖，移除 [stats.ts](../src/lib/stats.ts) 对 `historyDiagnostics` 的历史兼容重导出并拆出按需加载的 [mockExamBuilder.ts](../src/lib/mockExamBuilder.ts)；[packLoader.ts](../src/lib/packLoader.ts) 拆出 [packCache.ts](../src/lib/packCache.ts) 与懒加载 [lecturePackLoader.ts](../src/lib/lecturePackLoader.ts)；[HomeView.tsx](../src/components/HomeView.tsx) 下沉 [useHomeDashboard.ts](../src/components/home/useHomeDashboard.ts) 与动态导入 [homeReviewExport.ts](../src/components/home/homeReviewExport.ts)；拆分独立自包含 [history.css](../src/styles/history.css)、[home-annual.css](../src/styles/home-annual.css)、[home-bank.css](../src/styles/home-bank.css) 与 [home-search.css](../src/styles/home-search.css)，首屏 `index-*.js` 由 `248.33 kB` 降至 `228.92 kB`（gzip `79.23 → 72.63 kB`），`index-*.css` 由 `78.02 kB` 降至 `68.13 kB`（gzip `14.89 → 13.49 kB`）。
+
 ### 2026-12-07 10:50（UTC+8） · 按功能拆分首屏核心模块与云同步运行时
 
 - **云同步功能拆包**：新增 [features/cloudSync](../src/features/cloudSync/) 承载 `CloudSyncController`、调度器与浏览器生命周期，并把凭证校验/同步视觉元数据拆为轻量 [syncCredentials.ts](../src/lib/syncCredentials.ts) 与 [syncVisual.ts](../src/lib/syncVisual.ts)；[useCloudSync.ts](../src/hooks/useCloudSync.ts) 仅保留状态桥接，在有效凭证或待清除操作出现后才动态加载重载运行时。
@@ -117,13 +121,6 @@
 - **判分、CRDT v2 同步与 AI JSON 回填**：`scoring.ts` 支持 `indefinite_choice`（1–5 正确项、少选 0.5 封顶 1.5、错选 0）与 `short_answer`（三态 `0/0.5/1` 要点清单、±0.5 手动改分、模考 `pending` 待评）；新增 `src/lib/aiGradeImport.ts`（Markdown/散文 JSON 提取、原型污染防御、重复/客观题拦截、1000 码点代理对安全截断）；`progressSanitize.ts` 与 `merge.ts` 单调升级 `schemaVersion: 1 | 2` 并实现 `SubjectiveGradeBundle` 可交换 LWW 合并（同时间戳 `self > ai_assisted > pending`）。
 - **分栏工作台、搜索、模考与诊断**：新增 `CaseMaterialPane`（`>=960px` 独立滚动分栏且同 `caseId` 保滚动位置、`<960px` 折叠条 + 焦点陷阱抽屉）、`SubjectiveAnswerCard`（本地关键词高亮、文本框快捷键隔离、`Ctrl/Cmd+Enter` 核对、留空直评）、`SubjectiveRubricPanel` 与 `AiGradeImportModal`；适配分组题卡、组内保序乱序、Prompt 按 `caseId` 背景去重与 `case_grading` 模板、背景全文搜索与三科联查、`case_3_3` 模考（180 分钟）、`HistoryDiagnosticsPanel` 不定项/主观得分率与 `exportNotes`；补齐 Liquid Glass 样式与 `>=44px` 移动触控热区。
 - **验证**：`data:check`、`format:check`、`lint`、`typecheck`、`test:coverage`（32 文件 / 291 用例，Stmts 84.30% / Branch 74.75% / Funcs 87.78% / Lines 88.12%）与 `build` 全绿；Playwright + axe-core WCAG 2.2 AA 全量回归中 `case-analysis.spec.ts` 双端 8/8 通过，WebKit 26/26 全通（`17. LectureDrawer` 复测通过），Chromium 25/26 通过（`sync-storage-sw` 云同步用例因沙箱无外网致 `navigator.onLine=false`，WebKit 同用例已过）。
-
-### 2026-12-05 15:50（UTC+8） · 规范表抽背、教材分篇掌握度、首屏分包与并行 E2E CI
-
-- **PWA 完善与收尾**：生成 72% 安全区专用 `maskable` PNG 图标（`icon-maskable-192/512.png`），同步 `manifest.webmanifest`（新增 3 条桌面 `shortcuts` 快捷直达）、`sw.js` 与 `vite.config.ts`；`useHashRoute.ts` 支持 `#/home?tab=kp|annual|bank|search` 并与首页标签同步；抽取 `src/hooks/useThemeMode.ts`；同步 `README.md`。
-- **一消备考增益**：新增 `src/lib/tableDrill.ts`、懒加载 `TableDrillDrawer.tsx` 与独立 `table-drill.css`（支持分篇、检索、收藏高频表持久化 `LocalSettings.starredTableIds`、随机抽背、数字挖空重盖与直达原讲义，窄屏 320/390px 零溢出）；`KnowledgePointsTab` 新增「纯讲义 (N)」筛选与清晰标识（冷启动不预拉讲义包）；`stats.ts` 新增 `partBreakdown` 教材分篇掌握度并在 `HistoryDiagnosticsPanel` 展示分篇进度条与一键重练错题。
-- **首屏分包与样式去重**：懒加载 `PracticeView`、`FullTextSearchTab`、`TableDrillDrawer` 及旧版 Safari `gunzip.ts` 兜底，主入口 `index-*.js` 由 `358.63 kB`（gzip `115.44 kB`）降至 `265.60 kB`（gzip `85.71 kB`，**-25.9%**）；合并 `base.css`/`lecture.css`/`settings.css`/`practice.css` 全部 6 处重复顶层单选择器（`src/styles/` 重复清零）。
-- **工程与验证**：`e2e/app.spec.ts` 拆分为 `e2e/helpers.ts` + 4 个领域 spec（同步 `batch3.test.ts`）；`deploy.yml` 升级为 `build` + 并行 `e2e` matrix（`chromium`/`webkit`）+ `deploy`；通过 `data:check`/`typecheck`/`lint`/`format:check`/`test:coverage`（31 文件 / 277 用例，Statements 85.01% / Branches 75.89% / Functions 87.58% / Lines 88.50%）/`build` 与 Playwright + axe-core 回归（WebKit 22/22 通过，Chromium 21/22 直接通过，云同步用例仍因沙箱无外网网卡致 `navigator.onLine=false`）；修复 Chromium 中懒加载练习工作台尚未挂载便读取选项的 E2E 竞态，增加选项可见性守护断言。
 
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 

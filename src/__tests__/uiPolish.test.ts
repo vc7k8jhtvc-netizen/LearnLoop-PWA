@@ -100,23 +100,24 @@ describe('UI polish and CSS integrity guards', () => {
   })
 
   it('keeps .paperCard flat inside .paperListCard while preserving reduced-transparency fallback', () => {
-    const homeCss = read('src/styles/home.css')
-    const responsiveCss = read('src/styles/responsive.css')
-    const paperCardBlock = homeCss.match(/\.paperCard\s*\{[^}]*\}/)?.[0] ?? ''
+    const annualCss = read('src/styles/home-annual.css')
+    const paperCardBlock = annualCss.match(/\.paperCard\s*\{[^}]*\}/)?.[0] ?? ''
     expect(paperCardBlock).toBeTruthy()
     expect(paperCardBlock).not.toContain('border-radius')
     expect(paperCardBlock).not.toContain('box-shadow')
-    expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.paperCard/)
+    expect(annualCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.paperCard/)
   })
 
   it('gives .bankHeaderCard flex-column gap and unifies .kpToolbar/.kpList elevated cards', () => {
     const homeCss = read('src/styles/home.css')
+    const bankCss = read('src/styles/home-bank.css')
     const responsiveCss = read('src/styles/responsive.css')
 
-    const bankBlock = homeCss.match(/\.bankHeaderCard\s*\{[^}]*\}/)?.[0] ?? ''
+    const bankBlock = bankCss.match(/\.bankHeaderCard\s*\{[^}]*\}/)?.[0] ?? ''
     expect(bankBlock).toContain('display: flex')
     expect(bankBlock).toContain('flex-direction: column')
     expect(bankBlock).toContain('gap:')
+    expect(bankCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.bankHeaderCard/)
 
     const kpToolbarBlock = homeCss.match(/\.kpToolbar\s*\{[^}]*\}/)?.[0] ?? ''
     expect(kpToolbarBlock).toContain('var(--surface-elevated)')
@@ -165,33 +166,33 @@ describe('UI polish and CSS integrity guards', () => {
   })
 
   it('keeps .summaryTile.accent card surface unified with standard tiles while retaining numeric highlight', () => {
-    const settingsCss = read('src/styles/settings.css')
+    const historyCss = read('src/styles/history.css')
     const responsiveCss = read('src/styles/responsive.css')
 
-    expect(settingsCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
-    const accentValBlock = settingsCss.match(/\.summaryTile\.accent\s+\.summaryTileValue\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(historyCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
+    const accentValBlock = historyCss.match(/\.summaryTile\.accent\s+\.summaryTileValue\s*\{[^}]*\}/)?.[0] ?? ''
     expect(accentValBlock).toContain('var(--brand)')
-    const passValBlock = settingsCss.match(/\.summaryTile\.pass\s+\.summaryTileValue\s*\{[^}]*\}/)?.[0] ?? ''
+    const passValBlock = historyCss.match(/\.summaryTile\.pass\s+\.summaryTileValue\s*\{[^}]*\}/)?.[0] ?? ''
     expect(passValBlock).toContain('var(--correct)')
 
-    expect(settingsCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.summaryTile,/)
-    expect(settingsCss).not.toContain('.summaryTile:not(.accent)')
+    expect(historyCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.summaryTile,/)
+    expect(historyCss).not.toContain('.summaryTile:not(.accent)')
     expect(responsiveCss).not.toContain('.summaryTile:not(.accent)')
   })
 
   it('renders HistorySummaryDashboard decorative SVGs safely, includes 60% threshold marker, and adds trend area fill', () => {
     const dashboard = read('src/components/history/HistorySummaryDashboard.tsx')
     const diagnosticsPanel = read('src/components/history/HistoryDiagnosticsPanel.tsx')
-    const settingsCss = read('src/styles/settings.css')
+    const historyCss = read('src/styles/history.css')
 
     expect(dashboard).toContain('className="summaryGaugeSvg" viewBox="0 0 144 96" aria-hidden="true"')
     expect(dashboard).toContain('className="summarySparkSvg" viewBox="0 0 160 44" aria-hidden="true"')
     expect(dashboard).toContain('markerPct={60}')
     expect(dashboard).toContain('className="summaryTile accent"')
     expect(dashboard).toContain('className="summaryTile pass"')
-    expect(settingsCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
+    expect(historyCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
     expect(diagnosticsPanel).toContain('className="trendAreaFill"')
-    expect(settingsCss).toContain('.trendAreaFill')
+    expect(historyCss).toContain('.trendAreaFill')
   })
 
   it('computes bounded hero telemetry ratios across normal, cleared, zero, and clamped states', () => {

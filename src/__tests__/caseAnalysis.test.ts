@@ -4,8 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { buildAiGradingSchemaSnippet, extractJsonCandidates, parseAiGradePayload } from '../lib/aiGradeImport'
 import { buildKnowledgePointAdaptiveStats } from '../lib/adaptive'
 import { buildNotesMarkdownHandbook } from '../lib/exportNotes'
+import { buildHistoryDiagnostics } from '../lib/historyDiagnostics'
+import { validateLecturePack } from '../lib/lecturePackLoader'
 import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
-import { validateLecturePack, validateManifest, validateSubjectPack } from '../lib/packLoader'
+import { buildMockExamQuestions } from '../lib/mockExamBuilder'
+import { validateManifest, validateSubjectPack } from '../lib/packLoader'
 import {
   hasSubjectiveProgressData,
   sanitizeImportedProgress,
@@ -30,7 +33,7 @@ import {
 } from '../lib/scoring'
 import { searchQuestions } from '../lib/search'
 import { shuffleQuestionsPreservingCases } from '../lib/shuffle'
-import { buildHistoryDiagnostics, buildMockExamQuestions, buildSubjectStats } from '../lib/stats'
+import { buildSubjectStats } from '../lib/stats'
 import type {
   ActiveRun,
   CaseMaterial,

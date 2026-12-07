@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { countMaskableLectureTableBlock } from '../lib/tableMask'
-import { clearPackCache, loadSubjectLecturePack } from '../lib/packLoader'
+import { loadSubjectLecturePack } from '../lib/lecturePackLoader'
+import { clearPackCache } from '../lib/packLoader'
 import { tokenizeSearchQuery, type LectureSearchScope } from '../lib/search'
 import type {
   CanonicalQuestionStat,

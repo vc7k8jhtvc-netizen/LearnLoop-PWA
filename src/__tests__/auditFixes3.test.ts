@@ -16,7 +16,8 @@ import {
   sanitizeImportedProgress,
 } from '../lib/merge'
 import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from '../lib/scoring'
-import { buildMockExamQuestions, buildSubjectStats } from '../lib/stats'
+import { buildMockExamQuestions } from '../lib/mockExamBuilder'
+import { buildSubjectStats } from '../lib/stats'
 import { DEFAULT_LOCAL_SETTINGS, isSameSyncTarget, loadProgressWithRevision, saveProgress } from '../lib/storage'
 import { resolveStructuredTable, splitMaskableTableCell } from '../lib/tableMask'
 import type {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { clearPackCache, loadSubjectLecturePack } from '../../lib/packLoader'
+import { loadSubjectLecturePack } from '../../lib/lecturePackLoader'
+import { clearPackCache } from '../../lib/packLoader'
 import { PROMPT_PRESETS, sliceReviewBatch } from '../../lib/prompt'
 import {
   searchLectures,
@@ -26,6 +27,8 @@ import { LectureSearchResults } from './search/LectureSearchResults'
 import { QuestionSearchResults } from './search/QuestionSearchResults'
 import { SearchControlsPanel } from './search/SearchControlsPanel'
 import type { CrossSubjectLectureHit, CrossSubjectSearchHit, SearchTargetMode } from './search/searchShared'
+import '../../styles/home-bank.css'
+import '../../styles/home-search.css'
 
 export type { CrossSubjectSearchHit } from './search/searchShared'
 

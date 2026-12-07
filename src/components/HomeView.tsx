@@ -1,37 +1,25 @@
 import { lazy, Suspense } from 'preact/compat'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { HomeTabId } from '../hooks/useHashRoute'
 import type {
   CanonicalQuestionStat,
-  KnowledgePointAdaptiveStat,
   ManifestSubject,
-  MistakeAnnotation,
   PracticeMode,
   Question,
-  RunScopeKind,
   SubjectPack,
   SyncableProgress,
 } from '../types'
-import { buildMockExamQuestions, buildYearSummaries } from '../lib/stats'
-import {
-  buildKnowledgePointAdaptiveStats,
-  findNextAdaptiveRefreshAt,
-  selectAdaptiveReviewQuestions,
-  type AdaptiveReviewSelection,
-} from '../lib/adaptive'
-import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
-import type { HomeTabId } from '../hooks/useHashRoute'
-import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
-import { isSubjectiveSettledItem, scoreQuestion } from '../lib/scoring'
+import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, RefreshIcon, SearchIcon } from './Icons'
 import type { LectureOpenRequest } from './LectureDrawer'
-import type { CrossSubjectSearchHit } from './home/FullTextSearchTab'
+import { KnowledgePointsTab } from './home/KnowledgePointsTab'
+import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
+import type { BankFilterMode } from './home/WrongBankTab'
+import type { CrossSubjectSearchHit } from './home/search/searchShared'
+import { useHomeDashboard, type HomeStartRunInput } from './home/useHomeDashboard'
 
 const FullTextSearchTab = lazy(() => import('./home/FullTextSearchTab').then((m) => ({ default: m.FullTextSearchTab })))
 const AnnualPapersTab = lazy(() => import('./home/AnnualPapersTab').then((m) => ({ default: m.AnnualPapersTab })))
 const WrongBankTab = lazy(() => import('./home/WrongBankTab').then((m) => ({ default: m.WrongBankTab })))
-import { KnowledgePointsTab } from './home/KnowledgePointsTab'
-import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
-import type { BankFilterMode } from './home/WrongBankTab'
-import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, RefreshIcon, SearchIcon } from './Icons'
 
 const SCOPE_TABS = [
   { id: 'kp', label: '按讲义出题', Icon: LayersIcon },
@@ -40,18 +28,6 @@ const SCOPE_TABS = [
   { id: 'search', label: '全库检索', Icon: SearchIcon },
 ] as const
 type HomeTab = HomeTabId
-const EMPTY_ADAPTIVE_REVIEW: AdaptiveReviewSelection = {
-  questions: [],
-  weakQuestionCount: 0,
-  dueQuestionCount: 0,
-  coverageQuestionCount: 0,
-  maintenanceQuestionCount: 0,
-  weakKpCount: 0,
-  dueKpCount: 0,
-  coverageKpCount: 0,
-  insufficientData: true,
-  shortfall: 0,
-}
 
 interface Props {
   subjects: ManifestSubject[]
@@ -72,16 +48,7 @@ interface Props {
   onToggleShuffleQuestions: () => void
   onToggleShuffleOptions: () => void
   onToggleStar?: (canonicalId: number) => void
-  onStartRun: (opts: {
-    subjectCode?: string
-    title: string
-    subtitle: string
-    scopeKind: RunScopeKind
-    questionIds: number[]
-    paperYear?: string
-    isFullPaper?: boolean
-    timerLimitSec?: number
-  }) => void
+  onStartRun: (opts: HomeStartRunInput) => void
   initialTab?: HomeTabId
   onTabChange?: (tab: HomeTabId) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
@@ -131,102 +98,35 @@ export function HomeView({
       setTab(next)
     }
   }, [initialTab])
+
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
   const [extraRunsOpen, setExtraRunsOpen] = useState(false)
-  const [adaptiveNowMs, setAdaptiveNowMs] = useState(() => Date.now())
-  const refreshAdaptiveNow = useCallback(() => setAdaptiveNowMs(Date.now()), [])
   const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const scopeTabRefs = useRef<Partial<Record<HomeTab, HTMLButtonElement | null>>>({})
   const pageMainRef = useRef<HTMLElement | null>(null)
   const scopeBarRef = useRef<HTMLDivElement>(null)
 
-  const activeRuns = useMemo(() => {
-    return Object.values(progress.activeRuns)
-      .filter((r) => r.subjectCode === currentSubjectCode)
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-  }, [progress.activeRuns, currentSubjectCode])
-
-  const eligibleQuestions = useMemo(() => (pack ? pack.questions.filter((q) => !q.isolated) : []), [pack])
-
-  const subjectOverview = useMemo(() => {
-    let answered = 0
-    let correctLatest = 0
-    let wrongLatest = 0
-    for (const q of eligibleQuestions) {
-      const st = stats.get(q.canonicalId)
-      if (st && st.attemptCount > 0) {
-        answered += 1
-        if (st.latestOutcome === 'correct') correctLatest += 1
-        else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') wrongLatest += 1
-      }
-    }
-    const accuracy = answered > 0 ? Math.round((correctLatest / answered) * 100) : 0
-    return {
-      total: eligibleQuestions.length,
-      answered,
-      correctLatest,
-      wrongLatest,
-      accuracy,
-      pct: eligibleQuestions.length > 0 ? Math.round((answered / eligibleQuestions.length) * 100) : 0,
-    }
-  }, [eligibleQuestions, stats])
-
-  const { settledRuns } = progress
-  const adaptiveStats = useMemo(
-    () =>
-      pack
-        ? buildKnowledgePointAdaptiveStats(pack, { settledRuns }, adaptiveNowMs)
-        : new Map<number, KnowledgePointAdaptiveStat>(),
-    [pack, settledRuns, adaptiveNowMs],
-  )
-
-  const adaptiveReview = useMemo(
-    () =>
-      pack
-        ? selectAdaptiveReviewQuestions(pack, { settledRuns }, eligibleQuestions, {
-            limit: 15,
-            nowMs: adaptiveNowMs,
-            stats: adaptiveStats,
-          })
-        : EMPTY_ADAPTIVE_REVIEW,
-    [pack, settledRuns, eligibleQuestions, adaptiveStats, adaptiveNowMs],
-  )
-
-  const nextAdaptiveRefreshAt = useMemo(
-    () => findNextAdaptiveRefreshAt(adaptiveStats, adaptiveNowMs),
-    [adaptiveStats, adaptiveNowMs],
-  )
-  useReviewRefreshSchedule(nextAdaptiveRefreshAt, adaptiveNowMs, refreshAdaptiveNow)
-
-  const yearSummaries = useMemo(() => (pack ? buildYearSummaries(pack, progress, stats) : []), [pack, progress, stats])
-
-  const bankCounts = useMemo(() => {
-    let currentWrong = 0
-    let dueReview = 0
-    let allWrong = 0
-    let wrongOnly = 0
-    let omissionOnly = 0
-    let withNotes = 0
-    let starred = 0
-    for (const q of eligibleQuestions) {
-      const st = stats.get(q.canonicalId)
-      const note = progress.questionNotes[String(q.canonicalId)]?.text?.trim()
-      const isStarred = Boolean(progress.starredQuestions?.[String(q.canonicalId)]?.starred)
-      if (st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission')) {
-        currentWrong += 1
-      }
-      if (st && (st.reviewStage === 'wrong' || (st.reviewStage === 'consolidating' && st.isDueForReview))) {
-        dueReview += 1
-      }
-      if (st && (st.hasWrong || st.hasOmission)) allWrong += 1
-      if (st && st.hasWrong) wrongOnly += 1
-      if (st && st.hasOmission) omissionOnly += 1
-      if (note) withNotes += 1
-      if (isStarred) starred += 1
-    }
-    return { currentWrong, dueReview, allWrong, wrongOnly, omissionOnly, withNotes, starred }
-  }, [eligibleQuestions, stats, progress.questionNotes, progress.starredQuestions])
+  const {
+    activeRuns,
+    eligibleQuestions,
+    subjectOverview,
+    adaptiveStats,
+    adaptiveReview,
+    yearSummaries,
+    bankCounts,
+    currentMistakeAnnotations,
+    startAnnualPaper,
+    startMockExam,
+    startAdaptiveReview,
+  } = useHomeDashboard({
+    currentSubjectCode,
+    pack,
+    progress,
+    stats,
+    onStartRun,
+    onNotify,
+  })
 
   function handleSelectTab(nextTab: HomeTab) {
     if (nextTab !== 'kp') setKpSelectionCount(0)
@@ -273,207 +173,19 @@ export function HomeView({
     scopeTabRefs.current[nextTab]?.focus()
   }
 
-  function startAnnualPaper(
-    year: string,
-    mode: 'all' | 'multi' | 'objective_cases' | 'subjective_cases' | 'unseen' | 'wrong' = 'all',
-  ) {
-    if (!pack) return
-    const qs = eligibleQuestions.filter((q) => {
-      if (q.year !== year) return false
-      if (mode === 'multi') return q.type === 'multiple_choice'
-      if (mode === 'objective_cases') return q.type === 'indefinite_choice'
-      if (mode === 'subjective_cases') return q.type === 'short_answer'
-      if (mode === 'unseen') {
-        const st = stats.get(q.canonicalId)
-        return !st || st.attemptCount === 0
-      }
-      if (mode === 'wrong') {
-        const st = stats.get(q.canonicalId)
-        return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
-      }
-      return true
-    })
-    if (qs.length === 0) {
-      onNotify('该范围暂无可练习题目', 'error')
-      return
-    }
-    const titleMap = {
-      all: `${year}年真题整卷`,
-      multi: `${year}年真题 · 多选题`,
-      objective_cases: `${year}年真题 · 客观案例`,
-      subjective_cases: `${year}年真题 · 主观案例`,
-      unseen: `${year}年真题 · 未做题`,
-      wrong: `${year}年真题 · 错题`,
-    }
-    onStartRun({
-      title: titleMap[mode],
-      subtitle: `${pack.subject.shortName} · 共 ${qs.length} 题`,
-      scopeKind: mode === 'wrong' ? 'wrong' : 'annual',
-      paperYear: year,
-      isFullPaper: mode === 'all',
-      questionIds: qs.map((q) => q.id),
-    })
-  }
-
-  function startMockExam(strategy: 'balanced' | 'weak_first') {
-    if (!pack) return
-    const policy = pack.examConfig?.mockPolicy
-    const picked = buildMockExamQuestions(eligibleQuestions, stats, {
-      strategy,
-      policy,
-      ...(pack.examConfig?.fullScore ? { fullScore: pack.examConfig.fullScore } : {}),
-      seed: `${pack.subject.code}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
-    })
-    if (picked.length === 0) {
-      onNotify('暂无足够题目组成仿真模考', 'error')
-      return
-    }
-    const isCaseExam =
-      policy === 'case_3_3' || picked.some((q) => q.type === 'short_answer' || q.type === 'indefinite_choice')
-    const strategyLabel = strategy === 'weak_first' ? '薄弱优先' : '均衡随机'
-    let subtitle: string
-    if (isCaseExam) {
-      const objCaseIds = new Set(picked.filter((q) => q.type !== 'short_answer' && q.caseId).map((q) => q.caseId))
-      const subjCaseIds = new Set(picked.filter((q) => q.type === 'short_answer' && q.caseId).map((q) => q.caseId))
-      subtitle = `${pack.subject.shortName} · ${objCaseIds.size}客观+${subjCaseIds.size}主观案例（${picked.length}小题）`
-    } else {
-      const singleCount = picked.filter((q) => q.type === 'single_choice').length
-      const multiCount = picked.filter((q) => q.type === 'multiple_choice').length
-      subtitle = `${pack.subject.shortName} · ${singleCount}单+${multiCount}多`
-    }
-    onStartRun({
-      subjectCode: pack.subject.code,
-      title: `跨年仿真模考 · ${strategyLabel}`,
-      subtitle,
-      scopeKind: 'mock',
-      timerLimitSec: pack.examConfig?.durationSec ?? 9000,
-      questionIds: picked.map((q) => q.id),
-    })
-  }
-
-  function startAdaptiveReview() {
-    const { questions, weakQuestionCount, dueQuestionCount } = adaptiveReview
-    if (!pack || questions.length === 0) return
-    onStartRun({
-      title: `今日温故（${questions.length} 题）`,
-      subtitle: `${pack.subject.shortName} · 待修复 ${weakQuestionCount} / 到期 ${dueQuestionCount}`,
-      scopeKind: 'adaptive',
-      questionIds: questions.map((q) => q.id),
-    })
-  }
-
-  function collectLatestAttemptMap(subjectCode: string) {
-    const latestByCanonical = new Map<
-      number,
-      {
-        selected: string[]
-        settledAt: number
-        isSubjective: boolean
-        item: SyncableProgress['settledRuns'][string]['items'][number]
-      }
-    >()
-    for (const run of Object.values(progress.settledRuns)) {
-      if (run.subjectCode !== subjectCode) continue
-      for (const item of run.items) {
-        const isSubj = isSubjectiveSettledItem(item)
-        if (isSubj) {
-          const hasSubjAttempt =
-            Boolean(item.textAnswer?.trim()) || item.gradingStatus === 'self' || item.gradingStatus === 'ai_assisted'
-          if (!hasSubjAttempt) continue
-        } else if (item.selected.length === 0) {
-          continue
-        }
-        const prev = latestByCanonical.get(item.canonicalId)
-        if (!prev || run.settledAt >= prev.settledAt) {
-          latestByCanonical.set(item.canonicalId, {
-            selected: item.selected,
-            settledAt: run.settledAt,
-            isSubjective: isSubj,
-            item,
-          })
-        }
-      }
-    }
-    return latestByCanonical
-  }
-
-  const currentMistakeAnnotations = useMemo(
-    () =>
-      pack
-        ? buildCanonicalMistakeAnnotations(pack, Object.values(progress.settledRuns))
-        : new Map<number, MistakeAnnotation>(),
-    [pack, progress.settledRuns],
-  )
-
   async function copyQuestionsForReview(
     targetQuestions: readonly Question[],
     runTitle: string,
     scopeLabel: string,
     opts?: { batchIndex?: number; targetPack?: SubjectPack; template?: string },
   ) {
-    const resolvedPack = opts?.targetPack ?? pack
-    if (!resolvedPack || targetQuestions.length === 0) return
-    const { buildReviewPrompt, copyTextToClipboard, sliceReviewBatch } = await import('../lib/prompt')
-    const kpById = new Map(resolvedPack.knowledgePoints.map((k) => [k.id, k]))
-    const subjectStats = statsBySubject?.[resolvedPack.subject.code] ?? stats
-    const latestAttemptByCanonical = collectLatestAttemptMap(resolvedPack.subject.code)
-    const subjectAnnotations =
-      resolvedPack === pack
-        ? currentMistakeAnnotations
-        : buildCanonicalMistakeAnnotations(resolvedPack, Object.values(progress.settledRuns))
-    const { batch } = sliceReviewBatch(targetQuestions, opts?.batchIndex ?? 0, 30)
-
-    const entries = batch.map((q: Question, idx: number) => {
-      const latest = latestAttemptByCanonical.get(q.canonicalId)
-      const note = progress.questionNotes[String(q.canonicalId)]?.text ?? ''
-      const mistakeAnnotation = subjectAnnotations.get(q.canonicalId)
-      if (q.type === 'short_answer' && latest?.isSubjective) {
-        const it = latest.item
-        return {
-          index: (opts?.batchIndex ?? 0) * 30 + idx,
-          question: q,
-          selected: [],
-          outcome: it.outcome,
-          earnedScore: it.earnedScore,
-          maxScore: it.maxScore,
-          textAnswer: it.textAnswer ?? '',
-          gradingStatus: it.gradingStatus ?? 'pending',
-          ...(it.rubricScores ? { rubricScores: it.rubricScores } : {}),
-          ...(it.manualScoreOverride !== undefined ? { manualScoreOverride: it.manualScoreOverride } : {}),
-          ...(it.aiComment ? { aiComment: it.aiComment } : {}),
-          note,
-          ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
-          historyStat: subjectStats.get(q.canonicalId),
-        }
-      }
-      const selected = latest?.selected ?? []
-      const res = scoreQuestion(q, selected)
-      return {
-        index: (opts?.batchIndex ?? 0) * 30 + idx,
-        question: q,
-        selected,
-        outcome: res.outcome,
-        earnedScore: res.earnedScore,
-        maxScore: res.maxScore,
-        note,
-        ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
-        historyStat: subjectStats.get(q.canonicalId),
-      }
-    })
-
-    const text = buildReviewPrompt({
-      subjectName: resolvedPack.subject.name,
+    const { copyHomeQuestionsForReview } = await import('./home/homeReviewExport')
+    await copyHomeQuestionsForReview(
+      { pack, progress, stats, statsBySubject, currentMistakeAnnotations, onNotify },
+      targetQuestions,
       runTitle,
-      entries,
-      kpById,
-      caseMaterials: resolvedPack.caseMaterials,
-      template: opts?.template ?? progress.promptTemplate?.text,
       scopeLabel,
-    })
-    const ok = await copyTextToClipboard(text)
-    onNotify(
-      ok ? `已复制 ${entries.length} 题 AI 复盘内容，粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
-      ok ? 'success' : 'error',
+      opts,
     )
   }
 
@@ -483,92 +195,13 @@ export function HomeView({
     scopeLabel: string,
     opts?: { batchIndex?: number; template?: string },
   ) {
-    if (hits.length === 0) return
-    const { buildReviewPrompt, copyTextToClipboard, formatSingleQuestionBlock, sliceReviewBatch } =
-      await import('../lib/prompt')
-    const { batch } = sliceReviewBatch(hits, opts?.batchIndex ?? 0, 30)
-    const kpCache = new Map<string, Map<number, (typeof hits)[number]['pack']['knowledgePoints'][number]>>()
-    const selectionCache = new Map<string, ReturnType<typeof collectLatestAttemptMap>>()
-    const annotationCache = new Map<string, Map<number, MistakeAnnotation>>()
-    const allSettledRuns = Object.values(progress.settledRuns)
-
-    const blocks = batch.map((hit, idx) => {
-      const code = hit.subjectCode
-      let kpById = kpCache.get(code)
-      if (!kpById) {
-        kpById = new Map(hit.pack.knowledgePoints.map((k) => [k.id, k]))
-        kpCache.set(code, kpById)
-      }
-      let latestMap = selectionCache.get(code)
-      if (!latestMap) {
-        latestMap = collectLatestAttemptMap(code)
-        selectionCache.set(code, latestMap)
-      }
-      let annMap = annotationCache.get(code)
-      if (!annMap) {
-        annMap = buildCanonicalMistakeAnnotations(hit.pack, allSettledRuns)
-        annotationCache.set(code, annMap)
-      }
-      const subjectStats = statsBySubject?.[code] ?? stats
-      const latest = latestMap.get(hit.question.canonicalId)
-      const note = progress.questionNotes[String(hit.question.canonicalId)]?.text ?? ''
-      const mistakeAnnotation = annMap.get(hit.question.canonicalId)
-      if (hit.question.type === 'short_answer' && latest?.isSubjective) {
-        const it = latest.item
-        return formatSingleQuestionBlock(
-          {
-            index: (opts?.batchIndex ?? 0) * 30 + idx,
-            question: hit.question,
-            selected: [],
-            outcome: it.outcome,
-            earnedScore: it.earnedScore,
-            maxScore: it.maxScore,
-            textAnswer: it.textAnswer ?? '',
-            gradingStatus: it.gradingStatus ?? 'pending',
-            ...(it.rubricScores ? { rubricScores: it.rubricScores } : {}),
-            ...(it.manualScoreOverride !== undefined ? { manualScoreOverride: it.manualScoreOverride } : {}),
-            ...(it.aiComment ? { aiComment: it.aiComment } : {}),
-            note,
-            ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
-            historyStat: subjectStats.get(hit.question.canonicalId),
-          },
-          kpById,
-        )
-      }
-      const selected = latest?.selected ?? []
-      const res = scoreQuestion(hit.question, selected)
-      return formatSingleQuestionBlock(
-        {
-          index: (opts?.batchIndex ?? 0) * 30 + idx,
-          question: hit.question,
-          selected,
-          outcome: res.outcome,
-          earnedScore: res.earnedScore,
-          maxScore: res.maxScore,
-          note,
-          ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
-          historyStat: subjectStats.get(hit.question.canonicalId),
-        },
-        kpById,
-      )
-    })
-
-    const header = (opts?.template ?? progress.promptTemplate?.text ?? '').trim()
-    const basePrompt = buildReviewPrompt({
-      subjectName: Array.from(new Set(batch.map((h) => h.subjectShortName))).join(' + ') + '联查',
+    const { copyHomeCrossSubjectSearchReview } = await import('./home/homeReviewExport')
+    await copyHomeCrossSubjectSearchReview(
+      { progress, stats, statsBySubject, onNotify },
+      hits,
       runTitle,
-      entries: [],
-      kpById: new Map(),
-      template: header,
-      scopeLabel: `${scopeLabel}，实际复制 ${batch.length} 题`,
-      entryCount: batch.length,
-    }).trimEnd()
-
-    const text = `${basePrompt}\n\n${blocks.join('\n\n---\n\n')}\n`
-    const ok = await copyTextToClipboard(text)
-    onNotify(
-      ok ? `已复制 ${batch.length} 题跨科 AI 复盘内容，粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
-      ok ? 'success' : 'error',
+      scopeLabel,
+      opts,
     )
   }
 
@@ -654,7 +287,9 @@ export function HomeView({
           }}
           onOpenCatalog={() => openLearningTab('kp')}
           onStartAdaptiveReview={!loadingPack && adaptiveReview.questions.length > 0 ? startAdaptiveReview : undefined}
-          onStartMockExam={!loadingPack && eligibleQuestions.length >= 20 ? startMockExam : undefined}
+          onStartMockExam={
+            !loadingPack && eligibleQuestions.length >= 20 ? (strategy) => void startMockExam(strategy) : undefined
+          }
           onResumeRun={onResumeRun}
           onAbandonRun={onAbandonRun}
         />

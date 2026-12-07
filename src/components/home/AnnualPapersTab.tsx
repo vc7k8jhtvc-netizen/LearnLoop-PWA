@@ -2,6 +2,7 @@ import { useMemo, useState } from 'preact/hooks'
 import type { Question } from '../../types'
 import type { YearSummary } from '../../lib/stats'
 import { ChevronDownIcon, PlayIcon } from '../Icons'
+import '../../styles/home-annual.css'
 
 interface Props {
   yearSummaries: YearSummary[]
