@@ -1,0 +1,203 @@
+import type { SyncableProgress } from '../../types'
+import {
+  type ClearProgressOptions,
+  type ClearScopeCutoffs,
+  type SanitizeReport,
+  countDroppedSanitizeEntries,
+} from '../merge'
+
+export interface SyncResult {
+  progress: SyncableProgress
+  pulled: boolean
+  pushed: boolean
+  syncedAt: number
+  summary: string
+  upgradedFromPlaintext?: boolean
+}
+
+export interface SyncOptions extends ClearScopeCutoffs {
+  allowPlaintextMigration?: boolean
+  expectedPlaintextSha?: string
+  bypassCache?: boolean
+  clearOptions?: ClearProgressOptions
+  clearRequestedAt?: number
+  clearOperationId?: string
+}
+
+export class RemotePlaintextError extends Error {
+  readonly code = 'REMOTE_PLAINTEXT_REJECTED'
+  readonly sha?: string
+  readonly summary?: string
+  constructor(details?: { sha?: string; summary?: string }) {
+    super('远端同步文件为未加密明文，已拒绝自动合并以防篡改；如确需迁移历史明文进度，请手动确认迁移')
+    this.name = 'RemotePlaintextError'
+    this.sha = details?.sha
+    this.summary = details?.summary
+  }
+}
+
+export class GitHubSyncError extends Error {
+  readonly status?: number
+  readonly retryable: boolean
+  readonly retryAfterMs?: number
+
+  constructor(message: string, opts: { status?: number; retryable: boolean; retryAfterMs?: number }) {
+    super(message)
+    this.name = 'GitHubSyncError'
+    this.status = opts.status
+    this.retryable = opts.retryable
+    this.retryAfterMs = opts.retryAfterMs
+  }
+}
+
+function formatDroppedSanitizeSummary(report: Omit<SanitizeReport, 'progress'>): string {
+  const parts: string[] = []
+  if (report.droppedSettledRuns > 0) parts.push(`已交卷 ${report.droppedSettledRuns} 轮`)
+  if (report.droppedActiveRuns > 0) parts.push(`进行中 ${report.droppedActiveRuns} 轮`)
+  if (report.droppedNotes > 0) parts.push(`笔记 ${report.droppedNotes} 条`)
+  if (report.droppedStarred > 0) parts.push(`收藏 ${report.droppedStarred} 条`)
+  if (report.droppedDeletedIds > 0) parts.push(`删除标记 ${report.droppedDeletedIds} 条`)
+  if (report.droppedRestoredIds > 0) parts.push(`恢复标记 ${report.droppedRestoredIds} 条`)
+  return parts.join('、') || '未知异常字段'
+}
+
+export class RemoteDroppedRecordsError extends GitHubSyncError {
+  readonly code = 'REMOTE_DROPPED_RECORDS_BLOCKED'
+  readonly sha?: string
+  readonly droppedTotal: number
+  readonly summary: string
+  readonly report: Omit<SanitizeReport, 'progress'>
+
+  constructor(details: { sha?: string; report: SanitizeReport | Omit<SanitizeReport, 'progress'> }) {
+    const cleanReport: Omit<SanitizeReport, 'progress'> = {
+      droppedActiveRuns: details.report.droppedActiveRuns,
+      droppedSettledRuns: details.report.droppedSettledRuns,
+      droppedNotes: details.report.droppedNotes,
+      droppedDeletedIds: details.report.droppedDeletedIds,
+      droppedRestoredIds: details.report.droppedRestoredIds,
+      droppedStarred: details.report.droppedStarred,
+    }
+    const droppedTotal = countDroppedSanitizeEntries(cleanReport)
+    const summary = formatDroppedSanitizeSummary(cleanReport)
+    super(
+      `远端加密进度包含 ${droppedTotal} 条异常或当前版本无法识别的记录（${summary}），已中止同步以防静默丢弃并覆写远端；请先更新应用，或在 GitHub 仓库检查远端文件后重试`,
+      { retryable: false },
+    )
+    this.name = 'RemoteDroppedRecordsError'
+    this.sha = details.sha
+    this.droppedTotal = droppedTotal
+    this.summary = summary
+    this.report = cleanReport
+  }
+}
+
+/**
+ * Classifies whether a sync failure is transient (offline/network/rate-limit/5xx/409)
+ * and eligible for automatic backoff retry, versus permanent (auth/passphrase/plaintext/config).
+ */
+const PERMANENT_CRYPTO_ERROR_PATTERN =
+  /口令|密文|加密参数|加密数据|数据格式损坏|安全限制|安全上限|上传上限|不支持 Web Crypto|不支持 Gzip|密钥派生迭代次数/
+
+export function isRetryableSyncError(err: unknown): boolean {
+  if (err instanceof RemotePlaintextError) return false
+  if (err instanceof GitHubSyncError) return err.retryable
+  if (err instanceof TypeError) return true
+  if (err instanceof Error && err.name === 'AbortError') return true
+  if (err instanceof Error && PERMANENT_CRYPTO_ERROR_PATTERN.test(err.message)) {
+    return false
+  }
+  // Treat unknown local/runtime errors as retryable so they never trip permanent cloud circuit breaker
+  return true
+}
+
+export function getSyncRetryAfterMs(err: unknown): number | undefined {
+  if (err instanceof GitHubSyncError && typeof err.retryAfterMs === 'number') {
+    return err.retryAfterMs
+  }
+  return undefined
+}
+
+export function isMissingSha422Conflict(errorText?: string): boolean {
+  if (!errorText) return false
+  return /\bsha\b|wasn't supplied|already exists|does not match/i.test(errorText)
+}
+
+export function parseRetryAfterMs(headers?: Headers | null): number | undefined {
+  if (!headers || typeof headers.get !== 'function') return undefined
+  const retryAfter = headers.get('retry-after')
+  if (retryAfter) {
+    const secs = Number(retryAfter.trim())
+    if (Number.isFinite(secs) && secs >= 0) {
+      return Math.min(300_000, Math.round(secs * 1000))
+    }
+    const targetMs = Date.parse(retryAfter)
+    if (Number.isFinite(targetMs)) {
+      return Math.min(300_000, Math.max(0, targetMs - Date.now()))
+    }
+  }
+  const reset = headers.get('x-ratelimit-reset')
+  if (reset && headers.get('x-ratelimit-remaining') === '0') {
+    const resetSec = Number(reset.trim())
+    if (Number.isFinite(resetSec) && resetSec > 0) {
+      const delta = resetSec * 1000 - Date.now()
+      if (delta > 0) return Math.min(300_000, delta)
+    }
+  }
+  return undefined
+}
+
+export function createGitHubHttpError(
+  status: number,
+  detail?: string,
+  rateLimitRemaining?: string | null,
+  retryAfterMs?: number,
+  explicitRetryAfter = false,
+): GitHubSyncError {
+  if (status === 401) {
+    return new GitHubSyncError('Token 无效或已过期，请检查 GitHub Fine-grained PAT（HTTP 401）', {
+      status,
+      retryable: false,
+    })
+  }
+  if (status === 403) {
+    const isRateLimit =
+      rateLimitRemaining === '0' ||
+      explicitRetryAfter ||
+      Boolean(detail && /rate\s*limit|abuse\s*detection/i.test(detail))
+    if (isRateLimit) {
+      return new GitHubSyncError('GitHub API 触发频率限制，稍后将自动重试（HTTP 403）', {
+        status,
+        retryable: true,
+        retryAfterMs,
+      })
+    }
+    return new GitHubSyncError('权限不足：请确认 Token 已授予该仓库 Contents 的 Read and write 权限（HTTP 403）', {
+      status,
+      retryable: false,
+    })
+  }
+  if (status === 404) {
+    return new GitHubSyncError('未找到目标仓库或分支，请确认仓库名、分支名及 Token 授权范围（HTTP 404）', {
+      status,
+      retryable: false,
+    })
+  }
+  if (status === 409) {
+    return new GitHubSyncError('远端同步冲突，请重试（HTTP 409）', {
+      status,
+      retryable: true,
+    })
+  }
+  if (status === 429) {
+    return new GitHubSyncError('GitHub API 请求过于频繁，稍后将自动重试（HTTP 429）', {
+      status,
+      retryable: true,
+      retryAfterMs,
+    })
+  }
+  return new GitHubSyncError(`GitHub API 请求失败（HTTP ${status}）${detail ? `：${detail}` : ''}`, {
+    status,
+    retryable: status >= 500,
+    retryAfterMs,
+  })
+}

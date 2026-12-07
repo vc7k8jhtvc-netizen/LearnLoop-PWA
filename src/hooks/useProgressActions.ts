@@ -9,6 +9,7 @@ import {
 } from './progress/shared'
 import { usePracticeRunActions } from './progress/usePracticeRunActions'
 import { useProgressMaintenanceActions } from './progress/useProgressMaintenanceActions'
+import { useStarActions } from './progress/useStarActions'
 import { useSubjectiveReviewActions } from './progress/useSubjectiveReviewActions'
 
 export {
@@ -23,10 +24,14 @@ export {
 
 /**
  * Encapsulates all user practice/progress mutation handlers by composing focused
- * practice-run, subjective-review, and maintenance action hooks.
+ * practice-run, starring, subjective-review, and maintenance action hooks.
  */
 export function useProgressActions(options: UseProgressActionsOptions) {
   const practiceRunActions = usePracticeRunActions(options)
+  const starActions = useStarActions({
+    commitProgress: options.commitProgress,
+    notify: options.notify,
+  })
   const subjectiveReviewActions = useSubjectiveReviewActions({
     packsRef: options.packsRef,
     commitProgress: options.commitProgress,
@@ -42,6 +47,7 @@ export function useProgressActions(options: UseProgressActionsOptions) {
 
   return {
     ...practiceRunActions,
+    ...starActions,
     ...subjectiveReviewActions,
     ...maintenanceActions,
   }

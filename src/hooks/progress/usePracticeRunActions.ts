@@ -6,9 +6,17 @@ import {
   formatSkippedQuestionsNotice,
   normalizeSubtitleQuestionCount,
 } from '../../lib/runBuilder'
-import { isMultiSelectQuestionType, normalizeOptionIds } from '../../lib/scoring'
 import { shuffleQuestionsPreservingCases, shuffleWithSeed } from '../../lib/shuffle'
 import type { ActiveRun, DraftItem, QuestionType } from '../../types'
+import {
+  applyChangeIndex,
+  applyChangeTextAnswer,
+  applyDraftPatch,
+  applyToggleExclude,
+  applyToggleFlag,
+  applyToggleOption,
+  applyUpdateRunTimer,
+} from './activeRunMutations'
 import {
   type OptionTap,
   type UseProgressActionsOptions,
@@ -20,7 +28,7 @@ import {
 /**
  * Practice session lifecycle and active-run interaction handlers: starting runs,
  * draft updates, option selection/exclusion, navigation, flags, timer updates,
- * question/table starring, text answers, and submission.
+ * text answers, and submission.
  */
 export function usePracticeRunActions({
   currentSubjectCode,
@@ -124,119 +132,7 @@ export function usePracticeRunActions({
   const handleUpdateDraft = useCallback(
     (runId: string, questionId: number, patch: Partial<DraftItem>) => {
       const now = Date.now()
-      commitProgress((prev) => {
-        const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (!existingRun) {
-          // Preserve debounced note edits if the run was just settled remotely during editing
-          const settledTarget = getOwnRecord(prev.settledRuns, runId)
-          if (settledTarget && patch.note !== undefined) {
-            const pack = packsRef.current[settledTarget.subjectCode]
-            const q = pack?.questions.find((item) => item.id === questionId)
-            const cid = q?.canonicalId ?? questionId
-            const settledItem = settledTarget.items.find((item) => item.questionId === questionId)
-            if (!settledItem) return prev
-            const editedAt = Math.max(
-              now,
-              (prev.questionNotes[String(cid)]?.updatedAt ?? 0) + 1,
-              (settledItem.reviewNoteUpdatedAt ?? 0) + 1,
-            )
-            return {
-              ...prev,
-              updatedAt: Math.max(prev.updatedAt, editedAt),
-              questionNotes: {
-                ...prev.questionNotes,
-                [String(cid)]: { canonicalId: cid, text: patch.note, updatedAt: editedAt },
-              },
-              settledRuns: {
-                ...prev.settledRuns,
-                [runId]: {
-                  ...settledTarget,
-                  updatedAt: Math.max(settledTarget.updatedAt, editedAt),
-                  items: settledTarget.items.map((it) =>
-                    it.questionId === questionId
-                      ? {
-                          ...it,
-                          reviewNote: patch.note!,
-                          reviewNoteUpdatedAt: editedAt,
-                        }
-                      : it,
-                  ),
-                },
-              },
-            }
-          }
-          return prev
-        }
-        const oldDraft = existingRun.drafts[questionId] ?? {
-          selected: [],
-          excluded: [],
-          note: '',
-          updatedAt: 0,
-        }
-        const answerChanged =
-          patch.selected !== undefined ||
-          patch.excluded !== undefined ||
-          patch.flagged !== undefined ||
-          patch.textAnswer !== undefined ||
-          patch.rubricScores !== undefined ||
-          patch.manualScoreOverride !== undefined ||
-          patch.gradingStatus !== undefined ||
-          patch.aiComment !== undefined
-        const isNoopEmptyNote = patch.note === '' && !oldDraft.note
-        const effectiveNoteChanged = patch.note !== undefined && patch.note !== oldDraft.note && !isNoopEmptyNote
-        if (!answerChanged && patch.revealed === undefined && patch.note !== undefined && !effectiveNoteChanged) {
-          return prev
-        }
-        const textAnswerTs =
-          patch.textAnswer !== undefined
-            ? Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
-            : oldDraft.textAnswerUpdatedAt
-        const draftUpdatedAt = answerChanged
-          ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0)
-          : oldDraft.updatedAt
-        const nextDraft: DraftItem = {
-          ...oldDraft,
-          ...patch,
-          ...(textAnswerTs !== undefined && (patch.textAnswer !== undefined || oldDraft.textAnswer !== undefined)
-            ? { textAnswerUpdatedAt: textAnswerTs }
-            : {}),
-          noteUpdatedAt: effectiveNoteChanged ? now : oldDraft.noteUpdatedAt,
-          updatedAt: draftUpdatedAt,
-        }
-        const nextNotes = { ...prev.questionNotes }
-        let editedAt = Math.max(now, draftUpdatedAt)
-        if (effectiveNoteChanged) {
-          const pack = packsRef.current[existingRun.subjectCode]
-          const q = pack?.questions.find((item) => item.id === questionId)
-          const cid = q?.canonicalId ?? questionId
-          editedAt = Math.max(
-            editedAt,
-            (oldDraft.noteUpdatedAt ?? oldDraft.updatedAt) + 1,
-            (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
-          )
-          nextDraft.noteUpdatedAt = editedAt
-          nextNotes[String(cid)] = { canonicalId: cid, text: patch.note!, updatedAt: editedAt }
-        }
-        const nextActiveRuns = {
-          ...prev.activeRuns,
-          [runId]: {
-            ...existingRun,
-            currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-            updatedAt: Math.max(existingRun.updatedAt, editedAt),
-            drafts: {
-              ...existingRun.drafts,
-              [questionId]: nextDraft,
-            },
-          },
-        }
-        return {
-          ...prev,
-          schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
-          updatedAt: Math.max(prev.updatedAt, editedAt),
-          questionNotes: nextNotes,
-          activeRuns: nextActiveRuns,
-        }
-      })
+      commitProgress((prev) => applyDraftPatch(prev, packsRef.current, runId, questionId, patch, now))
     },
     [commitProgress, packsRef],
   )
@@ -247,49 +143,9 @@ export function usePracticeRunActions({
       const now = Date.now()
       let tap: OptionTap | undefined
       commitProgress((prev) => {
-        const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (!existingRun) return prev
-        const oldDraft = existingRun.drafts[questionId] ?? {
-          selected: [],
-          excluded: [],
-          note: '',
-          updatedAt: 0,
-        }
-        if (existingRun.mode === 'study' && oldDraft.revealed) return prev
-        const nextExcluded = oldDraft.excluded.filter((id) => id !== optionId)
-        const nextSelected = !isMultiSelectQuestionType(questionType)
-          ? oldDraft.selected.includes(optionId)
-            ? []
-            : [optionId]
-          : oldDraft.selected.includes(optionId)
-            ? oldDraft.selected.filter((id) => id !== optionId)
-            : normalizeOptionIds([...oldDraft.selected, optionId])
-        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
-        const resultingDraft = { selected: nextSelected, excluded: nextExcluded, updatedAt }
-        tap = {
-          previousSelected: oldDraft.selected,
-          wasExcluded: oldDraft.excluded.includes(optionId),
-          resultingDraft,
-        }
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, updatedAt),
-          activeRuns: {
-            ...prev.activeRuns,
-            [runId]: {
-              ...existingRun,
-              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-              updatedAt: Math.max(existingRun.updatedAt, updatedAt),
-              drafts: {
-                ...existingRun.drafts,
-                [questionId]: {
-                  ...oldDraft,
-                  ...resultingDraft,
-                },
-              },
-            },
-          },
-        }
+        const res = applyToggleOption(prev, runId, questionId, questionType, optionId, now)
+        tap = res.tap
+        return res.next
       })
       return tap
     },
@@ -299,55 +155,7 @@ export function usePracticeRunActions({
   const handleToggleExclude = useCallback(
     (runId: string, questionId: number, optionId: string, tap?: OptionTap) => {
       const now = Date.now()
-      commitProgress((prev) => {
-        const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (!existingRun) return prev
-        const oldDraft = existingRun.drafts[questionId] ?? {
-          selected: [],
-          excluded: [],
-          note: '',
-          updatedAt: 0,
-        }
-        if (existingRun.mode === 'study' && oldDraft.revealed) return prev
-
-        const shouldExclude = tap ? !tap.wasExcluded : !oldDraft.excluded.includes(optionId)
-        const nextExcluded = shouldExclude
-          ? normalizeOptionIds([...oldDraft.excluded, optionId])
-          : oldDraft.excluded.filter((id) => id !== optionId)
-        const untouchedSinceTap =
-          tap &&
-          oldDraft.updatedAt === tap.resultingDraft.updatedAt &&
-          oldDraft.selected.length === tap.resultingDraft.selected.length &&
-          oldDraft.excluded.length === tap.resultingDraft.excluded.length &&
-          oldDraft.selected.every((id) => tap.resultingDraft.selected.includes(id)) &&
-          oldDraft.excluded.every((id) => tap.resultingDraft.excluded.includes(id))
-        const nextSelected = (untouchedSinceTap ? tap.previousSelected : oldDraft.selected).filter(
-          (id) => !nextExcluded.includes(id),
-        )
-        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
-
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, updatedAt),
-          activeRuns: {
-            ...prev.activeRuns,
-            [runId]: {
-              ...existingRun,
-              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-              updatedAt: Math.max(existingRun.updatedAt, updatedAt),
-              drafts: {
-                ...existingRun.drafts,
-                [questionId]: {
-                  ...oldDraft,
-                  selected: nextSelected,
-                  excluded: nextExcluded,
-                  updatedAt,
-                },
-              },
-            },
-          },
-        }
-      })
+      commitProgress((prev) => applyToggleExclude(prev, runId, questionId, optionId, now, tap))
     },
     [commitProgress],
   )
@@ -355,31 +163,7 @@ export function usePracticeRunActions({
   const handleChangeIndex = useCallback(
     (runId: string, index: number) => {
       const now = Date.now()
-      commitProgress((prev) => {
-        const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (
-          !existingRun ||
-          !Number.isInteger(index) ||
-          !existingRun.questionIds[index] ||
-          existingRun.currentIndex === index
-        ) {
-          return prev
-        }
-        const currentIndexUpdatedAt = Math.max(now, (existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt) + 1)
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, currentIndexUpdatedAt),
-          activeRuns: {
-            ...prev.activeRuns,
-            [runId]: {
-              ...existingRun,
-              currentIndex: index,
-              currentIndexUpdatedAt,
-              updatedAt: Math.max(existingRun.updatedAt, currentIndexUpdatedAt),
-            },
-          },
-        }
-      })
+      commitProgress((prev) => applyChangeIndex(prev, runId, index, now))
     },
     [commitProgress],
   )
@@ -387,42 +171,7 @@ export function usePracticeRunActions({
   const handleToggleFlag = useCallback(
     (runId: string, questionId: number) => {
       const now = Date.now()
-      commitProgress((prev) => {
-        const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (!existingRun) return prev
-        const oldDraft = existingRun.drafts[questionId] ?? {
-          selected: [],
-          excluded: [],
-          note: '',
-          updatedAt: 0,
-        }
-        const nextFlagged = !oldDraft.flagged
-        const { flagged: _oldFlagged, ...restDraft } = oldDraft
-        const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
-        const nextDraft: DraftItem = {
-          ...restDraft,
-          selected: [...oldDraft.selected],
-          excluded: [...oldDraft.excluded],
-          ...(nextFlagged ? { flagged: true } : {}),
-          updatedAt,
-        }
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, updatedAt),
-          activeRuns: {
-            ...prev.activeRuns,
-            [runId]: {
-              ...existingRun,
-              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-              updatedAt: Math.max(existingRun.updatedAt, updatedAt),
-              drafts: {
-                ...existingRun.drafts,
-                [questionId]: nextDraft,
-              },
-            },
-          },
-        }
-      })
+      commitProgress((prev) => applyToggleFlag(prev, runId, questionId, now))
     },
     [commitProgress],
   )
@@ -430,89 +179,9 @@ export function usePracticeRunActions({
   const handleUpdateRunTimer = useCallback(
     (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => {
       const now = Date.now()
-      commitProgress((prev) => {
-        const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (!existingRun) return prev
-        const nextElapsed =
-          patch.elapsedMs !== undefined && Number.isFinite(patch.elapsedMs) && patch.elapsedMs >= 0
-            ? Math.max(existingRun.elapsedMs ?? 0, Math.round(patch.elapsedMs))
-            : existingRun.elapsedMs
-        const nextLimit =
-          patch.timerLimitSec !== undefined && Number.isFinite(patch.timerLimitSec) && patch.timerLimitSec >= 0
-            ? patch.timerLimitSec > 0
-              ? patch.timerLimitSec
-              : undefined
-            : existingRun.timerLimitSec
-        if (nextElapsed === existingRun.elapsedMs && nextLimit === existingRun.timerLimitSec) {
-          return prev
-        }
-        const limitChanged = nextLimit !== existingRun.timerLimitSec
-        const updatedAt = limitChanged ? Math.max(now, existingRun.updatedAt + 1) : Math.max(now, existingRun.updatedAt)
-        const { timerLimitSec: _oldTimerLimitSec, ...restRun } = existingRun
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, updatedAt),
-          activeRuns: {
-            ...prev.activeRuns,
-            [runId]: {
-              ...restRun,
-              currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-              ...(nextElapsed !== undefined && nextElapsed > 0 ? { elapsedMs: nextElapsed } : {}),
-              ...(nextLimit !== undefined && nextLimit > 0 ? { timerLimitSec: nextLimit } : {}),
-              updatedAt,
-            },
-          },
-        }
-      })
+      commitProgress((prev) => applyUpdateRunTimer(prev, runId, patch, now))
     },
     [commitProgress],
-  )
-
-  const handleToggleStar = useCallback(
-    (canonicalId: number) => {
-      const now = Date.now()
-      let nextStarred = true
-      commitProgress((prev) => {
-        const key = String(canonicalId)
-        const current = getOwnRecord(prev.starredQuestions, key)
-        const editedAt = Math.max(now, (current?.updatedAt ?? 0) + 1)
-        nextStarred = !current?.starred
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, editedAt),
-          starredQuestions: {
-            ...(prev.starredQuestions ?? {}),
-            [key]: { canonicalId, starred: nextStarred, updatedAt: editedAt },
-          },
-        }
-      })
-      notify(nextStarred ? '已收藏到题库收藏夹' : '已取消收藏', 'info')
-    },
-    [commitProgress, notify],
-  )
-
-  const handleToggleStarTable = useCallback(
-    (tableId: string) => {
-      const trimmed = tableId.trim()
-      if (!trimmed) return
-      const now = Date.now()
-      let nextStarred = true
-      commitProgress((prev) => {
-        const current = getOwnRecord(prev.starredTables, trimmed)
-        const editedAt = Math.max(now, (current?.updatedAt ?? 0) + 1)
-        nextStarred = !current?.starred
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, editedAt),
-          starredTables: {
-            ...(prev.starredTables ?? {}),
-            [trimmed]: { tableId: trimmed, starred: nextStarred, updatedAt: editedAt },
-          },
-        }
-      })
-      notify(nextStarred ? '已收藏规范条文表' : '已取消收藏规范条文表', 'info')
-    },
-    [commitProgress, notify],
   )
 
   const handleSubmitRun = useCallback(
@@ -569,43 +238,7 @@ export function usePracticeRunActions({
   const handleChangeTextAnswer = useCallback(
     (runId: string, questionId: number, textAnswer: string) => {
       const now = Date.now()
-      commitProgress((prev) => {
-        const existingRun = getOwnRecord(prev.activeRuns, runId)
-        if (!existingRun) return prev
-        const oldDraft = existingRun.drafts[questionId] ?? {
-          selected: [],
-          excluded: [],
-          note: '',
-          updatedAt: 0,
-        }
-        if (existingRun.mode === 'study' && oldDraft.revealed) return prev
-        if ((oldDraft.textAnswer ?? '') === textAnswer) return prev
-        const textAnswerUpdatedAt = Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
-        const updatedAt = Math.max(textAnswerUpdatedAt, oldDraft.updatedAt + 1)
-        const nextActiveRuns = {
-          ...prev.activeRuns,
-          [runId]: {
-            ...existingRun,
-            currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-            updatedAt: Math.max(existingRun.updatedAt, updatedAt),
-            drafts: {
-              ...existingRun.drafts,
-              [questionId]: {
-                ...oldDraft,
-                textAnswer,
-                textAnswerUpdatedAt,
-                updatedAt,
-              },
-            },
-          },
-        }
-        return {
-          ...prev,
-          schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
-          updatedAt: Math.max(prev.updatedAt, updatedAt),
-          activeRuns: nextActiveRuns,
-        }
-      })
+      commitProgress((prev) => applyChangeTextAnswer(prev, runId, questionId, textAnswer, now))
     },
     [commitProgress],
   )
@@ -618,8 +251,6 @@ export function usePracticeRunActions({
     handleChangeIndex,
     handleToggleFlag,
     handleUpdateRunTimer,
-    handleToggleStar,
-    handleToggleStarTable,
     handleSubmitRun,
     handleChangeTextAnswer,
   }

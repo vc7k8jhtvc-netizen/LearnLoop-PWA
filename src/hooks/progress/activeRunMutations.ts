@@ -1,0 +1,372 @@
+import { isMultiSelectQuestionType, normalizeOptionIds } from '../../lib/scoring'
+import type { DraftItem, QuestionType, SubjectPack, SyncableProgress } from '../../types'
+import { type OptionTap, getOwnRecord, resolveSchemaVersion } from './shared'
+
+const EMPTY_DRAFT: DraftItem = {
+  selected: [],
+  excluded: [],
+  note: '',
+  updatedAt: 0,
+}
+
+export function applyDraftPatch(
+  prev: SyncableProgress,
+  packs: Readonly<Record<string, SubjectPack>>,
+  runId: string,
+  questionId: number,
+  patch: Partial<DraftItem>,
+  now: number,
+): SyncableProgress {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (!existingRun) {
+    // Preserve debounced note edits if the run was just settled remotely during editing
+    const settledTarget = getOwnRecord(prev.settledRuns, runId)
+    if (settledTarget && patch.note !== undefined) {
+      const pack = packs[settledTarget.subjectCode]
+      const q = pack?.questions.find((item) => item.id === questionId)
+      const cid = q?.canonicalId ?? questionId
+      const settledItem = settledTarget.items.find((item) => item.questionId === questionId)
+      if (!settledItem) return prev
+      const editedAt = Math.max(
+        now,
+        (prev.questionNotes[String(cid)]?.updatedAt ?? 0) + 1,
+        (settledItem.reviewNoteUpdatedAt ?? 0) + 1,
+      )
+      return {
+        ...prev,
+        updatedAt: Math.max(prev.updatedAt, editedAt),
+        questionNotes: {
+          ...prev.questionNotes,
+          [String(cid)]: { canonicalId: cid, text: patch.note, updatedAt: editedAt },
+        },
+        settledRuns: {
+          ...prev.settledRuns,
+          [runId]: {
+            ...settledTarget,
+            updatedAt: Math.max(settledTarget.updatedAt, editedAt),
+            items: settledTarget.items.map((it) =>
+              it.questionId === questionId
+                ? {
+                    ...it,
+                    reviewNote: patch.note!,
+                    reviewNoteUpdatedAt: editedAt,
+                  }
+                : it,
+            ),
+          },
+        },
+      }
+    }
+    return prev
+  }
+
+  const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
+  const answerChanged =
+    patch.selected !== undefined ||
+    patch.excluded !== undefined ||
+    patch.flagged !== undefined ||
+    patch.textAnswer !== undefined ||
+    patch.rubricScores !== undefined ||
+    patch.manualScoreOverride !== undefined ||
+    patch.gradingStatus !== undefined ||
+    patch.aiComment !== undefined
+  const isNoopEmptyNote = patch.note === '' && !oldDraft.note
+  const effectiveNoteChanged = patch.note !== undefined && patch.note !== oldDraft.note && !isNoopEmptyNote
+  if (!answerChanged && patch.revealed === undefined && patch.note !== undefined && !effectiveNoteChanged) {
+    return prev
+  }
+  const textAnswerTs =
+    patch.textAnswer !== undefined
+      ? Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
+      : oldDraft.textAnswerUpdatedAt
+  const draftUpdatedAt = answerChanged ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0) : oldDraft.updatedAt
+  const nextDraft: DraftItem = {
+    ...oldDraft,
+    ...patch,
+    ...(textAnswerTs !== undefined && (patch.textAnswer !== undefined || oldDraft.textAnswer !== undefined)
+      ? { textAnswerUpdatedAt: textAnswerTs }
+      : {}),
+    noteUpdatedAt: effectiveNoteChanged ? now : oldDraft.noteUpdatedAt,
+    updatedAt: draftUpdatedAt,
+  }
+  const nextNotes = { ...prev.questionNotes }
+  let editedAt = Math.max(now, draftUpdatedAt)
+  if (effectiveNoteChanged) {
+    const pack = packs[existingRun.subjectCode]
+    const q = pack?.questions.find((item) => item.id === questionId)
+    const cid = q?.canonicalId ?? questionId
+    editedAt = Math.max(
+      editedAt,
+      (oldDraft.noteUpdatedAt ?? oldDraft.updatedAt) + 1,
+      (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
+    )
+    nextDraft.noteUpdatedAt = editedAt
+    nextNotes[String(cid)] = { canonicalId: cid, text: patch.note!, updatedAt: editedAt }
+  }
+  const nextActiveRuns = {
+    ...prev.activeRuns,
+    [runId]: {
+      ...existingRun,
+      currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+      updatedAt: Math.max(existingRun.updatedAt, editedAt),
+      drafts: {
+        ...existingRun.drafts,
+        [questionId]: nextDraft,
+      },
+    },
+  }
+  return {
+    ...prev,
+    schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
+    updatedAt: Math.max(prev.updatedAt, editedAt),
+    questionNotes: nextNotes,
+    activeRuns: nextActiveRuns,
+  }
+}
+
+export function applyToggleOption(
+  prev: SyncableProgress,
+  runId: string,
+  questionId: number,
+  questionType: QuestionType,
+  optionId: string,
+  now: number,
+): { next: SyncableProgress; tap?: OptionTap } {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (!existingRun) return { next: prev }
+  const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
+  if (existingRun.mode === 'study' && oldDraft.revealed) return { next: prev }
+
+  const nextExcluded = oldDraft.excluded.filter((id) => id !== optionId)
+  const nextSelected = !isMultiSelectQuestionType(questionType)
+    ? oldDraft.selected.includes(optionId)
+      ? []
+      : [optionId]
+    : oldDraft.selected.includes(optionId)
+      ? oldDraft.selected.filter((id) => id !== optionId)
+      : normalizeOptionIds([...oldDraft.selected, optionId])
+  const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+  const resultingDraft = { selected: nextSelected, excluded: nextExcluded, updatedAt }
+  const tap: OptionTap = {
+    previousSelected: oldDraft.selected,
+    wasExcluded: oldDraft.excluded.includes(optionId),
+    resultingDraft,
+  }
+
+  return {
+    tap,
+    next: {
+      ...prev,
+      updatedAt: Math.max(prev.updatedAt, updatedAt),
+      activeRuns: {
+        ...prev.activeRuns,
+        [runId]: {
+          ...existingRun,
+          currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+          updatedAt: Math.max(existingRun.updatedAt, updatedAt),
+          drafts: {
+            ...existingRun.drafts,
+            [questionId]: {
+              ...oldDraft,
+              ...resultingDraft,
+            },
+          },
+        },
+      },
+    },
+  }
+}
+
+export function applyToggleExclude(
+  prev: SyncableProgress,
+  runId: string,
+  questionId: number,
+  optionId: string,
+  now: number,
+  tap?: OptionTap,
+): SyncableProgress {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (!existingRun) return prev
+  const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
+  if (existingRun.mode === 'study' && oldDraft.revealed) return prev
+
+  const shouldExclude = tap ? !tap.wasExcluded : !oldDraft.excluded.includes(optionId)
+  const nextExcluded = shouldExclude
+    ? normalizeOptionIds([...oldDraft.excluded, optionId])
+    : oldDraft.excluded.filter((id) => id !== optionId)
+  const untouchedSinceTap =
+    tap &&
+    oldDraft.updatedAt === tap.resultingDraft.updatedAt &&
+    oldDraft.selected.length === tap.resultingDraft.selected.length &&
+    oldDraft.excluded.length === tap.resultingDraft.excluded.length &&
+    oldDraft.selected.every((id) => tap.resultingDraft.selected.includes(id)) &&
+    oldDraft.excluded.every((id) => tap.resultingDraft.excluded.includes(id))
+  const nextSelected = (untouchedSinceTap ? tap.previousSelected : oldDraft.selected).filter(
+    (id) => !nextExcluded.includes(id),
+  )
+  const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+
+  return {
+    ...prev,
+    updatedAt: Math.max(prev.updatedAt, updatedAt),
+    activeRuns: {
+      ...prev.activeRuns,
+      [runId]: {
+        ...existingRun,
+        currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+        updatedAt: Math.max(existingRun.updatedAt, updatedAt),
+        drafts: {
+          ...existingRun.drafts,
+          [questionId]: {
+            ...oldDraft,
+            selected: nextSelected,
+            excluded: nextExcluded,
+            updatedAt,
+          },
+        },
+      },
+    },
+  }
+}
+
+export function applyChangeIndex(prev: SyncableProgress, runId: string, index: number, now: number): SyncableProgress {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (
+    !existingRun ||
+    !Number.isInteger(index) ||
+    !existingRun.questionIds[index] ||
+    existingRun.currentIndex === index
+  ) {
+    return prev
+  }
+  const currentIndexUpdatedAt = Math.max(now, (existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt) + 1)
+  return {
+    ...prev,
+    updatedAt: Math.max(prev.updatedAt, currentIndexUpdatedAt),
+    activeRuns: {
+      ...prev.activeRuns,
+      [runId]: {
+        ...existingRun,
+        currentIndex: index,
+        currentIndexUpdatedAt,
+        updatedAt: Math.max(existingRun.updatedAt, currentIndexUpdatedAt),
+      },
+    },
+  }
+}
+
+export function applyToggleFlag(
+  prev: SyncableProgress,
+  runId: string,
+  questionId: number,
+  now: number,
+): SyncableProgress {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (!existingRun) return prev
+  const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
+  const nextFlagged = !oldDraft.flagged
+  const { flagged: _oldFlagged, ...restDraft } = oldDraft
+  const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+  const nextDraft: DraftItem = {
+    ...restDraft,
+    selected: [...oldDraft.selected],
+    excluded: [...oldDraft.excluded],
+    ...(nextFlagged ? { flagged: true } : {}),
+    updatedAt,
+  }
+  return {
+    ...prev,
+    updatedAt: Math.max(prev.updatedAt, updatedAt),
+    activeRuns: {
+      ...prev.activeRuns,
+      [runId]: {
+        ...existingRun,
+        currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+        updatedAt: Math.max(existingRun.updatedAt, updatedAt),
+        drafts: {
+          ...existingRun.drafts,
+          [questionId]: nextDraft,
+        },
+      },
+    },
+  }
+}
+
+export function applyUpdateRunTimer(
+  prev: SyncableProgress,
+  runId: string,
+  patch: { elapsedMs?: number; timerLimitSec?: number },
+  now: number,
+): SyncableProgress {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (!existingRun) return prev
+  const nextElapsed =
+    patch.elapsedMs !== undefined && Number.isFinite(patch.elapsedMs) && patch.elapsedMs >= 0
+      ? Math.max(existingRun.elapsedMs ?? 0, Math.round(patch.elapsedMs))
+      : existingRun.elapsedMs
+  const nextLimit =
+    patch.timerLimitSec !== undefined && Number.isFinite(patch.timerLimitSec) && patch.timerLimitSec >= 0
+      ? patch.timerLimitSec > 0
+        ? patch.timerLimitSec
+        : undefined
+      : existingRun.timerLimitSec
+  if (nextElapsed === existingRun.elapsedMs && nextLimit === existingRun.timerLimitSec) {
+    return prev
+  }
+  const limitChanged = nextLimit !== existingRun.timerLimitSec
+  const updatedAt = limitChanged ? Math.max(now, existingRun.updatedAt + 1) : Math.max(now, existingRun.updatedAt)
+  const { timerLimitSec: _oldTimerLimitSec, ...restRun } = existingRun
+  return {
+    ...prev,
+    updatedAt: Math.max(prev.updatedAt, updatedAt),
+    activeRuns: {
+      ...prev.activeRuns,
+      [runId]: {
+        ...restRun,
+        currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+        ...(nextElapsed !== undefined && nextElapsed > 0 ? { elapsedMs: nextElapsed } : {}),
+        ...(nextLimit !== undefined && nextLimit > 0 ? { timerLimitSec: nextLimit } : {}),
+        updatedAt,
+      },
+    },
+  }
+}
+
+export function applyChangeTextAnswer(
+  prev: SyncableProgress,
+  runId: string,
+  questionId: number,
+  textAnswer: string,
+  now: number,
+): SyncableProgress {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (!existingRun) return prev
+  const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
+  if (existingRun.mode === 'study' && oldDraft.revealed) return prev
+  if ((oldDraft.textAnswer ?? '') === textAnswer) return prev
+  const textAnswerUpdatedAt = Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
+  const updatedAt = Math.max(textAnswerUpdatedAt, oldDraft.updatedAt + 1)
+  const nextActiveRuns = {
+    ...prev.activeRuns,
+    [runId]: {
+      ...existingRun,
+      currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+      updatedAt: Math.max(existingRun.updatedAt, updatedAt),
+      drafts: {
+        ...existingRun.drafts,
+        [questionId]: {
+          ...oldDraft,
+          textAnswer,
+          textAnswerUpdatedAt,
+          updatedAt,
+        },
+      },
+    },
+  }
+  return {
+    ...prev,
+    schemaVersion: resolveSchemaVersion(prev.schemaVersion, nextActiveRuns, prev.settledRuns),
+    updatedAt: Math.max(prev.updatedAt, updatedAt),
+    activeRuns: nextActiveRuns,
+  }
+}

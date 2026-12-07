@@ -3,7 +3,8 @@ import { useFocusTrap } from '../hooks/useFocusTrap'
 import { countMaskableLectureTableBlock } from '../lib/tableMask'
 import { loadSubjectLecturePack } from '../lib/lecturePackLoader'
 import { clearPackCache } from '../lib/packLoader'
-import { tokenizeSearchQuery, type LectureSearchScope } from '../lib/search'
+import { tokenizeSearchQuery } from '../lib/search/common'
+import type { LectureSearchScope } from '../lib/search/lectureSearch'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
