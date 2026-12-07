@@ -9,6 +9,7 @@ import type {
   SettledItem,
   SettledRun,
   StarredQuestionRecord,
+  StarredTableRecord,
   SyncableProgress,
 } from '../types'
 import {
@@ -191,6 +192,12 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     if (star) starredQuestions[key] = { ...star }
   }
   const hasStarred = Object.keys(starredQuestions).length > 0
+  const starredTables: Record<string, StarredTableRecord> = {}
+  for (const key of Object.keys(progress.starredTables || {})) {
+    const star = getOwn(progress.starredTables, key)
+    if (star) starredTables[key] = { ...star }
+  }
+  const hasStarredTables = Object.keys(starredTables).length > 0
   const schemaVersion: 1 | 2 =
     progress.schemaVersion === 2 || hasSubjectiveProgressData(activeRuns, settledRuns) ? 2 : 1
   return {
@@ -206,6 +213,7 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
     })(),
     questionNotes,
     ...(hasStarred ? { starredQuestions } : {}),
+    ...(hasStarredTables ? { starredTables } : {}),
     ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
   }
 }
@@ -213,6 +221,8 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
 export function canonicalProgressFingerprint(progress: SyncableProgress): string {
   const starred = progress.starredQuestions
   const hasStarred = starred && Object.keys(starred).length > 0
+  const starredTables = progress.starredTables
+  const hasStarredTables = starredTables && Object.keys(starredTables).length > 0
   return stableJson({
     schemaVersion: progress.schemaVersion,
     activeRuns: progress.activeRuns,
@@ -226,6 +236,7 @@ export function canonicalProgressFingerprint(progress: SyncableProgress): string
       : {}),
     questionNotes: progress.questionNotes,
     ...(hasStarred ? { starredQuestions: starred } : {}),
+    ...(hasStarredTables ? { starredTables } : {}),
     ...(progress.promptTemplate ? { promptTemplate: progress.promptTemplate } : {}),
   })
 }
@@ -616,6 +627,57 @@ function mergeStarredQuestion(
   return b.starred ? { ...b } : { ...a }
 }
 
+function mergeStarredTable(a: StarredTableRecord | undefined, b: StarredTableRecord | undefined): StarredTableRecord {
+  if (!a) return { ...b! }
+  if (!b) return { ...a }
+  if (b.updatedAt !== a.updatedAt) {
+    return b.updatedAt > a.updatedAt ? { ...b } : { ...a }
+  }
+  return b.starred ? { ...b } : { ...a }
+}
+
+/**
+ * One-time migration from legacy LocalSettings.starredTableIds into SyncableProgress.starredTables.
+ */
+export function migrateLegacyStarredTables(
+  progress: SyncableProgress,
+  legacyTableIds: readonly string[] | undefined,
+  now = Date.now(),
+): { progress: SyncableProgress; migratedCount: number } {
+  if (!legacyTableIds || legacyTableIds.length === 0) {
+    return { progress, migratedCount: 0 }
+  }
+  const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
+  const nextStarredTables: Record<string, StarredTableRecord> = { ...(progress.starredTables ?? {}) }
+  let totalCount = Object.keys(nextStarredTables).length
+  let migratedCount = 0
+  for (const rawId of legacyTableIds) {
+    if (totalCount >= 500) break
+    if (typeof rawId !== 'string') continue
+    const tableId = rawId.trim()
+    if (!tableId || tableId.length > 160 || !isSafeObjectKey(tableId)) continue
+    if (getOwn(nextStarredTables, tableId) !== undefined) continue
+    nextStarredTables[tableId] = {
+      tableId,
+      starred: true,
+      updatedAt: effectiveNow,
+    }
+    totalCount += 1
+    migratedCount += 1
+  }
+  if (migratedCount === 0) {
+    return { progress, migratedCount: 0 }
+  }
+  return {
+    progress: {
+      ...progress,
+      updatedAt: Math.max(progress.updatedAt, effectiveNow),
+      starredTables: nextStarredTables,
+    },
+    migratedCount,
+  }
+}
+
 function mergeQuestionNote(a: QuestionNoteRecord | undefined, b: QuestionNoteRecord | undefined): QuestionNoteRecord {
   if (!a) return { ...b! }
   if (!b) return { ...a }
@@ -780,6 +842,27 @@ export function restoreProgressFromBackup(
     }
   }
 
+  const starredTables: Record<string, StarredTableRecord> = {}
+  for (const key of Object.keys(imported.starredTables ?? {}).filter(isSafeObjectKey)) {
+    const source = getOwn(imported.starredTables, key)
+    if (!source || !source.starred) {
+      skippedStarredCount += 1
+      continue
+    }
+    const existing = getOwn(current.starredTables, key)
+    if (existing?.starred) {
+      skippedStarredCount += 1
+      continue
+    }
+    importedStarredCount += 1
+    restoredStarredCount += 1
+    starredTables[key] = {
+      ...source,
+      starred: true,
+      updatedAt: Math.max(source.updatedAt, existing?.updatedAt ?? 0, effectiveNow),
+    }
+  }
+
   const revivedImport: SyncableProgress = {
     ...imported,
     restoredRunIds: undefined,
@@ -790,6 +873,7 @@ export function restoreProgressFromBackup(
     deletedRunIds: {},
     questionNotes,
     starredQuestions,
+    starredTables,
   }
   const merged = mergeProgress(current, revivedImport)
   return {
@@ -955,6 +1039,25 @@ function clearProgressRecordsInternal(
     }
   }
 
+  const starredTables: Record<string, StarredTableRecord> = {}
+  for (const key of Object.keys(progress.starredTables || {})) {
+    if (!isSafeObjectKey(key)) continue
+    const star = getOwn(progress.starredTables, key)
+    if (!star) continue
+    const withinCutoff = starCutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= starCutoff
+    if (options.includeStarred && star.starred === true && withinCutoff) {
+      clearedStarredCount += 1
+      changed = true
+      starredTables[key] = {
+        tableId: star.tableId,
+        starred: false,
+        updatedAt: Math.max(starCutoff ?? effectiveNow, (Number.isFinite(star.updatedAt) ? star.updatedAt : 0) + 1),
+      }
+    } else {
+      starredTables[key] = { ...star }
+    }
+  }
+
   if (!changed) {
     return {
       progress,
@@ -967,6 +1070,7 @@ function clearProgressRecordsInternal(
   }
 
   const hasStarred = Object.keys(starredQuestions).length > 0
+  const hasStarredTables = Object.keys(starredTables).length > 0
   return {
     progress: {
       schemaVersion: progress.schemaVersion === 2 || hasSubjectiveProgressData(activeRuns, settledRuns) ? 2 : 1,
@@ -981,6 +1085,7 @@ function clearProgressRecordsInternal(
       })(),
       questionNotes,
       ...(hasStarred ? { starredQuestions } : {}),
+      ...(hasStarredTables ? { starredTables } : {}),
       ...(progress.promptTemplate ? { promptTemplate: { ...progress.promptTemplate } } : {}),
     },
     clearedSettledCount,
@@ -1116,6 +1221,19 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     starredQuestions[key] = mergeStarredQuestion(a, b)
   }
 
+  const starredTables: Record<string, StarredTableRecord> = {}
+  const starredTableKeys = Array.from(
+    new Set([...Object.keys(local.starredTables || {}), ...Object.keys(remote.starredTables || {})]),
+  )
+    .filter(isSafeObjectKey)
+    .sort(compareStrings)
+  for (const key of starredTableKeys) {
+    const a = getOwn(local.starredTables, key)
+    const b = getOwn(remote.starredTables, key)
+    if (!a && !b) continue
+    starredTables[key] = mergeStarredTable(a, b)
+  }
+
   let promptTemplate: SyncableProgress['promptTemplate']
   const aTpl = local.promptTemplate
   const bTpl = remote.promptTemplate
@@ -1143,6 +1261,7 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     ...(Object.keys(appliedCloudClears).length > 0 ? { appliedCloudClears } : {}),
     questionNotes,
     ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
+    ...(Object.keys(starredTables).length > 0 ? { starredTables } : {}),
     ...(promptTemplate ? { promptTemplate } : {}),
   }
 }

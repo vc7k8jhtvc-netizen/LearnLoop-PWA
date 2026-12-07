@@ -5,6 +5,7 @@ import {
   RemotePlaintextError,
   clearGitHubSyncCache,
   isRetryableSyncError,
+  promotePostClearLocalRecords,
   rotateSyncPassphrase,
   syncWithGitHub,
   testGitHubConnection,
@@ -1011,5 +1012,83 @@ describe('githubSync integration', () => {
     )
     expect(putCount).toBe(2)
     await expect(decryptProgress(oldEnvelope, TEST_CREDS.syncPassphrase)).resolves.toEqual(progress)
+  })
+
+  it('promotes post-clear local starredTables under clock skew and clears pre-clear remote starredTables', async () => {
+    const promoted = promotePostClearLocalRecords(
+      {
+        ...createEmptyProgress(),
+        updatedAt: 6000,
+        starredTables: {
+          'fire_technical:new:t0': { tableId: 'fire_technical:new:t0', starred: true, updatedAt: 6000 },
+          'fire_technical:old:t0': { tableId: 'fire_technical:old:t0', starred: true, updatedAt: 4000 },
+        },
+      },
+      {
+        ...createEmptyProgress(),
+        updatedAt: 9500,
+        starredTables: {
+          'fire_technical:new:t0': { tableId: 'fire_technical:new:t0', starred: false, updatedAt: 9500 },
+          'fire_technical:old:t0': { tableId: 'fire_technical:old:t0', starred: true, updatedAt: 9500 },
+        },
+      },
+      5000,
+      { includeStarred: true, starredRequestedAt: 5000 },
+    )
+    expect(promoted.starredTables?.['fire_technical:new:t0']?.updatedAt).toBe(9501)
+    expect(promoted.starredTables?.['fire_technical:old:t0']?.updatedAt).toBe(4000)
+
+    const remoteClockSkewed: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 12_000,
+      starredTables: {
+        'fire_technical:old_remote:t0': { tableId: 'fire_technical:old_remote:t0', starred: true, updatedAt: 4000 },
+        'fire_technical:new_local:t0': { tableId: 'fire_technical:new_local:t0', starred: false, updatedAt: 12_000 },
+      },
+    }
+    const remoteEnv = await encryptProgress(remoteClockSkewed, TEST_CREDS.syncPassphrase)
+    let uploadedPlaintext: SyncableProgress | null = null
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({
+            type: 'file',
+            sha: fakeSha(21),
+            encoding: 'base64',
+            content: encodeUtf8Base64(JSON.stringify(remoteEnv)),
+          })
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          const body = JSON.parse(String(init?.body)) as { content: string }
+          const env = JSON.parse(decodeUtf8Base64(body.content))
+          uploadedPlaintext = await decryptProgress(env, TEST_CREDS.syncPassphrase)
+          return jsonResponse({ content: { sha: fakeSha(22) } }, 200)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    const localPostClear: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 8000,
+      starredTables: {
+        'fire_technical:new_local:t0': { tableId: 'fire_technical:new_local:t0', starred: true, updatedAt: 8000 },
+      },
+    }
+
+    const res = await syncWithGitHub(localPostClear, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
+      clearOptions: { includeNotes: false, includeStarred: true },
+      clearRequestedAt: 9000,
+      starredRequestedAt: 5000,
+    })
+
+    expect(res.pushed).toBe(true)
+    expect(uploadedPlaintext).not.toBeNull()
+    expect(res.progress.starredTables?.['fire_technical:old_remote:t0']?.starred).toBe(false)
+    expect(res.progress.starredTables?.['fire_technical:new_local:t0']?.starred).toBe(true)
   })
 })

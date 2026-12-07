@@ -221,10 +221,14 @@ export function LocalBackupCacheCard({
   const activeCount = Object.keys(progress.activeRuns).length
   const noteCount = Object.values(progress.questionNotes).filter((n) => n.text.trim()).length
   const starredCount = Object.values(progress.starredQuestions ?? {}).filter((s) => s.starred).length
+  const starredTableCount = Object.values(progress.starredTables ?? {}).filter((s) => s.starred).length
   const hasLocalRuns = settledCount > 0 || activeCount > 0
-  const hasClearableData = syncConnected || hasLocalRuns || noteCount > 0 || starredCount > 0
+  const hasClearableData = syncConnected || hasLocalRuns || noteCount > 0 || starredCount > 0 || starredTableCount > 0
   const hasSelectedData =
-    syncConnected || hasLocalRuns || (includeNotes && noteCount > 0) || (includeStarred && starredCount > 0)
+    syncConnected ||
+    hasLocalRuns ||
+    (includeNotes && noteCount > 0) ||
+    (includeStarred && (starredCount > 0 || starredTableCount > 0))
   const clearDisabled = clearing || syncing || !hasClearableData
   const canConfirmClear = confirmChecked && hasSelectedData && !clearing && !syncing
 
@@ -642,7 +646,10 @@ export function LocalBackupCacheCard({
                   setConfirmChecked(false)
                 }}
               />
-              <span>同时清空全部收藏题目（当前 {starredCount} 题）</span>
+              <span>
+                同时清空全部收藏题目与条文表（当前 {starredCount} 题
+                {starredTableCount > 0 ? ` · ${starredTableCount} 张表` : ''}）
+              </span>
             </label>
             <label className="checkboxRow dangerConfirmCheckbox">
               <input

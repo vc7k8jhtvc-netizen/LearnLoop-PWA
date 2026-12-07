@@ -14,6 +14,7 @@ import { CloudSyncSettingsCard } from './settings/CloudSyncSettingsCard'
 import { LocalBackupCacheCard } from './settings/LocalBackupCacheCard'
 import { PromptTemplateCard } from './settings/PromptTemplateCard'
 import { ChevronRightIcon, CloudIcon, DownloadIcon, SettingsIcon, SparklesIcon } from './Icons'
+import '../styles/settings.css'
 
 const SETTINGS_SECTIONS = [
   { id: 'settings-appearance', label: '外观与刷题', Icon: SettingsIcon },

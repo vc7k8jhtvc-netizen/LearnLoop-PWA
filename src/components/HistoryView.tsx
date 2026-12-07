@@ -24,6 +24,7 @@ import {
   SparklesIcon,
   TrashIcon,
 } from './Icons'
+import '../styles/settings.css'
 
 interface Props {
   subjects: ManifestSubject[]

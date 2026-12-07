@@ -7,6 +7,42 @@
   background: transparent;
 }
 
+.practiceBar::before,
+.mobileDock::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: var(--glass-optical-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.practiceBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    180px circle at var(--glass-mx, 50%) var(--glass-my, 20%),
+    var(--glass-glint-color),
+    transparent 70%
+  );
+  opacity: var(--glass-glint, 0);
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .practiceBar {
   position: sticky;
   isolation: isolate;
@@ -423,76 +459,6 @@
   color: var(--dim);
 }
 
-.noticePanel {
-  margin: 0 0 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--omission-border);
-  border-radius: var(--radius-sm);
-  background: var(--omission-bg);
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--ink-secondary);
-}
-
-.noticePanel strong {
-  color: var(--omission);
-}
-
-/* Question Stem with Highlighter Pen Emphasis */
-.stemText {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: calc(clamp(1.0625rem, 2vw, 1.1875rem) * var(--reading-scale, 1));
-  font-weight: 500;
-  line-height: 1.78;
-  letter-spacing: 0.02em;
-  color: var(--ink);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.directionHighlight {
-  padding: 1px 4px;
-  margin: 0 1px;
-  border-radius: var(--radius-xs);
-  background: linear-gradient(
-    180deg,
-    transparent 18%,
-    var(--highlight-bg) 18%,
-    var(--highlight-bg) 92%,
-    transparent 92%
-  );
-  color: var(--highlight-ink);
-  font-weight: 700;
-}
-
-.stemImages {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.stemImageBtn {
-  display: inline-block;
-  width: fit-content;
-  max-width: 100%;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  cursor: zoom-in;
-}
-
-.stemImage {
-  display: block;
-  max-width: 100%;
-  max-height: 360px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--solid-ink);
-  object-fit: contain;
-}
-
 /* Options */
 .optionsList {
   display: grid;
@@ -578,16 +544,6 @@
   font-size: calc(16px * var(--reading-scale, 1));
   line-height: 1.7;
   overflow-wrap: anywhere;
-}
-
-.optImage {
-  display: block;
-  max-width: 100%;
-  max-height: 220px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--solid-ink);
-  object-fit: contain;
 }
 
 .optEndMark {
@@ -866,43 +822,6 @@
   margin-bottom: 9px;
 }
 
-.explanationText {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: calc(15px * var(--reading-scale, 1));
-  line-height: 1.82;
-  color: var(--ink-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.explanationImages {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.explanationImageBtn {
-  display: inline-block;
-  width: fit-content;
-  max-width: 100%;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  cursor: zoom-in;
-}
-
-.explanationImage {
-  display: block;
-  max-width: 100%;
-  max-height: 420px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--solid-ink);
-  object-fit: contain;
-}
-
 .kpChipsBlock {
   margin-top: 16px;
   padding-top: 14px;
@@ -910,23 +829,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
-}
-
-.kpTagChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: var(--radius-sm);
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.kpTagChip em {
-  font-style: normal;
-  font-size: 11px;
 }
 
 /* Reasoning / Note Editor */
@@ -960,47 +862,6 @@
   font-size: 11.5px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
-}
-
-.noteTextarea {
-  display: block;
-  width: 100%;
-  min-height: 116px;
-  padding: 13px 14px;
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius-sm);
-  background-color: var(--surface-soft-subtle);
-  /* 横线笔记本：每 1.65em 一条格线，随文本滚动 */
-  background-image: repeating-linear-gradient(
-    180deg,
-    transparent 0,
-    transparent calc(1.65em - 1px),
-    var(--line) calc(1.65em - 1px),
-    var(--line) 1.65em
-  );
-  background-position: 0 13px;
-  background-attachment: local;
-  color: var(--ink);
-  font-size: 14.5px;
-  line-height: 1.65;
-  resize: vertical;
-  transition:
-    border-color 0.16s,
-    background 0.16s,
-    box-shadow 0.16s;
-}
-
-.noteTextarea:focus {
-  border-color: var(--brand);
-  background-color: var(--surface);
-  outline: 2px solid transparent;
-  outline-offset: 1px;
-  box-shadow: 0 0 0 3px var(--focus-ring);
-}
-
-.noteTextarea::placeholder {
-  color: var(--dim);
-  font-size: 13px;
 }
 
 .prevNoteHint {
@@ -1763,31 +1624,6 @@
   gap: 6px;
 }
 
-.qActionBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: var(--control-h);
-  padding: 5px 9px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-  transition:
-    border-color 0.15s,
-    background 0.15s,
-    color 0.15s;
-}
-
-.qActionBtn.flagged,
-.qActionBtn.starred {
-  border-color: transparent;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-
 .qFlagStaticBadge {
   display: inline-flex;
   align-items: center;
@@ -1801,21 +1637,6 @@
   font-weight: 700;
 }
 
-.kpTagChip.interactive {
-  border: 1px solid var(--brand-border);
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    border-color 0.15s,
-    transform 0.12s;
-}
-
-.kpTagChip.interactive.active {
-  background: var(--brand-solid);
-  border-color: var(--brand-solid);
-  color: var(--solid-ink);
-}
-
 .kpQuickPanel {
   margin-top: 10px;
   padding: 12px 14px;
@@ -1825,6 +1646,37 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+.kpQuickPanelHeadingWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kpQuickPanelChapter {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.kpQuickOutlineRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.kpQuickOutlineChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
 }
 
 .kpQuickPanelHead {
@@ -3164,8 +3016,17 @@
 }
 
 @media (pointer: coarse) {
-  button.kpTagChip,
-  a.kpTagChip,
+  .qGrid {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+
+  .qGridBtn {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .practiceTimerBtn,
   .mistakeReasonBtn,
   .aiImportCheckboxRow,
   .rubricHitBtn,
@@ -3173,5 +3034,246 @@
   .caseMobileExpandBtn,
   .caseMobileDrawerBtn {
     min-height: 44px;
+  }
+}
+
+@media (hover: hover) {
+  .practiceBackBtn:hover,
+  .practiceBarRight .sidePaneToggleBtn:not(.active):hover {
+    background: var(--glass-fill-strong);
+    color: var(--ink);
+  }
+
+  .practiceBarRight .sidePaneToggleBtn.active:hover {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+
+  .rubricHitBtn:not(.active):hover {
+    border-color: var(--brand-border);
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+
+  .caseMaterialImgBtn:hover .caseMaterialZoomHint {
+    text-decoration: underline;
+  }
+
+  .optBtn:not(:disabled):hover {
+    border-color: var(--line-strong);
+    background: var(--surface-soft);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px -18px rgba(23, 48, 86, 0.4);
+  }
+
+  .optBtn.selected:not(:disabled):hover {
+    border-color: var(--selected-border);
+    background: var(--selected-hover);
+  }
+
+  .qGridBtn:hover {
+    border-color: var(--brand);
+  }
+
+  .qGridBtn.answered:hover {
+    border-color: var(--brand-solid);
+    color: var(--solid-ink);
+    filter: brightness(1.08);
+  }
+
+  .mistakeReasonBtn:hover {
+    border-color: var(--brand);
+  }
+
+  .summaryItem:hover {
+    border-color: var(--brand-border);
+    background: var(--surface-hover);
+  }
+
+  .practiceTimerBtn:hover {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+}
+
+@media (max-width: 767px) {
+  .questionCard {
+    border-radius: var(--radius-xl);
+  }
+
+  .practiceBar {
+    margin: max(8px, var(--safe-top)) 10px 0;
+    border-radius: var(--radius-xl);
+  }
+
+  .mobileDock {
+    right: max(10px, var(--safe-right));
+    left: max(10px, var(--safe-left));
+    border-radius: var(--radius-xl);
+  }
+}
+
+@media (max-width: 600px) {
+  .settledTopRow {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .passStatusHeadline,
+  .settledScoreLine,
+  .settledMiniStats {
+    justify-content: center;
+  }
+
+  .hideOnTiny {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .mobileDock {
+    padding-left: max(10px, var(--safe-left));
+    padding-right: max(10px, var(--safe-right));
+  }
+
+  .mobileDockMain {
+    gap: 6px;
+  }
+
+  .dockGridBtn {
+    min-width: 82px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .mobileDockMain .btn {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .practiceTimerBtn {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .practiceBar,
+  .mobileDock,
+  .summarySheet {
+    background: var(--surface);
+    border-color: var(--line-strong);
+  }
+
+  .practiceBar::before,
+  .practiceBar::after,
+  .mobileDock::before {
+    display: none;
+  }
+
+  @media (min-width: 960px) and (max-width: 1199px) {
+    .practiceWorkspace.withCasePane.withSidePane .sidePane {
+      background: var(--surface);
+    }
+  }
+
+  .summaryBackdrop,
+  .caseDrawerBackdrop,
+  .sidePaneOverlayBackdrop,
+  .aiImportBackdrop {
+    background: rgba(11, 17, 29, 0.72);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .practiceBackBtn,
+  .practiceBar,
+  .mobileDock,
+  .summarySheet,
+  .questionCard {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .practiceBar::before,
+  .practiceBar::after,
+  .mobileDock::before {
+    display: none;
+  }
+
+  .caseDrawerBackdrop,
+  .sidePaneOverlayBackdrop,
+  .summaryBackdrop {
+    background: rgba(7, 13, 24, 0.72);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (hover: hover) {
+    .practiceBackBtn:hover,
+    .practiceBarRight .sidePaneToggleBtn:not(.active):hover {
+      background: var(--surface-hover);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) and (min-width: 960px) and (max-width: 1199px) {
+  .practiceWorkspace.withCasePane.withSidePane .sidePane {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .practiceBar,
+  .mobileDock {
+    border-color: var(--glass-border);
+  }
+}
+
+@media print {
+  .practiceBar,
+  .sidePane,
+  .desktopCardNav,
+  .mobileDock,
+  .summaryBackdrop,
+  .caseDrawerBackdrop,
+  .aiImportBackdrop {
+    display: none !important;
+  }
+
+  .practiceShell,
+  .practiceWorkspace,
+  .casePane,
+  .casePaneScroll,
+  .readingPane {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .questionCard {
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    break-inside: avoid;
+    border: 1px solid #b8c4d4 !important;
   }
 }

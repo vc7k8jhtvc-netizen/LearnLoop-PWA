@@ -13,6 +13,7 @@ import type {
   SettledItem,
   SettledRun,
   StarredQuestionRecord,
+  StarredTableRecord,
   SyncableProgress,
 } from '../types'
 import { isValidHalfStepScore, isValidQuestionType } from './dataContract.mjs'
@@ -53,6 +54,8 @@ const SCORE_EPSILON = 1e-6
 const MAX_TEXT_ANSWER_LEN = 50_000
 const MAX_AI_COMMENT_LEN = 4_000
 const MAX_RUBRIC_KEYS = 64
+const MAX_STARRED_TABLES = 500
+const MAX_STARRED_TABLE_ID_LEN = 160
 
 export function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val)
@@ -754,6 +757,47 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedStarred += 1
   }
 
+  const starredTables: Record<string, StarredTableRecord> = {}
+  if (isPlainObject(raw.starredTables)) {
+    const validTableEntries: Array<{ key: string; record: StarredTableRecord }> = []
+    for (const [key, val] of Object.entries(raw.starredTables)) {
+      if (
+        isSafeObjectKey(key) &&
+        isPlainObject(val) &&
+        typeof val.tableId === 'string' &&
+        val.tableId === key &&
+        val.tableId.trim() === key &&
+        key.length > 0 &&
+        key.length <= MAX_STARRED_TABLE_ID_LEN &&
+        typeof val.starred === 'boolean' &&
+        isNonNegativeNum(val.updatedAt)
+      ) {
+        validTableEntries.push({
+          key,
+          record: {
+            tableId: key,
+            starred: val.starred,
+            updatedAt: val.updatedAt,
+          },
+        })
+      } else {
+        droppedStarred += 1
+      }
+    }
+    if (validTableEntries.length > MAX_STARRED_TABLES) {
+      validTableEntries.sort(
+        (a, b) => b.record.updatedAt - a.record.updatedAt || (b.key < a.key ? -1 : b.key > a.key ? 1 : 0),
+      )
+      droppedStarred += validTableEntries.length - MAX_STARRED_TABLES
+      validTableEntries.length = MAX_STARRED_TABLES
+    }
+    for (const { key, record } of validTableEntries) {
+      starredTables[key] = record
+    }
+  } else if (raw.starredTables !== undefined) {
+    droppedStarred += 1
+  }
+
   let promptTemplate: SyncableProgress['promptTemplate']
   if (isPlainObject(raw.promptTemplate) && typeof raw.promptTemplate.text === 'string') {
     promptTemplate = {
@@ -775,6 +819,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
       ...(Object.keys(appliedCloudClears).length > 0 ? { appliedCloudClears } : {}),
       questionNotes,
       ...(Object.keys(starredQuestions).length > 0 ? { starredQuestions } : {}),
+      ...(Object.keys(starredTables).length > 0 ? { starredTables } : {}),
       ...(promptTemplate ? { promptTemplate } : {}),
     },
     droppedActiveRuns,

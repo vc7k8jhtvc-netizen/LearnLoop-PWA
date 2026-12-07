@@ -9,7 +9,7 @@ import type {
   SyncableProgress,
   ResolvedTheme,
 } from './types'
-import { type ClearProgressOptions, createEmptyProgress } from './lib/merge'
+import { type ClearProgressOptions, createEmptyProgress, migrateLegacyStarredTables } from './lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   THEME_LOCAL_KEY,
@@ -21,6 +21,7 @@ import {
   loadSyncCredentials,
   requestPersistentStorage,
   sanitizeSettingsForStorage,
+  saveProgress,
   saveSettings,
   saveSyncCredentials,
 } from './lib/storage'
@@ -54,7 +55,6 @@ const SettingsView = lazy(() => import('./components/SettingsView').then((m) => 
 import { RefreshIcon } from './components/Icons'
 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
-const EMPTY_STARRED_TABLE_IDS: string[] = []
 
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
@@ -311,13 +311,39 @@ export function App() {
           loadCloudClearOperations(),
         ])
         if (cancelled) return
-        if (externalSyncSeqRef.current === progressSeq) {
-          progressRef.current = storedProgress
-          setProgress(storedProgress)
+        let initialSettings = storedSettings
+        let initialProgress = storedProgress
+        if (storedSettings.starredTableIds && storedSettings.starredTableIds.length > 0) {
+          const migrated = migrateLegacyStarredTables(storedProgress, storedSettings.starredTableIds)
+          let migrationPersisted = true
+          if (migrated.migratedCount > 0) {
+            try {
+              const saved = await saveProgress(migrated.progress)
+              if (cancelled) return
+              initialProgress = saved.data ?? migrated.progress
+            } catch {
+              migrationPersisted = false
+            }
+          }
+          if (migrationPersisted) {
+            const { starredTableIds: _legacyStarred, ...restSettings } = storedSettings
+            const cleanedSettings = sanitizeSettingsForStorage(restSettings)
+            try {
+              await saveSettings(cleanedSettings)
+              if (cancelled) return
+              initialSettings = cleanedSettings
+            } catch {
+              // Keep running even if legacy settings key cleanup fails; it retries safely on next boot.
+            }
+          }
         }
-        settingsRef.current = storedSettings
+        if (externalSyncSeqRef.current === progressSeq) {
+          progressRef.current = initialProgress
+          setProgress(initialProgress)
+        }
+        settingsRef.current = initialSettings
         syncCredsRef.current = storedCreds
-        setSettings(storedSettings)
+        setSettings(initialSettings)
         setSyncCreds(storedCreds)
         hydratePendingCloudClear(storedPendingClear)
         setHydrated(true)
@@ -461,21 +487,6 @@ export function App() {
     onUpdateTheme: handleApplyResolvedTheme,
   })
 
-  const handleToggleStarTable = useCallback(
-    (tableId: string) => {
-      void persistSettingsWithSnapshot((prev) => {
-        const list = prev.starredTableIds ?? []
-        const exists = list.includes(tableId)
-        const nextList = exists ? list.filter((id) => id !== tableId) : [...list, tableId]
-        return {
-          ...prev,
-          starredTableIds: nextList,
-        }
-      })
-    },
-    [persistSettingsWithSnapshot],
-  )
-
   const handleHomeTabChange = useCallback(
     (nextTab: HomeTabId) => {
       navigateRoute(nextTab === 'kp' ? { view: 'home' } : { view: 'home', tab: nextTab }, { replace: true })
@@ -499,6 +510,7 @@ export function App() {
     handleToggleFlag,
     handleUpdateRunTimer,
     handleToggleStar,
+    handleToggleStarTable,
     handleChangeIndex,
     handleSubmitRun,
     handleChangeTextAnswer,
@@ -688,7 +700,14 @@ export function App() {
   }
 
   const currentSubject = subjects.find((s) => s.code === currentSubjectCode)
-  const starredTableIds = settings.starredTableIds ?? EMPTY_STARRED_TABLE_IDS
+  const starredTableIds = useMemo(
+    () =>
+      Object.values(progress.starredTables ?? {})
+        .filter((s) => s.starred)
+        .map((s) => s.tableId)
+        .sort(),
+    [progress.starredTables],
+  )
   const currentSubjectStarredTableCount = useMemo(
     () => starredTableIds.filter((id) => id.startsWith(`${currentSubjectCode}:`)).length,
     [starredTableIds, currentSubjectCode],

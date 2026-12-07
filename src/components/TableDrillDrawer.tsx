@@ -23,6 +23,7 @@ import {
   XIcon,
 } from './Icons'
 import type { LectureOpenRequest } from './LectureDrawer'
+import '../styles/lecture.css'
 import '../styles/table-drill.css'
 
 interface Props {

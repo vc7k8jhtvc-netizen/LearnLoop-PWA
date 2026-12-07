@@ -38,6 +38,7 @@ import { SettledOverviewCard } from './practice/SettledOverviewCard'
 import { SubmitSummaryModal } from './practice/SubmitSummaryModal'
 import { collectPracticeReviewEntries, type PracticeReviewScope } from './practice/practiceReviewHelper'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
+import '../styles/practice.css'
 
 interface Props {
   saveState?: ProgressSaveState

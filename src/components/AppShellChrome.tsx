@@ -15,19 +15,67 @@ import {
   SunIcon,
 } from './Icons'
 
+interface GlassPointerState {
+  rafId: number | null
+  clientX: number
+  clientY: number
+  rect: DOMRect | null
+  rectAt: number
+}
+
+const GLASS_RECT_CACHE_TTL_MS = 250
+const glassPointerStates = new WeakMap<HTMLElement, GlassPointerState>()
+
+function applyGlassPointerPosition(target: HTMLElement, state: GlassPointerState): void {
+  const now =
+    typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()
+  if (!state.rect || now - state.rectAt >= GLASS_RECT_CACHE_TTL_MS) {
+    state.rect = target.getBoundingClientRect()
+    state.rectAt = now
+  }
+  const rect = state.rect
+  if (rect.width <= 0 || rect.height <= 0) return
+  const x = ((state.clientX - rect.left) / rect.width) * 100
+  const y = ((state.clientY - rect.top) / rect.height) * 100
+  target.style.setProperty('--glass-mx', `${x.toFixed(1)}%`)
+  target.style.setProperty('--glass-my', `${y.toFixed(1)}%`)
+  target.style.setProperty('--glass-glint', '1')
+}
+
 export function handleGlassPointerMove(e: JSX.TargetedPointerEvent<HTMLElement>) {
   if (e.pointerType !== 'mouse') return
-  const rect = e.currentTarget.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
-  const x = ((e.clientX - rect.left) / rect.width) * 100
-  const y = ((e.clientY - rect.top) / rect.height) * 100
-  e.currentTarget.style.setProperty('--glass-mx', `${x.toFixed(1)}%`)
-  e.currentTarget.style.setProperty('--glass-my', `${y.toFixed(1)}%`)
-  e.currentTarget.style.setProperty('--glass-glint', '1')
+  const target = e.currentTarget
+  let state = glassPointerStates.get(target)
+  if (!state) {
+    state = { rafId: null, clientX: e.clientX, clientY: e.clientY, rect: null, rectAt: 0 }
+    glassPointerStates.set(target, state)
+  } else {
+    state.clientX = e.clientX
+    state.clientY = e.clientY
+  }
+  if (typeof requestAnimationFrame !== 'function') {
+    applyGlassPointerPosition(target, state)
+    return
+  }
+  if (state.rafId !== null) return
+  state.rafId = requestAnimationFrame(() => {
+    state.rafId = null
+    applyGlassPointerPosition(target, state)
+  })
 }
 
 export function handleGlassPointerLeave(e: JSX.TargetedPointerEvent<HTMLElement>) {
-  e.currentTarget.style.setProperty('--glass-glint', '0')
+  const target = e.currentTarget
+  const state = glassPointerStates.get(target)
+  if (state) {
+    if (state.rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(state.rafId)
+    }
+    state.rafId = null
+    state.rect = null
+    state.rectAt = 0
+  }
+  target.style.setProperty('--glass-glint', '0')
 }
 
 interface TopBarProps {

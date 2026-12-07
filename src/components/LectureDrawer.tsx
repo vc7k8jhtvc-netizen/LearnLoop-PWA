@@ -24,6 +24,7 @@ import {
 } from './Icons'
 import { LectureBlockList } from './lecture/LectureBlockList'
 import { escapeAttrValue, filterSectionBlocksForSearch } from './lecture/lectureDrawerHelpers'
+import '../styles/lecture.css'
 
 export {
   escapeAttrValue,

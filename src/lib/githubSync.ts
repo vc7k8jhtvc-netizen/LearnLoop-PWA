@@ -240,11 +240,35 @@ export function promotePostClearLocalRecords(
     }
   }
 
+  const starredTablesSource = local.starredTables
+  const starredTables = starredTablesSource ? { ...starredTablesSource } : undefined
+  if (scope.includeStarred && starredTablesSource && remote.starredTables) {
+    for (const [key, star] of Object.entries(starredTablesSource)) {
+      const previous = beforeRequest?.starredTables?.[key]
+      if (
+        star.updatedAt <= (scope.starredRequestedAt ?? clearRequestedAt) ||
+        (previous?.updatedAt === star.updatedAt && previous.starred === star.starred)
+      )
+        continue
+      const remoteStar = Object.prototype.hasOwnProperty.call(remote.starredTables, key)
+        ? remote.starredTables[key]
+        : undefined
+      const remoteUpdatedAt = remoteStar?.updatedAt
+      if (typeof remoteUpdatedAt !== 'number' || !Number.isFinite(remoteUpdatedAt)) continue
+      const promotedAt = Math.max(star.updatedAt, remoteUpdatedAt + 1)
+      if (promotedAt !== star.updatedAt) {
+        starredTables![key] = { ...star, updatedAt: promotedAt }
+        changed = true
+      }
+    }
+  }
+
   if (!changed) return local
   return {
     ...local,
     questionNotes,
     ...(starredQuestions ? { starredQuestions } : {}),
+    ...(starredTables ? { starredTables } : {}),
   }
 }
 

@@ -1544,7 +1544,7 @@
         633
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2021_q1_exp1.jpg"
+        "data/images/fire_comprehensive/2021_q1_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 633,
@@ -2997,7 +2997,7 @@
         627
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2021_q36_exp1.jpg"
+        "data/images/fire_comprehensive/2021_q36_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 627,
@@ -3626,7 +3626,7 @@
         761
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2021_q51_exp1.jpg"
+        "data/images/fire_comprehensive/2021_q51_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 761,
@@ -3674,7 +3674,7 @@
         642
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2021_q52_exp1.jpg"
+        "data/images/fire_comprehensive/2021_q52_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 642,
@@ -5245,7 +5245,7 @@
         591
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2021_q88_exp1.jpg"
+        "data/images/fire_comprehensive/2021_q88_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 591,
@@ -6665,7 +6665,7 @@
         626
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q20_exp1.jpg"
+        "data/images/fire_comprehensive/2022_q20_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 626,
@@ -7168,7 +7168,7 @@
         612
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q32_exp1.jpg"
+        "data/images/fire_comprehensive/2022_q32_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 612,
@@ -7417,7 +7417,7 @@
         618
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q38_exp1.jpg"
+        "data/images/fire_comprehensive/2022_q38_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 618,
@@ -7512,7 +7512,7 @@
         625
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q40_exp1.jpg"
+        "data/images/fire_comprehensive/2022_q40_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 625,
@@ -8272,7 +8272,7 @@
         655
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q58_exp1.jpg"
+        "data/images/fire_comprehensive/2022_q58_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 655,
@@ -8362,8 +8362,8 @@
         590
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q60_exp1.jpg",
-        "data/images/fire_comprehensive/2022_q60_exp2.jpg"
+        "data/images/fire_comprehensive/2022_q60_exp1.webp",
+        "data/images/fire_comprehensive/2022_q60_exp2.webp"
       ],
       "lectureRef": {
         "kpId": 590,
@@ -8783,7 +8783,7 @@
         786
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q70_exp1.jpg"
+        "data/images/fire_comprehensive/2022_q70_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 786,
@@ -9195,8 +9195,8 @@
         627
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q80_exp1.jpg",
-        "data/images/fire_comprehensive/2022_q80_exp2.jpg"
+        "data/images/fire_comprehensive/2022_q80_exp1.webp",
+        "data/images/fire_comprehensive/2022_q80_exp2.webp"
       ],
       "lectureRef": {
         "kpId": 627,
@@ -9929,7 +9929,7 @@
         611
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2022_q95_exp1.jpg"
+        "data/images/fire_comprehensive/2022_q95_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 611,
@@ -10716,7 +10716,7 @@
         591
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q13_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q13_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 591,
@@ -10848,8 +10848,8 @@
         644
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q16_exp1.jpg",
-        "data/images/fire_comprehensive/2023_q16_exp2.jpg"
+        "data/images/fire_comprehensive/2023_q16_exp1.webp",
+        "data/images/fire_comprehensive/2023_q16_exp2.webp"
       ],
       "lectureRef": {
         "kpId": 644,
@@ -10940,7 +10940,7 @@
         786
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q18_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q18_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 786,
@@ -11191,7 +11191,7 @@
         815
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q24_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q24_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "泡沫比例混合装置型号参数表，红框标出平衡式比例混合装置代号PHP，主参数为混合液流量L/s。"
@@ -11512,7 +11512,7 @@
         760
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q32_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q32_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 760,
@@ -11966,7 +11966,7 @@
         618
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q43_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q43_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 618,
@@ -12553,7 +12553,7 @@
         612
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q57_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q57_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 612,
@@ -12685,7 +12685,7 @@
         820
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q60_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q60_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "人员密集场所消防安全评估结论分级表，红框标出一般等级：不存在A项，且每个评估单元合格率不低于60%，并至少有一个单元在60%至85%之间。"
@@ -13854,7 +13854,7 @@
         778
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2023_q87_exp1.jpg"
+        "data/images/fire_comprehensive/2023_q87_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 778,
@@ -15367,7 +15367,7 @@
         618
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2024_q21_exp1.jpg"
+        "data/images/fire_comprehensive/2024_q21_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 618,
@@ -16045,7 +16045,7 @@
         817
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2024_q37_exp1.jpg"
+        "data/images/fire_comprehensive/2024_q37_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "2024年真题 第37题 原卷解析图示/对照表"
@@ -16394,7 +16394,7 @@
         787
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2024_q46_exp1.jpg"
+        "data/images/fire_comprehensive/2024_q46_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 787,
@@ -16904,7 +16904,7 @@
         820
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2024_q58_exp1.jpg"
+        "data/images/fire_comprehensive/2024_q58_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "区域火灾风险评估流程图，依次为评估准备、确定评估对象、选择评估方法、定性与定量评估、做出评估结论、制定对策措施、形成评估报告。"
@@ -18202,7 +18202,7 @@
         620
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2024_q88_exp1.jpg"
+        "data/images/fire_comprehensive/2024_q88_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 620,
@@ -18987,7 +18987,7 @@
         593
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2025_q5_exp1.jpg"
+        "data/images/fire_comprehensive/2025_q5_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 593,
@@ -19035,7 +19035,7 @@
         761
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2025_q6_exp1.jpg"
+        "data/images/fire_comprehensive/2025_q6_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 761,
@@ -20257,7 +20257,7 @@
         815
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2025_q35_exp1.jpg"
+        "data/images/fire_comprehensive/2025_q35_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "泡沫比例混合器型号参数表，列出压力式PHYM、平衡式PHP、环泵式PH和管线式PHF；PHYM主参数包括混合液流量和压力储罐容积。"
@@ -20298,7 +20298,7 @@
         643
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2025_q36_exp1.jpg"
+        "data/images/fire_comprehensive/2025_q36_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 643,
@@ -20388,7 +20388,7 @@
         591
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2025_q38_exp1.jpg"
+        "data/images/fire_comprehensive/2025_q38_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 591,
@@ -21178,7 +21178,7 @@
         627
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2025_q57_exp1.jpg"
+        "data/images/fire_comprehensive/2025_q57_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 627,
@@ -21422,7 +21422,7 @@
         612
       ],
       "explanationImagePaths": [
-        "data/images/fire_comprehensive/2025_q63_exp1.jpg"
+        "data/images/fire_comprehensive/2025_q63_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 612,

@@ -305,6 +305,12 @@ export interface StarredQuestionRecord {
   updatedAt: number
 }
 
+export interface StarredTableRecord {
+  tableId: string
+  starred: boolean
+  updatedAt: number
+}
+
 export interface SyncableProgress {
   schemaVersion: 1 | 2
   updatedAt: number
@@ -316,6 +322,7 @@ export interface SyncableProgress {
   appliedCloudClears?: Record<string, true>
   questionNotes: Record<string, QuestionNoteRecord>
   starredQuestions?: Record<string, StarredQuestionRecord>
+  starredTables?: Record<string, StarredTableRecord>
   promptTemplate?: {
     text: string
     updatedAt: number
@@ -336,6 +343,7 @@ export interface LocalSettings {
   shuffleOptions?: boolean
   autoAdvanceOnCorrect?: boolean
   disableCharacterShortcuts?: boolean
+  /** @deprecated Legacy local-only starred table list migrated into SyncableProgress.starredTables. */
   starredTableIds?: string[]
 }
 

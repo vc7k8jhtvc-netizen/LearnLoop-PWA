@@ -2058,7 +2058,7 @@
         809
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q3_exp1.jpg"
+        "data/images/fire_technical/2021_q3_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "2021年真题 第3题 原卷解析图示/对照表"
@@ -2337,7 +2337,7 @@
         741
       ],
       "imagePaths": [
-        "data/images/fire_technical/2021_q10_stem.jpg"
+        "data/images/fire_technical/2021_q10_stem.webp"
       ],
       "lectureRef": {
         "kpId": 741,
@@ -2945,7 +2945,7 @@
         740
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q25_exp1.jpg"
+        "data/images/fire_technical/2021_q25_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 740,
@@ -3035,7 +3035,7 @@
         672
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q27_exp1.jpg"
+        "data/images/fire_technical/2021_q27_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 672,
@@ -3125,7 +3125,7 @@
         712
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q29_exp1.jpg"
+        "data/images/fire_technical/2021_q29_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 712,
@@ -3780,7 +3780,7 @@
         804
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q45_exp1.jpg"
+        "data/images/fire_technical/2021_q45_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "2021年真题 第45题 原卷解析图示/对照表"
@@ -3863,7 +3863,7 @@
         730
       ],
       "imagePaths": [
-        "data/images/fire_technical/2021_q47_stem.jpg"
+        "data/images/fire_technical/2021_q47_stem.webp"
       ],
       "lectureRef": {
         "kpId": 730,
@@ -3988,7 +3988,7 @@
         579
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q50_exp1.jpg"
+        "data/images/fire_technical/2021_q50_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 579,
@@ -4328,7 +4328,7 @@
         805
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q58_exp1.jpg"
+        "data/images/fire_technical/2021_q58_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "2021年真题 第58题 原卷解析图示/对照表"
@@ -5317,7 +5317,7 @@
         730
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q82_exp1.jpg"
+        "data/images/fire_technical/2021_q82_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 730,
@@ -5753,7 +5753,7 @@
         558
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q91_exp1.jpg"
+        "data/images/fire_technical/2021_q91_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 558,
@@ -5807,7 +5807,7 @@
         800
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2021_q92_exp1.jpg"
+        "data/images/fire_technical/2021_q92_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "2021年真题 第92题 原卷解析图示/对照表"
@@ -6611,7 +6611,7 @@
         552
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2022_q10_exp1.jpg"
+        "data/images/fire_technical/2022_q10_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 552,
@@ -8689,7 +8689,7 @@
         806
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2022_q62_exp1.jpg"
+        "data/images/fire_technical/2022_q62_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "2022年真题 第62题 原卷解析图示/对照表"
@@ -16512,7 +16512,7 @@
         735
       ],
       "imagePaths": [
-        "data/images/fire_technical/2024_q47_stem.jpg"
+        "data/images/fire_technical/2024_q47_stem.webp"
       ],
       "lectureRef": {
         "kpId": 735,
@@ -18927,7 +18927,7 @@
         673
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q4_exp1.jpg"
+        "data/images/fire_technical/2025_q4_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 673,
@@ -19969,7 +19969,7 @@
         810
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q29_exp1.jpg"
+        "data/images/fire_technical/2025_q29_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "火焰水平蔓延速度参数表，列出慢速、中速、快速、极快对应的α值和达到1 MW所需时间，并以红框标出无棉制品、聚酯床垫属于中速。"
@@ -20045,7 +20045,7 @@
         722
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q31_exp1.jpg"
+        "data/images/fire_technical/2025_q31_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 722,
@@ -20842,7 +20842,7 @@
         754
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q50_exp1.jpg"
+        "data/images/fire_technical/2025_q50_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 754,
@@ -21093,7 +21093,7 @@
         742
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q56_exp1.jpg"
+        "data/images/fire_technical/2025_q56_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 742,
@@ -21540,7 +21540,7 @@
         755
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q67_exp1.jpg"
+        "data/images/fire_technical/2025_q67_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 755,
@@ -21658,7 +21658,7 @@
         807
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q70_exp1.jpg"
+        "data/images/fire_technical/2025_q70_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "燃煤电厂建（构）筑物火灾危险性与耐火等级表，绿框标出主控制楼、网络控制楼、微波楼、网络继电器室为丙类且耐火等级一级。"
@@ -21699,7 +21699,7 @@
         814
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q71_exp1.jpg"
+        "data/images/fire_technical/2025_q71_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "洁净厂房生产场所火灾危险性分类表，绿框标出胶片厂的洗印车间属于乙类。"
@@ -21775,7 +21775,7 @@
         814
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q73_exp1.jpg"
+        "data/images/fire_technical/2025_q73_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "人民防空工程丙、丁、戊类物品库房防火分区最大允许建筑面积表：丙类可燃液体150平方米、可燃固体300平方米，丁类500平方米，戊类1000平方米。"
@@ -21816,7 +21816,7 @@
         804
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q74_exp1.jpg"
+        "data/images/fire_technical/2025_q74_exp1.webp"
       ],
       "explanationImageAltTexts": [
         "综合管廊舱室火灾危险性分类表：天然气管道为甲类；阻燃电力电缆、通信线缆、热力管道为丙类；污水管道及塑料等难燃雨水管为丁类；钢管等不燃给水管为戊类。"
@@ -22144,7 +22144,7 @@
         702
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q82_exp1.jpg"
+        "data/images/fire_technical/2025_q82_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 702,
@@ -22392,7 +22392,7 @@
         586
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q87_exp1.jpg"
+        "data/images/fire_technical/2025_q87_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 586,
@@ -22446,7 +22446,7 @@
         672
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q88_exp1.jpg"
+        "data/images/fire_technical/2025_q88_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 672,
@@ -22689,7 +22689,7 @@
         589
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q93_exp1.jpg"
+        "data/images/fire_technical/2025_q93_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 589,
@@ -22938,7 +22938,7 @@
         579
       ],
       "explanationImagePaths": [
-        "data/images/fire_technical/2025_q98_exp1.jpg"
+        "data/images/fire_technical/2025_q98_exp1.webp"
       ],
       "lectureRef": {
         "kpId": 579,

@@ -174,7 +174,8 @@ describe('UI polish and CSS integrity guards', () => {
     const passValBlock = settingsCss.match(/\.summaryTile\.pass\s+\.summaryTileValue\s*\{[^}]*\}/)?.[0] ?? ''
     expect(passValBlock).toContain('var(--correct)')
 
-    expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.summaryTile,/)
+    expect(settingsCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.summaryTile,/)
+    expect(settingsCss).not.toContain('.summaryTile:not(.accent)')
     expect(responsiveCss).not.toContain('.summaryTile:not(.accent)')
   })
 

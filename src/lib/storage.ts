@@ -1,12 +1,4 @@
-import type {
-  FontScale,
-  LocalSettings,
-  PendingCloudClear,
-  SyncCredentials,
-  SyncTargetBinding,
-  SyncableProgress,
-  ThemeMode,
-} from '../types'
+import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncableProgress } from '../types'
 import { formatRecoverySnapshotJson, parseImportedBackupWithReport } from './backupSnapshot'
 import {
   STORE_NAME,
@@ -16,10 +8,8 @@ import {
   idbDeleteRaw,
   idbGetRaw,
   idbPutRaw,
-  idbUpdateRaw,
   isIdbUnavailableError,
   readLocalStorageRaw,
-  readLocalStorageString,
   removeLocalStorageItem,
   resetIdbClientForTests,
   unwrapEnvelope,
@@ -27,34 +17,69 @@ import {
   writeLocalStorageRaw,
 } from './idbClient'
 import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress, sanitizeProgressWithReport } from './merge'
+import {
+  PROGRESS_KEY,
+  PROGRESS_LOCAL_KEY,
+  PROGRESS_RESET_SIGNAL_KEY,
+  type ProgressChangeKind,
+  TAB_INSTANCE_ID,
+  broadcastProgressReset,
+  broadcastProgressUpdated,
+  closeBroadcastChannelForTests,
+  newestResetGeneration,
+  readLocalResetGeneration,
+  subscribeProgressChangesWithState,
+} from './storageBroadcast'
+import {
+  PENDING_CLOUD_CLEAR_KEY,
+  PENDING_CLOUD_CLEAR_LOCAL_KEY,
+  acknowledgeCloudClearOperation,
+  getCloudClearOperationId,
+  loadCloudClearOperationsWithObserver,
+  loadPendingCloudClearWithObserver,
+  mergePendingCloudClear,
+  sanitizePendingCloudClear,
+  saveCloudClearOperation,
+} from './storageCloudClear'
+import {
+  DEFAULT_LOCAL_SETTINGS,
+  LEGACY_SETTINGS_LOCAL_KEY,
+  SETTINGS_KEY,
+  SETTINGS_PREFS_LOCAL_KEY,
+  SYNC_CREDS_KEY,
+  THEME_LOCAL_KEY,
+  buildSyncTargetBinding,
+  isSameSyncTarget,
+  loadSettingsWithHandlers,
+  normalizeStrictSyncPath,
+  normalizeThemeMode,
+  persistThemePreference,
+  sanitizeCredentials,
+  sanitizeSettingsForStorage,
+} from './storageSettings'
 
-export { parseImportedBackupWithReport }
-
-const PROGRESS_KEY = 'progress-v1'
-const SETTINGS_KEY = 'settings-v1'
-const SYNC_CREDS_KEY = 'sync-creds-v1'
-const PENDING_CLOUD_CLEAR_KEY = 'pending-cloud-clear-v1'
-const PENDING_CLOUD_CLEARS_KEY = 'pending-cloud-clears-v2'
-
-export const THEME_LOCAL_KEY = 'learnloop:theme'
-export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
-export const SETTINGS_PREFS_LOCAL_KEY = 'learnloop:prefs-v1'
-const PROGRESS_LOCAL_KEY = `learnloop:${PROGRESS_KEY}`
-export const PENDING_CLOUD_CLEAR_LOCAL_KEY = 'learnloop:pending-cloud-clear-v1'
-const PENDING_CLOUD_CLEAR_LOCAL_PREFIX = 'learnloop:pending-cloud-clear-v2:'
-export const PROGRESS_RESET_SIGNAL_KEY = 'learnloop:progress-reset-at'
-const DELETE_SENTINEL = Symbol('delete')
-const PROGRESS_CHANNEL_NAME = 'learnloop-progress-sync'
-
-export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
-  githubOwner: 'vc7k8jhtvc-netizen',
-  githubRepo: 'LearnLoop-PWA',
-  githubBranch: 'sync',
-  githubPath: 'progress.json',
-  autoSyncOnSubmit: true,
-  defaultMode: 'exam',
-  theme: 'light',
+export {
+  DEFAULT_LOCAL_SETTINGS,
+  LEGACY_SETTINGS_LOCAL_KEY,
+  PENDING_CLOUD_CLEAR_LOCAL_KEY,
+  PROGRESS_RESET_SIGNAL_KEY,
+  SETTINGS_PREFS_LOCAL_KEY,
+  THEME_LOCAL_KEY,
+  type ProgressChangeKind,
+  acknowledgeCloudClearOperation,
+  buildSyncTargetBinding,
+  getCloudClearOperationId,
+  isSameSyncTarget,
+  mergePendingCloudClear,
+  normalizeStrictSyncPath,
+  normalizeThemeMode,
+  parseImportedBackupWithReport,
+  sanitizePendingCloudClear,
+  sanitizeSettingsForStorage,
+  saveCloudClearOperation,
 }
+
+const DELETE_SENTINEL = Symbol('delete')
 
 export interface SaveProgressResult {
   idbSaved: boolean
@@ -69,8 +94,6 @@ let appliedProgressRevision = 0
 let hasAppliedProgressRevision = false
 let progressResetEpoch = 0
 let progressGeneration: string | undefined
-let sharedBroadcastChannel: BroadcastChannel | null = null
-const TAB_INSTANCE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 function bumpRevision(key: string): number {
   const next = (revisionsByKey.get(key) ?? 0) + 1
@@ -96,50 +119,6 @@ interface PendingWrite {
   generation?: string
   resolve: (res: SaveProgressResult) => void
   reject: (err: Error) => void
-}
-
-export type ProgressChangeKind = 'update' | 'reset'
-
-function getSharedBroadcastChannel(): BroadcastChannel | null {
-  if (typeof BroadcastChannel === 'undefined') return null
-  if (sharedBroadcastChannel) return sharedBroadcastChannel
-  try {
-    sharedBroadcastChannel = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
-    return sharedBroadcastChannel
-  } catch {
-    return null
-  }
-}
-
-function postProgressChannelMessage(payload: Record<string, unknown>): void {
-  const ch = getSharedBroadcastChannel()
-  if (!ch) return
-  try {
-    ch.postMessage({ ...payload, senderId: TAB_INSTANCE_ID })
-  } catch {
-    try {
-      ch.close()
-    } catch {
-      // Ignore close failure
-    }
-    sharedBroadcastChannel = null
-  }
-}
-
-function broadcastProgressUpdated(revision: number): void {
-  postProgressChannelMessage({ type: 'progress-updated', revision })
-}
-
-function broadcastProgressReset(): void {
-  postProgressChannelMessage({ type: 'progress-reset', generation: progressGeneration })
-}
-
-function newestResetGeneration(a?: string, b?: string): string | undefined {
-  return !a || (b && b > a) ? b : a
-}
-
-function readLocalResetGeneration(): string | undefined {
-  return getResetGeneration(readLocalStorageString(PROGRESS_RESET_SIGNAL_KEY))
 }
 
 class ProgressResetError extends Error {
@@ -176,64 +155,24 @@ function cancelPendingProgressWrites(): void {
 }
 
 export function subscribeProgressChanges(onExternalChange: (kind: ProgressChangeKind) => void): () => void {
-  const cleanups: Array<() => void> = []
-  if (typeof BroadcastChannel !== 'undefined') {
-    try {
-      const ch = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
-      ch.onmessage = (event: MessageEvent) => {
-        const msg = event.data as { type?: string; revision?: number; senderId?: string; generation?: string } | null
-        if (!msg || msg.senderId === TAB_INSTANCE_ID) return
-        if (msg.type === 'progress-updated') {
-          if (typeof msg.revision === 'number') {
-            observeRevision(PROGRESS_KEY, msg.revision)
-          }
-          onExternalChange('update')
-        } else if (msg.type === 'progress-reset') {
-          const generation = getResetGeneration(msg.generation)
-          if (generation && progressGeneration && generation <= progressGeneration) return
-          progressGeneration = newestResetGeneration(progressGeneration, generation)
-          cancelPendingProgressWrites()
-          onExternalChange('reset')
-        }
-      }
-      cleanups.push(() => ch.close())
-    } catch {
-      // Ignore restricted BroadcastChannel environments
-    }
-  }
-  if (typeof window !== 'undefined') {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === PROGRESS_RESET_SIGNAL_KEY && e.newValue) {
-        const generation = getResetGeneration(e.newValue)
-        if (generation && progressGeneration && generation <= progressGeneration) return
-        progressGeneration = newestResetGeneration(progressGeneration, generation)
-        cancelPendingProgressWrites()
-        onExternalChange('reset')
-        return
-      }
-      if (e.key === PROGRESS_LOCAL_KEY) {
-        if (e.newValue === null) {
-          // Do not treat localStorage quota purge of the fallback mirror as a progress reset
-          onExternalChange('update')
-          return
-        }
-        try {
-          const parsed = JSON.parse(e.newValue) as unknown
-          const unwrapped = unwrapEnvelope<unknown>(parsed)
-          if (unwrapped) {
-            observeRevision(PROGRESS_KEY, unwrapped.revision)
-          }
-        } catch {
-          // Ignore malformed mirror payload
-        }
-        onExternalChange('update')
-      }
-    }
-    window.addEventListener('storage', onStorage)
-    cleanups.push(() => window.removeEventListener('storage', onStorage))
-  }
-  return () => {
-    for (const fn of cleanups) fn()
+  return subscribeProgressChangesWithState(
+    {
+      getGeneration: () => progressGeneration,
+      setGeneration: (next) => {
+        progressGeneration = next
+      },
+      observeProgressRevision: (revision) => observeRevision(PROGRESS_KEY, revision),
+      cancelPendingWrites: cancelPendingProgressWrites,
+    },
+    onExternalChange,
+  )
+}
+
+function sanitizeProgressSnapshot(raw: unknown): SyncableProgress | null {
+  try {
+    return sanitizeProgressWithReport(raw).progress
+  } catch {
+    return null
   }
 }
 
@@ -369,254 +308,6 @@ async function idbPutProgressMerged(
         }
       }),
   )
-}
-
-export function normalizeThemeMode(value: unknown): ThemeMode {
-  if (value === 'dark' || value === 'light' || value === 'system') return value
-  return 'light'
-}
-
-function persistThemePreference(theme: ThemeMode): void {
-  try {
-    globalThis.localStorage?.setItem(THEME_LOCAL_KEY, theme)
-  } catch {
-    // Ignore storage quota issues for lightweight theme hint
-  }
-}
-
-function sanitizeProgressSnapshot(raw: unknown): SyncableProgress | null {
-  try {
-    return sanitizeProgressWithReport(raw).progress
-  } catch {
-    return null
-  }
-}
-
-export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
-  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const theme: ThemeMode = normalizeThemeMode(obj.theme)
-  const defaultMode = obj.defaultMode === 'study' ? 'study' : 'exam'
-  const fontScale: FontScale | undefined =
-    obj.fontScale === 'large' || obj.fontScale === 'xlarge' ? obj.fontScale : undefined
-  const rawStarredTables = Array.isArray(obj.starredTableIds) ? obj.starredTableIds : []
-  const starredTableIds: string[] = []
-  const seenTableIds = new Set<string>()
-  for (const item of rawStarredTables) {
-    if (typeof item !== 'string') continue
-    const trimmed = item.trim()
-    if (!trimmed || trimmed.length > 160 || seenTableIds.has(trimmed)) continue
-    seenTableIds.add(trimmed)
-    starredTableIds.push(trimmed)
-    if (starredTableIds.length >= 500) break
-  }
-  return {
-    githubOwner:
-      typeof obj.githubOwner === 'string' && obj.githubOwner.trim()
-        ? obj.githubOwner.trim()
-        : DEFAULT_LOCAL_SETTINGS.githubOwner,
-    githubRepo:
-      typeof obj.githubRepo === 'string' && obj.githubRepo.trim()
-        ? obj.githubRepo.trim()
-        : DEFAULT_LOCAL_SETTINGS.githubRepo,
-    githubBranch:
-      typeof obj.githubBranch === 'string' && obj.githubBranch.trim()
-        ? obj.githubBranch.trim()
-        : DEFAULT_LOCAL_SETTINGS.githubBranch,
-    githubPath:
-      typeof obj.githubPath === 'string' && obj.githubPath.trim()
-        ? obj.githubPath.trim()
-        : DEFAULT_LOCAL_SETTINGS.githubPath,
-    autoSyncOnSubmit:
-      typeof obj.autoSyncOnSubmit === 'boolean' ? obj.autoSyncOnSubmit : DEFAULT_LOCAL_SETTINGS.autoSyncOnSubmit,
-    defaultMode,
-    theme,
-    ...(fontScale ? { fontScale } : {}),
-    ...(typeof obj.lastSyncedAt === 'number' && Number.isFinite(obj.lastSyncedAt)
-      ? { lastSyncedAt: obj.lastSyncedAt }
-      : {}),
-    ...(obj.shuffleQuestions === true ? { shuffleQuestions: true } : {}),
-    ...(obj.shuffleOptions === true ? { shuffleOptions: true } : {}),
-    ...(obj.autoAdvanceOnCorrect === true ? { autoAdvanceOnCorrect: true } : {}),
-    ...(obj.disableCharacterShortcuts === true ? { disableCharacterShortcuts: true } : {}),
-    ...(starredTableIds.length > 0 ? { starredTableIds } : {}),
-  }
-}
-
-function sanitizeCredentials(raw: unknown): SyncCredentials {
-  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  return {
-    githubToken: typeof obj.githubToken === 'string' ? obj.githubToken.trim() : '',
-    syncPassphrase: typeof obj.syncPassphrase === 'string' ? obj.syncPassphrase : '',
-  }
-}
-
-/**
- * Normalizes the repository coordinates used to bind a persisted cloud-clear intent
- * to the exact remote target where the clear was initiated.
- */
-const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/
-
-/**
- * Shared strict relative path validator for GitHub sync targets and cloud-clear bindings.
- * Rejects empty segments, '.', '..', backslashes, and control characters instead of silently stripping them.
- */
-export function normalizeStrictSyncPath(rawPath: string): string | null {
-  if (typeof rawPath !== 'string') return null
-  const trimmed = rawPath.trim()
-  if (!trimmed || trimmed.includes('\\') || CONTROL_CHAR_RE.test(trimmed)) return null
-  const stripped = trimmed.replace(/^\/+|\/+$/g, '')
-  if (!stripped) return null
-  const segments = stripped.split('/')
-  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) return null
-  return segments.join('/')
-}
-
-export function buildSyncTargetBinding(
-  settings: Pick<LocalSettings, 'githubOwner' | 'githubRepo' | 'githubBranch' | 'githubPath'>,
-): SyncTargetBinding | null {
-  const owner = typeof settings.githubOwner === 'string' ? settings.githubOwner.trim() : ''
-  const repo = typeof settings.githubRepo === 'string' ? settings.githubRepo.trim() : ''
-  const branch = typeof settings.githubBranch === 'string' ? settings.githubBranch.trim() : ''
-  const normalizedPath = normalizeStrictSyncPath(settings.githubPath)
-  if (!owner || !/^[A-Za-z0-9-]+$/.test(owner)) return null
-  if (!repo || !/^[A-Za-z0-9._-]+$/.test(repo) || repo === '.' || repo === '..') return null
-  if (
-    !branch ||
-    branch.includes('\\') ||
-    /[\x00-\x20\x7f~^:?*[\]]/.test(branch) ||
-    branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
-  ) {
-    return null
-  }
-  if (!normalizedPath) return null
-  return {
-    owner,
-    repo,
-    branch,
-    path: normalizedPath,
-  }
-}
-
-/** Returns true when two sync target bindings refer to the same remote file. */
-export function isSameSyncTarget(a: SyncTargetBinding, b: SyncTargetBinding): boolean {
-  return (
-    a.owner.toLowerCase() === b.owner.toLowerCase() &&
-    a.repo.toLowerCase() === b.repo.toLowerCase() &&
-    a.branch === b.branch &&
-    a.path === b.path
-  )
-}
-
-export function getCloudClearOperationId(intent: PendingCloudClear): string {
-  if (intent.operationId) return intent.operationId
-  const { owner, repo, branch, path } = intent.target
-  return JSON.stringify([
-    owner,
-    repo,
-    branch,
-    path,
-    intent.requestedAt,
-    intent.includeNotes,
-    intent.includeStarred,
-    ...(intent.notesRequestedAt || intent.starredRequestedAt
-      ? [intent.notesRequestedAt ?? null, intent.starredRequestedAt ?? null]
-      : []),
-  ])
-}
-
-/** Merges two pending cloud-clear intents, preserving flags when targeting the same file. */
-export function mergePendingCloudClear(
-  existing: PendingCloudClear | null,
-  incoming: PendingCloudClear,
-): PendingCloudClear {
-  if (existing && isSameSyncTarget(existing.target, incoming.target)) {
-    const requestedAt = Math.max(existing.requestedAt, incoming.requestedAt)
-    const notesRequestedAt = Math.max(
-      existing.includeNotes ? (existing.notesRequestedAt ?? existing.requestedAt) : 0,
-      incoming.includeNotes ? (incoming.notesRequestedAt ?? incoming.requestedAt) : 0,
-    )
-    const starredRequestedAt = Math.max(
-      existing.includeStarred ? (existing.starredRequestedAt ?? existing.requestedAt) : 0,
-      incoming.includeStarred ? (incoming.starredRequestedAt ?? incoming.requestedAt) : 0,
-    )
-    return {
-      target: incoming.target,
-      includeNotes: notesRequestedAt > 0,
-      includeStarred: starredRequestedAt > 0,
-      requestedAt,
-      ...(notesRequestedAt > 0 && notesRequestedAt < requestedAt ? { notesRequestedAt } : {}),
-      ...(starredRequestedAt > 0 && starredRequestedAt < requestedAt ? { starredRequestedAt } : {}),
-    }
-  }
-  return {
-    ...incoming,
-    target: { ...incoming.target },
-    includeNotes: Boolean(incoming.includeNotes),
-    includeStarred: Boolean(incoming.includeStarred),
-    requestedAt: incoming.requestedAt,
-  }
-}
-
-/** Validates and normalizes an untrusted persisted PendingCloudClear record. */
-export function sanitizePendingCloudClear(raw: unknown): PendingCloudClear | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const obj = raw as Record<string, unknown>
-  if (!obj.target || typeof obj.target !== 'object' || Array.isArray(obj.target)) return null
-  const t = obj.target as Record<string, unknown>
-  const target = buildSyncTargetBinding({
-    githubOwner: typeof t.owner === 'string' ? t.owner : '',
-    githubRepo: typeof t.repo === 'string' ? t.repo : '',
-    githubBranch: typeof t.branch === 'string' ? t.branch : '',
-    githubPath: typeof t.path === 'string' ? t.path : '',
-  })
-  if (!target) return null
-  if (typeof obj.includeNotes !== 'boolean' || typeof obj.includeStarred !== 'boolean') {
-    return null
-  }
-  if (typeof obj.requestedAt !== 'number' || !Number.isFinite(obj.requestedAt) || obj.requestedAt <= 0) {
-    return null
-  }
-  const requestedAt = Math.floor(obj.requestedAt)
-  const scopeTimestamps = [obj.notesRequestedAt, obj.starredRequestedAt]
-  if (
-    scopeTimestamps.some(
-      (value) =>
-        value !== undefined &&
-        (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || value > requestedAt),
-    )
-  ) {
-    return null
-  }
-  return {
-    target,
-    ...(typeof obj.operationId === 'string' && /^clear-[a-f0-9-]+$/i.test(obj.operationId)
-      ? { operationId: obj.operationId }
-      : {}),
-    includeNotes: obj.includeNotes,
-    includeStarred: obj.includeStarred,
-    requestedAt,
-    ...(obj.includeNotes && typeof obj.notesRequestedAt === 'number' ? { notesRequestedAt: obj.notesRequestedAt } : {}),
-    ...(obj.includeStarred && typeof obj.starredRequestedAt === 'number'
-      ? { starredRequestedAt: obj.starredRequestedAt }
-      : {}),
-  }
-}
-
-function pickNewerCandidate<T>(
-  candidates: Array<{
-    data: T
-    revision: number
-    updatedAt: number
-    savedAt: number
-  }>,
-): { data: T; revision: number } | null {
-  if (candidates.length === 0) return null
-  candidates.sort((a, b) => {
-    if (a.revision !== b.revision) return b.revision - a.revision
-    if (a.updatedAt !== b.updatedAt) return b.updatedAt - a.updatedAt
-    return b.savedAt - a.savedAt
-  })
-  return { data: candidates[0].data, revision: candidates[0].revision }
 }
 
 let activeResetPromise: Promise<void> | null = null
@@ -816,7 +507,7 @@ async function flushWriteQueue(): Promise<void> {
         } else {
           if (key === PROGRESS_KEY) {
             if (isDelete) {
-              broadcastProgressReset()
+              broadcastProgressReset(progressGeneration)
             } else {
               if (idbSaved && !mergedExternal) {
                 appliedProgressRevision = revision
@@ -980,51 +671,7 @@ export async function clearSyncCredentials(): Promise<void> {
 }
 
 export async function loadPendingCloudClear(): Promise<PendingCloudClear | null> {
-  const candidates: Array<{
-    data: PendingCloudClear
-    revision: number
-    updatedAt: number
-    savedAt: number
-  }> = []
-
-  try {
-    const idbRaw = await idbGetRaw(PENDING_CLOUD_CLEAR_KEY)
-    const unwrapped = unwrapEnvelope<unknown>(idbRaw)
-    if (unwrapped) {
-      const valid = sanitizePendingCloudClear(unwrapped.data)
-      if (valid) {
-        candidates.push({
-          data: valid,
-          revision: unwrapped.revision,
-          updatedAt: valid.requestedAt,
-          savedAt: unwrapped.savedAt,
-        })
-      }
-    }
-  } catch {
-    // Fall back to localStorage mirror below
-  }
-
-  const localRaw = readLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY)
-  const localUnwrapped = unwrapEnvelope<unknown>(localRaw)
-  if (localUnwrapped) {
-    const valid = sanitizePendingCloudClear(localUnwrapped.data)
-    if (valid) {
-      candidates.push({
-        data: valid,
-        revision: localUnwrapped.revision,
-        updatedAt: valid.requestedAt,
-        savedAt: localUnwrapped.savedAt,
-      })
-    }
-  }
-
-  const winner = pickNewerCandidate(candidates)
-  if (winner) {
-    observeRevision(PENDING_CLOUD_CLEAR_KEY, winner.revision)
-    return winner.data
-  }
-  return null
+  return loadPendingCloudClearWithObserver((revision) => observeRevision(PENDING_CLOUD_CLEAR_KEY, revision))
 }
 
 export async function savePendingCloudClear(intent: PendingCloudClear): Promise<void> {
@@ -1039,216 +686,18 @@ export async function clearPendingCloudClear(): Promise<void> {
   await enqueueWrite(PENDING_CLOUD_CLEAR_KEY, DELETE_SENTINEL)
 }
 
-function sanitizeCloudClearOperations(raw: unknown): PendingCloudClear[] {
-  if (!Array.isArray(raw)) return []
-  return raw
-    .map(sanitizePendingCloudClear)
-    .filter((intent): intent is PendingCloudClear => Boolean(intent?.operationId))
-}
-
 export async function loadCloudClearOperations(): Promise<PendingCloudClear[]> {
-  const operations = new Map<string, PendingCloudClear>()
-  const legacy = await loadPendingCloudClear()
-  if (legacy) operations.set(getCloudClearOperationId(legacy), legacy)
-  try {
-    for (const intent of sanitizeCloudClearOperations(await idbGetRaw(PENDING_CLOUD_CLEARS_KEY))) {
-      operations.set(getCloudClearOperationId(intent), intent)
-    }
-  } catch {
-    // The local mirror also carries independently keyed operations.
-  }
-  try {
-    const storage = globalThis.localStorage
-    for (let i = 0; storage && i < storage.length; i++) {
-      const key = storage.key(i)
-      if (!key?.startsWith(PENDING_CLOUD_CLEAR_LOCAL_PREFIX)) continue
-      const intent = sanitizePendingCloudClear(readLocalStorageRaw(key))
-      if (intent?.operationId && key === PENDING_CLOUD_CLEAR_LOCAL_PREFIX + intent.operationId) {
-        operations.set(intent.operationId, intent)
-      }
-    }
-  } catch {
-    // IndexedDB remains the primary store.
-  }
-  return Array.from(operations.values())
-}
-
-export async function saveCloudClearOperation(intent: PendingCloudClear): Promise<void> {
-  const clean = sanitizePendingCloudClear(intent)
-  if (!clean?.operationId) throw new Error('无效的待清除云端同步意图')
-  let idbSaved = false
-  try {
-    await idbUpdateRaw(PENDING_CLOUD_CLEARS_KEY, (raw) => {
-      const existing = sanitizeCloudClearOperations(raw)
-      return [...existing.filter((item) => item.operationId !== clean.operationId), clean]
-    })
-    idbSaved = true
-  } catch {
-    // A separate local key prevents concurrent confirmations from overwriting each other.
-  }
-  const localSaved = writeLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_PREFIX + clean.operationId, clean)
-  if (!idbSaved && !localSaved) throw new Error('无法保存云端清除请求，请检查浏览器存储后重试')
-}
-
-export async function acknowledgeCloudClearOperation(intent: PendingCloudClear): Promise<void> {
-  const operationId = getCloudClearOperationId(intent)
-  try {
-    if (intent.operationId) {
-      await idbUpdateRaw(PENDING_CLOUD_CLEARS_KEY, (raw) =>
-        sanitizeCloudClearOperations(raw).filter((item) => item.operationId !== operationId),
-      )
-    } else {
-      await idbUpdateRaw(PENDING_CLOUD_CLEAR_KEY, (raw) => {
-        const existing = sanitizePendingCloudClear(unwrapEnvelope<unknown>(raw)?.data)
-        return existing && getCloudClearOperationId(existing) === operationId ? undefined : raw
-      })
-    }
-  } catch (error) {
-    if (!isIdbUnavailableError(error)) throw error
-  }
-
-  const key = intent.operationId ? PENDING_CLOUD_CLEAR_LOCAL_PREFIX + intent.operationId : PENDING_CLOUD_CLEAR_LOCAL_KEY
-  const existing = intent.operationId
-    ? sanitizePendingCloudClear(readLocalStorageRaw(key))
-    : sanitizePendingCloudClear(unwrapEnvelope<unknown>(readLocalStorageRaw(key))?.data)
-  if ((!existing || getCloudClearOperationId(existing) === operationId) && !removeLocalStorageItem(key)) {
-    throw new Error('无法安全移除已执行的云端清除标记')
-  }
-  if (intent.operationId) {
-    const legacyExisting = sanitizePendingCloudClear(
-      unwrapEnvelope<unknown>(readLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY))?.data,
-    )
-    if (legacyExisting && getCloudClearOperationId(legacyExisting) === operationId) {
-      removeLocalStorageItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
-    }
-    try {
-      await idbUpdateRaw(PENDING_CLOUD_CLEAR_KEY, (raw) => {
-        const legacyIdb = sanitizePendingCloudClear(unwrapEnvelope<unknown>(raw)?.data)
-        return legacyIdb && getCloudClearOperationId(legacyIdb) === operationId ? undefined : raw
-      })
-    } catch (error) {
-      if (!isIdbUnavailableError(error)) throw error
-    }
-  }
+  return loadCloudClearOperationsWithObserver((revision) => observeRevision(PENDING_CLOUD_CLEAR_KEY, revision))
 }
 
 export async function loadSettings(): Promise<LocalSettings> {
-  let migratedTheme: ThemeMode | undefined
-
-  // Purge legacy localStorage settings blob that could previously hold githubToken
-  const legacyRaw = readLocalStorageString(LEGACY_SETTINGS_LOCAL_KEY)
-  if (legacyRaw !== null) {
-    try {
-      const parsed = JSON.parse(legacyRaw) as Record<string, unknown> | null
-      if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light' || parsed.theme === 'system')) {
-        migratedTheme = parsed.theme
-      }
-    } catch {
-      // Ignore malformed legacy data and purge it below.
-    }
-    removeLocalStorageItem(LEGACY_SETTINGS_LOCAL_KEY)
-  }
-  const storedTheme = readLocalStorageString(THEME_LOCAL_KEY)
-  if (storedTheme === 'dark' || storedTheme === 'light' || storedTheme === 'system') {
-    migratedTheme = storedTheme
-  }
-
-  const candidates: Array<{
-    data: LocalSettings
-    revision: number
-    updatedAt: number
-    savedAt: number
-  }> = []
-
-  let idbNeedsScrub = false
-  let localNeedsScrub = false
-
-  try {
-    const idbRaw = await idbGetRaw(SETTINGS_KEY)
-    const unwrapped = unwrapEnvelope<Record<string, unknown>>(idbRaw)
-    if (unwrapped) {
-      const rawObj = unwrapped.data
-      const legacyToken = rawObj && typeof rawObj.githubToken === 'string' ? rawObj.githubToken.trim() : ''
-      const hasLegacySecrets =
-        rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
-
-      let migratedOk = true
-      if (legacyToken) {
-        try {
-          const credsRaw = await idbGetRaw(SYNC_CREDS_KEY)
-          const credsUnwrapped = unwrapEnvelope<unknown>(credsRaw)
-          if (credsUnwrapped) {
-            observeRevision(SYNC_CREDS_KEY, credsUnwrapped.revision)
-          }
-          const existingCreds = credsUnwrapped
-            ? sanitizeCredentials(credsUnwrapped.data)
-            : { githubToken: '', syncPassphrase: '' }
-          if (!existingCreds.githubToken) {
-            await saveSyncCredentials({
-              githubToken: legacyToken,
-              syncPassphrase: existingCreds.syncPassphrase,
-            })
-          }
-        } catch {
-          migratedOk = false
-        }
-      }
-
-      const cleanIdb = sanitizeSettingsForStorage(rawObj)
-      candidates.push({
-        data: cleanIdb,
-        revision: unwrapped.revision,
-        updatedAt: 0,
-        savedAt: unwrapped.savedAt,
-      })
-      if ((hasLegacySecrets || !unwrapped.wrapped) && migratedOk) {
-        idbNeedsScrub = true
-      }
-    }
-  } catch {
-    // Fall back to localStorage non-secret settings mirror below
-  }
-
-  const prefsLocalRaw = readLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY)
-  const prefsUnwrapped = unwrapEnvelope<Record<string, unknown>>(prefsLocalRaw)
-  if (prefsUnwrapped) {
-    const rawObj = prefsUnwrapped.data
-    const cleanLocal = sanitizeSettingsForStorage(rawObj)
-    if (rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)) {
-      localNeedsScrub = true
-    }
-    candidates.push({
-      data: cleanLocal,
-      revision: prefsUnwrapped.revision,
-      updatedAt: 0,
-      savedAt: prefsUnwrapped.savedAt,
-    })
-  }
-
-  let settings: LocalSettings = {
-    ...DEFAULT_LOCAL_SETTINGS,
-    ...(migratedTheme ? { theme: migratedTheme } : {}),
-  }
-  const winner = pickNewerCandidate(candidates)
-  if (winner) {
-    observeRevision(SETTINGS_KEY, winner.revision)
-    settings = winner.data
-  }
-
-  // Scrub legacy secret fields only after picking the newest candidate across IDB & localStorage
-  if (idbNeedsScrub) {
-    await enqueueWrite(SETTINGS_KEY, settings).catch(() => {})
-  } else if (localNeedsScrub && prefsUnwrapped) {
-    writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
-      __v: 1,
-      revision: winner ? winner.revision : prefsUnwrapped.revision,
-      savedAt: Date.now(),
-      data: settings,
-    })
-  }
-
-  persistThemePreference(normalizeThemeMode(settings.theme))
-  return settings
+  return loadSettingsWithHandlers({
+    observeRevision,
+    saveSyncCredentials,
+    enqueueSettingsScrub: async (settings) => {
+      await enqueueWrite(SETTINGS_KEY, settings)
+    },
+  })
 }
 
 export async function saveSettings(settings: LocalSettings): Promise<void> {
@@ -1340,7 +789,7 @@ export async function resetProgressStorage(): Promise<void> {
     }
     if (!idbReset && !localReset) throw new Error('无法将本地进度重置写入浏览器存储')
     progressGeneration = generation
-    broadcastProgressReset()
+    broadcastProgressReset(progressGeneration)
   })()
   activeResetPromise = runReset
   try {
@@ -1363,12 +812,5 @@ export function resetStorageStateForTests(): void {
   writeLoopRunning = false
   progressWriteInFlight = false
   activeResetPromise = null
-  if (sharedBroadcastChannel) {
-    try {
-      sharedBroadcastChannel.close()
-    } catch {
-      // Ignore close error
-    }
-    sharedBroadcastChannel = null
-  }
+  closeBroadcastChannelForTests()
 }

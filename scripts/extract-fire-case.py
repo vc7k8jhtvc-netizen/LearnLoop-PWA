@@ -25,62 +25,62 @@ from typing import Any
 VERIFIED_IMAGES: dict[str, tuple[str, str, str]] = {
     '2026-C2': (
         'y2026_p06_02_Im65.jpg',
-        '2026-C2.jpg',
+        '2026-C2.webp',
         '组合分配七氟丙烷气体灭火系统原理示意图（含1#至4#七氟丙烷瓶组、1#至5#氮气启动瓶、选择阀、压力讯号器与电磁阀）',
     ),
     '2026-C6': (
         'y2026_p15_03_Im125.jpg',
-        '2026-C6.jpg',
+        '2026-C6.webp',
         '图6-1 4#楼消防给水系统原理图（1F至4F管网、消防水池、水泵房、高位消防水箱、湿式报警阀组、DN150管径及编号1至6部件）',
     ),
     '2025-C2': (
         'y2125_p04_03_IM44.jpg',
-        '2025-C2.jpg',
+        '2025-C2.webp',
         '气体灭火系统防护区主要参数表（一区、二区、三区尺寸、灭火设计浓度62%及贮瓶个数17、17、12）',
     ),
     '2025-C6': (
         'y2125_p09_04_IM70.jpg',
-        '2025-C6.jpg',
+        '2025-C6.webp',
         '湿式自动喷水及消防给水系统原理示意图（标注编号1至13设备与阀门节点）',
     ),
     '2024-C4': (
         'y2125_p16_05_IM106.jpg',
-        '2024-C4.jpg',
+        '2024-C4.webp',
         '表4-1 星级宾馆各装修场所顶棚、墙面与地面装修材料对照表',
     ),
     '2024-C6': (
         'y2125_p18_06_IM117.jpg',
-        '2024-C6.jpg',
+        '2024-C6.webp',
         '图6-1 室内消火栓系统原理示意图（B1至3F管网及编号1至7部件）',
     ),
     '2023-C2': (
         'y2125_p22_07_IM143.jpg',
-        '2023-C2.jpg',
+        '2023-C2.webp',
         '通信机房一至三区气体灭火防护区容积、设计用量、泄压口面积及储瓶数参数表',
     ),
     '2023-C5': (
         'y2125_p27_08_IM169.jpg',
-        '2023-C5.jpg',
+        '2023-C5.webp',
         '图4-1 大型商业综合体建筑剖面示意图（1F至5F，标高23.850m、±0.000m与-0.150m）',
     ),
     '2023-C6': (
         'y2125_p28_09_IM175.jpg',
-        '2023-C6.jpg',
+        '2023-C6.webp',
         '图6-1 自动喷水灭火系统原理示意图（B1至3F管网及编号1至14节点）',
     ),
     '2022-C4': (
         'y2125_p36_10_IM216.jpg',
-        '2022-C4.jpg',
+        '2022-C4.webp',
         '表4-1 餐饮建筑各建筑构件的燃烧性能和耐火极限(h)参数表',
     ),
     '2022-C5': (
         'y2125_p37_11_IM222.jpg',
-        '2022-C5.jpg',
+        '2022-C5.webp',
         '图6-1 预作用报警阀组示意图（标注编号1至8组件）',
     ),
     '2022-C6': (
         'y2125_p38_12_IM228.jpg',
-        '2022-C6.jpg',
+        '2022-C6.webp',
         '图5-1 组合分配IG541混合气体灭火系统示意图（1#与2#数据机房及1至40号储瓶）',
     ),
 }
@@ -2054,14 +2054,24 @@ def main() -> int:
     materials = m26 + m21
     raw_questions = q26 + q21
 
-    # 复制 12 张经核验的案例原理图与参数表
+    # 转换并写入 12 张经核验的案例原理图与参数表（WebP）
     img_src_dir = Path(args.images_dir)
     img_dst_dir = Path(args.output_images)
     img_dst_dir.mkdir(parents=True, exist_ok=True)
     for case_id, (src_name, dst_name, _) in VERIFIED_IMAGES.items():
         src_p = img_src_dir / src_name
         assert src_p.is_file(), f'缺少图片源文件: {src_p} ({case_id})'
-        shutil.copy2(src_p, img_dst_dir / dst_name)
+        dst_p = img_dst_dir / dst_name
+        if dst_name.endswith('.webp'):
+            from PIL import Image, ImageOps
+
+            with Image.open(src_p) as im:
+                im = ImageOps.exif_transpose(im)
+                if im.mode not in ('RGB', 'RGBA'):
+                    im = im.convert('RGB')
+                im.save(dst_p, format='WEBP', quality=82, method=6)
+        else:
+            shutil.copy2(src_p, dst_p)
 
     # 分配稳定递增 ID（910001 起，避开实务/综合 902656–903861）
     questions: list[dict[str, Any]] = []

@@ -228,3 +228,10 @@
     width: 100%;
   }
 }
+
+@media (hover: hover) {
+  .tableDrillListItem:hover {
+    border-color: var(--brand-border);
+    background: var(--surface);
+  }
+}

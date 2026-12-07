@@ -1,88 +1,4 @@
-/* Lecture Reader Drawer & Enhanced KP Lecture Links */
-
-/* Home KP Row Enhancements */
-.kpChapterLabel {
-  display: block;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-  margin-bottom: 2px;
-  letter-spacing: 0.01em;
-  overflow-wrap: anywhere;
-}
-
-.kpOutlineHint {
-  display: block;
-  max-width: 100%;
-  margin-top: 3px;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kpRowActions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.kpLectureBtn {
-  border: 1px solid var(--line-strong);
-  color: var(--brand);
-  white-space: nowrap;
-}
-
-/* Practice Explanation Panel Lecture Quick Action */
-.kpLectureQuickBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--teal-border);
-  background: var(--teal-soft);
-  color: var(--teal);
-  font-size: 12px;
-  font-weight: 600;
-  transition:
-    background 0.15s,
-    border-color 0.15s;
-}
-
-.kpQuickPanelHeadingWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.kpQuickPanelChapter {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.kpQuickOutlineRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 8px;
-}
-
-.kpQuickOutlineChip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: var(--radius-xs);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-  line-height: 1.4;
-}
+/* Lecture Reader Drawer */
 
 /* Lecture Reader Drawer Overlay & Sheet */
 .lectureOverlay {
@@ -164,20 +80,6 @@
   color: var(--brand-ink);
   font-size: 11.5px;
   font-weight: 600;
-}
-
-.lecturePageBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
-  background: var(--glass-fill);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 .lectureAnchorBadge {
@@ -265,37 +167,6 @@
   color: var(--teal);
   font-size: 12.5px;
   font-weight: 500;
-}
-
-.tableClozeChip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  min-height: 32px;
-  padding: 1px 7px;
-  margin: 0 2px;
-  border-radius: var(--radius-xs);
-  border: 1px dashed var(--brand-border);
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-family: var(--font-sans);
-  font-size: 0.92em;
-  font-weight: 700;
-  line-height: 1.45;
-  vertical-align: baseline;
-  font-variant-numeric: tabular-nums;
-  transition:
-    background 0.14s,
-    border-color 0.14s,
-    color 0.14s;
-}
-
-.tableClozeChip.revealed {
-  border-style: solid;
-  border-color: var(--correct-border);
-  background: var(--correct-bg);
-  color: var(--correct);
 }
 
 .lectureSearchIcon {
@@ -712,28 +583,7 @@
   margin-left: auto;
 }
 
-/* Inline Lecture Links & Pure-Lecture KP Rows */
-.kpLectureInlineBtn {
-  border: 1px solid var(--teal-border);
-  color: var(--teal);
-  white-space: nowrap;
-}
-
-.kpRow.lectureOnlyRow {
-  background: var(--surface-soft-subtle);
-}
-
-.kpCheck.lectureOnlyIcon {
-  border-color: var(--teal-border);
-  background: var(--teal-soft);
-  color: var(--teal);
-}
-
-.kpMetaChip.lectureOnly {
-  background: var(--teal-soft);
-  color: var(--teal);
-}
-
+/* Lecture Search Expand Button */
 .lectureSearchShowAllBtn {
   min-height: 32px;
   padding: 2px 8px;
@@ -744,39 +594,6 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-}
-
-/* Full-text Lecture Search Hits & Question-Expand Lecture Link */
-.searchTargetRow {
-  justify-content: space-between;
-}
-
-.lectureHitHeading {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.lectureHitTitle {
-  font-weight: 600;
-}
-
-.lectureHitMeta {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.searchExpandLectureRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding-top: 8px;
-  border-top: 1px dashed var(--line-strong);
 }
 
 /* Footer Action Bar */
@@ -799,23 +616,6 @@
 }
 
 @media (max-width: 640px) {
-  .kpRow {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .kpSelectBtn {
-    flex: none;
-    width: 100%;
-  }
-
-  .kpRowActions {
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    padding-top: 8px;
-    border-top: 1px dashed var(--line);
-  }
-
   .lectureSheet {
     width: 100%;
     border-left: 0;
@@ -850,13 +650,57 @@
     min-height: 44px;
     right: 2px;
   }
-  .tableClozeChip,
   .lectureSearchShowAllBtn {
     min-height: 44px;
   }
 }
+
 @media (orientation: landscape) {
   .lectureSheet {
     padding-bottom: max(10px, var(--safe-bottom));
+  }
+}
+
+@media (hover: hover) {
+  .lectureSheetHeader .lectureCloseBtn:hover {
+    border-color: var(--brand-border);
+    background: var(--glass-fill-strong);
+    color: var(--brand);
+  }
+
+  .lectureSecPill:hover {
+    border-color: var(--brand-border);
+    color: var(--brand);
+  }
+
+  .lectureSearchShowAllBtn:hover {
+    background: var(--surface-hover);
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .lectureOverlay {
+    background: rgba(11, 17, 29, 0.72);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .lectureSheetHeader {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .lectureOverlay {
+    background: rgba(7, 13, 24, 0.72);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media print {
+  .lectureOverlay {
+    display: none !important;
   }
 }

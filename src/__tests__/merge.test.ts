@@ -3,9 +3,12 @@ import {
   abandonActiveRun,
   canonicalProgressFingerprint,
   clearProgressRecords,
+  clearProgressRecordsUpTo,
   cloneProgress,
   createEmptyProgress,
   mergeProgress,
+  migrateLegacyStarredTables,
+  restoreProgressFromBackup,
   sanitizeProgressWithReport,
 } from '../lib/merge'
 import type { SyncableProgress } from '../types'
@@ -1334,5 +1337,122 @@ describe('mergeProgress', () => {
     expect(canonicalProgressFingerprint(mergeProgress(normalized, raw))).toBe(
       canonicalProgressFingerprint(mergeProgress(raw, normalized)),
     )
+  })
+
+  it('sanitizes and deterministically caps starredTables up to 500 entries', () => {
+    const rawTables: Record<string, unknown> = {
+      '': { tableId: '', starred: true, updatedAt: 10 },
+      badKeyMismatch: { tableId: 'other', starred: true, updatedAt: 10 },
+      ' padded ': { tableId: ' padded ', starred: true, updatedAt: 10 },
+      ['x'.repeat(161)]: { tableId: 'x'.repeat(161), starred: true, updatedAt: 10 },
+    }
+    for (let i = 0; i < 505; i++) {
+      const id = `fire_technical:kp_${String(i).padStart(3, '0')}:t0`
+      rawTables[id] = { tableId: id, starred: i % 2 === 0, updatedAt: i === 504 ? 2000 : 1000 + i }
+    }
+    const raw = {
+      ...createEmptyProgress(),
+      starredTables: rawTables,
+    }
+
+    const report = sanitizeProgressWithReport(raw)
+    expect(report.droppedStarred).toBe(4 + 5)
+    const kept = report.progress.starredTables ?? {}
+    expect(Object.keys(kept)).toHaveLength(500)
+    // Oldest entries (updatedAt 1000..1004, keys kp_000..kp_004) are dropped deterministically
+    expect(kept['fire_technical:kp_000:t0']).toBeUndefined()
+    expect(kept['fire_technical:kp_004:t0']).toBeUndefined()
+    expect(kept['fire_technical:kp_005:t0']?.updatedAt).toBe(1005)
+    expect(kept['fire_technical:kp_504:t0']?.updatedAt).toBe(2000)
+  })
+
+  it('merges starredTables commutatively via LWW with true tie-break, backup restore, and clear cutoffs', () => {
+    const a: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      starredTables: {
+        t1: { tableId: 't1', starred: true, updatedAt: 100 },
+        t2: { tableId: 't2', starred: false, updatedAt: 300 },
+        t3: { tableId: 't3', starred: true, updatedAt: 200 },
+      },
+    }
+    const b: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 600,
+      starredTables: {
+        t1: { tableId: 't1', starred: false, updatedAt: 100 },
+        t2: { tableId: 't2', starred: true, updatedAt: 250 },
+        t4: { tableId: 't4', starred: true, updatedAt: 400 },
+      },
+    }
+
+    const ab = mergeProgress(a, b)
+    const ba = mergeProgress(b, a)
+    expect(canonicalProgressFingerprint(ab)).toBe(canonicalProgressFingerprint(ba))
+    expect(ab.starredTables?.t1).toEqual({ tableId: 't1', starred: true, updatedAt: 100 })
+    expect(ab.starredTables?.t2).toEqual({ tableId: 't2', starred: false, updatedAt: 300 })
+    expect(ab.starredTables?.t3).toEqual({ tableId: 't3', starred: true, updatedAt: 200 })
+    expect(ab.starredTables?.t4).toEqual({ tableId: 't4', starred: true, updatedAt: 400 })
+
+    // Clear with includeStarred=false keeps starredTables untouched
+    const keepStar = clearProgressRecords(ab, { includeStarred: false }, 900)
+    expect(keepStar.progress.starredTables?.t1?.starred).toBe(true)
+
+    // Clear up to cutoff=250 clears t1 (100) and t3 (200) while preserving newer t4 (400)
+    const partialClear = clearProgressRecordsUpTo(ab, { includeStarred: true }, 250)
+    expect(partialClear.clearedStarredCount).toBe(2)
+    expect(partialClear.progress.starredTables?.t1).toEqual({ tableId: 't1', starred: false, updatedAt: 250 })
+    expect(partialClear.progress.starredTables?.t3).toEqual({ tableId: 't3', starred: false, updatedAt: 250 })
+    expect(partialClear.progress.starredTables?.t4).toEqual({ tableId: 't4', starred: true, updatedAt: 400 })
+
+    // Clock-skew protection: clear at older timestamp bumps updatedAt past existing updatedAt
+    const skewedClear = clearProgressRecords(ab, { includeStarred: true }, 50)
+    expect(skewedClear.progress.starredTables?.t4).toEqual({ tableId: 't4', starred: false, updatedAt: 401 })
+
+    // Backup restore revives unstarred table cleanly
+    const restored = restoreProgressFromBackup(skewedClear.progress, a, 1000)
+    expect(restored.importedStarredCount).toBe(2)
+    expect(restored.restoredStarredCount).toBe(2)
+    expect(restored.skippedStarredCount).toBe(1)
+    expect(restored.progress.starredTables?.t1?.starred).toBe(true)
+    expect(restored.progress.starredTables?.t3?.starred).toBe(true)
+    expect(restored.progress.starredTables?.t2?.starred).toBe(false)
+  })
+
+  it('migrates legacy starredTableIds once without overwriting existing records or exceeding 500 cap', () => {
+    const current: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 100,
+      starredTables: {
+        'fire_technical:existing:t0': { tableId: 'fire_technical:existing:t0', starred: false, updatedAt: 250 },
+      },
+    }
+    const legacyList = [
+      'fire_technical:existing:t0',
+      '  fire_technical:kp1:t0 ',
+      '',
+      '__proto__',
+      'x'.repeat(161),
+      ...Array.from({ length: 505 }, (_, i) => `fire_case:kp_${i}:t0`),
+    ]
+
+    const res = migrateLegacyStarredTables(current, legacyList, 500)
+    expect(res.migratedCount).toBe(499)
+    expect(Object.keys(res.progress.starredTables ?? {})).toHaveLength(500)
+    // Existing tombstone must remain unstarred at timestamp 250
+    expect(res.progress.starredTables?.['fire_technical:existing:t0']).toEqual({
+      tableId: 'fire_technical:existing:t0',
+      starred: false,
+      updatedAt: 250,
+    })
+    expect(res.progress.starredTables?.['fire_technical:kp1:t0']).toEqual({
+      tableId: 'fire_technical:kp1:t0',
+      starred: true,
+      updatedAt: 500,
+    })
+
+    const noop = migrateLegacyStarredTables(res.progress, ['fire_technical:kp1:t0'], 600)
+    expect(noop.migratedCount).toBe(0)
+    expect(noop.progress).toBe(res.progress)
   })
 })

@@ -1891,3 +1891,106 @@
   color: var(--ink);
   white-space: pre-wrap;
 }
+
+/* Home KP Row Lecture Enhancements & Pure-Lecture KP Rows */
+.kpChapterLabel {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 2px;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+
+.kpOutlineHint {
+  display: block;
+  max-width: 100%;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kpRowActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kpLectureBtn {
+  border: 1px solid var(--line-strong);
+  color: var(--brand);
+  white-space: nowrap;
+}
+
+.kpRow.lectureOnlyRow {
+  background: var(--surface-soft-subtle);
+}
+
+.kpCheck.lectureOnlyIcon {
+  border-color: var(--teal-border);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.kpMetaChip.lectureOnly {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+/* Full-text Lecture Search Hits & Question-Expand Lecture Link */
+.searchTargetRow {
+  justify-content: space-between;
+}
+
+.lectureHitHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lectureHitTitle {
+  font-weight: 600;
+}
+
+.lectureHitMeta {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.searchExpandLectureRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+@media (max-width: 640px) {
+  .kpRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .kpSelectBtn {
+    flex: none;
+    width: 100%;
+  }
+
+  .kpRowActions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px dashed var(--line);
+  }
+}
