@@ -15,7 +15,7 @@ import type {
 import type { ParsedAiGradeItem } from '../lib/aiGradeImport'
 import { getQuestionMaxScore, isSubjectiveQuestion, scoreQuestion, scoreSubjectiveQuestion } from '../lib/scoring'
 import { buildReviewPrompt, copyTextToClipboard, PROMPT_PRESETS } from '../lib/prompt'
-import { getSyncVisualMeta } from '../lib/autoSync'
+import { getSyncVisualMeta } from '../lib/syncVisual'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
 import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'

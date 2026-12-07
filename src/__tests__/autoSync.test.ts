@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CloudSyncController } from '../hooks/useCloudSync'
+import { CloudSyncController } from '../features/cloudSync/controller'
 import { GitHubSyncError, RemotePlaintextError, isRetryableSyncError, type SyncResult } from '../lib/githubSync'
 import {
   clearProgressRecords,

@@ -1,7 +1,8 @@
 import type { SyncableProgress } from '../types'
 import { type SanitizeReport, sanitizeProgressWithReport } from './merge'
+import { MIN_SYNC_PASSPHRASE_LENGTH, normalizeSyncPassphrase } from './syncCredentials'
 
-export const MIN_SYNC_PASSPHRASE_LENGTH = 8
+export { MIN_SYNC_PASSPHRASE_LENGTH, isValidSyncPassphrase, normalizeSyncPassphrase } from './syncCredentials'
 export const ENCRYPTED_PROGRESS_FORMAT = 'learnloop-encrypted-progress'
 export const ENCRYPTED_PROGRESS_VERSION = 2
 const LEGACY_ENCRYPTED_PROGRESS_VERSION = 1
@@ -93,16 +94,6 @@ export function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
     bytes[i] = binary.charCodeAt(i)
   }
   return bytes
-}
-
-export function normalizeSyncPassphrase(passphrase: unknown): string {
-  if (typeof passphrase !== 'string') return ''
-  const trimmed = passphrase.trim()
-  return typeof trimmed.normalize === 'function' ? trimmed.normalize('NFC') : trimmed
-}
-
-export function isValidSyncPassphrase(passphrase: unknown): passphrase is string {
-  return normalizeSyncPassphrase(passphrase).length >= MIN_SYNC_PASSPHRASE_LENGTH
 }
 
 export interface SyncPassphraseStrength {

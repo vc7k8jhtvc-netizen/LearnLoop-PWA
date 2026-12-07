@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { getSyncVisualMeta } from '../../lib/autoSync'
+import { getSyncVisualMeta } from '../../lib/syncVisual'
 import {
   MIN_SYNC_PASSPHRASE_LENGTH,
   assessSyncPassphraseStrength,

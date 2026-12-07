@@ -21,16 +21,16 @@ import {
 import { buildCanonicalMistakeAnnotations } from '../lib/mistakeAnnotations'
 import type { HomeTabId } from '../hooks/useHashRoute'
 import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
-import { buildReviewPrompt, copyTextToClipboard, formatSingleQuestionBlock, sliceReviewBatch } from '../lib/prompt'
 import { isSubjectiveSettledItem, scoreQuestion } from '../lib/scoring'
 import type { LectureOpenRequest } from './LectureDrawer'
-import { AnnualPapersTab } from './home/AnnualPapersTab'
 import type { CrossSubjectSearchHit } from './home/FullTextSearchTab'
 
 const FullTextSearchTab = lazy(() => import('./home/FullTextSearchTab').then((m) => ({ default: m.FullTextSearchTab })))
+const AnnualPapersTab = lazy(() => import('./home/AnnualPapersTab').then((m) => ({ default: m.AnnualPapersTab })))
+const WrongBankTab = lazy(() => import('./home/WrongBankTab').then((m) => ({ default: m.WrongBankTab })))
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
 import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
-import { WrongBankTab, type BankFilterMode } from './home/WrongBankTab'
+import type { BankFilterMode } from './home/WrongBankTab'
 import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, RefreshIcon, SearchIcon } from './Icons'
 
 const SCOPE_TABS = [
@@ -413,6 +413,7 @@ export function HomeView({
   ) {
     const resolvedPack = opts?.targetPack ?? pack
     if (!resolvedPack || targetQuestions.length === 0) return
+    const { buildReviewPrompt, copyTextToClipboard, sliceReviewBatch } = await import('../lib/prompt')
     const kpById = new Map(resolvedPack.knowledgePoints.map((k) => [k.id, k]))
     const subjectStats = statsBySubject?.[resolvedPack.subject.code] ?? stats
     const latestAttemptByCanonical = collectLatestAttemptMap(resolvedPack.subject.code)
@@ -483,6 +484,8 @@ export function HomeView({
     opts?: { batchIndex?: number; template?: string },
   ) {
     if (hits.length === 0) return
+    const { buildReviewPrompt, copyTextToClipboard, formatSingleQuestionBlock, sliceReviewBatch } =
+      await import('../lib/prompt')
     const { batch } = sliceReviewBatch(hits, opts?.batchIndex ?? 0, 30)
     const kpCache = new Map<string, Map<number, (typeof hits)[number]['pack']['knowledgePoints'][number]>>()
     const selectionCache = new Map<string, ReturnType<typeof collectLatestAttemptMap>>()
@@ -723,94 +726,102 @@ export function HomeView({
         </div>
 
         <div id="home-scope-panel" role="tabpanel" aria-labelledby={`home-scope-tab-${tab}`}>
-          {!pack && packError ? (
-            <div className="emptyState errorStateCard" role="alert">
-              <p className="errorStateTitle">本地离线题库加载失败</p>
-              <p className="errorStateDetail">{packError}</p>
-              {onRetryLoadPacks && (
-                <div className="errorStateActions">
-                  <button type="button" className="btn primary" onClick={onRetryLoadPacks}>
-                    <RefreshIcon size={15} />
-                    <span>重新加载题库</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : loadingPack || !pack ? (
-            <div className="emptyState" role="status" aria-live="polite">
-              正在加载本地离线题库…
-            </div>
-          ) : tab === 'annual' ? (
-            <AnnualPapersTab
-              yearSummaries={yearSummaries}
-              eligibleQuestions={eligibleQuestions}
-              onStartAnnualPaper={startAnnualPaper}
-            />
-          ) : tab === 'kp' ? (
-            <KnowledgePointsTab
-              key={currentSubjectCode}
-              pack={pack}
-              eligibleQuestions={eligibleQuestions}
-              stats={stats}
-              adaptiveStats={adaptiveStats}
-              onSelectionCountChange={setKpSelectionCount}
-              onStartRun={onStartRun}
-              onOpenLecture={
-                onOpenLecture
-                  ? (kp, triggerEl) =>
-                      onOpenLecture({
-                        subjectCode: pack.subject.code,
-                        kpId: kp.id,
-                        targetPage: kp.pageStart ?? undefined,
-                        triggerEl,
-                      })
-                  : undefined
-              }
-              onOpenTableDrill={currentSubject?.lectureFile ? onOpenTableDrill : undefined}
-              starredTableCount={starredTableCount}
-              onNotify={onNotify}
-            />
-          ) : tab === 'bank' ? (
-            <WrongBankTab
-              pack={pack}
-              eligibleQuestions={eligibleQuestions}
-              stats={stats}
-              questionNotes={progress.questionNotes}
-              mistakeAnnotations={currentMistakeAnnotations}
-              starredQuestions={progress.starredQuestions}
-              bankFilter={bankFilter}
-              bankCounts={bankCounts}
-              onChangeBankFilter={setBankFilter}
-              onToggleStar={onToggleStar}
-              onStartRun={onStartRun}
-              onOpenLecture={onOpenLecture}
-              onCopyQuestionsForReview={copyQuestionsForReview}
-            />
-          ) : (
-            <Suspense
-              fallback={
-                <div className="emptyState" role="status" aria-live="polite">
-                  正在加载全库检索…
-                </div>
-              }
-            >
-              <FullTextSearchTab
+          <Suspense
+            fallback={
+              <div className="emptyState" role="status" aria-live="polite">
+                正在加载当前功能…
+              </div>
+            }
+          >
+            {!pack && packError ? (
+              <div className="emptyState errorStateCard" role="alert">
+                <p className="errorStateTitle">本地离线题库加载失败</p>
+                <p className="errorStateDetail">{packError}</p>
+                {onRetryLoadPacks && (
+                  <div className="errorStateActions">
+                    <button type="button" className="btn primary" onClick={onRetryLoadPacks}>
+                      <RefreshIcon size={15} />
+                      <span>重新加载题库</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : loadingPack || !pack ? (
+              <div className="emptyState" role="status" aria-live="polite">
+                正在加载本地离线题库…
+              </div>
+            ) : tab === 'annual' ? (
+              <AnnualPapersTab
+                yearSummaries={yearSummaries}
+                eligibleQuestions={eligibleQuestions}
+                onStartAnnualPaper={startAnnualPaper}
+              />
+            ) : tab === 'kp' ? (
+              <KnowledgePointsTab
                 key={currentSubjectCode}
                 pack={pack}
-                packs={packs}
-                subjects={subjects}
-                questionNotes={progress.questionNotes}
-                starredQuestions={progress.starredQuestions}
+                eligibleQuestions={eligibleQuestions}
                 stats={stats}
-                statsBySubject={statsBySubject}
+                adaptiveStats={adaptiveStats}
+                onSelectionCountChange={setKpSelectionCount}
+                onStartRun={onStartRun}
+                onOpenLecture={
+                  onOpenLecture
+                    ? (kp, triggerEl) =>
+                        onOpenLecture({
+                          subjectCode: pack.subject.code,
+                          kpId: kp.id,
+                          targetPage: kp.pageStart ?? undefined,
+                          triggerEl,
+                        })
+                    : undefined
+                }
+                onOpenTableDrill={currentSubject?.lectureFile ? onOpenTableDrill : undefined}
+                starredTableCount={starredTableCount}
+                onNotify={onNotify}
+              />
+            ) : tab === 'bank' ? (
+              <WrongBankTab
+                pack={pack}
+                eligibleQuestions={eligibleQuestions}
+                stats={stats}
+                questionNotes={progress.questionNotes}
+                mistakeAnnotations={currentMistakeAnnotations}
+                starredQuestions={progress.starredQuestions}
+                bankFilter={bankFilter}
+                bankCounts={bankCounts}
+                onChangeBankFilter={setBankFilter}
                 onToggleStar={onToggleStar}
                 onStartRun={onStartRun}
                 onOpenLecture={onOpenLecture}
                 onCopyQuestionsForReview={copyQuestionsForReview}
-                onCopyCrossSubjectReview={copyCrossSubjectSearchReview}
               />
-            </Suspense>
-          )}
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="emptyState" role="status" aria-live="polite">
+                    正在加载全库检索…
+                  </div>
+                }
+              >
+                <FullTextSearchTab
+                  key={currentSubjectCode}
+                  pack={pack}
+                  packs={packs}
+                  subjects={subjects}
+                  questionNotes={progress.questionNotes}
+                  starredQuestions={progress.starredQuestions}
+                  stats={stats}
+                  statsBySubject={statsBySubject}
+                  onToggleStar={onToggleStar}
+                  onStartRun={onStartRun}
+                  onOpenLecture={onOpenLecture}
+                  onCopyQuestionsForReview={copyQuestionsForReview}
+                  onCopyCrossSubjectReview={copyCrossSubjectSearchReview}
+                />
+              </Suspense>
+            )}
+          </Suspense>
         </div>
       </div>
     </main>

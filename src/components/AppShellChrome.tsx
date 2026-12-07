@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import type { AppRoute } from '../hooks/useHashRoute'
-import type { SyncVisualMeta } from '../lib/autoSync'
+import type { SyncVisualMeta } from '../lib/syncVisual'
 import type { ResolvedTheme, SyncVisualState } from '../types'
 import {
   BookOpenIcon,

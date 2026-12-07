@@ -1439,6 +1439,7 @@ describe('Preact components & hooks behavior with MiniDOM', () => {
       const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
       const syncCreds = { githubToken: '', syncPassphrase: '' }
       const syncCredsRef = { current: syncCreds }
+      const onMissingCredentials = vi.fn()
       const { result: cloudRes, unmount: unmountCloud } = renderHook(
         (props) => useCloudSync(props),
         {
@@ -1450,7 +1451,7 @@ describe('Preact components & hooks behavior with MiniDOM', () => {
           persistSettingsOnly: async () => true,
           setProgress: vi.fn(),
           reconcileActiveRouteAfterMerge: vi.fn(),
-          onMissingCredentials: vi.fn(),
+          onMissingCredentials,
           confirmPlaintextMigration: async () => false,
           notify: vi.fn(),
         },
@@ -1462,6 +1463,8 @@ describe('Preact components & hooks behavior with MiniDOM', () => {
       expect(cloudRes.current.isOnline).toBe(false)
       dom.document.windowTarget.dispatchEvent(new MiniEvent('online'))
       expect(cloudRes.current.isOnline).toBe(true)
+      void cloudRes.current.runSync(false)
+      expect(onMissingCredentials).toHaveBeenCalledTimes(1)
       cloudRes.current.onExternalProgressReset()
       cloudRes.current.onExitPractice()
       unmountCloud()
