@@ -23,14 +23,7 @@ import type {
   SubjectPack,
   ThemeMode,
 } from '../types'
-import {
-  MiniEvent,
-  type MiniDomHandle,
-  flushMicrotasks,
-  installMiniDom,
-  renderComponent,
-  renderHook,
-} from './helpers/miniDom'
+import { MiniEvent, type MiniDomHandle, installMiniDom, renderComponent, renderHook } from './helpers/miniDom'
 import { makeSampleSubjectPack, shortSha256 } from './helpers/testPackFixture'
 
 describe('App & practice hooks with MiniDOM', () => {
@@ -153,16 +146,15 @@ describe('App & practice hooks with MiniDOM', () => {
       dom,
     )
 
-    await flushMicrotasks()
-    await flushMicrotasks()
-    expect(result.current.initError).toBeTruthy()
+    await vi.waitFor(() => {
+      expect(result.current.initError).toBeTruthy()
+    })
 
     result.current.handleRetryBootstrap()
-    await flushMicrotasks()
-    await flushMicrotasks()
-    await flushMicrotasks()
-    expect(result.current.initError).toBeNull()
-    expect(result.current.packs.fire_technical?.questions).toHaveLength(4)
+    await vi.waitFor(() => {
+      expect(result.current.initError).toBeNull()
+      expect(result.current.packs.fire_technical?.questions).toHaveLength(4)
+    })
 
     result.current.handleRetrySubject('unknown_subject')
     unmount()
