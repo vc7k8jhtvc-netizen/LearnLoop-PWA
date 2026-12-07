@@ -182,7 +182,7 @@ describe('UI polish and CSS integrity guards', () => {
 
   it('renders HistorySummaryDashboard decorative SVGs safely, includes 60% threshold marker, and adds trend area fill', () => {
     const dashboard = read('src/components/history/HistorySummaryDashboard.tsx')
-    const diagnosticsPanel = read('src/components/history/HistoryDiagnosticsPanel.tsx')
+    const trendCard = read('src/components/history/TrendChartCard.tsx')
     const historyCss = read('src/styles/history.css')
 
     expect(dashboard).toContain('className="summaryGaugeSvg" viewBox="0 0 144 96" aria-hidden="true"')
@@ -191,7 +191,7 @@ describe('UI polish and CSS integrity guards', () => {
     expect(dashboard).toContain('className="summaryTile accent"')
     expect(dashboard).toContain('className="summaryTile pass"')
     expect(historyCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
-    expect(diagnosticsPanel).toContain('className="trendAreaFill"')
+    expect(trendCard).toContain('className="trendAreaFill"')
     expect(historyCss).toContain('.trendAreaFill')
   })
 

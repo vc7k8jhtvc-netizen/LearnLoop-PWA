@@ -1,30 +1,8 @@
 import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type {
-  CanonicalQuestionStat,
-  KnowledgePoint,
-  LocalSettings,
-  PracticeMode,
-  SyncCredentials,
-  SyncableProgress,
-  ResolvedTheme,
-} from './types'
-import { type ClearProgressOptions, createEmptyProgress, migrateLegacyStarredTables } from './lib/merge'
-import {
-  DEFAULT_LOCAL_SETTINGS,
-  THEME_LOCAL_KEY,
-  buildSyncTargetBinding,
-  isSameSyncTarget,
-  loadCloudClearOperations,
-  loadProgress,
-  loadSettings,
-  loadSyncCredentials,
-  requestPersistentStorage,
-  sanitizeSettingsForStorage,
-  saveProgress,
-  saveSettings,
-  saveSyncCredentials,
-} from './lib/storage'
+import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme, SyncableProgress } from './types'
+import { type ClearProgressOptions, createEmptyProgress } from './lib/merge'
+import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
 import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
@@ -33,18 +11,15 @@ import { useProgressPersistence } from './hooks/useProgressPersistence'
 import { useReviewRefreshSchedule } from './hooks/useReviewRefreshClock'
 import { useSubjectPacks } from './hooks/useSubjectPacks'
 import { buildSubjectStats, findNextConsolidationDueAt } from './lib/stats'
-import {
-  applyServiceWorkerUpdate,
-  checkForServiceWorkerUpdate,
-  getSwStatus,
-  registerAppServiceWorker,
-  subscribeSwStatus,
-  type SwStatus,
-} from './lib/swRegister'
-import { ActionDialog } from './components/ActionDialog'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
 import type { LectureOpenRequest } from './components/LectureDrawer'
+import { AppToast, PlaintextMigrationDialog, usePlaintextMigrationDialog, useToast } from './components/app/AppOverlays'
+import { useAppHydration } from './components/app/useAppHydration'
+import { useSettingsSyncConfig } from './components/app/useSettingsSyncConfig'
+import { useSwLifecycle } from './components/app/useSwLifecycle'
+import { RefreshIcon } from './components/Icons'
+
 const PracticeView = lazy(() => import('./components/PracticeView').then((m) => ({ default: m.PracticeView })))
 const LectureDrawer = lazy(() => import('./components/LectureDrawer').then((m) => ({ default: m.LectureDrawer })))
 const TableDrillDrawer = lazy(() =>
@@ -52,76 +27,53 @@ const TableDrillDrawer = lazy(() =>
 )
 const HistoryView = lazy(() => import('./components/HistoryView').then((m) => ({ default: m.HistoryView })))
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })))
-import { RefreshIcon } from './components/Icons'
 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
 
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
-  const [swStatus, setSwStatus] = useState<SwStatus>(() => getSwStatus())
-  const [swUpdateDismissed, setSwUpdateDismissed] = useState(false)
   const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
   const [tableDrillTrigger, setTableDrillTrigger] = useState<HTMLElement | null | undefined>(undefined)
-
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
-  const [settings, setSettings] = useState<LocalSettings>(() => {
-    try {
-      const savedPref = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_LOCAL_KEY) : null
-      if (savedPref === 'dark' || savedPref === 'light' || savedPref === 'system') {
-        return { ...DEFAULT_LOCAL_SETTINGS, theme: savedPref }
-      }
-    } catch {
-      // Ignore storage read errors during initial boot
-    }
-    return {
-      ...DEFAULT_LOCAL_SETTINGS,
-      ...(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
-        ? { theme: 'dark' as const }
-        : {}),
-    }
-  })
-  const [plaintextMigrationDialog, setPlaintextMigrationDialog] = useState<{
-    triggerEl: HTMLElement | null
-    resolve: (ok: boolean) => void
-  } | null>(null)
-  const plaintextMigrationResolverRef = useRef<((ok: boolean) => void) | null>(null)
-  // Credentials are persisted solely inside IndexedDB (never written to localStorage)
-  const [syncCreds, setSyncCreds] = useState<SyncCredentials>({
-    githubToken: '',
-    syncPassphrase: '',
-  })
   const [hydrated, setHydrated] = useState(false)
 
   const { route, routeRef, navigateRoute } = useHashRoute()
-  const [toast, setToast] = useState<{ msg: string; tone: 'info' | 'success' | 'error' } | null>(null)
+  const { toast, notify } = useToast()
+  const {
+    dialog: plaintextMigrationDialog,
+    confirmPlaintextMigration,
+    resolveDialog: resolvePlaintextMigration,
+  } = usePlaintextMigrationDialog()
 
-  const toastTimerRef = useRef<number | null>(null)
   const hydratedRef = useRef(hydrated)
   hydratedRef.current = hydrated
-  const notifiedSwFailureRef = useRef<string | null>(null)
   const prevRouteRef = useRef(route)
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
   progressRef.current = progress
-  const settingsRef = useRef(settings)
-  settingsRef.current = settings
-  const syncCredsRef = useRef(syncCreds)
-  syncCredsRef.current = syncCreds
+  const onSyncConfigChangedRef = useRef<(targetChanged: boolean) => void>(() => {})
 
-  const notify = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info', durationMs = 3600) => {
-    setToast({ msg, tone })
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), durationMs)
-  }, [])
+  const {
+    settings,
+    setSettings,
+    settingsRef,
+    syncCreds,
+    setSyncCreds,
+    syncCredsRef,
+    persistSettingsOnly,
+    commitSettings,
+    updateSyncConfigBundle,
+    updateSyncCreds,
+  } = useSettingsSyncConfig({
+    hydratedRef,
+    onSyncConfigChangedRef,
+    notify,
+  })
 
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current)
-      }
-    }
-  }, [])
+  const { swStatus, swUpdateDismissed, dismissSwUpdate, handleRetrySw, handleApplySwUpdate } = useSwLifecycle({
+    notify,
+  })
 
   const reconcileActiveRouteAfterMerge = useCallback(
     (mergedLatest: SyncableProgress, sourceLabel: string) => {
@@ -140,59 +92,10 @@ export function App() {
     [navigateRoute, notify, routeRef],
   )
 
-  const persistSettingsWithSnapshot = useCallback(
-    async (
-      updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
-    ): Promise<{ ok: boolean; prev: LocalSettings; next: LocalSettings }> => {
-      const prev = settingsRef.current
-      if (!hydratedRef.current) return { ok: false, prev, next: prev }
-      const rawNext = typeof updater === 'function' ? updater(prev) : updater
-      const next = sanitizeSettingsForStorage(rawNext)
-      settingsRef.current = next
-      setSettings(next)
-      try {
-        await saveSettings(next)
-        return { ok: true, prev, next }
-      } catch (err) {
-        settingsRef.current = prev
-        setSettings(prev)
-        notify(err instanceof Error ? err.message : '本地设置保存失败', 'error')
-        return { ok: false, prev, next: prev }
-      }
-    },
-    [notify],
-  )
-
-  const persistSettingsOnly = useCallback(
-    async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)): Promise<boolean> => {
-      const { ok } = await persistSettingsWithSnapshot(updater)
-      return ok
-    },
-    [persistSettingsWithSnapshot],
-  )
-
   const handleMissingSyncCredentials = useCallback(() => {
     navigateRoute({ view: 'settings' })
     notify('请在设置中填入 GitHub Token 与至少 8 位加密口令以开启加密云同步', 'info')
   }, [navigateRoute, notify])
-
-  const confirmPlaintextMigration = useCallback(() => {
-    return new Promise<boolean>((resolve) => {
-      plaintextMigrationResolverRef.current?.(false)
-      plaintextMigrationResolverRef.current = resolve
-      setPlaintextMigrationDialog({
-        triggerEl: document.activeElement instanceof HTMLElement ? document.activeElement : null,
-        resolve,
-      })
-    })
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      plaintextMigrationResolverRef.current?.(false)
-      plaintextMigrationResolverRef.current = null
-    }
-  }, [])
 
   const {
     isOnline,
@@ -223,6 +126,7 @@ export function App() {
     confirmPlaintextMigration,
     notify,
   })
+  onSyncConfigChangedRef.current = onSyncConfigChanged
 
   const handleExternalProgressReset = useCallback(() => {
     onExternalProgressReset()
@@ -270,95 +174,19 @@ export function App() {
     }
   }, [route, onExitPractice])
 
-  // Periodically check for Service Worker updates when returning to foreground (e.g. iOS Standalone PWA)
-  useEffect(() => {
-    if (!import.meta.env.PROD || typeof document === 'undefined') return
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void checkForServiceWorkerUpdate()
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () => document.removeEventListener('visibilitychange', handleVisibility)
-  }, [])
-
-  useEffect(() => {
-    return subscribeSwStatus((next) => {
-      setSwStatus(next)
-      if (next.state === 'update_available') {
-        setSwUpdateDismissed(false)
-      } else if (next.state === 'failed' && notifiedSwFailureRef.current !== next.reason) {
-        notifiedSwFailureRef.current = next.reason
-        notify('离线缓存不可用：当前仍可在线刷题，但断网后无法离线使用（详情见设置）', 'error', 6000)
-      } else if (next.state === 'registered') {
-        notifiedSwFailureRef.current = null
-      }
-    })
-  }, [notify])
-
   // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
-  useEffect(() => {
-    requestPersistentStorage()
-    let cancelled = false
-
-    async function hydrateLocal() {
-      try {
-        const storedSettings = await loadSettings()
-        const progressSeq = externalSyncSeqRef.current
-        const [storedProgress, storedCreds, storedPendingClear] = await Promise.all([
-          loadProgress(),
-          loadSyncCredentials(),
-          loadCloudClearOperations(),
-        ])
-        if (cancelled) return
-        let initialSettings = storedSettings
-        let initialProgress = storedProgress
-        if (storedSettings.starredTableIds && storedSettings.starredTableIds.length > 0) {
-          const migrated = migrateLegacyStarredTables(storedProgress, storedSettings.starredTableIds)
-          let migrationPersisted = true
-          if (migrated.migratedCount > 0) {
-            try {
-              const saved = await saveProgress(migrated.progress)
-              if (cancelled) return
-              initialProgress = saved.data ?? migrated.progress
-            } catch {
-              migrationPersisted = false
-            }
-          }
-          if (migrationPersisted) {
-            const { starredTableIds: _legacyStarred, ...restSettings } = storedSettings
-            const cleanedSettings = sanitizeSettingsForStorage(restSettings)
-            try {
-              await saveSettings(cleanedSettings)
-              if (cancelled) return
-              initialSettings = cleanedSettings
-            } catch {
-              // Keep running even if legacy settings key cleanup fails; it retries safely on next boot.
-            }
-          }
-        }
-        if (externalSyncSeqRef.current === progressSeq) {
-          progressRef.current = initialProgress
-          setProgress(initialProgress)
-        }
-        settingsRef.current = initialSettings
-        syncCredsRef.current = storedCreds
-        setSettings(initialSettings)
-        setSyncCreds(storedCreds)
-        hydratePendingCloudClear(storedPendingClear)
-        setHydrated(true)
-      } catch (err) {
-        if (cancelled) return
-        setHydrated(true)
-        notify(err instanceof Error ? err.message : '读取本地学习记录失败', 'error')
-      }
-    }
-
-    void hydrateLocal()
-    return () => {
-      cancelled = true
-    }
-  }, [externalSyncSeqRef, hydratePendingCloudClear, notify])
+  useAppHydration({
+    externalSyncSeqRef,
+    progressRef,
+    settingsRef,
+    syncCredsRef,
+    setProgress,
+    setSettings,
+    setSyncCreds,
+    hydratePendingCloudClear,
+    setHydrated,
+    notify,
+  })
 
   const {
     subjects,
@@ -376,100 +204,6 @@ export function App() {
     setCurrentSubjectCode,
     notify,
   })
-
-  const handleRetrySw = useCallback(async () => {
-    if (!import.meta.env.PROD) {
-      notify('开发模式下不启用 Service Worker 离线缓存', 'info')
-      return
-    }
-    const status = await registerAppServiceWorker({ force: true })
-    setSwStatus(status)
-    if (status.state === 'registered') {
-      notify('离线缓存已重新启用', 'success')
-    }
-  }, [notify])
-
-  const handleApplySwUpdate = useCallback(() => {
-    if (applyServiceWorkerUpdate()) {
-      notify('正在切换至新版本并刷新…', 'info')
-    } else {
-      window.location.reload()
-    }
-  }, [notify])
-
-  const commitSettings = useCallback(
-    async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)): Promise<boolean> => {
-      const { ok, prev, next } = await persistSettingsWithSnapshot(updater)
-      if (!ok) return false
-      const targetChanged =
-        prev.githubOwner.trim() !== next.githubOwner.trim() ||
-        prev.githubRepo.trim() !== next.githubRepo.trim() ||
-        prev.githubBranch.trim() !== next.githubBranch.trim() ||
-        prev.githubPath.trim() !== next.githubPath.trim()
-      if (targetChanged || prev.autoSyncOnSubmit !== next.autoSyncOnSubmit) {
-        onSyncConfigChanged(targetChanged)
-      }
-      return true
-    },
-    [onSyncConfigChanged, persistSettingsWithSnapshot],
-  )
-
-  const updateSyncConfigBundle = useCallback(
-    async (nextSettings: LocalSettings, nextCreds: SyncCredentials): Promise<boolean> => {
-      const prevSettings = settingsRef.current
-      const prevCreds = syncCredsRef.current
-      const cleanSettings = sanitizeSettingsForStorage(nextSettings)
-      const cleanCreds: SyncCredentials = {
-        githubToken: nextCreds.githubToken.trim(),
-        syncPassphrase: nextCreds.syncPassphrase,
-      }
-      try {
-        await saveSettings(cleanSettings)
-        await saveSyncCredentials(cleanCreds)
-      } catch (err) {
-        await Promise.allSettled([saveSettings(prevSettings), saveSyncCredentials(prevCreds)])
-        settingsRef.current = prevSettings
-        syncCredsRef.current = prevCreds
-        setSettings(prevSettings)
-        setSyncCreds(prevCreds)
-        onSyncConfigChanged(true)
-        notify(
-          err instanceof Error
-            ? `同步配置保存失败，已回滚原有配置：${err.message}`
-            : '同步配置保存失败，已回滚原有配置',
-          'error',
-        )
-        return false
-      }
-      settingsRef.current = cleanSettings
-      syncCredsRef.current = cleanCreds
-      setSettings(cleanSettings)
-      setSyncCreds(cleanCreds)
-      onSyncConfigChanged(true)
-      return true
-    },
-    [notify, onSyncConfigChanged],
-  )
-
-  const updateSyncCreds = useCallback(
-    async (next: SyncCredentials): Promise<boolean> => {
-      const clean: SyncCredentials = {
-        githubToken: next.githubToken.trim(),
-        syncPassphrase: next.syncPassphrase,
-      }
-      try {
-        await saveSyncCredentials(clean)
-        syncCredsRef.current = clean
-        setSyncCreds(clean)
-        onSyncConfigChanged(true)
-        return true
-      } catch (err) {
-        notify(err instanceof Error ? err.message : '同步密钥保存失败', 'error')
-        return false
-      }
-    },
-    [notify, onSyncConfigChanged],
-  )
 
   const handleApplyResolvedTheme = useCallback(
     (nextTheme: ResolvedTheme) => {
@@ -560,7 +294,7 @@ export function App() {
         notify('当前暂无可清除的学习记录', 'info')
       }
     },
-    [handleClearLearningRecords, isOnline, notify, registerPendingCloudClear, runSync, syncConnected],
+    [handleClearLearningRecords, isOnline, notify, registerPendingCloudClear, runSync, settingsRef, syncConnected],
   )
 
   const [statsNowMs, setStatsNowMs] = useState(() => Date.now())
@@ -659,11 +393,7 @@ export function App() {
 
   useEffect(() => {
     setTableDrillTrigger(undefined)
-  }, [route.view])
-
-  useEffect(() => {
-    setTableDrillTrigger(undefined)
-  }, [currentSubjectCode])
+  }, [route.view, currentSubjectCode])
 
   function handleStartLectureKpPractice(subjectCode: string, kp: KnowledgePoint) {
     const targetPack = packsRef.current[subjectCode]
@@ -742,62 +472,10 @@ export function App() {
       </Suspense>
     ) : null
 
-  const plaintextMigrationDialogNode = plaintextMigrationDialog ? (
-    <ActionDialog
-      title="确认加密迁移远端明文"
-      description="检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。"
-      triggerEl={plaintextMigrationDialog.triggerEl}
-      onClose={() => {
-        const res = plaintextMigrationDialog.resolve
-        plaintextMigrationResolverRef.current = null
-        setPlaintextMigrationDialog(null)
-        res(false)
-      }}
-    >
-      <div className="actionDialogActions">
-        <button
-          type="button"
-          className="btn ghost"
-          onClick={() => {
-            const res = plaintextMigrationDialog.resolve
-            plaintextMigrationResolverRef.current = null
-            setPlaintextMigrationDialog(null)
-            res(false)
-          }}
-        >
-          取消
-        </button>
-        <button
-          type="button"
-          className="btn primary"
-          onClick={() => {
-            const res = plaintextMigrationDialog.resolve
-            plaintextMigrationResolverRef.current = null
-            setPlaintextMigrationDialog(null)
-            res(true)
-          }}
-        >
-          合并并加密覆写
-        </button>
-      </div>
-    </ActionDialog>
-  ) : null
-
-  const toastNode = (
-    <>
-      <div className="srOnly" role="status" aria-live="polite" aria-atomic="true">
-        {toast && toast.tone !== 'error' ? toast.msg : ''}
-      </div>
-      <div className="srOnly" role="alert" aria-live="assertive" aria-atomic="true">
-        {toast && toast.tone === 'error' ? toast.msg : ''}
-      </div>
-      {toast && (
-        <div className={`toast ${toast.tone}`} aria-hidden="true">
-          {toast.msg}
-        </div>
-      )}
-    </>
+  const plaintextMigrationDialogNode = (
+    <PlaintextMigrationDialog dialog={plaintextMigrationDialog} onResolve={resolvePlaintextMigration} />
   )
+  const toastNode = <AppToast toast={toast} />
 
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {
@@ -911,7 +589,7 @@ export function App() {
 
       <div className="appMainSlot">
         {swStatus.state === 'update_available' && !swUpdateDismissed && (
-          <AppUpdateBanner onApply={handleApplySwUpdate} onDismiss={() => setSwUpdateDismissed(true)} />
+          <AppUpdateBanner onApply={handleApplySwUpdate} onDismiss={dismissSwUpdate} />
         )}
 
         {!hydrated ? (

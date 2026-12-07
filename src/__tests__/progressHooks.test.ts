@@ -1,0 +1,272 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useProgressActions } from '../hooks/useProgressActions'
+import { parseAiGradePayload } from '../lib/aiGradeImport'
+import { createEmptyProgress, mergeProgress, stableJson } from '../lib/merge'
+import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
+import type { LocalSettings, SubjectPack, SyncableProgress } from '../types'
+import { type MiniDomHandle, installMiniDom, renderHook } from './helpers/miniDom'
+import { makeSampleSubjectPack } from './helpers/testPackFixture'
+
+describe('Progress action hooks with MiniDOM', () => {
+  let dom: MiniDomHandle
+
+  beforeEach(() => {
+    dom = installMiniDom()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    dom.teardown()
+  })
+
+  it('drives full practice lifecycle through useProgressActions and its split sub-hooks', () => {
+    const pack = makeSampleSubjectPack()
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const progressRef = { current: createEmptyProgress() }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const setCurrentSubjectCode = vi.fn()
+    const onNavigateToPractice = vi.fn()
+    const notify = vi.fn()
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+
+    const { result, unmount } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode,
+        onNavigateToPractice,
+        notify,
+      },
+      dom,
+    )
+
+    // Isolated/missing filter rejects when no eligible question remains
+    result.current.handleStartRun({
+      title: '全隔离',
+      subtitle: '共 1 题',
+      scopeKind: 'kp',
+      questionIds: [4],
+    })
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('已被隔离'), 'info')
+
+    // Start eligible run (with mixed isolated id filtered out)
+    result.current.handleStartRun({
+      title: '2025练习',
+      subtitle: '共 4 题',
+      scopeKind: 'mock',
+      questionIds: [1, 2, 3, 4],
+    })
+    expect(onNavigateToPractice).toHaveBeenCalledTimes(1)
+    const runId = onNavigateToPractice.mock.calls[0][0] as string
+    expect(progressRef.current.activeRuns[runId].questionIds).toEqual([1, 2, 3])
+    expect(progressRef.current.activeRuns[runId].timerLimitSec).toBe(9000)
+
+    // Toggle option, exclude, flag, timer, draft note, text answer, index, star, starTable
+    const tap = result.current.handleToggleOption(runId, 1, 'single_choice', 'B')
+    expect(tap?.resultingDraft.selected).toEqual(['B'])
+    result.current.handleToggleExclude(runId, 1, 'B', tap)
+    expect(progressRef.current.activeRuns[runId].drafts[1].excluded).toEqual(['B'])
+    expect(progressRef.current.activeRuns[runId].drafts[1].selected).toEqual([])
+
+    expect(result.current.handleToggleOption(runId, 3, 'short_answer', 'A')).toBeUndefined()
+    result.current.handleToggleOption(runId, 2, 'multiple_choice', 'A')
+    result.current.handleToggleOption(runId, 2, 'multiple_choice', 'B')
+    result.current.handleChangeIndex(runId, 1)
+    expect(progressRef.current.activeRuns[runId].currentIndex).toBe(1)
+
+    result.current.handleToggleFlag(runId, 1)
+    expect(progressRef.current.activeRuns[runId].drafts[1].flagged).toBe(true)
+    result.current.handleToggleFlag(runId, 1)
+    expect(progressRef.current.activeRuns[runId].drafts[1].flagged).toBeUndefined()
+
+    result.current.handleUpdateRunTimer(runId, { elapsedMs: 12_500, timerLimitSec: 3600 })
+    expect(progressRef.current.activeRuns[runId].elapsedMs).toBe(12_500)
+    expect(progressRef.current.activeRuns[runId].timerLimitSec).toBe(3600)
+
+    result.current.handleUpdateDraft(runId, 1, { note: '' }) // noop empty note
+    result.current.handleUpdateDraft(runId, 1, { note: '笔记1' })
+    expect(progressRef.current.questionNotes['1']?.text).toBe('笔记1')
+
+    result.current.handleChangeTextAnswer(runId, 3, '主观作答内容')
+    expect(progressRef.current.activeRuns[runId].drafts[3].textAnswer).toBe('主观作答内容')
+    expect(progressRef.current.schemaVersion).toBe(2)
+
+    // Subjective grading & AI backfill before settle
+    result.current.handleUpdateSubjectiveGrade(runId, 3, {
+      rubricScores: { r1: 1, r2: 0 },
+      gradingStatus: 'self',
+    })
+    expect(progressRef.current.activeRuns[runId].drafts[3].gradingStatus).toBe('self')
+
+    const parsedAi = parseAiGradePayload(
+      JSON.stringify([{ questionId: 3, rubricScores: { r1: 1, r2: 0.5 }, manualScoreOverride: 3.5, comment: '不错' }]),
+      pack.questions,
+    )
+    result.current.handleApplyAiGrades(runId, parsedAi.items, false, { appendCommentToNote: true })
+    expect(progressRef.current.activeRuns[runId].drafts[3].aiComment).toBe('不错')
+
+    // Star question & norm table
+    result.current.handleToggleStar(1)
+    expect(progressRef.current.starredQuestions?.['1']?.starred).toBe(true)
+    result.current.handleToggleStar(1)
+    expect(progressRef.current.starredQuestions?.['1']?.starred).toBe(false)
+
+    result.current.handleToggleStarTable('  fire_technical:kp1:t0 ')
+    expect(progressRef.current.starredTables?.['fire_technical:kp1:t0']?.starred).toBe(true)
+    result.current.handleToggleStarTable('fire_technical:kp1:t0')
+    expect(progressRef.current.starredTables?.['fire_technical:kp1:t0']?.starred).toBe(false)
+
+    // Submit active run -> settled run
+    result.current.handleSubmitRun(runId, 15_000)
+    expect(progressRef.current.activeRuns[runId]).toBeUndefined()
+    expect(progressRef.current.settledRuns[runId]).toBeDefined()
+
+    // Debounced note save after remote settle falls back to settled reviewNote
+    result.current.handleUpdateDraft(runId, 2, { note: '迟到笔记' })
+    expect(progressRef.current.settledRuns[runId].items.find((i) => i.questionId === 2)?.reviewNote).toBe('迟到笔记')
+
+    // Settled review note, mistake annotation, settled AI grade backfill, retest wrong
+    result.current.handleUpdateSettledReviewNote(runId, 1, 1, '复盘笔记')
+    result.current.handleUpdateMistakeAnnotation(runId, 1, ['concept_confused'], '区分概念')
+    result.current.handleUpdateSubjectiveGrade(
+      runId,
+      3,
+      { rubricScores: { r1: 1, r2: 1 }, manualScoreOverride: 4, gradingStatus: 'self' },
+      true,
+    )
+    result.current.handleApplyAiGrades(runId, parsedAi.items, true, { appendCommentToNote: true })
+    result.current.handleRetestWrongFromRun(progressRef.current.settledRuns[runId])
+    expect(onNavigateToPractice).toHaveBeenCalledTimes(3)
+    const retestRunId = onNavigateToPractice.mock.calls[2][0] as string
+    result.current.handleAbandonRun(retestRunId)
+    expect(progressRef.current.activeRuns[retestRunId]).toBeUndefined()
+
+    // Template, import backup, restore archive, archive settled runs, clear records, delete
+    result.current.handleUpdatePromptTemplate('自定义提示词')
+    expect(progressRef.current.promptTemplate?.text).toBe('自定义提示词')
+
+    const importedSnap = createEmptyProgress()
+    importedSnap.questionNotes['99'] = { canonicalId: 99, text: '导入笔记', updatedAt: 123 }
+    const restoreReport = result.current.handleImportProgress(importedSnap)
+    expect(restoreReport.importedNoteCount).toBe(1)
+
+    const archiveSnap = createEmptyProgress()
+    archiveSnap.settledRuns['arch_1'] = {
+      ...progressRef.current.settledRuns[runId],
+      id: 'arch_1',
+      settledAt: 500,
+      updatedAt: 500,
+    }
+    expect(result.current.handleRestoreHistoryArchive(archiveSnap)).toBe(1)
+    expect(
+      result.current.handleArchiveSettledRuns({ [runId]: stableJson(progressRef.current.settledRuns[runId]) }, 9999),
+    ).toBe(1)
+
+    result.current.handleDeleteSettledRun('arch_1')
+    expect(progressRef.current.settledRuns['arch_1']).toBeUndefined()
+
+    result.current.handleToggleStar(2)
+    result.current.handleToggleStarTable('fire_technical:t9')
+    const cleared = result.current.handleClearLearningRecords({ includeNotes: true, includeStarred: true }, 99_999)
+    expect(cleared.changed).toBe(true)
+    expect(progressRef.current.starredTables?.['fire_technical:t9']?.starred).toBe(false)
+
+    unmount()
+  })
+
+  it('clamps prompt template, flag, timer, start, and submit timestamps monotonically against fast-clock remote state', () => {
+    const pack = makeSampleSubjectPack()
+    const future = Date.now() + 3_600_000
+    const remoteFastClock: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: future + 50,
+      promptTemplate: { text: '快时钟旧模板', updatedAt: future },
+      activeRuns: {
+        run_fast: {
+          id: 'run_fast',
+          subjectCode: 'fire_technical',
+          title: '跨端测试',
+          subtitle: '共 2 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [1, 2],
+          currentIndex: 0,
+          currentIndexUpdatedAt: future,
+          drafts: {
+            1: {
+              selected: ['A'],
+              excluded: [],
+              note: '',
+              flagged: false,
+              updatedAt: future + 10,
+            },
+          },
+          createdAt: future - 1000,
+          updatedAt: future + 20,
+        },
+      },
+    }
+    const progressRef = { current: remoteFastClock }
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+
+    const { result, unmount } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+
+    // Prompt template edit beats remote fast-clock timestamp on subsequent CRDT merge
+    result.current.handleUpdatePromptTemplate('本地后写新模板')
+    expect(progressRef.current.promptTemplate?.updatedAt).toBe(future + 1)
+    expect(progressRef.current.updatedAt).toBe(future + 50)
+    expect(mergeProgress(progressRef.current, remoteFastClock).promptTemplate?.text).toBe('本地后写新模板')
+
+    // Flagging a draft advances draft.updatedAt monotonically and beats fast-clock draft
+    result.current.handleToggleFlag('run_fast', 1)
+    expect(progressRef.current.activeRuns.run_fast.drafts[1].flagged).toBe(true)
+    expect(progressRef.current.activeRuns.run_fast.drafts[1].updatedAt).toBe(future + 11)
+    expect(mergeProgress(progressRef.current, remoteFastClock).activeRuns.run_fast.drafts[1].flagged).toBe(true)
+
+    // Timer elapsed update never rewinds run.updatedAt; changing timerLimitSec strictly increments it
+    result.current.handleUpdateRunTimer('run_fast', { elapsedMs: 5000 })
+    expect(progressRef.current.activeRuns.run_fast.updatedAt).toBe(future + 20)
+    result.current.handleUpdateRunTimer('run_fast', { timerLimitSec: 1800 })
+    expect(progressRef.current.activeRuns.run_fast.updatedAt).toBe(future + 21)
+    expect(mergeProgress(progressRef.current, remoteFastClock).activeRuns.run_fast.timerLimitSec).toBe(1800)
+
+    // Starting and submitting a run never rewind top-level progress.updatedAt
+    result.current.handleStartRun({
+      title: '第二轮',
+      subtitle: '共 1 题',
+      scopeKind: 'kp',
+      questionIds: [1],
+    })
+    expect(progressRef.current.updatedAt).toBe(future + 50)
+    result.current.handleSubmitRun('run_fast', 6000)
+    expect(progressRef.current.updatedAt).toBe(future + 50)
+    expect(progressRef.current.settledRuns.run_fast).toBeDefined()
+
+    unmount()
+  })
+})

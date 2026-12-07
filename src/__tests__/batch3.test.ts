@@ -10,7 +10,7 @@ describe('Issue #15 Batch 3 accessibility and engineering guards', () => {
   it('formats chart dates in UTC+8 and applies extra top padding to labels', () => {
     const ts = Date.UTC(2026, 11, 2, 16, 30)
     expect(formatBeijingShortDate(ts)).toBe('12/3')
-    expect(read('src/components/history/HistoryDiagnosticsPanel.tsx')).toContain('const padT = 34')
+    expect(read('src/components/history/TrendChartCard.tsx')).toContain('const padT = 34')
   })
 
   it('uses accessible lecture close, focus visibility, and moderate axe gate', () => {
@@ -23,7 +23,7 @@ describe('Issue #15 Batch 3 accessibility and engineering guards', () => {
 
   it('keeps Safari backdrop fallbacks, lightbox bounds, touch targets, and narrow practice header compact', () => {
     expect(read('src/styles/lecture.css')).toContain('-webkit-backdrop-filter: blur(14px) saturate(120%)')
-    expect(read('src/styles/base.css')).toContain('max-height: calc(100vh - 96px)')
+    expect(read('src/styles/shared-content.css')).toContain('max-height: calc(100vh - 96px)')
     expect(read('src/styles/settings.css')).toContain('min-height: 44px')
     expect(read('src/styles/practice.css')).toContain('@media (max-width: 560px)')
     expect(read('src/styles/home-bank.css')).toContain('.bankHeaderCard')

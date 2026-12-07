@@ -230,6 +230,35 @@ export function usePracticeDerivedState({
     [currentQuestion, kpById],
   )
 
+  const currentScoreByQid = useMemo(() => {
+    const map = new Map<number, { earnedScore?: number; gradingStatus?: string }>()
+    if (settledRun) {
+      for (const it of settledRun.items) {
+        map.set(it.questionId, { earnedScore: it.earnedScore, gradingStatus: it.gradingStatus })
+      }
+      return map
+    }
+    if (activeRun) {
+      for (const q of questions) {
+        if (q.type !== 'short_answer') continue
+        const d = activeRun.drafts[q.id]
+        if (!d || (d.gradingStatus !== 'self' && d.gradingStatus !== 'ai_assisted')) {
+          map.set(q.id, { gradingStatus: 'pending' })
+          continue
+        }
+        const scored = scoreSubjectiveQuestion({
+          rubric: q.rubric,
+          maxScore: getQuestionMaxScore(q),
+          rubricScores: d.rubricScores,
+          manualScoreOverride: d.manualScoreOverride,
+          gradingStatus: d.gradingStatus,
+        })
+        map.set(q.id, { earnedScore: scored.earnedScore, gradingStatus: d.gradingStatus })
+      }
+    }
+    return map
+  }, [settledRun, activeRun, questions])
+
   return {
     isSettled,
     run,
@@ -257,6 +286,7 @@ export function usePracticeDerivedState({
     effectiveCorrectOptionIds,
     effectiveAcceptedAnswerSets,
     currentScore,
+    currentScoreByQid,
     answeredCount,
     pendingCount,
     flaggedCount,

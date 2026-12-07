@@ -1,0 +1,746 @@
+import { h } from 'preact'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActionDialog } from '../components/ActionDialog'
+import { useCloudSync } from '../hooks/useCloudSync'
+import { useDebouncedNote } from '../hooks/useDebouncedNote'
+import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useHashRoute } from '../hooks/useHashRoute'
+import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
+import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
+import { usePracticeTimer } from '../hooks/usePracticeTimer'
+import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
+import { useSubjectPacks } from '../hooks/useSubjectPacks'
+import { useThemeMode } from '../hooks/useThemeMode'
+import { createEmptyProgress } from '../lib/merge'
+import { clearPackCache } from '../lib/packLoader'
+import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
+import type {
+  FontScale,
+  LocalSettings,
+  ManifestSubject,
+  PackManifest,
+  ResolvedTheme,
+  SubjectPack,
+  ThemeMode,
+} from '../types'
+import {
+  MiniEvent,
+  type MiniDomHandle,
+  flushMicrotasks,
+  installMiniDom,
+  renderComponent,
+  renderHook,
+} from './helpers/miniDom'
+import { makeSampleSubjectPack, shortSha256 } from './helpers/testPackFixture'
+
+describe('App & practice hooks with MiniDOM', () => {
+  let dom: MiniDomHandle
+
+  beforeEach(() => {
+    dom = installMiniDom()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    clearPackCache()
+    dom.teardown()
+  })
+
+  it('synchronizes theme, meta tags, and OS color scheme via useThemeMode', () => {
+    const onUpdateTheme = vi.fn()
+    const { result, rerender, unmount } = renderHook(
+      (props: {
+        themeSetting: ThemeMode
+        fontScale: FontScale | undefined
+        onUpdateTheme: (t: ResolvedTheme) => void
+      }) => useThemeMode(props),
+      { themeSetting: 'system', fontScale: 'large', onUpdateTheme },
+      dom,
+    )
+    expect(result.current.theme).toBe('light')
+    expect(dom.document.documentElement.dataset.theme).toBe('light')
+    expect(dom.document.documentElement.dataset.fontScale).toBe('large')
+
+    dom.setMatchMediaDark(true)
+    dom.flushRaf()
+    expect(result.current.theme).toBe('dark')
+    expect(dom.document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#070a10')
+    expect(
+      dom.document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute('content'),
+    ).toBe('black-translucent')
+
+    result.current.toggleTheme()
+    expect(onUpdateTheme).toHaveBeenCalledWith('light')
+    rerender({ themeSetting: 'light', fontScale: undefined, onUpdateTheme })
+    expect(dom.document.documentElement.dataset.fontScale).toBe('normal')
+    unmount()
+  })
+
+  it('manages hash route push/replace/popstate via useHashRoute', () => {
+    ;(dom.window.location as { hash: string }).hash = '#/home?tab=bank'
+    const { result, unmount } = renderHook(() => useHashRoute(), undefined, dom)
+    expect(result.current.route).toEqual({ view: 'home', tab: 'bank' })
+
+    result.current.navigateRoute({ view: 'settings' })
+    expect((dom.window.location as { hash: string }).hash).toBe('#/settings')
+    expect(result.current.route).toEqual({ view: 'settings' })
+
+    result.current.navigateRoute({ view: 'practice', runId: 'r 1', settled: true }, { replace: true })
+    expect((dom.window.location as { hash: string }).hash).toBe('#/practice/r%201/settled')
+
+    ;(dom.window.location as { hash: string }).hash = '#/history'
+    dom.document.windowTarget.dispatchEvent(new MiniEvent('hashchange'))
+    expect(result.current.route).toEqual({ view: 'history' })
+    unmount()
+  })
+
+  it('loads manifest and subject packs and retries failures via useSubjectPacks', async () => {
+    const pack = makeSampleSubjectPack()
+    const packJson = JSON.stringify(pack)
+    const manifest: PackManifest = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-07',
+      subjects: [
+        {
+          code: 'fire_technical',
+          name: pack.subject.name,
+          shortName: pack.subject.shortName,
+          exam: pack.subject.exam,
+          file: 'data/fire_technical.json',
+          sha: shortSha256(packJson),
+          questionCount: pack.questions.length,
+          eligibleCount: 3,
+          kpCount: pack.knowledgePoints.length,
+          years: pack.years,
+        },
+      ],
+    }
+
+    let manifestAttempts = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url.includes('manifest.json') && manifestAttempts < 2) {
+          manifestAttempts += 1
+          return new Response('server error', { status: 500 })
+        }
+        if (url.includes('manifest.json')) {
+          return new Response(JSON.stringify(manifest), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('fire_technical.json')) {
+          return new Response(packJson, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return new Response('not found', { status: 404 })
+      }),
+    )
+
+    const notify = vi.fn()
+    const setCurrentSubjectCode = vi.fn()
+    const currentSubjectCodeRef = { current: 'fire_technical' }
+
+    const { result, unmount } = renderHook(
+      (props) => useSubjectPacks(props),
+      { currentSubjectCodeRef, setCurrentSubjectCode, notify },
+      dom,
+    )
+
+    await flushMicrotasks()
+    await flushMicrotasks()
+    expect(result.current.initError).toBeTruthy()
+
+    result.current.handleRetryBootstrap()
+    await flushMicrotasks()
+    await flushMicrotasks()
+    await flushMicrotasks()
+    expect(result.current.initError).toBeNull()
+    expect(result.current.packs.fire_technical?.questions).toHaveLength(4)
+
+    result.current.handleRetrySubject('unknown_subject')
+    unmount()
+  })
+
+  it('falls back unknown active subject, preloads remaining subjects via idle/delay timers, dedupes loads, and retries failed subject packs', async () => {
+    const realSetTimeout = globalThis.setTimeout
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const waitUntil = async (predicate: () => boolean, timeoutMs = 1500) => {
+      const start = Date.now()
+      while (!predicate()) {
+        if (Date.now() - start > timeoutMs) {
+          throw new Error('Timed out waiting for async condition in useSubjectPacks test')
+        }
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 2))
+      }
+    }
+
+    const pack1 = makeSampleSubjectPack()
+    const pack2: SubjectPack = {
+      ...pack1,
+      subject: {
+        code: 'fire_comprehensive',
+        name: '消防安全技术综合能力',
+        shortName: '综合能力',
+        exam: '一级注册消防工程师',
+      },
+    }
+    const pack3: SubjectPack = {
+      ...pack1,
+      subject: {
+        code: 'fire_case',
+        name: '消防安全案例分析',
+        shortName: '案例分析',
+        exam: '一级注册消防工程师',
+      },
+    }
+    const pack1Json = JSON.stringify(pack1)
+    const pack2Json = JSON.stringify(pack2)
+    const pack3Json = JSON.stringify(pack3)
+
+    const sub1: ManifestSubject = {
+      code: 'fire_technical',
+      name: pack1.subject.name,
+      shortName: pack1.subject.shortName,
+      exam: pack1.subject.exam,
+      file: 'data/fire_technical.json',
+      sha: shortSha256(pack1Json),
+      questionCount: pack1.questions.length,
+      eligibleCount: 3,
+      kpCount: pack1.knowledgePoints.length,
+      years: pack1.years,
+    }
+    const sub2: ManifestSubject = {
+      ...sub1,
+      code: 'fire_comprehensive',
+      name: pack2.subject.name,
+      shortName: pack2.subject.shortName,
+      file: 'data/fire_comprehensive.json',
+      sha: shortSha256(pack2Json),
+    }
+    const sub3: ManifestSubject = {
+      ...sub1,
+      code: 'fire_case',
+      name: pack3.subject.name,
+      shortName: pack3.subject.shortName,
+      file: 'data/fire_case.json',
+      sha: shortSha256(pack3Json),
+    }
+
+    const manifest: PackManifest = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-07',
+      subjects: [sub1, sub2, sub3],
+    }
+
+    let failSub2 = true
+    let resolveDeferredSub3: ((res: Response) => void) | null = null
+    let deferSub3 = false
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url.includes('manifest.json')) {
+          return new Response(JSON.stringify(manifest), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('fire_technical.json')) {
+          return new Response(pack1Json, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('fire_comprehensive.json')) {
+          if (failSub2) return new Response('unavailable', { status: 503 })
+          return new Response(pack2Json, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('fire_case.json')) {
+          if (deferSub3) {
+            return await new Promise<Response>((resolve) => {
+              resolveDeferredSub3 = resolve
+            })
+          }
+          return new Response(pack3Json, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return new Response('not found', { status: 404 })
+      }),
+    )
+
+    // Scenario A: requestIdleCallback branch + installing SW delay (2500ms) + unmount cancellation
+    const cancelIdleSpy = vi.fn()
+    const requestIdleSpy = vi.fn((cb: () => void) => {
+      globalThis.setTimeout(cb, 50)
+      return 42
+    })
+    dom.window.requestIdleCallback = requestIdleSpy
+    dom.window.cancelIdleCallback = cancelIdleSpy
+    const getRegA = vi.fn(async () => ({ installing: {} }))
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        controller: null,
+        getRegistration: getRegA,
+      },
+    })
+
+    const notifyA = vi.fn()
+    const setCodeA = vi.fn()
+    const codeRefA = { current: 'nonexistent_code' }
+    const hookA = renderHook(
+      (props) => useSubjectPacks(props),
+      { currentSubjectCodeRef: codeRefA, setCurrentSubjectCode: setCodeA, notify: notifyA },
+      dom,
+    )
+
+    await waitUntil(() => Boolean(hookA.result.current.packs.fire_technical) && getRegA.mock.calls.length > 0)
+    expect(codeRefA.current).toBe('fire_technical')
+    expect(setCodeA).toHaveBeenCalledWith('fire_technical')
+    expect(hookA.result.current.loadingManifest).toBe(false)
+
+    // Advance past 2500ms installing SW delay so requestIdleCallback gets scheduled, then unmount before it runs
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(requestIdleSpy).toHaveBeenCalledTimes(1)
+    hookA.unmount()
+    expect(cancelIdleSpy).toHaveBeenCalledWith(42)
+
+    // Scenario B: setTimeout idle fallback + rejected getRegistration + cache hit + retry
+    clearPackCache()
+    delete dom.window.requestIdleCallback
+    delete dom.window.cancelIdleCallback
+    const getRegB = vi.fn(async () => {
+      throw new Error('SW disabled')
+    })
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        controller: null,
+        getRegistration: getRegB,
+      },
+    })
+
+    const notifyB = vi.fn()
+    const setCodeB = vi.fn()
+    const codeRefB = { current: 'fire_technical' }
+    const hookB = renderHook(
+      (props) => useSubjectPacks(props),
+      { currentSubjectCodeRef: codeRefB, setCurrentSubjectCode: setCodeB, notify: notifyB },
+      dom,
+    )
+
+    await waitUntil(() => Boolean(hookB.result.current.packs.fire_technical) && getRegB.mock.calls.length > 0)
+
+    // Idle preload fires after 1200ms setTimeout: sub2 fails silently, sub3 succeeds
+    await vi.advanceTimersByTimeAsync(1200)
+    await waitUntil(
+      () =>
+        Boolean(hookB.result.current.packErrors.fire_comprehensive) && Boolean(hookB.result.current.packs.fire_case),
+    )
+    expect(notifyB).not.toHaveBeenCalled()
+
+    // Cache hit returns existing pack immediately
+    const cached = await hookB.result.current.loadSingleSubject(sub1)
+    expect(cached).toBe(hookB.result.current.packs.fire_technical)
+
+    // Non-silent active failure calls notify when subject matches currentSubjectCodeRef
+    codeRefB.current = 'fire_comprehensive'
+    await hookB.result.current.loadSingleSubject(sub2)
+    expect(notifyB).toHaveBeenCalledWith(expect.stringContaining('HTTP 503'), 'error')
+
+    // handleRetrySubject clears pack cache and succeeds when server recovers
+    failSub2 = false
+    hookB.result.current.handleRetrySubject('fire_comprehensive')
+    await waitUntil(() => Boolean(hookB.result.current.packs.fire_comprehensive))
+    expect(hookB.result.current.packErrors.fire_comprehensive).toBeUndefined()
+    expect(hookB.result.current.packs.fire_comprehensive?.questions).toHaveLength(4)
+    hookB.unmount()
+
+    // Scenario C: concurrent loadSingleSubject for an uncached subject dedupes in-flight call -> returns null
+    clearPackCache()
+    deferSub3 = true
+    const hookC = renderHook(
+      (props) => useSubjectPacks(props),
+      {
+        currentSubjectCodeRef: { current: 'fire_technical' },
+        setCurrentSubjectCode: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+    await waitUntil(() => Boolean(hookC.result.current.packs.fire_technical))
+    const p1 = hookC.result.current.loadSingleSubject(sub3)
+    const p2 = hookC.result.current.loadSingleSubject(sub3)
+    expect(await p2).toBeNull()
+    const resolveSub3 = resolveDeferredSub3 as ((res: Response) => void) | null
+    resolveSub3?.(
+      new Response(pack3Json, {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    expect(await p1).not.toBeNull()
+    hookC.unmount()
+  })
+
+  it('debounces, flushes, and protects note edits via useDebouncedNote', () => {
+    vi.useFakeTimers()
+    const onCommitActiveNote = vi.fn()
+    const onCommitSettledReviewNote = vi.fn()
+
+    const { result, rerender, unmount } = renderHook(
+      (props) => useDebouncedNote(props),
+      {
+        runId: 'run1',
+        questionId: 1,
+        canonicalId: 1,
+        isSettled: false,
+        committedNote: '初始',
+        onCommitActiveNote,
+        onCommitSettledReviewNote,
+        debounceMs: 200,
+      },
+      dom,
+    )
+
+    result.current.handleNoteInput('修改中')
+    expect(result.current.noteDraft).toBe('修改中')
+    expect(result.current.noteDirty).toBe(true)
+
+    vi.advanceTimersByTime(250)
+    expect(onCommitActiveNote).toHaveBeenCalledWith('run1', 1, '修改中')
+
+    // Context switch flushes pending edit before resetting
+    result.current.handleNoteInput('待切题')
+    rerender({
+      runId: 'run1',
+      questionId: 2,
+      canonicalId: 2,
+      isSettled: true,
+      committedNote: '',
+      onCommitActiveNote,
+      onCommitSettledReviewNote,
+      debounceMs: 200,
+    })
+    expect(onCommitActiveNote).toHaveBeenCalledWith('run1', 1, '待切题')
+
+    // Visibility hide flushes settled note immediately
+    result.current.handleNoteInput('复盘待刷盘')
+    dom.document.visibilityState = 'hidden'
+    dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
+    expect(onCommitSettledReviewNote).toHaveBeenCalledWith('run1', 2, 2, '复盘待刷盘')
+    unmount()
+  })
+
+  it('ticks, reminds at 30/10/0 minutes, pauses on hide, and switches modes via usePracticeTimer', () => {
+    vi.useFakeTimers()
+    let nowMs = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => nowMs)
+
+    const onPersistElapsed = vi.fn()
+    const onNotify = vi.fn()
+
+    const { result, unmount } = renderHook(
+      (props) => usePracticeTimer(props),
+      {
+        runId: 'mock1',
+        initialElapsedMs: 0,
+        timerLimitSec: 3600,
+        isSettled: false,
+        onPersistElapsed,
+        onNotify,
+      },
+      dom,
+    )
+
+    expect(result.current.isCountdown).toBe(true)
+    expect(result.current.displayMode).toBe('countdown')
+    result.current.toggleDisplayMode()
+    expect(result.current.displayMode).toBe('elapsed')
+    result.current.toggleDisplayMode()
+    expect(result.current.displayMode).toBe('hidden')
+    result.current.toggleDisplayMode()
+    expect(result.current.displayMode).toBe('countdown')
+
+    // Advance within MAX_TICK_DELTA_MS steps to trigger 30m, 10m, 0m warnings
+    const stepTo = (targetElapsedMs: number) => {
+      const targetNow = 1000 + targetElapsedMs
+      while (nowMs < targetNow) {
+        nowMs = Math.min(targetNow, nowMs + 1000)
+        vi.advanceTimersByTime(1000)
+      }
+    }
+    stepTo(30 * 60_000 + 1000)
+    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('30 分钟'), 'info')
+    stepTo(50 * 60_000 + 1000)
+    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('10 分钟'), 'info')
+    stepTo(60 * 60_000 + 1000)
+    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('参考时间已到'), 'info')
+
+    // Visibility hidden pauses and persists
+    dom.document.visibilityState = 'hidden'
+    dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
+    expect(onPersistElapsed).toHaveBeenCalled()
+    unmount()
+  })
+
+  it('handles keyboard shortcuts and input/modal guards via usePracticeShortcuts', () => {
+    const onGoToIndex = vi.fn()
+    const onToggleFlag = vi.fn()
+    const onCheckStudyAnswer = vi.fn()
+    const onSelectOption = vi.fn()
+    const onExcludeOption = vi.fn()
+
+    const { rerender, unmount } = renderHook(
+      (props) => usePracticeShortcuts(props),
+      {
+        blocked: false,
+        disableCharacterShortcuts: false,
+        isSettled: false,
+        hasActiveRun: true,
+        isStudyMode: true,
+        isRevealed: false,
+        isSubjective: false,
+        hasCurrentQuestion: true,
+        currentIndex: 1,
+        questionsLength: 3,
+        displayedOptions: [
+          { option: { id: 'B', text: 'opt B' }, displayLetter: 'A', originalId: 'B' },
+          { option: { id: 'A', text: 'opt A' }, displayLetter: 'B', originalId: 'A' },
+        ],
+        hasSelected: true,
+        isTimedRun: false,
+        onGoToIndex,
+        onToggleFlag,
+        onCheckStudyAnswer,
+        onSelectOption,
+        onExcludeOption,
+      },
+      dom,
+    )
+
+    dom.document.body.dispatchEvent(new MiniEvent('keydown', { key: 'a', bubbles: true, cancelable: true }))
+    expect(onSelectOption).toHaveBeenCalledWith('B')
+
+    dom.document.body.dispatchEvent(
+      new MiniEvent('keydown', { key: 'B', shiftKey: true, bubbles: true, cancelable: true }),
+    )
+    expect(onExcludeOption).toHaveBeenCalledWith('A')
+
+    dom.document.body.dispatchEvent(new MiniEvent('keydown', { key: 'f', bubbles: true, cancelable: true }))
+    expect(onToggleFlag).toHaveBeenCalledTimes(1)
+
+    dom.document.body.dispatchEvent(new MiniEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))
+    expect(onGoToIndex).toHaveBeenCalledWith(0)
+
+    dom.document.body.dispatchEvent(new MiniEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    expect(onGoToIndex).toHaveBeenCalledWith(2)
+
+    dom.document.body.dispatchEvent(new MiniEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    expect(onCheckStudyAnswer).toHaveBeenCalledTimes(1)
+
+    // Ctrl+Enter checks subjective answer even when target is the subjective textarea
+    const textarea = dom.document.createElement('textarea')
+    textarea.dataset.subjectiveAnswer = 'true'
+    dom.document.body.appendChild(textarea)
+    rerender({
+      blocked: false,
+      disableCharacterShortcuts: false,
+      isSettled: false,
+      hasActiveRun: true,
+      isStudyMode: true,
+      isRevealed: false,
+      isSubjective: true,
+      hasCurrentQuestion: true,
+      currentIndex: 0,
+      questionsLength: 3,
+      displayedOptions: [],
+      hasSelected: false,
+      isTimedRun: false,
+      onGoToIndex,
+      onToggleFlag,
+      onCheckStudyAnswer,
+      onSelectOption,
+      onExcludeOption,
+    })
+    textarea.dispatchEvent(new MiniEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    expect(onCheckStudyAnswer).toHaveBeenCalledTimes(2)
+    unmount()
+  })
+
+  it('traps focus, cycles Tab/Shift+Tab, handles Escape, and restores focus via useFocusTrap & ActionDialog', () => {
+    const triggerBtn = dom.document.createElement('button')
+    dom.document.body.appendChild(triggerBtn)
+    triggerBtn.focus()
+
+    const dialogEl = dom.document.createElement('div')
+    const dialogRef = { current: dialogEl as unknown as HTMLElement }
+    const b1 = dom.document.createElement('button')
+    const b2 = dom.document.createElement('button')
+    dialogEl.appendChild(b1)
+    dialogEl.appendChild(b2)
+    dom.document.body.appendChild(dialogEl)
+
+    const onEscape = vi.fn()
+    const { unmount } = renderHook(
+      () =>
+        useFocusTrap({
+          active: true,
+          containerRef: dialogRef,
+          triggerEl: triggerBtn as unknown as HTMLElement,
+          onEscape,
+        }),
+      undefined,
+      dom,
+    )
+    dom.flushRaf()
+
+    expect(dom.document.activeElement).toBe(b1)
+    expect(dom.document.body.style.overflow).toBe('hidden')
+
+    // Shift+Tab on first focusable wraps to last
+    dom.document.windowTarget.dispatchEvent(new MiniEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true }))
+    expect(dom.document.activeElement).toBe(b2)
+
+    // Tab on last focusable wraps to first
+    dom.document.windowTarget.dispatchEvent(new MiniEvent('keydown', { key: 'Tab', cancelable: true }))
+    expect(dom.document.activeElement).toBe(b1)
+
+    // Escape triggers onEscape
+    dom.document.windowTarget.dispatchEvent(new MiniEvent('keydown', { key: 'Escape', cancelable: true }))
+    expect(onEscape).toHaveBeenCalledTimes(1)
+
+    unmount()
+    expect(dom.document.activeElement).toBe(triggerBtn)
+    expect(dom.document.body.style.overflow).toBe('')
+
+    // Smoke-test ActionDialog backdrop dismiss & focus trap integration (portal mounts on document.body)
+    const onCloseDialog = vi.fn()
+    renderComponent(
+      h(ActionDialog, {
+        title: '确认弹窗',
+        description: '说明',
+        triggerEl: triggerBtn as unknown as HTMLElement,
+        onClose: onCloseDialog,
+        children: h('button', { type: 'button' }, '确定'),
+      }),
+      dom.container,
+    )
+    dom.flushRaf()
+    expect(dom.document.querySelector('[role="dialog"]')).not.toBeNull()
+    dom.document.querySelector('.actionDialogBackdrop')?.click()
+    expect(onCloseDialog).toHaveBeenCalledTimes(1)
+  })
+
+  it('detects horizontal swipes and guards vertical scroll & edges via useHorizontalSwipe', () => {
+    let perfNow = 100
+    vi.spyOn(performance, 'now').mockImplementation(() => perfNow)
+
+    const pane = dom.document.createElement('div')
+    dom.document.body.appendChild(pane)
+    const targetRef = { current: pane as unknown as HTMLElement }
+    const onSwipeNext = vi.fn()
+    const onSwipePrev = vi.fn()
+
+    const { unmount } = renderHook(
+      () =>
+        useHorizontalSwipe({
+          targetRef,
+          enabled: true,
+          blocked: false,
+          contextKey: 'q:1',
+          onSwipeNext,
+          onSwipePrev,
+        }),
+      undefined,
+      dom,
+    )
+
+    // Edge swipe (clientX < 20) ignored
+    pane.dispatchEvent(new MiniEvent('touchstart', { touches: [{ clientX: 10, clientY: 200 }] }))
+    pane.dispatchEvent(new MiniEvent('touchend', { changedTouches: [{ clientX: 150, clientY: 200 }] }))
+    expect(onSwipePrev).not.toHaveBeenCalled()
+
+    // Left swipe triggers next
+    perfNow = 100
+    pane.dispatchEvent(new MiniEvent('touchstart', { touches: [{ clientX: 280, clientY: 200 }] }))
+    perfNow = 180
+    pane.dispatchEvent(new MiniEvent('touchmove', { touches: [{ clientX: 230, clientY: 202 }] }))
+    perfNow = 240
+    pane.dispatchEvent(new MiniEvent('touchend', { changedTouches: [{ clientX: 160, clientY: 205 }] }))
+    expect(onSwipeNext).toHaveBeenCalledTimes(1)
+
+    // Right swipe triggers prev
+    perfNow = 300
+    pane.dispatchEvent(new MiniEvent('touchstart', { touches: [{ clientX: 100, clientY: 200 }] }))
+    perfNow = 420
+    pane.dispatchEvent(new MiniEvent('touchend', { changedTouches: [{ clientX: 240, clientY: 204 }] }))
+    expect(onSwipePrev).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it('schedules review refresh callbacks and mounts useCloudSync cleanly', () => {
+    vi.useFakeTimers()
+    const onRefresh = vi.fn()
+    const now = Date.now()
+    const { unmount: unmountReview } = renderHook(
+      () => useReviewRefreshSchedule(now + 1000, now, onRefresh),
+      undefined,
+      dom,
+    )
+    vi.advanceTimersByTime(1100)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+
+    dom.document.visibilityState = 'visible'
+    dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
+    expect(onRefresh).toHaveBeenCalledTimes(2)
+    dom.document.windowTarget.dispatchEvent(new MiniEvent('pageshow'))
+    expect(onRefresh).toHaveBeenCalledTimes(3)
+    unmountReview()
+
+    const progressRef = { current: createEmptyProgress() }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const syncCreds = { githubToken: '', syncPassphrase: '' }
+    const syncCredsRef = { current: syncCreds }
+    const onMissingCredentials = vi.fn()
+    const { result: cloudRes, unmount: unmountCloud } = renderHook(
+      (props) => useCloudSync(props),
+      {
+        progressRef,
+        settingsRef,
+        syncCreds,
+        syncCredsRef,
+        hydrated: true,
+        persistSettingsOnly: async () => true,
+        setProgress: vi.fn(),
+        reconcileActiveRouteAfterMerge: vi.fn(),
+        onMissingCredentials,
+        confirmPlaintextMigration: async () => false,
+        notify: vi.fn(),
+      },
+      dom,
+    )
+    expect(cloudRes.current.syncConnected).toBe(false)
+    expect(cloudRes.current.syncVisualState).toBe('disconnected')
+    dom.document.windowTarget.dispatchEvent(new MiniEvent('offline'))
+    expect(cloudRes.current.isOnline).toBe(false)
+    dom.document.windowTarget.dispatchEvent(new MiniEvent('online'))
+    expect(cloudRes.current.isOnline).toBe(true)
+    void cloudRes.current.runSync(false)
+    expect(onMissingCredentials).toHaveBeenCalledTimes(1)
+    cloudRes.current.onExternalProgressReset()
+    cloudRes.current.onExitPractice()
+    unmountCloud()
+  })
+})

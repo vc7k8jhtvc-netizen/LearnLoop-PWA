@@ -1,4 +1,3 @@
-import type { RefObject } from 'preact'
 import { useRef, useState } from 'preact/hooks'
 import type { ActiveRun, ManifestSubject, PracticeMode } from '../../types'
 import { ActionDialog } from '../ActionDialog'
@@ -14,97 +13,9 @@ import {
   PlayIcon,
   SettingsIcon,
   ShuffleIcon,
-  XIcon,
 } from '../Icons'
-
-interface ResumeRunCardProps {
-  run: ActiveRun
-  primary?: boolean
-  fallbackRestoreRef?: RefObject<HTMLElement>
-  onResumeRun: (runId: string) => void
-  onAbandonRun: (runId: string) => void
-}
-
-export function ResumeRunCard({
-  run,
-  primary = false,
-  fallbackRestoreRef,
-  onResumeRun,
-  onAbandonRun,
-}: ResumeRunCardProps) {
-  const [abandonTrigger, setAbandonTrigger] = useState<HTMLButtonElement | null>(null)
-  const answeredCount = Object.values(run.drafts).filter(
-    (d) =>
-      d.selected.length > 0 ||
-      Boolean(d.textAnswer?.trim()) ||
-      d.gradingStatus === 'self' ||
-      d.gradingStatus === 'ai_assisted',
-  ).length
-  const pct = run.questionIds.length > 0 ? Math.round((answeredCount / run.questionIds.length) * 100) : 0
-
-  return (
-    <div className={`resumeCard${primary ? ' primary' : ''}`}>
-      <div className="resumeInfo">
-        <div className="resumeHeaderRow">
-          <span className="resumePill">进行中</span>
-          <span className="resumeModeTag">{run.mode === 'study' ? '逐题即看' : '模考交卷'}</span>
-          {run.shuffleQuestions && <span className="resumeModeTag">乱序题</span>}
-          {run.shuffleOptions && <span className="resumeModeTag">选项洗牌</span>}
-        </div>
-        <div className="resumeTitle">{run.title}</div>
-        <div className="resumeProgressWrap">
-          <div className="miniTrack">
-            <div className="miniFill" style={{ width: `${pct}%` }} />
-          </div>
-          <span className="resumeMeta">
-            已答 {answeredCount} / {run.questionIds.length} 题
-          </span>
-        </div>
-      </div>
-      <div className="resumeActions">
-        <button type="button" className="btn sm primary" onClick={() => onResumeRun(run.id)}>
-          <PlayIcon size={13} />
-          <span>继续</span>
-        </button>
-        <button
-          type="button"
-          className="btn sm ghost"
-          aria-label="放弃未完成练习"
-          title="放弃本次草稿"
-          aria-haspopup="dialog"
-          onClick={(event) => setAbandonTrigger(event.currentTarget)}
-        >
-          <XIcon size={15} />
-        </button>
-      </div>
-      {abandonTrigger && (
-        <ActionDialog
-          title="放弃未完成练习"
-          description={`确定放弃未完成的「${run.title}」吗？当前作答草稿将被清除且无法恢复。`}
-          triggerEl={abandonTrigger}
-          fallbackRestoreRef={fallbackRestoreRef}
-          onClose={() => setAbandonTrigger(null)}
-        >
-          <div className="actionDialogActions">
-            <button type="button" className="btn ghost" onClick={() => setAbandonTrigger(null)}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn danger"
-              onClick={() => {
-                setAbandonTrigger(null)
-                onAbandonRun(run.id)
-              }}
-            >
-              确认放弃
-            </button>
-          </div>
-        </ActionDialog>
-      )}
-    </div>
-  )
-}
+import { MockExamDialog } from './MockExamDialog'
+export { ResumeRunCard } from './ResumeRunCard'
 
 export interface SubjectOverviewMetrics {
   total: number
@@ -205,7 +116,6 @@ export function LearningHeroCard({
   const [prefsOpen, setPrefsOpen] = useState(false)
   const [mockTrigger, setMockTrigger] = useState<HTMLButtonElement | null>(null)
   const [abandonPrimaryTrigger, setAbandonPrimaryTrigger] = useState<HTMLButtonElement | null>(null)
-  const [mockStrategy, setMockStrategy] = useState<'balanced' | 'weak_first'>('balanced')
 
   const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
   const prefsSummary = [modeLabel, shuffleQuestions && '乱序', shuffleOptions && '洗牌'].filter(Boolean).join(' · ')
@@ -358,10 +268,7 @@ export function LearningHeroCard({
               type="button"
               className="btn soft"
               aria-haspopup="dialog"
-              onClick={(event) => {
-                setMockStrategy('balanced')
-                setMockTrigger(event.currentTarget)
-              }}
+              onClick={(event) => setMockTrigger(event.currentTarget)}
             >
               <ClockIcon size={16} />
               仿真模考
@@ -563,64 +470,12 @@ export function LearningHeroCard({
       )}
 
       {mockTrigger && onStartMockExam && (
-        <ActionDialog
-          title="跨年仿真模考"
-          description={
-            currentSubject?.examConfig
-              ? (() => {
-                  const cfg = currentSubject.examConfig
-                  const mins = Math.round(cfg.durationSec / 60)
-                  const summary = cfg.paperSummary
-                  const parts: string[] = []
-                  if (!new RegExp(`\\b${cfg.fullScore}\\s*分`).test(summary)) {
-                    parts.push(`${cfg.fullScore} 分`)
-                  }
-                  parts.push(summary)
-                  if (!new RegExp(`\\b${mins}\\s*分钟`).test(summary)) {
-                    parts.push(`${mins} 分钟倒计时`)
-                  }
-                  return parts.join(' · ')
-                })()
-              : '120 分 · 80 道单选 + 20 道多选 · 150 分钟倒计时'
-          }
+        <MockExamDialog
+          currentSubject={currentSubject}
           triggerEl={mockTrigger}
           onClose={() => setMockTrigger(null)}
-        >
-          <div className="modeSegment mockStrategyOptions" role="group" aria-label="仿真模考组卷策略">
-            <button
-              type="button"
-              aria-pressed={mockStrategy === 'balanced'}
-              className={mockStrategy === 'balanced' ? 'active' : ''}
-              onClick={() => setMockStrategy('balanced')}
-            >
-              均衡随机
-            </button>
-            <button
-              type="button"
-              aria-pressed={mockStrategy === 'weak_first'}
-              className={mockStrategy === 'weak_first' ? 'active' : ''}
-              onClick={() => setMockStrategy('weak_first')}
-            >
-              薄弱/未做优先
-            </button>
-          </div>
-          <div className="actionDialogActions">
-            <button type="button" className="btn ghost" onClick={() => setMockTrigger(null)}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => {
-                setMockTrigger(null)
-                onStartMockExam(mockStrategy)
-              }}
-            >
-              <PlayIcon size={13} />
-              <span>开始仿真模考</span>
-            </button>
-          </div>
-        </ActionDialog>
+          onStartMockExam={onStartMockExam}
+        />
       )}
     </section>
   )

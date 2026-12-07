@@ -1,0 +1,434 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {
+  isAnswerSetSizeValid,
+  isSafeRelativeDataPath,
+  isValidHalfStepScore,
+  isValidQuestionType,
+} from '../../src/lib/dataContract.mjs'
+
+const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/
+const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
+const PLACEHOLDER_EXPLANATION_RE = /^(暂无解析|无解析|待补充|待完善|略|参考答案|见教材|见规范|解析略)[。．.!！]*$/
+const IMAGE_ONLY_EXPLANATION_RE = /^详见下方原卷解析图示\/对照表[。．.!！]*$/
+const GENERIC_IMAGE_ALT_RE = /^(题图|解析配图)\s*\d+$/
+
+function hasSpecificImageAlt(value) {
+  return typeof value === 'string' && Boolean(value.trim()) && !GENERIC_IMAGE_ALT_RE.test(value.trim())
+}
+
+function sortYearsDesc(years) {
+  return [...years].sort((a, b) => {
+    const na = Number(a)
+    const nb = Number(b)
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) {
+      return nb - na
+    }
+    return b.localeCompare(a)
+  })
+}
+
+export function resolveInsidePublicDir(publicDir, relPath, label) {
+  if (!isSafeRelativeDataPath(relPath)) {
+    throw new Error(`${label} 包含非法路径: ${String(relPath)}`)
+  }
+  const resolvedPublic = path.resolve(publicDir)
+  const cleanRel = relPath.replace(/^\.\//, '')
+  const resolved = path.resolve(resolvedPublic, cleanRel)
+  if (!resolved.startsWith(resolvedPublic + path.sep)) {
+    throw new Error(`${label} 越界逃逸出公共目录: ${relPath}`)
+  }
+  return resolved
+}
+
+function validateCaseMaterials(caseMaterials, packYears, subCode, publicDir) {
+  const caseMaterialIds = new Set()
+  if (caseMaterials === undefined) return caseMaterialIds
+  if (!Array.isArray(caseMaterials)) {
+    throw new Error(`${subCode}: caseMaterials 必须为数组`)
+  }
+  for (const cm of caseMaterials) {
+    if (
+      !cm ||
+      typeof cm.id !== 'string' ||
+      !cm.id.trim() ||
+      typeof cm.year !== 'string' ||
+      !packYears.includes(cm.year) ||
+      typeof cm.caseNo !== 'number' ||
+      !Number.isInteger(cm.caseNo) ||
+      cm.caseNo <= 0 ||
+      (cm.kind !== 'objective' && cm.kind !== 'subjective') ||
+      typeof cm.title !== 'string' ||
+      !cm.title.trim() ||
+      typeof cm.content !== 'string' ||
+      !cm.content.trim()
+    ) {
+      throw new Error(`${subCode}: 存在无效案例背景记录 (${String(cm?.id ?? 'unknown')})`)
+    }
+    if (caseMaterialIds.has(cm.id)) {
+      throw new Error(`${subCode}: 存在重复案例背景 id ${cm.id}`)
+    }
+    caseMaterialIds.add(cm.id)
+    if (cm.imagePaths !== undefined) {
+      if (!Array.isArray(cm.imagePaths)) {
+        throw new Error(`${subCode}: 案例 ${cm.id} imagePaths 必须为数组`)
+      }
+      for (const imgPath of cm.imagePaths) {
+        const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${subCode} 案例 ${cm.id} 配图`)
+        if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
+          throw new Error(`${subCode}: 案例 ${cm.id} 配图文件不存在 (${imgPath})`)
+        }
+      }
+      if (
+        cm.imagePaths.length > 0 &&
+        (!Array.isArray(cm.imageAltTexts) ||
+          cm.imageAltTexts.length < cm.imagePaths.length ||
+          cm.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
+      ) {
+        throw new Error(`${subCode}: 案例 ${cm.id} 配图缺少具体替代文本（禁止空值或“题图 N”占位）`)
+      }
+    }
+  }
+  return caseMaterialIds
+}
+
+function validateQuestionOptions(q, subCode, publicDir) {
+  const isShortAnswer = q.type === 'short_answer'
+  if (
+    !Array.isArray(q.options) ||
+    (!isShortAnswer && q.options.length === 0) ||
+    (isShortAnswer && q.options.length !== 0)
+  ) {
+    throw new Error(`${subCode}: 题目 ${q.id} 选项数量与题型不匹配`)
+  }
+  const optIds = new Set()
+  for (const opt of q.options) {
+    if (!opt || typeof opt.id !== 'string' || !opt.id.trim() || typeof opt.text !== 'string' || !opt.text.trim()) {
+      throw new Error(`${subCode}: 题目 ${q.id} 存在无效选项`)
+    }
+    const normOptId = opt.id.trim().toUpperCase()
+    if (optIds.has(normOptId)) {
+      throw new Error(`${subCode}: 题目 ${q.id} 存在重复选项 ${opt.id}`)
+    }
+    optIds.add(normOptId)
+
+    if (opt.imagePath !== undefined) {
+      const resolvedImg = resolveInsidePublicDir(
+        publicDir,
+        opt.imagePath,
+        `${subCode} 题目 ${q.id} 选项 ${opt.id} 配图`,
+      )
+      if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
+        throw new Error(`${subCode}: 题目 ${q.id} 选项 ${opt.id} 配图文件不存在 (${opt.imagePath})`)
+      }
+    }
+  }
+  return optIds
+}
+
+function validateQuestionImages(q, trimmedExplanation, subCode, publicDir) {
+  if (q.imagePaths !== undefined) {
+    if (!Array.isArray(q.imagePaths)) {
+      throw new Error(`${subCode}: 题目 ${q.id} imagePaths 必须为数组`)
+    }
+    for (const imgPath of q.imagePaths) {
+      const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${subCode} 题目 ${q.id} 题图`)
+      if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
+        throw new Error(`${subCode}: 题目 ${q.id} 题图文件不存在 (${imgPath})`)
+      }
+    }
+    if (
+      q.imagePaths.length > 0 &&
+      (!Array.isArray(q.imageAltTexts) ||
+        q.imageAltTexts.length < q.imagePaths.length ||
+        q.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
+    ) {
+      throw new Error(`${subCode}: 题目 ${q.id} 题图缺少具体替代文本（禁止空值或“题图 N”占位）`)
+    }
+  }
+
+  if (q.explanationImagePaths !== undefined) {
+    if (!Array.isArray(q.explanationImagePaths)) {
+      throw new Error(`${subCode}: 题目 ${q.id} explanationImagePaths 必须为数组`)
+    }
+    for (const imgPath of q.explanationImagePaths) {
+      const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${subCode} 题目 ${q.id} 解析配图`)
+      if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
+        throw new Error(`${subCode}: 题目 ${q.id} 解析配图文件不存在 (${imgPath})`)
+      }
+    }
+    if (
+      IMAGE_ONLY_EXPLANATION_RE.test(trimmedExplanation) &&
+      q.explanationImagePaths.length > 0 &&
+      (!Array.isArray(q.explanationImageAltTexts) ||
+        q.explanationImageAltTexts.length < q.explanationImagePaths.length ||
+        q.explanationImageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
+    ) {
+      throw new Error(`${subCode}: 题目 ${q.id} 纯图解析缺少具体替代文本（禁止空值或“解析配图 N”占位）`)
+    }
+  }
+}
+
+function validateQuestionAnswersAndRubric(q, optIds, subCode) {
+  const isShortAnswer = q.type === 'short_answer'
+  if (
+    !Array.isArray(q.correctOptionIds) ||
+    (!isShortAnswer && q.correctOptionIds.length === 0) ||
+    (isShortAnswer && q.correctOptionIds.length !== 0)
+  ) {
+    throw new Error(`${subCode}: 题目 ${q.id} 答案数组与题型不匹配`)
+  }
+  if (isShortAnswer) {
+    if (typeof q.referenceAnswer !== 'string' || !q.referenceAnswer.trim()) {
+      throw new Error(`${subCode}: 主观题 ${q.id} 缺少参考答案 referenceAnswer`)
+    }
+    if (!isValidHalfStepScore(q.maxScore) || q.maxScore <= 0) {
+      throw new Error(`${subCode}: 主观题 ${q.id} 缺少有效的 maxScore`)
+    }
+    if (!Array.isArray(q.rubric) || q.rubric.length === 0) {
+      throw new Error(`${subCode}: 主观题 ${q.id} 缺少评分要点 rubric`)
+    }
+    const seenRubricIds = new Set()
+    for (const r of q.rubric) {
+      if (
+        !r ||
+        typeof r.id !== 'string' ||
+        !r.id.trim() ||
+        seenRubricIds.has(r.id) ||
+        typeof r.text !== 'string' ||
+        !r.text.trim() ||
+        !isValidHalfStepScore(r.score) ||
+        r.score <= 0
+      ) {
+        throw new Error(`${subCode}: 主观题 ${q.id} 存在无效或重复评分要点`)
+      }
+      seenRubricIds.add(r.id)
+    }
+  }
+  const seenCorrectIds = new Set()
+  for (const ansId of q.correctOptionIds) {
+    if (typeof ansId !== 'string' || !optIds.has(ansId.trim().toUpperCase())) {
+      throw new Error(`${subCode}: 题目 ${q.id} 存在无效答案 ${String(ansId)}`)
+    }
+    const normAnsId = ansId.trim().toUpperCase()
+    if (seenCorrectIds.has(normAnsId)) {
+      throw new Error(`${subCode}: 题目 ${q.id} 存在重复答案 ${ansId}`)
+    }
+    seenCorrectIds.add(normAnsId)
+  }
+  if (q.type === 'single_choice' && q.correctOptionIds.length !== 1) {
+    throw new Error(`${subCode}: 单选题 ${q.id} 答案数量必须为 1`)
+  }
+  if (q.type === 'multiple_choice' && (q.correctOptionIds.length < 2 || q.correctOptionIds.length > q.options.length)) {
+    throw new Error(`${subCode}: 多选题 ${q.id} 答案数量异常`)
+  }
+  if (
+    q.type === 'indefinite_choice' &&
+    (q.correctOptionIds.length < 1 || q.correctOptionIds.length > q.options.length)
+  ) {
+    throw new Error(`${subCode}: 不定项选择题 ${q.id} 答案数量异常`)
+  }
+
+  if (q.acceptedAnswerSets !== undefined) {
+    if (!Array.isArray(q.acceptedAnswerSets)) {
+      throw new Error(`${subCode}: 题目 ${q.id} acceptedAnswerSets 必须为数组`)
+    }
+    for (const altSet of q.acceptedAnswerSets) {
+      if (!Array.isArray(altSet) || altSet.length === 0) {
+        throw new Error(`${subCode}: 题目 ${q.id} acceptedAnswerSets 包含空集合`)
+      }
+      const distinct = new Set()
+      for (const ansId of altSet) {
+        if (typeof ansId !== 'string' || !optIds.has(ansId.trim().toUpperCase())) {
+          throw new Error(`${subCode}: 题目 ${q.id} 备选答案无效 ${String(ansId)}`)
+        }
+        distinct.add(ansId.trim().toUpperCase())
+      }
+      if (!isAnswerSetSizeValid(q.type, distinct.size) || distinct.size !== altSet.length) {
+        throw new Error(subCode + ': 题目 ' + q.id + ' 备选答案数量或重复选项无效')
+      }
+    }
+  }
+}
+
+function validatePackQuestion(q, ctx) {
+  const { subCode, publicDir, packYears, kpMap, caseMaterialIds, seenQuestionIds, seenCanonical, seenSourceKeys } = ctx
+  if (
+    !q ||
+    typeof q.id !== 'number' ||
+    typeof q.canonicalId !== 'number' ||
+    typeof q.sourceKey !== 'string' ||
+    !q.sourceKey.trim() ||
+    typeof q.questionNo !== 'number' ||
+    typeof q.year !== 'string' ||
+    typeof q.sourceLabel !== 'string' ||
+    !isValidQuestionType(q.type) ||
+    typeof q.stem !== 'string' ||
+    typeof q.explanation !== 'string' ||
+    !Array.isArray(q.kpIds)
+  ) {
+    throw new Error(`${subCode}: 题目格式错误 (id=${String(q?.id ?? 'unknown')})`)
+  }
+  if (seenQuestionIds.has(q.id)) {
+    throw new Error(`${subCode}: 重复题目 id ${q.id}`)
+  }
+  seenQuestionIds.add(q.id)
+
+  if (seenCanonical.has(q.canonicalId)) {
+    throw new Error(`${subCode}: 跨科重复 canonicalId ${q.canonicalId}`)
+  }
+  seenCanonical.add(q.canonicalId)
+
+  if (seenSourceKeys.has(q.sourceKey)) {
+    throw new Error(`${subCode}: 跨科重复 sourceKey ${q.sourceKey}`)
+  }
+  seenSourceKeys.add(q.sourceKey)
+
+  const trimmedStem = q.stem.trim()
+  if (!trimmedStem) {
+    throw new Error(`${subCode}: 题目 ${q.id} 题干为空`)
+  }
+  if (trimmedStem.endsWith('(')) {
+    throw new Error(`${subCode}: 题目 ${q.id} 题干在 '(' 处截断`)
+  }
+  const trimmedExplanation = q.explanation.trim()
+  if (!trimmedExplanation) {
+    throw new Error(`${subCode}: 题目 ${q.id} 解析为空`)
+  }
+  if (q.caseId !== undefined) {
+    if (typeof q.caseId !== 'string' || !caseMaterialIds.has(q.caseId)) {
+      throw new Error(`${subCode}: 题目 ${q.id} 引用不存在的案例背景 ${String(q.caseId)}`)
+    }
+  }
+  if (q.maxScore !== undefined && (!isValidHalfStepScore(q.maxScore) || q.maxScore <= 0)) {
+    throw new Error(`${subCode}: 题目 ${q.id} maxScore 必须为大于 0 的 0.5 步长数字`)
+  }
+
+  const optIds = validateQuestionOptions(q, subCode, publicDir)
+  validateQuestionImages(q, trimmedExplanation, subCode, publicDir)
+  validateQuestionAnswersAndRubric(q, optIds, subCode)
+
+  for (const kpId of q.kpIds) {
+    if (!kpMap.has(kpId)) {
+      throw new Error(`${subCode}: 题目 ${q.id} 引用不存在的考点 ${kpId}`)
+    }
+    ctx.usedKpIds.add(kpId)
+  }
+
+  if (q.lectureRef !== undefined) {
+    if (
+      !q.lectureRef ||
+      typeof q.lectureRef !== 'object' ||
+      typeof q.lectureRef.kpId !== 'number' ||
+      !kpMap.has(q.lectureRef.kpId) ||
+      !q.kpIds.includes(q.lectureRef.kpId) ||
+      typeof q.lectureRef.page !== 'number' ||
+      !Number.isInteger(q.lectureRef.page) ||
+      q.lectureRef.page <= 0 ||
+      (q.lectureRef.matchType !== 'verbatim' && q.lectureRef.matchType !== 'topic')
+    ) {
+      throw new Error(`${subCode}: 题目 ${q.id} lectureRef 格式或归属无效`)
+    }
+  }
+
+  if (q.notice?.level === 'substantive_issue' && q.isolated !== true) {
+    throw new Error(`${subCode}: substantive_issue 题目 ${q.id} 必须标记 isolated: true`)
+  }
+
+  if (MISSING_TABLE_RE.test(q.explanation) && !q.explanation.includes('| --- |')) {
+    const hasFallback = Boolean(
+      q.notice ||
+      (Array.isArray(q.imagePaths) && q.imagePaths.length > 0) ||
+      (Array.isArray(q.explanationImagePaths) && q.explanationImagePaths.length > 0),
+    )
+    if (!hasFallback) {
+      throw new Error(`${subCode}: 题目 ${q.id} 解析引用表格但缺少表格、题图或 notice 提示`)
+    }
+  }
+
+  if (!packYears.includes(q.year)) {
+    throw new Error(`${subCode}: 题目 ${q.id} 年份 ${q.year} 不在 pack.years 中`)
+  }
+
+  return {
+    fullwidthTruncated: FULLWIDTH_TRUNCATED_RE.test(trimmedStem),
+    placeholderExplanation: PLACEHOLDER_EXPLANATION_RE.test(trimmedExplanation),
+  }
+}
+
+export function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourceKeys) {
+  if (!pack || typeof pack !== 'object' || Array.isArray(pack)) {
+    throw new Error(`${sub.code}: 题库包不是有效 JSON 对象`)
+  }
+  if (pack.schemaVersion !== 1) {
+    throw new Error(`${sub.code}: 不受支持的 schemaVersion (${String(pack.schemaVersion)})`)
+  }
+  if (!pack.subject || pack.subject.code !== sub.code || typeof pack.subject.name !== 'string') {
+    throw new Error(`${sub.code}: subject 元信息与 manifest 不匹配`)
+  }
+  if (!Array.isArray(pack.years) || pack.years.length === 0 || !pack.years.every((y) => typeof y === 'string')) {
+    throw new Error(`${sub.code}: 缺少有效 years 列表`)
+  }
+  if (!Array.isArray(pack.knowledgePoints)) {
+    throw new Error(`${sub.code}: 缺少 knowledgePoints 数组`)
+  }
+  if (!Array.isArray(pack.questions) || pack.questions.length === 0) {
+    throw new Error(`${sub.code}: questions 数组为空`)
+  }
+
+  const kpMap = new Map()
+  for (const kp of pack.knowledgePoints) {
+    if (!kp || typeof kp.id !== 'number' || typeof kp.code !== 'string' || typeof kp.title !== 'string') {
+      throw new Error(`${sub.code}: 存在无效考点记录`)
+    }
+    if (kpMap.has(kp.id)) {
+      throw new Error(`${sub.code}: 存在重复考点 id ${kp.id}`)
+    }
+    kpMap.set(kp.id, kp)
+  }
+
+  const caseMaterialIds = validateCaseMaterials(pack.caseMaterials, pack.years, sub.code, publicDir)
+  const seenQuestionIds = new Set()
+  const usedKpIds = new Set()
+  const yearSet = new Set()
+  let eligibleCount = 0
+  let fullwidthTruncatedCount = 0
+  let placeholderExplanationCount = 0
+
+  for (const q of pack.questions) {
+    const flags = validatePackQuestion(q, {
+      subCode: sub.code,
+      publicDir,
+      packYears: pack.years,
+      kpMap,
+      caseMaterialIds,
+      seenQuestionIds,
+      seenCanonical,
+      seenSourceKeys,
+      usedKpIds,
+    })
+    if (flags.fullwidthTruncated) fullwidthTruncatedCount += 1
+    if (flags.placeholderExplanation) placeholderExplanationCount += 1
+    yearSet.add(q.year)
+    if (!q.isolated) eligibleCount += 1
+  }
+
+  for (const y of pack.years) {
+    if (!yearSet.has(y)) {
+      throw new Error(`${sub.code}: pack.years 声明了无对应题目的年份 ${y}`)
+    }
+  }
+
+  const orphanKpCount = pack.knowledgePoints.filter((kp) => !usedKpIds.has(kp.id)).length
+  const computedYears = sortYearsDesc(yearSet)
+
+  return {
+    questionCount: pack.questions.length,
+    eligibleCount,
+    kpCount: pack.knowledgePoints.length,
+    orphanKpCount,
+    fullwidthTruncatedCount,
+    placeholderExplanationCount,
+    years: computedYears,
+  }
+}
