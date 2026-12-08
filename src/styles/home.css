@@ -153,6 +153,8 @@
 
 .heroFocusHeadline {
   margin: 0;
+  text-wrap: balance;
+  line-break: strict;
   color: var(--solid-ink);
   font-size: clamp(1.5rem, 3vw, 2.25rem);
   font-weight: 700;
@@ -426,6 +428,51 @@
   backdrop-filter: var(--glass-filter);
 }
 
+.heroOverviewBody {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.heroOverviewToggle {
+  display: none;
+}
+
+.heroOverviewToggleLabel,
+.heroOverviewToggleSummary {
+  min-width: 0;
+}
+
+.heroOverviewToggleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  color: var(--ink-secondary);
+  font-weight: 700;
+}
+
+.heroOverviewToggleSummary {
+  flex: 1;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heroOverviewChevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform var(--duration-quick);
+}
+
+.heroOverviewToggle.open .heroOverviewChevron {
+  transform: rotate(180deg);
+}
 .heroMetricsGrid {
   position: relative;
   z-index: 2;
@@ -842,8 +889,11 @@
 
 /* Study scope navigation */
 .scopeSegmentBar {
-  position: relative;
+  position: sticky;
+  top: max(8px, var(--safe-top));
+  z-index: calc(var(--z-sticky) + 1);
   isolation: isolate;
+  scroll-margin-top: calc(74px + var(--safe-top));
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
@@ -954,8 +1004,28 @@
   padding: 14px 16px;
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-xl);
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.kpSearchRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kpSearchRow .searchField {
+  flex: 1;
+  min-width: 0;
+}
+
+.kpMobileFilterToggle {
+  display: none;
+}
+
+.kpAdvancedControls {
+  display: contents;
 }
 
 .searchField {
@@ -1065,12 +1135,12 @@
 .kpSortSelect {
   min-width: 0;
   max-width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--ink-secondary);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   padding-right: 2px;
@@ -1097,8 +1167,8 @@
   grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
@@ -1189,7 +1259,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1210,6 +1280,98 @@
 }
 
 .kpStartBtn {
+  flex-shrink: 0;
+}
+
+.kpChapterList {
+  background: var(--surface);
+}
+
+.kpChapterSection {
+  min-width: 0;
+}
+
+.kpChapterSection + .kpChapterSection {
+  border-top: 1px solid var(--line-strong);
+}
+
+.kpChapterToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  text-align: left;
+  background: var(--surface-soft-subtle);
+}
+
+.kpChapterToggle.open {
+  background: var(--surface-soft);
+}
+
+.kpChapterHeading {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kpChapterCategory {
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.kpChapterName {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.kpChapterStats {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.kpChapterChevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform var(--duration-quick);
+}
+
+.kpChapterToggle.open .kpChapterChevron {
+  transform: rotate(180deg);
+}
+
+.kpChapterRows .kpRow:first-child {
+  border-top: 1px solid var(--line);
+}
+
+.kpChapterRows .kpChapterLabel {
+  display: none;
+}
+
+.kpLoadMoreRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-soft-subtle);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.kpLoadMoreBtn {
   flex-shrink: 0;
 }
 
@@ -1293,7 +1455,7 @@
 /* Home KP Row Lecture Enhancements & Pure-Lecture KP Rows */
 .kpChapterLabel {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   margin-bottom: 2px;
@@ -1305,8 +1467,8 @@
   display: block;
   max-width: 100%;
   margin-top: 3px;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;

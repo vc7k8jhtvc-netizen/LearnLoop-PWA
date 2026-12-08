@@ -256,7 +256,8 @@ export function HomeView({
                 >
                   <span className="subjectSegTitle">{sub.shortName}</span>
                   <span className="subjectSegMeta">
-                    {sub.eligibleCount} 题 · {sub.kpCount} 考点
+                    <span>{sub.eligibleCount} 题</span>
+                    <span className="subjectSegMetaKp"> · {sub.kpCount} 考点</span>
                   </span>
                 </button>
               )

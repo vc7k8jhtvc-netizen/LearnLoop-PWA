@@ -206,6 +206,204 @@
   }
 }
 
+/* Home dashboard density and long-list browsing */
+@media (min-width: 768px) and (max-width: 1100px) {
+  .heroFocusHeadline {
+    font-size: clamp(1.35rem, 2.5vw, 1.75rem);
+  }
+}
+
+@media (max-width: 767px) {
+  .homePageHeader {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .learningHeroCard {
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .heroFocus {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 18px;
+  }
+
+  .heroRingCol {
+    display: none;
+  }
+
+  .heroFocusHeadline {
+    font-size: clamp(1.45rem, 7vw, 1.8rem);
+  }
+
+  .heroFocusSub {
+    font-size: 0.8125rem;
+  }
+
+  .heroOverview {
+    border-radius: var(--radius-xl);
+  }
+
+  .heroOverviewToggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: var(--control-h);
+    padding: 8px 14px;
+    text-align: left;
+  }
+
+  .heroOverviewBody {
+    display: none;
+  }
+
+  .heroOverview.mobileOpen .heroOverviewBody {
+    display: flex;
+  }
+
+  .heroOverview.mobileOpen .heroMetricsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .heroOverview.mobileOpen .heroStatBox {
+    min-height: 88px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft-subtle);
+  }
+
+  .heroOverview.mobileOpen .heroStatBox + .heroStatBox {
+    border-top: 1px solid var(--line);
+  }
+
+  .heroOverview.mobileOpen .heroStatTop {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .heroOverview.mobileOpen .heroStatMeta,
+  .heroOverview.mobileOpen .heroStatReadout {
+    width: 100%;
+  }
+
+  .heroOverview.mobileOpen .heroStatReadout {
+    justify-content: space-between;
+  }
+
+  .heroOverview.mobileOpen .heroStatIcon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .heroOverview.mobileOpen .heroStatLabel {
+    font-size: 0.75rem;
+  }
+
+  .heroOverview.mobileOpen .heroStatValue {
+    font-size: 1rem;
+  }
+
+  .heroOverview.mobileOpen .heroStatBadge {
+    padding-inline: 6px;
+  }
+}
+
+@media (max-width: 600px) {
+  .kpMobileFilterToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 70px;
+    min-height: var(--control-h);
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--ink-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .kpMobileFilterToggle.active {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+
+  .kpAdvancedControls {
+    display: none;
+  }
+
+  .kpAdvancedControls.mobileOpen {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .kpToolbar {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .kpControlRow {
+    gap: 8px;
+  }
+
+  .kpControlActions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .kpSortSelectWrap {
+    flex: 1 1 180px;
+  }
+
+  .kpSortSelect {
+    width: 100%;
+    min-height: var(--control-h);
+  }
+
+  .kpChapterToggle {
+    min-height: 56px;
+    padding: 10px 12px;
+  }
+
+  .kpChapterCategory {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .scopeSegBtn {
+    font-size: 0.75rem;
+  }
+
+  .subjectSegMeta {
+    font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .subjectSegMetaKp {
+    display: none;
+  }
+}
+
+@media (hover: hover) {
+  .kpChapterToggle:hover {
+    background: var(--surface-hover);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto !important;

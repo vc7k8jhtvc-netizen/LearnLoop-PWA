@@ -108,7 +108,7 @@ describe('UI polish and CSS integrity guards', () => {
     expect(annualCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.paperCard/)
   })
 
-  it('gives .bankHeaderCard flex-column gap and unifies .kpToolbar/.kpList elevated cards', () => {
+  it('gives .bankHeaderCard flex-column gap and uses stable opaque surfaces for long KP content', () => {
     const homeCss = read('src/styles/home.css')
     const bankCss = read('src/styles/home-bank.css')
     const responsiveCss = read('src/styles/responsive.css')
@@ -120,11 +120,11 @@ describe('UI polish and CSS integrity guards', () => {
     expect(bankCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.bankHeaderCard/)
 
     const kpToolbarBlock = homeCss.match(/\.kpToolbar\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(kpToolbarBlock).toContain('var(--surface-elevated)')
+    expect(kpToolbarBlock).toContain('var(--surface)')
     expect(kpToolbarBlock).toContain('var(--shadow-card)')
 
     const kpListBlock = homeCss.match(/\.kpList\s*\{[^}]*\}/)?.[0] ?? ''
-    expect(kpListBlock).toContain('var(--surface-elevated)')
+    expect(kpListBlock).toContain('var(--surface)')
     expect(kpListBlock).toContain('var(--shadow-card)')
     expect(kpListBlock).toContain('overflow: hidden')
 
@@ -270,10 +270,33 @@ describe('UI polish and CSS integrity guards', () => {
     expect(heroTsx).toContain('heroRingPill')
     expect(heroTsx).toContain('heroMeterPassTick')
     expect(heroTsx).toContain('className="heroFocus"')
-    expect(heroTsx).toContain('className="heroOverview"')
+    expect(heroTsx).toContain("className={`heroOverview${mobileOverviewOpen ? ' mobileOpen' : ''}`}")
     expect(heroTsx).toContain('className="heroStatBox wrong clickable"')
     expect(homeCss).toContain('.heroMeterPassTick')
     expect(homeCss).toContain('.heroDualRingSvg')
+  })
+
+  it('keeps mobile KP browsing compact with overview disclosure and chapter accordions', () => {
+    const heroTsx = read('src/components/home/LearningHeroCard.tsx')
+    const kpTsx = read('src/components/home/KnowledgePointsTab.tsx')
+    const homeCss = read('src/styles/home.css')
+    const responsiveCss = read('src/styles/responsive.css')
+
+    expect(heroTsx).toContain('mobileOverviewOpen')
+    expect(heroTsx).toContain('className="heroOverviewToggle')
+    expect(heroTsx).toContain('aria-controls="hero-overview-details"')
+    expect(kpTsx).toContain('isBrowseMode')
+    expect(kpTsx).toContain('chapterGroups')
+    expect(kpTsx).toContain('kpChapterToggle')
+    expect(kpTsx).toContain('kpMobileFilterToggle')
+    expect(kpTsx).toContain('kpAdvancedControls')
+    expect(kpTsx).toContain('kpLoadMoreBtn')
+    expect(kpTsx).toContain('filteredVisibleCount')
+    expect(homeCss).toContain('.kpChapterToggle')
+    expect(homeCss).toContain('.kpLoadMoreRow')
+    expect(homeCss).toContain('.kpMobileFilterToggle')
+    expect(responsiveCss).toContain('.heroOverview.mobileOpen .heroOverviewBody')
+    expect(responsiveCss).toContain('.kpAdvancedControls.mobileOpen')
   })
 
   it('implements optical Liquid Glass bevel rims, spring capsules, and reduced-transparency fallbacks', () => {

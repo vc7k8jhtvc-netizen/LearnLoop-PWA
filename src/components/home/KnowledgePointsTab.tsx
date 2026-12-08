@@ -15,6 +15,7 @@ import {
   BookOpenIcon,
   BookmarkIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   GridIcon,
   SearchIcon,
@@ -54,6 +55,9 @@ export function KnowledgePointsTab({
   const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
   const [kpSort, setKpSort] = useState<KpSortMode>('order')
   const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
+  const [openChapterKey, setOpenChapterKey] = useState<string | null | undefined>(undefined)
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const [filteredVisibleCount, setFilteredVisibleCount] = useState(20)
 
   useEffect(() => {
     onSelectionCountChange(selectedKpIds.length)
@@ -62,6 +66,11 @@ export function KnowledgePointsTab({
   useEffect(() => {
     return () => onSelectionCountChange(0)
   }, [onSelectionCountChange])
+
+  useEffect(() => {
+    setOpenChapterKey(undefined)
+    setFilteredVisibleCount(20)
+  }, [kpSearch, kpFilter, kpGroup, kpSort])
 
   const kpSummaries = useMemo(() => buildKpSummaries(pack, stats), [pack, stats])
 
@@ -155,6 +164,33 @@ export function KnowledgePointsTab({
     })
   }, [pack, kpSummaries, adaptiveStats, kpGroup, kpFilter, kpSearch, kpSort])
 
+  const isBrowseMode = !kpSearch.trim() && kpGroup === '全部' && kpFilter === 'all' && kpSort === 'order'
+
+  const chapterGroups = useMemo(() => {
+    const groups = new Map<string, KnowledgePoint[]>()
+    for (const kp of filteredKps) {
+      const key = kp.chapter?.trim() || getKnowledgePointCategory(kp) || '未分类讲次'
+      const current = groups.get(key)
+      if (current) current.push(kp)
+      else groups.set(key, [kp])
+    }
+    return Array.from(groups, ([key, items]) => {
+      const parts = key
+        .split('·')
+        .map((part) => part.trim())
+        .filter(Boolean)
+      return {
+        key,
+        category: parts.length > 1 ? parts[0] : '',
+        label: parts.length > 1 ? parts[parts.length - 1] : key,
+        items,
+      }
+    })
+  }, [filteredKps])
+
+  const effectiveOpenChapterKey = openChapterKey === undefined ? (chapterGroups[0]?.key ?? null) : openChapterKey
+  const visibleFilteredKps = filteredKps.slice(0, filteredVisibleCount)
+
   const selectedKpQuestions = useMemo(() => {
     if (selectedKpIds.length === 0) return []
     const set = new Set(selectedKpIds)
@@ -204,209 +240,273 @@ export function KnowledgePointsTab({
     setSelectedKpIds((prev) => (prev.includes(kpId) ? prev.filter((id) => id !== kpId) : [...prev, kpId]))
   }
 
-  return (
-    <section>
-      <div className="kpToolbar">
-        <div className="searchField">
-          <SearchIcon size={16} className="searchFieldIcon" />
-          <input
-            type="search"
-            className="searchInput"
-            aria-label="搜索讲次或考点关键词"
-            value={kpSearch}
-            onInput={(e) => setKpSearch((e.target as HTMLInputElement).value)}
-            placeholder="搜索讲次或考点关键词，如：自喷、防烟、第12讲…"
-          />
-          {kpSearch && (
-            <button type="button" className="searchClearBtn" aria-label="清空搜索" onClick={() => setKpSearch('')}>
-              <XIcon size={14} />
+  function renderKpRow(kp: KnowledgePoint) {
+    const summary = kpSummaries.get(kp.id)
+    const totalCount = summary?.totalCount ?? 0
+    const unseenCount = summary?.unseenCount ?? 0
+    const wrongCount = summary?.wrongCount ?? 0
+    const hasQuestions = totalCount > 0
+    const adaptive = adaptiveStats.get(kp.id)
+    const isSelected = hasQuestions && selectedKpIds.includes(kp.id)
+    const doneCount = totalCount - unseenCount
+    const donePct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0
+    const pages =
+      kp.pageStart !== null
+        ? kp.pageEnd && kp.pageEnd !== kp.pageStart
+          ? `P${kp.pageStart}–P${kp.pageEnd}`
+          : `P${kp.pageStart}`
+        : ''
+    const chapterShort = kp.chapter
+      ? kp.chapter.includes('·')
+        ? kp.chapter.split('·').slice(-1)[0].trim()
+        : kp.chapter
+      : ''
+    const outlinePreview = kp.outline && kp.outline.length > 0 ? kp.outline.slice(0, 3).join(' · ') : ''
+
+    const kpMainContent = (
+      <span className="kpMain">
+        {chapterShort && <span className="kpChapterLabel">{chapterShort}</span>}
+        <span className="kpTitle">{kp.title}</span>
+        {outlinePreview && <span className="kpOutlineHint">{outlinePreview}</span>}
+        <span className="kpSub">
+          {hasQuestions ? (
+            <>
+              <span className="kpMetaChip">{totalCount} 题</span>
+              <span className="kpMetaChip">未做 {unseenCount}</span>
+              {wrongCount > 0 && <span className="kpMetaChip wrong">错题 {wrongCount}</span>}
+              {adaptive && adaptive.attemptCount > 0 && (
+                <span className={`kpMetaChip adaptive ${adaptive.status}`}>{adaptiveStatLabel(adaptive)}</span>
+              )}
+            </>
+          ) : (
+            <span className="kpMetaChip lectureOnly">纯讲义 · 暂无近6年真题</span>
+          )}
+          {pages && (
+            <span className="kpMetaChip page">
+              <BookmarkIcon size={11} />
+              {pages}
+            </span>
+          )}
+        </span>
+        {hasQuestions && (
+          <span className="miniTrack kpMiniTrack" aria-hidden="true">
+            <span className="miniFill" style={{ width: `${donePct}%` }} />
+          </span>
+        )}
+      </span>
+    )
+
+    return (
+      <div key={kp.id} className={`kpRow${isSelected ? ' selected' : ''}${!hasQuestions ? ' lectureOnlyRow' : ''}`}>
+        {hasQuestions ? (
+          <button
+            type="button"
+            className="kpSelectBtn"
+            aria-pressed={isSelected}
+            onClick={() => toggleKpSelection(kp.id)}
+          >
+            <span className="kpCheck" aria-hidden="true">
+              <CheckIcon size={13} strokeWidth={2.6} />
+            </span>
+            {kpMainContent}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="kpSelectBtn lectureOnly"
+            title={`阅读 ${kp.title} 离线讲义`}
+            onClick={(e) => onOpenLecture?.(kp, e.currentTarget)}
+          >
+            <span className="kpCheck lectureOnlyIcon" aria-hidden="true">
+              <BookOpenIcon size={13} />
+            </span>
+            {kpMainContent}
+          </button>
+        )}
+        <div className="kpRowActions">
+          {kp.pageStart !== null && onOpenLecture && (
+            <button
+              type="button"
+              className={`btn sm ${hasQuestions ? 'ghost' : 'soft'} kpLectureBtn`}
+              aria-label={hasQuestions ? `查看 ${kp.title} 讲义` : `阅读讲义：${kp.title}`}
+              onClick={(e) => onOpenLecture(kp, e.currentTarget)}
+            >
+              <BookOpenIcon size={13} />
+              <span>{hasQuestions ? '讲义' : '阅读讲义'}</span>
+            </button>
+          )}
+          {hasQuestions && (
+            <button type="button" className="btn sm soft kpStartBtn" onClick={() => startSingleKp(kp.id, kp.title)}>
+              <span>刷本讲</span>
+              <ChevronRightIcon size={14} />
             </button>
           )}
         </div>
+      </div>
+    )
+  }
 
-        <div className="scrollPills" role="group" aria-label="考点课程分类">
-          {kpGroups.map((g) => (
-            <button
-              key={g}
-              type="button"
-              aria-pressed={kpGroup === g}
-              className={`pillTab${kpGroup === g ? ' active' : ''}`}
-              onClick={() => setKpGroup(g)}
-            >
-              {g}
-            </button>
-          ))}
+  return (
+    <section>
+      <div className="kpToolbar">
+        <div className="kpSearchRow">
+          <div className="searchField">
+            <SearchIcon size={16} className="searchFieldIcon" />
+            <input
+              type="search"
+              className="searchInput"
+              aria-label="搜索讲次或考点关键词"
+              value={kpSearch}
+              onInput={(e) => setKpSearch((e.target as HTMLInputElement).value)}
+              placeholder="搜索讲次或考点关键词，如：自喷、防烟、第12讲…"
+            />
+            {kpSearch && (
+              <button type="button" className="searchClearBtn" aria-label="清空搜索" onClick={() => setKpSearch('')}>
+                <XIcon size={14} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className={`kpMobileFilterToggle${
+              mobileFiltersOpen || kpFilter !== 'all' || kpSort !== 'order' || kpGroup !== '全部' ? ' active' : ''
+            }`}
+            aria-expanded={mobileFiltersOpen}
+            aria-controls="kp-advanced-controls"
+            onClick={() => setMobileFiltersOpen((prev) => !prev)}
+          >
+            <ArrowUpDownIcon size={15} />
+            <span>筛选</span>
+          </button>
         </div>
 
-        <div className="kpControlRow">
-          <div className="modeSegment compact kpFilterSeg" role="group" aria-label="考点完成状态筛选">
-            {(
-              [
-                ['all', '全部'],
-                ['unseen', '仅未做'],
-                ['wrong', '仅错题'],
-                ...(lectureOnlyCount > 0 ? ([['lecture_only', `纯讲义 (${lectureOnlyCount})`]] as const) : []),
-              ] as const
-            ).map(([key, label]) => (
+        <div id="kp-advanced-controls" className={`kpAdvancedControls${mobileFiltersOpen ? ' mobileOpen' : ''}`}>
+          <div className="scrollPills" role="group" aria-label="考点课程分类">
+            {kpGroups.map((g) => (
               <button
-                key={key}
+                key={g}
                 type="button"
-                aria-pressed={kpFilter === key}
-                className={kpFilter === key ? 'active' : ''}
-                onClick={() => setKpFilter(key)}
+                aria-pressed={kpGroup === g}
+                className={`pillTab${kpGroup === g ? ' active' : ''}`}
+                onClick={() => setKpGroup(g)}
               >
-                {label}
+                {g}
               </button>
             ))}
           </div>
 
-          <div className="kpControlActions">
-            {onOpenTableDrill && (
-              <button
-                type="button"
-                className="btn sm soft kpTableDrillBtn"
-                onClick={(e) => onOpenTableDrill(e.currentTarget)}
-              >
-                <GridIcon size={13} />
-                <span>规范表抽背</span>
-                {starredTableCount > 0 && <em className="kpTableStarBadge">★{starredTableCount}</em>}
-              </button>
-            )}
-            <label className="kpSortSelectWrap">
-              <ArrowUpDownIcon size={13} />
-              <select
-                className="kpSortSelect"
-                aria-label="讲义考点排序方式"
-                value={kpSort}
-                onChange={(e) => setKpSort((e.target as HTMLSelectElement).value as KpSortMode)}
-              >
-                <option value="adaptive">排序：智能优先</option>
-                <option value="order">排序：讲义顺序</option>
-                <option value="wrong_desc">排序：错题最多</option>
-                <option value="count_desc">排序：考频最高</option>
-                <option value="mastery_asc">排序：掌握率最低</option>
-              </select>
-            </label>
+          <div className="kpControlRow">
+            <div className="modeSegment compact kpFilterSeg" role="group" aria-label="考点完成状态筛选">
+              {(
+                [
+                  ['all', '全部'],
+                  ['unseen', '仅未做'],
+                  ['wrong', '仅错题'],
+                  ...(lectureOnlyCount > 0 ? ([['lecture_only', `纯讲义 (${lectureOnlyCount})`]] as const) : []),
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={kpFilter === key}
+                  className={kpFilter === key ? 'active' : ''}
+                  onClick={() => setKpFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="kpControlActions">
+              {onOpenTableDrill && (
+                <button
+                  type="button"
+                  className="btn sm soft kpTableDrillBtn"
+                  onClick={(e) => onOpenTableDrill(e.currentTarget)}
+                >
+                  <GridIcon size={13} />
+                  <span>规范表抽背</span>
+                  {starredTableCount > 0 && <em className="kpTableStarBadge">★{starredTableCount}</em>}
+                </button>
+              )}
+              <label className="kpSortSelectWrap">
+                <ArrowUpDownIcon size={13} />
+                <select
+                  className="kpSortSelect"
+                  aria-label="讲义考点排序方式"
+                  value={kpSort}
+                  onChange={(e) => setKpSort((e.target as HTMLSelectElement).value as KpSortMode)}
+                >
+                  <option value="adaptive">排序：智能优先</option>
+                  <option value="order">排序：讲义顺序</option>
+                  <option value="wrong_desc">排序：错题最多</option>
+                  <option value="count_desc">排序：考频最高</option>
+                  <option value="mastery_asc">排序：掌握率最低</option>
+                </select>
+              </label>
+            </div>
           </div>
         </div>
       </div>
 
       {filteredKps.length === 0 ? (
         <div className="emptyState">当前筛选条件下暂无匹配的讲义考点，换个关键词试试吧。</div>
-      ) : (
-        <div className="kpList">
-          {filteredKps.map((kp) => {
-            const summary = kpSummaries.get(kp.id)
-            const totalCount = summary?.totalCount ?? 0
-            const unseenCount = summary?.unseenCount ?? 0
-            const wrongCount = summary?.wrongCount ?? 0
-            const hasQuestions = totalCount > 0
-            const adaptive = adaptiveStats.get(kp.id)
-            const isSelected = hasQuestions && selectedKpIds.includes(kp.id)
-            const doneCount = totalCount - unseenCount
-            const donePct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0
-            const pages =
-              kp.pageStart !== null
-                ? kp.pageEnd && kp.pageEnd !== kp.pageStart
-                  ? `P${kp.pageStart}–P${kp.pageEnd}`
-                  : `P${kp.pageStart}`
-                : ''
-            const chapterShort = kp.chapter
-              ? kp.chapter.includes('·')
-                ? kp.chapter.split('·').slice(-1)[0].trim()
-                : kp.chapter
-              : ''
-            const outlinePreview = kp.outline && kp.outline.length > 0 ? kp.outline.slice(0, 3).join(' · ') : ''
-
-            const kpMainContent = (
-              <span className="kpMain">
-                {chapterShort && <span className="kpChapterLabel">{chapterShort}</span>}
-                <span className="kpTitle">{kp.title}</span>
-                {outlinePreview && <span className="kpOutlineHint">{outlinePreview}</span>}
-                <span className="kpSub">
-                  {hasQuestions ? (
-                    <>
-                      <span className="kpMetaChip">{totalCount} 题</span>
-                      <span className="kpMetaChip">未做 {unseenCount}</span>
-                      {wrongCount > 0 && <span className="kpMetaChip wrong">错题 {wrongCount}</span>}
-                      {adaptive && adaptive.attemptCount > 0 && (
-                        <span className={`kpMetaChip adaptive ${adaptive.status}`}>{adaptiveStatLabel(adaptive)}</span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="kpMetaChip lectureOnly">纯讲义 · 暂无近6年真题</span>
-                  )}
-                  {pages && (
-                    <span className="kpMetaChip page">
-                      <BookmarkIcon size={11} />
-                      {pages}
-                    </span>
-                  )}
-                </span>
-                {hasQuestions && (
-                  <span className="miniTrack kpMiniTrack" aria-hidden="true">
-                    <span className="miniFill" style={{ width: `${donePct}%` }} />
-                  </span>
-                )}
-              </span>
+      ) : isBrowseMode ? (
+        <div className="kpList kpChapterList">
+          {chapterGroups.map((group, groupIndex) => {
+            const isOpen = effectiveOpenChapterKey === group.key
+            const groupQuestionCount = group.items.reduce(
+              (total, kp) => total + (kpSummaries.get(kp.id)?.totalCount ?? 0),
+              0,
             )
-
+            const groupUnseenCount = group.items.reduce(
+              (total, kp) => total + (kpSummaries.get(kp.id)?.unseenCount ?? 0),
+              0,
+            )
+            const panelId = `kp-chapter-${groupIndex}`
             return (
-              <div
-                key={kp.id}
-                className={`kpRow${isSelected ? ' selected' : ''}${!hasQuestions ? ' lectureOnlyRow' : ''}`}
-              >
-                {hasQuestions ? (
-                  <button
-                    type="button"
-                    className="kpSelectBtn"
-                    aria-pressed={isSelected}
-                    onClick={() => toggleKpSelection(kp.id)}
-                  >
-                    <span className="kpCheck" aria-hidden="true">
-                      <CheckIcon size={13} strokeWidth={2.6} />
+              <section className="kpChapterSection" key={group.key}>
+                <button
+                  type="button"
+                  className={`kpChapterToggle${isOpen ? ' open' : ''}`}
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() => setOpenChapterKey(isOpen ? null : group.key)}
+                >
+                  <span className="kpChapterHeading">
+                    {group.category && <span className="kpChapterCategory">{group.category}</span>}
+                    <span className="kpChapterName">{group.label}</span>
+                    <span className="kpChapterStats">
+                      {group.items.length} 讲 · {groupQuestionCount} 题
+                      {groupQuestionCount > 0 ? ` · ${groupUnseenCount} 未做` : ' · 纯讲义'}
                     </span>
-                    {kpMainContent}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="kpSelectBtn lectureOnly"
-                    title={`阅读 ${kp.title} 离线讲义`}
-                    onClick={(e) => onOpenLecture?.(kp, e.currentTarget)}
-                  >
-                    <span className="kpCheck lectureOnlyIcon" aria-hidden="true">
-                      <BookOpenIcon size={13} />
-                    </span>
-                    {kpMainContent}
-                  </button>
+                  </span>
+                  <ChevronDownIcon size={18} className="kpChapterChevron" />
+                </button>
+                {isOpen && (
+                  <div id={panelId} className="kpChapterRows">
+                    {group.items.map(renderKpRow)}
+                  </div>
                 )}
-                <div className="kpRowActions">
-                  {kp.pageStart !== null && onOpenLecture && (
-                    <button
-                      type="button"
-                      className={`btn sm ${hasQuestions ? 'ghost' : 'soft'} kpLectureBtn`}
-                      aria-label={hasQuestions ? `查看 ${kp.title} 讲义` : `阅读讲义：${kp.title}`}
-                      onClick={(e) => onOpenLecture(kp, e.currentTarget)}
-                    >
-                      <BookOpenIcon size={13} />
-                      <span>{hasQuestions ? '讲义' : '阅读讲义'}</span>
-                    </button>
-                  )}
-                  {hasQuestions && (
-                    <button
-                      type="button"
-                      className="btn sm soft kpStartBtn"
-                      onClick={() => startSingleKp(kp.id, kp.title)}
-                    >
-                      <span>刷本讲</span>
-                      <ChevronRightIcon size={14} />
-                    </button>
-                  )}
-                </div>
-              </div>
+              </section>
             )
           })}
+        </div>
+      ) : (
+        <div className="kpList">
+          {visibleFilteredKps.map(renderKpRow)}
+          {visibleFilteredKps.length < filteredKps.length && (
+            <div className="kpLoadMoreRow">
+              <span>剩余 {filteredKps.length - visibleFilteredKps.length} 讲</span>
+              <button
+                type="button"
+                className="btn sm soft kpLoadMoreBtn"
+                onClick={() => setFilteredVisibleCount((count) => count + 20)}
+              >
+                再显示 20 讲
+              </button>
+            </div>
+          )}
         </div>
       )}
 

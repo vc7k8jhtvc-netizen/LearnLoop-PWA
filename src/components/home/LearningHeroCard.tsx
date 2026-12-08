@@ -114,6 +114,7 @@ export function LearningHeroCard({
   onAbandonRun,
 }: LearningHeroCardProps) {
   const [prefsOpen, setPrefsOpen] = useState(false)
+  const [mobileOverviewOpen, setMobileOverviewOpen] = useState(false)
   const [mockTrigger, setMockTrigger] = useState<HTMLButtonElement | null>(null)
   const [abandonPrimaryTrigger, setAbandonPrimaryTrigger] = useState<HTMLButtonElement | null>(null)
 
@@ -287,110 +288,140 @@ export function LearningHeroCard({
         </div>
       </div>
 
-      <div className="heroOverview">
-        <div className="heroMetricsGrid">
-          <div className="heroStatBox">
-            <div className="heroStatTop">
-              <span className="heroStatMeta">
-                <span className="heroStatIcon">
-                  <BookOpenIcon size={16} />
-                </span>
-                <span className="heroStatLabel">已刷题数</span>
-              </span>
-              <span className="heroStatReadout">
-                <strong className="heroStatValue">
-                  {subjectOverview.answered}
-                  <small> / {telemetry.totalPool}</small>
-                </strong>
-                <span className="heroStatBadge brand">{telemetry.clampedPct}%</span>
-              </span>
-            </div>
-            <div className="heroMeterTrack" aria-hidden="true">
-              <div className="heroMeterStack">
-                {telemetry.correctBankPct > 0 && (
-                  <span className="heroMeterFill correct" style={{ width: `${telemetry.correctBankPct}%` }} />
-                )}
-                {telemetry.wrongBankPct > 0 && (
-                  <span className="heroMeterFill wrong" style={{ width: `${telemetry.wrongBankPct}%` }} />
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="heroStatBox correct">
-            <div className="heroStatTop">
-              <span className="heroStatMeta">
-                <span className="heroStatIcon">
-                  <CheckCircleIcon size={16} />
-                </span>
-                <span className="heroStatLabel">最近答对</span>
-              </span>
-              <span className="heroStatReadout">
-                <strong className="heroStatValue">
-                  {subjectOverview.correctLatest}
-                  <small> 题</small>
-                </strong>
-                {subjectOverview.answered > 0 ? (
-                  <span className={`heroStatBadge ${accTone}`}>{telemetry.clampedAccuracy}%</span>
-                ) : (
-                  <span className="heroStatBadge">—</span>
-                )}
-              </span>
-            </div>
-            <div className="heroMeterTrack" aria-hidden="true">
-              {subjectOverview.answered > 0 && telemetry.clampedAccuracy > 0 && (
-                <div className={`heroMeterFill ${accTone}`} style={{ width: `${telemetry.clampedAccuracy}%` }} />
-              )}
-              <span
-                className={`heroMeterPassTick${subjectOverview.answered > 0 && telemetry.clampedAccuracy >= 60 ? ' passed' : ''}`}
-              />
-            </div>
-          </div>
-
-          <button type="button" className="heroStatBox wrong clickable" onClick={onOpenWrongBank} title="查看待修错题">
-            <div className="heroStatTop">
-              <span className="heroStatMeta">
-                <span className={`heroStatIcon${telemetry.allWrongCleared ? ' cleared' : ''}`}>
-                  <EditNoteIcon size={16} />
-                </span>
-                <span className="heroStatLabel">待修错题</span>
-              </span>
-              <span className="heroStatReadout">
-                <strong className={`heroStatValue${telemetry.allWrongCleared ? ' cleared' : ''}`}>
-                  {subjectOverview.wrongLatest}
-                  <small> 题</small>
-                </strong>
-                {telemetry.allWrongCleared ? (
-                  <span className="heroStatBadge pass">已清零</span>
-                ) : (
-                  subjectOverview.wrongLatest > 0 && (
-                    <span className="heroStatBadge wrong">{telemetry.wrongRatioPct}%</span>
-                  )
-                )}
-                <ChevronRightIcon size={15} className="heroStatArrow" />
-              </span>
-            </div>
-            <div className="heroMeterTrack" aria-hidden="true">
-              {subjectOverview.wrongLatest > 0 ? (
-                <div className="heroMeterFill wrong" style={{ width: `${Math.max(4, telemetry.wrongRatioPct)}%` }} />
-              ) : (
-                telemetry.allWrongCleared && <div className="heroMeterFill correct" style={{ width: '100%' }} />
-              )}
-            </div>
-          </button>
-        </div>
+      <div className={`heroOverview${mobileOverviewOpen ? ' mobileOpen' : ''}`}>
         <button
           type="button"
-          className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
-          aria-expanded={prefsOpen}
-          aria-controls="hero-practice-prefs"
-          onClick={() => setPrefsOpen((v) => !v)}
+          className={`heroOverviewToggle${mobileOverviewOpen ? ' open' : ''}`}
+          aria-expanded={mobileOverviewOpen}
+          aria-controls="hero-overview-details"
+          onClick={() => {
+            setMobileOverviewOpen((prev) => {
+              const next = !prev
+              if (!next) setPrefsOpen(false)
+              return next
+            })
+          }}
         >
-          <SettingsIcon size={16} />
-          <span>出题设置</span>
-          <span className="heroPrefsSummary">{prefsSummary}</span>
-          <ChevronDownIcon size={14} className="heroPrefsChevron" />
+          <span className="heroOverviewToggleLabel">
+            <BookOpenIcon size={15} />
+            学习数据
+          </span>
+          <span className="heroOverviewToggleSummary">
+            {subjectOverview.answered}/{telemetry.totalPool} · 正确{' '}
+            {subjectOverview.answered > 0 ? `${telemetry.clampedAccuracy}%` : '—'} · 错题 {subjectOverview.wrongLatest}
+          </span>
+          <ChevronDownIcon size={15} className="heroOverviewChevron" />
         </button>
+        <div id="hero-overview-details" className="heroOverviewBody">
+          <div className="heroMetricsGrid">
+            <div className="heroStatBox">
+              <div className="heroStatTop">
+                <span className="heroStatMeta">
+                  <span className="heroStatIcon">
+                    <BookOpenIcon size={16} />
+                  </span>
+                  <span className="heroStatLabel">已刷题数</span>
+                </span>
+                <span className="heroStatReadout">
+                  <strong className="heroStatValue">
+                    {subjectOverview.answered}
+                    <small> / {telemetry.totalPool}</small>
+                  </strong>
+                  <span className="heroStatBadge brand">{telemetry.clampedPct}%</span>
+                </span>
+              </div>
+              <div className="heroMeterTrack" aria-hidden="true">
+                <div className="heroMeterStack">
+                  {telemetry.correctBankPct > 0 && (
+                    <span className="heroMeterFill correct" style={{ width: `${telemetry.correctBankPct}%` }} />
+                  )}
+                  {telemetry.wrongBankPct > 0 && (
+                    <span className="heroMeterFill wrong" style={{ width: `${telemetry.wrongBankPct}%` }} />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="heroStatBox correct">
+              <div className="heroStatTop">
+                <span className="heroStatMeta">
+                  <span className="heroStatIcon">
+                    <CheckCircleIcon size={16} />
+                  </span>
+                  <span className="heroStatLabel">最近答对</span>
+                </span>
+                <span className="heroStatReadout">
+                  <strong className="heroStatValue">
+                    {subjectOverview.correctLatest}
+                    <small> 题</small>
+                  </strong>
+                  {subjectOverview.answered > 0 ? (
+                    <span className={`heroStatBadge ${accTone}`}>{telemetry.clampedAccuracy}%</span>
+                  ) : (
+                    <span className="heroStatBadge">—</span>
+                  )}
+                </span>
+              </div>
+              <div className="heroMeterTrack" aria-hidden="true">
+                {subjectOverview.answered > 0 && telemetry.clampedAccuracy > 0 && (
+                  <div className={`heroMeterFill ${accTone}`} style={{ width: `${telemetry.clampedAccuracy}%` }} />
+                )}
+                <span
+                  className={`heroMeterPassTick${subjectOverview.answered > 0 && telemetry.clampedAccuracy >= 60 ? ' passed' : ''}`}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="heroStatBox wrong clickable"
+              onClick={onOpenWrongBank}
+              title="查看待修错题"
+            >
+              <div className="heroStatTop">
+                <span className="heroStatMeta">
+                  <span className={`heroStatIcon${telemetry.allWrongCleared ? ' cleared' : ''}`}>
+                    <EditNoteIcon size={16} />
+                  </span>
+                  <span className="heroStatLabel">待修错题</span>
+                </span>
+                <span className="heroStatReadout">
+                  <strong className={`heroStatValue${telemetry.allWrongCleared ? ' cleared' : ''}`}>
+                    {subjectOverview.wrongLatest}
+                    <small> 题</small>
+                  </strong>
+                  {telemetry.allWrongCleared ? (
+                    <span className="heroStatBadge pass">已清零</span>
+                  ) : (
+                    subjectOverview.wrongLatest > 0 && (
+                      <span className="heroStatBadge wrong">{telemetry.wrongRatioPct}%</span>
+                    )
+                  )}
+                  <ChevronRightIcon size={15} className="heroStatArrow" />
+                </span>
+              </div>
+              <div className="heroMeterTrack" aria-hidden="true">
+                {subjectOverview.wrongLatest > 0 ? (
+                  <div className="heroMeterFill wrong" style={{ width: `${Math.max(4, telemetry.wrongRatioPct)}%` }} />
+                ) : (
+                  telemetry.allWrongCleared && <div className="heroMeterFill correct" style={{ width: '100%' }} />
+                )}
+              </div>
+            </button>
+          </div>
+          <button
+            type="button"
+            className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
+            aria-expanded={prefsOpen}
+            aria-controls="hero-practice-prefs"
+            onClick={() => setPrefsOpen((v) => !v)}
+          >
+            <SettingsIcon size={16} />
+            <span>出题设置</span>
+            <span className="heroPrefsSummary">{prefsSummary}</span>
+            <ChevronDownIcon size={14} className="heroPrefsChevron" />
+          </button>
+        </div>
       </div>
 
       {prefsOpen && (
