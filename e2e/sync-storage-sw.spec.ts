@@ -478,7 +478,9 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
       // 3. Move to Q2, select option, and exit -> exit_practice flushes immediately (no 20s wait)
       await jumpToQuestion(page, 2)
+      await expect(page.locator('.qOrdinalBadge')).toContainText('2')
       await page.locator('.optBtn').first().click()
+      await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
       await page.locator('button.practiceBackBtn').click()
       await expect.poll(() => putCount, { timeout: 10_000 }).toBe(2)
 
@@ -508,6 +510,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       const resumeBtn = page.getByRole('button', { name: /继续/ }).first()
       await expect(resumeBtn).toBeVisible({ timeout: 10_000 })
       await resumeBtn.click()
+      await expect(page).toHaveURL(/#\/practice\//)
       await expect(page.locator('.qOrdinalBadge')).toContainText('2')
       await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
 

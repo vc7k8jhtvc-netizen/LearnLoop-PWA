@@ -5,6 +5,7 @@ import {
   expectSubmitButtonContrast,
   openHeroPracticePrefs,
   openAnnualPapers,
+  openKpLecture,
 } from './helpers'
 
 test.describe('Practice & Lecture Drawer E2E Suite', () => {
@@ -166,7 +167,7 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expectLectureTabReady(page)
 
     const dialog = page.getByRole('dialog')
-    await page.getByRole('button', { name: '查看 第13讲 建筑分类（三） 讲义', exact: true }).click()
+    await openKpLecture(page, '第13讲 建筑分类（三）')
     const narrowRegion = dialog.getByRole('region', { name: '讲义表格', exact: true }).filter({
       has: page.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true }),
     })
@@ -185,13 +186,13 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expect(continuation.getByRole('button', { name: '隐藏规范数值：≤1/4', exact: true })).toHaveText('≤1/4')
     await page.keyboard.press('Escape')
 
-    await page.getByRole('button', { name: '查看 第34讲 安全出口与疏散门（一） 讲义', exact: true }).click()
+    await openKpLecture(page, '第34讲 安全出口与疏散门（一）')
     const note = dialog.getByRole('cell', { name: /仅设置1部疏散楼梯时/ }).first()
     await expect(note).toHaveAttribute('colspan', '4')
     await expect(note).toHaveCSS('text-align', 'left')
     await page.keyboard.press('Escape')
 
-    await page.getByRole('button', { name: '查看 第74讲 自动喷水灭火系统设计及主要组件的设置（四） 讲义' }).click()
+    await openKpLecture(page, '第74讲 自动喷水灭火系统设计及主要组件的设置（四）')
     const wideRegion = dialog.getByRole('region', { name: '表3-3-15 洒水喷头类型和场所净空高度', exact: true }).first()
     await expect(wideRegion.getByRole('columnheader', { name: '设置场所', exact: true })).toHaveAttribute(
       'colspan',

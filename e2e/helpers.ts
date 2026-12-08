@@ -155,8 +155,22 @@ export async function clickPracticeNext(page: Page) {
 
 export async function openHeroPracticePrefs(page: Page) {
   const panel = page.locator('#hero-practice-prefs')
-  if (!(await panel.isVisible())) {
-    await page.locator('button.heroPrefsTrigger').click()
-    await expect(panel).toBeVisible()
+  if (await panel.isVisible()) return
+
+  const overviewToggle = page.locator('.heroOverviewToggle')
+  if ((await overviewToggle.isVisible()) && (await overviewToggle.getAttribute('aria-expanded')) !== 'true') {
+    await overviewToggle.click()
+    await expect(overviewToggle).toHaveAttribute('aria-expanded', 'true')
   }
+
+  await page.locator('button.heroPrefsTrigger').click()
+  await expect(panel).toBeVisible()
+}
+
+export async function openKpLecture(page: Page, kpTitle: string) {
+  const search = page.getByLabel('搜索讲次或考点关键词')
+  await search.fill(kpTitle)
+  const lectureButton = page.getByRole('button', { name: `查看 ${kpTitle} 讲义`, exact: true })
+  await expect(lectureButton).toBeVisible()
+  await lectureButton.click()
 }
