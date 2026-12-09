@@ -40,8 +40,8 @@
 ### 2026-12-09 16:17（UTC+8） · 2027 消防规范审计提示回填与题库守卫
 
 - **三科审计提示回填**：按 2027 年备考口径为 `fire_technical`、`fire_comprehensive`、`fire_case` 新增 154 条并修订 2 条 `verification_pending` 提示，覆盖规范废止/替代、条文编号调整、标准属性与认证目录变化、数值加严及少量答案/解析纠错；提示总数增至 190 条。
-- **题库清单与回归守卫**：同步三科 12 位 `sha` 与 `manifest.json` 日期，题干总数/可出题数保持 600、600、247；更新案例提示计数与技术实务提示 ID 断言，防止漏标或误标回退。
-- **验证**：`npm test`（41 文件 / 366 用例）通过，随后 `npm run build`（`data:check`、TypeScript 类型检查、Vite 构建）通过；三科 `eligibleCount` 为 600/600/247，manifest SHA 校验全绿。
+- **题库清单与回归守卫**：同步三科 12 位 `sha` 与 `manifest.json` 日期，题干总数/可出题数保持 600、600、247；更新案例提示计数与技术实务提示 ID 断言并统一 Prettier 换行，防止漏标、误标与格式门禁回退。
+- **验证**：`npm run format:check`、`npm test`（41 文件 / 366 用例）与 `npm run build`（`data:check`、TypeScript 类型检查、Vite 构建）均通过；三科 `eligibleCount` 为 600/600/247，manifest SHA 校验全绿。
 
 ### 2026-12-09 15:20（UTC+8） · UI 精进与断点/交互打磨（P0–P2）
 
