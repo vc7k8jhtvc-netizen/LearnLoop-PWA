@@ -244,6 +244,42 @@
   margin-top: 2px;
 }
 
+.bankAdvancedToggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft-subtle);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bankAdvancedToggle.active {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.bankAdvancedToggle svg {
+  flex-shrink: 0;
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+
+.bankAdvancedFilters {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.bankAdvancedFilters[hidden] {
+  display: none;
+}
+
 @media (max-width: 767px) {
   .bankItem {
     border-radius: var(--radius-xl);
@@ -251,7 +287,8 @@
 }
 
 @media (pointer: coarse) {
-  .bankSubChip {
+  .bankSubChip,
+  .bankAdvancedToggle {
     min-height: var(--control-h);
   }
 }

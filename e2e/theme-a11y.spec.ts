@@ -315,4 +315,20 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     expect(toastErrorStyle.bg).toMatch(/^rgb\(/)
     expect(toastErrorStyle.ratio).toBeGreaterThanOrEqual(4.5)
   })
+
+  test('22. iPhone 17 Pro Max settings section navigation remains reachable while scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
+    await page.waitForSelector('.settingsNav')
+    await page.waitForSelector('#settings-backup')
+
+    await page.evaluate(() => window.scrollTo(0, 1500))
+    await expect
+      .poll(() => page.locator('.settingsNav').evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+      .toBeLessThan(80)
+    const navTop = await page.locator('.settingsNav').evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    expect(navTop).toBeGreaterThanOrEqual(0)
+    await expectNoAxeViolations(page)
+  })
 })

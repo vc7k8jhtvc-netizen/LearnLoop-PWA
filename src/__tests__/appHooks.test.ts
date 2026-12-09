@@ -600,6 +600,7 @@ describe('App & practice hooks with MiniDOM', () => {
 
     expect(dom.document.activeElement).toBe(b1)
     expect(dom.document.body.style.overflow).toBe('hidden')
+    expect(dom.document.documentElement.style.overflow).toBe('hidden')
 
     // Shift+Tab on first focusable wraps to last
     dom.document.windowTarget.dispatchEvent(new MiniEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true }))
@@ -616,6 +617,7 @@ describe('App & practice hooks with MiniDOM', () => {
     unmount()
     expect(dom.document.activeElement).toBe(triggerBtn)
     expect(dom.document.body.style.overflow).toBe('')
+    expect(dom.document.documentElement.style.overflow).toBe('')
 
     // Smoke-test ActionDialog backdrop dismiss & focus trap integration (portal mounts on document.body)
     const onCloseDialog = vi.fn()

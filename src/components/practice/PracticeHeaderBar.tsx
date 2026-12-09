@@ -6,7 +6,7 @@ import {
   GridIcon,
   MoonIcon,
   RefreshIcon,
-  SparklesIcon,
+  FileTextIcon,
   SunIcon,
 } from '../Icons'
 import { usePracticeContext } from './PracticeContext'
@@ -139,9 +139,9 @@ export function PracticeHeaderBar() {
             </button>
           )}
           {isSettled && wrongOrSkipCount > 0 && (
-            <button type="button" className="btn sm ai" title="错题复盘" onClick={onCopyWrongReview}>
-              <SparklesIcon size={14} />
-              <span className="hideOnTiny">错题复盘</span>
+            <button type="button" className="btn sm ai" title="错题/未答复盘" onClick={onCopyWrongReview}>
+              <FileTextIcon size={14} />
+              <span className="hideOnTiny">错题/未答复盘</span>
             </button>
           )}
         </div>

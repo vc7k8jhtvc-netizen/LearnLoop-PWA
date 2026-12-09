@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-08）
+## 当前基线（截至 2026-12-09）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 98c6f49a0018`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 14cc096b10f2`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；15 条已对照现行规范复核的 `verification_pending` 提示；`sha: c3b82d89e63f`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、362 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 27 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（54 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、364 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 28 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（56 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,19 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-09 13:07（UTC+8） · iPhone 17 Pro Max 移动端复盘与信息密度修正
+
+- **复盘动线**：移动端切题自动将成绩报告收起为紧凑摘要，题卡定位到 sticky 顶栏下方并把焦点移到题号；修正“还差…达到…”及格线文案与“错题/未答 AI 复盘”语义。
+- **设置与讲义**：设置分类在 440px 下改为 4 项吸顶栏；焦点陷阱同时锁定 `html`/`body` 滚动，消除讲义抽屉的背景滚动条；讲义快捷入口触控高度补至 44px。
+- **错题笔记与守护**：细分筛选和错因筛选收进“更多细分筛选”；新增 440×956 E2E 断言、移动端静态 CSS 守护与焦点锁定测试。
+- **验证**：`npm test`（41 文件 / 364 用例）、`build`、`lint`、`format:check` 全绿；440×956 手检复盘收起、设置吸顶、讲义单滚动条与错题筛选展开/收起。
+
+### 2026-12-09 12:30（UTC+8） · 移动端顶栏去浮层化
+
+- 将 `<=767px` 顶栏从高对比玻璃胶囊改为轻量透明 app bar：移除背景、边框、阴影、`backdrop-filter` 与伪元素高光；品牌标识缩至 `34px`，主题/云同步改为无容器 ghost 按钮，页面标题上移并与品牌左缘对齐。
+- 保留 `44px` 触控热区、横屏安全区与平板/桌面 Liquid Glass 不变；新增移动顶栏静态 CSS 守护，避免后续回退成重浮层。
+- 验证：`npm test`（41 文件 / 363 用例）、`build`、`lint`、`format:check` 全绿；390/320px 明暗模式与 768px 平板回归目检通过。
 
 ### 2026-12-08 10:09（UTC+8） · 移动端首页提效与知识目录分章折叠
 
@@ -113,23 +126,6 @@
 - **安全、持久化与云同步**：CRDT `merge.ts` 增加 `restoredRunIds` 归档恢复防复活、`DraftItem.textAnswerUpdatedAt` 独立合并、同时间戳 `aiComment`/`rubricScores` 细粒度 tie-breaker 与安全键过滤；`progressSanitize.ts` 拒绝客观题携带主观 `gradingStatus` 并清理空 `reviewNote`；`storage.ts` 增加 IDB 修订号确认、重置代次过滤、大小写无关同步目标比对与 legacy v1 清理；`githubSync.ts` 在 `RemotePlaintextError` 携带 `sha`/`summary` 并防 TOCTOU、拒绝未知未来信封与空 200 响应；`useCloudSync.ts` 互斥保护 `rotatePassphrase` 与超限链式重调度；`crypto.ts`/`backupFile.ts` 强化解码前 `salt`/`iv` 与体积校验；`aiGradeImport.ts` 改为线性 O(n) 栈扫描；`exportNotes.ts` 转义 `<`/`>`，`QuestionStem`/`ExplanationText` 校验相对图片路径。
 - **业务判分、PWA 与 UI/A11y**：`scoring.ts` 钳制 `manualScoreOverride`、要点半分向下取整至 0.5 并消除 `-0`；`stats.ts` 精确匹配 120 分 `case_3_3` 模考并排除 `pending` 待评分母；`sw.js` 加强 `hadExistingShellCache`/图片 MIME/循环 FIFO 裁剪与 `WeakMap` 缓冲；拆分 `historyArchiveFormat`/`historyDiagnostics`/`mediaCacheStatus` 使主包由 `293.92 kB` 降至 `290.58 kB`（gzip `92.78 kB`）；补齐 44px 粗指针热区、`1200px` 三栏案例断点、`--input-border`、双常驻 `aria-live`、`useFocusTrap` 懒回焦、`useHorizontalSwipe` 边缘防冲突、快捷键隔离与 `@media (hover: hover)` 收敛。
 - **题库、CI 与文档回归**：修复 `extract-fire-case.py` 否定词守卫与单位边界（更新 33 条要点关键词），补充 12 题旧规 `verification_pending` 提示，修正 `Q903291`/`Q903394`/`Q903509`/`Q903555`（`XF/T 1463`）/`Q903578`（`1#`/`2#` OCR）/`Q903649` 错字与全库 `㎡`→`m²`、`°C`→`℃`、`m2`→`m²`、引号与混配括号（`fire_technical: 07d07772dc69`、`fire_comprehensive: 7e7b8a7bfcbc`、`fire_case: ca9d5e3ef9f2`）；加固 `deploy.yml`/`auto-version.yml`/`e2e-https-server.mjs`/`write-files-atomically.mjs`/`bump-version.mjs` 与 `.nvmrc`（`22.14.0`）；消除全部 `waitForTimeout` 并新增 `auditFixes3.test.ts`（14 用例）。`data:check`、`version:check`、`format:check`、`lint`、`typecheck`、`test:coverage`（33 文件 / 307 用例，84.42%/75.1%/87.95%/88.18%）、`build` 与 Playwright 双端全量 E2E（Chromium 26/26 + WebKit 26/26 = 52/52）全部通过。注：ESLint v10 升级（`F-52`）因共享 `node_modules` 锁定 `eslint@9.39.5`（0 漏洞）暂保留，待上游执行 `npm install -D eslint@^10 @eslint/js@^10`。
-
-### 2026-12-06 08:25（UTC+8） · 《消防安全案例分析》14 条现行消防规范复核回写
-
-- **规范口径修订与勘误**：回写 `scripts/extract-fire-case.py` 并重抽 `public/data/fire_case.json`（`sha: cd74ed673125`，同步 `manifest.json`）：按 `GB 55037-2022` 修订 `Q910195`（§7.1.10(3)(4) 直通室外地面楼层 `2.00h` 无开口隔墙及各层入口标识）与 `Q910244`（§4.2.2(3) 直接服务于生产、`2.00h` 隔墙、§6.4.3(8) 门不低于乙级并移除过期水印评分要点）；勘误 `Q910197` 第⑥条（依 `GB 50974-2014` §11.0.19 移除“未设置消火栓按钮”计分，重配 5 条要点合计 4.0 分）；修复 `Q910026` 参考答案断行错位与 `Q910175` D 项净高算式（`4.5m×10%`）；将 `MANUAL_RUBRIC_OVERRIDES` 扩至 12 题（总要点维持 421 条），全部 14 条 `MANUAL_NOTICES` 细化精确条文号并标注 `Q910176` 等复核结论（保持 0 题隔离）。
-- **回归验证**：`src/__tests__/caseAnalysis.test.ts` 新增 14 条规范复核回写守卫用例；`data:check`、`format:check`、`lint`、`typecheck`、`npm test`（32 文件 / 293 用例）与 `build` 全绿。
-
-### 2026-12-05 23:18（UTC+8） · 《消防安全案例分析》题库 P1/P2/P3 质量精修与回归守卫
-
-- **脚本与题库修复**：更新 `scripts/extract-fire-case.py` 并重抽 `public/data/fire_case.json`（`sha: 57e5aa02852d`，同步 `manifest.json`）：补标 `Q910176`、`Q910244` 过期/新规 `notice`（12→14 条）；`MANUAL_RUBRIC_OVERRIDES` 原子重切 9 道主观题要点（407→421 条，消除单条要点与碎片切分）；修复 15 处 `#` 号 OCR 误识、选项重复前缀 `E、`、`Q910004` 题干重复短语、叠字/漏字及 `Q910139` 无配图「如图」引用；`assign_kp_ids` 改为题内文本优先并收紧 `KP 906/909/914` 正则（修正 47 题跨系统串标）；全库统一 `m²`/`m³`/`℃`/`×`、中英文引号与括号、2026 估分抬头、2025 `答：` 前缀与 35 题干尾标点。
-- **回归验证**：`src/__tests__/caseAnalysis.test.ts` 新增内容与格式质量守卫用例；`data:check`、`format:check`、`lint`、`typecheck`、`npm test`（32 文件 / 292 用例）与 `build` 全绿。
-
-### 2026-12-05 20:02（UTC+8） · 引入《消防安全案例分析》全套真题与主观题判分闭环
-
-- **题库抽取与契约扩展**：新增 `scripts/extract-fire-case.py`，由 2021–2026 真题 PDF 抽取生成 `public/data/fire_case.json`（`sha: 62915cc469cd`，LF 行尾，36 案例 / 247 题：139 不定项 + 108 主观简答，每年严格 120 分，15 考点 0 孤立，12 张 `public/data/images/fire_case/*.jpg` 附图与 12 条 `verification_pending` 规范提示）；同步 `manifest.json`、`README.md`、`src/types.ts`、`dataContract.mjs`、`packLoader.ts` 与 `sync-manifest.mjs`。
-- **判分、CRDT v2 同步与 AI JSON 回填**：`scoring.ts` 支持 `indefinite_choice`（1–5 正确项、少选 0.5 封顶 1.5、错选 0）与 `short_answer`（三态 `0/0.5/1` 要点清单、±0.5 手动改分、模考 `pending` 待评）；新增 `src/lib/aiGradeImport.ts`（Markdown/散文 JSON 提取、原型污染防御、重复/客观题拦截、1000 码点代理对安全截断）；`progressSanitize.ts` 与 `merge.ts` 单调升级 `schemaVersion: 1 | 2` 并实现 `SubjectiveGradeBundle` 可交换 LWW 合并（同时间戳 `self > ai_assisted > pending`）。
-- **分栏工作台、搜索、模考与诊断**：新增 `CaseMaterialPane`（`>=960px` 独立滚动分栏且同 `caseId` 保滚动位置、`<960px` 折叠条 + 焦点陷阱抽屉）、`SubjectiveAnswerCard`（本地关键词高亮、文本框快捷键隔离、`Ctrl/Cmd+Enter` 核对、留空直评）、`SubjectiveRubricPanel` 与 `AiGradeImportModal`；适配分组题卡、组内保序乱序、Prompt 按 `caseId` 背景去重与 `case_grading` 模板、背景全文搜索与三科联查、`case_3_3` 模考（180 分钟）、`HistoryDiagnosticsPanel` 不定项/主观得分率与 `exportNotes`；补齐 Liquid Glass 样式与 `>=44px` 移动触控热区。
-- **验证**：`data:check`、`format:check`、`lint`、`typecheck`、`test:coverage`（32 文件 / 291 用例，Stmts 84.30% / Branch 74.75% / Funcs 87.78% / Lines 88.12%）与 `build` 全绿；Playwright + axe-core WCAG 2.2 AA 全量回归中 `case-analysis.spec.ts` 双端 8/8 通过，WebKit 26/26 全通（`17. LectureDrawer` 复测通过），Chromium 25/26 通过（`sync-storage-sw` 云同步用例因沙箱无外网致 `navigator.onLine=false`，WebKit 同用例已过）。
 
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 

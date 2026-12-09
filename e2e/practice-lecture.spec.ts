@@ -9,10 +9,10 @@ import {
 } from './helpers'
 
 test.describe('Practice & Lecture Drawer E2E Suite', () => {
-  test('mobile 412x915 practice active, drawer focus restore, settled, and study revealed pass axe', async ({
+  test('iPhone 17 Pro Max 440x956 practice active, drawer focus restore, settled collapse, and study revealed pass axe', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 412, height: 915 })
+    await page.setViewportSize({ width: 440, height: 956 })
     await page.goto('/')
     await openAnnualPapers(page)
 
@@ -64,12 +64,12 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expectNoAxeViolations(page)
 
     // Both footer actions remain fully visible while the summary scrolls in landscape.
-    await page.setViewportSize({ width: 667, height: 320 })
+    await page.setViewportSize({ width: 956, height: 440 })
     await expect(summary.getByRole('button', { name: '确认交卷' })).toBeInViewport({ ratio: 1 })
     await expect(summary.getByRole('button', { name: '返回修改' })).toBeInViewport({ ratio: 1 })
     await summary.locator('.summaryItem').nth(1).click()
     await expect(summary).toBeHidden()
-    await page.setViewportSize({ width: 412, height: 915 })
+    await page.setViewportSize({ width: 440, height: 956 })
     await expect(dockGridBtn).toHaveAccessibleName(/2 \/ 100/)
     await page.locator('footer.mobileDock').getByRole('button', { name: '上一题', exact: true }).click()
     await expect(dockGridBtn).toHaveAccessibleName(/1 \/ 100/)
@@ -90,12 +90,21 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     expect(scoreRingCenterBox!.y + scoreRingCenterBox!.height).toBeLessThanOrEqual(
       scoreRingBox!.y + scoreRingBox!.height,
     )
-    // Mobile topbar "错题复盘" button must retain accessible name even when visually hidden
+    // Mobile topbar "错题/未答复盘" button must retain accessible name even when visually hidden
     const topReviewBtn = page.locator('header.practiceBar button.btn.ai')
-    await expect(topReviewBtn).toHaveAccessibleName('错题复盘')
+    await expect(topReviewBtn).toHaveAccessibleName('错题/未答复盘')
 
-    // Move to question 2 (unanswered/skipped -> missedCorrect pill visible with 正解/漏选)
+    // Moving to the next settled question collapses the long report and keeps the question in view.
+    const settledOverview = page.locator('.settledOverview')
+    await expect(settledOverview.getByRole('button', { name: '收起成绩报告' })).toBeVisible()
     await page.locator('footer.mobileDock').getByRole('button', { name: '下一题' }).click()
+    await expect(settledOverview).toHaveClass(/mobileCollapsed/)
+    await expect(settledOverview.getByRole('button', { name: '展开成绩报告' })).toBeVisible()
+    await expect(page.locator('.questionCard')).toBeFocused()
+    const collapsedQuestionBox = await page.locator('.questionCard').boundingBox()
+    expect(collapsedQuestionBox?.y ?? 999).toBeLessThan(280)
+
+    // Unanswered/skipped question -> missedCorrect pill visible with 正解/漏选
     const missedOption = page.locator('.optBtn.missedCorrect').first()
     await expect(missedOption).toBeVisible()
     await expect(missedOption).toHaveAccessibleName(/正解|漏选/)

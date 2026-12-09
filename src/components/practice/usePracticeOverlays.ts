@@ -35,6 +35,22 @@ export function scrollPracticePaneToTop(pane: HTMLDivElement | null): void {
   window.scrollTo({ top: 0, behavior: 'auto' })
 }
 
+export function scrollPracticeQuestionIntoView(pane: HTMLDivElement | null, question: HTMLElement | null): void {
+  if (!pane || !question) {
+    scrollPracticePaneToTop(pane)
+    return
+  }
+  const overflowY = window.getComputedStyle(pane).overflowY
+  if (overflowY === 'auto' || overflowY === 'scroll') {
+    const paneRect = pane.getBoundingClientRect()
+    const questionRect = question.getBoundingClientRect()
+    const nextTop = pane.scrollTop + questionRect.top - paneRect.top - 12
+    pane.scrollTo({ top: Math.max(0, nextTop), behavior: 'auto' })
+    return
+  }
+  question.scrollIntoView({ block: 'start', behavior: 'auto' })
+}
+
 /**
  * Detects iOS soft keyboard via visualViewport (ignoring pinch-zoom) so the mobile dock steps out of the way.
  */

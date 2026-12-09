@@ -299,6 +299,41 @@ describe('UI polish and CSS integrity guards', () => {
     expect(responsiveCss).toContain('.kpAdvancedControls.mobileOpen')
   })
 
+  it('keeps the mobile app bar lightweight and aligned with page content', () => {
+    const responsiveCss = read('src/styles/responsive.css')
+    const start = responsiveCss.indexOf('@media (max-width: 767px)')
+    const end = responsiveCss.indexOf('/* ── Mobile Narrow Refinements', start)
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(end).toBeGreaterThan(start)
+
+    const mobileShell = responsiveCss.slice(start, end)
+    expect(mobileShell).toContain('.topbar {')
+    expect(mobileShell).toContain('background: transparent;')
+    expect(mobileShell).toContain('backdrop-filter: none;')
+    expect(mobileShell).toContain('.topbar::before,')
+    expect(mobileShell).toContain('width: 34px;')
+    expect(mobileShell).toContain('.topbar .shellToolBtn,')
+    expect(mobileShell).toContain('box-shadow: none;')
+    expect(mobileShell).toContain('padding: 0 max(2px, var(--safe-right)) 0 max(2px, var(--safe-left));')
+  })
+
+  it('keeps 440px mobile review and settings controls reachable', () => {
+    const settledTsx = read('src/components/practice/SettledOverviewCard.tsx')
+    const practiceCss = read('src/styles/practice.css')
+    const settingsCss = read('src/styles/settings.css')
+    const responsiveCss = read('src/styles/responsive.css')
+    const wrongBankTsx = read('src/components/home/WrongBankTab.tsx')
+
+    expect(settledTsx).toContain('mobileCollapsed')
+    expect(settledTsx).toContain('展开成绩报告')
+    expect(settledTsx).toContain('复制错题/未答 AI 复盘')
+    expect(practiceCss).toContain('.settledOverview.mobileCollapsed .settledOverviewBody')
+    expect(settingsCss).toMatch(/@media \(max-width: 767px\)[\s\S]*?\.settingsNav\s*\{[\s\S]*?position: sticky;/)
+    expect(responsiveCss).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.kpLectureQuickBtn/)
+    expect(wrongBankTsx).toContain('bankAdvancedToggle')
+    expect(wrongBankTsx).toContain('bank-advanced-filters')
+  })
+
   it('implements optical Liquid Glass bevel rims, spring capsules, and reduced-transparency fallbacks', () => {
     const tokensCss = read('src/styles/tokens.css')
     const baseCss = read('src/styles/base.css')

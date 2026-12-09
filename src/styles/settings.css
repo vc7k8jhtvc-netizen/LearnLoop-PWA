@@ -87,6 +87,36 @@
   }
 }
 
+@media (max-width: 767px) {
+  .settingsNav {
+    position: sticky;
+    top: max(8px, var(--safe-top));
+    z-index: calc(var(--z-sticky) + 1);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    padding: 5px;
+    border-radius: var(--radius-lg);
+  }
+
+  .settingsNav button {
+    justify-content: center;
+    min-height: 44px;
+    gap: 0;
+    padding: 0 4px;
+    font-size: 0.75rem;
+    text-align: center;
+  }
+
+  .settingsNav button svg,
+  .settingsNavArrow {
+    display: none;
+  }
+
+  .settingsSections > section {
+    scroll-margin-top: calc(64px + var(--safe-top));
+  }
+}
+
 @media (min-width: 1120px) {
   .settingsLayout {
     grid-template-columns: 164px minmax(0, 1fr);

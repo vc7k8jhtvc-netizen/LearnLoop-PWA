@@ -41,6 +41,7 @@ import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
 import {
   scrollPracticePaneToTop,
+  scrollPracticeQuestionIntoView,
   useIsDesktop,
   useSidePaneOverlayEscape,
   useSoftKeyboardOpen,
@@ -143,6 +144,7 @@ export function PracticeView({
   onNotify,
 }: Props) {
   const [settledIdx, setSettledIdx] = useState(0)
+  const [settledOverviewCollapsed, setSettledOverviewCollapsed] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [caseDrawerOpen, setCaseDrawerOpen] = useState(false)
   const [caseLightboxOpen, setCaseLightboxOpen] = useState(false)
@@ -284,6 +286,7 @@ export function PracticeView({
   useEffect(() => {
     cancelAutoAdvance()
     setSettledIdx(0)
+    setSettledOverviewCollapsed(false)
     setGridFilter('all')
     setDrawerOpen(false)
     setSummaryOpen(false)
@@ -310,12 +313,21 @@ export function PracticeView({
     onClose: handleCloseSidePane,
   })
 
-  // Cancel pending auto-advance and scroll active reading pane to top on question switch
-  // (CaseMaterialPane maintains its own scrollTop independently within the same caseId)
+  // Cancel pending auto-advance and keep the new question in view. In settled mobile review,
+  // collapse the long report first so question navigation does not bounce back to the overview.
   useEffect(() => {
     cancelAutoAdvance()
-    scrollPracticePaneToTop(readingPaneRef.current)
-  }, [currentQuestion?.id, cancelAutoAdvance])
+    const frame = requestAnimationFrame(() => {
+      if (isSettled && !isDesktop && settledOverviewCollapsed) {
+        const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard') ?? null
+        scrollPracticeQuestionIntoView(readingPaneRef.current, questionEl)
+        questionEl?.focus({ preventScroll: true })
+        return
+      }
+      scrollPracticePaneToTop(readingPaneRef.current)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [currentQuestion?.id, cancelAutoAdvance, isDesktop, isSettled, settledOverviewCollapsed])
 
   useEffect(() => {
     return () => {
@@ -332,6 +344,7 @@ export function PracticeView({
     if (questions.length === 0) return
     const clamped = Math.max(0, Math.min(questions.length - 1, idx))
     if (isSettled) {
+      if (!isDesktop) setSettledOverviewCollapsed(true)
       setSettledIdx(clamped)
     } else if (activeRun) {
       onChangeIndex(activeRun.id, activeRun.questionIds.indexOf(questions[clamped].id))
@@ -724,6 +737,8 @@ export function PracticeView({
                 onOpenAiImport={hasSubjectiveQuestions && onApplyAiGrades ? handleOpenAiImport : undefined}
                 onCopyReviewScope={(scope) => copyReviewScope(scope)}
                 onRetestWrongFromRun={onRetestWrongFromRun}
+                collapsed={settledOverviewCollapsed}
+                onToggleCollapsed={() => setSettledOverviewCollapsed((collapsed) => !collapsed)}
               />
             )}
 

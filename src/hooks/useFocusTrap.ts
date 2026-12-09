@@ -6,6 +6,7 @@ const FOCUSABLE_SELECTOR =
 
 const activeTrapStack: Array<() => void> = []
 let savedBodyOverflow: string | null = null
+let savedHtmlOverflow: string | null = null
 
 function isVisibleFocusTarget(el: HTMLElement | null | undefined): el is HTMLElement {
   if (!el) return false
@@ -62,7 +63,9 @@ export function useFocusTrap({
     const handleEscape = () => onEscapeRef.current()
     if (activeTrapStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
+      savedHtmlOverflow = document.documentElement.style.overflow
       document.body.style.overflow = 'hidden'
+      document.documentElement.style.overflow = 'hidden'
     }
     activeTrapStack.push(handleEscape)
 
@@ -120,7 +123,9 @@ export function useFocusTrap({
       }
       if (activeTrapStack.length === 0 && savedBodyOverflow !== null) {
         document.body.style.overflow = savedBodyOverflow
+        document.documentElement.style.overflow = savedHtmlOverflow ?? ''
         savedBodyOverflow = null
+        savedHtmlOverflow = null
       }
       // Read lazily on unmount so callers can swap or mount fallback targets while dialog is open
       // eslint-disable-next-line react-hooks/exhaustive-deps

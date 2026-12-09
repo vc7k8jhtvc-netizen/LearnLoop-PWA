@@ -14,7 +14,15 @@ import type {
   SubjectPack,
 } from '../../types'
 import type { LectureOpenRequest } from '../LectureDrawer'
-import { AlertTriangleIcon, BookOpenIcon, EditNoteIcon, PlayIcon, SparklesIcon, StarIcon } from '../Icons'
+import {
+  AlertTriangleIcon,
+  BookOpenIcon,
+  ChevronDownIcon,
+  EditNoteIcon,
+  PlayIcon,
+  SparklesIcon,
+  StarIcon,
+} from '../Icons'
 import '../../styles/home-bank.css'
 
 export type BankFilterMode =
@@ -24,6 +32,14 @@ type WrongSubFilterMode = Exclude<BankFilterMode, 'with_notes' | 'starred'>
 
 function isWrongSubFilter(mode: BankFilterMode): mode is WrongSubFilterMode {
   return mode !== 'with_notes' && mode !== 'starred'
+}
+
+const WRONG_SUB_FILTER_LABELS: Record<WrongSubFilterMode, string> = {
+  current_wrong: '待修错题',
+  due_review: '到期二刷',
+  all_wrong: '历史曾错',
+  wrong_only: '仅错选',
+  omission_only: '仅少选',
 }
 
 export interface BankFilterCounts {
@@ -80,6 +96,7 @@ export function WrongBankTab({
 }: Props) {
   const [visibleLimit, setVisibleLimit] = useState(60)
   const [reasonFilter, setReasonFilter] = useState<MistakeReason | 'all'>('all')
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false)
   const [lastWrongFilter, setLastWrongFilter] = useState<WrongSubFilterMode>(() =>
     isWrongSubFilter(bankFilter) ? bankFilter : 'current_wrong',
   )
@@ -90,6 +107,10 @@ export function WrongBankTab({
     setVisibleLimit(60)
     setReasonFilter('all')
   }, [bankFilter, pack.subject.code])
+
+  useEffect(() => {
+    setAdvancedFiltersOpen(false)
+  }, [pack.subject.code])
 
   useEffect(() => {
     setVisibleLimit(60)
@@ -148,6 +169,13 @@ export function WrongBankTab({
   const activeReasonFilter: MistakeReason | 'all' =
     reasonFilter !== 'all' && availableReasonCounts.some((item) => item.value === reasonFilter) ? reasonFilter : 'all'
 
+  const hasAdvancedFilter = isWrongCategory && (bankFilter !== 'current_wrong' || activeReasonFilter !== 'all')
+  const activeWrongSubFilterLabel = isWrongSubFilter(bankFilter) ? WRONG_SUB_FILTER_LABELS[bankFilter] : ''
+  const advancedToggleLabel = advancedFiltersOpen
+    ? '收起细分筛选'
+    : hasAdvancedFilter
+      ? `细分：${activeWrongSubFilterLabel}${activeReasonFilter !== 'all' ? ` · ${getMistakeReasonLabel(activeReasonFilter)}` : ''}`
+      : '更多细分筛选'
   const bankQuestions = useMemo(() => {
     if (activeReasonFilter === 'all' || !mistakeAnnotations) return baseBankQuestions
     return baseBankQuestions.filter((q) => {
@@ -221,51 +249,66 @@ export function WrongBankTab({
         </div>
 
         {isWrongCategory && (
-          <div className="bankSubFilterRow" role="group" aria-label="错题细分筛选">
-            {(
-              [
-                ['current_wrong', `待修错题 (${bankCounts.currentWrong})`],
-                ['due_review', `到期二刷 (${bankCounts.dueReview})`],
-                ['all_wrong', `历史曾错 (${bankCounts.allWrong})`],
-                ['wrong_only', `仅错选 (${bankCounts.wrongOnly})`],
-                ['omission_only', `仅少选 (${bankCounts.omissionOnly})`],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={bankFilter === key}
-                className={`bankSubChip${bankFilter === key ? ' active' : ''}`}
-                onClick={() => onChangeBankFilter(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            className={`bankAdvancedToggle${advancedFiltersOpen ? ' open' : ''}${hasAdvancedFilter ? ' active' : ''}`}
+            aria-expanded={advancedFiltersOpen}
+            aria-controls="bank-advanced-filters"
+            onClick={() => setAdvancedFiltersOpen((open) => !open)}
+          >
+            <span>{advancedToggleLabel}</span>
+            <ChevronDownIcon size={14} className={advancedFiltersOpen ? 'rotated' : undefined} />
+          </button>
         )}
 
-        {availableReasonCounts.length > 0 && (
-          <div className="bankReasonFilterRow" role="group" aria-label="按错因筛选">
-            <span className="bankReasonLabel">错因：</span>
-            <button
-              type="button"
-              aria-pressed={activeReasonFilter === 'all'}
-              className={`bankSubChip${activeReasonFilter === 'all' ? ' active' : ''}`}
-              onClick={() => setReasonFilter('all')}
-            >
-              全部
-            </button>
-            {availableReasonCounts.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={activeReasonFilter === item.value}
-                className={`bankSubChip reason${activeReasonFilter === item.value ? ' active' : ''}`}
-                onClick={() => setReasonFilter(item.value)}
-              >
-                {item.label} ({item.count})
-              </button>
-            ))}
+        {isWrongCategory && (
+          <div id="bank-advanced-filters" className="bankAdvancedFilters" hidden={!advancedFiltersOpen}>
+            <div className="bankSubFilterRow" role="group" aria-label="错题细分筛选">
+              {(
+                [
+                  ['current_wrong', `待修错题 (${bankCounts.currentWrong})`],
+                  ['due_review', `到期二刷 (${bankCounts.dueReview})`],
+                  ['all_wrong', `历史曾错 (${bankCounts.allWrong})`],
+                  ['wrong_only', `仅错选 (${bankCounts.wrongOnly})`],
+                  ['omission_only', `仅少选 (${bankCounts.omissionOnly})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={bankFilter === key}
+                  className={`bankSubChip${bankFilter === key ? ' active' : ''}`}
+                  onClick={() => onChangeBankFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {availableReasonCounts.length > 0 && (
+              <div className="bankReasonFilterRow" role="group" aria-label="按错因筛选">
+                <span className="bankReasonLabel">错因：</span>
+                <button
+                  type="button"
+                  aria-pressed={activeReasonFilter === 'all'}
+                  className={`bankSubChip${activeReasonFilter === 'all' ? ' active' : ''}`}
+                  onClick={() => setReasonFilter('all')}
+                >
+                  全部
+                </button>
+                {availableReasonCounts.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    aria-pressed={activeReasonFilter === item.value}
+                    className={`bankSubChip reason${activeReasonFilter === item.value ? ' active' : ''}`}
+                    onClick={() => setReasonFilter(item.value)}
+                  >
+                    {item.label} ({item.count})
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

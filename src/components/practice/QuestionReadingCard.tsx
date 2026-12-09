@@ -70,7 +70,7 @@ export function QuestionReadingCard() {
   const typeLabel = getQuestionTypeLabel(question.type, true)
 
   return (
-    <article className="questionCard">
+    <article className="questionCard" tabIndex={-1} aria-label={`第 ${currentIndex + 1} 题`}>
       <div className="qMetaRow">
         <div className="qMetaPrimaryRow">
           <div className="qMetaQuietSummary">

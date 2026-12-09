@@ -440,6 +440,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(page.locator('.kpRow.lectureOnlyRow').first()).toContainText('暂无近6年真题')
 
     await page.locator('#home-scope-tab-bank').click()
+    await page.getByRole('button', { name: '更多细分筛选' }).click()
     await expect(page.locator('[aria-label="错题细分筛选"]')).toBeVisible()
     const starredTab = page.locator('[aria-label="错题与笔记筛选"]').getByRole('button', { name: /收藏夹 \(1\)/ })
     await starredTab.click()
