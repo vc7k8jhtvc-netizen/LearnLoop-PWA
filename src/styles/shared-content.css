@@ -29,18 +29,12 @@
 }
 
 .directionHighlight {
-  padding: 1px 4px;
-  margin: 0 1px;
-  border-radius: var(--radius-xs);
-  background: linear-gradient(
-    180deg,
-    transparent 18%,
-    var(--highlight-bg) 18%,
-    var(--highlight-bg) 92%,
-    transparent 92%
-  );
-  color: var(--highlight-ink);
+  color: var(--seal);
   font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--seal-underline);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
 }
 
 .stemImages {

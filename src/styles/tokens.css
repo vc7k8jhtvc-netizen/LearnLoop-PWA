@@ -97,6 +97,7 @@
 
   --seal: #b4232f;
   --seal-solid: #c62834;
+  --seal-underline: rgba(180, 35, 47, 0.52);
   --teal: #066b75;
   --teal-solid: #066f7a;
   --teal-soft: rgba(6, 111, 122, 0.1);
@@ -214,6 +215,7 @@
 
   --seal: #ff9b9d;
   --seal-solid: #c62834;
+  --seal-underline: rgba(255, 155, 157, 0.58);
   --teal: #76e6ed;
   --teal-solid: #066f7a;
   --teal-soft: rgba(43, 190, 203, 0.13);

@@ -68,11 +68,30 @@ describe('scoreAnswer', () => {
     expect(formatCorrectAnswer(['E', 'A', 'C'])).toBe('ACE')
   })
 
-  it('highlights negative stem directions', () => {
+  it('highlights negative stem directions only in the final interrogative clause', () => {
     const segs = splitStemDirections('关于消防设施的说法，错误的是（）。')
-    expect(segs.some((s) => s.highlight && s.text === '错误')).toBe(true)
+    expect(segs.filter((s) => s.highlight).map((s) => s.text)).toEqual(['错误'])
+
     const excludeSegs = splitStemDirections('分析产生上述现象的原因，可以排除的是（ ）。')
-    expect(excludeSegs.some((s) => s.highlight && s.text === '可以排除')).toBe(true)
+    expect(excludeSegs.filter((s) => s.highlight).map((s) => s.text)).toEqual(['可以排除'])
+
+    const hazardSegs = splitStemDirections('某古建筑供配电系统的设置，存在电气火灾隐患的是（）。')
+    expect(hazardSegs.filter((s) => s.highlight).map((s) => s.text)).toEqual(['存在电气火灾隐患'])
+
+    const dualMentionSegs = splitStemDirections(
+      '消防救援机构组织专家对某综合楼是否存在重大火灾隐患进行技术论证，下列说法中，不符合现行国家标准《重大火灾隐患判定方法》（GB 35181）的是（ ）。',
+    )
+    expect(dualMentionSegs.filter((s) => s.highlight).map((s) => s.text)).toEqual(['不符合'])
+
+    const bgOnlySegs = splitStemDirections(
+      '某消防技术服务机构在不具备从业资格的情况下开展了消防技术服务活动。根据《中华人民共和国消防法》，消防救援机构应责令改正，并（ ）。',
+    )
+    expect(bgOnlySegs.some((s) => s.highlight)).toBe(false)
+
+    const commaBgSegs = splitStemDirections(
+      '对乙公司不具备从业条件从事消防技术服务活动的违法行为进行查处，下列说法符合规定的有（ ）。',
+    )
+    expect(commaBgSegs.some((s) => s.highlight)).toBe(false)
   })
 
   it('falls back to correctOptionIds when acceptedAnswerSets normalizes to empty', () => {

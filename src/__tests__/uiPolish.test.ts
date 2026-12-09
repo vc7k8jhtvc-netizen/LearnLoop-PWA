@@ -555,4 +555,17 @@ describe('UI polish and CSS integrity guards', () => {
     })
     expect(counts).toEqual({ all: 2, wrong: 1, flagged: 1, notes: 1 })
   })
+
+  it('styles .directionHighlight with serif seal-ink underline instead of padded fluorescent blocks', () => {
+    const sharedCss = read('src/styles/shared-content.css')
+    const tokensCss = read('src/styles/tokens.css')
+    const block = cssRule(sharedCss, '.directionHighlight')
+    expect(block).toContain('color: var(--seal)')
+    expect(block).toContain('text-decoration: underline')
+    expect(block).toContain('text-decoration-color: var(--seal-underline)')
+    expect(block).not.toContain('--highlight-bg')
+    expect(block).not.toContain('padding:')
+    expect(block).not.toContain('margin:')
+    expect(tokensCss.match(/--seal-underline:/g)?.length).toBe(2)
+  })
 })

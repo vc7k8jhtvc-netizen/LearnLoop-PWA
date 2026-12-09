@@ -7,6 +7,7 @@ interface Props {
   stem: string
   imagePaths?: string[]
   imageAltTexts?: string[]
+  highlightDirection?: boolean
   onOpenImage?: () => void
 }
 
@@ -16,14 +17,23 @@ function isSafeRelativeDataImagePath(src: string): boolean {
   return /^(?:\.\/)?data\/images\/[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g|gif|svg|avif)$/i.test(trimmed)
 }
 
-export const QuestionStem = memo(function QuestionStem({ stem, imagePaths, imageAltTexts, onOpenImage }: Props) {
+export const QuestionStem = memo(function QuestionStem({
+  stem,
+  imagePaths,
+  imageAltTexts,
+  highlightDirection = true,
+  onOpenImage,
+}: Props) {
   const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(null)
 
   useEffect(() => {
     setZoom(null)
   }, [stem, imagePaths])
 
-  const segments = useMemo(() => splitStemDirections(stem), [stem])
+  const segments = useMemo(
+    () => (highlightDirection ? splitStemDirections(stem) : [{ text: stem, highlight: false }]),
+    [stem, highlightDirection],
+  )
 
   return (
     <>

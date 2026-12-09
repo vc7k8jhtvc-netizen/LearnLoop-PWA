@@ -171,6 +171,7 @@ export function QuestionReadingCard() {
         stem={question.stem}
         imagePaths={question.imagePaths}
         imageAltTexts={question.imageAltTexts}
+        highlightDirection={!isSubjective}
         onOpenImage={onCancelAutoAdvance}
       />
 

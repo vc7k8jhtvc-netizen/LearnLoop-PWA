@@ -382,11 +382,12 @@ export function formatCorrectAnswer(
 }
 
 /**
- * Highlights negative question-direction phrases in Chinese exam stems
- * so the learner never misreads reverse questions.
+ * Highlights negative question-direction phrases in the final interrogative clause
+ * of Chinese exam stems so the learner never misreads reverse questions without
+ * false-highlighting negative background statements.
  */
 const NEGATIVE_DIRECTION_RE =
-  /(错误|有误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不妥当|不妥|不合规|不合法|不满足|不具备|不具有|不适用|不要求|可不|可以排除|可排除|不能排除|存在.{0,4}隐患|做法中.{0,3}错误)/g
+  /(错误|有误|不正确|不符合|不属于|不包括|不准确|不合理|不恰当|不妥当|不妥|不合规|不合法|不满足|不具备|不具有|不适用|不要求|可不|可以排除|可排除|不能排除|存在.{0,4}隐患)/g
 
 export interface StemSegment {
   text: string
@@ -394,18 +395,27 @@ export interface StemSegment {
 }
 
 export function splitStemDirections(text: string): StemSegment[] {
+  const trimmedBody = text.replace(/[。！？\s]+$/, '')
+  const clauseSepIdx = Math.max(
+    trimmedBody.lastIndexOf('。'),
+    trimmedBody.lastIndexOf('；'),
+    trimmedBody.lastIndexOf('，'),
+  )
+  const clauseStart = clauseSepIdx >= 0 ? clauseSepIdx + 1 : 0
+  const matches = Array.from(text.slice(clauseStart).matchAll(NEGATIVE_DIRECTION_RE))
+  if (matches.length === 0) {
+    return [{ text, highlight: false }]
+  }
+  const target = matches[matches.length - 1]
+  const start = clauseStart + (target.index ?? 0)
+  const end = start + target[0].length
   const segments: StemSegment[] = []
-  let lastIndex = 0
-  for (const match of text.matchAll(NEGATIVE_DIRECTION_RE)) {
-    const idx = match.index ?? 0
-    if (idx > lastIndex) {
-      segments.push({ text: text.slice(lastIndex, idx), highlight: false })
-    }
-    segments.push({ text: match[0], highlight: true })
-    lastIndex = idx + match[0].length
+  if (start > 0) {
+    segments.push({ text: text.slice(0, start), highlight: false })
   }
-  if (lastIndex < text.length) {
-    segments.push({ text: text.slice(lastIndex), highlight: false })
+  segments.push({ text: text.slice(start, end), highlight: true })
+  if (end < text.length) {
+    segments.push({ text: text.slice(end), highlight: false })
   }
-  return segments.length > 0 ? segments : [{ text, highlight: false }]
+  return segments
 }
