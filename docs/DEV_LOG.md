@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 4e19d9bd7f02`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、367 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 28 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（56 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、368 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 28 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（56 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,11 +37,12 @@
 
 ## 迭代记录
 
-### 2026-12-09 17:01（UTC+8） · 题干反义高亮改为衬线印泥红下划线并收紧设问匹配
+### 2026-12-09 17:07（UTC+8） · 反义高亮重塑与全站 UI 视觉语义精修
 
 - **视觉克制化**：[tokens.css](../src/styles/tokens.css) 补充明暗双态 `--seal-underline` 令牌，[shared-content.css](../src/styles/shared-content.css) 将 `.directionHighlight` 由荧光黄块（`--highlight-bg` + 左右 `padding/margin`）改为印泥红（`--seal`）加粗配细下划线，消除字距撑开与跨色系跳脱感。
 - **匹配逻辑收紧**：[scoring.ts](../src/lib/scoring.ts) 的 `splitStemDirections` 收敛为仅在末尾设问分句匹配最后一次否定指向词，[QuestionStem.tsx](../src/components/QuestionStem.tsx) 与 [QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 在主观简答题上关闭反向选择高亮，消除全库背景叙述误伤与双处闪亮。
-- **回归守卫与验证**：[scoring.test.ts](../src/__tests__/scoring.test.ts) 与 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 补齐分句匹配、背景防误伤与样式令牌守护断言；`npm run format:check`、`npm test`（41 文件 / 367 用例）与 `npm run build`（`data:check`、TypeScript 类型检查、Vite 构建）全绿。
+- **全站语义与观感打磨**：[practice.css](../src/styles/practice.css) 将选项排除态字母改为中性灰，消除与判错红串味；[tokens.css](../src/styles/tokens.css)、[shared-content.css](../src/styles/shared-content.css) 与 [practice-case.css](../src/styles/practice-case.css) 收口题图/案例附图 `--media-canvas` 并在深色模式轻柔降亮，主观题关键词命中改为正向浅绿且去撑开留白；[home.css](../src/styles/home.css) 与 [base.css](../src/styles/base.css) 将 Hero 降饱和为沉静墨蓝并收紧首屏标题占比；[settings.css](../src/styles/settings.css) 移动端吸顶导航改为不透明 `var(--surface)`，全站 `10–10.5px` 极小标签抬至 `11–11.5px`。
+- **回归守卫与验证**：[scoring.test.ts](../src/__tests__/scoring.test.ts) 与 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 补齐分句匹配、背景防误伤与样式令牌守护断言；`npm run format:check`、`npm test`（41 文件 / 368 用例）与 `npm run build`（`data:check`、TypeScript 类型检查、Vite 构建）全绿。
 
 ### 2026-12-09 16:17（UTC+8） · 2027 消防规范审计提示回填与题库守卫
 

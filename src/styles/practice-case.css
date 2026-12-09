@@ -155,7 +155,11 @@
   width: 100%;
   height: auto;
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--media-canvas);
+}
+
+:root[data-theme='dark'] .caseMaterialImg {
+  filter: brightness(0.88) contrast(1.06);
 }
 
 .caseMaterialZoomHint {
@@ -374,11 +378,12 @@
 }
 
 .subjectiveKwMark {
-  padding: 0 3px;
-  border-radius: 4px;
-  background: var(--highlight-bg);
-  color: var(--highlight-ink);
+  border-radius: 3px;
+  background: var(--correct-bg);
+  color: var(--correct);
   font-weight: 600;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .subjectiveCheckWrap {
@@ -904,7 +909,7 @@
   align-items: center;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
   flex-shrink: 0;
 }

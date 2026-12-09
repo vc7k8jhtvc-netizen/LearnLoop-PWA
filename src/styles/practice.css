@@ -636,9 +636,10 @@
 }
 
 .optBtn.excluded .optLetter {
-  border-color: var(--wrong-border);
-  background: var(--wrong-bg);
-  color: var(--wrong);
+  border-color: var(--line-strong);
+  background: var(--surface-soft-subtle);
+  color: var(--muted);
+  text-decoration: line-through;
 }
 
 .optBtn.correctChoice {
@@ -1412,7 +1413,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
 }
 
@@ -1748,7 +1749,7 @@
   background: var(--omission-bg);
   border: 1px solid var(--omission-border);
   color: var(--omission);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 

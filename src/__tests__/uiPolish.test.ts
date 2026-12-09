@@ -568,4 +568,30 @@ describe('UI polish and CSS integrity guards', () => {
     expect(block).not.toContain('margin:')
     expect(tokensCss.match(/--seal-underline:/g)?.length).toBe(2)
   })
+
+  it('keeps excluded options neutral, subjective hits green, media canvas tokenized, and settingsNav opaque', () => {
+    const practiceCss = read('src/styles/practice.css')
+    const caseCss = read('src/styles/practice-case.css')
+    const sharedCss = read('src/styles/shared-content.css')
+    const settingsCss = read('src/styles/settings.css')
+    const tokensCss = read('src/styles/tokens.css')
+
+    const excludedLetter = cssRule(practiceCss, '.optBtn.excluded .optLetter')
+    expect(excludedLetter).toContain('color: var(--muted)')
+    expect(excludedLetter).not.toContain('--wrong')
+
+    const kwMark = cssRule(caseCss, '.subjectiveKwMark')
+    expect(kwMark).toContain('background: var(--correct-bg)')
+    expect(kwMark).toContain('color: var(--correct)')
+    expect(kwMark).not.toContain('padding:')
+
+    const caseImg = cssRule(caseCss, '.caseMaterialImg')
+    expect(caseImg).toContain('background: var(--media-canvas)')
+    expect(caseImg).not.toContain('#ffffff')
+    expect(sharedCss).toContain('background: var(--media-canvas)')
+    expect(tokensCss.match(/--media-canvas:/g)?.length).toBe(2)
+
+    const settingsNav = cssRule(settingsCss, '.settingsNav')
+    expect(settingsNav).toContain('background: var(--surface);')
+  })
 })

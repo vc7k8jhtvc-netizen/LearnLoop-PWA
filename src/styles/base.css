@@ -702,7 +702,7 @@ select,
 .pageTitle {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(1.95rem, 4vw, 3rem);
+  font-size: clamp(1.65rem, 3vw, 2.25rem);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.18;

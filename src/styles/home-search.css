@@ -23,9 +23,10 @@
 .searchHitMark {
   background: var(--highlight-bg);
   color: var(--highlight-ink);
-  padding: 0 2px;
-  border-radius: var(--radius-xs);
+  border-radius: 3px;
   font-weight: 600;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .searchMatchBadges {

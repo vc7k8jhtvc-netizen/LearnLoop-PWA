@@ -60,7 +60,7 @@
   max-height: 360px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  background: var(--solid-ink);
+  background: var(--media-canvas);
   object-fit: contain;
 }
 
@@ -70,7 +70,7 @@
   max-height: 220px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  background: var(--solid-ink);
+  background: var(--media-canvas);
   object-fit: contain;
 }
 
@@ -107,8 +107,14 @@
   max-height: 420px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
-  background: var(--solid-ink);
+  background: var(--media-canvas);
   object-fit: contain;
+}
+
+:root[data-theme='dark'] .stemImage,
+:root[data-theme='dark'] .optImage,
+:root[data-theme='dark'] .explanationImage {
+  filter: brightness(0.88) contrast(1.06);
 }
 
 .kpTagChip {

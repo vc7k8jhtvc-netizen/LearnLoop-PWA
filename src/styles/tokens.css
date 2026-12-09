@@ -122,8 +122,9 @@
   --omission-bg: rgba(217, 130, 0, 0.12);
   --omission-bg-soft: rgba(217, 130, 0, 0.065);
   --omission-border: rgba(196, 118, 0, 0.28);
-  --highlight-bg: rgba(255, 214, 10, 0.24);
+  --highlight-bg: rgba(217, 130, 0, 0.16);
   --highlight-ink: #6a4400;
+  --media-canvas: #ffffff;
   --note-dot: #d67b00;
 
   --toast-success-bg: #162c22;
@@ -131,12 +132,12 @@
   --toast-error-bg: #3b1218;
   --toast-error-ink: #ffecef;
 
-  --hero-gradient: linear-gradient(132deg, #0849b0 0%, #2b3cb3 46%, #5229ad 100%);
-  --hero-glow-a: rgba(126, 233, 255, 0.14);
-  --hero-glow-b: rgba(255, 178, 234, 0.1);
-  --hero-btn-ink: #0849b0;
-  --hero-btn-ink-hover: #063d96;
-  --hero-ring-fill: #0b4db5;
+  --hero-gradient: linear-gradient(135deg, #1b2f4d 0%, #1d3557 52%, #1c3d5a 100%);
+  --hero-glow-a: rgba(140, 210, 255, 0.09);
+  --hero-glow-b: rgba(160, 196, 255, 0.06);
+  --hero-btn-ink: #1b2f4d;
+  --hero-btn-ink-hover: #132238;
+  --hero-ring-fill: #1d3557;
   --hero-ring-pass: #6ef2a8;
   --hero-ring-warn: #ffd36a;
   --progress-grad: linear-gradient(90deg, #1b8cff 0%, #5b6cf9 100%);
@@ -240,8 +241,9 @@
   --omission-bg: rgba(255, 159, 10, 0.14);
   --omission-bg-soft: rgba(255, 159, 10, 0.07);
   --omission-border: rgba(255, 191, 77, 0.26);
-  --highlight-bg: rgba(255, 214, 10, 0.2);
+  --highlight-bg: rgba(255, 191, 77, 0.18);
   --highlight-ink: #ffe69a;
+  --media-canvas: #e6ebf2;
   --note-dot: #ffc454;
 
   --toast-success-bg: #dff9e7;
@@ -249,12 +251,12 @@
   --toast-error-bg: #fde8e8;
   --toast-error-ink: #7f1d1d;
 
-  --hero-gradient: linear-gradient(132deg, #08459e 0%, #263699 48%, #49289c 100%);
-  --hero-glow-a: rgba(90, 219, 255, 0.14);
-  --hero-glow-b: rgba(255, 143, 226, 0.1);
-  --hero-btn-ink: #0849b0;
-  --hero-btn-ink-hover: #063d96;
-  --hero-ring-fill: #0b4db5;
+  --hero-gradient: linear-gradient(135deg, #162438 0%, #182a42 52%, #193048 100%);
+  --hero-glow-a: rgba(120, 196, 255, 0.08);
+  --hero-glow-b: rgba(130, 174, 240, 0.05);
+  --hero-btn-ink: #162438;
+  --hero-btn-ink-hover: #0e1826;
+  --hero-ring-fill: #182a42;
   --hero-ring-pass: #6ef2a8;
   --hero-ring-warn: #ffd36a;
   --progress-grad: linear-gradient(90deg, #1b8cff 0%, #5b6cf9 100%);
