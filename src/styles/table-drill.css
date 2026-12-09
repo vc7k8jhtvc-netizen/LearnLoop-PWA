@@ -235,3 +235,22 @@
     background: var(--surface);
   }
 }
+
+@media (max-width: 767px) {
+  .tableDrillSheet .lectureSheetHeader {
+    padding: calc(14px + var(--safe-top)) max(16px, var(--safe-right)) 12px max(16px, var(--safe-left));
+  }
+
+  .tableDrillSheet .lectureChapterSub {
+    display: none;
+  }
+
+  .tableDrillTools {
+    gap: 6px;
+    padding: 10px max(16px, var(--safe-right)) 10px max(16px, var(--safe-left));
+  }
+
+  .tableDrillBody {
+    padding: 14px max(16px, var(--safe-right)) 24px max(16px, var(--safe-left));
+  }
+}

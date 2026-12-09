@@ -78,6 +78,40 @@ function resolveGridItemState(
   return { stateClass: '', pending: false }
 }
 
+export interface QuestionGridCounts {
+  all: number
+  wrong: number
+  flagged: number
+  notes: number
+}
+
+export function computeQuestionGridCounts({
+  questions,
+  currentQuestionId,
+  noteDraft,
+  activeRun,
+  settledByQid,
+}: {
+  questions: readonly Question[]
+  currentQuestionId?: number
+  noteDraft: string
+  activeRun?: ActiveRun
+  settledByQid: ReadonlyMap<number, SettledItem>
+}): QuestionGridCounts {
+  let wrong = 0
+  let flagged = 0
+  let notes = 0
+  for (const q of questions) {
+    const settledItem = settledByQid.get(q.id)
+    const draft = activeRun?.drafts[q.id]
+    if (hasQuestionGridNote(settledItem, draft, noteDraft, q.id === currentQuestionId)) notes += 1
+    if (settledItem?.flagged || draft?.flagged) flagged += 1
+    const { outcome } = resolveGridItemState(q, settledItem, draft, activeRun)
+    if (outcome && outcome !== 'correct') wrong += 1
+  }
+  return { all: questions.length, wrong, flagged, notes }
+}
+
 export const QuestionGridPanel = memo(function QuestionGridPanel({
   questions,
   caseMaterialsById,

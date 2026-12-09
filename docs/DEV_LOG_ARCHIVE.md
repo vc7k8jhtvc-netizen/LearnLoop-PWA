@@ -6,6 +6,12 @@
 
 ## 迭代记录
 
+### 2026-12-06 12:15（UTC+8） · 全库多维只读审计修复（P1–P3 共 72 项，F-01–F-72）
+
+- **安全、持久化与云同步**：CRDT `merge.ts` 增加 `restoredRunIds` 归档恢复防复活、`DraftItem.textAnswerUpdatedAt` 独立合并、同时间戳 `aiComment`/`rubricScores` 细粒度 tie-breaker 与安全键过滤；`progressSanitize.ts` 拒绝客观题携带主观 `gradingStatus` 并清理空 `reviewNote`；`storage.ts` 增加 IDB 修订号确认、重置代次过滤、大小写无关同步目标比对与 legacy v1 清理；`githubSync.ts` 在 `RemotePlaintextError` 携带 `sha`/`summary` 并防 TOCTOU、拒绝未知未来信封与空 200 响应；`useCloudSync.ts` 互斥保护 `rotatePassphrase` 与超限链式重调度；`crypto.ts`/`backupFile.ts` 强化解码前 `salt`/`iv` 与体积校验；`aiGradeImport.ts` 改为线性 O(n) 栈扫描；`exportNotes.ts` 转义 `<`/`>`，`QuestionStem`/`ExplanationText` 校验相对图片路径。
+- **业务判分、PWA 与 UI/A11y**：`scoring.ts` 钳制 `manualScoreOverride`、要点半分向下取整至 0.5 并消除 `-0`；`stats.ts` 精确匹配 120 分 `case_3_3` 模考并排除 `pending` 待评分母；`sw.js` 加强 `hadExistingShellCache`/图片 MIME/循环 FIFO 裁剪与 `WeakMap` 缓冲；拆分 `historyArchiveFormat`/`historyDiagnostics`/`mediaCacheStatus` 使主包由 `293.92 kB` 降至 `290.58 kB`（gzip `92.78 kB`）；补齐 44px 粗指针热区、`1200px` 三栏案例断点、`--input-border`、双常驻 `aria-live`、`useFocusTrap` 懒回焦、`useHorizontalSwipe` 边缘防冲突、快捷键隔离与 `@media (hover: hover)` 收敛。
+- **题库、CI 与文档回归**：修复 `extract-fire-case.py` 否定词守卫与单位边界（更新 33 条要点关键词），补充 12 题旧规 `verification_pending` 提示，修正 `Q903291`/`Q903394`/`Q903509`/`Q903555`（`XF/T 1463`）/`Q903578`（`1#`/`2#` OCR）/`Q903649` 错字与全库 `㎡`→`m²`、`°C`→`℃`、`m2`→`m²`、引号与混配括号（`fire_technical: 07d07772dc69`、`fire_comprehensive: 7e7b8a7bfcbc`、`fire_case: ca9d5e3ef9f2`）；加固 `deploy.yml`/`auto-version.yml`/`e2e-https-server.mjs`/`write-files-atomically.mjs`/`bump-version.mjs` 与 `.nvmrc`（`22.14.0`）；消除全部 `waitForTimeout` 并新增 `auditFixes3.test.ts`（14 用例）。`data:check`、`version:check`、`format:check`、`lint`、`typecheck`、`test:coverage`（33 文件 / 307 用例，84.42%/75.1%/87.95%/88.18%）、`build` 与 Playwright 双端全量 E2E（Chromium 26/26 + WebKit 26/26 = 52/52）全部通过。注：ESLint v10 升级（`F-52`）因共享 `node_modules` 锁定 `eslint@9.39.5`（0 漏洞）暂保留，待上游执行 `npm install -D eslint@^10 @eslint/js@^10`。
+
 ### 2026-12-06 17:43（UTC+8） · 全站 UI 布局精修、桌面侧栏可发现性与 CSS 模块化治理（P1–P3）
 
 - **首页与记录页视觉统一**：[HomeView.tsx](../src/components/HomeView.tsx) 与 [home.css](../src/styles/home.css) 将三科切换器改造为动态 `--subject-cols` 单行三列短名展示，扁平化 `.paperCard`、补齐 `.bankHeaderCard` 垂直 `gap`、统一 `.kpToolbar`/`.kpList` 立体卡片材质并修正 `.kpMetaChip.adaptive.due` 琥珀色语义；[settings.css](../src/styles/settings.css) 与 [responsive.css](../src/styles/responsive.css) 同步移除学习记录页 `.summaryTile.accent` 的蓝色边框与渐变底色，保持第 3 张（蓝字）与第 4 张（绿字）仅数字着色、卡片统一白底及减少透明回退一致，并更新 [sync-storage-sw.spec.ts](../e2e/sync-storage-sw.spec.ts) 对应样式断言。

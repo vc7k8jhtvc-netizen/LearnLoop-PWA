@@ -157,13 +157,16 @@ export async function openHeroPracticePrefs(page: Page) {
   const panel = page.locator('#hero-practice-prefs')
   if (await panel.isVisible()) return
 
-  const overviewToggle = page.locator('.heroOverviewToggle')
-  if ((await overviewToggle.isVisible()) && (await overviewToggle.getAttribute('aria-expanded')) !== 'true') {
-    await overviewToggle.click()
-    await expect(overviewToggle).toHaveAttribute('aria-expanded', 'true')
+  const prefsTrigger = page.locator('button.heroPrefsTrigger')
+  if (!(await prefsTrigger.isVisible())) {
+    const overviewToggle = page.locator('.heroOverviewToggle')
+    if ((await overviewToggle.isVisible()) && (await overviewToggle.getAttribute('aria-expanded')) !== 'true') {
+      await overviewToggle.click()
+      await expect(overviewToggle).toHaveAttribute('aria-expanded', 'true')
+    }
   }
 
-  await page.locator('button.heroPrefsTrigger').click()
+  await prefsTrigger.click()
   await expect(panel).toBeVisible()
 }
 

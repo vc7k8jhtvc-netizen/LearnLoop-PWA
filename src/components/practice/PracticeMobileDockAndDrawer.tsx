@@ -2,7 +2,7 @@ import { useRef } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { ChevronLeftIcon, ChevronRightIcon, GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { usePracticeContext } from './PracticeContext'
-import { QuestionGridPanel } from './QuestionGridPanel'
+import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
  * Mobile bottom dock (< 960px) paired with the accessible question grid drawer
@@ -29,6 +29,14 @@ export function PracticeMobileDockAndDrawer() {
     onCopyDockSettledReview,
   } = usePracticeContext()
   const currentQuestionId = currentQuestion.id
+  const gridCounts = computeQuestionGridCounts({
+    questions,
+    currentQuestionId,
+    noteDraft,
+    activeRun,
+    settledByQid,
+  })
+  const wrongFilterUnavailable = Boolean(!isSettled && activeRun?.mode === 'exam' && gridCounts.wrong === 0)
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
@@ -79,7 +87,7 @@ export function PracticeMobileDockAndDrawer() {
               查看摘要
             </button>
           ) : (
-            <button type="button" className="btn primary" onClick={onCopyDockSettledReview}>
+            <button type="button" className="btn ai" onClick={onCopyDockSettledReview}>
               <SparklesIcon size={15} />
               <span>AI 复盘</span>
             </button>
@@ -115,22 +123,32 @@ export function PracticeMobileDockAndDrawer() {
             <div className="pillTabs" style={{ marginBottom: 14 }} role="group" aria-label="筛选题号">
               {(
                 [
-                  ['all', '全部'],
-                  ['wrong', '错题'],
-                  ['flagged', '存疑'],
-                  ['notes', '笔记'],
+                  ['all', '全部', 0],
+                  ['wrong', '错题', gridCounts.wrong],
+                  ['flagged', '存疑', gridCounts.flagged],
+                  ['notes', '笔记', gridCounts.notes],
                 ] as const
-              ).map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={gridFilter === k}
-                  className={`pillTab${gridFilter === k ? ' active' : ''}`}
-                  onClick={() => onChangeGridFilter(k)}
-                >
-                  {lbl}
-                </button>
-              ))}
+              ).map(([k, lbl, count]) => {
+                const disabled = k === 'wrong' && wrongFilterUnavailable
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    disabled={disabled}
+                    title={disabled ? '交卷后可筛选错题' : count > 0 ? `${lbl}（${count} 题）` : undefined}
+                    aria-pressed={gridFilter === k}
+                    className={`pillTab${gridFilter === k ? ' active' : ''}`}
+                    onClick={() => onChangeGridFilter(k)}
+                  >
+                    <span>{lbl}</span>
+                    {count > 0 && (
+                      <em className="gridFilterCount" aria-hidden="true">
+                        {count}
+                      </em>
+                    )}
+                  </button>
+                )
+              })}
             </div>
             <div className="drawerBody">
               <QuestionGridPanel

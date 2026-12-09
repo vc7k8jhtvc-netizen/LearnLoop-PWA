@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 98c6f49a0018`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 14cc096b10f2`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；15 条已对照现行规范复核的 `verification_pending` 提示；`sha: c3b82d89e63f`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、365 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 28 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（56 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、366 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 28 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（56 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-09 15:20（UTC+8） · UI 精进与断点/交互打磨（P0–P2）
+
+- **P0 断点与核心入口**：[home.css](../src/styles/home.css) 为 `768–959px` 平板端 `.scopeSegmentBar` 补齐 `top: calc(78px + var(--safe-top))` 防顶栏重叠并改为实体不透明底色；[LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 与 [KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 将移动端「出题设置」与「规范表抽背」移出折叠区直达首屏，同步更新 [helpers.ts](../e2e/helpers.ts) 与 [home-navigation.spec.ts](../e2e/home-navigation.spec.ts)。
+- **P1 工作台与信息密度**：[practice.css](../src/styles/practice.css) 收紧 `<=560px` 刷题顶栏并提升焦点 `scroll-margin-top`；[KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 为章节手风琴补齐已选徽标、错题高亮与进度条；[QuestionGridPanel.tsx](../src/components/practice/QuestionGridPanel.tsx)、[PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 与 [PracticeMobileDockAndDrawer.tsx](../src/components/practice/PracticeMobileDockAndDrawer.tsx) 新增答题卡筛选实时计数、模考未结算禁用空错题筛选及统一移动端 AI 复盘按钮样式；[table-drill.css](../src/styles/table-drill.css) 压缩窄屏抽背抽屉头部。
+- **P2 骨架屏、样式卫生与 Token 化**：[base.css](../src/styles/base.css)、[HomeView.tsx](../src/components/HomeView.tsx)、[LectureDrawer.tsx](../src/components/LectureDrawer.tsx) 与 [TableDrillDrawer.tsx](../src/components/TableDrillDrawer.tsx) 替换纯文本加载态为无障碍轻量骨架屏（零 `opacity` 动画）；[responsive.css](../src/styles/responsive.css) 合并重复 `420px` 媒体查询并清理失效规则；[tokens.css](../src/styles/tokens.css) 与各样式表收口剩余硬编码色值。
+- **守护与全量验证**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增全量 P0–P2 守卫；`format:check`、`lint`、`typecheck`、`npm test`（41 文件 / 366 用例）、`build` 及 Playwright 双端全量 E2E（Chromium 28/28 + WebKit 28/28 = 56/56，0 axe 违规）全绿。
 
 ### 2026-12-09 14:03（UTC+8） · Liquid Glass 收口为悬浮界面材质
 
@@ -120,12 +127,6 @@
 - **《消防安全案例分析》离线讲义包与真题映射**：新增 [extract-fire-case-lectures.py](../scripts/extract-fire-case-lectures.py)，由 2026 教材精讲班 PDF 抽取生成 `public/data/fire_case_lectures.json`（`lectureSha: 2a3ef8cc29ba`，62 讲 `901`–`962`、279 张结构化矩形表格、96 道可折叠答案随堂例题）；重映射 `public/data/fire_case.json`（`sha: 2ea9e53185ad`）全部 247 题的考点归属与 `lectureRef`（含 63 处原题 `verbatim` 双向关联与 13 个纯讲义考点），全三科现已全部支持讲义直达、讲义检索与规范表数字挖空抽背。
 - **ESLint v10 升级与工程文档收敛**：将 `eslint` / `@eslint/js` 升级至 v10（关闭审计遗留项 `F-52`），修复 `sw.js`、`bump-version.mjs`、`write-files-atomically.mjs`、`useSubjectPacks.ts`、`crypto.ts`、`githubSync.ts`、`gunzip.ts`、`search.ts`、`storage.ts` 共 12 处 `no-useless-assignment` / `preserve-caught-error` 发现；同步更新 `README.md`、7 项单测/E2E 回归（[case-analysis.spec.ts](../e2e/case-analysis.spec.ts) 等），并将本日志架构决策由 16 条精简为 10 条（修正 `schemaVersion: 1 | 2` 口径）且移除 5 条历史自动升版样板条目。
 - **验证**：`data:check`、`version:check`、`format:check`、`lint`（ESLint v10 0 误报）、`typecheck`、`npm audit`（0 漏洞）、`test:coverage`（33 文件 / 308 用例）与 `build` 全绿。
-
-### 2026-12-06 12:15（UTC+8） · 全库多维只读审计修复（P1–P3 共 72 项，F-01–F-72）
-
-- **安全、持久化与云同步**：CRDT `merge.ts` 增加 `restoredRunIds` 归档恢复防复活、`DraftItem.textAnswerUpdatedAt` 独立合并、同时间戳 `aiComment`/`rubricScores` 细粒度 tie-breaker 与安全键过滤；`progressSanitize.ts` 拒绝客观题携带主观 `gradingStatus` 并清理空 `reviewNote`；`storage.ts` 增加 IDB 修订号确认、重置代次过滤、大小写无关同步目标比对与 legacy v1 清理；`githubSync.ts` 在 `RemotePlaintextError` 携带 `sha`/`summary` 并防 TOCTOU、拒绝未知未来信封与空 200 响应；`useCloudSync.ts` 互斥保护 `rotatePassphrase` 与超限链式重调度；`crypto.ts`/`backupFile.ts` 强化解码前 `salt`/`iv` 与体积校验；`aiGradeImport.ts` 改为线性 O(n) 栈扫描；`exportNotes.ts` 转义 `<`/`>`，`QuestionStem`/`ExplanationText` 校验相对图片路径。
-- **业务判分、PWA 与 UI/A11y**：`scoring.ts` 钳制 `manualScoreOverride`、要点半分向下取整至 0.5 并消除 `-0`；`stats.ts` 精确匹配 120 分 `case_3_3` 模考并排除 `pending` 待评分母；`sw.js` 加强 `hadExistingShellCache`/图片 MIME/循环 FIFO 裁剪与 `WeakMap` 缓冲；拆分 `historyArchiveFormat`/`historyDiagnostics`/`mediaCacheStatus` 使主包由 `293.92 kB` 降至 `290.58 kB`（gzip `92.78 kB`）；补齐 44px 粗指针热区、`1200px` 三栏案例断点、`--input-border`、双常驻 `aria-live`、`useFocusTrap` 懒回焦、`useHorizontalSwipe` 边缘防冲突、快捷键隔离与 `@media (hover: hover)` 收敛。
-- **题库、CI 与文档回归**：修复 `extract-fire-case.py` 否定词守卫与单位边界（更新 33 条要点关键词），补充 12 题旧规 `verification_pending` 提示，修正 `Q903291`/`Q903394`/`Q903509`/`Q903555`（`XF/T 1463`）/`Q903578`（`1#`/`2#` OCR）/`Q903649` 错字与全库 `㎡`→`m²`、`°C`→`℃`、`m2`→`m²`、引号与混配括号（`fire_technical: 07d07772dc69`、`fire_comprehensive: 7e7b8a7bfcbc`、`fire_case: ca9d5e3ef9f2`）；加固 `deploy.yml`/`auto-version.yml`/`e2e-https-server.mjs`/`write-files-atomically.mjs`/`bump-version.mjs` 与 `.nvmrc`（`22.14.0`）；消除全部 `waitForTimeout` 并新增 `auditFixes3.test.ts`（14 用例）。`data:check`、`version:check`、`format:check`、`lint`、`typecheck`、`test:coverage`（33 文件 / 307 用例，84.42%/75.1%/87.95%/88.18%）、`build` 与 Playwright 双端全量 E2E（Chromium 26/26 + WebKit 26/26 = 52/52）全部通过。注：ESLint v10 升级（`F-52`）因共享 `node_modules` 锁定 `eslint@9.39.5`（0 漏洞）暂保留，待上游执行 `npm install -D eslint@^10 @eslint/js@^10`。
 
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 

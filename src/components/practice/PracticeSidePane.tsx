@@ -1,7 +1,7 @@
 import { GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import { usePracticeContext } from './PracticeContext'
-import { QuestionGridPanel } from './QuestionGridPanel'
+import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
  * Desktop split-screen sidebar (>= 960px) housing the question grid, note &
@@ -27,6 +27,14 @@ export function PracticeSidePane() {
     onCopySingleReview,
   } = usePracticeContext()
   const currentQuestionId = currentQuestion.id
+  const gridCounts = computeQuestionGridCounts({
+    questions,
+    currentQuestionId,
+    noteDraft,
+    activeRun,
+    settledByQid,
+  })
+  const wrongFilterUnavailable = Boolean(activeRun && activeRun.mode === 'exam' && gridCounts.wrong === 0)
   return (
     <aside className="sidePane" aria-label="题卡与笔记栏">
       {isSidePaneOverlay && (
@@ -54,22 +62,32 @@ export function PracticeSidePane() {
           <div className="modeSegment compact" role="group" aria-label="筛选答题卡题号">
             {(
               [
-                ['all', '全'],
-                ['wrong', '错'],
-                ['flagged', '疑'],
-                ['notes', '记'],
+                ['all', '全', 0],
+                ['wrong', '错', gridCounts.wrong],
+                ['flagged', '疑', gridCounts.flagged],
+                ['notes', '记', gridCounts.notes],
               ] as const
-            ).map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={gridFilter === k}
-                className={gridFilter === k ? 'active' : ''}
-                onClick={() => onChangeGridFilter(k)}
-              >
-                {lbl}
-              </button>
-            ))}
+            ).map(([k, lbl, count]) => {
+              const disabled = k === 'wrong' && wrongFilterUnavailable
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  disabled={disabled}
+                  title={disabled ? '交卷后可筛选错题' : count > 0 ? `${lbl}（${count} 题）` : undefined}
+                  aria-pressed={gridFilter === k}
+                  className={gridFilter === k ? 'active' : ''}
+                  onClick={() => onChangeGridFilter(k)}
+                >
+                  <span>{lbl}</span>
+                  {count > 0 && (
+                    <em className="gridFilterCount" aria-hidden="true">
+                      {count}
+                    </em>
+                  )}
+                </button>
+              )
+            })}
           </div>
         </div>
         <div className="sidePaneGridScroll">

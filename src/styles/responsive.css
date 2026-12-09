@@ -50,7 +50,7 @@
   }
   .heroFocus .btn.primary:hover:not(:disabled) {
     background: var(--solid-ink);
-    color: #063d96;
+    color: var(--hero-btn-ink-hover);
   }
   .heroFocus .btn.soft:hover:not(:disabled) {
     background: rgba(6, 20, 56, 0.4);
@@ -229,26 +229,14 @@
     padding: 6px 4px;
   }
   .subjectSegMeta {
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
   }
   .heroFocusHeadline {
     font-size: 1.48rem;
   }
   .scopeSegBtn {
     gap: 4px;
-    font-size: 0.7rem;
-  }
-  .heroCoverage {
-    width: 92px;
-    height: 92px;
-  }
-  .heroCoverage strong {
-    font-size: 1.2rem;
-  }
-  .heroRingPill {
-    gap: 6px;
-    padding: 2px 7px;
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
   }
 }
 
@@ -362,6 +350,20 @@
 }
 
 @media (max-width: 600px) {
+  .kpSearchRow {
+    flex-wrap: wrap;
+  }
+
+  .kpSearchRow .searchField {
+    flex: 1 1 100%;
+  }
+
+  .kpSearchRow .kpTableDrillBtn {
+    flex: 1 1 auto;
+    min-height: var(--control-h);
+    justify-content: center;
+  }
+
   .kpMobileFilterToggle {
     display: inline-flex;
     align-items: center;
@@ -425,16 +427,6 @@
 
   .kpChapterCategory {
     display: none;
-  }
-}
-
-@media (max-width: 420px) {
-  .scopeSegBtn {
-    font-size: 0.75rem;
-  }
-
-  .subjectSegMeta {
-    font-size: 0.75rem;
   }
 }
 
@@ -513,30 +505,16 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .appShell .topbar,
   .topbar,
-  .topbar .shellToolBtn,
   .bottomTabBar,
-  .desktopNav,
-  .iconToolBtn,
-  .scopeSegmentBar,
-  .modeSegment,
-  .subjectSegment,
-  .heroOverview,
-  .heroPrefsPanel,
   .stickySelectionBar,
-  .actionDialog,
-  .updateBanner,
-  .toast:not(.error):not(.success) {
+  .actionDialog {
     background: var(--surface);
     border-color: var(--line-strong);
   }
 
   .topbar::before,
   .topbar::after,
-  .bottomTabBar::before,
-  .desktopNav::before,
-  .subjectSegment::before,
-  .scopeSegmentBar::before,
-  .heroOverview::before {
+  .bottomTabBar::before {
     display: none;
   }
 
@@ -603,12 +581,8 @@
   .topbar::before,
   .topbar::after,
   .bottomTabBar::before,
-  .desktopNav::before,
-  .subjectSegment::before,
   .subjectSegment::after,
-  .scopeSegmentBar::before,
   .scopeSegmentBar::after,
-  .heroOverview::before,
   .bottomTabSpringPill,
   .desktopNavSpringPill {
     display: none;

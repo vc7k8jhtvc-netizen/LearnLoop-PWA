@@ -2,6 +2,7 @@ import fsSync from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeHeroTelemetry } from '../components/home/LearningHeroCard'
+import { computeQuestionGridCounts } from '../components/practice/QuestionGridPanel'
 
 const ROOT = path.resolve(__dirname, '../..')
 const STYLES_DIR = path.join(ROOT, 'src/styles')
@@ -444,5 +445,114 @@ describe('UI polish and CSS integrity guards', () => {
       const block = cssRule(css, selector)
       expect(block, `${selector} should retain intentional glass`).toMatch(/backdrop-filter\s*:/)
     }
+  })
+
+  it('guards tablet sticky offset, exposed mobile controls, unified AI dock tone, and CSS hygiene', () => {
+    const homeCss = read('src/styles/home.css')
+    const practiceCss = read('src/styles/practice.css')
+    const responsiveCss = read('src/styles/responsive.css')
+    const tableDrillCss = read('src/styles/table-drill.css')
+    const heroTsx = read('src/components/home/LearningHeroCard.tsx')
+    const kpTsx = read('src/components/home/KnowledgePointsTab.tsx')
+    const mobileDockTsx = read('src/components/practice/PracticeMobileDockAndDrawer.tsx')
+
+    // Tablet 768px-959px sticky offset + opaque scope bar
+    expect(cssRule(homeCss, '.scopeSegmentBar')).toContain('background: var(--surface);')
+    expect(homeCss).toMatch(
+      /@media \(min-width: 768px\) and \(max-width: 959px\)[\s\S]*?\.scopeSegmentBar\s*\{[\s\S]*?top: calc\(78px \+ var\(--safe-top\)\)/,
+    )
+
+    // Exposed mobile controls: heroPrefsTrigger outside heroOverviewBody & kpTableDrillBtn before kpAdvancedControls
+    const overviewBodyIdx = heroTsx.indexOf('id="hero-overview-details"')
+    const prefsTriggerIdx = heroTsx.indexOf('className={`heroPrefsTrigger')
+    expect(overviewBodyIdx).toBeGreaterThan(-1)
+    expect(prefsTriggerIdx).toBeGreaterThan(overviewBodyIdx)
+    const betweenOverviewAndPrefs = heroTsx.slice(overviewBodyIdx, prefsTriggerIdx)
+    expect(betweenOverviewAndPrefs).toContain('</div>\n        </div>')
+
+    const tableDrillIdx = kpTsx.indexOf('kpTableDrillBtn')
+    const advancedControlsIdx = kpTsx.indexOf('id="kp-advanced-controls"')
+    expect(tableDrillIdx).toBeGreaterThan(-1)
+    expect(tableDrillIdx).toBeLessThan(advancedControlsIdx)
+
+    // Mobile practiceBar compact scroll margin & unified AI button tone
+    expect(practiceCss).toContain('scroll-margin-top: calc(108px + var(--safe-top))')
+    expect(mobileDockTsx).toContain('className="btn ai" onClick={onCopyDockSettledReview}')
+
+    // Mobile table drill compact header
+    expect(tableDrillCss).toMatch(/@media \(max-width: 767px\)[\s\S]*?\.tableDrillSheet \.lectureChapterSub/)
+
+    // Single @media (max-width: 420px) block in responsive.css
+    const max420Matches = responsiveCss.match(/@media \(max-width: 420px\)/g) ?? []
+    expect(max420Matches).toHaveLength(1)
+
+    // QuestionGridPanel counts helper
+    const counts = computeQuestionGridCounts({
+      questions: [
+        {
+          id: 1,
+          canonicalId: 1,
+          year: '2026',
+          sourceKey: '2026-1',
+          sourceLabel: '2026年真题 第1题',
+          questionNo: 1,
+          type: 'single_choice',
+          stem: 'Q1',
+          options: [],
+          correctOptionIds: ['A'],
+          explanation: '',
+          kpIds: [],
+        },
+        {
+          id: 2,
+          canonicalId: 2,
+          year: '2026',
+          sourceKey: '2026-2',
+          sourceLabel: '2026年真题 第2题',
+          questionNo: 2,
+          type: 'single_choice',
+          stem: 'Q2',
+          options: [],
+          correctOptionIds: ['B'],
+          explanation: '',
+          kpIds: [],
+        },
+      ],
+      currentQuestionId: 1,
+      noteDraft: 'remember this',
+      settledByQid: new Map([
+        [
+          1,
+          {
+            questionId: 1,
+            canonicalId: 1,
+            selected: ['B'],
+            correctOptionIds: ['A'],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+            flagged: true,
+          },
+        ],
+        [
+          2,
+          {
+            questionId: 2,
+            canonicalId: 2,
+            selected: ['B'],
+            correctOptionIds: ['B'],
+            outcome: 'correct',
+            earnedScore: 1,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+            flagged: false,
+          },
+        ],
+      ]),
+    })
+    expect(counts).toEqual({ all: 2, wrong: 1, flagged: 1, notes: 1 })
   })
 })

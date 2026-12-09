@@ -260,7 +260,7 @@
 }
 
 .heroCoverageTip {
-  fill: #0b4db5;
+  fill: var(--hero-ring-fill);
   stroke: var(--solid-ink);
   stroke-width: 2;
 }
@@ -277,11 +277,11 @@
 }
 
 .heroAccuracyGlow.pass {
-  stroke: #6ef2a8;
+  stroke: var(--hero-ring-pass);
 }
 
 .heroAccuracyGlow.warn {
-  stroke: #ffd36a;
+  stroke: var(--hero-ring-warn);
 }
 
 .heroAccuracyFill {
@@ -291,24 +291,24 @@
 }
 
 .heroAccuracyFill.pass {
-  stroke: #6ef2a8;
+  stroke: var(--hero-ring-pass);
 }
 
 .heroAccuracyFill.warn {
-  stroke: #ffd36a;
+  stroke: var(--hero-ring-warn);
 }
 
 .heroAccuracyTip {
-  fill: #0b4db5;
+  fill: var(--hero-ring-fill);
   stroke-width: 1.8;
 }
 
 .heroAccuracyTip.pass {
-  stroke: #6ef2a8;
+  stroke: var(--hero-ring-pass);
 }
 
 .heroAccuracyTip.warn {
-  stroke: #ffd36a;
+  stroke: var(--hero-ring-warn);
 }
 
 .heroCoverage strong {
@@ -357,11 +357,11 @@
 }
 
 .heroRingDot.pass {
-  background: #6ef2a8;
+  background: var(--hero-ring-pass);
 }
 
 .heroRingDot.warn {
-  background: #ffd36a;
+  background: var(--hero-ring-warn);
 }
 
 .heroRingDot.muted {
@@ -384,7 +384,7 @@
 .heroFocus .btn.primary {
   border-color: rgba(255, 255, 255, 0.7);
   background: rgba(255, 255, 255, 0.96);
-  color: #0849b0;
+  color: var(--hero-btn-ink);
   box-shadow:
     0 10px 24px -14px rgba(4, 24, 72, 0.56),
     inset 0 1px 0 var(--solid-ink);
@@ -893,8 +893,15 @@
   margin-bottom: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background: var(--surface-elevated);
+  background: var(--surface);
   box-shadow: var(--shadow-card);
+}
+
+@media (min-width: 768px) and (max-width: 959px) {
+  .scopeSegmentBar {
+    top: calc(78px + var(--safe-top));
+    scroll-margin-top: calc(148px + var(--safe-top));
+  }
 }
 
 .scopeSegmentBar::after {
@@ -1323,11 +1330,42 @@
   overflow-wrap: anywhere;
 }
 
+.kpChapterTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kpChapterSelectedBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .kpChapterStats {
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
+}
+
+.kpChapterWrongText {
+  color: var(--wrong);
+  font-weight: 600;
+}
+
+.kpChapterTrack {
+  width: min(180px, 100%);
+  height: 4px;
+  margin-top: 5px;
 }
 
 .kpChapterChevron {

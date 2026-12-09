@@ -449,7 +449,13 @@ export function LectureDrawer({
 
         <div ref={bodyRef} className="lectureSheetBody">
           {loading ? (
-            <div className="lectureEmptyState">正在加载离线讲义内容…</div>
+            <div className="skeletonCard" role="status" aria-live="polite">
+              <span className="srOnly">正在加载离线讲义内容…</span>
+              <span className="skeletonLine title" aria-hidden="true" />
+              <span className="skeletonLine wide" aria-hidden="true" />
+              <span className="skeletonLine wide" aria-hidden="true" />
+              <span className="skeletonLine mid" aria-hidden="true" />
+            </div>
           ) : error ? (
             <div className="lectureEmptyState error" role="alert">
               <p>{error}</p>

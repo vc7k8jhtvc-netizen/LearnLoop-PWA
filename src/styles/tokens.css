@@ -133,6 +133,15 @@
   --hero-gradient: linear-gradient(132deg, #0849b0 0%, #2b3cb3 46%, #5229ad 100%);
   --hero-glow-a: rgba(126, 233, 255, 0.14);
   --hero-glow-b: rgba(255, 178, 234, 0.1);
+  --hero-btn-ink: #0849b0;
+  --hero-btn-ink-hover: #063d96;
+  --hero-ring-fill: #0b4db5;
+  --hero-ring-pass: #6ef2a8;
+  --hero-ring-warn: #ffd36a;
+  --progress-grad: linear-gradient(90deg, #1b8cff 0%, #5b6cf9 100%);
+  --lecture-header-bg:
+    radial-gradient(circle at 12% -20%, rgba(10, 132, 255, 0.14), transparent 52%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.94) 0%, rgba(236, 244, 255, 0.9) 100%);
   --glass-fill: rgba(255, 255, 255, 0.56);
   --glass-fill-strong: rgba(253, 254, 255, 0.74);
   --glass-fill-soft: rgba(255, 255, 255, 0.36);
@@ -241,6 +250,15 @@
   --hero-gradient: linear-gradient(132deg, #08459e 0%, #263699 48%, #49289c 100%);
   --hero-glow-a: rgba(90, 219, 255, 0.14);
   --hero-glow-b: rgba(255, 143, 226, 0.1);
+  --hero-btn-ink: #0849b0;
+  --hero-btn-ink-hover: #063d96;
+  --hero-ring-fill: #0b4db5;
+  --hero-ring-pass: #6ef2a8;
+  --hero-ring-warn: #ffd36a;
+  --progress-grad: linear-gradient(90deg, #1b8cff 0%, #5b6cf9 100%);
+  --lecture-header-bg:
+    radial-gradient(circle at 12% -20%, rgba(75, 184, 255, 0.24), transparent 50%),
+    linear-gradient(140deg, #151c29 0%, #111827 56%, #17152a 100%);
   --glass-fill: rgba(23, 30, 41, 0.56);
   --glass-fill-strong: rgba(24, 32, 44, 0.76);
   --glass-fill-soft: rgba(23, 30, 41, 0.38);

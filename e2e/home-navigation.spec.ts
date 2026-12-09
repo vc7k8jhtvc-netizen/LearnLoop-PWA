@@ -418,9 +418,10 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     const sortSelect = page.locator('select[aria-label="讲义考点排序方式"]')
     await expect(sortSelect).toHaveValue('order')
     await expect(page.locator('.kpRow').first()).toContainText('第01讲')
-    await page.locator('.modeSegment.compact button').last().focus()
+    await page.getByLabel('搜索讲次或考点关键词').focus()
     await page.keyboard.press('Tab')
     await expect(page.locator('.kpTableDrillBtn')).toBeFocused()
+    await page.locator('.modeSegment.compact button').last().focus()
     await page.keyboard.press('Tab')
     await expect(sortSelect).toBeFocused()
     const sortFocusStyles = await sortSelect.evaluate((el) => {

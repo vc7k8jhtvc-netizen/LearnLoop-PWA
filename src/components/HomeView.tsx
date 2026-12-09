@@ -364,8 +364,11 @@ export function HomeView({
         <div id="home-scope-panel" role="tabpanel" aria-labelledby={`home-scope-tab-${tab}`}>
           <Suspense
             fallback={
-              <div className="emptyState" role="status" aria-live="polite">
-                正在加载当前功能…
+              <div className="skeletonCard" role="status" aria-live="polite">
+                <span className="srOnly">正在加载当前功能…</span>
+                <span className="skeletonLine title" aria-hidden="true" />
+                <span className="skeletonLine wide" aria-hidden="true" />
+                <span className="skeletonLine mid" aria-hidden="true" />
               </div>
             }
           >
@@ -383,8 +386,12 @@ export function HomeView({
                 )}
               </div>
             ) : loadingPack || !pack ? (
-              <div className="emptyState" role="status" aria-live="polite">
-                正在加载本地离线题库…
+              <div className="skeletonCard" role="status" aria-live="polite">
+                <span className="srOnly">正在加载本地离线题库…</span>
+                <span className="skeletonLine title" aria-hidden="true" />
+                <span className="skeletonLine wide" aria-hidden="true" />
+                <span className="skeletonLine mid" aria-hidden="true" />
+                <span className="skeletonLine short" aria-hidden="true" />
               </div>
             ) : tab === 'annual' ? (
               <AnnualPapersTab
@@ -435,8 +442,10 @@ export function HomeView({
             ) : (
               <Suspense
                 fallback={
-                  <div className="emptyState" role="status" aria-live="polite">
-                    正在加载全库检索…
+                  <div className="skeletonCard" role="status" aria-live="polite">
+                    <span className="srOnly">正在加载全库检索…</span>
+                    <span className="skeletonLine title" aria-hidden="true" />
+                    <span className="skeletonLine wide" aria-hidden="true" />
                   </div>
                 }
               >

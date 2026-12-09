@@ -290,7 +290,12 @@ export function TableDrillDrawer({
 
         <div ref={bodyRef} className="tableDrillBody">
           {loading ? (
-            <div className="lectureEmptyState">正在加载 {subject.shortName} 离线讲义规范表…</div>
+            <div className="skeletonCard" role="status" aria-live="polite">
+              <span className="srOnly">正在加载 {subject.shortName} 离线讲义规范表…</span>
+              <span className="skeletonLine title" aria-hidden="true" />
+              <span className="skeletonLine wide" aria-hidden="true" />
+              <span className="skeletonLine mid" aria-hidden="true" />
+            </div>
           ) : error ? (
             <div className="lectureEmptyState error" role="alert">
               <div>{error}</div>

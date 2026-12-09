@@ -366,6 +366,17 @@ export function KnowledgePointsTab({
               </button>
             )}
           </div>
+          {onOpenTableDrill && (
+            <button
+              type="button"
+              className="btn sm soft kpTableDrillBtn"
+              onClick={(e) => onOpenTableDrill(e.currentTarget)}
+            >
+              <GridIcon size={13} />
+              <span>规范表抽背</span>
+              {starredTableCount > 0 && <em className="kpTableStarBadge">★{starredTableCount}</em>}
+            </button>
+          )}
           <button
             type="button"
             className={`kpMobileFilterToggle${
@@ -418,17 +429,6 @@ export function KnowledgePointsTab({
             </div>
 
             <div className="kpControlActions">
-              {onOpenTableDrill && (
-                <button
-                  type="button"
-                  className="btn sm soft kpTableDrillBtn"
-                  onClick={(e) => onOpenTableDrill(e.currentTarget)}
-                >
-                  <GridIcon size={13} />
-                  <span>规范表抽背</span>
-                  {starredTableCount > 0 && <em className="kpTableStarBadge">★{starredTableCount}</em>}
-                </button>
-              )}
               <label className="kpSortSelectWrap">
                 <ArrowUpDownIcon size={13} />
                 <select
@@ -463,6 +463,18 @@ export function KnowledgePointsTab({
               (total, kp) => total + (kpSummaries.get(kp.id)?.unseenCount ?? 0),
               0,
             )
+            const groupWrongCount = group.items.reduce(
+              (total, kp) => total + (kpSummaries.get(kp.id)?.wrongCount ?? 0),
+              0,
+            )
+            const groupSelectedCount = group.items.reduce(
+              (total, kp) => total + (selectedKpIds.includes(kp.id) ? 1 : 0),
+              0,
+            )
+            const groupDonePct =
+              groupQuestionCount > 0
+                ? Math.round(((groupQuestionCount - groupUnseenCount) / groupQuestionCount) * 100)
+                : 0
             const panelId = `kp-chapter-${groupIndex}`
             return (
               <section className="kpChapterSection" key={group.key}>
@@ -475,11 +487,22 @@ export function KnowledgePointsTab({
                 >
                   <span className="kpChapterHeading">
                     {group.category && <span className="kpChapterCategory">{group.category}</span>}
-                    <span className="kpChapterName">{group.label}</span>
+                    <span className="kpChapterTitleRow">
+                      <span className="kpChapterName">{group.label}</span>
+                      {groupSelectedCount > 0 && (
+                        <span className="kpChapterSelectedBadge">已选 {groupSelectedCount}</span>
+                      )}
+                    </span>
                     <span className="kpChapterStats">
                       {group.items.length} 讲 · {groupQuestionCount} 题
                       {groupQuestionCount > 0 ? ` · ${groupUnseenCount} 未做` : ' · 纯讲义'}
+                      {groupWrongCount > 0 && <span className="kpChapterWrongText"> · 错题 {groupWrongCount}</span>}
                     </span>
+                    {groupQuestionCount > 0 && (
+                      <span className="miniTrack kpChapterTrack" aria-hidden="true">
+                        <span className="miniFill" style={{ width: `${groupDonePct}%` }} />
+                      </span>
+                    )}
                   </span>
                   <ChevronDownIcon size={18} className="kpChapterChevron" />
                 </button>

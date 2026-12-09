@@ -294,13 +294,7 @@ export function LearningHeroCard({
           className={`heroOverviewToggle${mobileOverviewOpen ? ' open' : ''}`}
           aria-expanded={mobileOverviewOpen}
           aria-controls="hero-overview-details"
-          onClick={() => {
-            setMobileOverviewOpen((prev) => {
-              const next = !prev
-              if (!next) setPrefsOpen(false)
-              return next
-            })
-          }}
+          onClick={() => setMobileOverviewOpen((prev) => !prev)}
         >
           <span className="heroOverviewToggleLabel">
             <BookOpenIcon size={15} />
@@ -409,19 +403,19 @@ export function LearningHeroCard({
               </div>
             </button>
           </div>
-          <button
-            type="button"
-            className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
-            aria-expanded={prefsOpen}
-            aria-controls="hero-practice-prefs"
-            onClick={() => setPrefsOpen((v) => !v)}
-          >
-            <SettingsIcon size={16} />
-            <span>出题设置</span>
-            <span className="heroPrefsSummary">{prefsSummary}</span>
-            <ChevronDownIcon size={14} className="heroPrefsChevron" />
-          </button>
         </div>
+        <button
+          type="button"
+          className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
+          aria-expanded={prefsOpen}
+          aria-controls="hero-practice-prefs"
+          onClick={() => setPrefsOpen((v) => !v)}
+        >
+          <SettingsIcon size={16} />
+          <span>出题设置</span>
+          <span className="heroPrefsSummary">{prefsSummary}</span>
+          <ChevronDownIcon size={14} className="heroPrefsChevron" />
+        </button>
       </div>
 
       {prefsOpen && (
