@@ -852,7 +852,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
         }
       }
     }
-    expect(noticeCount).toBe(15)
+    expect(noticeCount).toBe(47)
 
     for (const txt of allTexts) {
       expect(txt).not.toContain('"')
@@ -877,7 +877,7 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
     )
     const byId = new Map(pack.questions.map((q) => [q.id, q]))
     const flagged = pack.questions.filter((q) => q.notice)
-    expect(flagged).toHaveLength(15)
+    expect(flagged).toHaveLength(47)
     for (const q of flagged) {
       const notice = q.notice!
       expect(notice.level).toBe('verification_pending')

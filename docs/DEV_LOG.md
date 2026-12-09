@@ -13,7 +13,7 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + ESLint 10 + Vitest 4 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 98c6f49a0018`），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 14cc096b10f2`），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；15 条已对照现行规范复核的 `verification_pending` 提示；`sha: c3b82d89e63f`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
+| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 4e19d9bd7f02`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入与版本脚本；`.github/workflows/`：自动版本与 Pages 发布 |
 | 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、366 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 28 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（56 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
@@ -36,6 +36,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-09 16:17（UTC+8） · 2027 消防规范审计提示回填与题库守卫
+
+- **三科审计提示回填**：按 2027 年备考口径为 `fire_technical`、`fire_comprehensive`、`fire_case` 新增 154 条并修订 2 条 `verification_pending` 提示，覆盖规范废止/替代、条文编号调整、标准属性与认证目录变化、数值加严及少量答案/解析纠错；提示总数增至 190 条。
+- **题库清单与回归守卫**：同步三科 12 位 `sha` 与 `manifest.json` 日期，题干总数/可出题数保持 600、600、247；更新案例提示计数与技术实务提示 ID 断言，防止漏标或误标回退。
+- **验证**：`npm test`（41 文件 / 366 用例）通过，随后 `npm run build`（`data:check`、TypeScript 类型检查、Vite 构建）通过；三科 `eligibleCount` 为 600/600/247，manifest SHA 校验全绿。
 
 ### 2026-12-09 15:20（UTC+8） · UI 精进与断点/交互打磨（P0–P2）
 
@@ -121,12 +127,6 @@
 - **案例真题全量精修（`fire_case.json`，`sha: 442e702b34b6`）**：修订真题答案与解析冲突并对齐全部 3 处 `verbatim` 冲突（`Q910052`=`ABCE`、`Q910144`=`BD`、`Q910102`=`BCD`），补充 `GB 35181-2025`（`Q910050`）使规范复核 `verification_pending` 提示增至 15 条；扩充 `MANUAL_RUBRIC_OVERRIDES` 至 19 题并重写关键词语义提取（消除残缺切片与泛化词）；核验修正 4 张案例附图 alt 文本、36 个案例标题、背景/选项错漏及全库 OCR/单位/标点问题；全部规则沉淀至 [extract-fire-case.py](../scripts/extract-fire-case.py) 并新增 `--polish-existing` 幂等模式。
 - **62 讲讲义精修与映射收口（`fire_case_lectures.json`，`lectureSha: d016515aeb8d`）**：重建 `KP917` 表 2-5-1 标准 15×7 表格，修复 4 张单列表误标表头、`KP930` 键值表、`KP946`/`KP947` 公式与 `KP956`（`Q910102`）例题答案，统一 62 讲标题前缀与单位；补齐 7 题主考点映射激活 `KP914`（纯讲义考点 13→12），全部固化进 [extract-fire-case-lectures.py](../scripts/extract-fire-case-lectures.py)；同步更新 [data.test.ts](../src/__tests__/data.test.ts)、[lectureIntegration.test.ts](../src/__tests__/lectureIntegration.test.ts) 并在 [caseAnalysis.test.ts](../src/__tests__/caseAnalysis.test.ts) 新增全维度精修与讲义表格回归守护。
 - **WebKit A11y 竞态修复与校验**：针对 WebKit CI 中 `LectureDrawer` 讲义加载完成瞬间「下一讲」按钮 `opacity` 过渡未结束引发的 `axe-core` 对比度误报，在 [helpers.ts](../e2e/helpers.ts) 的 `expectNoAxeViolations` 前统一等待有限 CSS 动画/过渡完成，并在 [case-analysis.spec.ts](../e2e/case-analysis.spec.ts) 增补 `opacity: 1` 守卫；`data:check`、`version:check`、`format:check`、`lint`、`typecheck`、`npm test`（33 文件 / 309 用例）与 `npm run build` 全部通过。
-
-### 2026-12-06 14:40（UTC+8） · 《消防安全案例分析》62 讲离线讲义包入库、ESLint v10 升级与日志收敛
-
-- **《消防安全案例分析》离线讲义包与真题映射**：新增 [extract-fire-case-lectures.py](../scripts/extract-fire-case-lectures.py)，由 2026 教材精讲班 PDF 抽取生成 `public/data/fire_case_lectures.json`（`lectureSha: 2a3ef8cc29ba`，62 讲 `901`–`962`、279 张结构化矩形表格、96 道可折叠答案随堂例题）；重映射 `public/data/fire_case.json`（`sha: 2ea9e53185ad`）全部 247 题的考点归属与 `lectureRef`（含 63 处原题 `verbatim` 双向关联与 13 个纯讲义考点），全三科现已全部支持讲义直达、讲义检索与规范表数字挖空抽背。
-- **ESLint v10 升级与工程文档收敛**：将 `eslint` / `@eslint/js` 升级至 v10（关闭审计遗留项 `F-52`），修复 `sw.js`、`bump-version.mjs`、`write-files-atomically.mjs`、`useSubjectPacks.ts`、`crypto.ts`、`githubSync.ts`、`gunzip.ts`、`search.ts`、`storage.ts` 共 12 处 `no-useless-assignment` / `preserve-caught-error` 发现；同步更新 `README.md`、7 项单测/E2E 回归（[case-analysis.spec.ts](../e2e/case-analysis.spec.ts) 等），并将本日志架构决策由 16 条精简为 10 条（修正 `schemaVersion: 1 | 2` 口径）且移除 5 条历史自动升版样板条目。
-- **验证**：`data:check`、`version:check`、`format:check`、`lint`（ESLint v10 0 误报）、`typecheck`、`npm audit`（0 漏洞）、`test:coverage`（33 文件 / 308 用例）与 `build` 全绿。
 
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 
