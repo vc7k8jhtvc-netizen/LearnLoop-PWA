@@ -24,14 +24,10 @@
   align-self: start;
   gap: 4px;
   padding: 7px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background: var(--glass-fill);
-  box-shadow:
-    var(--glass-inner-current),
-    0 10px 26px -22px rgba(22, 50, 88, 0.34);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
 }
 
 .settingsNav button {
@@ -51,12 +47,10 @@
 
 .settingsNav button.active,
 .settingsNav button[aria-current='location'] {
-  border-color: var(--glass-border);
-  background: var(--glass-fill-strong);
+  border-color: var(--brand-border);
+  background: var(--selected-bg);
   color: var(--brand);
-  box-shadow:
-    var(--glass-inner-current),
-    0 6px 18px -14px rgba(19, 52, 94, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .settingsNav button svg {
@@ -166,16 +160,14 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-lg);
   background: var(--surface-soft-subtle);
-  box-shadow: var(--glass-inner-current);
+  box-shadow: var(--shadow-xs);
   text-align: left;
 }
 
 .themeChoiceCard.active {
   border-color: var(--brand-border);
   background: var(--brand-soft);
-  box-shadow:
-    0 0 0 3px var(--focus-ring),
-    var(--glass-inner-current);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .themeSwatch {
@@ -692,7 +684,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-md);
   background: var(--surface-soft-subtle);
-  box-shadow: var(--glass-inner-current);
+  box-shadow: var(--shadow-xs);
   color: var(--ink-secondary);
   text-align: center;
   display: flex;
@@ -733,7 +725,7 @@
 
 @media (hover: hover) {
   .settingsNav button:hover {
-    background: var(--glass-fill-strong);
+    background: var(--surface-hover);
     color: var(--brand);
   }
 

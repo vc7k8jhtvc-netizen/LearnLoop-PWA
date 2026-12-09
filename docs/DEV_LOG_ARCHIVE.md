@@ -6,6 +6,12 @@
 
 ## 迭代记录
 
+### 2026-12-06 17:43（UTC+8） · 全站 UI 布局精修、桌面侧栏可发现性与 CSS 模块化治理（P1–P3）
+
+- **首页与记录页视觉统一**：[HomeView.tsx](../src/components/HomeView.tsx) 与 [home.css](../src/styles/home.css) 将三科切换器改造为动态 `--subject-cols` 单行三列短名展示，扁平化 `.paperCard`、补齐 `.bankHeaderCard` 垂直 `gap`、统一 `.kpToolbar`/`.kpList` 立体卡片材质并修正 `.kpMetaChip.adaptive.due` 琥珀色语义；[settings.css](../src/styles/settings.css) 与 [responsive.css](../src/styles/responsive.css) 同步移除学习记录页 `.summaryTile.accent` 的蓝色边框与渐变底色，保持第 3 张（蓝字）与第 4 张（绿字）仅数字着色、卡片统一白底及减少透明回退一致，并更新 [sync-storage-sw.spec.ts](../e2e/sync-storage-sw.spec.ts) 对应样式断言。
+- **刷题工作台与微交互打磨**：[PracticeView.tsx](../src/components/PracticeView.tsx)、[PracticeHeaderBar.tsx](../src/components/practice/PracticeHeaderBar.tsx) 与 [PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 为桌面端常规练习默认展开「答题卡与笔记」并升级带文字与未读圆点的顶栏切换按钮，在 `960–1199px` 案例分析浮层补齐遮罩、`Esc` 关闭、关闭按钮与 `--shadow-float` 液态玻璃景深；[QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 改为双行题头减负；为弹窗与抽屉补充纯 `transform` 微动效（规避 WebKit `opacity` 对比度竞态）。
+- **样式归位与守护验证**：将原分散在 [responsive.css](../src/styles/responsive.css) 与 [settings.css](../src/styles/settings.css) 的非响应式规则归位至所属样式模块并清理重复边框覆写，实现 CSS 自定义属性与顶层单选择器零未定义/零重复；新增 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts)（9 用例），`format:check`、`lint`、`typecheck`、`npm test`（34 文件 / 318 用例）、`npm run build` 与 `version:check` 全部通过。
+
 ### 2026-12-06 08:25（UTC+8） · 《消防安全案例分析》14 条现行消防规范复核回写
 
 - **规范口径修订与勘误**：回写 `scripts/extract-fire-case.py` 并重抽 `public/data/fire_case.json`（`sha: cd74ed673125`，同步 `manifest.json`）：按 `GB 55037-2022` 修订 `Q910195`（§7.1.10(3)(4) 直通室外地面楼层 `2.00h` 无开口隔墙及各层入口标识）与 `Q910244`（§4.2.2(3) 直接服务于生产、`2.00h` 隔墙、§6.4.3(8) 门不低于乙级并移除过期水印评分要点）；勘误 `Q910197` 第⑥条（依 `GB 50974-2014` §11.0.19 移除“未设置消火栓按钮”计分，重配 5 条要点合计 4.0 分）；修复 `Q910026` 参考答案断行错位与 `Q910175` D 项净高算式（`4.5m×10%`）；将 `MANUAL_RUBRIC_OVERRIDES` 扩至 12 题（总要点维持 421 条），全部 14 条 `MANUAL_NOTICES` 细化精确条文号并标注 `Q910176` 等复核结论（保持 0 题隔离）。

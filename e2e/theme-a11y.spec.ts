@@ -322,6 +322,16 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
     await page.waitForSelector('.settingsNav')
     await page.waitForSelector('#settings-backup')
+    expect(
+      await page.locator('.settingsNav').evaluate((el) => {
+        const style = getComputedStyle(el)
+        return (
+          style.backdropFilter ||
+          (style as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter ||
+          'none'
+        )
+      }),
+    ).toBe('none')
 
     await page.evaluate(() => window.scrollTo(0, 1500))
     await expect

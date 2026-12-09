@@ -6,17 +6,22 @@
   .subjectSegBtn:not(.active):hover,
   .heroStatBox.clickable:hover,
   .heroPrefsTrigger:hover {
-    background: var(--glass-fill);
+    background: var(--surface-hover);
     color: var(--ink);
   }
-  .iconToolBtn:hover,
+  .appShell .topbar .shellToolBtn:hover,
   .topbar .shellToolBtn:hover {
-    background: var(--glass-fill-strong);
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+  .iconToolBtn:not(.shellToolBtn):hover {
+    border-color: var(--line-strong);
+    background: var(--surface-hover);
     color: var(--ink);
   }
   .scopeSegBtn:not(.active):hover {
-    border-color: var(--glass-border);
-    background: var(--glass-fill);
+    border-color: var(--line-strong);
+    background: var(--surface-hover);
   }
   .btn:not(:disabled):not(.primary):not(.ai):not(.danger):not(.dangerGhost):not(.paperSubBtn):not(
       .sidePaneToggleBtn
@@ -25,7 +30,7 @@
     background: var(--surface-hover);
     color: var(--ink);
     box-shadow:
-      var(--glass-inner-current),
+      var(--shadow-xs),
       0 8px 20px -16px rgba(20, 46, 83, 0.36);
   }
   .btn.danger:not(:disabled):hover {
@@ -65,7 +70,7 @@
     color: var(--ink);
   }
   .btn.ghost:not(:disabled):hover {
-    background: var(--glass-fill);
+    background: var(--surface-soft);
     color: var(--ink);
   }
   .extraResumeToggle:hover {
@@ -666,7 +671,7 @@
   .subjectSegment,
   .scopeSegmentBar,
   .heroOverview {
-    border-color: var(--glass-border);
+    border-color: var(--line-strong);
   }
 }
 

@@ -22,7 +22,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  box-shadow: var(--shadow-card);
 }
 
 .summaryTileHead {
@@ -388,7 +388,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -506,7 +506,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 12px;

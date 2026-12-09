@@ -7,7 +7,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
@@ -192,7 +192,7 @@
 
 @media (hover: hover) {
   .paperRow:hover {
-    background: var(--glass-fill);
+    background: var(--surface-hover);
     color: var(--ink);
   }
 

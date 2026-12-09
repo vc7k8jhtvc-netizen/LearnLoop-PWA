@@ -11,13 +11,10 @@
   gap: 4px;
   width: min(100%, 468px);
   padding: 5px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background-color: var(--glass-optical-base);
-  background-image: var(--glass-optical-sheen);
-  box-shadow: var(--glass-optical-shadow);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .subjectSegment::after {
@@ -29,8 +26,8 @@
   z-index: 0;
   width: calc((100% - 10px - (var(--subject-cols, 3) - 1) * 4px) / var(--subject-cols, 3));
   border-radius: var(--radius-lg);
-  background: var(--glass-capsule-bg);
-  box-shadow: var(--glass-capsule-shadow);
+  background: var(--selected-bg);
+  box-shadow: inset 0 0 0 1px var(--brand-border);
   transform: translateX(calc(var(--subject-active, 0) * (100% + 4px)));
   transition: transform 0.44s var(--ease-spring);
   pointer-events: none;
@@ -419,13 +416,10 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  border: 1px solid transparent;
+  border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-hero);
-  background-color: var(--glass-fill-strong);
-  background-image: var(--glass-optical-sheen);
-  box-shadow: var(--glass-optical-shadow);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
 }
 
 .heroOverviewBody {
@@ -693,7 +687,7 @@
 }
 
 .heroPrefsTrigger.open {
-  background: var(--glass-fill);
+  background: var(--surface-soft);
 }
 
 .heroPrefsSummary {
@@ -722,12 +716,10 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 16px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--glass-fill-strong);
-  box-shadow: var(--glass-inner-current), var(--shadow-card);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  backdrop-filter: blur(20px) saturate(145%);
+  background: var(--surface-soft-subtle);
+  box-shadow: var(--shadow-xs);
 }
 
 .heroPrefsPanel[hidden] {
@@ -763,10 +755,10 @@
   gap: 10px;
   min-height: var(--control-h);
   padding: 8px 14px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--glass-fill);
-  box-shadow: var(--glass-inner-current), var(--shadow-xs);
+  background: var(--surface-soft-subtle);
+  box-shadow: var(--shadow-xs);
   color: var(--ink-secondary);
   font-size: 13px;
   font-weight: 600;
@@ -811,15 +803,15 @@
   justify-content: space-between;
   gap: 14px;
   padding: 14px 16px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--glass-fill);
-  box-shadow: var(--glass-inner-current);
+  background: var(--surface-soft);
+  box-shadow: var(--shadow-xs);
 }
 
 .resumeCard.primary {
   border-color: var(--brand-border);
-  background: var(--glass-fill-strong);
+  background: var(--brand-soft);
 }
 
 .resumeInfo {
@@ -899,13 +891,10 @@
   gap: 5px;
   padding: 5px;
   margin-bottom: 16px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background-color: var(--glass-optical-base);
-  background-image: var(--glass-optical-sheen);
-  box-shadow: var(--glass-optical-shadow);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
 }
 
 .scopeSegmentBar::after {
@@ -917,8 +906,8 @@
   z-index: 0;
   width: calc((100% - 10px - 15px) / 4);
   border-radius: var(--radius-md);
-  background: var(--glass-capsule-bg);
-  box-shadow: var(--glass-capsule-shadow);
+  background: var(--selected-bg);
+  box-shadow: inset 0 0 0 1px var(--brand-border);
   transform: translateX(calc(var(--scope-active, 0) * (100% + 5px)));
   transition: transform 0.44s var(--ease-spring);
   pointer-events: none;

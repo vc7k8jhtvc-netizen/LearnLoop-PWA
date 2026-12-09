@@ -115,10 +115,10 @@
 
 .lectureSheetHeader .lectureCloseBtn {
   flex-shrink: 0;
-  border-color: var(--glass-border);
-  background: var(--glass-fill);
+  border-color: var(--line);
+  background: var(--surface-soft-subtle);
   color: var(--ink-secondary);
-  box-shadow: var(--glass-inner-current);
+  box-shadow: var(--shadow-xs);
 }
 
 .lectureSheetHeader :focus-visible {
@@ -664,7 +664,7 @@
 @media (hover: hover) {
   .lectureSheetHeader .lectureCloseBtn:hover {
     border-color: var(--brand-border);
-    background: var(--glass-fill-strong);
+    background: var(--surface-hover);
     color: var(--brand);
   }
 

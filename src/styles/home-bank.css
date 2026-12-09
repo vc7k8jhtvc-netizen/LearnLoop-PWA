@@ -13,7 +13,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -91,10 +91,10 @@
 .bankSubChip {
   min-height: 30px;
   padding: 0 11px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--glass-fill);
-  box-shadow: var(--glass-inner-current);
+  background: var(--surface-soft-subtle);
+  box-shadow: var(--shadow-xs);
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 600;
@@ -237,7 +237,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-xl);
   background: var(--surface-elevated);
-  box-shadow: var(--shadow-card), var(--glass-inner-current);
+  box-shadow: var(--shadow-card);
 }
 
 .bankHeaderCard .settingsActions {

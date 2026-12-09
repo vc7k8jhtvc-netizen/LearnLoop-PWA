@@ -7,6 +7,11 @@ const ROOT = path.resolve(__dirname, '../..')
 const STYLES_DIR = path.join(ROOT, 'src/styles')
 const read = (rel: string) => fsSync.readFileSync(path.join(ROOT, rel), 'utf8')
 
+function cssRule(css: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return css.match(new RegExp(`${escaped}\\s*\\{[^}]*\\}`))?.[0] ?? ''
+}
+
 function extractTopLevelSelectors(css: string): string[] {
   const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '')
   let depth = 0
@@ -366,5 +371,78 @@ describe('UI polish and CSS integrity guards', () => {
 
     expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.bottomTabSpringPill/)
     expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.scopeSegmentBar::after/)
+  })
+
+  it('limits Liquid Glass to floating navigation, sheets, and overlays', () => {
+    const baseCss = read('src/styles/base.css')
+    const historyCss = read('src/styles/history.css')
+    const homeCss = read('src/styles/home.css')
+    const homeAnnualCss = read('src/styles/home-annual.css')
+    const settingsCss = read('src/styles/settings.css')
+    const practiceCss = read('src/styles/practice.css')
+    const practiceCaseCss = read('src/styles/practice-case.css')
+    const sharedCss = read('src/styles/shared-content.css')
+    const lectureCss = read('src/styles/lecture.css')
+    const homeBankCss = read('src/styles/home-bank.css')
+
+    const solidRules: Array<[string, string]> = [
+      [baseCss, '.sectionCard'],
+      [baseCss, '.desktopNav'],
+      [baseCss, '.topbar .shellToolBtn'],
+      [baseCss, '.btn'],
+      [baseCss, '.pillTab'],
+      [baseCss, '.modeSegment'],
+      [baseCss, '.chip'],
+      [historyCss, '.summaryTile'],
+      [historyCss, '.historyCard'],
+      [historyCss, '.diagCard'],
+      [homeCss, '.subjectSegment'],
+      [homeCss, '.heroOverview'],
+      [homeCss, '.heroPrefsPanel'],
+      [homeCss, '.scopeSegmentBar'],
+      [homeCss, '.extraResumeToggle'],
+      [homeCss, '.resumeCard'],
+      [homeAnnualCss, '.paperListCard'],
+      [settingsCss, '.settingsNav'],
+      [settingsCss, '.themeChoiceCard'],
+      [settingsCss, '.fontScaleCard'],
+      [practiceCss, '.practiceBackBtn'],
+      [practiceCss, '.questionCard'],
+      [practiceCss, '.optBtn'],
+      [practiceCss, '.sideCard'],
+      [practiceCaseCss, '.practiceWorkspace.withCasePane.withSidePane .sidePane'],
+      [sharedCss, '.lecturePageBadge'],
+      [sharedCss, '.updateBanner'],
+      [sharedCss, '.toast'],
+      [sharedCss, '.emptyState'],
+      [lectureCss, '.lectureSheetHeader .lectureCloseBtn'],
+      [homeBankCss, '.bankItem'],
+      [homeBankCss, '.bankHeaderCard'],
+      [homeBankCss, '.bankSubChip'],
+    ]
+
+    for (const [css, selector] of solidRules) {
+      const block = cssRule(css, selector)
+      expect(block, `${selector} should be a solid surface`).toBeTruthy()
+      expect(block, `${selector} must not blur page content`).not.toMatch(/backdrop-filter\s*:/)
+      expect(block, `${selector} must not use Liquid Glass tokens`).not.toMatch(/--glass-/)
+    }
+
+    const floatingGlassRules: Array<[string, string]> = [
+      [baseCss, '.topbar'],
+      [baseCss, '.bottomTabBar'],
+      [baseCss, '.actionDialogBackdrop'],
+      [baseCss, '.actionDialog'],
+      [homeCss, '.stickySelectionBar'],
+      [practiceCss, '.practiceBar'],
+      [practiceCss, '.mobileDock'],
+      [lectureCss, '.lectureOverlay'],
+      [sharedCss, '.lightbox'],
+    ]
+
+    for (const [css, selector] of floatingGlassRules) {
+      const block = cssRule(css, selector)
+      expect(block, `${selector} should retain intentional glass`).toMatch(/backdrop-filter\s*:/)
+    }
   })
 })

@@ -84,13 +84,13 @@
   min-width: var(--control-h);
   min-height: var(--control-h);
   padding: 0 10px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: var(--glass-fill);
+  background: var(--surface-soft-subtle);
   color: var(--ink-secondary);
   font-size: 0.875rem;
   font-weight: 600;
-  box-shadow: var(--glass-inner-current);
+  box-shadow: var(--shadow-xs);
 }
 
 .practiceBarTitle {
@@ -390,7 +390,7 @@
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface);
-  box-shadow: var(--glass-shadow-current), var(--glass-inner-current);
+  box-shadow: var(--shadow-card);
 }
 
 .qMetaRow {
@@ -488,7 +488,7 @@
   border-radius: var(--radius-lg);
   background: var(--surface-soft-subtle);
   color: var(--ink);
-  box-shadow: var(--glass-inner-current);
+  box-shadow: var(--shadow-xs);
   text-align: left;
   user-select: none;
   -webkit-user-select: none;
@@ -1804,12 +1804,10 @@
   }
 
   .sideCard {
-    border: 1px solid var(--glass-border);
+    border: 1px solid var(--surface-card-border);
     border-radius: var(--radius-xl);
-    background: var(--glass-fill-strong);
-    box-shadow: var(--glass-inner-current), var(--shadow-card);
-    -webkit-backdrop-filter: blur(18px) saturate(145%);
-    backdrop-filter: blur(18px) saturate(145%);
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
   }
 
   .sideCardHead {
@@ -1950,7 +1948,7 @@
 
   .practiceBackBtn:hover,
   .practiceBarRight .sidePaneToggleBtn:not(.active):hover {
-    background: var(--glass-fill-strong);
+    background: var(--surface-hover);
     color: var(--ink);
   }
 
