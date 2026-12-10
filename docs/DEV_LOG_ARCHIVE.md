@@ -6,6 +6,12 @@
 
 ## 迭代记录
 
+### 2026-12-06 17:07（UTC+8） · Playwright E2E 并发加速与 `axe-core` 去重
+
+- **并发化与冷启动隔离**：[playwright.config.ts](../playwright.config.ts) 开启 `fullyParallel: true`、CI `workers: 2` 与 `45_000` 默认超时，并将 [home-navigation.spec.ts](../e2e/home-navigation.spec.ts) 冷启动请求计数用例迁移至独立随机端口 HTTPS 服务消除跨 worker 竞争。
+- **`axe-core` 唯一视觉状态去重**：保留全部 27 条 E2E 用例与每类页面、弹窗及明暗主题无障碍审计，移除重复全页扫描后单端总扫描由 40 次（代码 39 处）收敛至 27 次（双端 80→54 次；同步调整 [practice-lecture.spec.ts](../e2e/practice-lecture.spec.ts)、[case-analysis.spec.ts](../e2e/case-analysis.spec.ts) 与 [sync-storage-sw.spec.ts](../e2e/sync-storage-sw.spec.ts)）。
+- **验证**：`format:check`、`lint`、`typecheck`、`npm test`（33 文件 / 309 用例）、`npm run build` 与 `version:check` 全部通过。
+
 ### 2026-12-06 16:40（UTC+8） · 《消防安全案例分析》题库与 62 讲讲义全量精修（P0–P3）
 
 - **案例真题全量精修（`fire_case.json`，`sha: 442e702b34b6`）**：修订真题答案与解析冲突并对齐全部 3 处 `verbatim` 冲突（`Q910052`=`ABCE`、`Q910144`=`BD`、`Q910102`=`BCD`），补充 `GB 35181-2025`（`Q910050`）使规范复核 `verification_pending` 提示增至 15 条；扩充 `MANUAL_RUBRIC_OVERRIDES` 至 19 题并重写关键词语义提取（消除残缺切片与泛化词）；核验修正 4 张案例附图 alt 文本、36 个案例标题、背景/选项错漏及全库 OCR/单位/标点问题；全部规则沉淀至 [extract-fire-case.py](../scripts/extract-fire-case.py) 并新增 `--polish-existing` 幂等模式。

@@ -1,0 +1,89 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+
+const MIB = 1024 * 1024
+const KIB = 1024
+const DIST_DIR = path.resolve(process.argv[2] ?? 'dist')
+
+// Budgets intentionally keep modest headroom over the current release so a
+// content or dependency regression is visible before it becomes a device issue.
+const BUDGETS = Object.freeze({
+  initialGzipBytes: 100 * KIB,
+  dataRawBytes: 8.5 * MIB,
+  mediaRawBytes: 2.5 * MIB,
+  offlineRawBytes: 11 * MIB,
+  distRawBytes: 12 * MIB,
+})
+
+function walk(dir) {
+  if (!fs.existsSync(dir)) throw new Error(`Performance check requires a built dist directory: ${dir}`)
+  const files = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name)
+    if (entry.isDirectory()) files.push(...walk(fullPath))
+    else if (entry.isFile()) files.push(fullPath)
+  }
+  return files
+}
+
+function relative(file) {
+  return path.relative(DIST_DIR, file).split(path.sep).join('/')
+}
+
+function bytes(files) {
+  return files.reduce((total, file) => total + fs.statSync(file).size, 0)
+}
+
+function gzipBytes(files) {
+  return files.reduce((total, file) => total + zlib.gzipSync(fs.readFileSync(file), { level: 9 }).length, 0)
+}
+
+function formatBytes(value) {
+  return value >= MIB ? `${(value / MIB).toFixed(2)} MiB` : `${(value / KIB).toFixed(1)} KiB`
+}
+
+function assertWithinBudget(label, actual, budget) {
+  if (actual > budget) {
+    throw new Error(`[perf] ${label} exceeded budget: ${formatBytes(actual)} > ${formatBytes(budget)}`)
+  }
+}
+
+const files = walk(DIST_DIR)
+const indexPath = path.join(DIST_DIR, 'index.html')
+const indexHtml = fs.readFileSync(indexPath, 'utf8')
+const entryAssets = Array.from(
+  new Set(
+    Array.from(indexHtml.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g), (match) =>
+      path.resolve(DIST_DIR, match[1].replace(/^\.\//, '')),
+    ),
+  ),
+)
+const dataFiles = files.filter((file) => relative(file).startsWith('data/') && /\.json$/.test(relative(file)))
+const mediaFiles = files.filter((file) => relative(file).startsWith('data/images/'))
+
+if (!fs.existsSync(indexPath)) throw new Error('[perf] dist/index.html is missing')
+if (entryAssets.length === 0) throw new Error('[perf] no entry JS/CSS assets were found in dist/assets')
+if (dataFiles.length === 0) throw new Error('[perf] no built JSON data packs were found in dist/data')
+if (mediaFiles.length === 0) throw new Error('[perf] no built offline media assets were found in dist/data/images')
+
+const initialGzip = gzipBytes([indexPath, ...entryAssets])
+const dataRaw = bytes(dataFiles)
+const mediaRaw = bytes(mediaFiles)
+const offlineRaw = dataRaw + mediaRaw
+const distRaw = bytes(files)
+
+const checks = [
+  ['initial app shell gzip', initialGzip, BUDGETS.initialGzipBytes],
+  ['JSON data packs', dataRaw, BUDGETS.dataRawBytes],
+  ['offline media', mediaRaw, BUDGETS.mediaRawBytes],
+  ['offline cache payload', offlineRaw, BUDGETS.offlineRawBytes],
+  ['dist total raw', distRaw, BUDGETS.distRawBytes],
+]
+
+for (const [label, actual, budget] of checks) assertWithinBudget(label, actual, budget)
+
+for (const [label, actual, budget] of checks) {
+  console.log(`[perf] ${label}: ${formatBytes(actual)} / ${formatBytes(budget)}`)
+}
+console.log(`[perf] ${files.length} built files checked successfully`)

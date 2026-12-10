@@ -20,7 +20,7 @@
 - **一键复制 AI 复盘**：交卷或核对后，一键复制结构化 Markdown（含历史错题次数、存疑状态、你的作答与理由、参考答案解析、关联讲义及同类专项下钻），可自由粘贴到任意 AI（ChatGPT / Claude / Gemini / DeepSeek）。
 - **端到端加密多端同步与安全隔离**：
   - 进度、收藏、笔记与复盘模板在上传前通过 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM** 客户端加密，再写入 GitHub `sync` 分支（或自定义私有仓库）；较大载荷自动启用 `v2` Gzip 压缩，且默认拒绝未加密远端数据的自动合并。
-  - GitHub PAT 与加密口令**仅保存于本机 IndexedDB**，不写入 `localStorage`，也不会随备份导出；页面启用严格 CSP 与 `no-referrer` 策略，同时支持本地 JSON 备份的导入导出。
+  - GitHub PAT 与加密口令**仅保存于本机 IndexedDB**，不写入 `localStorage`，也不会随备份导出；但 IndexedDB 不是硬件安全区，同源脚本、恶意扩展或本机 Profile 泄露仍可能读取凭证。页面启用严格 CSP 与 `no-referrer` 策略，同时支持本地 JSON 备份的导入导出。详见 [安全模型与已知边界](docs/SECURITY.md)。
 
 ## 浏览器支持
 
@@ -42,7 +42,7 @@ npm test
 if ($LASTEXITCODE -eq 0) { npm run build }
 ```
 
-其中 `npm run build` 会依次执行题库与 manifest 校验、TypeScript 类型检查和 Vite 生产构建。按需可补充运行：
+其中 `npm run build` 会依次执行题库与 manifest 校验、TypeScript 类型检查、Vite 生产构建和离线体积预算检查。按需可补充运行：
 
 ```bash
 npm run lint
@@ -50,6 +50,7 @@ npm run format:check
 npm run test:coverage
 npm audit --omit=dev
 npm run data:check
+npm run perf:check
 ```
 
 修改 `public/data/*.json` 后运行 `npm run data:sync`，并复核生成的 `manifest.json` 数量、年份与 SHA-256。Chromium 与 WebKit + axe-core 的全量 E2E 回归（按领域拆分为 `e2e/*.spec.ts`）默认由 GitHub Actions CI 并行矩阵执行；仅在 CI 失败排查或明确需要时，本地定向运行 `npm run test:e2e -- <用例文件>` 或 `npm run test:e2e:webkit`。
@@ -57,3 +58,4 @@ npm run data:check
 ## 文档
 
 - [开发日志](docs/DEV_LOG.md)：当前基线、关键架构决策、迭代记录与后续待办。
+- [安全模型与已知边界](docs/SECURITY.md)：本地凭证、IndexedDB、CSP、备份和 GitHub 同步的威胁模型与残余风险。
