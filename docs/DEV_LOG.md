@@ -37,6 +37,12 @@
 
 ## 迭代记录
 
+### 2026-12-10 16:42（UTC+8） · 学习记录汇总卡与仪表入场动效
+
+- **汇总卡与仪表入场**：[history.css](../src/styles/history.css) 先以 48ms 间隔让四张汇总卡轻抬出现；[HistorySummaryDashboard.tsx](../src/components/history/HistorySummaryDashboard.tsx) 随后同步绘制两条得分弧线、端点与读数，达标状态和统计说明跟随当前进度更新。
+- **无障碍与性能回归**：系统开启减少动态效果时保留完整静态数据；无新依赖、额外路由资源或 SVG 自动循环。
+- **验证**：`npm test`（41 文件、372 项）、`npm run build`（题库检查、TypeScript、Vite 和性能预算）及 Prettier 格式检查通过。
+
 ### 2026-12-10 14:10（UTC+8） · 同步输入限流、媒体完整性与嵌入防护
 
 - **同步响应限流**：GitHub API 响应改为带字节上限的流式读取，超限时取消响应流；补充超限中止回归测试。
@@ -121,20 +127,7 @@
 - **全量图片 WebP 压缩与规范表收藏云同步（P1-3 / P1-4）**：将 80 张 `.jpg` 题图与案例附图统一转为 `.webp`（`3,909,512 -> 2,006,782` 字节，**-48.7%** / `1.91 MB`），同步 [extract-fire-case.py](../scripts/extract-fire-case.py)、三科题库 JSON 与 [manifest.json](../public/data/manifest.json)（`98c6f49a0018` / `14cc096b10f2` / `c3b82d89e63f`）；在 [merge.ts](../src/lib/merge.ts) 与 [progressSanitize.ts](../src/lib/progressSanitize.ts) 将 `starredTables` 纳入 CRDT LWW 合并与清云保护，并由 `LocalSettings.starredTableIds` 一次性迁移。
 - **模块拆分、零容忍 Lint 与扩展覆盖率验证（P2-1 / P2-2）**：按职责拆分 [storage.ts](../src/lib/storage.ts)（1,374→816 行，导出至 `storageSettings`/`storageBroadcast`/`storageCloudClear`）与 [useProgressActions.ts](../src/hooks/useProgressActions.ts)（1,249→48 行，下沉至 `hooks/progress/`）；ESLint 启用 `no-explicit-any: error`、`reportUnusedDisableDirectives: true` 与 `--max-warnings 0`；覆盖率范围扩至 `src/lib/**/*.ts` 与 `src/hooks/**/*.ts` 并新增零依赖 `miniDom` 组件/Hook 行为测试（[componentsAndHooks.test.ts](../src/__tests__/componentsAndHooks.test.ts)），全量 `test:coverage`（36 文件 / 344 用例，`83.09% / 73.13% / 86.48% / 86.86%`）、`data:check`、`version:check`、`lint`、`typecheck` 与 `build` 通过。
 
-### 2026-12-06 23:08（UTC+8） · 光学液态玻璃（Enhanced Liquid Glass）全端升级
-
-- **光学玻璃材质与指针高光**：在 [tokens.css](../src/styles/tokens.css)、[base.css](../src/styles/base.css)、[home.css](../src/styles/home.css) 与 [practice.css](../src/styles/practice.css) 引入增强光学校准通透度、曲面纵向镜面带、`135°` 光学倒角高光缘（`mask-composite: exclude`）及 [AppShellChrome.tsx](../src/components/AppShellChrome.tsx) / [PracticeHeaderBar.tsx](../src/components/practice/PracticeHeaderBar.tsx) 鼠标指针高光联动，阅读卡片继续保持高遮罩实体表面以满足 WCAG AA 对比度。
-- **弹性液态滑动胶囊与无障碍回退**：为 [AppShellChrome.tsx](../src/components/AppShellChrome.tsx)（桌面横/竖栏、底部 TabBar 按压缩放）与 [HomeView.tsx](../src/components/HomeView.tsx)（科目与学习方式段控 `::after` 胶囊）统一装配 `--ease-spring` 弹簧滑动胶囊；[responsive.css](../src/styles/responsive.css) 完整适配悬停隔离、`prefers-reduced-transparency` / `prefers-contrast` / `prefers-reduced-motion` 及 `@supports not` 降级回退。
-- **守护校验与构建**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增第 13 项光学液态玻璃守护（零重复选择器与零未定义变量）；`format:check`、`lint`、`typecheck`、`version:check`、`test:coverage`（35 文件 / 326 用例，84.52%/75.19%/87.98%/88.26%）与 `build` 全部通过。
-
-### 2026-12-06 20:14（UTC+8） · 首页学习工作台升级为同心双环 + 侧边可视化微仪表（方案 A）
-
-- **双环英雄卡与微仪表升级**：[LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 新增纯函数 `computeHeroTelemetry` 并在左侧渐变主卡搭载「外环题库覆盖 + 内环最近正确率 + 12 刻度表圈 + 图例胶囊」同心双活动环及草稿胶囊进度条；右侧液态玻璃面板升级为全库正误构成条、带 60% 及格标线的正确率进度条与错题占比/已清零状态条。
-- **样式与验证**：[home.css](../src/styles/home.css) 与 [responsive.css](../src/styles/responsive.css) 同步适配移动窄屏与减少透明/动态偏好；[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增 2 项守卫（12 用例），`format:check`、`lint`、`typecheck`、`version:check`、`test:coverage`（35 文件 / 325 用例，覆盖率 84.52%/75.19%/87.98%/88.26%）与 `build` 全部通过。
-
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
-
----
 
 ## 已知边界与后续待办
 

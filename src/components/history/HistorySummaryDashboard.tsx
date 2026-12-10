@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { HistorySummaryMetrics } from '../../lib/historyDiagnostics'
 import { BookOpenIcon, FileTextIcon, TargetIcon, TrendingUpIcon } from '../Icons'
 
@@ -12,6 +13,9 @@ const GAUGE_R = 52
 const GAUGE_START_DEG = 160
 const GAUGE_SWEEP_DEG = 220
 const GAUGE_SCALE_PCTS = [0, 20, 40, 60, 80, 100] as const
+const GAUGE_SWEEP_DELAY_MS = 480
+const GAUGE_SWEEP_DURATION_MS = 900
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 function polarPoint(cx: number, cy: number, r: number, deg: number): { x: number; y: number } {
   const rad = (deg * Math.PI) / 180
@@ -25,12 +29,96 @@ const ARC_START = polarPoint(GAUGE_CX, GAUGE_CY, GAUGE_R, GAUGE_START_DEG)
 const ARC_END = polarPoint(GAUGE_CX, GAUGE_CY, GAUGE_R, GAUGE_START_DEG + GAUGE_SWEEP_DEG)
 const ARC_PATH = `M ${ARC_START.x} ${ARC_START.y} A ${GAUGE_R} ${GAUGE_R} 0 1 1 ${ARC_END.x} ${ARC_END.y}`
 
+function getInitialGaugePct(targetPct: number, hasValue: boolean): number {
+  if (!hasValue) return 0
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return targetPct
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches ? targetPct : 0
+}
+
+function useGaugeProgress(targetPct: number, hasValue: boolean): number {
+  const [displayPct, setDisplayPct] = useState(() => getInitialGaugePct(targetPct, hasValue))
+  const displayPctRef = useRef(displayPct)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      displayPctRef.current = targetPct
+      setDisplayPct(targetPct)
+      return
+    }
+
+    const reducedMotion = window.matchMedia(REDUCED_MOTION_QUERY)
+    let delayId: number | undefined
+    let frameId: number | undefined
+
+    const finish = () => {
+      displayPctRef.current = targetPct
+      setDisplayPct(targetPct)
+    }
+
+    const start = () => {
+      delayId = window.setTimeout(() => {
+        delayId = undefined
+
+        if (reducedMotion.matches || !hasValue) {
+          finish()
+          return
+        }
+
+        const startPct = displayPctRef.current
+        let startTime: number | undefined
+
+        const step = (now: number) => {
+          startTime ??= now
+          const progress = Math.min((now - startTime) / GAUGE_SWEEP_DURATION_MS, 1)
+          const easedProgress = 1 - (1 - progress) ** 3
+          const nextPct = progress === 1 ? targetPct : startPct + (targetPct - startPct) * easedProgress
+          displayPctRef.current = nextPct
+          setDisplayPct(nextPct)
+
+          if (progress < 1) frameId = window.requestAnimationFrame(step)
+          else frameId = undefined
+        }
+
+        frameId = window.requestAnimationFrame(step)
+      }, GAUGE_SWEEP_DELAY_MS)
+    }
+
+    const handleMotionChange = (event: MediaQueryListEvent | MediaQueryList) => {
+      if (!event.matches) return
+      if (delayId !== undefined) window.clearTimeout(delayId)
+      if (frameId !== undefined) window.cancelAnimationFrame(frameId)
+      finish()
+    }
+
+    if (!hasValue || reducedMotion.matches || displayPctRef.current === targetPct) finish()
+    else start()
+
+    if (typeof reducedMotion.addEventListener === 'function') {
+      reducedMotion.addEventListener('change', handleMotionChange)
+    } else {
+      reducedMotion.addListener(handleMotionChange)
+    }
+
+    return () => {
+      if (delayId !== undefined) window.clearTimeout(delayId)
+      if (frameId !== undefined) window.cancelAnimationFrame(frameId)
+      if (typeof reducedMotion.removeEventListener === 'function') {
+        reducedMotion.removeEventListener('change', handleMotionChange)
+      } else {
+        reducedMotion.removeListener(handleMotionChange)
+      }
+    }
+  }, [hasValue, targetPct])
+
+  return displayPct
+}
+
 interface RadialArcGaugeProps {
   pct: number
   hasValue: boolean
   tone: 'brand' | 'pass'
   markerPct?: number
-  children: JSX.Element | JSX.Element[]
+  children: (displayPct: number) => JSX.Element | JSX.Element[]
 }
 
 function RadialArcGauge({ pct, hasValue, tone, markerPct, children }: RadialArcGaugeProps) {
@@ -89,13 +177,19 @@ function RadialArcGauge({ pct, hasValue, tone, markerPct, children }: RadialArcG
         {hasValue && <circle cx={tip.x} cy={tip.y} r="3.4" className={`summaryGaugeTip ${tone}`} />}
       </svg>
 
-      <div className="summaryGaugeReadout">{children}</div>
+      <div className="summaryGaugeReadout">{children(clampedPct)}</div>
     </div>
   )
 }
 
 export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProps) {
   const sparkSlots = [0, 1, 2, 3, 4, 5, 6, 7] as const
+  const scoreGaugePct = useGaugeProgress(summary.avgPct, summary.hasGradedScore)
+  const passGaugePct = useGaugeProgress(summary.passRatePct ?? 0, summary.gradedRunCount > 0)
+  const displayedPassedCount =
+    summary.passRatePct !== null && summary.passRatePct > 0
+      ? Math.round((summary.passedCount * passGaugePct) / summary.passRatePct)
+      : summary.passedCount
 
   const outcomeSegments = [
     { key: 'correct', count: summary.correctItems, label: '对' },
@@ -215,7 +309,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
           </span>
           {!summary.hasGradedScore ? (
             <span className="summaryTileBadge">待评分</span>
-          ) : summary.avgPct >= 60 ? (
+          ) : scoreGaugePct >= 60 ? (
             <span className="summaryTileBadge pass">已达标</span>
           ) : (
             <span className="summaryTileBadge warn">冲刺中</span>
@@ -223,18 +317,24 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
         </div>
 
         <div className="summaryTileVisual gauge">
-          <RadialArcGauge pct={summary.avgPct} hasValue={summary.hasGradedScore} tone="brand" markerPct={60}>
-            <strong className="summaryTileValue">{summary.hasGradedScore ? `${summary.avgPct}%` : '—'}</strong>
-            <span className="summaryGaugeSub">60% 达标线</span>
+          <RadialArcGauge pct={scoreGaugePct} hasValue={summary.hasGradedScore} tone="brand" markerPct={60}>
+            {(displayPct) => (
+              <>
+                <strong className="summaryTileValue">
+                  {summary.hasGradedScore ? `${Math.round(displayPct)}%` : '—'}
+                </strong>
+                <span className="summaryGaugeSub">60% 达标线</span>
+              </>
+            )}
           </RadialArcGauge>
         </div>
 
         <div className="summaryTileFoot">
           {!summary.hasGradedScore
             ? '完成评分后生成得分仪表'
-            : summary.avgPct >= 60
-              ? `高于及格线 +${summary.avgPct - 60}%`
-              : `距 60% 及格线差 ${60 - summary.avgPct}%`}
+            : scoreGaugePct >= 60
+              ? `高于及格线 +${Math.round(scoreGaugePct - 60)}%`
+              : `距 60% 及格线差 ${Math.ceil(60 - scoreGaugePct)}%`}
         </div>
       </div>
 
@@ -244,31 +344,35 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
           <span className="summaryTileLabel">
             <TargetIcon size={16} /> 得分率达到 60%
           </span>
-          {summary.passRatePct !== null ? (
-            <span className={`summaryTileBadge${summary.passRatePct >= 60 ? ' pass' : ' brand'}`}>
-              达标 {summary.passRatePct}%
-            </span>
-          ) : (
-            <span className="summaryTileBadge">0 轮</span>
-          )}
+          <span
+            className={`summaryTileBadge${
+              summary.passRatePct !== null ? (passGaugePct >= 60 ? ' pass' : ' brand') : ''
+            }`}
+          >
+            {summary.passRatePct !== null ? `达标 ${Math.round(passGaugePct)}%` : '0 轮'}
+          </span>
         </div>
 
         <div className="summaryTileVisual gauge">
-          <RadialArcGauge pct={summary.passRatePct ?? 0} hasValue={summary.gradedRunCount > 0} tone="pass">
-            <strong className="summaryTileValue">
-              {summary.passedCount}
-              <small> 次</small>
-            </strong>
-            <span className="summaryGaugeSub">
-              {summary.gradedRunCount > 0 ? `共 ${summary.gradedRunCount} 轮已评` : '待评分'}
-            </span>
+          <RadialArcGauge pct={passGaugePct} hasValue={summary.gradedRunCount > 0} tone="pass">
+            {() => (
+              <>
+                <strong className="summaryTileValue">
+                  {displayedPassedCount}
+                  <small> 次</small>
+                </strong>
+                <span className="summaryGaugeSub">
+                  {summary.gradedRunCount > 0 ? `共 ${summary.gradedRunCount} 轮已评` : '待评分'}
+                </span>
+              </>
+            )}
           </RadialArcGauge>
         </div>
 
         <div className="summaryTileFoot">
           {summary.gradedRunCount === 0
             ? '完成评分后统计达标率'
-            : `达标率 ${summary.passRatePct}%（${summary.passedCount}/${summary.gradedRunCount} 轮）`}
+            : `达标率 ${Math.round(passGaugePct)}%（${displayedPassedCount}/${summary.gradedRunCount} 轮）`}
         </div>
       </div>
     </section>

@@ -6,6 +6,19 @@
 
 ## 迭代记录
 
+### 2026-12-06 23:08（UTC+8） · 光学液态玻璃（Enhanced Liquid Glass）全端升级
+
+- **光学玻璃材质与指针高光**：在 [tokens.css](../src/styles/tokens.css)、[base.css](../src/styles/base.css)、[home.css](../src/styles/home.css) 与 [practice.css](../src/styles/practice.css) 引入增强光学校准通透度、曲面纵向镜面带、`135°` 光学倒角高光缘（`mask-composite: exclude`）及 [AppShellChrome.tsx](../src/components/AppShellChrome.tsx) / [PracticeHeaderBar.tsx](../src/components/practice/PracticeHeaderBar.tsx) 鼠标指针高光联动，阅读卡片继续保持高遮罩实体表面以满足 WCAG AA 对比度。
+- **弹性液态滑动胶囊与无障碍回退**：为 [AppShellChrome.tsx](../src/components/AppShellChrome.tsx)（桌面横/竖栏、底部 TabBar 按压缩放）与 [HomeView.tsx](../src/components/HomeView.tsx)（科目与学习方式段控 `::after` 胶囊）统一装配 `--ease-spring` 弹簧滑动胶囊；[responsive.css](../src/styles/responsive.css) 完整适配悬停隔离、`prefers-reduced-transparency` / `prefers-contrast` / `prefers-reduced-motion` 及 `@supports not` 降级回退。
+- **守护校验与构建**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增第 13 项光学液态玻璃守护（零重复选择器与零未定义变量）；`format:check`、`lint`、`typecheck`、`version:check`、`test:coverage`（35 文件 / 326 用例，84.52%/75.19%/87.98%/88.26%）与 `build` 全部通过。
+
+### 2026-12-06 20:14（UTC+8） · 首页学习工作台升级为同心双环 + 侧边可视化微仪表（方案 A）
+
+- **双环英雄卡与微仪表升级**：[LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 新增纯函数 `computeHeroTelemetry` 并在左侧渐变主卡搭载「外环题库覆盖 + 内环最近正确率 + 12 刻度表圈 + 图例胶囊」同心双活动环及草稿胶囊进度条；右侧液态玻璃面板升级为全库正误构成条、带 60% 及格标线的正确率进度条与错题占比/已清零状态条。
+- **样式与验证**：[home.css](../src/styles/home.css) 与 [responsive.css](../src/styles/responsive.css) 同步适配移动窄屏与减少透明/动态偏好；[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增 2 项守卫（12 用例），`format:check`、`lint`、`typecheck`、`version:check`、`test:coverage`（35 文件 / 325 用例，覆盖率 84.52%/75.19%/87.98%/88.26%）与 `build` 全部通过。
+
+---
+
 ### 2026-12-06 19:50（UTC+8） · 学习记录顶部统计卡升级为可视化仪表盘
 
 - **汇总指标与可视化仪表**：在 [historyDiagnostics.ts](../src/lib/historyDiagnostics.ts) 新增纯聚合函数 `buildHistorySummary`，并在 [HistorySummaryDashboard.tsx](../src/components/history/HistorySummaryDashboard.tsx) 替换原有纯数字卡：完成练习配备 8 轮节奏柱状条 + 60% 参考线、累计作答配备四色堆叠构成条、综合得分率与 60% 达标次数配备 220° 弧形刻度仪表盘（带 60% 及格标线与柔光弧轨），统一保持四卡同材质底色；[HistoryDiagnosticsPanel.tsx](../src/components/history/HistoryDiagnosticsPanel.tsx) 为得分率走势曲线补齐柔和品牌蓝面积渐变。

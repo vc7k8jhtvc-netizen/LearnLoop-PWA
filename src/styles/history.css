@@ -25,6 +25,36 @@
   box-shadow: var(--shadow-card);
 }
 
+@media screen and (prefers-reduced-motion: no-preference) {
+  .historySummaryGrid > .summaryTile {
+    animation: historySummaryTileEnter 330ms var(--ease-out) backwards;
+  }
+
+  .historySummaryGrid > .summaryTile:nth-child(2) {
+    animation-delay: 48ms;
+  }
+
+  .historySummaryGrid > .summaryTile:nth-child(3) {
+    animation-delay: 96ms;
+  }
+
+  .historySummaryGrid > .summaryTile:nth-child(4) {
+    animation-delay: 144ms;
+  }
+
+  @keyframes historySummaryTileEnter {
+    from {
+      opacity: 0.22;
+      transform: translateY(8px);
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
 .summaryTileHead {
   display: flex;
   align-items: center;
@@ -239,7 +269,6 @@
   fill: none;
   stroke-width: 8.5;
   stroke-linecap: round;
-  transition: stroke-dasharray 0.36s var(--ease-out);
 }
 
 .summaryGaugeFill.brand {
