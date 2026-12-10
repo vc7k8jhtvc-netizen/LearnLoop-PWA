@@ -6,6 +6,11 @@
 
 ## 迭代记录
 
+### 2026-12-06 19:50（UTC+8） · 学习记录顶部统计卡升级为可视化仪表盘
+
+- **汇总指标与可视化仪表**：在 [historyDiagnostics.ts](../src/lib/historyDiagnostics.ts) 新增纯聚合函数 `buildHistorySummary`，并在 [HistorySummaryDashboard.tsx](../src/components/history/HistorySummaryDashboard.tsx) 替换原有纯数字卡：完成练习配备 8 轮节奏柱状条 + 60% 参考线、累计作答配备四色堆叠构成条、综合得分率与 60% 达标次数配备 220° 弧形刻度仪表盘（带 60% 及格标线与柔光弧轨），统一保持四卡同材质底色；[HistoryDiagnosticsPanel.tsx](../src/components/history/HistoryDiagnosticsPanel.tsx) 为得分率走势曲线补齐柔和品牌蓝面积渐变。
+- **响应式与单测守护**：[settings.css](../src/styles/settings.css)（`>=1080px` 四列、`1080px` 以下 2×2）与 [responsive.css](../src/styles/responsive.css) 适配小屏间距与减少透明/动态回退；新增 [historySummary.test.ts](../src/__tests__/historySummary.test.ts)（4 用例）及 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts)（新增第 10 项守卫），`format:check`、`lint`、`typecheck`、`version:check`、`test:coverage`（35 文件 / 323 用例，覆盖率 84.52%/75.19%/87.98%/88.26%）与 `build` 全部通过。
+
 ### 2026-12-06 17:07（UTC+8） · Playwright E2E 并发加速与 `axe-core` 去重
 
 - **并发化与冷启动隔离**：[playwright.config.ts](../playwright.config.ts) 开启 `fullyParallel: true`、CI `workers: 2` 与 `45_000` 默认超时，并将 [home-navigation.spec.ts](../e2e/home-navigation.spec.ts) 冷启动请求计数用例迁移至独立随机端口 HTTPS 服务消除跨 worker 竞争。

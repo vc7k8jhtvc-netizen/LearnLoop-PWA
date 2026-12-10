@@ -5,6 +5,8 @@ import { cleanupDevServiceWorker } from './lib/devServiceWorkerCleanup'
 import './styles/app.css'
 
 async function bootstrap() {
+  if (window.self !== window.top) return
+
   const reloading = await cleanupDevServiceWorker({
     enabled: import.meta.env.DEV,
     serviceWorker: typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null,

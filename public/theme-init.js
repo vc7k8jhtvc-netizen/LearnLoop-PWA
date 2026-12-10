@@ -1,4 +1,13 @@
 ;(function () {
+  var isFramed = window.self !== window.top
+  if (isFramed) {
+    document.documentElement.dataset.framed = 'true'
+    try {
+      window.top.location = window.location.href
+    } catch (navigationError) {}
+    return
+  }
+
   var pref = 'light'
   try {
     var explicit = localStorage.getItem('learnloop:theme')

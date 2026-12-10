@@ -4,9 +4,18 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
-import { collectManifestDataAssets, computeAppShellBuildStamp, normalizeTextLineEndings } from '../../vite.config'
+import {
+  collectManifestDataAssets,
+  computeAppShellBuildStamp,
+  computeMediaHashes,
+  normalizeTextLineEndings,
+} from '../../vite.config'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
+
+function shortSha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 12)
+}
 
 function createMockSwHarness(
   fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>,
@@ -15,6 +24,7 @@ function createMockSwHarness(
     dataStamp?: string
     mediaStamp?: string
     mediaAssets?: string[]
+    mediaHashes?: Record<string, string>
     buildAssets?: string[]
     shellHashes?: Record<string, string>
     sharedCacheStore?: Map<string, Map<string, Response>>
@@ -39,6 +49,7 @@ function createMockSwHarness(
     .replace(/__MEDIA_STAMP__/g, mediaStamp)
     .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./data/fire_technical.json']))
     .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
+    .replace(/\/\*__MEDIA_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.mediaHashes ?? {}))
     .replace(/\/\*__SHELL_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.shellHashes ?? {}))
     .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, JSON.stringify(opts?.buildAssets ?? ['./assets/index.js']))
 
@@ -228,6 +239,7 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toContain('k !== CACHE_NAME')
     expect(swText).toContain('k !== DATA_CACHE_NAME')
     expect(swText).toContain('__DATA_STAMP__')
+    expect(swText).toContain('MEDIA_HASHES')
     expect(swText).toContain('res.status !== 200')
     expect(swText).toContain('content-type')
     expect(swText).toContain('/application\\/(?:[^;]+\\+)?json/i')
@@ -438,17 +450,24 @@ describe('service worker and CSP security configuration', () => {
   })
 
   it('does not cache 206 partial or opaque responses and supports EVICT_DATA_CACHE messages', async () => {
-    const harness = createMockSwHarness(async (req) => {
-      if (req.url.includes('/data/images/partial.webp')) {
-        return new Response('partial', { status: 206 })
-      }
-      if (req.url.includes('/assets/opaque.js')) {
-        const res = new Response('opaque', { status: 200 })
-        Object.defineProperty(res, 'type', { value: 'opaque', configurable: true })
-        return res
-      }
-      return new Response('{}', { status: 200 })
-    })
+    const harness = createMockSwHarness(
+      async (req) => {
+        if (req.url.includes('/data/images/partial.webp')) {
+          return new Response('partial', { status: 206 })
+        }
+        if (req.url.includes('/assets/opaque.js')) {
+          const res = new Response('opaque', { status: 200 })
+          Object.defineProperty(res, 'type', { value: 'opaque', configurable: true })
+          return res
+        }
+        return new Response('{}', { status: 200 })
+      },
+      {
+        mediaStamp: 'partial-media',
+        mediaAssets: ['./data/images/partial.webp'],
+        mediaHashes: { './data/images/partial.webp': shortSha256('partial') },
+      },
+    )
 
     await harness.dispatchLifecycle('install')
     await harness.dispatchLifecycle('activate')
@@ -456,7 +475,7 @@ describe('service worker and CSP security configuration', () => {
     const partialUrl = `${harness.baseHref}data/images/partial.webp`
     const partialRes = await harness.dispatchFetch({ url: partialUrl })
     expect(partialRes?.status).toBe(206)
-    expect(harness.cacheStore.get('learnloop-pwa-media-v1')?.has(partialUrl)).toBe(false)
+    expect(harness.cacheStore.get('learnloop-pwa-media-partial-media')?.has(partialUrl)).toBe(false)
 
     const opaqueUrl = `${harness.baseHref}assets/opaque.js`
     const opaqueRes = await harness.dispatchFetch({ url: opaqueUrl })
@@ -511,6 +530,23 @@ describe('service worker and CSP security configuration', () => {
     }
   })
 
+  it('computes a per-file media integrity map from built image bytes', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-media-hash-test-'))
+    try {
+      const mediaDir = path.join(tmpRoot, 'data', 'images')
+      fs.mkdirSync(mediaDir, { recursive: true })
+      const bytes = Buffer.from([0, 1, 17, 127, 255])
+      fs.writeFileSync(path.join(mediaDir, 'sample.webp'), bytes)
+
+      expect(computeMediaHashes(tmpRoot, ['./data/images/sample.webp'])).toEqual({
+        './data/images/sample.webp': createHash('sha256').update(bytes).digest('hex').slice(0, 12),
+      })
+      expect(() => computeMediaHashes(tmpRoot, ['./data/images/missing.webp'])).toThrow(/Media asset missing/)
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  })
+
   it('enforces strict CSP without inline scripts and configures light/dark theme-color in index.html', () => {
     const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf-8')
     expect(html).toContain('http-equiv="Content-Security-Policy"')
@@ -521,7 +557,13 @@ describe('service worker and CSP security configuration', () => {
     expect(html).toContain('<meta name="theme-color" content="#eef4fc" />')
     expect(html).toContain('<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070a10" />')
     expect(html).toContain('<script vite-ignore src="./theme-init.js"></script>')
+    expect(html).toContain('id="frame-blocker"')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)
+
+    const themeInit = fs.readFileSync(path.join(ROOT_DIR, 'public/theme-init.js'), 'utf-8')
+    const main = fs.readFileSync(path.join(ROOT_DIR, 'src/main.tsx'), 'utf-8')
+    expect(themeInit).toContain('window.self !== window.top')
+    expect(main).toContain('if (window.self !== window.top) return')
   })
 
   it('rejects upgrades with a missing data pack and keeps the previous offline caches', async () => {
@@ -627,12 +669,14 @@ describe('service worker and CSP security configuration', () => {
     let failNetwork = false
     let fetchCount = 0
     const sharedStore = new Map<string, Map<string, Response>>()
+    const imageAsset = './data/images/fire_technical/q1.webp'
+    const mediaHashes = { [imageAsset]: shortSha256(imageBody) }
 
     const fetcher = async (req: Request) => {
       if (req.url.includes('/data/images/')) {
         fetchCount += 1
         if (failNetwork) throw new Error('Offline')
-        return new Response(imageBody, { status: 200 })
+        return new Response(imageBody, { status: 200, headers: { 'Content-Type': 'image/webp' } })
       }
       if (req.url.endsWith('/data/manifest.json') || req.url.endsWith('/data/fire_technical.json')) {
         return new Response('{}', { status: 200 })
@@ -643,6 +687,9 @@ describe('service worker and CSP security configuration', () => {
     const v1 = createMockSwHarness(fetcher, {
       buildStamp: 'b1',
       dataStamp: 'd1',
+      mediaStamp: 'm1',
+      mediaAssets: [imageAsset],
+      mediaHashes,
       sharedCacheStore: sharedStore,
     })
     await v1.dispatchLifecycle('install')
@@ -655,7 +702,7 @@ describe('service worker and CSP security configuration', () => {
     const res1 = await v1.dispatchFetch({ url: imgUrl })
     expect(await res1?.text()).toBe('webp-v1')
     expect(fetchCount).toBe(1)
-    expect(sharedStore.get('learnloop-pwa-media-v1')?.has(imgUrl)).toBe(true)
+    expect(sharedStore.get('learnloop-pwa-media-m1')?.has(imgUrl)).toBe(true)
 
     // Second fetch hits cache without network request
     imageBody = 'webp-v2'
@@ -667,23 +714,27 @@ describe('service worker and CSP security configuration', () => {
     const v2 = createMockSwHarness(fetcher, {
       buildStamp: 'b1',
       dataStamp: 'd2',
+      mediaStamp: 'm1',
+      mediaAssets: [imageAsset],
+      mediaHashes,
       sharedCacheStore: sharedStore,
     })
     await v2.dispatchLifecycle('install')
     await v2.dispatchLifecycle('activate')
     expect(sharedStore.has('learnloop-pwa-data-d1')).toBe(false)
-    expect(sharedStore.get('learnloop-pwa-media-v1')?.has(imgUrl)).toBe(true)
+    expect(sharedStore.get('learnloop-pwa-media-m1')?.has(imgUrl)).toBe(true)
 
-    // cache: 'reload' refreshes cached image
+    // A reload with changed bytes is rejected and cannot replace the pinned image.
+    imageBody = 'webp-v2'
     const resReload = await v2.dispatchFetch({ url: imgUrl, cache: 'reload' })
-    expect(await resReload?.text()).toBe('webp-v2')
+    expect(resReload?.status).toBe(503)
     expect(fetchCount).toBe(2)
 
-    // Offline hit returns cached image; offline miss returns 503
+    // The validated cache entry remains available after the rejected reload.
     failNetwork = true
     const offlineHit = await v2.dispatchFetch({ url: imgUrl })
     expect(offlineHit?.status).toBe(200)
-    expect(await offlineHit?.text()).toBe('webp-v2')
+    expect(await offlineHit?.text()).toBe('webp-v1')
 
     const offlineMiss = await v2.dispatchFetch({ url: missImgUrl })
     expect(offlineMiss?.status).toBe(503)
@@ -692,16 +743,18 @@ describe('service worker and CSP security configuration', () => {
   it('defers automatic full-media precache on cellular/mobile first visits but supports an explicit user request', async () => {
     let imageFetchCount = 0
     const mediaAsset = './data/images/fire_technical/q1.webp'
+    const mediaHashes = { [mediaAsset]: shortSha256('image') }
     const fetcher = async (req: Request) => {
       if (req.url.includes('/data/images/')) {
         imageFetchCount += 1
-        return new Response('image', { status: 200 })
+        return new Response('image', { status: 200, headers: { 'Content-Type': 'image/webp' } })
       }
       return new Response('{}', { status: 200 })
     }
 
     const harness = createMockSwHarness(fetcher, {
       mediaAssets: [mediaAsset],
+      mediaHashes,
       navigator: {
         userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
         connection: { type: 'cellular', effectiveType: '4g', saveData: false },
@@ -802,6 +855,7 @@ describe('service worker and CSP security configuration', () => {
       { length: 8 },
       (_, index) => './data/images/fire_technical/precache-' + index + '.webp',
     )
+    const mediaHashes = Object.fromEntries(mediaAssets.map((asset) => [asset, shortSha256('media')]))
     let active = 0
     let maxActive = 0
     let mediaFetches = 0
@@ -813,7 +867,7 @@ describe('service worker and CSP security configuration', () => {
           maxActive = Math.max(maxActive, active)
           await new Promise((resolve) => setTimeout(resolve, 5))
           active -= 1
-          return new Response('media', { status: 200 })
+          return new Response('media', { status: 200, headers: { 'Content-Type': 'image/webp' } })
         }
         if (req.url.endsWith('.json')) {
           return new Response('{}', {
@@ -823,7 +877,7 @@ describe('service worker and CSP security configuration', () => {
         }
         return new Response('asset', { status: 200 })
       },
-      { mediaAssets },
+      { mediaAssets, mediaHashes },
     )
 
     await harness.dispatchLifecycle('install')

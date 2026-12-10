@@ -103,6 +103,20 @@ export function collectMediaAssets(distDir: string): string[] {
   return collected.sort()
 }
 
+export function computeMediaHashes(distDir: string, mediaAssets: string[]): Record<string, string> {
+  return Object.fromEntries(
+    mediaAssets.map((asset) => {
+      const clean = asset.replace(/^\.\//, '')
+      const abs = path.join(distDir, clean)
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+        throw new Error(`Media asset missing while computing integrity hashes: ${abs}`)
+      }
+      const hash = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex').slice(0, 12)
+      return [asset, hash]
+    }),
+  )
+}
+
 export function computeMediaStamp(distDir: string, mediaAssets: string[]): string {
   if (mediaAssets.length === 0) return 'v1'
   const hash = crypto.createHash('sha256')
@@ -169,6 +183,7 @@ function stampServiceWorker(): Plugin {
       const buildStamp = computeAppShellBuildStamp(distDir, buildAssets)
       const mediaAssets = collectMediaAssets(distDir)
       const mediaStamp = computeMediaStamp(distDir, mediaAssets)
+      const mediaHashes = computeMediaHashes(distDir, mediaAssets)
 
       let content = fs.readFileSync(swPath, 'utf-8')
       if (
@@ -179,7 +194,8 @@ function stampServiceWorker(): Plugin {
         !/\/\*__DATA_HASHES__\*\/\s*\{\}/.test(content) ||
         !/\/\*__SHELL_HASHES__\*\/\s*\{\}/.test(content) ||
         !/\/\*__BUILD_ASSETS__\*\/\s*\[\]/.test(content) ||
-        !/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/.test(content)
+        !/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/.test(content) ||
+        !/\/\*__MEDIA_HASHES__\*\/\s*\{\}/.test(content)
       ) {
         throw new Error(`${swPath} is missing expected build injection placeholders`)
       }
@@ -214,6 +230,7 @@ function stampServiceWorker(): Plugin {
         .replace(/\/\*__SHELL_HASHES__\*\/\s*\{\}/g, () => JSON.stringify(shellHashes))
         .replace(/\/\*__BUILD_ASSETS__\*\/\s*\[\]/g, () => JSON.stringify(buildAssets))
         .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, () => JSON.stringify(mediaAssets))
+        .replace(/\/\*__MEDIA_HASHES__\*\/\s*\{\}/g, () => JSON.stringify(mediaHashes))
       fs.writeFileSync(swPath, content, 'utf-8')
     },
   }
@@ -245,6 +262,18 @@ export default defineConfig({
         branches: 65,
         functions: 80,
         lines: 85,
+        'src/hooks/useCloudSync.ts': {
+          statements: 85,
+          branches: 65,
+          functions: 70,
+          lines: 85,
+        },
+        'src/features/cloudSync/controller.ts': {
+          statements: 70,
+          branches: 60,
+          functions: 88,
+          lines: 71,
+        },
       },
     },
   },

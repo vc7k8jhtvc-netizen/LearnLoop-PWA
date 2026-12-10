@@ -19,12 +19,91 @@ import type {
   LocalSettings,
   ManifestSubject,
   PackManifest,
+  PendingCloudClear,
   ResolvedTheme,
   SubjectPack,
   ThemeMode,
 } from '../types'
-import { MiniEvent, type MiniDomHandle, installMiniDom, renderComponent, renderHook } from './helpers/miniDom'
+import {
+  MiniEvent,
+  type MiniDomHandle,
+  flushMicrotasks,
+  installMiniDom,
+  renderComponent,
+  renderHook,
+} from './helpers/miniDom'
 import { makeSampleSubjectPack, shortSha256 } from './helpers/testPackFixture'
+
+const cloudSyncRuntimeMock = vi.hoisted(() => ({
+  constructorError: null as Error | null,
+  constructorOptions: undefined as unknown,
+  methods: {
+    start: vi.fn(),
+    dispose: vi.fn(),
+    onStartup: vi.fn(),
+    runSync: vi.fn().mockResolvedValue(undefined),
+    rotatePassphrase: vi.fn().mockResolvedValue(undefined),
+    hydratePendingCloudClear: vi.fn(),
+    registerPendingCloudClear: vi.fn().mockResolvedValue(undefined),
+    onLocalProgressMutated: vi.fn(),
+    onExternalProgressReset: vi.fn(),
+    onSyncConfigChanged: vi.fn(),
+    onExitPractice: vi.fn(),
+  },
+}))
+
+vi.mock('../features/cloudSync/runtime', () => ({
+  CloudSyncRuntime: class {
+    constructor(options: unknown) {
+      if (cloudSyncRuntimeMock.constructorError) throw cloudSyncRuntimeMock.constructorError
+      cloudSyncRuntimeMock.constructorOptions = options
+    }
+
+    start() {
+      cloudSyncRuntimeMock.methods.start()
+    }
+
+    dispose() {
+      cloudSyncRuntimeMock.methods.dispose()
+    }
+
+    onStartup() {
+      cloudSyncRuntimeMock.methods.onStartup()
+    }
+
+    runSync(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.runSync(...args)
+    }
+
+    rotatePassphrase(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.rotatePassphrase(...args)
+    }
+
+    hydratePendingCloudClear(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.hydratePendingCloudClear(...args)
+    }
+
+    registerPendingCloudClear(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.registerPendingCloudClear(...args)
+    }
+
+    onLocalProgressMutated(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.onLocalProgressMutated(...args)
+    }
+
+    onExternalProgressReset(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.onExternalProgressReset(...args)
+    }
+
+    onSyncConfigChanged(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.onSyncConfigChanged(...args)
+    }
+
+    onExitPractice(...args: unknown[]) {
+      return cloudSyncRuntimeMock.methods.onExitPractice(...args)
+    }
+  },
+}))
 
 describe('App & practice hooks with MiniDOM', () => {
   let dom: MiniDomHandle
@@ -34,9 +113,12 @@ describe('App & practice hooks with MiniDOM', () => {
   })
 
   afterEach(() => {
+    vi.clearAllMocks()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+    cloudSyncRuntimeMock.constructorError = null
+    cloudSyncRuntimeMock.constructorOptions = undefined
     clearPackCache()
     dom.teardown()
   })
@@ -736,5 +818,121 @@ describe('App & practice hooks with MiniDOM', () => {
     cloudRes.current.onExternalProgressReset()
     cloudRes.current.onExitPractice()
     unmountCloud()
+  })
+
+  it('loads the cloud runtime once and forwards sync state and lifecycle actions', async () => {
+    const syncCreds = { githubToken: 'github_pat_hook_test', syncPassphrase: 'SyncHookPassphrase#2026' }
+    const progressRef = { current: createEmptyProgress() }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const notify = vi.fn()
+    const { result, unmount } = renderHook(
+      (props) => useCloudSync(props),
+      {
+        progressRef,
+        settingsRef,
+        syncCreds,
+        syncCredsRef: { current: syncCreds },
+        hydrated: true,
+        persistSettingsOnly: async () => true,
+        setProgress: vi.fn(),
+        reconcileActiveRouteAfterMerge: vi.fn(),
+        notify,
+      },
+      dom,
+    )
+
+    await flushMicrotasks()
+    expect(result.current.syncConnected).toBe(true)
+    expect(cloudSyncRuntimeMock.methods.start).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.onStartup).toHaveBeenCalledOnce()
+
+    const runtimeOptions = cloudSyncRuntimeMock.constructorOptions as {
+      controllerDeps: {
+        onStateChange: (state: { syncing: boolean; syncPending: boolean; syncError: boolean }) => void
+      }
+    }
+    runtimeOptions.controllerDeps.onStateChange({ syncing: true, syncPending: false, syncError: false })
+    expect(result.current.syncVisualState).toBe('syncing')
+
+    result.current.onLocalProgressMutated(progressRef.current, { urgentSync: true, reason: 'submit' })
+    result.current.onExternalProgressReset()
+    result.current.onSyncConfigChanged(true)
+    result.current.onExitPractice()
+    result.current.hydratePendingCloudClear([
+      {
+        target: { owner: 'owner', repo: 'repo', branch: 'sync', path: 'progress.json' },
+        operationId: 'clear-test',
+        includeNotes: false,
+        includeStarred: true,
+        requestedAt: 1000,
+      } satisfies PendingCloudClear,
+    ])
+    expect(result.current.hasPendingCloudClear).toBe(true)
+    await result.current.runSync()
+    await result.current.registerPendingCloudClear({}, 2000)
+    await result.current.rotatePassphrase('NextSyncPassphrase#2026')
+
+    expect(cloudSyncRuntimeMock.methods.onLocalProgressMutated).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.onExternalProgressReset).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.onSyncConfigChanged).toHaveBeenCalledWith(true)
+    expect(cloudSyncRuntimeMock.methods.onExitPractice).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.hydratePendingCloudClear).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.runSync).toHaveBeenCalledWith(false, false, 0, undefined)
+    expect(cloudSyncRuntimeMock.methods.registerPendingCloudClear).toHaveBeenCalledWith({}, 2000)
+    expect(cloudSyncRuntimeMock.methods.rotatePassphrase).toHaveBeenCalledWith('NextSyncPassphrase#2026')
+
+    unmount()
+    expect(cloudSyncRuntimeMock.methods.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('shares an in-flight runtime load and ignores load errors after unmount', async () => {
+    const syncCreds = { githubToken: 'github_pat_hook_test', syncPassphrase: 'SyncHookPassphrase#2026' }
+    const notify = vi.fn()
+    const { result, unmount } = renderHook(
+      (props) => useCloudSync(props),
+      {
+        progressRef: { current: createEmptyProgress() },
+        settingsRef: { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings },
+        syncCreds,
+        syncCredsRef: { current: syncCreds },
+        hydrated: false,
+        persistSettingsOnly: async () => true,
+        setProgress: vi.fn(),
+        reconcileActiveRouteAfterMerge: vi.fn(),
+        notify,
+      },
+      dom,
+    )
+
+    result.current.onLocalProgressMutated(createEmptyProgress())
+    result.current.onSyncConfigChanged(true)
+    await flushMicrotasks()
+
+    expect(cloudSyncRuntimeMock.methods.start).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.onLocalProgressMutated).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.onSyncConfigChanged).toHaveBeenCalledWith(true)
+    unmount()
+
+    const pendingNotify = vi.fn()
+    const pendingHook = renderHook(
+      (props) => useCloudSync(props),
+      {
+        progressRef: { current: createEmptyProgress() },
+        settingsRef: { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings },
+        syncCreds,
+        syncCredsRef: { current: syncCreds },
+        hydrated: true,
+        persistSettingsOnly: async () => true,
+        setProgress: vi.fn(),
+        reconcileActiveRouteAfterMerge: vi.fn(),
+        notify: pendingNotify,
+      },
+      dom,
+    )
+    pendingHook.unmount()
+    await flushMicrotasks()
+
+    expect(pendingNotify).not.toHaveBeenCalled()
+    expect(cloudSyncRuntimeMock.methods.start).toHaveBeenCalledOnce()
   })
 })

@@ -34,6 +34,7 @@ import {
 
 export const GITHUB_API_BASE = 'https://api.github.com'
 const FETCH_TIMEOUT_MS = 20_000
+const MAX_GITHUB_API_RESPONSE_BYTES = Math.ceil(MAX_ENCRYPTED_ENVELOPE_BYTES / 3) * 4 + 1024 * 1024
 
 export interface RemoteSyncCacheEntry {
   owner: string
@@ -121,10 +122,44 @@ export function encodeBranchRefPath(rawBranch: string): string {
   return encoded
 }
 
+async function readResponseTextWithinLimit(response: Response, maxBytes: number): Promise<string> {
+  const contentLength = Number(response.headers.get('content-length'))
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body?.cancel().catch(() => {})
+    throw new GitHubSyncError('GitHub API 响应超过安全上限，已拒绝读取以保护设备内存', { retryable: false })
+  }
+
+  if (!response.body) return ''
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  const textChunks: string[] = []
+  let totalBytes = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      totalBytes += value.byteLength
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new GitHubSyncError('GitHub API 响应超过安全上限，已拒绝读取以保护设备内存', {
+          retryable: false,
+        })
+      }
+      textChunks.push(decoder.decode(value, { stream: true }))
+    }
+    textChunks.push(decoder.decode())
+    return textChunks.join('')
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export async function fetchWithTimeout(
   url: string,
   init: RequestInit,
   timeoutMs = FETCH_TIMEOUT_MS,
+  maxResponseBytes = MAX_GITHUB_API_RESPONSE_BYTES,
 ): Promise<Pick<Response, 'status' | 'ok' | 'headers' | 'text' | 'json'>> {
   const controller = typeof AbortController === 'function' ? new AbortController() : null
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -137,7 +172,7 @@ export async function fetchWithTimeout(
   try {
     const readResponse = async () => {
       const response = await fetch(url, { ...init, signal: controller?.signal })
-      const body = await response.text()
+      const body = await readResponseTextWithinLimit(response, maxResponseBytes)
       return {
         status: response.status,
         ok: response.ok,

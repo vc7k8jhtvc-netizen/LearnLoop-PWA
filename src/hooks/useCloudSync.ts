@@ -153,6 +153,7 @@ export function useCloudSync({
   useEffect(() => {
     if (!shouldLoadRuntime) return
     void ensureRuntime().catch((error) => {
+      if (!mountedRef.current) return
       latestCallbacksRef.current.notify(
         error instanceof Error ? `云同步模块加载失败：${error.message}` : '云同步模块加载失败',
         'error',

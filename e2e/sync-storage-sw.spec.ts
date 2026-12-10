@@ -16,6 +16,20 @@ import {
 } from './helpers'
 
 test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
+  test('blocks app interaction when loaded inside a sandboxed frame', async ({ page }) => {
+    await page.goto('/')
+    await page.evaluate(() => {
+      const frame = document.createElement('iframe')
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin')
+      frame.src = new URL('./', window.location.href).href
+      document.body.append(frame)
+    })
+
+    const embeddedApp = page.frameLocator('iframe')
+    await expect(embeddedApp.locator('#frame-blocker')).toBeVisible()
+    await expect(embeddedApp.locator('#app')).toBeHidden()
+  })
+
   test('settings backup export/import quarantines inconsistent runs and falls back cleanly without IndexedDB', async ({
     browser,
     page,

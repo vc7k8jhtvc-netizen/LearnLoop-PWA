@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ENCRYPTED_ENVELOPE_BYTES, decryptProgress, encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
+import { fetchWithTimeout } from '../lib/githubSync/transport'
 import {
   GitHubSyncError,
   RemoteDroppedRecordsError,
@@ -895,6 +896,27 @@ describe('githubSync integration', () => {
     await entered
     await vi.advanceTimersByTimeAsync(20_000)
     await result
+  })
+
+  it('cancels GitHub response streams as soon as the byte limit is exceeded', async () => {
+    let cancelled = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(new Uint8Array(8))
+          },
+          cancel() {
+            cancelled = true
+          },
+        })
+        return new Response(body, { status: 200 })
+      }),
+    )
+
+    await expect(fetchWithTimeout('https://api.github.com/test', {}, 1000, 12)).rejects.toThrow(/超过安全上限/)
+    expect(cancelled).toBe(true)
   })
 
   it.each([false, true])('verifies a committed rotation (lost PUT response: %s)', async (loseResponse) => {

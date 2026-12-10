@@ -7,6 +7,29 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
     />
+    <style>
+      #frame-blocker {
+        position: fixed;
+        z-index: 2147483647;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: max(32px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom));
+        background: #eef4fc;
+        color: #142333;
+        font:
+          600 18px/1.6 system-ui,
+          sans-serif;
+        text-align: center;
+      }
+      html[data-framed='true'] #app {
+        display: none !important;
+      }
+      html[data-framed='true'] #frame-blocker {
+        display: flex !important;
+      }
+    </style>
     <meta name="referrer" content="no-referrer" />
     <meta name="theme-color" content="#eef4fc" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070a10" />
@@ -22,6 +45,9 @@
     <script vite-ignore src="./theme-init.js"></script>
   </head>
   <body>
+    <div id="frame-blocker" role="alert" aria-live="assertive" hidden>
+      LearnLoop 不能嵌入其他网站，请在独立标签页中打开。
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

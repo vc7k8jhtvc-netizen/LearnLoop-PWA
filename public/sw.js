@@ -24,6 +24,7 @@ const DATA_HASHES = /*__DATA_HASHES__*/ {}
 const SHELL_HASHES = /*__SHELL_HASHES__*/ {}
 const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
 const MEDIA_ASSETS = /*__MEDIA_ASSETS__*/ []
+const MEDIA_HASHES = /*__MEDIA_HASHES__*/ {}
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 
 let trimMediaCacheInFlight = null
@@ -264,6 +265,11 @@ async function matchesShellHash(asset, response) {
   return !expected || (await shortSha256(await readResponseBuffer(response))) === expected
 }
 
+async function matchesMediaHash(asset, response) {
+  const expected = MEDIA_HASHES[asset]
+  return Boolean(expected) && (await shortSha256(await readResponseBuffer(response))) === expected
+}
+
 async function precacheDataManifest() {
   const dataCache = await caches.open(DATA_CACHE_NAME)
   const existing = await dataCache.match('./data/manifest.json', { ignoreVary: true })
@@ -364,11 +370,13 @@ async function downloadMediaAssets() {
     while (cursor < MEDIA_ASSETS.length) {
       const asset = MEDIA_ASSETS[cursor++]
       const existing = await mediaCache.match(asset, { ignoreVary: true })
-      if (existing) continue
+      if (existing && (await matchesMediaHash(asset, existing))) continue
+      if (existing) await mediaCache.delete(asset, { ignoreVary: true })
+      if (!MEDIA_HASHES[asset]) continue
       try {
         const assetUrl = resolveAssetUrl(asset)
         const res = await fetchWithTimeout(new Request(assetUrl, { cache: 'reload' }), MEDIA_PRECACHE_TIMEOUT_MS)
-        if (!isCacheableResponse(res, assetUrl)) continue
+        if (!isCacheableResponse(res, assetUrl) || !(await matchesMediaHash(asset, res))) continue
         await saveMediaResponse(mediaCache, asset, res)
       } catch {
         // Best-effort media warmup; runtime fetch will retry individual misses.
@@ -578,23 +586,33 @@ self.addEventListener('fetch', (event) => {
   // never wipe cached images and cold-start install stays fast.
   if (isDataMediaPath(url.pathname)) {
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
+    const basePath = new URL('./', self.location.href).pathname
+    const asset = './' + url.pathname.slice(basePath.length)
+    if (!MEDIA_HASHES[asset]) {
+      event.respondWith(Promise.resolve(offlineResponse()))
+      return
+    }
     event.respondWith(
-      caches.open(MEDIA_CACHE_NAME).then((cache) =>
-        cache.match(request, { ignoreVary: true }).then((cached) => {
-          if (cached && !forceReload) {
-            return cached
-          }
-          return fetchWithTimeout(request, MEDIA_PRECACHE_TIMEOUT_MS)
-            .then((res) => {
-              if (isCacheableResponse(res, request.url)) {
-                const clone = res.clone()
-                event.waitUntil(saveMediaResponse(cache, request, clone))
-              }
-              return res
-            })
-            .catch(() => (forceReload ? offlineResponse() : cached || offlineResponse()))
-        }),
-      ),
+      caches.open(MEDIA_CACHE_NAME).then(async (cache) => {
+        let cached = await cache.match(request, { ignoreVary: true })
+        if (cached && !forceReload) {
+          if (await matchesMediaHash(asset, cached)) return cached
+          await cache.delete(request, { ignoreVary: true })
+          cached = undefined
+        }
+        return fetchWithTimeout(request, MEDIA_PRECACHE_TIMEOUT_MS)
+          .then(async (res) => {
+            const cacheable = isCacheableResponse(res, request.url)
+            const integrityValid = cacheable && (await matchesMediaHash(asset, res))
+            if (res.status === 200 && !integrityValid) return offlineResponse()
+            if (integrityValid) {
+              const clone = res.clone()
+              event.waitUntil(saveMediaResponse(cache, request, clone))
+            }
+            return res
+          })
+          .catch(() => (forceReload ? offlineResponse() : cached || offlineResponse()))
+      }),
     )
     return
   }
