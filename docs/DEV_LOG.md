@@ -42,6 +42,8 @@
 - **刷题与挖空微反馈**：[practice.css](../src/styles/practice.css)、[shared-content.css](../src/styles/shared-content.css) 与 [table-drill.css](../src/styles/table-drill.css) 新增判对徽章轻弹（`optLetterPop`/`optMarkPop`）、判错克制微抖（`optWrongShake`）、表格挖空揭晓弹出（`clozeRevealPop`）及收藏/标疑图标弹簧回弹；[PracticeView.tsx](../src/components/PracticeView.tsx) 与 [QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 增加切题方向位移（`questionSlideNext`/`Prev`），解析区与章节手风琴补齐柔和展开。
 - **浮层退场动画与无障碍兜底**：新增 [useExitTransition.ts](../src/hooks/useExitTransition.ts) 为 `ActionDialog`、`LectureDrawer`、`TableDrillDrawer` 及移动端答题卡抽屉补齐 `150ms` 退场动画，系统开启减少动态效果或非浏览器环境自动瞬关；保留 `dialogRise`/`sheetSlideUp`/`drawerSlideIn` 纯 `transform` 入场与零第三方依赖。
 - **守护断言**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增 P1 动效、CSS 变量与退场钩子守护用例。
+- **CI 修正**：首轮检查中类型检查与 ESLint 通过；答题卡 JSX 排版未通过 Prettier，已按项目格式修复并重新推送。
+- **CI 修正**：首轮检查中类型检查与 ESLint 通过；答题卡 JSX 排版未通过 Prettier，已按项目格式修复并重新推送。
 
 ### 2026-12-10 16:42（UTC+8） · 学习记录汇总卡与仪表入场动效
 

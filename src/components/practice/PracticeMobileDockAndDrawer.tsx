@@ -41,11 +41,7 @@ export function PracticeMobileDockAndDrawer() {
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
-  const { closing: drawerClosing, requestClose: requestCloseDrawer } = useExitTransition(
-    onCloseDrawer,
-    150,
-    drawerOpen,
-  )
+  const { closing: drawerClosing, requestClose: requestCloseDrawer } = useExitTransition(onCloseDrawer, 150, drawerOpen)
 
   useFocusTrap({
     active: drawerOpen,
