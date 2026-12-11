@@ -715,7 +715,9 @@ describe('App & practice hooks with MiniDOM', () => {
     )
     dom.flushRaf()
     expect(dom.document.querySelector('[role="dialog"]')).not.toBeNull()
+    vi.useFakeTimers()
     dom.document.querySelector('.actionDialogBackdrop')?.click()
+    vi.advanceTimersByTime(150)
     expect(onCloseDialog).toHaveBeenCalledTimes(1)
   })
 
