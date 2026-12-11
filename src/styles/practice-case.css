@@ -1085,6 +1085,7 @@
   }
 
   .rubricHitBtn {
+    height: 44px;
     min-height: 44px;
     padding: 0 6px;
   }
@@ -1106,6 +1107,10 @@
   .caseMobileExpandBtn,
   .caseMobileDrawerBtn {
     min-height: 44px;
+  }
+
+  .rubricHitBtn {
+    height: 44px;
   }
 }
 

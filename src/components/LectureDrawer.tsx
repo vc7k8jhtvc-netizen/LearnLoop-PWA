@@ -87,7 +87,7 @@ export function LectureDrawer({
   const bodyRef = useRef<HTMLDivElement>(null)
   const scrolledKeyRef = useRef<string | null>(null)
 
-  const { closing, requestClose } = useExitTransition(onClose)
+  const { closing, requestClose, reset: resetExitTransition } = useExitTransition(onClose)
 
   useFocusTrap({
     active: true,
@@ -99,6 +99,7 @@ export function LectureDrawer({
 
   // Sync activeKpId when opening a new request
   useEffect(() => {
+    resetExitTransition()
     setActiveKpId(request.kpId)
     setSearchQuery(request.initialSearchQuery ?? '')
     setSearchScope(request.initialSearchScope ?? 'all')
@@ -115,6 +116,7 @@ export function LectureDrawer({
     request.highlightQuestionId,
     request.initialSearchQuery,
     request.initialSearchScope,
+    resetExitTransition,
   ])
 
   // Load lecture pack on demand with SHA verification

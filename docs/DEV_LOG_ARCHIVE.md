@@ -6,6 +6,12 @@
 
 ## 迭代记录
 
+### 2026-12-07 09:39（UTC+8） · 首屏 CSS 懒加载拆分、80 张配图 WebP 压缩、规范表收藏云同步与模块/测试加固（P1–P2）
+
+- **首屏 CSS 拆分与玻璃态指针节流（P1-1 / P1-2）**：将 [practice.css](../src/styles/practice.css)、[lecture.css](../src/styles/lecture.css) 与 [settings.css](../src/styles/settings.css) 拆分为随路由/抽屉按需加载的自包含样式表（零 `@layer` 兼容 Safari 15.4+），首屏 `index-*.css` 由 `160.81 kB`（gzip `27.67 kB`）降至 `78.02 kB`（gzip `14.89 kB`，**-51.5%**）；[AppShellChrome.tsx](../src/components/AppShellChrome.tsx) 指针高光改用 `requestAnimationFrame` + 250ms `DOMRect` 缓存节流，[base.css](../src/styles/base.css) 补齐标准 `mask` 属性。
+- **全量图片 WebP 压缩与规范表收藏云同步（P1-3 / P1-4）**：将 80 张 `.jpg` 题图与案例附图统一转为 `.webp`（`3,909,512 -> 2,006,782` 字节，**-48.7%** / `1.91 MB`），同步 [extract-fire-case.py](../scripts/extract-fire-case.py)、三科题库 JSON 与 [manifest.json](../public/data/manifest.json)（`98c6f49a0018` / `14cc096b10f2` / `c3b82d89e63f`）；在 [merge.ts](../src/lib/merge.ts) 与 [progressSanitize.ts](../src/lib/progressSanitize.ts) 将 `starredTables` 纳入 CRDT LWW 合并与清云保护，并由 `LocalSettings.starredTableIds` 一次性迁移。
+- **模块拆分、零容忍 Lint 与扩展覆盖率验证（P2-1 / P2-2）**：按职责拆分 [storage.ts](../src/lib/storage.ts)（1,374→816 行，导出至 `storageSettings`/`storageBroadcast`/`storageCloudClear`）与 [useProgressActions.ts](../src/hooks/useProgressActions.ts)（1,249→48 行，下沉至 `hooks/progress/`）；ESLint 启用 `no-explicit-any: error`、`reportUnusedDisableDirectives: true` 与 `--max-warnings 0`；覆盖率范围扩至 `src/lib/**/*.ts` 与 `src/hooks/**/*.ts` 并新增零依赖 `miniDom` 组件/Hook 行为测试（[componentsAndHooks.test.ts](../src/__tests__/componentsAndHooks.test.ts)），全量 `test:coverage`（36 文件 / 344 用例，`83.09% / 73.13% / 86.48% / 86.86%`）、`data:check`、`version:check`、`lint`、`typecheck` 与 `build` 通过。
+
 ### 2026-12-06 23:08（UTC+8） · 光学液态玻璃（Enhanced Liquid Glass）全端升级
 
 - **光学玻璃材质与指针高光**：在 [tokens.css](../src/styles/tokens.css)、[base.css](../src/styles/base.css)、[home.css](../src/styles/home.css) 与 [practice.css](../src/styles/practice.css) 引入增强光学校准通透度、曲面纵向镜面带、`135°` 光学倒角高光缘（`mask-composite: exclude`）及 [AppShellChrome.tsx](../src/components/AppShellChrome.tsx) / [PracticeHeaderBar.tsx](../src/components/practice/PracticeHeaderBar.tsx) 鼠标指针高光联动，阅读卡片继续保持高遮罩实体表面以满足 WCAG AA 对比度。

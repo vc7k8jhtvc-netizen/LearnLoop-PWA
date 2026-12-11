@@ -240,7 +240,7 @@ export function CaseMaterialPane({
                 <XIcon size={16} />
               </button>
             </header>
-            <div className="caseDrawerBody">
+            <div className="caseDrawerBody" tabIndex={0} aria-label="案例背景正文">
               <CaseMaterialContent material={material} onZoomImage={handleOpenZoom} />
             </div>
           </section>

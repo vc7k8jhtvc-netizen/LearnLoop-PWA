@@ -346,9 +346,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     const sidePane = await openDesktopPracticeSidePane(page)
     const desktopGrid = sidePane.locator('.sidePaneGridBox')
     if (await desktopGrid.isVisible()) {
-      await desktopGrid.getByRole('button', { name: '疑', exact: true }).click()
+      await desktopGrid.getByRole('button', { name: '存疑', exact: true }).click()
       await expect(desktopGrid.locator('button.qGridBtn.flagged')).toHaveCount(1)
-      await desktopGrid.getByRole('button', { name: '全', exact: true }).click()
+      await desktopGrid.getByRole('button', { name: '全部', exact: true }).click()
     } else {
       await page.locator('footer.mobileDock .dockGridBtn').click()
       const drawer = page.getByRole('dialog')

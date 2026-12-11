@@ -171,9 +171,11 @@ export async function openHeroPracticePrefs(page: Page) {
 }
 
 export async function openKpLecture(page: Page, kpTitle: string) {
+  await expect(page.locator('.lectureOverlay')).toHaveCount(0)
   const search = page.getByLabel('搜索讲次或考点关键词')
   await search.fill(kpTitle)
   const lectureButton = page.getByRole('button', { name: `查看 ${kpTitle} 讲义`, exact: true })
   await expect(lectureButton).toBeVisible()
   await lectureButton.click()
+  await expect(page.locator('.lectureOverlay')).toBeVisible()
 }

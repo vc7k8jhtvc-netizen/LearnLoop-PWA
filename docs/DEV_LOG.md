@@ -40,9 +40,9 @@
 ### 2026-12-11 13:20（UTC+8） · ISSUE #28 UI 审查 P0–P2 收口
 
 - **P0 可见缺陷**：修正首页「待修错题」统计行宽度与分隔线裁切，为移动答题卡当前题/焦点描边预留安全内边距；顶栏、底栏与刷题底栏改为高不透明度表面，并补齐降低透明度模式实色回退。
-- **P1 体验与语义**：新用户默认跟随系统主题；Toast 在移动端移至底栏上方、桌面端移至顶栏下方；移动刷题顶栏收为单行并把已答进度并入计时胶囊；交卷核对弹层改实体表面，桌面答题卡扩容、笔记可折叠、筛选改双字标签，讲次列表增加吸顶「篇」标题，学习记录无数据时改用中性态并隐藏无效指针。
+- **P1 体验与语义**：新用户默认跟随系统主题；Toast 在移动端移至底栏上方、桌面端移至顶栏下方；移动刷题顶栏收为单行并把已答进度并入计时胶囊；交卷核对弹层改实体表面，桌面答题卡扩容、笔记可折叠、筛选改双字标签，讲次列表增加吸顶「篇」标题，学习记录无数据时改用中性态并隐藏无效指针；案例抽屉滚动区补键盘聚焦，快速重开讲义时重置退场计时器。
 - **P2 与守护**：字号收敛为 5 档 token，主题预览/对比度/打印颜色收回 token，移动断点统一到 440px 基线，!important 从 34 处降至 14 处，缩短移动搜索占位；补充 ISSUE #28 全量 CSS/组件守护。
-- **验证**：npm test（41 文件 / 374 用例）、npm run build、npm run lint、npm run format:check 均通过。
+- **验证**：npm test（41 文件 / 374 用例）、npm run build、npm run lint、npm run format:check 及 Chromium 定向 3/3 回归均通过。
 
 ### 2026-12-11 09:15（UTC+8） · P1 轻量交互动效落地（微反馈、切题方向感与浮层退场）
 
@@ -134,12 +134,6 @@
 - **远端异常记录 fail-closed 保护**：在 [progressSanitize.ts](../src/lib/progressSanitize.ts) 与 [crypto.ts](../src/lib/crypto.ts) 新增 `countDroppedSanitizeEntries` 与 `decryptProgressWithReport`；[githubSync.ts](../src/lib/githubSync.ts) 在解密后检测到任何被丢弃记录时抛出不可自动重试的 `RemoteDroppedRecordsError`（同步与口令轮换均即时中止，零 `PUT` 且不污染缓存），明文预览同步提示异常条数。
 - **单调时间戳钳位补全**：为 [useProgressMaintenanceActions.ts](../src/hooks/progress/useProgressMaintenanceActions.ts) 的 `handleUpdatePromptTemplate` 及 [usePracticeRunActions.ts](../src/hooks/progress/usePracticeRunActions.ts) 的 `handleToggleFlag`、`handleUpdateRunTimer`、`handleStartRun`、`handleSubmitRun` 补齐 `Math.max(now, prev + 1)` 与顶层 `updatedAt` 单调递增保护，防止同步快时钟记录后顺序编辑被倒退覆盖。
 - **核心模块覆盖率盲区补齐与验证**：新增 [useProgressPersistenceHook.test.ts](../src/__tests__/useProgressPersistenceHook.test.ts) 并扩充 [crypto.test.ts](../src/__tests__/crypto.test.ts)、[githubSync.test.ts](../src/__tests__/githubSync.test.ts)、[progressPersistence.test.ts](../src/__tests__/progressPersistence.test.ts)、[componentsAndHooks.test.ts](../src/__tests__/componentsAndHooks.test.ts) 与 [swRegister.test.ts](../src/__tests__/swRegister.test.ts)；`useProgressPersistence.ts`（`13.33% -> 98.88%`）、`useSubjectPacks.ts`（`56.21% -> 79.88%`）、`mediaCacheStatus.ts`（`59.25% -> 100%`）显著提升，全量 `test:coverage`（37 文件 / 354 用例，`85.11% / 74.54% / 89.07% / 88.88%`）、`format:check`、`lint`、`typecheck`、`data:check`、`version:check` 与 `build` 全部通过。
-
-### 2026-12-07 09:39（UTC+8） · 首屏 CSS 懒加载拆分、80 张配图 WebP 压缩、规范表收藏云同步与模块/测试加固（P1–P2）
-
-- **首屏 CSS 拆分与玻璃态指针节流（P1-1 / P1-2）**：将 [practice.css](../src/styles/practice.css)、[lecture.css](../src/styles/lecture.css) 与 [settings.css](../src/styles/settings.css) 拆分为随路由/抽屉按需加载的自包含样式表（零 `@layer` 兼容 Safari 15.4+），首屏 `index-*.css` 由 `160.81 kB`（gzip `27.67 kB`）降至 `78.02 kB`（gzip `14.89 kB`，**-51.5%**）；[AppShellChrome.tsx](../src/components/AppShellChrome.tsx) 指针高光改用 `requestAnimationFrame` + 250ms `DOMRect` 缓存节流，[base.css](../src/styles/base.css) 补齐标准 `mask` 属性。
-- **全量图片 WebP 压缩与规范表收藏云同步（P1-3 / P1-4）**：将 80 张 `.jpg` 题图与案例附图统一转为 `.webp`（`3,909,512 -> 2,006,782` 字节，**-48.7%** / `1.91 MB`），同步 [extract-fire-case.py](../scripts/extract-fire-case.py)、三科题库 JSON 与 [manifest.json](../public/data/manifest.json)（`98c6f49a0018` / `14cc096b10f2` / `c3b82d89e63f`）；在 [merge.ts](../src/lib/merge.ts) 与 [progressSanitize.ts](../src/lib/progressSanitize.ts) 将 `starredTables` 纳入 CRDT LWW 合并与清云保护，并由 `LocalSettings.starredTableIds` 一次性迁移。
-- **模块拆分、零容忍 Lint 与扩展覆盖率验证（P2-1 / P2-2）**：按职责拆分 [storage.ts](../src/lib/storage.ts)（1,374→816 行，导出至 `storageSettings`/`storageBroadcast`/`storageCloudClear`）与 [useProgressActions.ts](../src/hooks/useProgressActions.ts)（1,249→48 行，下沉至 `hooks/progress/`）；ESLint 启用 `no-explicit-any: error`、`reportUnusedDisableDirectives: true` 与 `--max-warnings 0`；覆盖率范围扩至 `src/lib/**/*.ts` 与 `src/hooks/**/*.ts` 并新增零依赖 `miniDom` 组件/Hook 行为测试（[componentsAndHooks.test.ts](../src/__tests__/componentsAndHooks.test.ts)），全量 `test:coverage`（36 文件 / 344 用例，`83.09% / 73.13% / 86.48% / 86.86%`）、`data:check`、`version:check`、`lint`、`typecheck` 与 `build` 通过。
 
 历史记录见 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)。
 

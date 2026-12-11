@@ -635,6 +635,9 @@ describe('UI polish and CSS integrity guards', () => {
     const noteEditorTsx = read('src/components/practice/PracticeNoteEditor.tsx')
     const kpTsx = read('src/components/home/KnowledgePointsTab.tsx')
     const historyTsx = read('src/components/history/HistorySummaryDashboard.tsx')
+    const exitHook = read('src/hooks/useExitTransition.ts')
+    const lectureTsx = read('src/components/LectureDrawer.tsx')
+    const casePaneTsx = read('src/components/practice/CaseMaterialPane.tsx')
 
     expect(cssRule(homeCss, '.heroStatBox.clickable')).toContain('width: calc(100% + 12px)')
     expect(homeCss).toMatch(/\.heroStatBox \+ \.heroStatBox::before\s*\{[^}]*height: 1px;/)
@@ -671,6 +674,9 @@ describe('UI polish and CSS integrity guards', () => {
 
     expect(historyTsx).toContain('{hasValue && markerLine && (')
     expect(historyTsx).toContain("summary.passedCount > 0 ? ' pass' : ''")
+    expect(exitHook).toContain('reset: () => void')
+    expect(lectureTsx).toContain('resetExitTransition()')
+    expect(casePaneTsx).toContain('className="caseDrawerBody" tabIndex={0}')
 
     expect(tokensCss).toMatch(
       /--fs-xs: 12px;[\s\S]*--fs-sm: 12.5px;[\s\S]*--fs-md: 13.5px;[\s\S]*--fs-lg: 16px;[\s\S]*--fs-xl: 20px;/,

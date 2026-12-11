@@ -10,6 +10,7 @@ function prefersReducedMotion(): boolean {
 export interface ExitTransitionState {
   closing: boolean
   requestClose: () => void
+  reset: () => void
 }
 
 /**
@@ -44,6 +45,15 @@ export function useExitTransition(onClose: () => void, durationMs = 150, active 
     }
   }, [])
 
+  const reset = useCallback(() => {
+    if (timerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    closingRef.current = false
+    setClosing(false)
+  }, [])
+
   const requestClose = useCallback(() => {
     if (closingRef.current) return
     if (durationMs <= 0 || prefersReducedMotion()) {
@@ -59,5 +69,5 @@ export function useExitTransition(onClose: () => void, durationMs = 150, active 
     }, durationMs)
   }, [durationMs])
 
-  return { closing, requestClose }
+  return { closing, requestClose, reset }
 }
