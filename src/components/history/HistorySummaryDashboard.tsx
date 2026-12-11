@@ -164,7 +164,7 @@ function RadialArcGauge({ pct, hasValue, tone, markerPct, children }: RadialArcG
           </>
         )}
 
-        {markerLine && (
+        {hasValue && markerLine && (
           <line
             x1={markerLine.inner.x}
             y1={markerLine.inner.y}
@@ -339,7 +339,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
       </div>
 
       {/* 4. 60%+ Pass Rate Radial Arc Gauge */}
-      <div className="summaryTile pass">
+      <div className={`summaryTile${summary.passedCount > 0 ? ' pass' : ''}`}>
         <div className="summaryTileHead">
           <span className="summaryTileLabel">
             <TargetIcon size={16} /> 得分率达到 60%

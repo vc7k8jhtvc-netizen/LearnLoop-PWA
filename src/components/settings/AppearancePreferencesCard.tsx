@@ -18,7 +18,7 @@ interface Props {
  * shuffle/auto-advance toggles, and reading font scaling.
  */
 export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify }: Props) {
-  const currentTheme: ThemeMode = settings.theme === 'dark' || settings.theme === 'system' ? settings.theme : 'light'
+  const currentTheme: ThemeMode = settings.theme === 'dark' || settings.theme === 'light' ? settings.theme : 'system'
 
   function handleSelectTheme(theme: ThemeMode) {
     void onUpdateSettings((prev) => ({ ...prev, theme }))

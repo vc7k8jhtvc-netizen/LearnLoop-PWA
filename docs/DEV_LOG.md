@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-10）
+## 当前基线（截至 2026-12-11）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 4e19d9bd7f02`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、373 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 41 个测试文件、374 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-11 13:20（UTC+8） · ISSUE #28 UI 审查 P0–P2 收口
+
+- **P0 可见缺陷**：修正首页「待修错题」统计行宽度与分隔线裁切，为移动答题卡当前题/焦点描边预留安全内边距；顶栏、底栏与刷题底栏改为高不透明度表面，并补齐降低透明度模式实色回退。
+- **P1 体验与语义**：新用户默认跟随系统主题；Toast 在移动端移至底栏上方、桌面端移至顶栏下方；移动刷题顶栏收为单行并把已答进度并入计时胶囊；交卷核对弹层改实体表面，桌面答题卡扩容、笔记可折叠、筛选改双字标签，讲次列表增加吸顶「篇」标题，学习记录无数据时改用中性态并隐藏无效指针。
+- **P2 与守护**：字号收敛为 5 档 token，主题预览/对比度/打印颜色收回 token，移动断点统一到 440px 基线，!important 从 34 处降至 14 处，缩短移动搜索占位；补充 ISSUE #28 全量 CSS/组件守护。
+- **验证**：npm test（41 文件 / 374 用例）、npm run build、npm run lint、npm run format:check 均通过。
 
 ### 2026-12-11 09:15（UTC+8） · P1 轻量交互动效落地（微反馈、切题方向感与浮层退场）
 

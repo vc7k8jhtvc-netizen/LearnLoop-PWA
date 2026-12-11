@@ -22,12 +22,12 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   githubPath: 'progress.json',
   autoSyncOnSubmit: true,
   defaultMode: 'exam',
-  theme: 'light',
+  theme: 'system',
 }
 
 export function normalizeThemeMode(value: unknown): ThemeMode {
   if (value === 'dark' || value === 'light' || value === 'system') return value
-  return 'light'
+  return 'system'
 }
 
 export function persistThemePreference(theme: ThemeMode): void {

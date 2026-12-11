@@ -14,10 +14,11 @@ interface Props {
   isSettled: boolean
   onPersistElapsed: (runId: string, elapsedMs: number) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+  metaText?: string
 }
 
 export const PracticeTimerButton = forwardRef<PracticeTimerHandle, Props>(function PracticeTimerButton(
-  { runId, initialElapsedMs, timerLimitSec, isSettled, onPersistElapsed, onNotify },
+  { runId, initialElapsedMs, timerLimitSec, isSettled, onPersistElapsed, onNotify, metaText },
   ref,
 ) {
   const timer = usePracticeTimer({
@@ -46,10 +47,11 @@ export const PracticeTimerButton = forwardRef<PracticeTimerHandle, Props>(functi
       className={`practiceTimerBtn${timer.isWarning ? ' warning' : ''}`}
       onClick={timer.toggleDisplayMode}
       title="点击切换倒计时/正计时/隐藏（切后台自动暂停）"
-      aria-label={`计时器：${timer.displayText}，点击切换显示模式`}
+      aria-label={`计时器：${timer.displayText}${metaText ? `，${metaText}` : ''}，点击切换显示模式`}
     >
       <ClockIcon size={13} />
-      <span>{timer.displayText}</span>
+      <span className="practiceTimerTime">{timer.displayText}</span>
+      {metaText && <span className="practiceTimerMeta">{metaText}</span>}
     </button>
   )
 })

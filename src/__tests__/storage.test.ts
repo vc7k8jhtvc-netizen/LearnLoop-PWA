@@ -1275,7 +1275,7 @@ describe('storage security and durability', () => {
     })
     try {
       await expect(saveProgress(createEmptyProgress())).resolves.toMatchObject({ idbSaved: true, localSaved: false })
-      await expect(loadSettings()).resolves.toMatchObject({ theme: 'light' })
+      await expect(loadSettings()).resolves.toMatchObject({ theme: 'system' })
     } finally {
       Object.defineProperty(globalThis, 'localStorage', descriptor)
     }
@@ -1453,12 +1453,12 @@ describe('theme mode normalization and theme-init.js bootstrap', () => {
     vi.unstubAllGlobals()
   })
 
-  it('normalizes valid theme modes including system and defaults unknown values to light', () => {
+  it('normalizes valid theme modes including system and defaults unknown values to system', () => {
     expect(normalizeThemeMode('light')).toBe('light')
     expect(normalizeThemeMode('dark')).toBe('dark')
     expect(normalizeThemeMode('system')).toBe('system')
-    expect(normalizeThemeMode(undefined)).toBe('light')
-    expect(normalizeThemeMode('auto')).toBe('light')
+    expect(normalizeThemeMode(undefined)).toBe('system')
+    expect(normalizeThemeMode('auto')).toBe('system')
   })
 
   it('preserves theme: system across sanitize, saveSettings, loadSettings, and legacy migration', async () => {
@@ -1543,6 +1543,16 @@ describe('theme mode normalization and theme-init.js bootstrap', () => {
       }
     }
 
+    expect(runInit(null, true)).toEqual({
+      theme: 'dark',
+      metaColors: ['#070a10', '#070a10'],
+      appleStatus: 'black-translucent',
+    })
+    expect(runInit(null, false)).toEqual({
+      theme: 'light',
+      metaColors: ['#eef4fc', '#eef4fc'],
+      appleStatus: 'default',
+    })
     expect(runInit('system', true)).toEqual({
       theme: 'dark',
       metaColors: ['#070a10', '#070a10'],

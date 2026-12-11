@@ -82,6 +82,7 @@ export function PracticeHeaderBar() {
               isSettled={isSettled}
               onPersistElapsed={(rId, ms) => onUpdateRunTimer?.(rId, { elapsedMs: ms })}
               onNotify={onNotify}
+              metaText={!isSettled ? `已答 ${answeredCount}/${questionsLength}` : undefined}
             />
           )}
 
@@ -125,7 +126,7 @@ export function PracticeHeaderBar() {
 
           <button
             type="button"
-            className="iconToolBtn sm"
+            className="iconToolBtn sm practiceThemeBtn"
             onClick={onToggleTheme}
             title={theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'}
             aria-label={theme === 'dark' ? '切换为日间模式' : '切换为夜间模式'}

@@ -23,12 +23,7 @@ function readInitialLocalSettings(): LocalSettings {
   } catch {
     // Ignore storage read errors during initial boot
   }
-  return {
-    ...DEFAULT_LOCAL_SETTINGS,
-    ...(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
-      ? { theme: 'dark' as const }
-      : {}),
-  }
+  return { ...DEFAULT_LOCAL_SETTINGS }
 }
 
 /**

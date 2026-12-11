@@ -188,6 +188,17 @@ export function KnowledgePointsTab({
     })
   }, [filteredKps])
 
+  const partGroups = useMemo(() => {
+    const groups = new Map<string, typeof chapterGroups>()
+    for (const chapter of chapterGroups) {
+      const partKey = chapter.category || '未分篇'
+      const current = groups.get(partKey)
+      if (current) current.push(chapter)
+      else groups.set(partKey, [chapter])
+    }
+    return Array.from(groups, ([key, chapters]) => ({ key, label: key, chapters }))
+  }, [chapterGroups])
+
   const effectiveOpenChapterKey = openChapterKey === undefined ? (chapterGroups[0]?.key ?? null) : openChapterKey
   const visibleFilteredKps = filteredKps.slice(0, filteredVisibleCount)
 
@@ -358,7 +369,7 @@ export function KnowledgePointsTab({
               aria-label="搜索讲次或考点关键词"
               value={kpSearch}
               onInput={(e) => setKpSearch((e.target as HTMLInputElement).value)}
-              placeholder="搜索讲次或考点关键词，如：自喷、防烟、第12讲…"
+              placeholder="搜索讲次或考点"
             />
             {kpSearch && (
               <button type="button" className="searchClearBtn" aria-label="清空搜索" onClick={() => setKpSearch('')}>
@@ -453,67 +464,73 @@ export function KnowledgePointsTab({
         <div className="emptyState">当前筛选条件下暂无匹配的讲义考点，换个关键词试试吧。</div>
       ) : isBrowseMode ? (
         <div className="kpList kpChapterList">
-          {chapterGroups.map((group, groupIndex) => {
-            const isOpen = effectiveOpenChapterKey === group.key
-            const groupQuestionCount = group.items.reduce(
-              (total, kp) => total + (kpSummaries.get(kp.id)?.totalCount ?? 0),
-              0,
-            )
-            const groupUnseenCount = group.items.reduce(
-              (total, kp) => total + (kpSummaries.get(kp.id)?.unseenCount ?? 0),
-              0,
-            )
-            const groupWrongCount = group.items.reduce(
-              (total, kp) => total + (kpSummaries.get(kp.id)?.wrongCount ?? 0),
-              0,
-            )
-            const groupSelectedCount = group.items.reduce(
-              (total, kp) => total + (selectedKpIds.includes(kp.id) ? 1 : 0),
-              0,
-            )
-            const groupDonePct =
-              groupQuestionCount > 0
-                ? Math.round(((groupQuestionCount - groupUnseenCount) / groupQuestionCount) * 100)
-                : 0
-            const panelId = `kp-chapter-${groupIndex}`
-            return (
-              <section className="kpChapterSection" key={group.key}>
-                <button
-                  type="button"
-                  className={`kpChapterToggle${isOpen ? ' open' : ''}`}
-                  aria-expanded={isOpen}
-                  aria-controls={panelId}
-                  onClick={() => setOpenChapterKey(isOpen ? null : group.key)}
-                >
-                  <span className="kpChapterHeading">
-                    {group.category && <span className="kpChapterCategory">{group.category}</span>}
-                    <span className="kpChapterTitleRow">
-                      <span className="kpChapterName">{group.label}</span>
-                      {groupSelectedCount > 0 && (
-                        <span className="kpChapterSelectedBadge">已选 {groupSelectedCount}</span>
-                      )}
-                    </span>
-                    <span className="kpChapterStats">
-                      {group.items.length} 讲 · {groupQuestionCount} 题
-                      {groupQuestionCount > 0 ? ` · ${groupUnseenCount} 未做` : ' · 纯讲义'}
-                      {groupWrongCount > 0 && <span className="kpChapterWrongText"> · 错题 {groupWrongCount}</span>}
-                    </span>
-                    {groupQuestionCount > 0 && (
-                      <span className="miniTrack kpChapterTrack" aria-hidden="true">
-                        <span className="miniFill" style={{ width: `${groupDonePct}%` }} />
+          {partGroups.map((part, partIndex) => (
+            <section className="kpPartSection" key={part.key} aria-labelledby={`kp-part-heading-${partIndex}`}>
+              <h3 className="kpPartHeading" id={`kp-part-heading-${partIndex}`}>
+                {part.label}
+              </h3>
+              {part.chapters.map((group, chapterIndex) => {
+                const isOpen = effectiveOpenChapterKey === group.key
+                const groupQuestionCount = group.items.reduce(
+                  (total, kp) => total + (kpSummaries.get(kp.id)?.totalCount ?? 0),
+                  0,
+                )
+                const groupUnseenCount = group.items.reduce(
+                  (total, kp) => total + (kpSummaries.get(kp.id)?.unseenCount ?? 0),
+                  0,
+                )
+                const groupWrongCount = group.items.reduce(
+                  (total, kp) => total + (kpSummaries.get(kp.id)?.wrongCount ?? 0),
+                  0,
+                )
+                const groupSelectedCount = group.items.reduce(
+                  (total, kp) => total + (selectedKpIds.includes(kp.id) ? 1 : 0),
+                  0,
+                )
+                const groupDonePct =
+                  groupQuestionCount > 0
+                    ? Math.round(((groupQuestionCount - groupUnseenCount) / groupQuestionCount) * 100)
+                    : 0
+                const panelId = `kp-chapter-${partIndex}-${chapterIndex}`
+                return (
+                  <section className="kpChapterSection" key={group.key}>
+                    <button
+                      type="button"
+                      className={`kpChapterToggle${isOpen ? ' open' : ''}`}
+                      aria-expanded={isOpen}
+                      aria-controls={panelId}
+                      onClick={() => setOpenChapterKey(isOpen ? null : group.key)}
+                    >
+                      <span className="kpChapterHeading">
+                        <span className="kpChapterTitleRow">
+                          <span className="kpChapterName">{group.label}</span>
+                          {groupSelectedCount > 0 && (
+                            <span className="kpChapterSelectedBadge">已选 {groupSelectedCount}</span>
+                          )}
+                        </span>
+                        <span className="kpChapterStats">
+                          {group.items.length} 讲 · {groupQuestionCount} 题
+                          {groupQuestionCount > 0 ? ` · ${groupUnseenCount} 未做` : ' · 纯讲义'}
+                          {groupWrongCount > 0 && <span className="kpChapterWrongText"> · 错题 {groupWrongCount}</span>}
+                        </span>
+                        {groupQuestionCount > 0 && (
+                          <span className="miniTrack kpChapterTrack" aria-hidden="true">
+                            <span className="miniFill" style={{ width: `${groupDonePct}%` }} />
+                          </span>
+                        )}
                       </span>
+                      <ChevronDownIcon size={18} className="kpChapterChevron" />
+                    </button>
+                    {isOpen && (
+                      <div id={panelId} className="kpChapterRows">
+                        {group.items.map(renderKpRow)}
+                      </div>
                     )}
-                  </span>
-                  <ChevronDownIcon size={18} className="kpChapterChevron" />
-                </button>
-                {isOpen && (
-                  <div id={panelId} className="kpChapterRows">
-                    {group.items.map(renderKpRow)}
-                  </div>
-                )}
-              </section>
-            )
-          })}
+                  </section>
+                )
+              })}
+            </section>
+          ))}
         </div>
       ) : (
         <div className="kpList">

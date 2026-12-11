@@ -68,7 +68,7 @@
   align-items: center;
   gap: 7px;
   color: var(--ink-secondary);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -84,7 +84,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--ink-secondary);
-  font-size: 0.6875rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
@@ -133,7 +133,7 @@
 
 .summaryTileValue small {
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -322,7 +322,7 @@
 .summaryGaugeSub {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -331,7 +331,7 @@
   padding-top: 8px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
 }
@@ -444,7 +444,7 @@
 
 .historyMeta {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -470,13 +470,13 @@
 }
 
 .historyScoreNum {
-  font-size: 1.25rem;
+  font-size: var(--fs-xl);
   font-weight: 700;
   line-height: 1.1;
 }
 
 .historyScoreNum span {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 
@@ -485,7 +485,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 
@@ -554,14 +554,14 @@
   align-items: center;
   gap: 6px;
   font-family: var(--font-serif);
-  font-size: 14.5px;
+  font-size: var(--fs-md);
   font-weight: 700;
   letter-spacing: 0.01em;
   color: var(--ink);
 }
 
 .diagCardSub {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -608,7 +608,7 @@
 }
 
 .trendAxisText {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   fill: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -624,7 +624,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--ink-secondary);
   margin-bottom: 6px;
   font-variant-numeric: tabular-nums;
@@ -655,7 +655,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -708,14 +708,14 @@
 }
 
 .weakKpTitle {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 
 .weakKpMeta {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -764,14 +764,14 @@
 }
 
 .partBreakdownTitle {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--ink);
   min-width: 0;
 }
 
 .partBreakdownStat {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -841,13 +841,13 @@
 }
 
 .mistakeReasonDiagHead strong {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--ink);
 }
 
 .mistakeReasonDiagHead span {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -869,7 +869,7 @@
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 440px) {
   .historySummaryGrid {
     gap: 10px;
   }
@@ -880,7 +880,7 @@
   }
 
   .summaryTileFoot {
-    font-size: 0.6875rem;
+    font-size: var(--fs-xs);
   }
 }
 

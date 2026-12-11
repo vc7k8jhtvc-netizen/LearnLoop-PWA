@@ -249,7 +249,7 @@ select,
 
 .brandSub {
   display: none;
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   font-weight: 500;
   color: var(--muted);
 }
@@ -296,7 +296,7 @@ select,
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--ink-secondary);
-  font-size: 0.9375rem;
+  font-size: var(--fs-lg);
   font-weight: 600;
   text-align: left;
   transition:
@@ -416,7 +416,7 @@ select,
   padding: 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-xl);
-  background-color: var(--glass-optical-base);
+  background-color: var(--dock-glass-bg);
   background-image: var(--glass-optical-sheen);
   box-shadow: var(--glass-optical-shadow);
   -webkit-backdrop-filter: var(--glass-filter-strong);
@@ -461,7 +461,7 @@ select,
   padding: 6px 4px;
   border-radius: var(--radius-lg);
   color: var(--ink-secondary);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   transition:
     color var(--duration-quick),
@@ -495,6 +495,15 @@ select,
 
 .pageWrap.withStickyBar {
   padding-bottom: calc(var(--bottom-nav-h) + 114px + max(10px, var(--safe-bottom)));
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .bottomTabBar {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 @media (min-width: 768px) {
@@ -675,7 +684,7 @@ select,
   .shellToolLabel {
     display: block;
     color: inherit;
-    font-size: 0.875rem;
+    font-size: var(--fs-md);
     font-weight: 600;
     text-align: left;
   }
@@ -752,7 +761,7 @@ select,
 
 .sectionSub {
   margin: 6px 0 0;
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   color: var(--muted);
   line-height: 1.6;
 }
@@ -769,7 +778,7 @@ select,
   border-radius: var(--radius-md);
   background: var(--surface-soft-subtle);
   color: var(--ink-secondary);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   font-weight: 600;
   white-space: nowrap;
   box-shadow: var(--shadow-xs);
@@ -812,14 +821,14 @@ select,
   min-height: 40px;
   padding: 0 13px;
   border-radius: var(--radius-sm);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .btn.lg {
   min-height: 50px;
   padding: 0 20px;
   border-radius: var(--radius-md);
-  font-size: 14.5px;
+  font-size: var(--fs-md);
 }
 
 .btn.full {
@@ -902,7 +911,7 @@ select,
   margin: 0;
   color: var(--ink);
   font-family: var(--font-serif);
-  font-size: 1.25rem;
+  font-size: var(--fs-xl);
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.35;
@@ -911,7 +920,7 @@ select,
 .actionDialogDescription {
   margin: 8px 0 14px;
   color: var(--ink-secondary);
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   line-height: 1.6;
 }
 
@@ -964,7 +973,7 @@ select,
   border-radius: 999px;
   background: var(--surface-soft-subtle);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -999,7 +1008,7 @@ select,
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -1081,7 +1090,7 @@ select:focus {
   border-radius: 999px;
   background: var(--surface-soft-subtle);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.25;
   box-shadow: var(--shadow-xs);
@@ -1120,7 +1129,7 @@ select:focus {
   align-items: center;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
@@ -1159,7 +1168,7 @@ select:focus {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink-secondary);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   cursor: pointer;
   transition:
@@ -1197,7 +1206,7 @@ select:focus {
   min-width: calc(5em * var(--explanation-table-columns));
   border-collapse: collapse;
   border-style: hidden;
-  font-size: calc(13.5px * var(--reading-scale, 1));
+  font-size: calc(var(--fs-md) * var(--reading-scale, 1));
   line-height: 1.5;
   text-align: left;
 }
@@ -1207,7 +1216,7 @@ select:focus {
   padding: 8px 10px 6px;
   text-align: left;
   font-weight: 600;
-  font-size: calc(13.5px * var(--reading-scale, 1));
+  font-size: calc(var(--fs-md) * var(--reading-scale, 1));
   line-height: 1.5;
   color: var(--ink);
   background: var(--surface-soft-subtle);

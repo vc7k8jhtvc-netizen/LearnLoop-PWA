@@ -60,7 +60,7 @@
 
 .subjectSegTitle {
   color: var(--ink-secondary);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
@@ -74,7 +74,7 @@
 
 .subjectSegMeta {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -143,7 +143,7 @@
 .heroFocusEyebrow {
   margin-bottom: 8px;
   color: rgba(255, 255, 255, 0.94);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -164,7 +164,7 @@
 .heroFocusSub {
   margin: 8px 0 0;
   color: rgba(255, 255, 255, 0.94);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
   line-height: 1.55;
   font-variant-numeric: tabular-nums;
 }
@@ -186,7 +186,7 @@
   justify-content: space-between;
   gap: 8px;
   color: rgba(255, 255, 255, 0.95);
-  font-size: 0.78rem;
+  font-size: var(--fs-sm);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -222,7 +222,7 @@
   height: clamp(98px, 17vw, 124px);
   gap: 2px;
   color: rgba(255, 255, 255, 0.94);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   line-height: 1.15;
 }
 
@@ -325,7 +325,7 @@
   position: relative;
   z-index: 1;
   color: rgba(255, 255, 255, 0.94);
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
 }
 
 .heroRingPill {
@@ -337,7 +337,7 @@
   border-radius: 999px;
   background: rgba(6, 20, 56, 0.24);
   color: rgba(255, 255, 255, 0.95);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -451,7 +451,7 @@
   flex: 1;
   overflow: hidden;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
   text-overflow: ellipsis;
@@ -490,11 +490,22 @@
 }
 
 .heroStatBox + .heroStatBox {
-  border-top: 1px solid var(--line);
+  border-top: 0;
+}
+
+.heroStatBox + .heroStatBox::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
 }
 
 .heroStatBox.clickable {
-  width: 100%;
+  width: calc(100% + 12px);
   margin: 2px -6px;
   padding: 10px 6px;
   border-radius: var(--radius-md);
@@ -550,13 +561,13 @@
 
 .heroStatLabel {
   color: var(--ink-secondary);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
 .heroStatValue {
   color: var(--ink);
-  font-size: 1.05rem;
+  font-size: var(--fs-lg);
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -564,7 +575,7 @@
 
 .heroStatValue small {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 500;
 }
 
@@ -587,7 +598,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--ink-secondary);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
@@ -680,7 +691,7 @@
   border-top: 1px solid var(--line);
   border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
   color: var(--ink-secondary);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   text-align: left;
   transition: background var(--duration-quick);
@@ -694,7 +705,7 @@
   flex: 1;
   min-width: 0;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 500;
   text-align: right;
 }
@@ -760,7 +771,7 @@
   background: var(--surface-soft-subtle);
   box-shadow: var(--shadow-xs);
   color: var(--ink-secondary);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   transition:
     border-color 0.15s,
@@ -771,7 +782,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--brand);
 }
@@ -833,12 +844,12 @@
   border-radius: 999px;
   background: var(--brand-grad);
   color: var(--solid-ink);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
 .resumeModeTag {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-weight: 500;
 }
@@ -846,7 +857,7 @@
 .resumeTitle {
   margin: 5px 0 0;
   font-family: var(--font-serif);
-  font-size: 15.5px;
+  font-size: var(--fs-lg);
   font-weight: 700;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -866,7 +877,7 @@
 }
 
 .resumeMeta {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -933,7 +944,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--ink-secondary);
-  font-size: 0.9375rem;
+  font-size: var(--fs-lg);
   font-weight: 600;
   line-height: 1.3;
   transition:
@@ -962,27 +973,27 @@
   color: var(--brand);
 }
 
-@media (max-width: 600px) {
+@media (max-width: 440px) {
   .scopeSegBtn {
     position: relative;
     flex-direction: column;
     gap: 5px;
     min-height: 54px;
     padding: 6px 3px;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
   }
 
   .scopeSegBtn .tabCountBadge {
     position: absolute;
     top: 3px;
     right: 3px;
-    font-size: 0.625rem;
+    font-size: var(--fs-xs);
   }
 }
 
 .tabCountBadge {
   font-style: normal;
-  font-size: 0.6875rem;
+  font-size: var(--fs-xs);
   font-weight: 700;
   padding: 1px 5px;
   border-radius: 999px;
@@ -1045,7 +1056,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--fs-md);
   box-shadow: var(--shadow-xs);
   transition:
     border-color 0.16s,
@@ -1104,7 +1115,7 @@
 
 .kpTableStarBadge {
   font-style: normal;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   padding: 0 5px;
@@ -1136,7 +1147,7 @@
   background: transparent;
   color: var(--ink-secondary);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
   padding-right: 2px;
@@ -1232,7 +1243,7 @@
 
 .kpTitle {
   display: block;
-  font-size: 1rem;
+  font-size: var(--fs-lg);
   font-weight: 700;
   line-height: 1.45;
   color: var(--ink);
@@ -1255,7 +1266,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
 }
 
@@ -1281,6 +1292,26 @@
 
 .kpChapterList {
   background: var(--surface);
+}
+
+.kpPartSection + .kpPartSection {
+  border-top: 1px solid var(--line-strong);
+}
+
+.kpPartHeading {
+  position: sticky;
+  top: calc(72px + var(--safe-top));
+  z-index: 3;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
 }
 
 .kpChapterSection {
@@ -1314,17 +1345,9 @@
   gap: 2px;
 }
 
-.kpChapterCategory {
-  color: var(--brand);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
 .kpChapterName {
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 700;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -1345,14 +1368,14 @@
   border-radius: 999px;
   background: var(--brand-soft);
   color: var(--brand);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .kpChapterStats {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
 }
@@ -1410,7 +1433,7 @@
   border-top: 1px solid var(--line);
   background: var(--surface-soft-subtle);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .kpLoadMoreBtn {
@@ -1452,7 +1475,7 @@
 }
 
 .stickySelectionInfo {
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   color: var(--ink-secondary);
 }
 
@@ -1497,7 +1520,7 @@
 /* Home KP Row Lecture Enhancements & Pure-Lecture KP Rows */
 .kpChapterLabel {
   display: block;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--muted);
   margin-bottom: 2px;
@@ -1509,7 +1532,7 @@
   display: block;
   max-width: 100%;
   margin-top: 3px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--muted);
   overflow: hidden;
@@ -1545,7 +1568,7 @@
   color: var(--teal);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 440px) {
   .kpRow {
     flex-direction: column;
     align-items: stretch;

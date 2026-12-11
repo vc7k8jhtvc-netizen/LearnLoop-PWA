@@ -229,6 +229,8 @@ describe('UI components with MiniDOM', () => {
     const emptySummary = buildHistorySummary([])
     renderComponent(h(HistorySummaryDashboard, { summary: emptySummary }), dom.container)
     expect(dom.container.textContent).toContain('暂无')
+    expect(dom.container.querySelector('.summaryTile.pass')).toBeNull()
+    expect(dom.container.querySelectorAll('.summaryGaugeMarker').length).toBe(0)
 
     const fullSummary = buildHistorySummary([
       {
@@ -277,6 +279,8 @@ describe('UI components with MiniDOM', () => {
     renderComponent(h(HistorySummaryDashboard, { summary: fullSummary }), dom.container)
     expect(dom.container.textContent).toContain('50%')
     expect(dom.container.textContent).toContain('1 轮')
+    expect(dom.container.querySelector('.summaryTile.pass')).not.toBeNull()
+    expect(dom.container.querySelectorAll('.summaryGaugeMarker').length).toBe(1)
   })
 
   it('catches child errors in ErrorBoundary and supports export->reset and failure->force-reset recovery', async () => {

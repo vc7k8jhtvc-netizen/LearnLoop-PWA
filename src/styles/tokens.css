@@ -7,6 +7,11 @@
   --sidebar-w: 244px;
   --content-width: 1240px;
   --control-h: 44px;
+  --fs-xs: 12px;
+  --fs-sm: 12.5px;
+  --fs-md: 13.5px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
 
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Helvetica Neue', Inter, 'PingFang SC',
@@ -19,6 +24,23 @@
   --dark-canvas: #070a10;
   --scrim: rgba(7, 13, 24, 0.42);
   --solid-ink: #ffffff;
+
+  --theme-preview-light-bg-a: #d9ebff;
+  --theme-preview-light-bg-b: #f7faff;
+  --theme-preview-light-ink-a: #0849b0;
+  --theme-preview-light-ink-b: #5229ad;
+  --theme-preview-dark-bg-a: #111827;
+  --theme-preview-dark-bg-b: #070a10;
+  --theme-preview-dark-ink-a: #69d4ff;
+  --theme-preview-dark-ink-b: #8c72ff;
+  --theme-preview-system-bg-a: #edf4fd;
+  --theme-preview-system-bg-b: #dbeafe;
+  --contrast-light-input: #2c3a4f;
+  --contrast-light-surface: #ffffff;
+  --contrast-dark-input: #9fb0c8;
+  --contrast-dark-surface: #141922;
+  --print-bg: #ffffff;
+  --print-ink: #000000;
 
   --radius-xs: 6px;
   --radius-sm: 10px;
@@ -68,6 +90,7 @@
   --surface-soft-subtle: #f4f7fb;
   --surface-hover: #e7edf6;
   --surface-elevated: rgba(255, 255, 255, 0.88);
+  --dock-glass-bg: rgba(251, 252, 255, 0.94);
   --surface-card-border: rgba(255, 255, 255, 0.62);
   --line: rgba(29, 48, 78, 0.12);
   --line-strong: rgba(29, 48, 78, 0.22);
@@ -187,6 +210,7 @@
   --surface-soft-subtle: #171d27;
   --surface-hover: #232c39;
   --surface-elevated: rgba(22, 29, 40, 0.9);
+  --dock-glass-bg: rgba(20, 25, 34, 0.94);
   --surface-card-border: var(--glass-border-dark);
   --line: rgba(224, 234, 250, 0.12);
   --line-strong: rgba(224, 234, 250, 0.22);

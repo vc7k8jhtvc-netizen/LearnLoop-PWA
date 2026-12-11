@@ -8,7 +8,7 @@
     return
   }
 
-  var pref = 'light'
+  var pref = 'system'
   try {
     var explicit = localStorage.getItem('learnloop:theme')
     if (explicit === 'dark' || explicit === 'light' || explicit === 'system') {

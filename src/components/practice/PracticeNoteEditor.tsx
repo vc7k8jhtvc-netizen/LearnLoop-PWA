@@ -4,13 +4,16 @@ import { usePracticeContext } from './PracticeContext'
 
 interface Props {
   idSuffix: 'mobile' | 'desktop'
+  collapsible?: boolean
+  collapsed?: boolean
+  onToggleCollapsed?: () => void
 }
 
 /**
  * Renders the question note editor (active draft or settled read-only + review note)
  * along with previous note insertion and settled mistake annotation controls.
  */
-export function PracticeNoteEditor({ idSuffix }: Props) {
+export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = false, onToggleCollapsed }: Props) {
   const {
     run,
     currentQuestion,
@@ -42,55 +45,70 @@ export function PracticeNoteEditor({ idSuffix }: Props) {
 
   return (
     <>
-      {isSettledEditor && originalSettledNote.trim() && (
-        <div className="originalNoteReadonly">
-          <span>首次提交笔记（只读）</span>
-          <p>{originalSettledNote}</p>
-        </div>
-      )}
       <div className="noteHeader">
         <label htmlFor={`note-input-${idSuffix}`}>
           <EditNoteIcon size={14} />
           <span>{isSettledEditor ? '复盘补记' : '思路与笔记'}</span>
         </label>
-        <span className="noteStatus">{statusText}</span>
-      </div>
-      <textarea
-        id={`note-input-${idSuffix}`}
-        className="noteTextarea"
-        maxLength={12000}
-        value={noteDraft}
-        onFocus={onCancelAutoAdvance}
-        onInput={(e) => onNoteChange((e.target as HTMLTextAreaElement).value)}
-        onBlur={onFlushNote}
-        placeholder={
-          isSettledEditor
-            ? '补充交卷后的复盘结论；不会覆盖首次提交笔记…'
-            : '记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…'
-        }
-      />
-      {prevSavedNote && (
-        <div className="prevNoteHint">
-          <span>
-            历史笔记：{prevSavedNote.slice(0, 68)}
-            {prevSavedNote.length > 68 ? '…' : ''}
-          </span>
-          <button
-            type="button"
-            onClick={() => onNoteChange(noteDraft.trim() ? `${noteDraft}\n\n${prevSavedNote}` : prevSavedNote, true)}
-          >
-            引用填入
-          </button>
+        <div className="noteHeaderActions">
+          <span className="noteStatus">{statusText}</span>
+          {collapsible && onToggleCollapsed && (
+            <button type="button" className="noteCollapseBtn" aria-expanded={!collapsed} onClick={onToggleCollapsed}>
+              {collapsed ? '展开' : '收起'}
+            </button>
+          )}
         </div>
-      )}
-      {isSettledEditor && currentSettledItem && currentSettledItem.outcome !== 'correct' && (
-        <MistakeAnnotationPanel
-          key={`${runId}:${questionId}`}
-          annotation={currentSettledItem.mistakeAnnotation}
-          idSuffix={idSuffix}
-          flushKey={`${runId}:${questionId}`}
-          onSave={(reasons, annotationNote) => onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote)}
-        />
+      </div>
+      {!collapsed && (
+        <>
+          {isSettledEditor && originalSettledNote.trim() && (
+            <div className="originalNoteReadonly">
+              <span>首次提交笔记（只读）</span>
+              <p>{originalSettledNote}</p>
+            </div>
+          )}
+          <textarea
+            id={`note-input-${idSuffix}`}
+            className="noteTextarea"
+            maxLength={12000}
+            value={noteDraft}
+            onFocus={onCancelAutoAdvance}
+            onInput={(e) => onNoteChange((e.target as HTMLTextAreaElement).value)}
+            onBlur={onFlushNote}
+            placeholder={
+              isSettledEditor
+                ? '补充交卷后的复盘结论；不会覆盖首次提交笔记…'
+                : '记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…'
+            }
+          />
+          {prevSavedNote && (
+            <div className="prevNoteHint">
+              <span>
+                历史笔记：{prevSavedNote.slice(0, 68)}
+                {prevSavedNote.length > 68 ? '…' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onNoteChange(noteDraft.trim() ? `${noteDraft}\n\n${prevSavedNote}` : prevSavedNote, true)
+                }
+              >
+                引用填入
+              </button>
+            </div>
+          )}
+          {isSettledEditor && currentSettledItem && currentSettledItem.outcome !== 'correct' && (
+            <MistakeAnnotationPanel
+              key={`${runId}:${questionId}`}
+              annotation={currentSettledItem.mistakeAnnotation}
+              idSuffix={idSuffix}
+              flushKey={`${runId}:${questionId}`}
+              onSave={(reasons, annotationNote) =>
+                onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote)
+              }
+            />
+          )}
+        </>
       )}
     </>
   )

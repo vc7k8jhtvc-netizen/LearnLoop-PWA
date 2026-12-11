@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks'
 import { GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import { usePracticeContext } from './PracticeContext'
@@ -26,6 +27,7 @@ export function PracticeSidePane() {
     disableCharacterShortcuts,
     onCopySingleReview,
   } = usePracticeContext()
+  const [noteCollapsed, setNoteCollapsed] = useState(false)
   const currentQuestionId = currentQuestion.id
   const gridCounts = computeQuestionGridCounts({
     questions,
@@ -59,13 +61,13 @@ export function PracticeSidePane() {
               答题卡（{answeredCount}/{questions.length}）
             </span>
           </span>
-          <div className="modeSegment compact" role="group" aria-label="筛选答题卡题号">
+          <div className="modeSegment compact gridFilterSegment" role="group" aria-label="筛选答题卡题号">
             {(
               [
-                ['all', '全', 0],
-                ['wrong', '错', gridCounts.wrong],
-                ['flagged', '疑', gridCounts.flagged],
-                ['notes', '记', gridCounts.notes],
+                ['all', '全部', 0],
+                ['wrong', '错题', gridCounts.wrong],
+                ['flagged', '存疑', gridCounts.flagged],
+                ['notes', '笔记', gridCounts.notes],
               ] as const
             ).map(([k, lbl, count]) => {
               const disabled = k === 'wrong' && wrongFilterUnavailable
@@ -105,8 +107,13 @@ export function PracticeSidePane() {
         </div>
       </div>
 
-      <div className="sideCard sidePaneNoteBox">
-        <PracticeNoteEditor idSuffix="desktop" />
+      <div className={`sideCard sidePaneNoteBox${noteCollapsed ? ' noteCollapsed' : ''}`}>
+        <PracticeNoteEditor
+          idSuffix="desktop"
+          collapsible
+          collapsed={noteCollapsed}
+          onToggleCollapsed={() => setNoteCollapsed((value) => !value)}
+        />
       </div>
 
       <div className="sidePaneFooter">

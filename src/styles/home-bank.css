@@ -36,20 +36,20 @@
 }
 
 .bankSource {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--muted);
 }
 
 .bankStatText {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .bankStem {
   font-family: var(--font-serif);
-  font-size: calc(14.5px * var(--reading-scale, 1));
+  font-size: calc(var(--fs-md) * var(--reading-scale, 1));
   line-height: 1.68;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -64,7 +64,7 @@
   border-radius: var(--radius-sm);
   background: var(--omission-bg);
   border: 1px solid var(--omission-border);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   color: var(--ink-secondary);
   white-space: pre-wrap;
@@ -96,7 +96,7 @@
   background: var(--surface-soft-subtle);
   box-shadow: var(--shadow-xs);
   color: var(--ink-secondary);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   transition:
     background 0.15s,
@@ -127,7 +127,7 @@
 }
 
 .bankReasonLabel {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
@@ -142,7 +142,7 @@
   border-radius: var(--radius-sm);
   background: var(--wrong-bg-soft);
   border: 1px solid var(--wrong-border);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
@@ -179,7 +179,7 @@
   background: var(--teal-soft);
   border: 1px solid var(--teal-border);
   color: var(--teal);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
@@ -206,7 +206,7 @@
   background: var(--omission-bg);
   border: 1px solid var(--omission-border);
   color: var(--omission);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
 }
 
@@ -255,7 +255,7 @@
   border-radius: 999px;
   background: var(--surface-soft-subtle);
   color: var(--ink-secondary);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 

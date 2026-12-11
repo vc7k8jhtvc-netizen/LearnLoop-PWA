@@ -67,7 +67,7 @@
 
 .paperTitle {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--fs-lg);
   font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--ink);
@@ -79,13 +79,13 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .paperSubsetMeta {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--brand);
 }
@@ -101,7 +101,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -109,7 +109,7 @@
 .scorePill {
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -142,7 +142,7 @@
 
 .paperMoreBtn {
   padding: 0 9px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .paperMoreBtn svg {
@@ -225,7 +225,7 @@
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 440px) {
   .paperRow {
     padding: 12px 13px;
   }
@@ -246,7 +246,7 @@
   }
   .paperSubBtn {
     padding: 0 10px;
-    font-size: 12px;
+    font-size: var(--fs-xs);
   }
 }
 

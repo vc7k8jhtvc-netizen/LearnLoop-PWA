@@ -96,7 +96,7 @@
 .tableDrillTitle {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: calc(16px * var(--reading-scale, 1));
+  font-size: calc(var(--fs-lg) * var(--reading-scale, 1));
   font-weight: 700;
   line-height: 1.45;
   color: var(--ink);
@@ -104,7 +104,7 @@
 }
 
 .tableDrillSub {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -170,7 +170,7 @@
 }
 
 .tableDrillListItemTitle {
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   font-weight: 600;
   line-height: 1.4;
   color: var(--ink);
@@ -178,7 +178,7 @@
 }
 
 .tableDrillListItemMeta {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -189,7 +189,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--brand);
   background: var(--brand-soft);
@@ -200,7 +200,7 @@
 }
 
 .tableDrillPagerCount {
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -222,7 +222,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 440px) {
   .tableDrillTools {
     padding: 10px max(14px, var(--safe-right)) 10px max(14px, var(--safe-left));
   }

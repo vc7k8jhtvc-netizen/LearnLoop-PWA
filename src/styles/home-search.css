@@ -7,7 +7,7 @@
 }
 
 .searchHotLabel {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-weight: 600;
 }
@@ -41,7 +41,7 @@
   align-items: center;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   background: var(--brand-soft);
   color: var(--brand);
@@ -50,7 +50,7 @@
 
 .searchSnippet {
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   color: var(--ink-secondary);
   padding: 8px 11px;
@@ -85,7 +85,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: calc(13px * var(--reading-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--reading-scale, 1));
   line-height: 1.55;
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
@@ -97,7 +97,7 @@
 }
 
 .searchExpandAns {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--correct);
   font-weight: 600;
 }
@@ -106,7 +106,7 @@
   min-width: 0;
   max-width: 100%;
   margin: 0;
-  font-size: calc(13px * var(--reading-scale, 1));
+  font-size: calc(var(--fs-sm) * var(--reading-scale, 1));
   line-height: 1.65;
   color: var(--ink-secondary);
 }
@@ -146,7 +146,7 @@
   border-radius: 999px;
   background: var(--surface-soft);
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 
@@ -157,7 +157,7 @@
   border-radius: var(--radius-md);
   background: var(--surface-soft-subtle);
   font-family: var(--font-serif);
-  font-size: calc(0.92rem * var(--reading-scale));
+  font-size: calc(var(--fs-md) * var(--reading-scale));
   line-height: 1.7;
   color: var(--ink);
   white-space: pre-wrap;
@@ -180,7 +180,7 @@
 }
 
 .lectureHitMeta {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
   color: var(--muted);
   overflow-wrap: anywhere;

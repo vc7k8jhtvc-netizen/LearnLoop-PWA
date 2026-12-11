@@ -195,7 +195,7 @@ describe('UI polish and CSS integrity guards', () => {
     expect(dashboard).toContain('className="summarySparkSvg" viewBox="0 0 160 44" aria-hidden="true"')
     expect(dashboard).toContain('markerPct={60}')
     expect(dashboard).toContain('className="summaryTile accent"')
-    expect(dashboard).toContain('className="summaryTile pass"')
+    expect(dashboard).toContain("summary.passedCount > 0 ? ' pass' : ''")
     expect(historyCss).not.toMatch(/\.summaryTile\.accent\s*\{/)
     expect(trendCard).toContain('className="trendAreaFill"')
     expect(historyCss).toContain('.trendAreaFill')
@@ -476,15 +476,15 @@ describe('UI polish and CSS integrity guards', () => {
     expect(tableDrillIdx).toBeLessThan(advancedControlsIdx)
 
     // Mobile practiceBar compact scroll margin & unified AI button tone
-    expect(practiceCss).toContain('scroll-margin-top: calc(108px + var(--safe-top))')
+    expect(practiceCss).toContain('scroll-margin-top: calc(78px + var(--safe-top))')
     expect(mobileDockTsx).toContain('className="btn ai" onClick={onCopyDockSettledReview}')
 
     // Mobile table drill compact header
     expect(tableDrillCss).toMatch(/@media \(max-width: 767px\)[\s\S]*?\.tableDrillSheet \.lectureChapterSub/)
 
-    // Single @media (max-width: 420px) block in responsive.css
-    const max420Matches = responsiveCss.match(/@media \(max-width: 420px\)/g) ?? []
-    expect(max420Matches).toHaveLength(1)
+    // Mobile refinements use the 440px iPhone baseline.
+    const max440Matches = responsiveCss.match(/@media \(max-width: 440px\)/g) ?? []
+    expect(max440Matches.length).toBeGreaterThan(0)
 
     // QuestionGridPanel counts helper
     const counts = computeQuestionGridCounts({
@@ -620,5 +620,67 @@ describe('UI polish and CSS integrity guards', () => {
     expect(sharedCss).toContain('@keyframes iconSpringPop')
     expect(tableDrillCss).toContain('@keyframes starSpringPop')
     expect(homeCss).toContain('@keyframes chapterRowsReveal')
+  })
+
+  it('guards Issue #28 UI review fixes across mobile, desktop, history, and design tokens', () => {
+    const baseCss = read('src/styles/base.css')
+    const homeCss = read('src/styles/home.css')
+    const practiceCss = read('src/styles/practice.css')
+    const sharedCss = read('src/styles/shared-content.css')
+    const settingsCss = read('src/styles/settings.css')
+    const responsiveCss = read('src/styles/responsive.css')
+    const tokensCss = read('src/styles/tokens.css')
+    const headerTsx = read('src/components/practice/PracticeHeaderBar.tsx')
+    const sidePaneTsx = read('src/components/practice/PracticeSidePane.tsx')
+    const noteEditorTsx = read('src/components/practice/PracticeNoteEditor.tsx')
+    const kpTsx = read('src/components/home/KnowledgePointsTab.tsx')
+    const historyTsx = read('src/components/history/HistorySummaryDashboard.tsx')
+
+    expect(cssRule(homeCss, '.heroStatBox.clickable')).toContain('width: calc(100% + 12px)')
+    expect(homeCss).toMatch(/\.heroStatBox \+ \.heroStatBox::before\s*\{[^}]*height: 1px;/)
+
+    expect(cssRule(practiceCss, '.qGrid')).toMatch(/padding: 6px;/)
+    expect(cssRule(practiceCss, '.drawerBody')).toContain('padding: 4px 6px')
+    expect(baseCss).toMatch(/\.bottomTabBar\s*\{[\s\S]*?background-color: var\(--dock-glass-bg\)/)
+    expect(practiceCss).toMatch(/\.mobileDock\s*\{[\s\S]*?background-color: var\(--dock-glass-bg\)/)
+    expect(baseCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*?\.bottomTabBar/)
+    expect(practiceCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*?\.mobileDock/)
+
+    expect(tokensCss).toContain('--toast-error-bg: #fde8e8;')
+    expect(sharedCss).toMatch(/\.toast\s*\{[\s\S]*?top: calc\(84px \+ var\(--safe-top\)\)/)
+    expect(sharedCss).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*?\.toast\s*\{[\s\S]*?bottom: calc\(var\(--bottom-nav-h\)/,
+    )
+
+    expect(practiceCss).toMatch(
+      /@media \(max-width: 767px\)[\s\S]*?grid-template-areas: 'back title actions'[\s\S]*?\.practiceTimerMeta\s*\{[\s\S]*?display: inline-flex/,
+    )
+    expect(headerTsx).toContain('metaText={!isSettled ?')
+    expect(headerTsx).toContain('已答 ${answeredCount}/${questionsLength}')
+
+    expect(cssRule(practiceCss, '.summarySheet')).toContain('background: var(--surface)')
+    expect(cssRule(practiceCss, '.summarySheet')).toContain('backdrop-filter: none')
+    expect(cssRule(practiceCss, '.sidePaneGridBox')).toContain('flex: 1 1 auto')
+    expect(cssRule(practiceCss, '.sidePaneNoteBox')).toContain('max-height: min(38vh, 320px)')
+    expect(sidePaneTsx).toContain("['all', '全部', 0]")
+    expect(noteEditorTsx).toContain('className="noteCollapseBtn"')
+
+    expect(kpTsx).toContain('className="kpPartHeading"')
+    expect(kpTsx).toContain('placeholder="搜索讲次或考点"')
+    expect(homeCss).toMatch(/\.kpPartHeading\s*\{[^}]*position: sticky;/)
+
+    expect(historyTsx).toContain('{hasValue && markerLine && (')
+    expect(historyTsx).toContain("summary.passedCount > 0 ? ' pass' : ''")
+
+    expect(tokensCss).toMatch(
+      /--fs-xs: 12px;[\s\S]*--fs-sm: 12.5px;[\s\S]*--fs-md: 13.5px;[\s\S]*--fs-lg: 16px;[\s\S]*--fs-xl: 20px;/,
+    )
+    const allCss = cssFiles.map((file) => file.text).join('\n')
+    expect(allCss).not.toMatch(/font-size:\s*(10|11|11\.5|12|12\.5|13|13\.5|14|14\.5|15|15\.5|16|20|21)px;/)
+    expect(settingsCss + responsiveCss).not.toMatch(/#0849b0|#69d4ff|#141922/i)
+    expect((allCss.match(/!important/g) ?? []).length).toBeLessThanOrEqual(14)
+
+    const maxWidths = Array.from(allCss.matchAll(/@media \(max-width: (\d+)px\)/g), (match) => Number(match[1]))
+    expect(Array.from(new Set(maxWidths)).sort((a, b) => a - b)).toEqual([440, 767, 959])
   })
 })
