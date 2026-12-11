@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 4e19d9bd7f02`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 42 个测试文件、446 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 43 个测试文件、449 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,12 @@
 
 ## 迭代记录
 
+### 2026-12-11 17:02（UTC+8） · 440px 截图复核修正 7 处视觉与可访问性问题
+
+- **首页与讲义**：[home.css](../src/styles/home.css) 让讲义篇标题相对视口吸顶并解除列表卡片裁切；440px 下隐藏重复页面标题、四个页签横排，使讲义列表进入首屏，[responsive.css](../src/styles/responsive.css) 同时将表单控件字号提升到 16px，阻止 iOS 聚焦自动放大。
+- **答题与设置**：[shared-content.css](../src/styles/shared-content.css) 对齐笔记占位文字与横线格；[settings.css](../src/styles/settings.css) 移除主题选中项外光圈，[AppearancePreferencesCard.tsx](../src/components/settings/AppearancePreferencesCard.tsx) 将勾选项拆为标题与说明两行。
+- **记录与深色首页**：[HistoryView.tsx](../src/components/HistoryView.tsx) 在完全无交卷记录时只保留单一空状态；[tokens.css](../src/styles/tokens.css) 提亮深色 Hero 梯度，与画布拉开层次。
+- **验证**：新增 [uiReviewFixes.test.ts](../src/__tests__/uiReviewFixes.test.ts) 守护 7 处规则；`npm test`（43 文件 / 449 用例）与 `npm run build`（首屏 gzip 89.6 / 100 KiB）通过。
 ### 2026-12-11 16:25（UTC+8） · 全量审计收口：配图严格白名单、净化代码测试补强与小版本依赖升级
 
 - **配图路径统一严格白名单**：[dataContract.mjs](../src/lib/dataContract.mjs) 新增 `isSafeDataImagePath`，[packLoader.ts](../src/lib/packLoader.ts) 加载阶段与 [packValidator.mjs](../scripts/lib/packValidator.mjs) 构建校验统一调用，5 个配图组件复用并删除两份重复本地实现；现有 80 张配图全部通过。

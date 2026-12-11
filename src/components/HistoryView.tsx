@@ -143,6 +143,9 @@ export function HistoryView({
     onNotify(ok ? `已复制本轮 ${entries.length} 道错题复盘内容` : '复制失败', ok ? 'success' : 'error')
   }
 
+  // 一条交卷记录都没有时，只保留下方单一空状态，不再叠加零值统计卡与科目筛选
+  const hasSettledRuns = Object.keys(progress.settledRuns).length > 0
+
   return (
     <main className="pageWrap historyPage">
       <header className="pageHeader">
@@ -152,31 +155,33 @@ export function HistoryView({
       </header>
 
       {/* Growth Overview Dashboard */}
-      <HistorySummaryDashboard summary={summary} />
+      {hasSettledRuns && <HistorySummaryDashboard summary={summary} />}
 
-      <div className="homeScopeBar">
-        <div className="pillTabs" role="group" aria-label="按科目筛选记录">
-          <button
-            type="button"
-            aria-pressed={filterSubject === 'all'}
-            className={`pillTab${filterSubject === 'all' ? ' active' : ''}`}
-            onClick={() => setFilterSubject('all')}
-          >
-            全部科目 ({Object.keys(progress.settledRuns).length})
-          </button>
-          {subjects.map((sub) => (
+      {hasSettledRuns && (
+        <div className="homeScopeBar">
+          <div className="pillTabs" role="group" aria-label="按科目筛选记录">
             <button
-              key={sub.code}
               type="button"
-              aria-pressed={filterSubject === sub.code}
-              className={`pillTab${filterSubject === sub.code ? ' active' : ''}`}
-              onClick={() => setFilterSubject(sub.code)}
+              aria-pressed={filterSubject === 'all'}
+              className={`pillTab${filterSubject === 'all' ? ' active' : ''}`}
+              onClick={() => setFilterSubject('all')}
             >
-              {sub.shortName}
+              全部科目 ({Object.keys(progress.settledRuns).length})
             </button>
-          ))}
+            {subjects.map((sub) => (
+              <button
+                key={sub.code}
+                type="button"
+                aria-pressed={filterSubject === sub.code}
+                className={`pillTab${filterSubject === sub.code ? ' active' : ''}`}
+                onClick={() => setFilterSubject(sub.code)}
+              >
+                {sub.shortName}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <HistoryDiagnosticsPanel
         diagnostics={diagnostics}

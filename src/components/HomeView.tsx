@@ -224,7 +224,7 @@ export function HomeView({
       className={`pageWrap homePage${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}
     >
       <header className="pageHeader homePageHeader">
-        <h1 className="pageTitle">学习工作台</h1>
+        <h1 className="pageTitle homePageTitle">学习工作台</h1>
         {subjects.length > 0 && (
           <div
             className="subjectSegment"
