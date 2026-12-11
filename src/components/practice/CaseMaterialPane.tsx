@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
 import type { CaseMaterial } from '../../types'
 import { BookOpenIcon, ChevronDownIcon, XIcon } from '../Icons'
 import { ImageLightbox } from '../ImageLightbox'
@@ -33,6 +34,7 @@ function CaseMaterialContent({
       {material.imagePaths && material.imagePaths.length > 0 && (
         <div className="caseMaterialImages">
           {material.imagePaths.map((src, idx) => {
+            if (!isSafeDataImagePath(src)) return null
             const alt = material.imageAltTexts?.[idx] || `${material.title} 附图 ${idx + 1}`
             return (
               <figure key={src} className="caseMaterialFigure">

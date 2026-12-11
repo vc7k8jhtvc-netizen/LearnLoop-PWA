@@ -1,5 +1,6 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
+import { isSafeDataImagePath } from '../lib/dataContract.mjs'
 import { splitHighlightSegments } from '../lib/search'
 import {
   parseExplanationBlocks,
@@ -9,12 +10,6 @@ import {
 } from '../lib/tableMask'
 import type { LectureTableData } from '../types'
 import { ImageLightbox } from './ImageLightbox'
-
-function isSafeRelativeDataImagePath(src: string): boolean {
-  const trimmed = src.trim()
-  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\')) return false
-  return /^(?:\.\/)?data\/images\/[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g|gif|svg|avif)$/i.test(trimmed)
-}
 
 export { parseExplanationBlocks }
 const FIRST_COLUMN_CELL_CLASS = 'explanationTableFirstColumn'
@@ -209,7 +204,7 @@ export const ExplanationText = memo(function ExplanationText({
         <div className="explanationImages">
           {imagePaths
             .map((src, idx) => ({ src, idx }))
-            .filter((item) => isSafeRelativeDataImagePath(item.src))
+            .filter((item) => isSafeDataImagePath(item.src))
             .map(({ src, idx }) => {
               const altText = imageAltTexts?.[idx]?.trim() || `解析配图 ${idx + 1}`
               return (

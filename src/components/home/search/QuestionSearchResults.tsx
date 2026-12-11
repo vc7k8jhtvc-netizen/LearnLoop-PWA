@@ -1,3 +1,4 @@
+import { isSafeDataImagePath } from '../../../lib/dataContract.mjs'
 import { resolveQuestionLectureLink } from '../../../lib/lectureLink'
 import { formatCorrectAnswer, getQuestionTypeLabel } from '../../../lib/scoring'
 import { getQuestionSearchSnippet } from '../../../lib/search'
@@ -184,15 +185,18 @@ export function QuestionSearchResults({
                   )}
                   {q.imagePaths && q.imagePaths.length > 0 && (
                     <div className="stemImages">
-                      {q.imagePaths.map((src, idx) => (
-                        <img
-                          key={idx}
-                          src={src}
-                          alt={q.imageAltTexts?.[idx] || `题图 ${idx + 1}`}
-                          className="stemImage"
-                          loading="lazy"
-                        />
-                      ))}
+                      {q.imagePaths
+                        .map((src, idx) => ({ src, idx }))
+                        .filter((item) => isSafeDataImagePath(item.src))
+                        .map(({ src, idx }) => (
+                          <img
+                            key={idx}
+                            src={src}
+                            alt={q.imageAltTexts?.[idx] || `题图 ${idx + 1}`}
+                            className="stemImage"
+                            loading="lazy"
+                          />
+                        ))}
                     </div>
                   )}
                   {match.caseMaterial && (
@@ -218,7 +222,7 @@ export function QuestionSearchResults({
                             <div>
                               <b>{opt.id}.</b> {renderSearchHighlighted(opt.text, searchTokens)}
                             </div>
-                            {opt.imagePath && (
+                            {opt.imagePath && isSafeDataImagePath(opt.imagePath) && (
                               <img
                                 src={opt.imagePath}
                                 alt={`选项 ${opt.id} 配图`}

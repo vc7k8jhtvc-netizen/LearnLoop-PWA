@@ -1,5 +1,6 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
+import { isSafeDataImagePath } from '../lib/dataContract.mjs'
 import { splitStemDirections } from '../lib/scoring'
 import { ImageLightbox } from './ImageLightbox'
 
@@ -9,12 +10,6 @@ interface Props {
   imageAltTexts?: string[]
   highlightDirection?: boolean
   onOpenImage?: () => void
-}
-
-function isSafeRelativeDataImagePath(src: string): boolean {
-  const trimmed = src.trim()
-  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\')) return false
-  return /^(?:\.\/)?data\/images\/[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g|gif|svg|avif)$/i.test(trimmed)
 }
 
 export const QuestionStem = memo(function QuestionStem({
@@ -52,7 +47,7 @@ export const QuestionStem = memo(function QuestionStem({
         <div className="stemImages">
           {imagePaths
             .map((src, idx) => ({ src, idx }))
-            .filter((item) => isSafeRelativeDataImagePath(item.src))
+            .filter((item) => isSafeDataImagePath(item.src))
             .map(({ src, idx }) => {
               const altText = imageAltTexts?.[idx]?.trim() || `题图 ${idx + 1}`
               return (

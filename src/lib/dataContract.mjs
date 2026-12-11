@@ -7,6 +7,13 @@ export function isSafeRelativeDataPath(file) {
     .every((part) => part !== '' && part !== '.' && part !== '..')
 }
 
+/** Strict allow-list for bundled question-bank images under data/images/. */
+const DATA_IMAGE_PATH_RE = /^(?:\.\/)?data\/images\/[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g|gif|svg|avif)$/i
+
+export function isSafeDataImagePath(file) {
+  return isSafeRelativeDataPath(file) && DATA_IMAGE_PATH_RE.test(file)
+}
+
 export const VALID_QUESTION_TYPES = new Set(['single_choice', 'multiple_choice', 'indefinite_choice', 'short_answer'])
 
 export function isValidQuestionType(type) {

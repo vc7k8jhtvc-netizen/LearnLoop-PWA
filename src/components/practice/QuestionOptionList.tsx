@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { OptionTap } from '../../hooks/useProgressActions'
 import type { DisplayedOption } from '../../lib/shuffle'
 import type { Question } from '../../types'
+import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
 import { isMultiSelectQuestionType, selectAnswerSetForReview } from '../../lib/scoring'
 import { ImageLightbox } from '../ImageLightbox'
 import { CheckIcon, XIcon } from '../Icons'
@@ -164,7 +165,7 @@ export function QuestionOptionList({
               <span className="optLetter">{item.displayLetter}</span>
               <span className="optContent">
                 <span className="optText">{opt.text}</span>
-                {opt.imagePath && (
+                {opt.imagePath && isSafeDataImagePath(opt.imagePath) && (
                   <img
                     src={opt.imagePath}
                     alt={`选项 ${item.displayLetter} 配图`}
@@ -178,7 +179,7 @@ export function QuestionOptionList({
             </button>
           )
 
-          if (!opt.imagePath) return buttonEl
+          if (!opt.imagePath || !isSafeDataImagePath(opt.imagePath)) return buttonEl
 
           return (
             <div key={item.originalId} className="optRow">

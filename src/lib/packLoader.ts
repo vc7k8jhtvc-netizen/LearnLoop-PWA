@@ -1,5 +1,6 @@
 import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 import {
+  isSafeDataImagePath,
   isSafeRelativeDataPath as isSafeRelativePackPath,
   isValidHalfStepScore,
   isValidQuestionType,
@@ -97,7 +98,7 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
       const validCmImages =
         cm?.imagePaths === undefined ||
         (Array.isArray(cm.imagePaths) &&
-          cm.imagePaths.every((img) => typeof img === 'string' && isSafeRelativePackPath(img)))
+          cm.imagePaths.every((img) => typeof img === 'string' && isSafeDataImagePath(img)))
       assertPackCondition(
         cm &&
           typeof cm.id === 'string' &&
@@ -132,16 +133,15 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
             typeof opt.id === 'string' &&
             opt.id.trim().length > 0 &&
             typeof opt.text === 'string' &&
-            (opt.imagePath === undefined ||
-              (typeof opt.imagePath === 'string' && isSafeRelativePackPath(opt.imagePath))),
+            (opt.imagePath === undefined || (typeof opt.imagePath === 'string' && isSafeDataImagePath(opt.imagePath))),
         )
     const validStemImages =
       q?.imagePaths === undefined ||
-      (Array.isArray(q.imagePaths) && q.imagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
+      (Array.isArray(q.imagePaths) && q.imagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)))
     const validExplanationImages =
       q?.explanationImagePaths === undefined ||
       (Array.isArray(q.explanationImagePaths) &&
-        q.explanationImagePaths.every((p) => typeof p === 'string' && isSafeRelativePackPath(p)))
+        q.explanationImagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)))
     const optionIds = validOptions ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase())) : null
     const hasUniqueOptionIds = isShortAnswer || Boolean(optionIds && optionIds.size === q.options.length)
     const normalizedCorrectIds =

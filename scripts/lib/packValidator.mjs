@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   isAnswerSetSizeValid,
+  isSafeDataImagePath,
   isSafeRelativeDataPath,
   isValidHalfStepScore,
   isValidQuestionType,
@@ -26,6 +27,13 @@ function sortYearsDesc(years) {
     }
     return b.localeCompare(a)
   })
+}
+
+function resolveImageInsidePublicDir(publicDir, relPath, label) {
+  if (!isSafeDataImagePath(relPath)) {
+    throw new Error(`${label} 必须位于 data/images/ 下且为受支持的图片格式: ${String(relPath)}`)
+  }
+  return resolveInsidePublicDir(publicDir, relPath, label)
 }
 
 export function resolveInsidePublicDir(publicDir, relPath, label) {
@@ -74,7 +82,7 @@ function validateCaseMaterials(caseMaterials, packYears, subCode, publicDir) {
         throw new Error(`${subCode}: 案例 ${cm.id} imagePaths 必须为数组`)
       }
       for (const imgPath of cm.imagePaths) {
-        const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${subCode} 案例 ${cm.id} 配图`)
+        const resolvedImg = resolveImageInsidePublicDir(publicDir, imgPath, `${subCode} 案例 ${cm.id} 配图`)
         if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
           throw new Error(`${subCode}: 案例 ${cm.id} 配图文件不存在 (${imgPath})`)
         }
@@ -113,7 +121,7 @@ function validateQuestionOptions(q, subCode, publicDir) {
     optIds.add(normOptId)
 
     if (opt.imagePath !== undefined) {
-      const resolvedImg = resolveInsidePublicDir(
+      const resolvedImg = resolveImageInsidePublicDir(
         publicDir,
         opt.imagePath,
         `${subCode} 题目 ${q.id} 选项 ${opt.id} 配图`,
@@ -132,7 +140,7 @@ function validateQuestionImages(q, trimmedExplanation, subCode, publicDir) {
       throw new Error(`${subCode}: 题目 ${q.id} imagePaths 必须为数组`)
     }
     for (const imgPath of q.imagePaths) {
-      const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${subCode} 题目 ${q.id} 题图`)
+      const resolvedImg = resolveImageInsidePublicDir(publicDir, imgPath, `${subCode} 题目 ${q.id} 题图`)
       if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
         throw new Error(`${subCode}: 题目 ${q.id} 题图文件不存在 (${imgPath})`)
       }
@@ -152,7 +160,7 @@ function validateQuestionImages(q, trimmedExplanation, subCode, publicDir) {
       throw new Error(`${subCode}: 题目 ${q.id} explanationImagePaths 必须为数组`)
     }
     for (const imgPath of q.explanationImagePaths) {
-      const resolvedImg = resolveInsidePublicDir(publicDir, imgPath, `${subCode} 题目 ${q.id} 解析配图`)
+      const resolvedImg = resolveImageInsidePublicDir(publicDir, imgPath, `${subCode} 题目 ${q.id} 解析配图`)
       if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
         throw new Error(`${subCode}: 题目 ${q.id} 解析配图文件不存在 (${imgPath})`)
       }
