@@ -123,6 +123,22 @@
   color: var(--omission);
 }
 
+.btn.ghost.tableDrillStarBtn.starred svg {
+  animation: starSpringPop 0.24s var(--ease-spring);
+}
+
+@keyframes starSpringPop {
+  0% {
+    transform: scale(0.78);
+  }
+  58% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 .tableDrillList {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

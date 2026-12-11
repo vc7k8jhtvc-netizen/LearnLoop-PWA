@@ -30,6 +30,7 @@ export interface PracticeContextValue {
   activeCaseMaterial?: CaseMaterial
   missingQuestionCount: number
   currentIndex: number
+  questionTransitionDir: 'next' | 'prev' | null
   currentQuestion: Question
   currentDraft?: DraftItem
   qStat?: CanonicalQuestionStat

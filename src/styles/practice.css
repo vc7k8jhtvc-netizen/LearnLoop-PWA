@@ -582,6 +582,7 @@
 
 .optEndMark.correct {
   color: var(--correct);
+  animation: optMarkPop 0.2s var(--ease-spring);
 }
 
 .optEndMark.wrong {
@@ -651,11 +652,78 @@
   border-color: var(--correct-solid);
   background: var(--correct-solid);
   color: var(--solid-ink);
+  animation: optLetterPop 0.2s var(--ease-spring);
 }
 
 .optBtn.wrongChoice {
   border-color: var(--wrong-border);
   background: var(--wrong-bg);
+  animation: optWrongShake 0.22s var(--ease-out);
+}
+
+@keyframes optLetterPop {
+  0% {
+    transform: scale(0.86);
+  }
+  58% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes optMarkPop {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes optWrongShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  58% {
+    transform: translateX(3px);
+  }
+  82% {
+    transform: translateX(-1.5px);
+  }
+}
+
+.questionCardSlide.next {
+  animation: questionSlideNext 0.15s var(--ease-out);
+}
+
+.questionCardSlide.prev {
+  animation: questionSlidePrev 0.15s var(--ease-out);
+}
+
+@keyframes questionSlideNext {
+  from {
+    transform: translateX(12px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes questionSlidePrev {
+  from {
+    transform: translateX(-12px);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 
 .optBtn.wrongChoice .optLetter {
@@ -740,6 +808,18 @@
   background: var(--surface);
   box-shadow: var(--shadow-card);
   overflow: hidden;
+  animation: panelReveal 0.2s var(--ease-out);
+}
+
+@keyframes panelReveal {
+  from {
+    opacity: 0.25;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .resultBanner {
@@ -1161,6 +1241,35 @@
   }
   to {
     transform: translateY(0);
+  }
+}
+
+.drawerBackdrop.closing {
+  pointer-events: none;
+  animation: drawerBackdropFadeOut var(--duration-exit) var(--ease-out) forwards;
+}
+
+.drawerSheet.closing {
+  animation: sheetSlideDown var(--duration-exit) var(--ease-out) forwards;
+}
+
+@keyframes drawerBackdropFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sheetSlideDown {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(20px);
   }
 }
 
@@ -1672,6 +1781,7 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+  animation: panelReveal 0.18s var(--ease-out);
 }
 
 .kpQuickPanelHeadingWrap {

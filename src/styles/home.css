@@ -1378,6 +1378,21 @@
   transform: rotate(180deg);
 }
 
+.kpChapterRows {
+  animation: chapterRowsReveal 0.18s var(--ease-out);
+}
+
+@keyframes chapterRowsReveal {
+  from {
+    opacity: 0.2;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .kpChapterRows .kpRow:first-child {
   border-top: 1px solid var(--line);
 }

@@ -35,6 +35,35 @@
   }
 }
 
+.lectureOverlay.closing {
+  pointer-events: none;
+  animation: lectureOverlayFadeOut var(--duration-exit) var(--ease-out) forwards;
+}
+
+.lectureSheet.closing {
+  animation: drawerSlideOut var(--duration-exit) var(--ease-out) forwards;
+}
+
+@keyframes lectureOverlayFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes drawerSlideOut {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(22px);
+  }
+}
+
 .lectureSheetHeader {
   display: flex;
   align-items: flex-start;

@@ -157,6 +157,7 @@ export function PracticeView({
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
   const [optionLightboxOpen, setOptionLightboxOpen] = useState(false)
   const [resetTapToken, setResetTapToken] = useState(0)
+  const [questionTransitionDir, setQuestionTransitionDir] = useState<'next' | 'prev' | null>(null)
 
   const isDesktop = useIsDesktop()
   const isWideDesktop = useIsDesktop('(min-width: 1200px)')
@@ -290,6 +291,7 @@ export function PracticeView({
     setGridFilter('all')
     setDrawerOpen(false)
     setSummaryOpen(false)
+    setQuestionTransitionDir(null)
     setAiImportState({ open: false, triggerEl: null })
   }, [run.id, isSettled, cancelAutoAdvance])
 
@@ -343,6 +345,9 @@ export function PracticeView({
     flushNote()
     if (questions.length === 0) return
     const clamped = Math.max(0, Math.min(questions.length - 1, idx))
+    if (clamped !== currentIndexRef.current) {
+      setQuestionTransitionDir(clamped > currentIndexRef.current ? 'next' : 'prev')
+    }
     if (isSettled) {
       if (!isDesktop) setSettledOverviewCollapsed(true)
       setSettledIdx(clamped)
@@ -592,6 +597,7 @@ export function PracticeView({
     activeCaseMaterial,
     missingQuestionCount,
     currentIndex,
+    questionTransitionDir,
     currentQuestion,
     currentDraft,
     qStat,

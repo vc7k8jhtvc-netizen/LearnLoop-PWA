@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useExitTransition } from '../hooks/useExitTransition'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { loadSubjectLecturePack } from '../lib/lecturePackLoader'
 import { clearPackCache } from '../lib/packLoader'
@@ -68,10 +69,12 @@ export function TableDrillDrawer({
   const [maskResetKey, setMaskResetKey] = useState(0)
   const [visibleListLimit, setVisibleListLimit] = useState(LIST_PAGE_LIMIT)
 
+  const { closing, requestClose } = useExitTransition(onClose)
+
   useFocusTrap({
     active: true,
     containerRef: sheetRef,
-    onEscape: onClose,
+    onEscape: requestClose,
     triggerEl: triggerEl ?? null,
   })
 
@@ -174,15 +177,15 @@ export function TableDrillDrawer({
 
   return (
     <div
-      className="lectureOverlay"
+      className={`lectureOverlay${closing ? ' closing' : ''}`}
       role="presentation"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget) requestClose()
       }}
     >
       <div
         ref={sheetRef}
-        className="lectureSheet tableDrillSheet"
+        className={`lectureSheet tableDrillSheet${closing ? ' closing' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="table-drill-title"
@@ -211,7 +214,7 @@ export function TableDrillDrawer({
             className="iconToolBtn sm lectureCloseBtn"
             aria-label="关闭规范表抽背"
             title="关闭 (Esc)"
-            onClick={onClose}
+            onClick={requestClose}
           >
             <XIcon size={18} />
           </button>

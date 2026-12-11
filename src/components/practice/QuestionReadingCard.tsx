@@ -26,6 +26,7 @@ export function QuestionReadingCard() {
     run,
     currentQuestion: question,
     currentIndex,
+    questionTransitionDir,
     questions,
     qStat,
     activeRun,
@@ -69,8 +70,10 @@ export function QuestionReadingCard() {
   const maxScore = getQuestionMaxScore(question)
   const typeLabel = getQuestionTypeLabel(question.type, true)
 
+  const cardClass = questionTransitionDir ? `questionCard questionCardSlide ${questionTransitionDir}` : 'questionCard'
+
   return (
-    <article className="questionCard" tabIndex={-1} aria-label={`第 ${currentIndex + 1} 题`}>
+    <article key={question.id} className={cardClass} tabIndex={-1} aria-label={`第 ${currentIndex + 1} 题`}>
       <div className="qMetaRow">
         <div className="qMetaPrimaryRow">
           <div className="qMetaQuietSummary">

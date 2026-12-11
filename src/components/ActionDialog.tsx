@@ -1,6 +1,7 @@
 import type { ComponentChildren, RefObject } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useId, useRef } from 'preact/hooks'
+import { useExitTransition } from '../hooks/useExitTransition'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 
 interface Props {
@@ -25,6 +26,7 @@ export function ActionDialog({
   const dialogRef = useRef<HTMLElement | null>(null)
   const titleId = useId()
   const descriptionId = `${titleId}-description`
+  const { closing, requestClose } = useExitTransition(onClose)
 
   useFocusTrap({
     active: true,
@@ -32,19 +34,19 @@ export function ActionDialog({
     triggerEl,
     initialFocusRef,
     fallbackRestoreRef,
-    onEscape: onClose,
+    onEscape: requestClose,
   })
 
   return createPortal(
     <div
-      className="actionDialogBackdrop"
+      className={`actionDialogBackdrop${closing ? ' closing' : ''}`}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget) requestClose()
       }}
     >
       <section
         ref={dialogRef}
-        className="actionDialog"
+        className={`actionDialog${closing ? ' closing' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

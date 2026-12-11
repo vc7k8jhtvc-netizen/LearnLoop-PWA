@@ -215,6 +215,23 @@
   color: var(--brand);
 }
 
+.qActionBtn.flagged svg,
+.qActionBtn.starred svg {
+  animation: iconSpringPop 0.24s var(--ease-spring);
+}
+
+@keyframes iconSpringPop {
+  0% {
+    transform: scale(0.78);
+  }
+  58% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 /* Shared Lecture Inline Links, Badges, & Table Cloze Chips */
 .kpLectureQuickBtn {
   display: inline-flex;
@@ -273,7 +290,8 @@
   transition:
     background 0.14s,
     border-color 0.14s,
-    color 0.14s;
+    color 0.14s,
+    transform 0.14s var(--ease-spring);
 }
 
 .tableClozeChip.revealed {
@@ -281,6 +299,19 @@
   border-color: var(--correct-border);
   background: var(--correct-bg);
   color: var(--correct);
+  animation: clozeRevealPop 0.18s var(--ease-spring);
+}
+
+@keyframes clozeRevealPop {
+  0% {
+    transform: scale(0.92);
+  }
+  58% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 /* Shared Checkboxes, Actions, Callouts, Update Banner, ErrorBoundary, Lightbox, Toast & EmptyState */

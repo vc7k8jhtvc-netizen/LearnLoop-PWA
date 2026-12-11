@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useExitTransition } from '../hooks/useExitTransition'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { countMaskableLectureTableBlock } from '../lib/tableMask'
 import { loadSubjectLecturePack } from '../lib/lecturePackLoader'
@@ -86,12 +87,14 @@ export function LectureDrawer({
   const bodyRef = useRef<HTMLDivElement>(null)
   const scrolledKeyRef = useRef<string | null>(null)
 
+  const { closing, requestClose } = useExitTransition(onClose)
+
   useFocusTrap({
     active: true,
     containerRef: dialogRef,
     initialFocusRef: closeBtnRef,
     triggerEl: request.triggerEl,
-    onEscape: onClose,
+    onEscape: requestClose,
   })
 
   // Sync activeKpId when opening a new request
@@ -323,14 +326,14 @@ export function LectureDrawer({
 
   return (
     <div
-      className="lectureOverlay"
+      className={`lectureOverlay${closing ? ' closing' : ''}`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget) requestClose()
       }}
     >
       <div
         ref={dialogRef}
-        className="lectureSheet"
+        className={`lectureSheet${closing ? ' closing' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="lecture-drawer-title"
@@ -366,7 +369,7 @@ export function LectureDrawer({
             type="button"
             className="iconToolBtn sm lectureCloseBtn"
             aria-label="关闭讲义面板"
-            onClick={onClose}
+            onClick={requestClose}
           >
             <XIcon size={18} />
           </button>

@@ -1,4 +1,5 @@
 import { useRef } from 'preact/hooks'
+import { useExitTransition } from '../../hooks/useExitTransition'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { ChevronLeftIcon, ChevronRightIcon, GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { usePracticeContext } from './PracticeContext'
@@ -40,13 +41,18 @@ export function PracticeMobileDockAndDrawer() {
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
+  const { closing: drawerClosing, requestClose: requestCloseDrawer } = useExitTransition(
+    onCloseDrawer,
+    150,
+    drawerOpen,
+  )
 
   useFocusTrap({
     active: drawerOpen,
     containerRef: drawerSheetRef,
     initialFocusRef: drawerCloseBtnRef,
     fallbackRestoreRef: drawerTriggerRef,
-    onEscape: onCloseDrawer,
+    onEscape: requestCloseDrawer,
   })
 
   return (
@@ -96,10 +102,10 @@ export function PracticeMobileDockAndDrawer() {
       </footer>
 
       {drawerOpen && (
-        <div className="drawerBackdrop" onClick={onCloseDrawer}>
+        <div className={`drawerBackdrop${drawerClosing ? ' closing' : ''}`} onClick={requestCloseDrawer}>
           <div
             ref={drawerSheetRef}
-            className="drawerSheet"
+            className={`drawerSheet${drawerClosing ? ' closing' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="practice-drawer-title"
@@ -115,7 +121,7 @@ export function PracticeMobileDockAndDrawer() {
                 type="button"
                 className="iconToolBtn sm"
                 aria-label="关闭答题卡"
-                onClick={onCloseDrawer}
+                onClick={requestCloseDrawer}
               >
                 <XIcon size={16} />
               </button>

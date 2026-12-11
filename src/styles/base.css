@@ -869,6 +869,35 @@ select,
   }
 }
 
+.actionDialogBackdrop.closing {
+  pointer-events: none;
+  animation: backdropFadeOut var(--duration-exit) var(--ease-out) forwards;
+}
+
+.actionDialog.closing {
+  animation: dialogExit var(--duration-exit) var(--ease-out) forwards;
+}
+
+@keyframes backdropFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dialogExit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
 .actionDialogTitle {
   margin: 0;
   color: var(--ink);
