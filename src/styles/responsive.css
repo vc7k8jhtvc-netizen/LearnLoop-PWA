@@ -541,14 +541,10 @@
   :root,
   :root[data-theme='light'],
   :root[data-theme='dark'] {
-    --glass-fill: var(--surface);
     --glass-fill-strong: var(--surface);
-    --glass-fill-soft: var(--surface-soft);
     --glass-optical-base: var(--surface);
     --glass-optical-sheen: none;
     --glass-optical-rim: none;
-    --glass-capsule-bg: var(--surface-soft);
-    --glass-capsule-shadow: none;
   }
 
   .appShell .topbar,
@@ -628,12 +624,9 @@
     --input-border: var(--contrast-light-input);
     --glass-border: rgba(16, 25, 40, 0.42);
     --surface-card-border: rgba(16, 25, 40, 0.38);
-    --glass-fill: rgba(255, 255, 255, 0.86);
     --glass-fill-strong: rgba(255, 255, 255, 0.96);
     --glass-optical-base: var(--contrast-light-surface);
     --glass-optical-sheen: none;
-    --glass-capsule-bg: var(--surface-soft);
-    --glass-capsule-shadow: none;
     --surface-elevated: var(--contrast-light-surface);
   }
 
@@ -643,12 +636,9 @@
     --input-border: var(--contrast-dark-input);
     --glass-border: rgba(235, 242, 255, 0.44);
     --surface-card-border: rgba(235, 242, 255, 0.38);
-    --glass-fill: rgba(14, 20, 29, 0.9);
     --glass-fill-strong: rgba(18, 25, 36, 0.98);
     --glass-optical-base: var(--contrast-dark-surface);
     --glass-optical-sheen: none;
-    --glass-capsule-bg: var(--surface-soft);
-    --glass-capsule-shadow: none;
     --surface-elevated: var(--contrast-dark-surface);
   }
 

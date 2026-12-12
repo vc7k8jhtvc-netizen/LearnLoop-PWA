@@ -22,7 +22,6 @@ import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
 import type { ProgressSaveState } from '../hooks/useProgressPersistence'
 import type { OptionTap, StartRunOptions, SubjectiveGradeUpdate } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
-import { CaseMaterialPane } from './practice/CaseMaterialPane'
 import { PracticeProvider, type PracticeContextValue } from './practice/PracticeContext'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
@@ -47,8 +46,10 @@ import {
   useSoftKeyboardOpen,
 } from './practice/usePracticeOverlays'
 import '../styles/practice.css'
-import '../styles/practice-case.css'
 
+const CaseMaterialPane = lazy(() =>
+  import('./practice/CaseMaterialPane').then((m) => ({ default: m.CaseMaterialPane })),
+)
 const AiGradeImportModal = lazy(() =>
   import('./practice/AiGradeImportModal').then((m) => ({ default: m.AiGradeImportModal })),
 )
@@ -719,12 +720,14 @@ export function PracticeView({
         <div className={workspaceClass}>
           {/* DESKTOP CASE BACKGROUND SPLIT PANE (>= 960px) */}
           {isDesktop && activeCaseMaterial && (
-            <CaseMaterialPane
-              material={activeCaseMaterial}
-              isDesktop
-              onLightboxOpenChange={setCaseLightboxOpen}
-              onDrawerOpenChange={setCaseDrawerOpen}
-            />
+            <Suspense fallback={null}>
+              <CaseMaterialPane
+                material={activeCaseMaterial}
+                isDesktop
+                onLightboxOpenChange={setCaseLightboxOpen}
+                onDrawerOpenChange={setCaseDrawerOpen}
+              />
+            </Suspense>
           )}
 
           {/* MAIN READING PANE: Overview, Mobile Case Bar, Question Card, Explanation */}
@@ -749,12 +752,14 @@ export function PracticeView({
             )}
 
             {!isDesktop && activeCaseMaterial && (
-              <CaseMaterialPane
-                material={activeCaseMaterial}
-                isDesktop={false}
-                onLightboxOpenChange={setCaseLightboxOpen}
-                onDrawerOpenChange={setCaseDrawerOpen}
-              />
+              <Suspense fallback={null}>
+                <CaseMaterialPane
+                  material={activeCaseMaterial}
+                  isDesktop={false}
+                  onLightboxOpenChange={setCaseLightboxOpen}
+                  onDrawerOpenChange={setCaseDrawerOpen}
+                />
+              </Suspense>
             )}
 
             <QuestionReadingCard />

@@ -1,6 +1,7 @@
 import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from '../../lib/scoring'
 import type { GradingStatus, Question, RubricHitState } from '../../types'
 import { AlertTriangleIcon, RotateCcwIcon, SparklesIcon } from '../Icons'
+import '../../styles/practice-case.css'
 
 export interface SubjectiveGradePayload {
   rubricScores: Record<string, RubricHitState>

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 import { getQuestionMaxScore, getQuestionTypeLabel, isSubjectiveQuestion } from '../../lib/scoring'
 import {
@@ -14,7 +15,10 @@ import {
 import { QuestionStem } from '../QuestionStem'
 import { usePracticeContext } from './PracticeContext'
 import { QuestionOptionList } from './QuestionOptionList'
-import { SubjectiveAnswerCard } from './SubjectiveAnswerCard'
+
+const SubjectiveAnswerCard = lazy(() =>
+  import('./SubjectiveAnswerCard').then((m) => ({ default: m.SubjectiveAnswerCard })),
+)
 
 /**
  * Paper-like reading card displaying question metadata, notices, stem,
@@ -179,17 +183,19 @@ export function QuestionReadingCard() {
       />
 
       {isSubjective ? (
-        <SubjectiveAnswerCard
-          questionId={question.id}
-          value={textAnswer}
-          maxScore={maxScore}
-          isSettled={isSettled}
-          isStudyMode={activeRun?.mode === 'study'}
-          isRevealed={isRevealed}
-          rubric={question.rubric}
-          onChange={onChangeTextAnswer}
-          onRevealStudyAnswer={onCheckCurrentInStudyMode}
-        />
+        <Suspense fallback={null}>
+          <SubjectiveAnswerCard
+            questionId={question.id}
+            value={textAnswer}
+            maxScore={maxScore}
+            isSettled={isSettled}
+            isStudyMode={activeRun?.mode === 'study'}
+            isRevealed={isRevealed}
+            rubric={question.rubric}
+            onChange={onChangeTextAnswer}
+            onRevealStudyAnswer={onCheckCurrentInStudyMode}
+          />
+        </Suspense>
       ) : (
         <>
           <QuestionOptionList

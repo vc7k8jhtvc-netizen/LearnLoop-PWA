@@ -158,12 +158,34 @@ export function cloneProgress(progress: SyncableProgress): SyncableProgress {
   }
 }
 
+const settledRunJsonCache = new WeakMap<SettledRun, string>()
+
+function stableSettledRunJson(run: SettledRun): string {
+  const cached = settledRunJsonCache.get(run)
+  if (cached !== undefined) return cached
+  const serialized = stableJson(run)
+  settledRunJsonCache.set(run, serialized)
+  return serialized
+}
+
+function stableSettledRunsJson(settledRuns: Record<string, SettledRun>): string {
+  const keys = Object.keys(settledRuns)
+    .filter((k) => settledRuns[k] !== undefined)
+    .sort(compareStrings)
+  return `{${keys
+    .map((k) => {
+      const run = settledRuns[k]
+      return `${JSON.stringify(k)}:${run && typeof run === 'object' ? stableSettledRunJson(run) : stableJson(run)}`
+    })
+    .join(',')}}`
+}
+
 export function canonicalProgressFingerprint(progress: SyncableProgress): string {
   const starred = progress.starredQuestions
   const hasStarred = starred && Object.keys(starred).length > 0
   const starredTables = progress.starredTables
   const hasStarredTables = starredTables && Object.keys(starredTables).length > 0
-  return stableJson({
+  const payload: Record<string, unknown> = {
     schemaVersion: progress.schemaVersion,
     activeRuns: progress.activeRuns,
     settledRuns: progress.settledRuns,
@@ -178,5 +200,17 @@ export function canonicalProgressFingerprint(progress: SyncableProgress): string
     ...(hasStarred ? { starredQuestions: starred } : {}),
     ...(hasStarredTables ? { starredTables } : {}),
     ...(progress.promptTemplate ? { promptTemplate: progress.promptTemplate } : {}),
-  })
+  }
+  const keys = Object.keys(payload)
+    .filter((k) => payload[k] !== undefined)
+    .sort(compareStrings)
+  return `{${keys
+    .map((k) => {
+      const value = payload[k]
+      if (k === 'settledRuns' && value && typeof value === 'object' && !Array.isArray(value)) {
+        return `${JSON.stringify(k)}:${stableSettledRunsJson(value as Record<string, SettledRun>)}`
+      }
+      return `${JSON.stringify(k)}:${stableJson(value)}`
+    })
+    .join(',')}}`
 }

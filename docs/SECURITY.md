@@ -32,7 +32,7 @@
 
 1. **同源脚本或恶意扩展可以读取 IndexedDB**。CSP、禁止 `eval`、无 `innerHTML`/`dangerouslySetInnerHTML` 只能降低 XSS 风险，不能使浏览器存储变成硬件安全区。
 2. **浏览器 Profile、系统备份或设备被接管时，凭证可能泄露**。PAT 和口令是为了长期免重输而保存的，无法防范拥有同一设备/Profile 的攻击者。
-3. **Meta CSP 不是完整的响应头 CSP**。GitHub Pages 不提供自定义 `Content-Security-Policy`、`X-Frame-Options` 或 `frame-ancestors` 响应头。首屏脚本会检测页面嵌入、尝试跳转至顶层窗口，并在跳转受限时隐藏应用交互、显示阻断提示，作为点击劫持缓解。该脚本防护无法替代由响应头强制执行的 `frame-ancestors`。`style-src 'unsafe-inline'` 也是现有 UI 约束下的防御纵深弱化项。
+3. **Meta CSP 不是完整的响应头 CSP**。GitHub Pages 不提供自定义 `Content-Security-Policy`、`X-Frame-Options` 或 `frame-ancestors` 响应头。首屏脚本会检测页面嵌入、尝试跳转至顶层窗口，并在跳转受限时隐藏应用交互、显示阻断提示，作为点击劫持缓解。该脚本防护无法替代由响应头强制执行的 `frame-ancestors`。Meta CSP 已移除 `style-src 'unsafe-inline'`，静态样式统一外置，动态内联样式仅在运行时通过 CSSOM 设置。
 4. **本地备份默认是明文**。导出文件可能包含学习记录和笔记，不能视为加密备份；用户应保存到受保护的目录或自行加密。
 5. **口令丢失不可恢复**。云端进度使用客户端口令加密，服务端没有恢复密钥；口令遗失后只能尝试旧口令或重新建立本机进度。
 6. **GitHub 仓库和同步分支是公开的（使用当前默认仓库时）**。文件内容为密文，但提交时间、文件大小和提交信息等元数据仍可能被观察。高隐私需求应改用私有仓库。

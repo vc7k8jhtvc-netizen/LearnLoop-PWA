@@ -23,9 +23,7 @@
           }
           localStorage.setItem('learnloop:theme', pref)
         } catch (parseErr) {}
-        try {
-          localStorage.removeItem('learnloop:settings-v1')
-        } catch (rmErr) {}
+        // Leave legacy key cleanup to storageSettings.ts so non-theme preferences can migrate on app boot.
       }
     }
   } catch (storageErr) {}

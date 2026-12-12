@@ -10,6 +10,7 @@ const MEDIA_PRECACHE_CONCURRENCY = 5
 const CORE_ASSETS = [
   './',
   './index.html',
+  './frame-blocker.css',
   './manifest.webmanifest',
   './theme-init.js',
   './icons/icon.svg',
@@ -39,7 +40,7 @@ const previousDataByClient = new Map()
 function offlineResponse(isNavigate = false) {
   if (isNavigate) {
     return new Response(
-      '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LearnLoop 离线提示</title></head><body style="font-family:system-ui,sans-serif;padding:32px;line-height:1.6"><h1>当前处于离线状态</h1><p>离线缓存尚未就绪，请在恢复网络连接后刷新页面。</p></body></html>',
+      '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LearnLoop 离线提示</title></head><body><h1>当前处于离线状态</h1><p>离线缓存尚未就绪，请在恢复网络连接后刷新页面。</p></body></html>',
       {
         status: 503,
         statusText: 'Service Unavailable',
@@ -387,13 +388,13 @@ async function downloadMediaAssets() {
   await Promise.all(Array.from({ length: workers }, () => worker()))
 }
 
-function shouldAutoPrecacheMedia() {
+function shouldAutoPrecacheBulkAssets() {
   const connection = self.navigator && self.navigator.connection
   const mobileUserAgent =
     typeof self.navigator?.userAgent === 'string' && /Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator.userAgent)
 
   // When the Network Information API is unavailable, keep mobile first visits light and
-  // let images populate on demand. Desktop/unknown environments retain full offline media.
+  // let data/media populate on demand. Desktop/unknown environments retain full offline warmup.
   if (!connection) return !mobileUserAgent
   if (connection.saveData) return false
   if (connection.type === 'cellular' || connection.type === 'none') return false
@@ -402,7 +403,7 @@ function shouldAutoPrecacheMedia() {
 }
 
 async function maybePrecacheMediaAssets() {
-  if (!shouldAutoPrecacheMedia()) return
+  if (!shouldAutoPrecacheBulkAssets()) return
   await precacheMediaAssets()
 }
 
@@ -518,7 +519,7 @@ self.addEventListener('activate', (event) => {
         )
       })
       .then(() => self.clients.claim())
-      .then(() => precacheDataPacks().catch(() => {})),
+      .then(() => (shouldAutoPrecacheBulkAssets() ? precacheDataPacks().catch(() => {}) : undefined)),
   )
 })
 

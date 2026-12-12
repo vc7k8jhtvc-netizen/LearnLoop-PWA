@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { splitHighlightSegments } from '../../lib/search'
 import type { RubricItem } from '../../types'
 import { CheckCircleIcon, EyeIcon } from '../Icons'
+import '../../styles/practice-case.css'
 
 interface SubjectiveAnswerCardProps {
   questionId: number

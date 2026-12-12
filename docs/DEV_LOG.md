@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-11）
+## 当前基线（截至 2026-12-12）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 4e19d9bd7f02`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 43 个测试文件、449 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 43 个测试文件、452 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-12 14:10（UTC+8） · 全量审计 10 项修复：SW/主题/自适应缺陷、构建期 JSON 压缩、热路径与严格 CSP
+
+- **逻辑与体验修复**：[swRegister.ts](../src/lib/swRegister.ts) `isSameStatus` 补齐 `updateError` 比较；[useHomeDashboard.ts](../src/components/home/useHomeDashboard.ts) 随 `settledRuns` 刷新 `adaptiveNowMs` 并收窄 `buildYearSummaries` 依赖；[theme-init.js](../public/theme-init.js) 仅读取旧版主题而不提前删除 `learnloop:settings-v1`，避免非主题配置在 `loadSettings()` 迁移前丢失；[sw.js](../public/sw.js) `activate` 后台预缓存按省流量/蜂窝网络条件门控。
+- **体积与运行时性能**：[vite.config.ts](../vite.config.ts) `closeBundle` 新增 `minifyDistDataFiles` 压缩 `dist/data/*.json`（减少约 2.63 MB 离线缓存体积）并重算 `manifest.json` 摘要；[storageWriteQueue.ts](../src/lib/storageWriteQueue.ts) 消除重复 `localStorage` 反序列化；[controller.ts](../src/features/cloudSync/controller.ts) 与 [fingerprint.ts](../src/lib/merge/fingerprint.ts) 增加首同步短路与 `WeakMap<SettledRun, string>` 记忆化；`CaseMaterialPane`、`SubjectiveAnswerCard`、`SubjectiveRubricPanel` 及 `practice-case.css` 改为案例题按需懒加载。
+- **安全与样式收口**：[index.html](../index.html) 移除 `style-src 'unsafe-inline'` 并外置 [frame-blocker.css](../public/frame-blocker.css)（纳入 SW App Shell）；清理 `tokens.css` / `responsive.css` 4 个未使用玻璃变量并用 `--z-pane-backdrop` / `--z-pane-overlay` 替代硬编码层级；同步补齐 `swRegister.test.ts`、`sw.test.ts` 与 `storage.test.ts` 回归守护。
+- **验证**：`npm test`（43 文件 / 452 用例）、`test:coverage`（86.08/75.78/90.14/89.66）、`build`（首屏 gzip 89.8 / 100 KiB，离线负载 6.71 / 11 MiB）、Lint 与格式检查全绿；440×956 生产预览无 CSP 拒绝，构建期题库摘要重算一致。
 
 ### 2026-12-11 17:02（UTC+8） · 440px 截图复核修正 7 处视觉与可访问性问题
 

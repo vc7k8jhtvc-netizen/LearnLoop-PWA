@@ -352,7 +352,7 @@ describe('UI polish and CSS integrity guards', () => {
       '--glass-filter:',
       '--glass-optical-base:',
       '--glass-optical-rim:',
-      '--glass-capsule-bg:',
+      '--glass-optical-shadow:',
       '--ease-spring:',
     ]) {
       expect(tokensCss).toContain(token)

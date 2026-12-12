@@ -93,6 +93,9 @@ function defaultReload(): void {
 function isSameStatus(a: SwStatus, b: SwStatus): boolean {
   if (a.state !== b.state) return false
   if ('reason' in a && 'reason' in b) return a.reason === b.reason
+  if (a.state === 'registered' && b.state === 'registered') {
+    return a.updateError === b.updateError
+  }
   return true
 }
 

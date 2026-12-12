@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useReviewRefreshSchedule } from '../../hooks/useReviewRefreshClock'
 import {
   buildKnowledgePointAdaptiveStats,
@@ -93,6 +93,14 @@ export function useHomeDashboard({
   }, [eligibleQuestions, stats])
 
   const { settledRuns } = progress
+  const prevSettledRunsRef = useRef(settledRuns)
+  useEffect(() => {
+    if (prevSettledRunsRef.current !== settledRuns) {
+      prevSettledRunsRef.current = settledRuns
+      setAdaptiveNowMs(Date.now())
+    }
+  }, [settledRuns])
+
   const adaptiveStats = useMemo(
     () =>
       pack
@@ -119,7 +127,10 @@ export function useHomeDashboard({
   )
   useReviewRefreshSchedule(nextAdaptiveRefreshAt, adaptiveNowMs, refreshAdaptiveNow)
 
-  const yearSummaries = useMemo(() => (pack ? buildYearSummaries(pack, progress, stats) : []), [pack, progress, stats])
+  const yearSummaries = useMemo(
+    () => (pack ? buildYearSummaries(pack, { settledRuns }, stats) : []),
+    [pack, settledRuns, stats],
+  )
 
   const bankCounts = useMemo(() => {
     let currentWrong = 0

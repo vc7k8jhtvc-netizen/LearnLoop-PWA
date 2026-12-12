@@ -8,6 +8,7 @@ import {
   collectManifestDataAssets,
   computeAppShellBuildStamp,
   computeMediaHashes,
+  minifyDistDataFiles,
   normalizeTextLineEndings,
 } from '../../vite.config'
 
@@ -552,13 +553,17 @@ describe('service worker and CSP security configuration', () => {
     expect(html).toContain('http-equiv="Content-Security-Policy"')
     expect(html).toContain("default-src 'self'")
     expect(html).toContain("script-src 'self'")
+    expect(html).toContain("style-src 'self';")
+    expect(html).not.toContain('unsafe-inline')
     expect(html).toContain("connect-src 'self' https://api.github.com")
     expect(html).toContain('name="referrer" content="no-referrer"')
     expect(html).toContain('<meta name="theme-color" content="#eef4fc" />')
     expect(html).toContain('<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070a10" />')
+    expect(html).toContain('<link rel="stylesheet" href="./frame-blocker.css" />')
     expect(html).toContain('<script vite-ignore src="./theme-init.js"></script>')
     expect(html).toContain('id="frame-blocker"')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)
+    expect(html).not.toMatch(/<style\b[^>]*>/i)
 
     const themeInit = fs.readFileSync(path.join(ROOT_DIR, 'public/theme-init.js'), 'utf-8')
     const main = fs.readFileSync(path.join(ROOT_DIR, 'src/main.tsx'), 'utf-8')
@@ -888,5 +893,86 @@ describe('service worker and CSP security configuration', () => {
     expect(mediaFetches).toBe(mediaAssets.length)
     expect(maxActive).toBeLessThanOrEqual(5)
     expect(harness.cacheStore.get('learnloop-pwa-media-v1')?.size).toBe(mediaAssets.length)
+  })
+
+  it('skips eager data pack precache on saveData or cellular cold start while honoring explicit PREPARE_OFFLINE', async () => {
+    let packFetches = 0
+    const harness = createMockSwHarness(
+      async (req) => {
+        if (req.url.endsWith('fire_technical.json')) packFetches += 1
+        return new Response('{}', { status: 200 })
+      },
+      {
+        navigator: {
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
+          connection: { type: 'cellular', effectiveType: '4g', saveData: true },
+        },
+      },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+    expect(packFetches).toBe(0)
+
+    let reply: unknown = null
+    await harness.dispatchMessage(
+      { type: 'PREPARE_OFFLINE' },
+      {
+        postMessage(msg: unknown) {
+          reply = msg
+        },
+      },
+    )
+    expect(reply).toEqual({ ready: true })
+    expect(packFetches).toBe(1)
+  })
+
+  it('minifies dist/data JSON files at build time and recomputes manifest sha and lectureSha', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-minify-data-'))
+    try {
+      const dataDir = path.join(tmpRoot, 'data')
+      fs.mkdirSync(dataDir, { recursive: true })
+      const packObj = { subject: { code: 'demo' }, questions: [{ id: 1, stem: '示例题干' }] }
+      const lectureObj = { subjectCode: 'demo', lectures: [{ id: 'L1', title: '第1讲' }] }
+      const prettyPack = JSON.stringify(packObj, null, 2) + '\n'
+      const prettyLecture = JSON.stringify(lectureObj, null, 2) + '\n'
+      fs.writeFileSync(path.join(dataDir, 'demo.json'), prettyPack, 'utf-8')
+      fs.writeFileSync(path.join(dataDir, 'demo_lectures.json'), prettyLecture, 'utf-8')
+      fs.writeFileSync(
+        path.join(dataDir, 'manifest.json'),
+        JSON.stringify(
+          {
+            subjects: [
+              {
+                code: 'demo',
+                file: './data/demo.json',
+                sha: '000000000000',
+                lectureFile: './data/demo_lectures.json',
+                lectureSha: '000000000000',
+              },
+            ],
+          },
+          null,
+          2,
+        ),
+        'utf-8',
+      )
+
+      minifyDistDataFiles(tmpRoot)
+
+      const minPack = fs.readFileSync(path.join(dataDir, 'demo.json'), 'utf-8')
+      const minLecture = fs.readFileSync(path.join(dataDir, 'demo_lectures.json'), 'utf-8')
+      const minManifestRaw = fs.readFileSync(path.join(dataDir, 'manifest.json'), 'utf-8')
+      const minManifest = JSON.parse(minManifestRaw) as {
+        subjects: Array<{ sha: string; lectureSha: string }>
+      }
+      expect(minPack).toBe(JSON.stringify(packObj))
+      expect(minLecture).toBe(JSON.stringify(lectureObj))
+      expect(minManifestRaw).not.toContain('\n')
+      expect(minManifest.subjects[0].sha).toBe(shortSha256(minPack))
+      expect(minManifest.subjects[0].lectureSha).toBe(shortSha256(minLecture))
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
   })
 })

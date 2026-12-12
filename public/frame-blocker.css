@@ -1,0 +1,23 @@
+#frame-blocker {
+  position: fixed;
+  z-index: 2147483647;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: max(32px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom));
+  background: #eef4fc;
+  color: #142333;
+  font:
+    600 18px/1.6 system-ui,
+    sans-serif;
+  text-align: center;
+}
+
+html[data-framed='true'] #app {
+  display: none !important;
+}
+
+html[data-framed='true'] #frame-blocker {
+  display: flex !important;
+}

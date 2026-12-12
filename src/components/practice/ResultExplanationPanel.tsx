@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import type { SubjectiveGradeUpdate } from '../../hooks/useProgressActions'
 import { formatCorrectAnswer, isSubjectiveQuestion, normalizeOptionIds } from '../../lib/scoring'
@@ -22,7 +23,9 @@ import {
   SparklesIcon,
   XCircleIcon,
 } from '../Icons'
-import { SubjectiveRubricPanel } from './SubjectiveRubricPanel'
+const SubjectiveRubricPanel = lazy(() =>
+  import('./SubjectiveRubricPanel').then((m) => ({ default: m.SubjectiveRubricPanel })),
+)
 
 interface Props {
   pack: SubjectPack
@@ -220,16 +223,18 @@ export function ResultExplanationPanel({
 
       {isSubjective && onUpdateSubjectiveGrade && (
         <div className="explanationBody rubricBodyWrap">
-          <SubjectiveRubricPanel
-            question={currentQuestion}
-            rubricScores={subjRubricScores}
-            manualScoreOverride={subjOverride}
-            gradingStatus={subjStatus}
-            aiComment={subjAiComment}
-            onUpdateGrade={onUpdateSubjectiveGrade}
-            onOpenAiImport={onOpenAiImport}
-            onCopyGradingPrompt={onCopyGradingPrompt}
-          />
+          <Suspense fallback={null}>
+            <SubjectiveRubricPanel
+              question={currentQuestion}
+              rubricScores={subjRubricScores}
+              manualScoreOverride={subjOverride}
+              gradingStatus={subjStatus}
+              aiComment={subjAiComment}
+              onUpdateGrade={onUpdateSubjectiveGrade}
+              onOpenAiImport={onOpenAiImport}
+              onCopyGradingPrompt={onCopyGradingPrompt}
+            />
+          </Suspense>
         </div>
       )}
 

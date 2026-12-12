@@ -50,6 +50,8 @@
   --radius-2xl: 28px;
   --radius-hero: 32px;
 
+  --z-pane-backdrop: 20;
+  --z-pane-overlay: 25;
   --z-sticky: 40;
   --z-drawer: 60;
   --z-modal: 80;
@@ -168,9 +170,7 @@
   --lecture-header-bg:
     radial-gradient(circle at 12% -20%, rgba(10, 132, 255, 0.14), transparent 52%),
     linear-gradient(145deg, rgba(255, 255, 255, 0.94) 0%, rgba(236, 244, 255, 0.9) 100%);
-  --glass-fill: rgba(255, 255, 255, 0.56);
   --glass-fill-strong: rgba(253, 254, 255, 0.74);
-  --glass-fill-soft: rgba(255, 255, 255, 0.36);
   --glass-border: var(--glass-border-light);
   --glass-inner-current: var(--glass-inner);
   --glass-shadow-current: var(--glass-shadow);
@@ -195,10 +195,6 @@
     0 20px 44px -18px rgba(15, 36, 74, 0.3), 0 4px 12px -6px rgba(15, 36, 74, 0.14),
     inset 0 1.5px 1px rgba(255, 255, 255, 0.86), inset 0 -1.5px 2px rgba(25, 58, 118, 0.11),
     inset 1px 0 1px rgba(255, 255, 255, 0.46);
-  --glass-capsule-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(244, 249, 255, 0.66) 100%);
-  --glass-capsule-shadow:
-    0 8px 20px -10px rgba(8, 56, 138, 0.36), inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 rgba(0, 92, 194, 0.14);
   --glass-glint-color: rgba(255, 255, 255, 0.34);
 }
 
@@ -289,9 +285,7 @@
   --lecture-header-bg:
     radial-gradient(circle at 12% -20%, rgba(75, 184, 255, 0.24), transparent 50%),
     linear-gradient(140deg, #151c29 0%, #111827 56%, #17152a 100%);
-  --glass-fill: rgba(23, 30, 41, 0.56);
   --glass-fill-strong: rgba(24, 32, 44, 0.76);
-  --glass-fill-soft: rgba(23, 30, 41, 0.38);
   --glass-border: var(--glass-border-dark);
   --glass-inner-current: var(--glass-inner-dark);
   --glass-shadow-current: var(--glass-shadow-dark);
@@ -315,10 +309,6 @@
   --glass-optical-shadow:
     0 24px 52px -18px rgba(0, 0, 0, 0.84), inset 0 1.5px 1px rgba(255, 255, 255, 0.3),
     inset 0 -1.5px 2px rgba(0, 0, 0, 0.52), inset 1px 0 1px rgba(255, 255, 255, 0.15);
-  --glass-capsule-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(105, 212, 255, 0.11) 100%);
-  --glass-capsule-shadow:
-    0 8px 22px -10px rgba(0, 0, 0, 0.7), inset 0 1.5px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 0 rgba(105, 212, 255, 0.18);
   --glass-glint-color: rgba(175, 232, 255, 0.22);
 }
 

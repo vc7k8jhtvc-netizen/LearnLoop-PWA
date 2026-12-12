@@ -1568,6 +1568,28 @@ describe('theme mode normalization and theme-init.js bootstrap', () => {
       metaColors: ['#070a10', '#070a10'],
       appleStatus: 'black-translucent',
     })
+
+    // Legacy key must remain intact for storageSettings.ts to migrate non-theme preferences on app boot
+    const legacyStore = new Map<string, string>([
+      [LEGACY_SETTINGS_LOCAL_KEY, JSON.stringify({ theme: 'dark', githubOwner: 'alice' })],
+    ])
+    const legacyDataset: Record<string, string> = {}
+    vm.runInNewContext(scriptCode, {
+      localStorage: {
+        getItem: (k: string) => legacyStore.get(k) ?? null,
+        setItem: (k: string, v: string) => legacyStore.set(k, String(v)),
+        removeItem: (k: string) => legacyStore.delete(k),
+      },
+      window: { matchMedia: () => ({ matches: false }) },
+      document: {
+        documentElement: { dataset: legacyDataset },
+        querySelectorAll: () => [],
+        querySelector: () => null,
+      },
+    })
+    expect(legacyDataset.theme).toBe('dark')
+    expect(legacyStore.get(THEME_LOCAL_KEY)).toBe('dark')
+    expect(legacyStore.has(LEGACY_SETTINGS_LOCAL_KEY)).toBe(true)
   })
 
   it('sanitizes starredTableIds (trims, deduplicates, enforces length and 500-item cap, omits when empty)', () => {

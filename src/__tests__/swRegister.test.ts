@@ -468,4 +468,42 @@ describe('mediaCacheStatus offline fallback and MessageChannel handling', () => 
       caching: false,
     })
   })
+
+  it('notifies subscribers when registered updateError changes or clears', async () => {
+    const workerListeners = new Map<string, () => void>()
+    const installingWorker: SwWorkerLike = {
+      state: 'installing',
+      addEventListener: (type: string, fn: () => void) => {
+        workerListeners.set(type, fn)
+      },
+    }
+    const registration = {
+      active: {},
+      installing: installingWorker,
+      update: vi.fn(async () => {}),
+    }
+    const container = {
+      controller: {},
+      register: vi.fn(async () => registration),
+    }
+
+    await registerAppServiceWorker({ container })
+    const events: SwStatus[] = []
+    const unsub = subscribeSwStatus((s) => events.push(s))
+
+    installingWorker.state = 'redundant'
+    workerListeners.get('statechange')?.()
+    expect(getSwStatus()).toEqual({
+      state: 'registered',
+      updateError: '新版本离线缓存更新失败，当前仍使用旧缓存，请稍后重试',
+    })
+
+    await registerAppServiceWorker({ force: true, container })
+    expect(getSwStatus()).toEqual({ state: 'registered' })
+    expect(events).toEqual([
+      { state: 'registered', updateError: '新版本离线缓存更新失败，当前仍使用旧缓存，请稍后重试' },
+      { state: 'registered' },
+    ])
+    unsub()
+  })
 })

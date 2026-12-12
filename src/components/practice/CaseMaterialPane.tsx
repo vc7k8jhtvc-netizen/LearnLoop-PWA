@@ -4,6 +4,7 @@ import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
 import type { CaseMaterial } from '../../types'
 import { BookOpenIcon, ChevronDownIcon, XIcon } from '../Icons'
 import { ImageLightbox } from '../ImageLightbox'
+import '../../styles/practice-case.css'
 
 interface CaseMaterialPaneProps {
   material: CaseMaterial

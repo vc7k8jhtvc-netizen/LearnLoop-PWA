@@ -553,8 +553,7 @@ export class CloudSyncController {
     next: SyncableProgress,
     opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' },
   ): void {
-    const fp = canonicalProgressFingerprint(next)
-    if (this.lastSyncedFingerprint === null || fp !== this.lastSyncedFingerprint) {
+    if (this.lastSyncedFingerprint === null || canonicalProgressFingerprint(next) !== this.lastSyncedFingerprint) {
       this.setSyncState({ syncPending: true })
       this.scheduler?.onLocalProgressChanged(opts?.urgentSync ? { urgent: true, reason: opts.reason } : undefined)
     }

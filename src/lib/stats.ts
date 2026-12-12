@@ -259,7 +259,7 @@ function extractSubsetLabel(run: SettledRun): string {
 
 export function buildYearSummaries(
   pack: SubjectPack,
-  progress: SyncableProgress,
+  progress: Pick<SyncableProgress, 'settledRuns'>,
   stats: Map<number, CanonicalQuestionStat>,
 ): YearSummary[] {
   const settledRuns = Object.values(progress.settledRuns)

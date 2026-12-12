@@ -72,6 +72,7 @@ function collectDistAssets(distDir: string): string[] {
 
 const APP_SHELL_STATIC_FILES = [
   'index.html',
+  'frame-blocker.css',
   'manifest.webmanifest',
   'theme-init.js',
   'icons/icon.svg',
@@ -82,7 +83,53 @@ const APP_SHELL_STATIC_FILES = [
   'icons/apple-touch-icon.png',
 ] as const
 
-const TEXT_APP_SHELL_EXTS = new Set(['.html', '.js', '.webmanifest', '.svg'])
+const TEXT_APP_SHELL_EXTS = new Set(['.html', '.css', '.js', '.webmanifest', '.svg'])
+
+export function minifyDistDataFiles(distDir: string): void {
+  const manifestPath = path.join(distDir, 'data', 'manifest.json')
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Missing data manifest at ${manifestPath}`)
+  }
+  const resolvedRoot = path.resolve(distDir)
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as {
+    subjects?: Array<{ file?: string; sha?: string; lectureFile?: string; lectureSha?: string }>
+  }
+  if (!Array.isArray(manifest.subjects) || manifest.subjects.length === 0) {
+    throw new Error('data/manifest.json contains no subjects')
+  }
+
+  const minifyAsset = (rawFile: string, label: string): string => {
+    if (!isSafeRelativeDataPath(rawFile)) {
+      throw new Error(`Unsafe manifest ${label} path: ${rawFile}`)
+    }
+    const cleanRel = rawFile.replace(/^\.\//, '')
+    const resolved = path.resolve(resolvedRoot, cleanRel)
+    if (!resolved.startsWith(resolvedRoot + path.sep)) {
+      throw new Error(`Manifest ${label} escapes root directory: ${rawFile}`)
+    }
+    if (!fs.existsSync(resolved)) {
+      throw new Error(`Manifest referenced ${label} missing: ${resolved}`)
+    }
+    const minified = JSON.stringify(JSON.parse(fs.readFileSync(resolved, 'utf-8')))
+    fs.writeFileSync(resolved, minified, 'utf-8')
+    return crypto.createHash('sha256').update(minified, 'utf-8').digest('hex').slice(0, 12)
+  }
+
+  for (const subject of manifest.subjects) {
+    if (!subject?.file || typeof subject.file !== 'string') {
+      throw new Error('Invalid subject file entry in data/manifest.json')
+    }
+    subject.sha = minifyAsset(subject.file, 'data pack')
+    if (subject.lectureFile !== undefined) {
+      if (typeof subject.lectureFile !== 'string' || !subject.lectureFile.trim()) {
+        throw new Error('Invalid subject lectureFile entry in data/manifest.json')
+      }
+      subject.lectureSha = minifyAsset(subject.lectureFile, 'lecture pack')
+    }
+  }
+
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest), 'utf-8')
+}
 
 export function collectMediaAssets(distDir: string): string[] {
   const mediaDir = path.join(distDir, 'data', 'images')
@@ -166,6 +213,7 @@ function stampServiceWorker(): Plugin {
       const swPath = path.join(distDir, 'sw.js')
       if (!fs.existsSync(swPath)) throw new Error(`Missing production Service Worker: ${swPath}`)
 
+      minifyDistDataFiles(distDir)
       const dataAssets = collectManifestDataAssets(distDir)
       const manifestRaw = fs.readFileSync(path.join(distDir, 'data', 'manifest.json'), 'utf-8')
       const normalizedManifestRaw = normalizeTextLineEndings(manifestRaw)
