@@ -276,12 +276,13 @@
   --toast-error-bg: #fde8e8;
   --toast-error-ink: #7f1d1d;
 
-  --hero-gradient: linear-gradient(135deg, #162438 0%, #182a42 52%, #193048 100%);
+  /* 深色 Hero 需明显亮于深色画布，保持首页焦点层次 */
+  --hero-gradient: linear-gradient(135deg, #1b3352 0%, #1f3c62 52%, #234772 100%);
   --hero-glow-a: rgba(120, 196, 255, 0.08);
   --hero-glow-b: rgba(130, 174, 240, 0.05);
-  --hero-btn-ink: #162438;
+  --hero-btn-ink: #1b3352;
   --hero-btn-ink-hover: #0e1826;
-  --hero-ring-fill: #182a42;
+  --hero-ring-fill: #1f3c62;
   --hero-ring-pass: #6ef2a8;
   --hero-ring-warn: #ffd36a;
   --progress-grad: linear-gradient(90deg, #1b8cff 0%, #5b6cf9 100%);

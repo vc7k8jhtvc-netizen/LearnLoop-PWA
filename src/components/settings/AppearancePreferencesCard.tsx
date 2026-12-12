@@ -144,7 +144,10 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
                 void onUpdateSettings((prev) => ({ ...prev, shuffleQuestions: checked }))
               }}
             />
-            <span>乱序出题：每次开练随机打乱题目顺序，避免记住原卷题号</span>
+            <span className="checkboxText">
+              <strong>乱序出题</strong>
+              <small>每次开练随机打乱题目顺序，避免记住原卷题号</small>
+            </span>
           </label>
           <label className="checkboxRow">
             <input
@@ -155,7 +158,10 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
                 void onUpdateSettings((prev) => ({ ...prev, shuffleOptions: checked }))
               }}
             />
-            <span>选项洗牌：每题确定性打乱选项顺序（揭晓答案后自动标注原卷字母）</span>
+            <span className="checkboxText">
+              <strong>选项洗牌</strong>
+              <small>每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母</small>
+            </span>
           </label>
           <label className="checkboxRow">
             <input
@@ -166,7 +172,10 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
                 void onUpdateSettings((prev) => ({ ...prev, autoAdvanceOnCorrect: checked }))
               }}
             />
-            <span>逐题即看：答对后自动停留 0.9 秒跳转下一题（随时可点「留在本题」取消）</span>
+            <span className="checkboxText">
+              <strong>答对自动跳题</strong>
+              <small>逐题即看模式下答对后停留 0.9 秒跳转下一题，随时可点「留在本题」取消</small>
+            </span>
           </label>
           <label className="checkboxRow">
             <input
@@ -177,7 +186,10 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
                 void onUpdateSettings((prev) => ({ ...prev, disableCharacterShortcuts: checked }))
               }}
             />
-            <span>关闭字符快捷键：停用字母、数字及 Shift + 字母快捷键</span>
+            <span className="checkboxText">
+              <strong>关闭字符快捷键</strong>
+              <small>停用字母、数字及 Shift + 字母快捷键</small>
+            </span>
           </label>
         </div>
       </div>

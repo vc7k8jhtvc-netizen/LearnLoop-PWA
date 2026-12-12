@@ -913,6 +913,10 @@
     top: calc(78px + var(--safe-top));
     scroll-margin-top: calc(148px + var(--safe-top));
   }
+
+  .kpPartHeading {
+    top: calc(78px + var(--safe-top) + 66px);
+  }
 }
 
 .scopeSegmentBar::after {
@@ -976,11 +980,17 @@
 @media (max-width: 440px) {
   .scopeSegBtn {
     position: relative;
-    flex-direction: column;
-    gap: 5px;
-    min-height: 54px;
-    padding: 6px 3px;
+    flex-direction: row;
+    gap: 4px;
+    min-height: var(--control-h);
+    padding: 4px 2px;
     font-size: var(--fs-xs);
+    white-space: nowrap;
+  }
+
+  .kpPartHeading {
+    /* 横排后 .scopeSegmentBar 高约 56px */
+    top: calc(max(8px, var(--safe-top)) + 58px);
   }
 
   .scopeSegBtn .tabCountBadge {
@@ -1177,6 +1187,8 @@
   background: var(--surface);
   box-shadow: var(--shadow-card);
   overflow: hidden;
+  /* clip 不会形成滚动容器：.kpPartHeading 相对视口吸顶，不再在卡片内整体下移 */
+  overflow: clip;
 }
 
 .kpRow {
@@ -1300,7 +1312,8 @@
 
 .kpPartHeading {
   position: sticky;
-  top: calc(72px + var(--safe-top));
+  /* 贴住吸顶 .scopeSegmentBar 的下沿（默认高约 64px） */
+  top: calc(max(8px, var(--safe-top)) + 66px);
   z-index: 3;
   margin: 0;
   padding: 8px 16px;

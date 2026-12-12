@@ -153,20 +153,12 @@
   display: block;
   width: 100%;
   min-height: 116px;
-  padding: 13px 14px;
+  --note-fill: var(--surface-soft-subtle);
+  --note-pad-y: 13px;
+  padding: var(--note-pad-y) 14px;
   border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
-  background-color: var(--surface-soft-subtle);
-  /* 横线笔记本：每 1.65em 一条格线，随文本滚动 */
-  background-image: repeating-linear-gradient(
-    180deg,
-    transparent 0,
-    transparent calc(1.65em - 1px),
-    var(--line) calc(1.65em - 1px),
-    var(--line) 1.65em
-  );
-  background-position: 0 13px;
-  background-attachment: local;
+  background-color: var(--note-fill);
   color: var(--ink);
   font-size: var(--fs-md);
   line-height: 1.65;
@@ -178,6 +170,7 @@
 }
 
 .noteTextarea:focus {
+  --note-fill: var(--surface);
   border-color: var(--brand);
   background-color: var(--surface);
   outline: 2px solid transparent;
@@ -187,7 +180,25 @@
 
 .noteTextarea::placeholder {
   color: var(--dim);
-  font-size: var(--fs-sm);
+  /* 与正文同字号，才能和 1.65em 格线对齐 */
+  font-size: inherit;
+}
+
+/* 横线笔记本：格线与文字同为 1.65em 行距并随文本滚动；首层遮住顶部内边距里向上平铺出的半截格线。
+   写成 textarea.noteTextarea(:focus) 以压过 base.css 的 background 简写，聚焦时格线不再消失。 */
+textarea.noteTextarea,
+textarea.noteTextarea:focus {
+  background:
+    linear-gradient(var(--note-fill), var(--note-fill)) 0 0 / 100% var(--note-pad-y) no-repeat local,
+    repeating-linear-gradient(
+        180deg,
+        transparent 0,
+        transparent calc(1.65em - 1px),
+        var(--line) calc(1.65em - 1px),
+        var(--line) 1.65em
+      )
+      0 var(--note-pad-y) local,
+    var(--note-fill);
 }
 
 .qActionBtn {
