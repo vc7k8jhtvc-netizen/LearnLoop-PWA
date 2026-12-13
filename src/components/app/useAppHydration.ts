@@ -1,6 +1,6 @@
 import { useEffect } from 'preact/hooks'
 import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncableProgress } from '../../types'
-import { migrateLegacyStarredTables } from '../../lib/merge'
+import { migrateLegacyStarredTables } from '../../lib/merge/crdtRuns'
 import {
   loadCloudClearOperations,
   loadProgress,

@@ -11,6 +11,7 @@ import {
   restoreProgressFromBackup,
   sanitizeProgressWithReport,
 } from '../lib/merge'
+import { mergeSettledRun } from '../lib/merge/crdtRuns'
 import type { SyncableProgress } from '../types'
 
 describe('mergeProgress', () => {
@@ -1454,5 +1455,30 @@ describe('mergeProgress', () => {
     const noop = migrateLegacyStarredTables(res.progress, ['fire_technical:kp1:t0'], 600)
     expect(noop.migratedCount).toBe(0)
     expect(noop.progress).toBe(res.progress)
+  })
+
+  it('uses same-reference fast path in mergeSettledRun without mutating original', () => {
+    const run = {
+      id: 'same_ref_run',
+      subjectCode: 'fire_technical',
+      title: '2026年真题',
+      subtitle: '技术实务',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [1],
+      items: [],
+      totalScore: 0,
+      maxScore: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 200,
+    }
+    const merged = mergeSettledRun(run, run)
+    expect(merged).not.toBe(run)
+    expect(merged).toEqual(run)
   })
 })

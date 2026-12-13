@@ -117,19 +117,21 @@ export function useProgressMaintenanceActions({
   )
 
   const handleRestoreHistoryArchive = useCallback(
-    (imported: SyncableProgress): number => {
+    (imported: SyncableProgress, opts?: { silent?: boolean }): number => {
       let restoredCount = 0
       commitProgress((prev) => {
         const restored = restoreHistoryArchive(prev, imported)
         restoredCount = restored.restoredCount
         return restoredCount > 0 ? restored.progress : prev
       })
-      notify(
-        restoredCount > 0
-          ? `已从历史归档恢复 ${restoredCount} 轮记录，并将恢复状态同步到云端合并逻辑`
-          : '归档中没有可恢复的历史轮次',
-        restoredCount > 0 ? 'success' : 'info',
-      )
+      if (!opts?.silent) {
+        notify(
+          restoredCount > 0
+            ? `已从历史归档恢复 ${restoredCount} 轮记录，并将恢复状态同步到云端合并逻辑`
+            : '归档中没有可恢复的历史轮次',
+          restoredCount > 0 ? 'success' : 'info',
+        )
+      }
       return restoredCount
     },
     [commitProgress, notify],

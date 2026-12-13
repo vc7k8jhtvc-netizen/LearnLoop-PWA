@@ -1,16 +1,5 @@
 import type { SubjectLecturePack } from '../types'
-import { isSafeRelativeDataPath as isSafeRelativePackPath } from './dataContract.mjs'
-import {
-  assertPackCondition,
-  computeShortSha256,
-  deleteFromDataCache,
-  fetchPackBuffer,
-  getManifestDataStamp,
-  getPackCacheEpoch,
-  readFromDataCache,
-  registerPackCacheClearer,
-  seedDataCache,
-} from './packCache'
+import { assertPackCondition, loadVerifiedJsonPack, registerPackCacheClearer } from './packCache'
 
 const lecturePackCache = new Map<string, SubjectLecturePack>()
 const inFlightLecturePacks = new Map<string, Promise<SubjectLecturePack>>()
@@ -122,64 +111,14 @@ export async function loadSubjectLecturePack(
   file: string,
   expected?: { sha?: string; subjectCode?: string; shortName?: string },
 ): Promise<SubjectLecturePack> {
-  assertPackCondition(isSafeRelativePackPath(file), `讲义路径非法：${file}`)
-  const cached = lecturePackCache.get(file)
-  if (cached) return cached
-
-  const pending = inFlightLecturePacks.get(file)
-  if (pending) return pending
-
-  const startEpoch = getPackCacheEpoch()
-  const capturedStamp = getManifestDataStamp()
-  const promise = (async () => {
-    const url = file.startsWith('./') ? file : `./${file}`
-    const cachedBuf = await readFromDataCache(url, capturedStamp)
-    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file, undefined, capturedStamp))
-    let reloadedFromNetwork = false
-    if (expected?.sha) {
-      let actualSha = await computeShortSha256(buffer)
-      if (actualSha && actualSha !== expected.sha) {
-        try {
-          const freshBuffer = await fetchPackBuffer(url, file, 'reload', capturedStamp)
-          const freshSha = await computeShortSha256(freshBuffer)
-          if (!freshSha || freshSha === expected.sha) {
-            buffer = freshBuffer
-            actualSha = freshSha
-            reloadedFromNetwork = true
-          } else {
-            actualSha = freshSha
-          }
-        } catch {
-          // Keep original SHA mismatch error when offline or reload fails
-        }
-      }
-      if (actualSha && actualSha !== expected.sha) {
-        await deleteFromDataCache(url, capturedStamp)
-        const label = expected.shortName ?? expected.subjectCode ?? file
-        throw new Error(`讲义完整性校验失败（${label}）：期望 SHA ${expected.sha}，实际 ${actualSha}`)
-      }
-    }
-
-    let pack: SubjectLecturePack
-    try {
-      const rawText = new TextDecoder('utf-8').decode(buffer)
-      const parsed: unknown = JSON.parse(rawText)
-      pack = validateLecturePack(parsed, expected?.subjectCode)
-    } catch (err) {
-      await deleteFromDataCache(url, capturedStamp)
-      throw err
-    }
-    if (startEpoch === getPackCacheEpoch()) {
-      await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
-      lecturePackCache.set(file, pack)
-    }
-    return pack
-  })().finally(() => {
-    if (inFlightLecturePacks.get(file) === promise) {
-      inFlightLecturePacks.delete(file)
-    }
+  return loadVerifiedJsonPack({
+    file,
+    invalidPathMessage: `讲义路径非法：${file}`,
+    expectedSha: expected?.sha,
+    integrityLabel: expected?.shortName ?? expected?.subjectCode ?? file,
+    packLabel: '讲义',
+    cache: lecturePackCache,
+    inFlight: inFlightLecturePacks,
+    validate: (parsed) => validateLecturePack(parsed, expected?.subjectCode),
   })
-
-  inFlightLecturePacks.set(file, promise)
-  return promise
 }

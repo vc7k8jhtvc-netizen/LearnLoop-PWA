@@ -27,6 +27,7 @@ import {
 } from './Icons'
 import { LectureBlockList } from './lecture/LectureBlockList'
 import { escapeAttrValue, filterSectionBlocksForSearch } from './lecture/lectureDrawerHelpers'
+import '../styles/shared-content.css'
 import '../styles/lecture.css'
 
 export {
@@ -76,6 +77,7 @@ export function LectureDrawer({
 
   const [activeKpId, setActiveKpId] = useState(request.kpId)
   const [searchQuery, setSearchQuery] = useState(request.initialSearchQuery ?? '')
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(request.initialSearchQuery ?? '')
   const [searchScope, setSearchScope] = useState<LectureSearchScope>(request.initialSearchScope ?? 'all')
   const [expandAllExamples, setExpandAllExamples] = useState(false)
   const [expandedExamples, setExpandedExamples] = useState<Record<string, boolean>>({})
@@ -101,7 +103,9 @@ export function LectureDrawer({
   useEffect(() => {
     resetExitTransition()
     setActiveKpId(request.kpId)
-    setSearchQuery(request.initialSearchQuery ?? '')
+    const initQuery = request.initialSearchQuery ?? ''
+    setSearchQuery(initQuery)
+    setDebouncedSearchQuery(initQuery)
     setSearchScope(request.initialSearchScope ?? 'all')
     setExpandAllExamples(false)
     setExpandedExamples({})
@@ -186,8 +190,17 @@ export function LectureDrawer({
     return map
   }, [pack])
 
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setDebouncedSearchQuery('')
+      return
+    }
+    const timer = window.setTimeout(() => setDebouncedSearchQuery(searchQuery), 130)
+    return () => window.clearTimeout(timer)
+  }, [searchQuery])
+
   const isTargetLecture = activeKpId === request.kpId
-  const searchTokens = useMemo(() => tokenizeSearchQuery(searchQuery), [searchQuery])
+  const searchTokens = useMemo(() => tokenizeSearchQuery(debouncedSearchQuery), [debouncedSearchQuery])
 
   const lectureContextLower = useMemo(() => {
     if (!lecture) return ''
@@ -270,6 +283,7 @@ export function LectureDrawer({
   function handleSwitchLecture(targetKpId: number) {
     setActiveKpId(targetKpId)
     setSearchQuery('')
+    setDebouncedSearchQuery('')
     setSearchScope('all')
     setExpandAllExamples(false)
     setExpandedExamples({})
@@ -285,6 +299,7 @@ export function LectureDrawer({
     const el = findSection()
     if (!el && searchTokens.length > 0) {
       setSearchQuery('')
+      setDebouncedSearchQuery('')
       requestAnimationFrame(() => {
         const revealed = findSection()
         if (revealed && typeof revealed.scrollIntoView === 'function') {
@@ -397,7 +412,10 @@ export function LectureDrawer({
                   type="button"
                   className="lectureSearchClear"
                   aria-label="清空讲义内搜索"
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => {
+                    setSearchQuery('')
+                    setDebouncedSearchQuery('')
+                  }}
                 >
                   <XIcon size={13} />
                 </button>
@@ -476,7 +494,14 @@ export function LectureDrawer({
           ) : searchTokens.length > 0 && searchHitCount === 0 && !lectureMetaMatched ? (
             <div className="lectureEmptyState">
               <p>本讲内未找到包含「{searchQuery.trim()}」的段落，请尝试其他关键词。</p>
-              <button type="button" className="btn sm soft" onClick={() => setSearchQuery('')}>
+              <button
+                type="button"
+                className="btn sm soft"
+                onClick={() => {
+                  setSearchQuery('')
+                  setDebouncedSearchQuery('')
+                }}
+              >
                 查看本讲全文
               </button>
             </div>
@@ -502,7 +527,10 @@ export function LectureDrawer({
               onToggleExample={toggleExample}
               onToggleExampleAnswer={toggleExampleAnswer}
               onDisableTableMask={() => setMaskTableNumbers(false)}
-              onClearSearch={() => setSearchQuery('')}
+              onClearSearch={() => {
+                setSearchQuery('')
+                setDebouncedSearchQuery('')
+              }}
               onClose={onClose}
               onStartQuestionPractice={onStartQuestionPractice}
             />

@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-12）
+## 当前基线（截至 2026-12-13）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 4e19d9bd7f02`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: a3080a8f4f69`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: d016515aeb8d`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 43 个测试文件、452 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 43 个测试文件、457 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-13 10:08（UTC+8） · 全站性能优化：SW 省流量门控、热路径减负与首屏/离线包瘦身
+
+- **离线门控与零拷贝优化**：新增 [networkPolicy.ts](../src/lib/networkPolicy.ts) 统一省流量/蜂窝/移动无连接信息门控，[sw.js](../public/sw.js) 与 [useSubjectPacks.ts](../src/hooks/useSubjectPacks.ts) 延迟非关键预缓存并在设置页提供手动缓存入口；[vite.config.ts](../vite.config.ts) 构建期清空讲义结构化表格冗余 `blk.text`（JSON 数据包 `4.80 → 4.33 MiB`），[sw.js](../public/sw.js) 与 [packCache.ts](../src/lib/packCache.ts) 为纯 LF 与 SHA 校验补齐零拷贝快路径。
+- **交互与渲染热路径**：新增 [useDebouncedTextAnswer.ts](../src/hooks/useDebouncedTextAnswer.ts) 为主观题作答提供 350ms 防抖与切题/切后台刷盘；[storageWriteQueue.ts](../src/lib/storageWriteQueue.ts) 增加内存镜像缓存避免重复反序列化；[MistakeAnnotationPanel.tsx](../src/components/practice/MistakeAnnotationPanel.tsx) 仅在失焦/保存时回写 trim 以防光标跳动；[PracticeContext.tsx](../src/components/practice/PracticeContext.tsx) 拆分笔记上下文并记忆化头部/题卡；[App.tsx](../src/App.tsx)、[useHomeDashboard.ts](../src/components/home/useHomeDashboard.ts)、[adaptive.ts](../src/lib/adaptive.ts) 与 [crdtRuns.ts](../src/lib/merge/crdtRuns.ts) 消除二次渲染及重复计算。
+- **首屏拆包与复用收口**：拆出 [syncCredentials.ts](../src/lib/syncCredentials.ts)、[runEligibility.ts](../src/lib/runEligibility.ts)、[abandonRun.ts](../src/lib/merge/abandonRun.ts)、[storageRecovery.ts](../src/lib/storageRecovery.ts) 与 [shell-overlays.css](../src/styles/shell-overlays.css)，并按视图懒加载样式表，使首屏 gzip 由 `89.8 KiB` 降至 `83.5 KiB`（离线缓存 `6.71 → 6.25 MiB`）；统一复用 [dateTime.ts](../src/lib/dateTime.ts) 与 `loadVerifiedJsonPack`。
+- **验证**：补充 [sw.test.ts](../src/__tests__/sw.test.ts)、[swRegister.test.ts](../src/__tests__/swRegister.test.ts)、[appHooks.test.ts](../src/__tests__/appHooks.test.ts)、[packLoader.test.ts](../src/__tests__/packLoader.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts) 与 [uiComponents.test.ts](../src/__tests__/uiComponents.test.ts) 回归测试；`format:check`、`lint`、`typecheck`、`test:coverage`（43 文件 / 457 用例，`85.27% / 74.89% / 89.11% / 88.72%`）与 `build`（`data:check` + `perf:check`）全绿。
 
 ### 2026-12-12 14:10（UTC+8） · 全量审计 10 项修复：SW/主题/自适应缺陷、构建期 JSON 压缩、热路径与严格 CSP
 
@@ -116,26 +123,6 @@
 - **范围收口**：科目/范围/模式切换、Hero 概览、设置吸顶导航、恢复卡与记录/题库/设置内容卡统一改为实体 `surface + line` 层级；玻璃只保留给顶栏、底栏、刷题浮栏、多选浮条、弹窗、抽屉与遮罩。
 - **去嵌套玻璃**：桌面导航、顶栏工具按钮、滑动胶囊、练习卡与选项改用实色选中态和轻阴影，内容区移除 `backdrop-filter`、玻璃填充与高光 token，减少背景透色与视觉层级竞争。
 - **守护与验证**：新增逐选择器 Liquid Glass 白名单 CSS 守护，设置页 E2E 断言 `backdrop-filter: none`；`npm test`（41 文件 / 365 用例）、build、lint、format:check 与 Chromium/WebKit 定向 theme/axe 全绿，440×956 明暗截图手检通过。
-
-### 2026-12-09 13:07（UTC+8） · iPhone 17 Pro Max 移动端复盘与信息密度修正
-
-- **复盘动线**：移动端切题自动将成绩报告收起为紧凑摘要，题卡定位到 sticky 顶栏下方并把焦点移到题号；修正“还差…达到…”及格线文案与“错题/未答 AI 复盘”语义。
-- **设置与讲义**：设置分类在 440px 下改为 4 项吸顶栏；焦点陷阱同时锁定 `html`/`body` 滚动，消除讲义抽屉的背景滚动条；讲义快捷入口触控高度补至 44px。
-- **错题笔记与守护**：细分筛选和错因筛选收进“更多细分筛选”；新增 440×956 E2E 断言、移动端静态 CSS 守护与焦点锁定测试，并让设置吸顶用例在分区导航落位后执行 axe 扫描，避免遮挡误报。
-- **验证**：`npm test`（41 文件 / 364 用例）、`build`、`lint`、`format:check` 全绿；Chromium/WebKit 定向设置吸顶 E2E 通过，440×956 手检复盘收起、讲义单滚动条与错题筛选展开/收起。
-
-### 2026-12-09 12:30（UTC+8） · 移动端顶栏去浮层化
-
-- 将 `<=767px` 顶栏从高对比玻璃胶囊改为轻量透明 app bar：移除背景、边框、阴影、`backdrop-filter` 与伪元素高光；品牌标识缩至 `34px`，主题/云同步改为无容器 ghost 按钮，页面标题上移并与品牌左缘对齐。
-- 保留 `44px` 触控热区、横屏安全区与平板/桌面 Liquid Glass 不变；新增移动顶栏静态 CSS 守护，避免后续回退成重浮层。
-- 验证：`npm test`（41 文件 / 363 用例）、`build`、`lint`、`format:check` 全绿；390/320px 明暗模式与 768px 平板回归目检通过。
-
-### 2026-12-08 10:09（UTC+8） · 移动端首页提效与知识目录分章折叠
-
-- **首屏提效**：首页移动端隐藏 Hero 重复环图，将「学习数据」折叠为 44px 摘要条，并把筛选/排序收进「筛选」渐进面板；390×844 下首条知识记录由 y≈1101 提前至 y≈703，知识页高度由约 28,136px 收敛至约 2,542px。
-- **长目录与吸附**：知识考点默认按章节手风琴浏览、首章展开，搜索或状态筛选时自动平铺结果并按每批 20 讲续载；学习范围 Tab 吸顶，长内容卡片改用稳定不透明表面，避免滚动中丢失范围与上下文。
-- **响应式与可读性**：修正 1024px 科目标题末字换行、320px 科目元数据截断与移动排序控件 44px 触控高度；题干启用严格中文断行；新增开发态启动前注销残留 Service Worker、清理 `learnloop-pwa-*` Cache 的守卫，修复本地预览题库请求 HTTP 503，并补充对应单测。
-- **验证**：`npm test`（41 文件 / 362 用例）与 `npm run build` 通过；Playwright + axe-core 抽查首页（含折叠/展开态）与移动练习页均零违规、320–1440px 无页面级横向溢出；首轮 CI 回归暴露的折叠面板入口、折叠章节讲义定位与云同步恢复竞态已修复，相关 Chromium/WebKit 定向用例通过。
 
 ## 已知边界与后续待办
 

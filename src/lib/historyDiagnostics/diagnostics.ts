@@ -1,4 +1,11 @@
-import type { KnowledgePoint, MistakeReason, Question, SettledRun, SubjectPack } from '../../types'
+import type {
+  CanonicalQuestionStat,
+  KnowledgePoint,
+  MistakeReason,
+  Question,
+  SettledRun,
+  SubjectPack,
+} from '../../types'
 import { getPrimaryKnowledgePointId } from '../adaptive'
 import { getKnowledgePointCategory } from '../lectureLink'
 import { buildCanonicalMistakeAnnotations, MISTAKE_REASON_OPTIONS } from '../mistakeAnnotations'
@@ -219,6 +226,7 @@ function buildMasteryAndMistakeDiagnostics(
   packs: Record<string, SubjectPack>,
   runsBySubject: Map<string, SettledRun[]>,
   filterSubject: string,
+  statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>,
 ): {
   partBreakdown: PartBreakdownEntry[]
   weakKps: WeakKpEntry[]
@@ -246,7 +254,7 @@ function buildMasteryAndMistakeDiagnostics(
   const nowMs = Date.now()
   for (const pack of targetPacks) {
     const subjectRuns = runsBySubject.get(pack.subject.code) ?? []
-    const stats = buildSubjectStatsFromSortedRuns(pack, subjectRuns, nowMs)
+    const stats = statsBySubject?.[pack.subject.code] ?? buildSubjectStatsFromSortedRuns(pack, subjectRuns, nowMs)
     const activeAnnotations = buildCanonicalMistakeAnnotations(pack, subjectRuns)
     const seenAnnotatedCanonicals = new Set<number>()
     const kpById = new Map<number, KnowledgePoint>()
@@ -402,6 +410,7 @@ export function buildHistoryDiagnostics(
   runs: readonly SettledRun[],
   packs: Record<string, SubjectPack>,
   filterSubject: string,
+  statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>,
 ): HistoryDiagnostics {
   const scopedRuns = runs
     .filter((r) => filterSubject === 'all' || r.subjectCode === filterSubject)
@@ -418,6 +427,7 @@ export function buildHistoryDiagnostics(
     packs,
     runsBySubject,
     filterSubject,
+    statsBySubject,
   )
 
   return {

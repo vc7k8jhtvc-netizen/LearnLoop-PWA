@@ -27,6 +27,7 @@ import { LectureSearchResults } from './search/LectureSearchResults'
 import { QuestionSearchResults } from './search/QuestionSearchResults'
 import { SearchControlsPanel } from './search/SearchControlsPanel'
 import type { CrossSubjectLectureHit, CrossSubjectSearchHit, SearchTargetMode } from './search/searchShared'
+import '../../styles/shared-content.css'
 import '../../styles/home-bank.css'
 import '../../styles/home-search.css'
 

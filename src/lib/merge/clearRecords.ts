@@ -6,8 +6,11 @@ import type {
   StarredTableRecord,
   SyncableProgress,
 } from '../../types'
-import { abandonActiveRunMarker, getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
+import { getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
+import { abandonActiveRun } from './abandonRun'
 import { cloneActiveRun, cloneAppliedCloudClears, cloneSettledRun } from './fingerprint'
+
+export { abandonActiveRun }
 
 export interface ClearProgressOptions {
   includeNotes?: boolean
@@ -26,18 +29,6 @@ export interface ClearProgressResult {
   clearedNoteCount: number
   clearedStarredCount: number
   changed: boolean
-}
-
-export function abandonActiveRun(progress: SyncableProgress, runId: string, now = Date.now()): SyncableProgress {
-  if (!getOwn(progress.activeRuns, runId)) return progress
-  const activeRuns = { ...progress.activeRuns }
-  delete activeRuns[runId]
-  return {
-    ...progress,
-    updatedAt: Math.max(progress.updatedAt, now),
-    activeRuns,
-    appliedCloudClears: { ...progress.appliedCloudClears, [abandonActiveRunMarker(runId)]: true },
-  }
 }
 
 function clearProgressRecordsInternal(

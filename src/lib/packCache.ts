@@ -1,3 +1,5 @@
+import { isSafeRelativeDataPath as isSafeRelativePackPath } from './dataContract.mjs'
+
 const DATA_CACHE_PREFIX = 'learnloop-pwa-data-'
 
 let manifestDataStamp: string | null = null
@@ -11,6 +13,9 @@ export function assertPackCondition(cond: unknown, message: string): asserts con
 
 export function normalizeLineEndingsToLfBytes(bytes: Uint8Array | ArrayBuffer): Uint8Array<ArrayBuffer> {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  if (view.indexOf(0x0d) === -1) {
+    return new Uint8Array(view.buffer as ArrayBuffer, view.byteOffset, view.byteLength)
+  }
   const out = new Uint8Array(view.length)
   let writeIdx = 0
   for (let i = 0; i < view.length; i++) {
@@ -181,4 +186,82 @@ export async function seedDataCache(
   } catch {
     // Best-effort SW data cache seeding; never block or fail pack loading
   }
+}
+
+export interface LoadVerifiedJsonPackOptions<T> {
+  file: string
+  invalidPathMessage: string
+  expectedSha?: string
+  integrityLabel: string
+  packLabel: string
+  cache: Map<string, T>
+  inFlight: Map<string, Promise<T>>
+  validate: (parsed: unknown) => T
+}
+
+/**
+ * Shared cache-first, in-flight-deduplicated, SHA-256-verified JSON loader
+ * for subject question packs and companion offline lecture packs.
+ */
+export async function loadVerifiedJsonPack<T>(opts: LoadVerifiedJsonPackOptions<T>): Promise<T> {
+  const { file, invalidPathMessage, expectedSha, integrityLabel, packLabel, cache, inFlight, validate } = opts
+  assertPackCondition(isSafeRelativePackPath(file), invalidPathMessage)
+  const cached = cache.get(file)
+  if (cached) return cached
+
+  const pending = inFlight.get(file)
+  if (pending) return pending
+
+  const startEpoch = getPackCacheEpoch()
+  const capturedStamp = getManifestDataStamp()
+  const promise = (async () => {
+    const url = file.startsWith('./') ? file : `./${file}`
+    const cachedBuf = await readFromDataCache(url, capturedStamp)
+    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file, undefined, capturedStamp))
+    let reloadedFromNetwork = false
+    if (expectedSha) {
+      let actualSha = await computeShortSha256(buffer)
+      if (actualSha && actualSha !== expectedSha) {
+        try {
+          const freshBuffer = await fetchPackBuffer(url, file, 'reload', capturedStamp)
+          const freshSha = await computeShortSha256(freshBuffer)
+          if (!freshSha || freshSha === expectedSha) {
+            buffer = freshBuffer
+            actualSha = freshSha
+            reloadedFromNetwork = true
+          } else {
+            actualSha = freshSha
+          }
+        } catch {
+          // Keep original SHA mismatch error when offline or reload fails
+        }
+      }
+      if (actualSha && actualSha !== expectedSha) {
+        await deleteFromDataCache(url, capturedStamp)
+        throw new Error(`${packLabel}完整性校验失败（${integrityLabel}）：期望 SHA ${expectedSha}，实际 ${actualSha}`)
+      }
+    }
+
+    let validated: T
+    try {
+      const rawText = new TextDecoder('utf-8').decode(buffer)
+      const parsed: unknown = JSON.parse(rawText)
+      validated = validate(parsed)
+    } catch (err) {
+      await deleteFromDataCache(url, capturedStamp)
+      throw err
+    }
+    if (startEpoch === getPackCacheEpoch()) {
+      await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
+      cache.set(file, validated)
+    }
+    return validated
+  })().finally(() => {
+    if (inFlight.get(file) === promise) {
+      inFlight.delete(file)
+    }
+  })
+
+  inFlight.set(file, promise)
+  return promise
 }

@@ -10,6 +10,7 @@ import {
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { HistorySummaryDashboard } from '../components/history/HistorySummaryDashboard'
 import { LearningHeroCard, type SubjectOverviewMetrics } from '../components/home/LearningHeroCard'
+import { MistakeAnnotationPanel } from '../components/practice/MistakeAnnotationPanel'
 import { getSyncVisualMeta } from '../lib/autoSync'
 import { buildHistorySummary } from '../lib/historyDiagnostics'
 import type { ManifestSubject } from '../types'
@@ -303,9 +304,10 @@ describe('UI components with MiniDOM', () => {
 
     const exportBtn = dom.container.querySelector('.errorStateActions .btn.primary')
     exportBtn?.click()
-    await flushMicrotasks()
-    expect(exportSnapshot).toHaveBeenCalledTimes(1)
-    expect(downloadFile).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(exportSnapshot).toHaveBeenCalledTimes(1)
+      expect(downloadFile).toHaveBeenCalledTimes(1)
+    })
 
     const confirmCb = dom.container.querySelector('#recovery-backup-confirmed')!
     confirmCb.checked = true
@@ -358,5 +360,29 @@ describe('UI components with MiniDOM', () => {
     expect(spyErr).toHaveBeenCalled()
     renderComponent(null, failBoundaryEl)
     dom.document.body.removeChild(failBoundaryEl)
+  })
+
+  it('preserves trailing spaces during MistakeAnnotationPanel autosave and trims on blur', async () => {
+    vi.useFakeTimers()
+    const onSave = vi.fn()
+    renderComponent(
+      h(MistakeAnnotationPanel, {
+        idSuffix: 'test-q1',
+        onSave,
+      }),
+      dom.container,
+    )
+
+    const textarea = dom.container.querySelector('textarea')!
+    textarea.value = '审题遗漏  '
+    textarea.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+
+    vi.advanceTimersByTime(600)
+    expect(onSave).toHaveBeenCalledWith([], '审题遗漏')
+    expect(textarea.value).toBe('审题遗漏  ')
+
+    textarea.dispatchEvent(new MiniEvent('focusout', { bubbles: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(textarea.value).toBe('审题遗漏')
   })
 })

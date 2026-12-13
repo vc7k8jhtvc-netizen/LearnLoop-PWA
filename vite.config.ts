@@ -110,7 +110,27 @@ export function minifyDistDataFiles(distDir: string): void {
     if (!fs.existsSync(resolved)) {
       throw new Error(`Manifest referenced ${label} missing: ${resolved}`)
     }
-    const minified = JSON.stringify(JSON.parse(fs.readFileSync(resolved, 'utf-8')))
+    const parsed = JSON.parse(fs.readFileSync(resolved, 'utf-8')) as {
+      lectures?: Array<{
+        sections?: Array<{
+          blocks?: Array<{ kind?: string; text?: string; table?: { rows?: unknown[] } }>
+        }>
+      }>
+    }
+    if (label === 'lecture pack' && Array.isArray(parsed.lectures)) {
+      for (const lec of parsed.lectures) {
+        if (!Array.isArray(lec?.sections)) continue
+        for (const sec of lec.sections) {
+          if (!Array.isArray(sec?.blocks)) continue
+          for (const blk of sec.blocks) {
+            if (blk?.kind === 'table' && Array.isArray(blk.table?.rows) && blk.table.rows.length > 0) {
+              blk.text = ''
+            }
+          }
+        }
+      }
+    }
+    const minified = JSON.stringify(parsed)
     fs.writeFileSync(resolved, minified, 'utf-8')
     return crypto.createHash('sha256').update(minified, 'utf-8').digest('hex').slice(0, 12)
   }

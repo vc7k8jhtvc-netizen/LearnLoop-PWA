@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'preact/compat'
+import { lazy, memo, Suspense } from 'preact/compat'
 import { useEffect, useState } from 'preact/hooks'
 import { getQuestionMaxScore, getQuestionTypeLabel, isSubjectiveQuestion } from '../../lib/scoring'
 import {
@@ -25,7 +25,7 @@ const SubjectiveAnswerCard = lazy(() =>
  * interactive options or subjective answer box, study-mode check button,
  * and desktop navigation footer.
  */
-export function QuestionReadingCard() {
+export const QuestionReadingCard = memo(function QuestionReadingCard() {
   const {
     run,
     currentQuestion: question,
@@ -277,4 +277,4 @@ export function QuestionReadingCard() {
       </div>
     </article>
   )
-}
+})

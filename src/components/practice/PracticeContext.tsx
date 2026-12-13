@@ -54,11 +54,6 @@ export interface PracticeContextValue {
   hasSubjectiveQuestions: boolean
   progressAnswered: number
   progressPct: number
-  originalSettledNote: string
-  noteDraft: string
-  noteDirty: boolean
-  saveState: ProgressSaveState
-  prevSavedNote: string
   gridFilter: GridFilter
   drawerOpen: boolean
   summaryOpen: boolean
@@ -105,9 +100,6 @@ export interface PracticeContextValue {
   onCancelAutoAdvance: () => void
   onLightboxOpenChange: (open: boolean) => void
   onChangeGridFilter: (filter: GridFilter) => void
-  onNoteChange: (value: string, immediate?: boolean) => void
-  onFlushNote: () => void
-  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
   onOpenDrawer: () => void
   onCloseDrawer: () => void
   onCloseSummary: () => void
@@ -115,14 +107,35 @@ export interface PracticeContextValue {
   onConfirmSubmit: () => void
 }
 
+export interface PracticeNoteContextValue {
+  originalSettledNote: string
+  noteDraft: string
+  noteDirty: boolean
+  saveState: ProgressSaveState
+  prevSavedNote: string
+  onNoteChange: (value: string, immediate?: boolean) => void
+  onFlushNote: () => void
+  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
+}
+
 const PracticeContext = createContext<PracticeContextValue | null>(null)
+const PracticeNoteContext = createContext<PracticeNoteContextValue | null>(null)
 
 export const PracticeProvider = PracticeContext.Provider
+export const PracticeNoteProvider = PracticeNoteContext.Provider
 
 export function usePracticeContext(): PracticeContextValue {
   const ctx = useContext(PracticeContext)
   if (!ctx) {
     throw new Error('usePracticeContext must be used inside PracticeProvider')
+  }
+  return ctx
+}
+
+export function usePracticeNoteContext(): PracticeNoteContextValue {
+  const ctx = useContext(PracticeNoteContext)
+  if (!ctx) {
+    throw new Error('usePracticeNoteContext must be used inside PracticeNoteProvider')
   }
   return ctx
 }

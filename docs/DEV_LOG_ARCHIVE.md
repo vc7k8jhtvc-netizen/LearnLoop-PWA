@@ -6,6 +6,26 @@
 
 ## 迭代记录
 
+### 2026-12-09 13:07（UTC+8） · iPhone 17 Pro Max 移动端复盘与信息密度修正
+
+- **复盘动线**：移动端切题自动将成绩报告收起为紧凑摘要，题卡定位到 sticky 顶栏下方并把焦点移到题号；修正“还差…达到…”及格线文案与“错题/未答 AI 复盘”语义。
+- **设置与讲义**：设置分类在 440px 下改为 4 项吸顶栏；焦点陷阱同时锁定 `html`/`body` 滚动，消除讲义抽屉的背景滚动条；讲义快捷入口触控高度补至 44px。
+- **错题笔记与守护**：细分筛选和错因筛选收进“更多细分筛选”；新增 440×956 E2E 断言、移动端静态 CSS 守护与焦点锁定测试，并让设置吸顶用例在分区导航落位后执行 axe 扫描，避免遮挡误报。
+- **验证**：`npm test`（41 文件 / 364 用例）、`build`、`lint`、`format:check` 全绿；Chromium/WebKit 定向设置吸顶 E2E 通过，440×956 手检复盘收起、讲义单滚动条与错题筛选展开/收起。
+
+### 2026-12-09 12:30（UTC+8） · 移动端顶栏去浮层化
+
+- 将 `<=767px` 顶栏从高对比玻璃胶囊改为轻量透明 app bar：移除背景、边框、阴影、`backdrop-filter` 与伪元素高光；品牌标识缩至 `34px`，主题/云同步改为无容器 ghost 按钮，页面标题上移并与品牌左缘对齐。
+- 保留 `44px` 触控热区、横屏安全区与平板/桌面 Liquid Glass 不变；新增移动顶栏静态 CSS 守护，避免后续回退成重浮层。
+- 验证：`npm test`（41 文件 / 363 用例）、`build`、`lint`、`format:check` 全绿；390/320px 明暗模式与 768px 平板回归目检通过。
+
+### 2026-12-08 10:09（UTC+8） · 移动端首页提效与知识目录分章折叠
+
+- **首屏提效**：首页移动端隐藏 Hero 重复环图，将「学习数据」折叠为 44px 摘要条，并把筛选/排序收进「筛选」渐进面板；390×844 下首条知识记录由 y≈1101 提前至 y≈703，知识页高度由约 28,136px 收敛至约 2,542px。
+- **长目录与吸附**：知识考点默认按章节手风琴浏览、首章展开，搜索或状态筛选时自动平铺结果并按每批 20 讲续载；学习范围 Tab 吸顶，长内容卡片改用稳定不透明表面，避免滚动中丢失范围与上下文。
+- **响应式与可读性**：修正 1024px 科目标题末字换行、320px 科目元数据截断与移动排序控件 44px 触控高度；题干启用严格中文断行；新增开发态启动前注销残留 Service Worker、清理 `learnloop-pwa-*` Cache 的守卫，修复本地预览题库请求 HTTP 503，并补充对应单测。
+- **验证**：`npm test`（41 文件 / 362 用例）与 `npm run build` 通过；Playwright + axe-core 抽查首页（含折叠/展开态）与移动练习页均零违规、320–1440px 无页面级横向溢出；首轮 CI 回归暴露的折叠面板入口、折叠章节讲义定位与云同步恢复竞态已修复，相关 Chromium/WebKit 定向用例通过。
+
 ### 2026-12-07 11:30（UTC+8） · 分阶段模块化拆分与首屏边界收口
 
 - **阶段 1（首屏减负与路由/Tab 边界解耦）**：抽离无副作用 [payloadMetrics.ts](../src/lib/payloadMetrics.ts) 与 [historyArchiveOps.ts](../src/lib/historyArchiveOps.ts) 切断 `historyArchive → crypto` 首屏依赖，移除 [stats.ts](../src/lib/stats.ts) 对 `historyDiagnostics` 的历史兼容重导出并拆出按需加载的 [mockExamBuilder.ts](../src/lib/mockExamBuilder.ts)；[packLoader.ts](../src/lib/packLoader.ts) 拆出 [packCache.ts](../src/lib/packCache.ts) 与懒加载 [lecturePackLoader.ts](../src/lib/lecturePackLoader.ts)；[HomeView.tsx](../src/components/HomeView.tsx) 下沉 [useHomeDashboard.ts](../src/components/home/useHomeDashboard.ts) 与动态导入 [homeReviewExport.ts](../src/components/home/homeReviewExport.ts)；拆分独立自包含 [history.css](../src/styles/history.css)、[home-annual.css](../src/styles/home-annual.css)、[home-bank.css](../src/styles/home-bank.css) 与 [home-search.css](../src/styles/home-search.css)，首屏 `index-*.js` 由 `248.33 kB` 降至 `228.92 kB`（gzip `79.23 → 72.63 kB`），`index-*.css` 由 `78.02 kB` 降至 `68.13 kB`（gzip `14.89 → 13.49 kB`）。

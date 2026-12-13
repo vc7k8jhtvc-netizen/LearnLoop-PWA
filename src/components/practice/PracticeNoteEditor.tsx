@@ -1,6 +1,6 @@
 import { EditNoteIcon } from '../Icons'
 import { MistakeAnnotationPanel } from './MistakeAnnotationPanel'
-import { usePracticeContext } from './PracticeContext'
+import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
 
 interface Props {
   idSuffix: 'mobile' | 'desktop'
@@ -14,21 +14,17 @@ interface Props {
  * along with previous note insertion and settled mistake annotation controls.
  */
 export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = false, onToggleCollapsed }: Props) {
+  const { run, currentQuestion, isSettled, currentSettledItem, onCancelAutoAdvance } = usePracticeContext()
   const {
-    run,
-    currentQuestion,
-    isSettled,
-    currentSettledItem,
     originalSettledNote,
     noteDraft,
     noteDirty,
     saveState,
     prevSavedNote,
-    onCancelAutoAdvance,
     onNoteChange,
     onFlushNote,
     onUpdateMistakeAnnotation,
-  } = usePracticeContext()
+  } = usePracticeNoteContext()
   const runId = run.id
   const questionId = currentQuestion.id
   const isSettledEditor = isSettled && Boolean(currentSettledItem)

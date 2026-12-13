@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks'
 import { prepareBackupDownloads, readBackupFiles, type BackupDownload } from '../../lib/backupFile'
+import { formatBeijingFileStamp } from '../../lib/dateTime'
 import { downloadBlobFile, downloadTextFile } from '../../lib/download'
 import { buildNotesMarkdownHandbook, type HandbookScope } from '../../lib/exportNotes'
 import { HISTORY_ARCHIVE_FORMAT } from '../../lib/historyArchiveFormat'
@@ -24,16 +25,10 @@ interface Props {
   onRetrySw?: () => void
   onApplySwUpdate?: () => void
   onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
-  onRestoreHistoryArchive: (imported: SyncableProgress) => number
+  onRestoreHistoryArchive: (imported: SyncableProgress, opts?: { silent?: boolean }) => number
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
   onArchiveSettledRuns: (runFingerprints: Readonly<Record<string, string>>, now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
-}
-
-function getBeijingStamp(): string {
-  const now = new Date(Date.now() + 8 * 3600 * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}`
 }
 
 /**
@@ -67,7 +62,7 @@ export function LocalBackupCacheCard({
   function handleExportBackup() {
     try {
       const files = prepareBackupDownloads(
-        `learnloop-progress-${getBeijingStamp()}.json`,
+        `learnloop-progress-${formatBeijingFileStamp()}.json`,
         JSON.stringify(progress) + '\n',
       )
       setBackupParts(files.length > 1 ? files : [])
@@ -92,7 +87,7 @@ export function LocalBackupCacheCard({
       return
     }
     const prefix = scope === 'notes' ? 'learnloop-notes' : 'learnloop-handbook'
-    downloadTextFile(`${prefix}-${getBeijingStamp()}.md`, result.markdown, 'text/markdown;charset=utf-8')
+    downloadTextFile(`${prefix}-${formatBeijingFileStamp()}.md`, result.markdown, 'text/markdown;charset=utf-8')
     onNotify(`已导出 Markdown 手册（共 ${result.questionCount} 题）`, 'success')
   }
 
@@ -108,13 +103,14 @@ export function LocalBackupCacheCard({
         Boolean(parsed) &&
         typeof parsed === 'object' &&
         (parsed as { format?: unknown }).format === HISTORY_ARCHIVE_FORMAT
-      let recoveredTotal = 0
+      const droppedTotal = countDroppedSanitizeEntries(report)
+      const droppedSuffix = droppedTotal > 0 ? `（另有 ${droppedTotal} 条格式异常条目被自动隔离跳过）` : ''
       if (isHistoryArchive) {
-        recoveredTotal = onRestoreHistoryArchive(report.progress)
-        onNotify(`历史归档已恢复 ${recoveredTotal} 轮记录`, recoveredTotal > 0 ? 'success' : 'info')
+        const recoveredTotal = onRestoreHistoryArchive(report.progress, { silent: true })
+        onNotify(`历史归档已恢复 ${recoveredTotal} 轮记录${droppedSuffix}`, recoveredTotal > 0 ? 'success' : 'info')
       } else {
         const restored = onImportProgress(report.progress)
-        recoveredTotal =
+        const recoveredTotal =
           restored.importedSettledCount +
           restored.restoredSettledCount +
           restored.importedActiveCount +
@@ -126,11 +122,9 @@ export function LocalBackupCacheCard({
           restored.skippedActiveCount +
           restored.skippedNoteCount +
           restored.skippedStarredCount
-        onNotify(`备份恢复完成：恢复 ${recoveredTotal} 条有效内容，跳过 ${skippedTotal} 条重复或无效记录。`)
-      }
-      const droppedTotal = countDroppedSanitizeEntries(report)
-      if (droppedTotal > 0) {
-        onNotify(`已合并导入有效记录，另有 ${droppedTotal} 条格式异常条目被自动隔离跳过`, 'info')
+        onNotify(
+          `备份恢复完成：恢复 ${recoveredTotal} 条有效内容，跳过 ${skippedTotal} 条重复或无效记录${droppedSuffix}。`,
+        )
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '导入失败：无效的 JSON 文件', 'error')
@@ -197,7 +191,12 @@ export function LocalBackupCacheCard({
         </div>
       </div>
 
-      <MediaCacheControls offlineReady={offlineReady} isOnline={isOnline} onNotify={onNotify} />
+      <MediaCacheControls
+        offlineReady={offlineReady}
+        dataDeferred={swStatus.state === 'registered' && Boolean(swStatus.dataDeferred)}
+        isOnline={isOnline}
+        onNotify={onNotify}
+      />
 
       <div className="settingsActions">
         <button type="button" className="btn soft" onClick={handleExportBackup}>
@@ -230,7 +229,7 @@ export function LocalBackupCacheCard({
 
       <HistoryArchiveSection
         progress={progress}
-        getBeijingStamp={getBeijingStamp}
+        getBeijingStamp={formatBeijingFileStamp}
         onArchiveSettledRuns={onArchiveSettledRuns}
         onNotify={onNotify}
       />

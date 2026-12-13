@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActionDialog } from '../components/ActionDialog'
 import { useCloudSync } from '../hooks/useCloudSync'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
+import { useDebouncedTextAnswer } from '../hooks/useDebouncedTextAnswer'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { useHashRoute } from '../hooks/useHashRoute'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
@@ -466,6 +467,46 @@ describe('App & practice hooks with MiniDOM', () => {
     )
     expect(await p1).not.toBeNull()
     hookC.unmount()
+
+    // Scenario D: saveData = true skips background idle preload of remaining subjects
+    clearPackCache()
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        controller: null,
+        getRegistration: vi.fn(async () => undefined),
+      },
+      connection: { saveData: true, effectiveType: '4g' },
+    })
+    const loadedUrlsD: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        loadedUrlsD.push(url)
+        if (url.includes('manifest.json')) {
+          return new Response(JSON.stringify(manifest), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        return new Response(pack1Json, { status: 200, headers: { 'content-type': 'application/json' } })
+      }),
+    )
+    const hookD = renderHook(
+      (props) => useSubjectPacks(props),
+      {
+        currentSubjectCodeRef: { current: 'fire_technical' },
+        setCurrentSubjectCode: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+    await waitUntil(() => Boolean(hookD.result.current.packs.fire_technical))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(hookD.result.current.packs.fire_comprehensive).toBeUndefined()
+    expect(hookD.result.current.packs.fire_case).toBeUndefined()
+    expect(loadedUrlsD.some((u) => u.includes('fire_comprehensive'))).toBe(false)
+    hookD.unmount()
   })
 
   it('debounces, flushes, and protects note edits via useDebouncedNote', () => {
@@ -514,6 +555,62 @@ describe('App & practice hooks with MiniDOM', () => {
     dom.document.visibilityState = 'hidden'
     dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
     expect(onCommitSettledReviewNote).toHaveBeenCalledWith('run1', 2, 2, '复盘待刷盘')
+    unmount()
+  })
+
+  it('debounces, prevents bounceback, and flushes subjective text answers via useDebouncedTextAnswer', () => {
+    vi.useFakeTimers()
+    const onCommitTextAnswer = vi.fn()
+
+    const { result, rerender, unmount } = renderHook(
+      (props) => useDebouncedTextAnswer(props),
+      {
+        runId: 'run1',
+        questionId: 10,
+        isSettled: false,
+        committedText: '初始作答',
+        onCommitTextAnswer,
+        debounceMs: 350,
+      },
+      dom,
+    )
+
+    result.current.handleTextInput('更新中')
+    expect(result.current.textDraft).toBe('更新中')
+    expect(result.current.textDirty).toBe(true)
+
+    // Stale prop re-render while dirty must not bounce back draft
+    rerender({
+      runId: 'run1',
+      questionId: 10,
+      isSettled: false,
+      committedText: '初始作答',
+      onCommitTextAnswer,
+      debounceMs: 350,
+    })
+    expect(result.current.textDraft).toBe('更新中')
+
+    vi.advanceTimersByTime(350)
+    expect(onCommitTextAnswer).toHaveBeenCalledWith('run1', 10, '更新中')
+
+    // Context switch flushes pending edit before switching to next question
+    result.current.handleTextInput('切题前待保存')
+    rerender({
+      runId: 'run1',
+      questionId: 11,
+      isSettled: false,
+      committedText: '',
+      onCommitTextAnswer,
+      debounceMs: 350,
+    })
+    expect(onCommitTextAnswer).toHaveBeenCalledWith('run1', 10, '切题前待保存')
+    expect(result.current.textDraft).toBe('')
+
+    // Visibility hidden flushes pending edit immediately
+    result.current.handleTextInput('切后台刷盘')
+    dom.document.visibilityState = 'hidden'
+    dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
+    expect(onCommitTextAnswer).toHaveBeenCalledWith('run1', 11, '切后台刷盘')
     unmount()
   })
 

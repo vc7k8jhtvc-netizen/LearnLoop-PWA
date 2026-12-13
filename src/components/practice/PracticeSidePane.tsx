@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
-import { usePracticeContext } from './PracticeContext'
+import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
 import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
@@ -18,7 +18,6 @@ export function PracticeSidePane() {
     gridFilter,
     activeRun,
     isRevealed,
-    noteDraft,
     settledByQid,
     isSidePaneOverlay,
     onCloseSidePane,
@@ -27,6 +26,7 @@ export function PracticeSidePane() {
     disableCharacterShortcuts,
     onCopySingleReview,
   } = usePracticeContext()
+  const { noteDraft } = usePracticeNoteContext()
   const [noteCollapsed, setNoteCollapsed] = useState(false)
   const currentQuestionId = currentQuestion.id
   const gridCounts = computeQuestionGridCounts({

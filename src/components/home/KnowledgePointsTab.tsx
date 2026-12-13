@@ -51,6 +51,7 @@ export function KnowledgePointsTab({
   onNotify,
 }: Props) {
   const [kpSearch, setKpSearch] = useState('')
+  const [debouncedKpSearch, setDebouncedKpSearch] = useState('')
   const [kpGroup, setKpGroup] = useState<string>('全部')
   const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
   const [kpSort, setKpSort] = useState<KpSortMode>('order')
@@ -68,9 +69,18 @@ export function KnowledgePointsTab({
   }, [onSelectionCountChange])
 
   useEffect(() => {
+    if (!kpSearch.trim()) {
+      setDebouncedKpSearch('')
+      return
+    }
+    const timer = window.setTimeout(() => setDebouncedKpSearch(kpSearch), 130)
+    return () => window.clearTimeout(timer)
+  }, [kpSearch])
+
+  useEffect(() => {
     setOpenChapterKey(undefined)
     setFilteredVisibleCount(20)
-  }, [kpSearch, kpFilter, kpGroup, kpSort])
+  }, [debouncedKpSearch, kpFilter, kpGroup, kpSort])
 
   const kpSummaries = useMemo(() => buildKpSummaries(pack, stats), [pack, stats])
 
@@ -97,7 +107,7 @@ export function KnowledgePointsTab({
   }, [pack, kpSummaries])
 
   const filteredKps = useMemo(() => {
-    const kw = kpSearch.trim().toLowerCase()
+    const kw = debouncedKpSearch.trim().toLowerCase()
     const base = pack.knowledgePoints.filter((kp) => {
       const summary = kpSummaries.get(kp.id)
       const hasQuestions = Boolean(summary && summary.totalCount > 0)
@@ -162,9 +172,9 @@ export function KnowledgePointsTab({
       const mb = bTotal > 0 ? (sb?.correctLatestCount ?? 0) / bTotal : 1
       return ma - mb || bWrong - aWrong || bTotal - aTotal
     })
-  }, [pack, kpSummaries, adaptiveStats, kpGroup, kpFilter, kpSearch, kpSort])
+  }, [pack, kpSummaries, adaptiveStats, kpGroup, kpFilter, debouncedKpSearch, kpSort])
 
-  const isBrowseMode = !kpSearch.trim() && kpGroup === '全部' && kpFilter === 'all' && kpSort === 'order'
+  const isBrowseMode = !debouncedKpSearch.trim() && kpGroup === '全部' && kpFilter === 'all' && kpSort === 'order'
 
   const chapterGroups = useMemo(() => {
     const groups = new Map<string, KnowledgePoint[]>()
@@ -372,7 +382,15 @@ export function KnowledgePointsTab({
               placeholder="搜索讲次或考点"
             />
             {kpSearch && (
-              <button type="button" className="searchClearBtn" aria-label="清空搜索" onClick={() => setKpSearch('')}>
+              <button
+                type="button"
+                className="searchClearBtn"
+                aria-label="清空搜索"
+                onClick={() => {
+                  setKpSearch('')
+                  setDebouncedKpSearch('')
+                }}
+              >
                 <XIcon size={14} />
               </button>
             )}

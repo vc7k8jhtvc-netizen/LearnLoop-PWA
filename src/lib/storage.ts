@@ -1,5 +1,4 @@
 import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncableProgress } from '../types'
-import { formatRecoverySnapshotJson, parseImportedBackupWithReport } from './backupSnapshot'
 import {
   type StorageEnvelope,
   getResetGeneration,
@@ -13,7 +12,10 @@ import {
   unwrapEnvelope,
   writeLocalStorageRaw,
 } from './idbClient'
-import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from './merge'
+import { canonicalProgressFingerprint } from './merge/fingerprint'
+import { mergeProgress } from './merge/mergeCore'
+import { createEmptyProgress } from './progressSanitize'
+import { parseImportedBackupWithReport, exportRawStorageSnapshot } from './storageRecovery'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -84,6 +86,7 @@ export {
   acknowledgeCloudClearOperation,
   acknowledgeProgressRevision,
   buildSyncTargetBinding,
+  exportRawStorageSnapshot,
   getCloudClearOperationId,
   getProgressResetGeneration,
   hasPendingProgressWrite,
@@ -265,37 +268,6 @@ export function requestPersistentStorage(): void {
   if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
     void navigator.storage.persist().catch(() => {})
   }
-}
-
-export async function exportRawStorageSnapshot(): Promise<string> {
-  let idbProgress: unknown
-  let idbSettings: unknown
-  let idbProgressError: unknown = null
-  try {
-    idbProgress = (await idbGetRaw(PROGRESS_KEY)) ?? null
-  } catch (err) {
-    idbProgress = null
-    idbProgressError = err
-  }
-  try {
-    idbSettings = (await idbGetRaw(SETTINGS_KEY)) ?? null
-  } catch {
-    idbSettings = null
-  }
-  const localProgress = readLocalStorageRaw(PROGRESS_LOCAL_KEY) ?? null
-  const localUnwrapped = unwrapEnvelope<unknown>(localProgress)
-  const hasLocalProgressFallback = Boolean(localUnwrapped && sanitizeProgressSnapshot(localUnwrapped.data))
-  if (idbProgressError && !hasLocalProgressFallback) {
-    const detail = idbProgressError instanceof Error && idbProgressError.message ? `：${idbProgressError.message}` : ''
-    throw new Error(`无法读取 IndexedDB 学习进度，且没有有效的本地镜像可备份${detail}`)
-  }
-
-  // Explicitly exclude sync-creds-v1 so PAT & passphrase never appear in recovery exports
-  return formatRecoverySnapshotJson({
-    idbProgress,
-    localProgress,
-    idbSettings: idbSettings ? sanitizeSettingsForStorage(unwrapEnvelope(idbSettings)?.data) : null,
-  })
 }
 
 export async function resetProgressStorage(): Promise<void> {

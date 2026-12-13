@@ -23,6 +23,7 @@ import {
   SparklesIcon,
   StarIcon,
 } from '../Icons'
+import '../../styles/shared-content.css'
 import '../../styles/home-bank.css'
 
 export type BankFilterMode =

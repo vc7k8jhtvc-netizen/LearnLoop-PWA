@@ -79,30 +79,9 @@
   .kpRow:not(.selected):hover {
     background: var(--surface-soft-subtle);
   }
-  .qActionBtn:hover {
-    background: var(--surface-soft);
-    color: var(--ink);
-  }
-  .kpTagChip.interactive:hover {
-    background: var(--brand-solid);
-    border-color: var(--brand-solid);
-    color: var(--solid-ink);
-  }
   .kpLectureBtn:hover {
     border-color: var(--brand-border);
     background: var(--brand-soft);
-  }
-  .kpLectureQuickBtn:hover {
-    border-color: var(--teal);
-    background: var(--surface-hover);
-  }
-  .tableClozeChip:hover {
-    border-color: var(--brand);
-    background: var(--selected-hover);
-  }
-  .kpLectureInlineBtn:hover {
-    border-color: var(--teal);
-    background: var(--teal-soft);
   }
 }
 
@@ -438,10 +417,6 @@
     min-height: 56px;
     padding: 10px 12px;
   }
-
-  .kpChapterCategory {
-    display: none;
-  }
 }
 
 @media (max-width: 440px) {
@@ -483,13 +458,7 @@
   button.chip,
   a.chip,
   .pillTab,
-  .shuffleToggleChip,
-  .checkboxRow,
-  .tableClozeChip,
-  .kpLectureQuickBtn,
-  .kpLectureInlineBtn,
-  button.kpTagChip,
-  a.kpTagChip {
+  .shuffleToggleChip {
     min-height: var(--control-h);
   }
 
@@ -503,11 +472,6 @@
 
   .searchInput {
     padding-right: 48px;
-  }
-
-  .qActionBtn {
-    min-height: 44px;
-    padding: 0 12px;
   }
 
   .modeSegment button,
@@ -598,8 +562,7 @@
     display: none;
   }
 
-  .actionDialogBackdrop,
-  .lightbox {
+  .actionDialogBackdrop {
     background: rgba(7, 13, 24, 0.72);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

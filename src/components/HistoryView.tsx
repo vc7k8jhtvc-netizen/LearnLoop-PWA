@@ -1,5 +1,8 @@
-import { useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useMemo, useRef, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
+import { formatBeijingDateTime } from '../lib/dateTime'
+import { pruneSettledRuns } from '../lib/historyArchiveOps'
+import { filterEligibleQuestionIds, formatSkippedQuestionsNotice } from '../lib/runEligibility'
 import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import {
@@ -24,6 +27,7 @@ import {
   SparklesIcon,
   TrashIcon,
 } from './Icons'
+import '../styles/shared-content.css'
 import '../styles/history.css'
 
 interface Props {
@@ -31,19 +35,12 @@ interface Props {
   packs: Record<string, SubjectPack>
   progress: SyncableProgress
   statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>
+  commitProgress: (updater: (prev: SyncableProgress) => SyncableProgress) => void
   onOpenSettledRun: (runId: string) => void
-  onRetestWrongFromRun: (run: SettledRun) => void
   onStartRun?: (opts: StartRunOptions) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
   onGoStudy: () => void
-  onDeleteRun: (runId: string) => void
-  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
-}
-
-function formatBeijingDateTime(ms: number): string {
-  const d = new Date(ms + 8 * 3600 * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
 }
 
 export function HistoryView({
@@ -51,14 +48,59 @@ export function HistoryView({
   packs,
   progress,
   statsBySubject,
+  commitProgress,
   onOpenSettledRun,
-  onRetestWrongFromRun,
   onStartRun,
   onOpenLecture,
   onGoStudy,
-  onDeleteRun,
   onNotify,
 }: Props) {
+  const onDeleteRun = useCallback(
+    (runId: string) => {
+      commitProgress((prev) => pruneSettledRuns(prev, [runId]).progress)
+      onNotify('已删除该条练习记录', 'info')
+    },
+    [commitProgress, onNotify],
+  )
+
+  const onRetestWrongFromRun = useCallback(
+    (run: SettledRun) => {
+      const wrongIds = run.items
+        .filter((it) => it.outcome !== 'correct' && it.gradingStatus !== 'pending')
+        .map((it) => it.questionId)
+      if (wrongIds.length === 0) {
+        const hasPending = run.items.some((it) => it.gradingStatus === 'pending')
+        onNotify(hasPending ? '请先完成待评主观题自评后再重练错题' : '本轮已全部答对', 'info')
+        return
+      }
+      const pack = packs[run.subjectCode]
+      if (!pack) {
+        onNotify('该科目题库尚未加载，请先返回学习页重试加载后再重练', 'error')
+        return
+      }
+      const { eligibleIds, isolatedIds, missingIds } = filterEligibleQuestionIds(pack, wrongIds)
+      if (eligibleIds.length === 0) {
+        onNotify('本轮错题均已被隔离或从当前题库移除，暂无可重练题目', 'info')
+        return
+      }
+      if (isolatedIds.length > 0 || missingIds.length > 0) {
+        onNotify(
+          formatSkippedQuestionsNotice(isolatedIds.length, missingIds.length, eligibleIds.length, '将重练其余'),
+          'info',
+          4500,
+        )
+      }
+      onStartRun?.({
+        subjectCode: run.subjectCode,
+        title: `错题重练 · ${run.title}`,
+        subtitle: `${pack.subject.shortName} · 共 ${eligibleIds.length} 题`,
+        scopeKind: 'retest',
+        questionIds: eligibleIds,
+        suppressValidationNotice: true,
+      })
+    },
+    [onNotify, onStartRun, packs],
+  )
   const [filterSubject, setFilterSubject] = useState<string>('all')
   const [pendingDelete, setPendingDelete] = useState<{ run: SettledRun; trigger: HTMLButtonElement } | null>(null)
   const pageHeadingRef = useRef<HTMLHeadingElement | null>(null)
@@ -71,7 +113,10 @@ export function HistoryView({
 
   const summary = useMemo(() => buildHistorySummary(runs), [runs])
 
-  const diagnostics = useMemo(() => buildHistoryDiagnostics(runs, packs, filterSubject), [runs, packs, filterSubject])
+  const diagnostics = useMemo(
+    () => buildHistoryDiagnostics(runs, packs, filterSubject, statsBySubject),
+    [runs, packs, filterSubject, statsBySubject],
+  )
 
   function handleStartPartDrill(entry: PartBreakdownEntry) {
     onStartRun?.({

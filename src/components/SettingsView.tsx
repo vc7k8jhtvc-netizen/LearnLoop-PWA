@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'preact/hooks'
-import type { ClearProgressOptions, RestoreProgressReport } from '../lib/merge'
+import { useCallback, useEffect, useState } from 'preact/hooks'
+import { pruneSettledRuns, restoreHistoryArchive } from '../lib/historyArchiveOps'
+import { type ClearProgressOptions, type RestoreProgressReport, restoreProgressFromBackup } from '../lib/merge'
 import type { SwStatus } from '../lib/swRegister'
 import type {
   LocalSettings,
@@ -14,6 +15,7 @@ import { CloudSyncSettingsCard } from './settings/CloudSyncSettingsCard'
 import { LocalBackupCacheCard } from './settings/LocalBackupCacheCard'
 import { PromptTemplateCard } from './settings/PromptTemplateCard'
 import { ChevronRightIcon, CloudIcon, DownloadIcon, SettingsIcon, SparklesIcon } from './Icons'
+import '../styles/shared-content.css'
 import '../styles/settings.css'
 
 const SETTINGS_SECTIONS = [
@@ -35,6 +37,7 @@ interface Props {
   hasPendingCloudClear?: boolean
   syncVisualState?: SyncVisualState
   swStatus?: SwStatus
+  commitProgress: (updater: (prev: SyncableProgress) => SyncableProgress) => void
   onRetrySw?: () => void
   onApplySwUpdate?: () => void
   onUpdateSettings: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => Promise<boolean>
@@ -42,11 +45,7 @@ interface Props {
   onUpdateSyncConfig: (settings: LocalSettings, credentials: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
   onRotatePassphrase?: (nextPassphrase: string) => Promise<{ rotatedAt: number; sha?: string }>
-  onUpdatePromptTemplate: (text: string) => void
-  onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
-  onRestoreHistoryArchive: (imported: SyncableProgress) => number
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
-  onArchiveSettledRuns: (runFingerprints: Readonly<Record<string, string>>, now?: number) => number
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -62,6 +61,7 @@ export function SettingsView({
   hasPendingCloudClear = false,
   syncVisualState,
   swStatus = { state: 'idle' },
+  commitProgress,
   onRetrySw,
   onApplySwUpdate,
   onUpdateSettings,
@@ -69,14 +69,74 @@ export function SettingsView({
   onUpdateSyncConfig,
   onSyncNow,
   onRotatePassphrase,
-  onUpdatePromptTemplate,
-  onImportProgress,
-  onRestoreHistoryArchive,
   onClearProgress,
-  onArchiveSettledRuns,
   onNotify,
 }: Props) {
   const [activeSectionId, setActiveSectionId] = useState<string>(SETTINGS_SECTIONS[0].id)
+
+  const onUpdatePromptTemplate = useCallback(
+    (text: string) => {
+      const now = Date.now()
+      commitProgress((prev) => {
+        const editedAt = Math.max(now, (prev.promptTemplate?.updatedAt ?? 0) + 1)
+        return {
+          ...prev,
+          updatedAt: Math.max(prev.updatedAt, editedAt),
+          promptTemplate: { text, updatedAt: editedAt },
+        }
+      })
+    },
+    [commitProgress],
+  )
+
+  const onImportProgress = useCallback(
+    (imported: SyncableProgress): RestoreProgressReport => {
+      let report: RestoreProgressReport | null = null
+      commitProgress((prev) => {
+        report = restoreProgressFromBackup(prev, imported)
+        return report.progress
+      })
+      if (!report) {
+        throw new Error('导入进度失败，请重试')
+      }
+      return report
+    },
+    [commitProgress],
+  )
+
+  const onRestoreHistoryArchive = useCallback(
+    (imported: SyncableProgress, opts?: { silent?: boolean }): number => {
+      let restoredCount = 0
+      commitProgress((prev) => {
+        const restored = restoreHistoryArchive(prev, imported)
+        restoredCount = restored.restoredCount
+        return restoredCount > 0 ? restored.progress : prev
+      })
+      if (!opts?.silent) {
+        onNotify(
+          restoredCount > 0
+            ? `已从历史归档恢复 ${restoredCount} 轮记录，并将恢复状态同步到云端合并逻辑`
+            : '归档中没有可恢复的历史轮次',
+          restoredCount > 0 ? 'success' : 'info',
+        )
+      }
+      return restoredCount
+    },
+    [commitProgress, onNotify],
+  )
+
+  const onArchiveSettledRuns = useCallback(
+    (runFingerprints: Readonly<Record<string, string>>, now = Date.now()): number => {
+      let prunedCount = 0
+      commitProgress((prev) => {
+        const res = pruneSettledRuns(prev, Object.keys(runFingerprints), now, runFingerprints)
+        prunedCount = res.prunedCount
+        return prunedCount > 0 ? res.progress : prev
+      })
+      return prunedCount
+    },
+    [commitProgress],
+  )
 
   useEffect(() => {
     const elements = SETTINGS_SECTIONS.map(({ id }) => document.getElementById(id)).filter(

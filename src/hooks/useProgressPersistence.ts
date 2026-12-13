@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type MutableRef } from 'preact/hooks'
 import type { SyncableProgress } from '../types'
-import { canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
+import { canonicalProgressFingerprint } from '../lib/merge/fingerprint'
+import { mergeProgress } from '../lib/merge/mergeCore'
+import { createEmptyProgress } from '../lib/progressSanitize'
 import {
   acknowledgeProgressRevision,
   flushProgressMirrorSync,

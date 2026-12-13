@@ -14,7 +14,14 @@ import type {
 import { getOwn, isSafeObjectKey } from '../progressSanitize'
 import { recomputeSettledRunTotals } from '../runBuilder'
 import { isSubjectiveSettledItem } from '../scoring'
-import { cloneDraftItem, cloneMistakeAnnotation, cloneRubricScores, compareStrings, stableJson } from './fingerprint'
+import {
+  cloneDraftItem,
+  cloneMistakeAnnotation,
+  cloneRubricScores,
+  cloneSettledRun,
+  compareStrings,
+  stableJson,
+} from './fingerprint'
 
 const GRADING_STATUS_RANK: Record<GradingStatus, number> = {
   auto: 0,
@@ -258,9 +265,13 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
   return mergedRun
 }
 
+const settledRunImmutableKeyCache = new WeakMap<SettledRun, string>()
+
 export function settledRunImmutableKey(run: SettledRun): string {
+  const cached = settledRunImmutableKeyCache.get(run)
+  if (cached !== undefined) return cached
   const hasSubjective = run.items.some((it) => isSubjectiveSettledItem(it))
-  return stableJson({
+  const key = stableJson({
     id: run.id,
     subjectCode: run.subjectCode,
     title: run.title,
@@ -315,9 +326,12 @@ export function settledRunImmutableKey(run: SettledRun): string {
       }
     }),
   })
+  settledRunImmutableKeyCache.set(run, key)
+  return key
 }
 
 export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
+  if (a === b) return cloneSettledRun(a)
   // Official settled answers and the original submission note are immutable.
   // Later review text and structured mistake annotations merge separately.
   let base: SettledRun

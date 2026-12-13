@@ -2,7 +2,7 @@ import { useRef } from 'preact/hooks'
 import { useExitTransition } from '../../hooks/useExitTransition'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { ChevronLeftIcon, ChevronRightIcon, GridIcon, SparklesIcon, XIcon } from '../Icons'
-import { usePracticeContext } from './PracticeContext'
+import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
 import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
@@ -19,7 +19,6 @@ export function PracticeMobileDockAndDrawer() {
     isSettled,
     drawerOpen,
     gridFilter,
-    noteDraft,
     activeRun,
     settledByQid,
     onOpenDrawer,
@@ -29,6 +28,7 @@ export function PracticeMobileDockAndDrawer() {
     onSubmitClick,
     onCopyDockSettledReview,
   } = usePracticeContext()
+  const { noteDraft } = usePracticeNoteContext()
   const currentQuestionId = currentQuestion.id
   const gridCounts = computeQuestionGridCounts({
     questions,

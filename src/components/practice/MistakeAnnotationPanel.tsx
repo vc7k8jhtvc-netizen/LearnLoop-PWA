@@ -80,25 +80,36 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
     }
   }, [])
 
-  const flush = useCallback((): MistakeAnnotation | null => {
-    clearTimer()
-    const nextReasons = normalizeReasons(reasonsRef.current)
-    const nextNote = noteRef.current.trim()
-    if (hasSameDraft(lastSavedRef.current, nextReasons, nextNote)) return null
+  const flush = useCallback(
+    (opts?: { syncInput?: boolean }): MistakeAnnotation | null => {
+      clearTimer()
+      const nextReasons = normalizeReasons(reasonsRef.current)
+      const nextNote = noteRef.current.trim()
+      if (hasSameDraft(lastSavedRef.current, nextReasons, nextNote)) {
+        if (opts?.syncInput && noteRef.current !== nextNote) {
+          noteRef.current = nextNote
+          setNote(nextNote)
+        }
+        return null
+      }
 
-    const next: MistakeAnnotation = {
-      reasons: nextReasons,
-      note: nextNote,
-      updatedAt: Date.now(),
-    }
-    lastSavedRef.current = next
-    reasonsRef.current = nextReasons
-    noteRef.current = nextNote
-    setReasons(nextReasons)
-    setNote(nextNote)
-    onSaveRef.current(nextReasons, nextNote)
-    return next
-  }, [clearTimer])
+      const next: MistakeAnnotation = {
+        reasons: nextReasons,
+        note: nextNote,
+        updatedAt: Date.now(),
+      }
+      lastSavedRef.current = next
+      reasonsRef.current = nextReasons
+      setReasons(nextReasons)
+      if (opts?.syncInput) {
+        noteRef.current = nextNote
+        setNote(nextNote)
+      }
+      onSaveRef.current(nextReasons, nextNote)
+      return next
+    },
+    [clearTimer],
+  )
 
   const queueSave = useCallback(
     (nextReasons: MistakeReason[], nextNote: string) => {
@@ -125,11 +136,15 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
             updatedAt: annUpdatedAt ?? 0,
           })
         : undefined
+    const isSelfAutosaveEcho =
+      Boolean(next) && lastSavedRef.current?.note === next?.note && noteRef.current.trim() === (next?.note ?? '')
     reasonsRef.current = next?.reasons ?? []
-    noteRef.current = next?.note ?? ''
     lastSavedRef.current = next
     setReasons(next?.reasons ?? [])
-    setNote(next?.note ?? '')
+    if (!isSelfAutosaveEcho) {
+      noteRef.current = next?.note ?? ''
+      setNote(next?.note ?? '')
+    }
     clearTimer()
   }, [annUpdatedAt, annNote, annReasons, clearTimer])
 
@@ -198,7 +213,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
           setNote(nextNote)
           queueSave(reasonsRef.current, nextNote)
         }}
-        onBlur={() => flush()}
+        onBlur={() => flush({ syncInput: true })}
         placeholder="例如：把防火分区和防火分隔混淆了；下次先抓住题干中的主体和条件…"
       />
       <div className="mistakeAnnotationFoot">
@@ -213,13 +228,13 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
                 setNote('')
                 reasonsRef.current = []
                 noteRef.current = ''
-                flush()
+                flush({ syncInput: true })
               }}
             >
               清除
             </button>
           )}
-          <button type="button" className="btn sm soft" onClick={() => flush()}>
+          <button type="button" className="btn sm soft" onClick={() => flush({ syncInput: true })}>
             保存错因
           </button>
         </div>

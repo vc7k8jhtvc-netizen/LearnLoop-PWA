@@ -22,6 +22,7 @@ import {
   sanitizeImportedProgress,
   sanitizeProgressWithReport,
 } from '../merge'
+import { formatBeijingTimestamp } from '../dateTime'
 import { normalizeStrictSyncPath } from '../storage'
 import {
   GitHubSyncError,
@@ -198,12 +199,6 @@ function decodeUtf8Base64(b64: string): string {
   } catch {
     throw new GitHubSyncError('远端同步文件编码异常，无法解码 Base64 内容', { retryable: false })
   }
-}
-
-function formatBeijingTimestamp(ms: number): string {
-  const d = new Date(ms + 8 * 3600 * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC+8`
 }
 
 export function authHeaders(token: string): Record<string, string> {

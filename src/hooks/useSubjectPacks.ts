@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
 import { clearPackCache, loadManifest, loadSubjectPack } from '../lib/packLoader'
+import { shouldAutoPrecacheBulkAssets } from '../lib/networkPolicy'
 import { getSwStatus, hasInstallingServiceWorker, registerAppServiceWorker, subscribeSwStatus } from '../lib/swRegister'
 import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 
@@ -184,7 +185,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
       if (cancelled || !manifest) return
 
       const remaining = manifest.subjects.filter((s) => s.code !== primarySubject?.code)
-      if (remaining.length === 0) return
+      if (remaining.length === 0 || !shouldAutoPrecacheBulkAssets()) return
 
       let shouldDelayForInstallingSw = false
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && !navigator.serviceWorker.controller) {

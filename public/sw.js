@@ -15,11 +15,9 @@ const CORE_ASSETS = [
   './theme-init.js',
   './icons/icon.svg',
   './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-192.png',
-  './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
 ]
+// Large/maskable icons remain verified by SHELL_HASHES and are cached on demand at runtime.
 const DATA_ASSETS = /*__DATA_ASSETS__*/ []
 const DATA_HASHES = /*__DATA_HASHES__*/ {}
 const SHELL_HASHES = /*__SHELL_HASHES__*/ {}
@@ -287,7 +285,13 @@ async function precacheDataManifest() {
 async function matchesDataHash(asset, response) {
   const expected = DATA_HASHES[asset]
   if (!expected) return true
-  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readResponseBuffer(response))
+  const buf = await readResponseBuffer(response)
+  const view = new Uint8Array(buf)
+  const hasUtf8Bom = view.length >= 3 && view[0] === 0xef && view[1] === 0xbb && view[2] === 0xbf
+  if (!hasUtf8Bom && view.indexOf(0x0d) === -1) {
+    return (await shortSha256(buf)) === expected
+  }
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf)
   const normalized = text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n')
   return (await shortSha256(new TextEncoder().encode(normalized))) === expected
 }
@@ -414,9 +418,10 @@ self.addEventListener('message', (event) => {
     self.skipWaiting()
   } else if (data.type === 'PREPARE_OFFLINE' && event.ports?.[0]) {
     const port = event.ports[0]
+    const deferBulk = Boolean(data.auto) && !shouldAutoPrecacheBulkAssets()
     event.waitUntil(
-      Promise.all([precacheAppShell(), precacheDataPacks()]).then(
-        () => port.postMessage({ ready: true }),
+      Promise.all([precacheAppShell(), deferBulk ? precacheDataManifest() : precacheDataPacks()]).then(
+        () => port.postMessage(deferBulk ? { ready: true, dataDeferred: true } : { ready: true }),
         () => port.postMessage({ ready: false }),
       ),
     )

@@ -13,7 +13,8 @@ import {
   withDbRetry,
   writeLocalStorageRaw,
 } from './idbClient'
-import { mergeProgress, sanitizeProgressWithReport } from './merge'
+import { mergeProgress } from './merge/mergeCore'
+import { sanitizeProgressWithReport } from './progressSanitize'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -66,6 +67,7 @@ const pendingWrites = new Map<string, PendingWrite[]>()
 let writeLoopRunning = false
 let progressWriteInFlight = false
 let activeResetPromise: Promise<void> | null = null
+let lastKnownMirror: { raw: string; envelope: ReturnType<typeof unwrapEnvelope<unknown>> } | null = null
 
 export function bumpRevision(key: string): number {
   const next = (revisionsByKey.get(key) ?? 0) + 1
@@ -120,6 +122,7 @@ export function cancelPendingProgressWrites(): void {
   appliedProgressRevision = 0
   hasAppliedProgressRevision = false
   progressWriteInFlight = false
+  lastKnownMirror = null
   const queuedProgress = pendingWrites.get(PROGRESS_KEY)
   if (queuedProgress) {
     pendingWrites.delete(PROGRESS_KEY)
@@ -148,8 +151,13 @@ interface IdbPutProgressResult {
 
 function parseEnvelopeFromString(raw: string | null): ReturnType<typeof unwrapEnvelope<unknown>> {
   if (!raw) return null
+  if (lastKnownMirror && lastKnownMirror.raw === raw) {
+    return lastKnownMirror.envelope
+  }
   try {
-    return unwrapEnvelope<unknown>(JSON.parse(raw))
+    const parsed = unwrapEnvelope<unknown>(JSON.parse(raw))
+    lastKnownMirror = { raw, envelope: parsed }
+    return parsed
   } catch {
     return null
   }
@@ -371,6 +379,7 @@ async function flushWriteQueue(): Promise<void> {
         if (key === PROGRESS_KEY) {
           if (isDelete) {
             localSaved = removeLocalStorageItem(PROGRESS_LOCAL_KEY)
+            lastKnownMirror = null
           } else {
             if (!idbSaved) {
               const existingLocal = parseEnvelopeFromString(readLocalStorageString(PROGRESS_LOCAL_KEY))
@@ -415,10 +424,17 @@ async function flushWriteQueue(): Promise<void> {
                 ...(!idbSaved ? { mirrorWriteId: `${TAB_INSTANCE_ID}:${revision}` } : {}),
               }
               localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
+              if (localSaved) {
+                const updatedRaw = readLocalStorageString(PROGRESS_LOCAL_KEY)
+                if (updatedRaw) {
+                  lastKnownMirror = { raw: updatedRaw, envelope: unwrapEnvelope<unknown>(envelope) }
+                }
+              }
             }
             // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
             if (idbSaved && attemptedLocalMirrorWrite && !localSaved) {
               removeLocalStorageItem(PROGRESS_LOCAL_KEY)
+              lastKnownMirror = null
             }
           }
         } else if (key === SETTINGS_KEY && !isDelete) {
@@ -537,4 +553,5 @@ export function resetWriteQueueStateForTests(): void {
   writeLoopRunning = false
   progressWriteInFlight = false
   activeResetPromise = null
+  lastKnownMirror = null
 }

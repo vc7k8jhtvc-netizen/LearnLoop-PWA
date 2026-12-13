@@ -1,3 +1,4 @@
+import { memo } from 'preact/compat'
 import { handleGlassPointerLeave, handleGlassPointerMove } from '../AppShellChrome'
 import {
   ChevronLeftIcon,
@@ -17,7 +18,7 @@ import { formatScoreValue } from './SettledOverviewCard'
  * Sticky practice focus top bar showing run status, timer, sync state,
  * theme toggle, submit/review action, and answer progress bar.
  */
-export function PracticeHeaderBar() {
+export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
   const {
     run,
     activeRun,
@@ -162,4 +163,4 @@ export function PracticeHeaderBar() {
       </div>
     </header>
   )
-}
+})

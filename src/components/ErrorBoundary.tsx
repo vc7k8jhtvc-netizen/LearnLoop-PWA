@@ -1,7 +1,4 @@
 import { Component, type ComponentChildren } from 'preact'
-import { assertBackupBundleSize } from '../lib/backupFile'
-import { downloadJsonFile } from '../lib/download'
-import { exportRawStorageSnapshot, resetProgressStorage } from '../lib/storage'
 
 interface Props {
   children: ComponentChildren
@@ -46,17 +43,29 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo?: { componentStack?: string }): void {
     console.error('LearnLoop unhandled render error:', error, errorInfo?.componentStack ?? '')
+    void import('../styles/shared-content.css')
   }
 
   private handleExportRaw = async () => {
     this.setState({ busy: true, statusMessage: null, statusTone: 'info' })
     try {
-      const exportFn = this.props.exportSnapshot ?? exportRawStorageSnapshot
-      const downloadFn = this.props.downloadFile ?? downloadJsonFile
+      const exportFn =
+        this.props.exportSnapshot ??
+        (async () => {
+          const { exportRawStorageSnapshot } = await import('../lib/storageRecovery')
+          return exportRawStorageSnapshot()
+        })
+      const downloadFn =
+        this.props.downloadFile ??
+        (async (filename: string, content: string) => {
+          const { downloadJsonFile } = await import('../lib/download')
+          downloadJsonFile(filename, content)
+        })
+      const { assertBackupBundleSize } = await import('../lib/backupFile')
       const rawJson = await exportFn()
       const filename = `learnloop-recovery-backup-${Date.now()}.json`
       assertBackupBundleSize(new Blob([rawJson]).size)
-      downloadFn(filename, rawJson)
+      await downloadFn(filename, rawJson)
       this.setState({
         busy: false,
         backupExported: true,
@@ -112,7 +121,12 @@ export class ErrorBoundary extends Component<Props, State> {
       statusMessage: '正在重置本地学习进度并刷新页面…',
     })
     try {
-      const resetFn = this.props.resetStorage ?? resetProgressStorage
+      const resetFn =
+        this.props.resetStorage ??
+        (async () => {
+          const { resetProgressStorage } = await import('../lib/storage')
+          return resetProgressStorage()
+        })
       const reloadFn = this.props.reloadPage ?? (() => window.location.reload())
       await resetFn()
       reloadFn()

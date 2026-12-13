@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useMemo, useRef, useState } from 'preact/hooks'
 import { useReviewRefreshSchedule } from '../../hooks/useReviewRefreshClock'
 import {
   buildKnowledgePointAdaptiveStats,
@@ -58,8 +58,8 @@ export function useHomeDashboard({
   onStartRun,
   onNotify,
 }: UseHomeDashboardOptions) {
-  const [adaptiveNowMs, setAdaptiveNowMs] = useState(() => Date.now())
-  const refreshAdaptiveNow = useCallback(() => setAdaptiveNowMs(Date.now()), [])
+  const [adaptiveRefreshTick, setAdaptiveRefreshTick] = useState(0)
+  const refreshAdaptiveNow = useCallback(() => setAdaptiveRefreshTick((t) => t + 1), [])
 
   const activeRuns = useMemo(() => {
     return Object.values(progress.activeRuns)
@@ -93,13 +93,19 @@ export function useHomeDashboard({
   }, [eligibleQuestions, stats])
 
   const { settledRuns } = progress
-  const prevSettledRunsRef = useRef(settledRuns)
-  useEffect(() => {
-    if (prevSettledRunsRef.current !== settledRuns) {
-      prevSettledRunsRef.current = settledRuns
-      setAdaptiveNowMs(Date.now())
+  const adaptiveNowRef = useRef<{ settledRuns: typeof settledRuns; tick: number; nowMs: number }>({
+    settledRuns,
+    tick: adaptiveRefreshTick,
+    nowMs: Date.now(),
+  })
+  if (adaptiveNowRef.current.settledRuns !== settledRuns || adaptiveNowRef.current.tick !== adaptiveRefreshTick) {
+    adaptiveNowRef.current = {
+      settledRuns,
+      tick: adaptiveRefreshTick,
+      nowMs: Date.now(),
     }
-  }, [settledRuns])
+  }
+  const adaptiveNowMs = adaptiveNowRef.current.nowMs
 
   const adaptiveStats = useMemo(
     () =>

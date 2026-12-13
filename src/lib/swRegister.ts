@@ -4,7 +4,7 @@ export type SwStatus =
   | { state: 'idle' }
   | { state: 'preparing' }
   | { state: 'unsupported'; reason: string }
-  | { state: 'registered'; updateError?: string }
+  | { state: 'registered'; updateError?: string; dataDeferred?: boolean }
   | { state: 'update_available' }
   | { state: 'failed'; reason: string }
 
@@ -94,7 +94,7 @@ function isSameStatus(a: SwStatus, b: SwStatus): boolean {
   if (a.state !== b.state) return false
   if ('reason' in a && 'reason' in b) return a.reason === b.reason
   if (a.state === 'registered' && b.state === 'registered') {
-    return a.updateError === b.updateError
+    return a.updateError === b.updateError && Boolean(a.dataDeferred) === Boolean(b.dataDeferred)
   }
   return true
 }
@@ -168,6 +168,33 @@ async function hasOfflineData(): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/** Explicitly precaches all subject and lecture packs via the active Service Worker. */
+export async function requestOfflineDataPrecache(): Promise<boolean> {
+  const target = getActiveSwWorker()
+  if (!target?.postMessage || typeof MessageChannel !== 'function') return false
+  const send = target.postMessage.bind(target)
+  const ready = await new Promise<boolean>((resolve) => {
+    const channel = new MessageChannel()
+    const finish = (ok: boolean) => {
+      clearTimeout(timeout)
+      channel.port1.close()
+      resolve(ok)
+    }
+    const timeout = setTimeout(() => finish(false), 60_000)
+    channel.port1.onmessage = (event) => finish(event.data?.ready === true)
+    try {
+      send({ type: 'PREPARE_OFFLINE' }, [channel.port2])
+    } catch {
+      channel.port2.close()
+      finish(false)
+    }
+  })
+  if (ready) {
+    updateStatus({ state: 'registered' })
+  }
+  return ready
 }
 
 export { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from './mediaCacheStatus'
@@ -290,17 +317,21 @@ function reportActiveWorker(reg: SwRegistrationLike, worker: unknown, container:
   }
   const probe = ++offlineStatusProbe
   const channel = new MessageChannel()
-  const finish = (ready: boolean) => {
+  const finish = (ready: boolean, dataDeferred = false) => {
     clearTimeout(timeout)
     channel.port1.close()
     if (probe !== offlineStatusProbe || activeRegistration !== reg || reg.waiting) return
-    updateStatus(ready ? { state: 'registered' } : { state: 'failed', reason: '离线题库缓存未完成，请联网重试' })
+    updateStatus(
+      ready
+        ? { state: 'registered', ...(dataDeferred ? { dataDeferred: true } : {}) }
+        : { state: 'failed', reason: '离线题库缓存未完成，请联网重试' },
+    )
   }
   const timeout = setTimeout(() => finish(false), 30_000)
-  channel.port1.onmessage = (event) => finish(event.data?.ready === true)
+  channel.port1.onmessage = (event) => finish(event.data?.ready === true, event.data?.dataDeferred === true)
   updateStatus({ state: 'preparing' })
   try {
-    worker.postMessage({ type: 'PREPARE_OFFLINE' }, [channel.port2])
+    worker.postMessage({ type: 'PREPARE_OFFLINE', auto: true }, [channel.port2])
   } catch {
     channel.port2.close()
     finish(false)

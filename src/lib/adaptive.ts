@@ -7,11 +7,11 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../types'
+import { beijingDayKey } from './dateTime'
 import { isSubjectiveSettledItem, scoreQuestion } from './scoring'
 import { isValidBeijingTimestamp } from './progressSanitize'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 const SAME_QUESTION_COOLDOWN_MS = DAY_MS
 const MIN_EVIDENCE_QUESTIONS = 5
 const MAX_INTERVAL_WITHOUT_EVIDENCE_DAYS = 3
@@ -35,10 +35,6 @@ export interface AdaptiveReviewOptions {
   limit?: number
   nowMs?: number
   stats?: Map<number, KnowledgePointAdaptiveStat>
-}
-
-function beijingDayKey(ms: number): string {
-  return new Date(ms + BEIJING_OFFSET_MS).toISOString().split('T')[0]
 }
 
 function evidenceThreshold(stat: KnowledgePointAdaptiveStat): number {
@@ -162,6 +158,7 @@ export function buildKnowledgePointAdaptiveStats(
 
   const questionById = new Map<number, Question>()
   const questionByCanonical = new Map<number, Question>()
+  const primaryKpByQuestionId = new Map<number, number>()
   const availableCanonicalsByKp = new Map<number, Set<number>>()
   for (const question of pack.questions) {
     questionById.set(question.id, question)
@@ -171,6 +168,7 @@ export function buildKnowledgePointAdaptiveStats(
     if (question.isolated) continue
     const kpId = getPrimaryKnowledgePointIdFromMap(kpById, question)
     if (kpId === undefined) continue
+    primaryKpByQuestionId.set(question.id, kpId)
     const stat = stats.get(kpId)
     if (!stat) continue
     stat.questionCount += 1
@@ -197,7 +195,9 @@ export function buildKnowledgePointAdaptiveStats(
     for (const item of run.items) {
       const question = questionById.get(item.questionId) ?? questionByCanonical.get(item.canonicalId)
       if (question?.isolated) continue
-      const kpId = question ? getPrimaryKnowledgePointIdFromMap(kpById, question) : undefined
+      const kpId = question
+        ? (primaryKpByQuestionId.get(question.id) ?? getPrimaryKnowledgePointIdFromMap(kpById, question))
+        : undefined
       if (kpId === undefined) continue
       const stat = stats.get(kpId)
       if (!stat) continue
@@ -371,14 +371,21 @@ export function selectAdaptiveReviewQuestions(
   const selectedCanonicalIds = new Set<number>()
   const selectedQuestionIds: number[] = []
   const pickedCountByKp = new Map<number, number>()
+  const candidatesByKp = new Map<number, Question[]>()
+  const cursorByKp = new Map<number, number>()
 
-  function getReviewCandidates(kpId: number): Question[] {
+  function getSortedCandidates(kpId: number): Question[] {
+    const cached = candidatesByKp.get(kpId)
+    if (cached) return cached
     const stat = stats.get(kpId)
-    if (!stat) return []
+    if (!stat) {
+      candidatesByKp.set(kpId, [])
+      return []
+    }
     const answeredSet = answeredSetByKp.get(kpId)
-    return (questionsByKp.get(kpId) ?? [])
+    const sorted = (questionsByKp.get(kpId) ?? [])
       .filter((q) => {
-        if (!qById.has(q.id) || selectedCanonicalIds.has(q.canonicalId)) return false
+        if (!qById.has(q.id)) return false
         const seenAt = stat.lastSeenAtByQuestion[q.canonicalId]
         return seenAt === undefined || nowMs >= seenAt + SAME_QUESTION_COOLDOWN_MS
       })
@@ -395,12 +402,24 @@ export function selectAdaptiveReviewQuestions(
         const bUnseen = answeredSet?.has(b.canonicalId) ? 1 : 0
         return aWrong - bWrong || aValidated - bValidated || aUnseen - bUnseen || aSeen - bSeen || a.id - b.id
       })
+    candidatesByKp.set(kpId, sorted)
+    return sorted
   }
 
   function pickQuestion(kpId: number, maxForKp: number): Question | undefined {
     const alreadyPicked = pickedCountByKp.get(kpId) ?? 0
     if (alreadyPicked >= maxForKp) return undefined
-    return getReviewCandidates(kpId)[0]
+    const list = getSortedCandidates(kpId)
+    let cursor = cursorByKp.get(kpId) ?? 0
+    while (cursor < list.length) {
+      const candidate = list[cursor++]
+      if (!selectedCanonicalIds.has(candidate.canonicalId)) {
+        cursorByKp.set(kpId, cursor)
+        return candidate
+      }
+    }
+    cursorByKp.set(kpId, cursor)
+    return undefined
   }
 
   function pickFromBucket(
@@ -439,8 +458,8 @@ export function selectAdaptiveReviewQuestions(
 
   // Compute cooldown-eligible demand before selection mutates selectedCanonicalIds.
   const totalDemand =
-    weakKps.reduce((sum, stat) => sum + Math.min(weakCap(stat), getReviewCandidates(stat.kpId).length), 0) +
-    dueKps.reduce((sum, stat) => sum + Math.min(dueCap(), getReviewCandidates(stat.kpId).length), 0)
+    weakKps.reduce((sum, stat) => sum + Math.min(weakCap(stat), getSortedCandidates(stat.kpId).length), 0) +
+    dueKps.reduce((sum, stat) => sum + Math.min(dueCap(), getSortedCandidates(stat.kpId).length), 0)
 
   const quotas = splitReviewQuota(limit)
   let weakQuestionCount = pickFromBucket(weakKps, quotas.weak, weakCap)

@@ -1,12 +1,21 @@
 import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme, SyncableProgress } from './types'
-import { type ClearProgressOptions, createEmptyProgress } from './lib/merge'
+import type {
+  CanonicalQuestionStat,
+  KnowledgePoint,
+  PracticeMode,
+  ResolvedTheme,
+  SubjectPack,
+  SyncableProgress,
+} from './types'
+import type { ClearProgressOptions } from './lib/merge/clearRecords'
+import { createEmptyProgress } from './lib/progressSanitize'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
 import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
-import { useProgressActions } from './hooks/useProgressActions'
+import { useHomeRunActions } from './hooks/progress/useHomeRunActions'
+import { useStarActions } from './hooks/progress/useStarActions'
 import { useProgressPersistence } from './hooks/useProgressPersistence'
 import { useReviewRefreshSchedule } from './hooks/useReviewRefreshClock'
 import { useSubjectPacks } from './hooks/useSubjectPacks'
@@ -236,38 +245,17 @@ export function App() {
     [navigateRoute, routeRef],
   )
 
-  const {
-    handleStartRun,
-    handleUpdateDraft,
-    handleToggleOption,
-    handleToggleExclude,
-    handleToggleFlag,
-    handleUpdateRunTimer,
-    handleToggleStar,
-    handleToggleStarTable,
-    handleChangeIndex,
-    handleSubmitRun,
-    handleChangeTextAnswer,
-    handleUpdateSubjectiveGrade,
-    handleApplyAiGrades,
-    handleUpdateSettledReviewNote,
-    handleUpdateMistakeAnnotation,
-    handleAbandonRun,
-    handleDeleteSettledRun,
-    handleRetestWrongFromRun,
-    handleUpdatePromptTemplate,
-    handleImportProgress,
-    handleRestoreHistoryArchive,
-    handleClearLearningRecords,
-    handleArchiveSettledRuns,
-  } = useProgressActions({
+  const { handleStartRun, handleAbandonRun } = useHomeRunActions({
     currentSubjectCode,
     packsRef,
-    progressRef,
     settingsRef,
     commitProgress,
     setCurrentSubjectCode,
     onNavigateToPractice: handleNavigateToPractice,
+    notify,
+  })
+  const { handleToggleStar, handleToggleStarTable } = useStarActions({
+    commitProgress,
     notify,
   })
 
@@ -276,7 +264,13 @@ export function App() {
       const now = Date.now()
       // Capture and persist the destination before any local destructive change.
       const intent = syncConnected ? await registerPendingCloudClear(options, now) : null
-      const cleared = handleClearLearningRecords(options, now)
+      const { clearProgressRecords } = await import('./lib/merge/clearRecords')
+      let changed = false
+      commitProgress((prev) => {
+        const res = clearProgressRecords(prev, options, now)
+        changed = res.changed
+        return res.changed ? res.progress : prev
+      })
       if (intent) {
         const currentTarget = buildSyncTargetBinding(settingsRef.current)
         if (!currentTarget || !isSameSyncTarget(currentTarget, intent.target)) {
@@ -288,28 +282,54 @@ export function App() {
         }
         return
       }
-      if (cleared.changed) {
+      if (changed) {
         notify('已永久清除本机学习记录', 'success')
       } else {
         notify('当前暂无可清除的学习记录', 'info')
       }
     },
-    [handleClearLearningRecords, isOnline, notify, registerPendingCloudClear, runSync, settingsRef, syncConnected],
+    [commitProgress, isOnline, notify, registerPendingCloudClear, runSync, settingsRef, syncConnected],
   )
 
-  const [statsNowMs, setStatsNowMs] = useState(() => Date.now())
-  const refreshStatsNow = useCallback(() => setStatsNowMs(Date.now()), [])
-
-  useEffect(() => {
-    setStatsNowMs(Date.now())
-  }, [progress.settledRuns])
+  const [statsRefreshTick, setStatsRefreshTick] = useState(0)
+  const refreshStatsNow = useCallback(() => setStatsRefreshTick((t) => t + 1), [])
+  const statsNowRef = useRef<{ settledRuns: SyncableProgress['settledRuns']; tick: number; nowMs: number }>({
+    settledRuns: progress.settledRuns,
+    tick: statsRefreshTick,
+    nowMs: Date.now(),
+  })
+  if (statsNowRef.current.settledRuns !== progress.settledRuns || statsNowRef.current.tick !== statsRefreshTick) {
+    statsNowRef.current = {
+      settledRuns: progress.settledRuns,
+      tick: statsRefreshTick,
+      nowMs: Date.now(),
+    }
+  }
+  const statsNowMs = statsNowRef.current.nowMs
+  const statsCacheRef = useRef<{
+    settledRuns: SyncableProgress['settledRuns']
+    nowMs: number
+    bySubject: Record<string, { pack: SubjectPack; stats: Map<number, CanonicalQuestionStat> }>
+  }>({ settledRuns: progress.settledRuns, nowMs: statsNowMs, bySubject: {} })
 
   const statsBySubject = useMemo(() => {
+    const cache = statsCacheRef.current
+    const canReuse = cache.settledRuns === progress.settledRuns && cache.nowMs === statsNowMs
+    const nextCache: Record<string, { pack: SubjectPack; stats: Map<number, CanonicalQuestionStat> }> = {}
     const result: Record<string, Map<number, CanonicalQuestionStat>> = {}
     const settledSnapshot = { ...progressRef.current, settledRuns: progress.settledRuns }
     for (const [code, pack] of Object.entries(packs)) {
-      result[code] = buildSubjectStats(pack, settledSnapshot, statsNowMs)
+      const cached = canReuse ? cache.bySubject[code] : undefined
+      if (cached && cached.pack === pack) {
+        result[code] = cached.stats
+        nextCache[code] = cached
+      } else {
+        const computed = buildSubjectStats(pack, settledSnapshot, statsNowMs)
+        result[code] = computed
+        nextCache[code] = { pack, stats: computed }
+      }
     }
+    statsCacheRef.current = { settledRuns: progress.settledRuns, nowMs: statsNowMs, bySubject: nextCache }
     return result
   }, [packs, progress.settledRuns, statsNowMs])
 
@@ -494,6 +514,9 @@ export function App() {
             <PracticeView
               saveState={saveState}
               pack={practicePack}
+              packsRef={packsRef}
+              progressRef={progressRef}
+              settingsRef={settingsRef}
               activeRun={practiceActiveRun}
               settledRun={practiceSettledRun}
               progress={progress}
@@ -506,23 +529,13 @@ export function App() {
               autoAdvanceOnCorrect={Boolean(settings.autoAdvanceOnCorrect)}
               disableCharacterShortcuts={Boolean(settings.disableCharacterShortcuts)}
               lectureOpen={Boolean(lectureReq)}
+              commitProgress={commitProgress}
+              setCurrentSubjectCode={setCurrentSubjectCode}
+              onNavigateToPractice={handleNavigateToPractice}
               onToggleAutoAdvance={handleToggleAutoAdvanceOnCorrect}
               onSyncNow={() => void runSync(false)}
               onToggleTheme={handleToggleTheme}
-              onUpdateDraft={handleUpdateDraft}
-              onToggleOption={handleToggleOption}
-              onToggleExclude={handleToggleExclude}
-              onToggleFlag={handleToggleFlag}
-              onUpdateRunTimer={handleUpdateRunTimer}
               onToggleStar={handleToggleStar}
-              onChangeIndex={handleChangeIndex}
-              onSubmitRun={handleSubmitRun}
-              onChangeTextAnswer={handleChangeTextAnswer}
-              onUpdateSubjectiveGrade={handleUpdateSubjectiveGrade}
-              onApplyAiGrades={handleApplyAiGrades}
-              onUpdateSettledReviewNote={handleUpdateSettledReviewNote}
-              onUpdateMistakeAnnotation={handleUpdateMistakeAnnotation}
-              onRetestWrongFromRun={handleRetestWrongFromRun}
               onStartRun={handleStartRun}
               onOpenLecture={setLectureReq}
               onExit={() => {
@@ -655,12 +668,11 @@ export function App() {
               packs={packs}
               progress={progress}
               statsBySubject={statsBySubject}
+              commitProgress={commitProgress}
               onOpenSettledRun={(runId) => navigateRoute({ view: 'practice', runId, settled: true })}
-              onRetestWrongFromRun={handleRetestWrongFromRun}
               onStartRun={handleStartRun}
               onOpenLecture={setLectureReq}
               onGoStudy={() => navigateRoute({ view: 'home' })}
-              onDeleteRun={handleDeleteSettledRun}
               onNotify={notify}
             />
           </Suspense>
@@ -684,6 +696,7 @@ export function App() {
               hasPendingCloudClear={hasPendingCloudClear}
               syncVisualState={syncVisualState}
               swStatus={swStatus}
+              commitProgress={commitProgress}
               onRetrySw={() => void handleRetrySw()}
               onApplySwUpdate={handleApplySwUpdate}
               onUpdateSettings={commitSettings}
@@ -691,11 +704,7 @@ export function App() {
               onUpdateSyncConfig={updateSyncConfigBundle}
               onSyncNow={() => void runSync(false)}
               onRotatePassphrase={rotatePassphrase}
-              onUpdatePromptTemplate={handleUpdatePromptTemplate}
-              onImportProgress={handleImportProgress}
-              onRestoreHistoryArchive={handleRestoreHistoryArchive}
               onClearProgress={handleClearProgress}
-              onArchiveSettledRuns={handleArchiveSettledRuns}
               onNotify={notify}
             />
           </Suspense>

@@ -6,6 +6,7 @@ import {
   getSwStatus,
   registerAppServiceWorker,
   requestMediaPrecache,
+  requestOfflineDataPrecache,
   resetSwStatusForTests,
   subscribeSwStatus,
   type SwStatus,
@@ -108,7 +109,7 @@ describe('swRegister status and failure reporting', () => {
     worker.state = 'activated'
     worker.dispatchEvent(new Event('statechange'))
 
-    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE' }, [expect.any(MessagePort)])
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE', auto: true }, [expect.any(MessagePort)])
     await vi.waitFor(() => expect(getSwStatus()).toEqual({ state: 'registered' }))
   })
 
@@ -505,5 +506,40 @@ describe('mediaCacheStatus offline fallback and MessageChannel handling', () => 
       { state: 'registered' },
     ])
     unsub()
+  })
+
+  it('tracks dataDeferred on automatic PREPARE_OFFLINE and clears it via requestOfflineDataPrecache', async () => {
+    const postMessage = vi.fn((msg: { type?: string; auto?: boolean }, transfer?: Transferable[]) => {
+      const port = transfer?.[0] as unknown as MessagePort | undefined
+      if (msg.type === 'PREPARE_OFFLINE' && msg.auto) {
+        port?.postMessage({ ready: true, dataDeferred: true })
+        port?.close()
+      } else if (msg.type === 'PREPARE_OFFLINE') {
+        port?.postMessage({ ready: true })
+        port?.close()
+      }
+    })
+    class ActivatedWorker extends EventTarget {
+      state: ServiceWorkerState = 'activated'
+      postMessage = postMessage
+    }
+    vi.stubGlobal('ServiceWorker', ActivatedWorker)
+    const worker = new ActivatedWorker()
+    const container = {
+      controller: worker,
+      register: vi.fn(async () => ({
+        active: worker,
+        update: vi.fn(async () => {}),
+      })),
+    }
+
+    await registerAppServiceWorker({ container })
+    await vi.waitFor(() => expect(getSwStatus()).toEqual({ state: 'registered', dataDeferred: true }))
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE', auto: true }, [expect.any(MessagePort)])
+
+    const ok = await requestOfflineDataPrecache()
+    expect(ok).toBe(true)
+    expect(getSwStatus()).toEqual({ state: 'registered' })
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'PREPARE_OFFLINE' }, [expect.any(MessagePort)])
   })
 })

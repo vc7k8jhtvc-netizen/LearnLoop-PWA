@@ -25,6 +25,7 @@ import {
   XIcon,
 } from './Icons'
 import type { LectureOpenRequest } from './LectureDrawer'
+import '../styles/shared-content.css'
 import '../styles/lecture.css'
 import '../styles/table-drill.css'
 
@@ -62,6 +63,7 @@ export function TableDrillDrawer({
 
   const [category, setCategory] = useState('全部')
   const [query, setQuery] = useState('')
+  const [debouncedQuery, setDebouncedQuery] = useState('')
   const [starredOnly, setStarredOnly] = useState(false)
   const [viewMode, setViewMode] = useState<'drill' | 'list'>('drill')
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -122,14 +124,23 @@ export function TableDrillDrawer({
 
   const categories = useMemo(() => collectTableCategories(allEntries), [allEntries])
 
+  useEffect(() => {
+    if (!query.trim()) {
+      setDebouncedQuery('')
+      return
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 130)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
   const filteredEntries = useMemo(
-    () => filterMaskableTables(allEntries, { category, starredOnly, starredSet, query }),
-    [allEntries, category, starredOnly, starredSet, query],
+    () => filterMaskableTables(allEntries, { category, starredOnly, starredSet, query: debouncedQuery }),
+    [allEntries, category, starredOnly, starredSet, debouncedQuery],
   )
 
   useEffect(() => {
     setVisibleListLimit(LIST_PAGE_LIMIT)
-  }, [category, starredOnly, query])
+  }, [category, starredOnly, debouncedQuery])
 
   const activeIndex = useMemo(() => {
     if (filteredEntries.length === 0) return -1
@@ -237,7 +248,10 @@ export function TableDrillDrawer({
                   type="button"
                   className="lectureSearchClear"
                   aria-label="清空规范表搜索"
-                  onClick={() => setQuery('')}
+                  onClick={() => {
+                    setQuery('')
+                    setDebouncedQuery('')
+                  }}
                 >
                   <XIcon size={12} />
                 </button>
@@ -321,6 +335,7 @@ export function TableDrillDrawer({
                   onClick={() => {
                     setStarredOnly(false)
                     setQuery('')
+                    setDebouncedQuery('')
                     setCategory('全部')
                   }}
                 >

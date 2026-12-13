@@ -4,8 +4,7 @@ import {
   assessSyncPassphraseStrength,
   isValidSyncPassphrase,
   normalizeSyncPassphrase,
-} from '../../lib/crypto'
-import { rotateSyncPassphrase, testGitHubConnection } from '../../lib/githubSync'
+} from '../../lib/syncCredentials'
 import type { LocalSettings, SyncCredentials, SyncVisualState } from '../../types'
 import { ActionDialog } from '../ActionDialog'
 import { CloudIcon, RefreshIcon } from '../Icons'
@@ -162,6 +161,7 @@ export function CloudSyncSettingsCard({
       if (onRotatePassphrase) {
         await onRotatePassphrase(next)
       } else {
+        const { rotateSyncPassphrase } = await import('../../lib/githubSync')
         await rotateSyncPassphrase(settings, syncCredentials, next)
       }
       const saved = await onUpdateCredentials({
@@ -208,6 +208,7 @@ export function CloudSyncSettingsCard({
 
     setTesting(true)
     try {
+      const { testGitHubConnection } = await import('../../lib/githubSync')
       const msg = await testGitHubConnection(candidateSettings, candidateCreds)
       if (!testMountedRef.current) return
       onNotify(`${msg}（如需生效请点击「保存配置」）`, 'success')

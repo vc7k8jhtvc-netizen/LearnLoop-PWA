@@ -250,7 +250,8 @@ describe('service worker and CSP security configuration', () => {
     expect(swText).toContain('offlineResponse()')
     expect(swText).toContain('./theme-init.js')
     expect(swText).toContain('./icons/icon-192.png')
-    expect(swText).toContain('./icons/icon-512.png')
+    expect(swText).toContain('./icons/icon-192.png')
+    expect(swText).not.toContain('OPTIONAL_ICON_ASSETS')
     expect(swText).toContain('./icons/apple-touch-icon.png')
     expect(swText).toContain('__BUILD_STAMP__')
     expect(swText).toMatch(/\/\*__DATA_ASSETS__\*\/\s*\[\]/)
@@ -914,6 +915,18 @@ describe('service worker and CSP security configuration', () => {
     await harness.dispatchLifecycle('activate')
     expect(packFetches).toBe(0)
 
+    let autoReply: unknown = null
+    await harness.dispatchMessage(
+      { type: 'PREPARE_OFFLINE', auto: true },
+      {
+        postMessage(msg: unknown) {
+          autoReply = msg
+        },
+      },
+    )
+    expect(autoReply).toEqual({ ready: true, dataDeferred: true })
+    expect(packFetches).toBe(0)
+
     let reply: unknown = null
     await harness.dispatchMessage(
       { type: 'PREPARE_OFFLINE' },
@@ -933,7 +946,52 @@ describe('service worker and CSP security configuration', () => {
       const dataDir = path.join(tmpRoot, 'data')
       fs.mkdirSync(dataDir, { recursive: true })
       const packObj = { subject: { code: 'demo' }, questions: [{ id: 1, stem: '示例题干' }] }
-      const lectureObj = { subjectCode: 'demo', lectures: [{ id: 'L1', title: '第1讲' }] }
+      const lectureObj = {
+        subjectCode: 'demo',
+        lectures: [
+          {
+            id: 'L1',
+            title: '第1讲',
+            sections: [
+              {
+                id: 'S1',
+                blocks: [
+                  { id: 'B1', kind: 'text', text: '保留正文' },
+                  {
+                    id: 'B2',
+                    kind: 'table',
+                    text: '| a | b |',
+                    table: { headers: ['a', 'b'], rows: [['1', '2']] },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+      const expectedLectureObj = {
+        subjectCode: 'demo',
+        lectures: [
+          {
+            id: 'L1',
+            title: '第1讲',
+            sections: [
+              {
+                id: 'S1',
+                blocks: [
+                  { id: 'B1', kind: 'text', text: '保留正文' },
+                  {
+                    id: 'B2',
+                    kind: 'table',
+                    text: '',
+                    table: { headers: ['a', 'b'], rows: [['1', '2']] },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }
       const prettyPack = JSON.stringify(packObj, null, 2) + '\n'
       const prettyLecture = JSON.stringify(lectureObj, null, 2) + '\n'
       fs.writeFileSync(path.join(dataDir, 'demo.json'), prettyPack, 'utf-8')
@@ -967,7 +1025,7 @@ describe('service worker and CSP security configuration', () => {
         subjects: Array<{ sha: string; lectureSha: string }>
       }
       expect(minPack).toBe(JSON.stringify(packObj))
-      expect(minLecture).toBe(JSON.stringify(lectureObj))
+      expect(minLecture).toBe(JSON.stringify(expectedLectureObj))
       expect(minManifestRaw).not.toContain('\n')
       expect(minManifest.subjects[0].sha).toBe(shortSha256(minPack))
       expect(minManifest.subjects[0].lectureSha).toBe(shortSha256(minLecture))

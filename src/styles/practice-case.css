@@ -55,7 +55,7 @@
 }
 
 .referenceAnswerBlock p,
-.referenceAnswerBlock .expText {
+.referenceAnswerBlock .explanationText {
   font-family: var(--font-serif);
   font-size: calc(var(--fs-lg) * var(--reading-scale));
   line-height: 1.78;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from '../../lib/mediaCacheStatus'
-import type { SwStatus } from '../../lib/swRegister'
+import { requestOfflineDataPrecache, type SwStatus } from '../../lib/swRegister'
 import { DownloadIcon, RefreshIcon } from '../Icons'
 
 interface SwStatusBadgeProps {
@@ -8,7 +8,9 @@ interface SwStatusBadgeProps {
 }
 
 export function SwStatusBadge({ swStatus }: SwStatusBadgeProps) {
-  if (swStatus.state === 'registered') return <span className="statusPill connected">题库与讲义已缓存</span>
+  if (swStatus.state === 'registered') {
+    return <span className="statusPill connected">{swStatus.dataDeferred ? '按需离线缓存' : '题库与讲义已缓存'}</span>
+  }
   if (swStatus.state === 'preparing') return <span className="statusPill">正在缓存题库与讲义</span>
   if (swStatus.state === 'update_available') return <span className="statusPill connected">发现新版本</span>
   if (swStatus.state === 'failed' || swStatus.state === 'unsupported') {
@@ -76,12 +78,19 @@ export function SwStatusCallouts({ swStatus, onRetrySw, onApplySwUpdate }: SwSta
 
 interface MediaCacheControlsProps {
   offlineReady: boolean
+  dataDeferred?: boolean
   isOnline: boolean
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
-export function MediaCacheControls({ offlineReady, isOnline, onNotify }: MediaCacheControlsProps) {
+export function MediaCacheControls({
+  offlineReady,
+  dataDeferred = false,
+  isOnline,
+  onNotify,
+}: MediaCacheControlsProps) {
   const [mediaCaching, setMediaCaching] = useState(false)
+  const [dataCaching, setDataCaching] = useState(false)
   const [mediaStatus, setMediaStatus] = useState<MediaCacheStatus | null>(null)
 
   useEffect(() => {
@@ -131,6 +140,13 @@ export function MediaCacheControls({ offlineReady, isOnline, onNotify }: MediaCa
     }
   }
 
+  async function handlePrecacheData() {
+    setDataCaching(true)
+    const ok = await requestOfflineDataPrecache()
+    setDataCaching(false)
+    onNotify(ok ? '已缓存全部科目题库与离线讲义' : '全量题库缓存未完成，请联网重试', ok ? 'success' : 'error')
+  }
+
   const mediaBusy = mediaCaching || mediaStatus?.caching
   const allMediaCached = mediaStatus !== null && mediaStatus.cached === mediaStatus.total
 
@@ -139,6 +155,12 @@ export function MediaCacheControls({ offlineReady, isOnline, onNotify }: MediaCa
       <span className="sectionSub" role="status">
         {mediaStatus ? `离线题图 ${mediaStatus.cached}/${mediaStatus.total}` : '离线题图状态暂不可用'}
       </span>
+      {dataDeferred && (
+        <button type="button" className="btn sm soft" disabled={dataCaching || !isOnline} onClick={handlePrecacheData}>
+          <DownloadIcon size={14} />
+          <span>{dataCaching ? '正在缓存全科题库…' : '缓存全部题库与讲义'}</span>
+        </button>
+      )}
       {!allMediaCached && (
         <button type="button" className="btn sm soft" disabled={mediaBusy || !isOnline} onClick={handlePrecacheMedia}>
           <DownloadIcon size={14} />

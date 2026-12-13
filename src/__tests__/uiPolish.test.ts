@@ -327,7 +327,7 @@ describe('UI polish and CSS integrity guards', () => {
     const settledTsx = read('src/components/practice/SettledOverviewCard.tsx')
     const practiceCss = read('src/styles/practice.css')
     const settingsCss = read('src/styles/settings.css')
-    const responsiveCss = read('src/styles/responsive.css')
+    const sharedContentCss = read('src/styles/shared-content.css')
     const wrongBankTsx = read('src/components/home/WrongBankTab.tsx')
 
     expect(settledTsx).toContain('mobileCollapsed')
@@ -335,7 +335,7 @@ describe('UI polish and CSS integrity guards', () => {
     expect(settledTsx).toContain('复制错题/未答 AI 复盘')
     expect(practiceCss).toContain('.settledOverview.mobileCollapsed .settledOverviewBody')
     expect(settingsCss).toMatch(/@media \(max-width: 767px\)[\s\S]*?\.settingsNav\s*\{[\s\S]*?position: sticky;/)
-    expect(responsiveCss).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.kpLectureQuickBtn/)
+    expect(sharedContentCss).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.kpLectureQuickBtn/)
     expect(wrongBankTsx).toContain('bankAdvancedToggle')
     expect(wrongBankTsx).toContain('bank-advanced-filters')
   })
@@ -383,6 +383,7 @@ describe('UI polish and CSS integrity guards', () => {
     const practiceCss = read('src/styles/practice.css')
     const practiceCaseCss = read('src/styles/practice-case.css')
     const sharedCss = read('src/styles/shared-content.css')
+    const shellOverlaysCss = read('src/styles/shell-overlays.css')
     const lectureCss = read('src/styles/lecture.css')
     const homeBankCss = read('src/styles/home-bank.css')
 
@@ -413,9 +414,9 @@ describe('UI polish and CSS integrity guards', () => {
       [practiceCss, '.sideCard'],
       [practiceCaseCss, '.practiceWorkspace.withCasePane.withSidePane .sidePane'],
       [sharedCss, '.lecturePageBadge'],
-      [sharedCss, '.updateBanner'],
-      [sharedCss, '.toast'],
-      [sharedCss, '.emptyState'],
+      [shellOverlaysCss, '.updateBanner'],
+      [shellOverlaysCss, '.toast'],
+      [shellOverlaysCss, '.emptyState'],
       [lectureCss, '.lectureSheetHeader .lectureCloseBtn'],
       [homeBankCss, '.bankItem'],
       [homeBankCss, '.bankHeaderCard'],
@@ -626,7 +627,7 @@ describe('UI polish and CSS integrity guards', () => {
     const baseCss = read('src/styles/base.css')
     const homeCss = read('src/styles/home.css')
     const practiceCss = read('src/styles/practice.css')
-    const sharedCss = read('src/styles/shared-content.css')
+    const shellOverlaysCss = read('src/styles/shell-overlays.css')
     const settingsCss = read('src/styles/settings.css')
     const responsiveCss = read('src/styles/responsive.css')
     const tokensCss = read('src/styles/tokens.css')
@@ -650,8 +651,8 @@ describe('UI polish and CSS integrity guards', () => {
     expect(practiceCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*?\.mobileDock/)
 
     expect(tokensCss).toContain('--toast-error-bg: #fde8e8;')
-    expect(sharedCss).toMatch(/\.toast\s*\{[\s\S]*?top: calc\(84px \+ var\(--safe-top\)\)/)
-    expect(sharedCss).toMatch(
+    expect(shellOverlaysCss).toMatch(/\.toast\s*\{[\s\S]*?top: calc\(84px \+ var\(--safe-top\)\)/)
+    expect(shellOverlaysCss).toMatch(
       /@media \(max-width: 767px\)[\s\S]*?\.toast\s*\{[\s\S]*?bottom: calc\(var\(--bottom-nav-h\)/,
     )
 

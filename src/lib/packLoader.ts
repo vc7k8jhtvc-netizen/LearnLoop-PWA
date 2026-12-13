@@ -12,9 +12,9 @@ import {
   fetchPackBuffer,
   getManifestDataStamp,
   getPackCacheEpoch,
+  loadVerifiedJsonPack,
   normalizeLineEndingsToLfBytes,
   notifyPackCacheCleared,
-  readFromDataCache,
   seedDataCache,
   setManifestDataStamp,
 } from './packCache'
@@ -289,66 +289,16 @@ export async function loadManifest(): Promise<PackManifest> {
 }
 
 export async function loadSubjectPack(file: string, expected?: ManifestSubject): Promise<SubjectPack> {
-  assertPackCondition(isSafeRelativePackPath(file), `题库路径非法：${file}`)
-  const cached = packCache.get(file)
-  if (cached) return cached
-
-  const pending = inFlightPacks.get(file)
-  if (pending) return pending
-
-  const startEpoch = getPackCacheEpoch()
-  const capturedStamp = getManifestDataStamp()
-  const promise = (async () => {
-    const url = file.startsWith('./') ? file : `./${file}`
-    const cachedBuf = await readFromDataCache(url, capturedStamp)
-    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file, undefined, capturedStamp))
-    let reloadedFromNetwork = false
-    if (expected?.sha) {
-      let actualSha = await computeShortSha256(buffer)
-      if (actualSha && actualSha !== expected.sha) {
-        // Retry once bypassing stale HTTP/proxy cache before surfacing an integrity error
-        try {
-          const freshBuffer = await fetchPackBuffer(url, file, 'reload', capturedStamp)
-          const freshSha = await computeShortSha256(freshBuffer)
-          if (!freshSha || freshSha === expected.sha) {
-            buffer = freshBuffer
-            actualSha = freshSha
-            reloadedFromNetwork = true
-          } else {
-            actualSha = freshSha
-          }
-        } catch {
-          // Keep original SHA mismatch error when offline or reload fails
-        }
-      }
-      if (actualSha && actualSha !== expected.sha) {
-        await deleteFromDataCache(url, capturedStamp)
-        throw new Error(`题库完整性校验失败（${expected.shortName}）：期望 SHA ${expected.sha}，实际 ${actualSha}`)
-      }
-    }
-
-    let pack: SubjectPack
-    try {
-      const rawText = new TextDecoder('utf-8').decode(buffer)
-      const parsed: unknown = JSON.parse(rawText)
-      pack = validateSubjectPack(parsed, expected)
-    } catch (err) {
-      await deleteFromDataCache(url, capturedStamp)
-      throw err
-    }
-    if (startEpoch === getPackCacheEpoch()) {
-      await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
-      packCache.set(file, pack)
-    }
-    return pack
-  })().finally(() => {
-    if (inFlightPacks.get(file) === promise) {
-      inFlightPacks.delete(file)
-    }
+  return loadVerifiedJsonPack({
+    file,
+    invalidPathMessage: `题库路径非法：${file}`,
+    expectedSha: expected?.sha,
+    integrityLabel: expected?.shortName ?? expected?.code ?? file,
+    packLabel: '题库',
+    cache: packCache,
+    inFlight: inFlightPacks,
+    validate: (parsed) => validateSubjectPack(parsed, expected),
   })
-
-  inFlightPacks.set(file, promise)
-  return promise
 }
 
 export function clearPackCache(file?: string): void {

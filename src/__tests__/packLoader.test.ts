@@ -5,6 +5,7 @@ import {
   computeShortSha256,
   loadManifest,
   loadSubjectPack,
+  normalizeLineEndingsToLfBytes,
   validateManifest,
   validateSubjectPack,
 } from '../lib/packLoader'
@@ -429,5 +430,17 @@ describe('packLoader validation and integrity recovery', () => {
     const manifest = await loadManifest()
     expect(manifest.subjects[0].code).toBe('fire_technical')
     expect(calls).toEqual(['no-cache', 'reload'])
+  })
+
+  it('uses zero-copy fast path for pure LF bytes and strips CR bytes for CRLF input', () => {
+    const lfBytes = new TextEncoder().encode('{"ok":true}\n')
+    const lfResult = normalizeLineEndingsToLfBytes(lfBytes)
+    expect(lfResult.buffer).toBe(lfBytes.buffer)
+    expect(new TextDecoder().decode(lfResult)).toBe('{"ok":true}\n')
+
+    const crlfBytes = new TextEncoder().encode('{"ok":true}\r\n')
+    const crlfResult = normalizeLineEndingsToLfBytes(crlfBytes)
+    expect(crlfResult.buffer).not.toBe(crlfBytes.buffer)
+    expect(new TextDecoder().decode(crlfResult)).toBe('{"ok":true}\n')
   })
 })
