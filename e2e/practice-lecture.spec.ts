@@ -260,16 +260,15 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
       return (await page.getByRole('button', { name: '精练 30 题', exact: true }).count()) > 0
     }
 
+    const chapterToggles = page.locator('.kpChapterToggle')
+    const chapterCount = await chapterToggles.count()
     let reached30 = await selectVisibleEligible()
-    if (!reached30) {
-      const toggles = page.locator('.kpChapterToggle:not(.open)')
-      const toggleCount = await toggles.count()
-      for (let i = 0; i < toggleCount && !reached30; i++) {
-        const nextToggle = toggles.first()
-        await nextToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-        await nextToggle.click()
-        reached30 = await selectVisibleEligible()
-      }
+    for (let i = 0; i < chapterCount && !reached30; i++) {
+      const toggle = chapterToggles.nth(i)
+      if ((await toggle.getAttribute('aria-expanded')) === 'true') continue
+      await toggle.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await toggle.click()
+      reached30 = await selectVisibleEligible()
     }
 
     const selectionBar = page.locator('.stickySelectionBar')
