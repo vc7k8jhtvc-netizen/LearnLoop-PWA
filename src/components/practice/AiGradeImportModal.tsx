@@ -4,6 +4,7 @@ import { buildAiGradingSchemaSnippet, parseAiGradePayload, type ParsedAiGradeIte
 import { copyTextToClipboard } from '../../lib/prompt'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
+import '../../styles/practice-case.css'
 
 interface AiGradeImportModalProps {
   open: boolean

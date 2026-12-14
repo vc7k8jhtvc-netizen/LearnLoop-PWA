@@ -408,13 +408,13 @@ describe('knowledge-point adaptive scheduling', () => {
     const progress = {
       ...createEmptyProgress(),
       settledRuns: {
-        // Build up to validationSteps = 4 (14-day interval) with genuine due intervals:
+        // Build up to maintenance validationSteps = 4 (14-day interval):
         // Day 0: step 1 (1d), Day 1+: step 2 (3d), Day 4+: step 3 (7d), Day 11+: step 4 (14d)
         r1: run('r1', BASE, [multiItem(1, ['A', 'B', 'C'])]),
         r2: run('r2', BASE + DAY + 10, [multiItem(2, ['A', 'B', 'C'])]),
         r3: run('r3', BASE + 4 * DAY + 20, [multiItem(1, ['A', 'B', 'C'])]),
         r4: run('r4', BASE + 11 * DAY + 30, [multiItem(2, ['A', 'B', 'C'])]),
-        // Day 25+: partial-credit omission on q1 drops steps from 4 -> 2 (instead of 0)
+        // Day 25+: partial-credit omission on q1 normalizes maintenance step 4 -> 3, then -2 -> 1 (3d base)
         r5: run('r5', BASE + 25 * DAY + 40, [multiItem(1, ['A', 'B'])]),
       },
     }
@@ -422,9 +422,9 @@ describe('knowledge-point adaptive scheduling', () => {
     const afterOmission = buildKnowledgePointAdaptiveStats(p, progress, BASE + 26 * DAY + 50)
     expect(afterOmission.get(11)?.status).toBe('weak')
     expect(afterOmission.get(11)?.memoryStage).toBe('relearning')
-    expect(afterOmission.get(11)?.validationSteps).toBe(2)
+    expect(afterOmission.get(11)?.validationSteps).toBe(1)
 
-    // Day 26+: answering q1 & q2 correctly steps to validationSteps = 3 -> 14 days (one tier below 30 days)
+    // Day 26+: answering q1 & q2 correctly steps to validationSteps = 2 -> 7 days (one tier below 14 days)
     const recovered = {
       ...progress,
       settledRuns: {
@@ -433,10 +433,33 @@ describe('knowledge-point adaptive scheduling', () => {
       },
     }
     const afterRecovery = buildKnowledgePointAdaptiveStats(p, recovered, BASE + 27 * DAY)
-    expect(afterRecovery.get(11)?.validationSteps).toBe(3)
-    expect(afterRecovery.get(11)?.intervalDays).toBe(14)
+    expect(afterRecovery.get(11)?.validationSteps).toBe(2)
+    expect(afterRecovery.get(11)?.intervalDays).toBe(7)
     expect(afterRecovery.get(11)?.status).toBe('stable')
-    expect(afterRecovery.get(11)?.memoryStage).toBe('maintenance')
+    expect(afterRecovery.get(11)?.memoryStage).toBe('review')
+
+    // Advancing to 30d (step 4 in VALIDATION_INTERVALS) then hitting another omission drops 4 -> 2, recovering to 14d (step 3)
+    const at30d = {
+      ...recovered,
+      settledRuns: {
+        ...recovered.settledRuns,
+        r7: run('r7', BASE + 33 * DAY + 60, [multiItem(1, ['A', 'B', 'C'])]),
+        r8: run('r8', BASE + 47 * DAY + 70, [multiItem(2, ['A', 'B', 'C'])]),
+      },
+    }
+    expect(buildKnowledgePointAdaptiveStats(p, at30d, BASE + 48 * DAY).get(11)?.intervalDays).toBe(30)
+    const after30dOmission = {
+      ...at30d,
+      settledRuns: {
+        ...at30d.settledRuns,
+        r9: run('r9', BASE + 77 * DAY + 80, [multiItem(1, ['A', 'B'])]),
+        r10: run('r10', BASE + 78 * DAY + 90, [multiItem(1, ['A', 'B', 'C']), multiItem(2, ['A', 'B', 'C'])]),
+      },
+    }
+    const recoveredFrom30d = buildKnowledgePointAdaptiveStats(p, after30dOmission, BASE + 79 * DAY)
+    expect(recoveredFrom30d.get(11)?.validationSteps).toBe(3)
+    expect(recoveredFrom30d.get(11)?.intervalDays).toBe(14)
+    expect(recoveredFrom30d.get(11)?.memoryStage).toBe('maintenance')
   })
 
   it('finds next adaptive refresh boundary, clamps 30-day timer delays safely, and updates due status after crossing nextReviewAt (Issue #11 P2-9)', () => {

@@ -269,4 +269,68 @@ describe('Progress action hooks with MiniDOM', () => {
 
     unmount()
   })
+
+  it('forces exam mode for mock runs, keeps settled review notes/AI comments synced in questionNotes, and sorts mistake reasons', () => {
+    const pack = makeSampleSubjectPack()
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const progressRef = { current: createEmptyProgress() }
+    const settingsRef = {
+      current: { ...DEFAULT_LOCAL_SETTINGS, practiceMode: 'study' } as LocalSettings,
+    }
+    const onNavigateToPractice = vi.fn()
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+
+    const { result, unmount } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice,
+        notify: vi.fn(),
+      },
+      dom,
+    )
+
+    result.current.handleStartRun({
+      title: '全真模考',
+      subtitle: '共 1 题',
+      scopeKind: 'mock',
+      questionIds: [3],
+    })
+    const runId = onNavigateToPractice.mock.calls[0][0] as string
+    expect(progressRef.current.activeRuns[runId].mode).toBe('exam')
+
+    result.current.handleSubmitRun(runId, 1000)
+    result.current.handleUpdateSettledReviewNote(runId, 3, 3, '复盘第一版')
+    expect(progressRef.current.questionNotes['3']?.text).toContain('复盘第一版')
+
+    result.current.handleUpdateSettledReviewNote(runId, 3, 3, '复盘第二版')
+    expect(progressRef.current.questionNotes['3']?.text).toContain('复盘第二版')
+    expect(progressRef.current.questionNotes['3']?.text).not.toContain('复盘第一版')
+
+    const parsed = parseAiGradePayload(
+      JSON.stringify([{ questionId: 3, manualScoreOverride: 2, rubricScores: {}, comment: '补充耐火极限数值' }]),
+      pack.questions,
+    )
+    expect(parsed.items).toHaveLength(1)
+    result.current.handleApplyAiGrades(runId, parsed.items, true, { appendCommentToNote: true })
+    const item = progressRef.current.settledRuns[runId].items[0]
+    expect(item.rubricScores).toBeUndefined()
+    expect(item.aiComment).toBe('补充耐火极限数值')
+    expect(progressRef.current.questionNotes['3']?.text).toContain('[AI评语] 补充耐火极限数值')
+
+    result.current.handleUpdateMistakeAnnotation(runId, 3, ['concept_unclear', 'careless_reading'], '混淆要点')
+    expect(progressRef.current.settledRuns[runId].items[0].mistakeAnnotation?.reasons).toEqual([
+      'careless_reading',
+      'concept_unclear',
+    ])
+
+    unmount()
+  })
 })

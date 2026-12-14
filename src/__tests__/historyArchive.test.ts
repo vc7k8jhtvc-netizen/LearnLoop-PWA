@@ -254,4 +254,26 @@ describe('historyArchive retention & size health', () => {
     expect(repeated.skippedNoteCount).toBeGreaterThanOrEqual(1)
     expect(repeated.skippedStarredCount).toBeGreaterThanOrEqual(1)
   })
+
+  it('canonicalizes empty rubricScores before computing archive fingerprints for pruneSettledRuns', () => {
+    const progress = createEmptyProgress()
+    const run = makeSettledRun('subj_old', 1000)
+    run.items[0] = {
+      ...run.items[0],
+      questionType: 'short_answer',
+      rubricScores: {},
+    }
+    progress.settledRuns.subj_old = run
+
+    const exported = buildSettledRunArchive(progress, { kind: 'keep_latest', keepCount: 0 }, 1500)
+    const cleanRun = { ...run, items: [{ ...run.items[0] }] }
+    delete cleanRun.items[0].rubricScores
+    const cleanedProgress = {
+      ...progress,
+      settledRuns: { subj_old: cleanRun },
+    }
+    const pruned = pruneSettledRuns(cleanedProgress, exported.archivedRunIds, 2000, exported.runFingerprints)
+    expect(pruned.prunedCount).toBe(1)
+    expect(pruned.progress.settledRuns.subj_old).toBeUndefined()
+  })
 })

@@ -113,8 +113,10 @@ export function useDebouncedTextAnswer({
         prevContextRef.current = contextKey
       }
       setTextDraft(nextValue)
-      lastFlushedRef.current = null
-      if (nextValue === committedTextRef.current) {
+      const flushed = lastFlushedRef.current
+      const flushedForContext = Boolean(flushed && flushed.contextKey === contextKey)
+      const baseline = flushedForContext ? flushed!.value : committedTextRef.current
+      if (nextValue === baseline) {
         if (timerRef.current !== null) {
           window.clearTimeout(timerRef.current)
           timerRef.current = null
@@ -123,6 +125,7 @@ export function useDebouncedTextAnswer({
         setTextDirty(false)
         return
       }
+      lastFlushedRef.current = null
       pendingRef.current = {
         runId,
         questionId,

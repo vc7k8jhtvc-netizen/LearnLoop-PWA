@@ -128,12 +128,12 @@
   margin-top: 4px;
 }
 
-.errorBoundaryConfirm {
+.checkboxRow.errorBoundaryConfirm {
   margin-top: 4px;
   color: var(--ink);
 }
 
-.errorBoundaryConfirm.isLocked {
+.checkboxRow.errorBoundaryConfirm.isLocked {
   color: var(--muted);
 }
 

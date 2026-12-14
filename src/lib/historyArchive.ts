@@ -235,7 +235,12 @@ export function buildSettledRunArchive(
     archiveJson: JSON.stringify(archive, null, 2) + '\n',
     prunedProgress: pruned.progress,
     archivedRunIds: archiveRunIds,
-    runFingerprints: Object.fromEntries(selected.map((run) => [run.id, stableJson(run)])),
+    runFingerprints: Object.fromEntries(
+      archiveRunIds.flatMap((id) => {
+        const clonedRun = getOwn(archivedRunsRecord, id)
+        return clonedRun ? [[id, stableJson(clonedRun)]] : []
+      }),
+    ),
     keptRunCount: Object.keys(pruned.progress.settledRuns).length,
     savedBytes: Math.max(0, beforeBytes - afterBytes),
   }

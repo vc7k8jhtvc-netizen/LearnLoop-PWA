@@ -134,27 +134,27 @@
   flex-shrink: 0;
 }
 
-.paperMainBtn {
+.btn.paperMainBtn {
   border-color: var(--brand-border);
   background: var(--brand-soft);
   color: var(--brand);
 }
 
-.paperMoreBtn {
+.btn.sm.paperMoreBtn {
   padding: 0 9px;
   font-size: var(--fs-xs);
 }
 
-.paperMoreBtn svg {
+.btn.sm.paperMoreBtn svg {
   transition: transform 0.16s ease;
 }
 
-.paperMoreBtn.open {
+.btn.sm.paperMoreBtn.open {
   background: var(--surface-soft);
   color: var(--ink);
 }
 
-.paperMoreBtn.open svg {
+.btn.sm.paperMoreBtn.open svg {
   transform: rotate(180deg);
 }
 
@@ -168,24 +168,24 @@
   border-top: 1px dashed var(--line);
 }
 
-.paperSubBtn {
+.btn.sm.paperSubBtn {
   flex-shrink: 0;
   border-color: transparent;
   background: var(--surface-soft);
   color: var(--ink-secondary);
 }
 
-.paperSubBtn.multi {
+.btn.sm.paperSubBtn.multi {
   background: var(--teal-soft);
   color: var(--teal);
 }
 
-.paperSubBtn.wrong {
+.btn.sm.paperSubBtn.wrong {
   background: var(--wrong-bg);
   color: var(--wrong);
 }
 
-.paperSubBtn.subjective {
+.btn.sm.paperSubBtn.subjective {
   background: var(--ai-bg);
   color: var(--ai-ink);
 }
@@ -196,25 +196,25 @@
     color: var(--ink);
   }
 
-  .paperMainBtn:hover {
+  .btn.paperMainBtn:hover {
     border-color: var(--brand-solid);
     background: var(--brand-solid);
     color: var(--brand-ink);
   }
 
-  .paperSubBtn.multi:hover {
+  .btn.paperSubBtn.multi:hover {
     background: var(--teal-solid);
     color: var(--solid-ink);
   }
 
-  .paperSubBtn.wrong:hover {
+  .btn.paperSubBtn.wrong:hover {
     background: var(--wrong-solid);
     color: var(--solid-ink);
   }
 
-  .paperSubBtn.subjective:hover {
+  .btn.paperSubBtn.subjective:hover {
     border-color: var(--ai-ink);
-    background: #4e36bd;
+    background: var(--ai-ink);
     color: var(--solid-ink);
   }
 }
@@ -238,13 +238,13 @@
     justify-content: flex-end;
     padding-left: 52px;
   }
-  .paperRowActions .paperMainBtn {
+  .paperRowActions .btn.paperMainBtn {
     flex: 1;
   }
   .paperSubActionsRow {
     padding-left: 0;
   }
-  .paperSubBtn {
+  .btn.sm.paperSubBtn {
     padding: 0 10px;
     font-size: var(--fs-xs);
   }

@@ -1,10 +1,11 @@
 import { useCallback } from 'preact/hooks'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
+import { compareStrings } from '../../lib/merge/fingerprint'
 import { MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import { sanitizeRubricScores } from '../../lib/progressSanitize'
 import { recomputeSettledRunTotals } from '../../lib/runBuilder'
 import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from '../../lib/scoring'
-import type { DraftItem, MistakeReason } from '../../types'
+import type { DraftItem, MistakeReason, RubricHitState } from '../../types'
 import {
   type SubjectiveGradeUpdate,
   type UseProgressActionsOptions,
@@ -13,6 +14,45 @@ import {
 } from './shared'
 
 type SubjectiveReviewDeps = Pick<UseProgressActionsOptions, 'packsRef' | 'commitProgress' | 'notify'>
+
+function nonEmptyRubric(raw: Record<string, RubricHitState> | undefined): Record<string, RubricHitState> | undefined {
+  const clean = sanitizeRubricScores(raw)
+  return clean && Object.keys(clean).length > 0 ? clean : undefined
+}
+
+function mergeReviewNoteIntoCanonicalNote(opts: {
+  existingCanonicalText?: string
+  originalNote: string
+  prevReviewNote?: string
+  nextReviewNote: string
+}): string {
+  const nextReview = opts.nextReviewNote.trim()
+  const prevReview = (opts.prevReviewNote ?? '').trim()
+  const originalNote = opts.originalNote.trim()
+  const existing = (opts.existingCanonicalText ?? '').trim()
+
+  if (!existing || (prevReview && existing === prevReview)) {
+    if (originalNote && nextReview) return `${originalNote}\n[复盘补记] ${nextReview}`
+    return nextReview || originalNote
+  }
+
+  if (prevReview) {
+    const suffix = `\n[复盘补记] ${prevReview}`
+    if (existing.endsWith(suffix)) {
+      const base = existing.slice(0, existing.length - suffix.length).trim()
+      if (nextReview) return base ? `${base}\n[复盘补记] ${nextReview}` : nextReview
+      return base || originalNote
+    }
+  }
+
+  if (existing === originalNote) {
+    return nextReview ? `${existing}\n[复盘补记] ${nextReview}` : existing
+  }
+
+  if (!nextReview) return existing
+  if (existing.includes(nextReview)) return existing
+  return `${existing}\n[复盘补记] ${nextReview}`
+}
 
 /**
  * Post-answer review and subjective grading handlers: self-grading rubrics,
@@ -31,7 +71,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           const pack = packsRef.current[existing.subjectCode]
           const question = pack?.questions.find((q) => q.id === questionId)
           const maxScore = question ? getQuestionMaxScore(question) : targetItem.maxScore
-          const cleanRubric = sanitizeRubricScores(update.rubricScores) ?? {}
+          const cleanRubric = nonEmptyRubric(update.rubricScores)
           const override =
             typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
               ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
@@ -46,7 +86,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           const gradedAt = Math.max(now, (targetItem.selfGradedAt ?? 0) + 1)
           const nextItems = existing.items.map((it) => {
             if (it.questionId !== questionId) return it
-            const { manualScoreOverride: _oldOv, aiComment: oldAiComment, ...restItem } = it
+            const { manualScoreOverride: _oldOv, aiComment: oldAiComment, rubricScores: _oldRubric, ...restItem } = it
             const nextAiComment = update.aiComment !== undefined ? update.aiComment.trim() || undefined : oldAiComment
             return {
               ...restItem,
@@ -55,7 +95,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               maxScore,
               outcome: scored.outcome,
               gradingStatus: update.gradingStatus,
-              rubricScores: cleanRubric,
+              ...(cleanRubric ? { rubricScores: cleanRubric } : {}),
               ...(override !== undefined ? { manualScoreOverride: override } : {}),
               selfGradedAt: gradedAt,
               ...(nextAiComment ? { aiComment: nextAiComment } : {}),
@@ -97,19 +137,24 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const pack = packsRef.current[existingRun.subjectCode]
         const question = pack?.questions.find((q) => q.id === questionId)
         const maxScore = question ? getQuestionMaxScore(question) : 4
-        const cleanRubric = sanitizeRubricScores(update.rubricScores) ?? {}
+        const cleanRubric = nonEmptyRubric(update.rubricScores)
         const override =
           typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
             ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
             : undefined
         const gradedAt = Math.max(now, (oldDraft.selfGradedAt ?? 0) + 1, oldDraft.updatedAt + 1)
-        const { manualScoreOverride: _oldOv, aiComment: oldAiComment, ...restDraft } = oldDraft
+        const {
+          manualScoreOverride: _oldOv,
+          aiComment: oldAiComment,
+          rubricScores: _oldRubric,
+          ...restDraft
+        } = oldDraft
         const nextAiComment = update.aiComment !== undefined ? update.aiComment.trim() || undefined : oldAiComment
         const nextDraft: DraftItem = {
           ...restDraft,
           revealed: true,
           gradingStatus: update.gradingStatus,
-          rubricScores: cleanRubric,
+          ...(cleanRubric ? { rubricScores: cleanRubric } : {}),
           ...(override !== undefined ? { manualScoreOverride: override } : {}),
           selfGradedAt: gradedAt,
           ...(nextAiComment ? { aiComment: nextAiComment } : {}),
@@ -166,7 +211,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               if (!parsed) return it
               const question = qById.get(it.questionId)
               const maxScore = question ? getQuestionMaxScore(question) : it.maxScore
-              const cleanRubric = sanitizeRubricScores(parsed.rubricScores) ?? {}
+              const cleanRubric = nonEmptyRubric(parsed.rubricScores)
               const override =
                 parsed.manualScoreOverride !== undefined
                   ? Math.min(maxScore, Math.max(0, roundToHalf(parsed.manualScoreOverride)))
@@ -182,7 +227,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               latestTs = Math.max(latestTs, gradedAt)
               appliedCount += 1
 
-              const { manualScoreOverride: _oldOv, ...restItem } = it
+              const { manualScoreOverride: _oldOv, rubricScores: _oldRubric, ...restItem } = it
               let nextReviewNote = it.reviewNote
               let nextReviewNoteUpdatedAt = it.reviewNoteUpdatedAt
               if (appendComment && parsed.comment) {
@@ -192,11 +237,20 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
                   nextReviewNote = base ? `${base}\n${tag}` : tag
                   nextReviewNoteUpdatedAt = Math.max(gradedAt, (it.reviewNoteUpdatedAt ?? 0) + 1)
                   latestTs = Math.max(latestTs, nextReviewNoteUpdatedAt)
-                  if (!getOwnRecord(nextNotes, String(it.canonicalId))) {
+                  const existingCanonical = getOwnRecord(nextNotes, String(it.canonicalId))
+                  const mergedNoteText = mergeReviewNoteIntoCanonicalNote({
+                    existingCanonicalText: existingCanonical?.text,
+                    originalNote: it.note,
+                    prevReviewNote: it.reviewNote,
+                    nextReviewNote,
+                  })
+                  if (mergedNoteText) {
+                    const noteUpdatedAt = Math.max(nextReviewNoteUpdatedAt, (existingCanonical?.updatedAt ?? 0) + 1)
+                    latestTs = Math.max(latestTs, noteUpdatedAt)
                     nextNotes[String(it.canonicalId)] = {
                       canonicalId: it.canonicalId,
-                      text: nextReviewNote,
-                      updatedAt: nextReviewNoteUpdatedAt,
+                      text: mergedNoteText,
+                      updatedAt: noteUpdatedAt,
                     }
                   }
                 }
@@ -209,7 +263,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
                 maxScore,
                 outcome: scored.outcome,
                 gradingStatus: 'ai_assisted' as const,
-                rubricScores: cleanRubric,
+                ...(cleanRubric ? { rubricScores: cleanRubric } : {}),
                 ...(override !== undefined ? { manualScoreOverride: override } : {}),
                 selfGradedAt: gradedAt,
                 ...(parsed.comment ? { aiComment: parsed.comment } : {}),
@@ -263,7 +317,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               note: '',
               updatedAt: 0,
             }
-            const cleanRubric = sanitizeRubricScores(parsed.rubricScores) ?? {}
+            const cleanRubric = nonEmptyRubric(parsed.rubricScores)
             const maxScore = question ? getQuestionMaxScore(question) : parsed.maxScore
             const override =
               parsed.manualScoreOverride !== undefined
@@ -291,14 +345,14 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               }
             }
 
-            const { manualScoreOverride: _oldOv, ...restDraft } = oldDraft
+            const { manualScoreOverride: _oldOv, rubricScores: _oldRubric, ...restDraft } = oldDraft
             nextDrafts[qid] = {
               ...restDraft,
               note: nextNote,
               ...(nextNoteUpdatedAt !== undefined ? { noteUpdatedAt: nextNoteUpdatedAt } : {}),
               revealed: true,
               gradingStatus: 'ai_assisted',
-              rubricScores: cleanRubric,
+              ...(cleanRubric ? { rubricScores: cleanRubric } : {}),
               ...(override !== undefined ? { manualScoreOverride: override } : {}),
               selfGradedAt: gradedAt,
               ...(parsed.comment ? { aiComment: parsed.comment } : {}),
@@ -345,20 +399,31 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const targetItem = existing.items.find((item) => item.questionId === questionId)
         if (!targetItem) return prev
         if ((targetItem.reviewNote ?? '') === note) return prev
+        const existingCanonical = getOwnRecord(prev.questionNotes, String(canonicalId))
         const editedAt = Math.max(now, (targetItem.reviewNoteUpdatedAt ?? 0) + 1)
-        const originalNote = targetItem.note.trim()
-        const reviewNote = note.trim()
-        const questionNoteText = originalNote || reviewNote
+        const nextCanonicalText = mergeReviewNoteIntoCanonicalNote({
+          existingCanonicalText: existingCanonical?.text,
+          originalNote: targetItem.note,
+          prevReviewNote: targetItem.reviewNote,
+          nextReviewNote: note,
+        })
+        const nextCanonicalAt = Math.max(editedAt, (existingCanonical?.updatedAt ?? 0) + 1)
+        const shouldUpdateCanonical =
+          nextCanonicalText !== (existingCanonical?.text?.trim() ?? '') &&
+          (Boolean(nextCanonicalText) || Boolean(existingCanonical))
         return {
           ...prev,
-          updatedAt: Math.max(prev.updatedAt, editedAt),
-          questionNotes:
-            questionNoteText && !getOwnRecord(prev.questionNotes, String(canonicalId))
-              ? {
-                  ...prev.questionNotes,
-                  [String(canonicalId)]: { canonicalId, text: questionNoteText, updatedAt: editedAt },
-                }
-              : prev.questionNotes,
+          updatedAt: Math.max(prev.updatedAt, shouldUpdateCanonical ? nextCanonicalAt : editedAt),
+          questionNotes: shouldUpdateCanonical
+            ? {
+                ...prev.questionNotes,
+                [String(canonicalId)]: {
+                  canonicalId,
+                  text: nextCanonicalText,
+                  updatedAt: nextCanonicalAt,
+                },
+              }
+            : prev.questionNotes,
           settledRuns: {
             ...prev.settledRuns,
             [runId]: {
@@ -382,17 +447,20 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const existing = getOwnRecord(prev.settledRuns, runId)
         if (!existing) return prev
         const selectedReasons = new Set(reasons)
-        const uniqueReasons = MISTAKE_REASON_OPTIONS.filter((option) => selectedReasons.has(option.value)).map(
-          (option) => option.value,
-        )
+        const uniqueReasons = MISTAKE_REASON_OPTIONS.filter((option) => selectedReasons.has(option.value))
+          .map((option) => option.value)
+          .sort(compareStrings)
         const trimmedNote = note.trim()
         const previousAnnotation = existing.items.find((item) => item.questionId === questionId)?.mistakeAnnotation
         if (!previousAnnotation && uniqueReasons.length === 0 && !trimmedNote) return prev
+        const previousSortedReasons = previousAnnotation
+          ? Array.from(new Set(previousAnnotation.reasons)).sort(compareStrings)
+          : []
         if (
           previousAnnotation &&
           previousAnnotation.note === trimmedNote &&
-          previousAnnotation.reasons.length === uniqueReasons.length &&
-          previousAnnotation.reasons.every((reason, index) => reason === uniqueReasons[index])
+          previousSortedReasons.length === uniqueReasons.length &&
+          previousSortedReasons.every((reason, index) => reason === uniqueReasons[index])
         ) {
           return prev
         }

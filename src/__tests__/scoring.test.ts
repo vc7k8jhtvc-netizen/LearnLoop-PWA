@@ -5,6 +5,7 @@ import {
   formatAnswerMatchLabel,
   formatCorrectAnswer,
   normalizeOptionIds,
+  resolveEffectiveSubjectiveOutcome,
   scoreAnswer,
   splitStemDirections,
 } from '../lib/scoring'
@@ -185,5 +186,18 @@ describe('classifyAnswer', () => {
     expect(formatAnswerMatchLabel('wrong_selection_only', 'multiple_choice')).toBe('错选')
     expect(formatAnswerMatchLabel('mixed', 'multiple_choice')).toBe('错选 + 漏选')
     expect(formatAnswerMatchLabel('skipped', 'single_choice')).toBe('未作答')
+  })
+
+  it('guards multiple_choice when customMaxScore <= 0.5 and resolves effective subjective mastery at >=60%', () => {
+    expect(scoreAnswer('multiple_choice', ['A'], ['A', 'B'], undefined, 0.5)).toMatchObject({
+      outcome: 'wrong',
+      earnedScore: 0,
+      maxScore: 0.5,
+    })
+
+    expect(resolveEffectiveSubjectiveOutcome({ outcome: 'omission', earnedScore: 12, maxScore: 20 })).toBe('correct')
+    expect(resolveEffectiveSubjectiveOutcome({ outcome: 'omission', earnedScore: 10, maxScore: 20 })).toBe('omission')
+    expect(resolveEffectiveSubjectiveOutcome({ outcome: 'omission', earnedScore: 8, maxScore: 20 })).toBe('wrong')
+    expect(resolveEffectiveSubjectiveOutcome({ outcome: 'skipped', earnedScore: 0, maxScore: 20 })).toBe('skipped')
   })
 })

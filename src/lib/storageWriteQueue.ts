@@ -12,6 +12,7 @@ import {
   unwrapEnvelope,
   withDbRetry,
   writeLocalStorageRaw,
+  writeLocalStorageString,
 } from './idbClient'
 import { mergeProgress } from './merge/mergeCore'
 import { sanitizeProgressWithReport } from './progressSanitize'
@@ -423,11 +424,13 @@ async function flushWriteQueue(): Promise<void> {
                 ...(latest.generation ? { resetGeneration: latest.generation } : {}),
                 ...(!idbSaved ? { mirrorWriteId: `${TAB_INSTANCE_ID}:${revision}` } : {}),
               }
-              localSaved = writeLocalStorageRaw(PROGRESS_LOCAL_KEY, envelope)
+              const serialized = JSON.stringify(envelope)
+              localSaved = writeLocalStorageString(PROGRESS_LOCAL_KEY, serialized)
               if (localSaved) {
-                const updatedRaw = readLocalStorageString(PROGRESS_LOCAL_KEY)
-                if (updatedRaw) {
-                  lastKnownMirror = { raw: updatedRaw, envelope: unwrapEnvelope<unknown>(envelope) }
+                try {
+                  lastKnownMirror = { raw: serialized, envelope: unwrapEnvelope<unknown>(JSON.parse(serialized)) }
+                } catch {
+                  lastKnownMirror = null
                 }
               }
             }

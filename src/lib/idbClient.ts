@@ -227,12 +227,20 @@ export function readLocalStorageRaw(storageKey: string): unknown {
   }
 }
 
-export function writeLocalStorageRaw(storageKey: string, value: unknown): boolean {
+export function writeLocalStorageString(storageKey: string, serialized: string): boolean {
   try {
     const storage = globalThis.localStorage
     if (!storage) return false
-    storage.setItem(storageKey, JSON.stringify(value))
+    storage.setItem(storageKey, serialized)
     return true
+  } catch {
+    return false
+  }
+}
+
+export function writeLocalStorageRaw(storageKey: string, value: unknown): boolean {
+  try {
+    return writeLocalStorageString(storageKey, JSON.stringify(value))
   } catch {
     return false
   }

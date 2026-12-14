@@ -82,21 +82,29 @@ export function cloneActiveRun(run: ActiveRun): ActiveRun {
 }
 
 export function cloneMistakeAnnotation(annotation: MistakeAnnotation): MistakeAnnotation {
-  return { ...annotation, reasons: [...annotation.reasons], note: annotation.note }
+  return {
+    ...annotation,
+    reasons: Array.from(new Set(annotation.reasons)).sort(compareStrings),
+    note: annotation.note,
+  }
 }
 
 export function cloneSettledRun(run: SettledRun): SettledRun {
   return {
     ...run,
     questionIds: [...run.questionIds],
-    items: run.items.map((item) => ({
-      ...item,
-      selected: [...item.selected],
-      correctOptionIds: [...item.correctOptionIds],
-      ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
-      ...(item.rubricScores ? { rubricScores: cloneRubricScores(item.rubricScores) } : {}),
-      ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
-    })),
+    items: run.items.map((item) => {
+      const rubricScores = cloneRubricScores(item.rubricScores)
+      const { rubricScores: _oldRubric, ...restItem } = item
+      return {
+        ...restItem,
+        selected: [...item.selected],
+        correctOptionIds: [...item.correctOptionIds],
+        ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
+        ...(rubricScores ? { rubricScores } : {}),
+        ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
+      }
+    }),
   }
 }
 

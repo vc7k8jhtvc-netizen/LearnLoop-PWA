@@ -12,6 +12,7 @@ import type {
   CanonicalQuestionStat,
   KnowledgePointAdaptiveStat,
   MistakeAnnotation,
+  PracticeMode,
   RunScopeKind,
   SubjectPack,
   SyncableProgress,
@@ -35,6 +36,7 @@ export interface HomeStartRunInput {
   title: string
   subtitle: string
   scopeKind: RunScopeKind
+  mode?: PracticeMode
   questionIds: number[]
   paperYear?: string
   isFullPaper?: boolean
@@ -217,7 +219,13 @@ export function useHomeDashboard({
 
   async function startMockExam(strategy: 'balanced' | 'weak_first') {
     if (!pack) return
-    const { buildMockExamQuestions } = await import('../../lib/mockExamBuilder')
+    let buildMockExamQuestions: typeof import('../../lib/mockExamBuilder').buildMockExamQuestions
+    try {
+      ;({ buildMockExamQuestions } = await import('../../lib/mockExamBuilder'))
+    } catch {
+      onNotify('仿真模考模块加载失败，请联网重试或刷新页面', 'error')
+      return
+    }
     const policy = pack.examConfig?.mockPolicy
     const picked = buildMockExamQuestions(eligibleQuestions, stats, {
       strategy,
@@ -247,6 +255,7 @@ export function useHomeDashboard({
       title: `跨年仿真模考 · ${strategyLabel}`,
       subtitle,
       scopeKind: 'mock',
+      mode: 'exam',
       timerLimitSec: pack.examConfig?.durationSec ?? 9000,
       questionIds: picked.map((q) => q.id),
     })

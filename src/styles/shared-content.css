@@ -260,7 +260,7 @@ textarea.noteTextarea:focus {
     border-color 0.15s;
 }
 
-.kpLectureInlineBtn {
+.btn.kpLectureInlineBtn {
   border: 1px solid var(--teal-border);
   color: var(--teal);
   white-space: nowrap;
@@ -452,7 +452,7 @@ textarea.noteTextarea:focus {
     border-color: var(--brand);
     background: var(--selected-hover);
   }
-  .kpLectureInlineBtn:hover {
+  .btn.kpLectureInlineBtn:hover {
     border-color: var(--teal);
     background: var(--teal-soft);
   }
@@ -474,10 +474,24 @@ textarea.noteTextarea:focus {
   }
 }
 
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .lightbox {
+    background: rgba(7, 13, 24, 0.72);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .lightbox {
     background: rgba(7, 13, 24, 0.72);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+}
+
+@media print {
+  .lightbox {
+    display: none;
   }
 }

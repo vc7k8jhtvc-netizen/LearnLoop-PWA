@@ -554,7 +554,38 @@ describe('App & practice hooks with MiniDOM', () => {
     result.current.handleNoteInput('复盘待刷盘')
     dom.document.visibilityState = 'hidden'
     dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
+    // Settled Q1 -> Q2 transition flushes Q1 review note to Q1 IDs and loads Q2 cleanly without bleed
+    rerender({
+      runId: 'run1',
+      questionId: 20,
+      canonicalId: 20,
+      isSettled: true,
+      committedNote: 'Q2复盘',
+      onCommitActiveNote,
+      onCommitSettledReviewNote,
+      debounceMs: 200,
+    })
     expect(onCommitSettledReviewNote).toHaveBeenCalledWith('run1', 2, 2, '复盘待刷盘')
+    expect(result.current.noteDraft).toBe('Q2复盘')
+
+    // Same-tick revert to stale prop value after an earlier flush stays dirty and schedules save
+    rerender({
+      runId: 'run1',
+      questionId: 3,
+      canonicalId: 3,
+      isSettled: false,
+      committedNote: '初始',
+      onCommitActiveNote,
+      onCommitSettledReviewNote,
+      debounceMs: 200,
+    })
+    result.current.handleNoteInput('改1')
+    vi.advanceTimersByTime(200)
+    expect(onCommitActiveNote).toHaveBeenCalledWith('run1', 3, '改1')
+    result.current.handleNoteInput('初始')
+    expect(result.current.noteDirty).toBe(true)
+    vi.advanceTimersByTime(200)
+    expect(onCommitActiveNote).toHaveBeenLastCalledWith('run1', 3, '初始')
     unmount()
   })
 
@@ -611,6 +642,23 @@ describe('App & practice hooks with MiniDOM', () => {
     dom.document.visibilityState = 'hidden'
     dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
     expect(onCommitTextAnswer).toHaveBeenCalledWith('run1', 11, '切后台刷盘')
+
+    // Same-tick revert to stale prop value after an earlier flush stays dirty and schedules save
+    rerender({
+      runId: 'run1',
+      questionId: 12,
+      isSettled: false,
+      committedText: '初始作答',
+      onCommitTextAnswer,
+      debounceMs: 350,
+    })
+    result.current.handleTextInput('补充要点')
+    vi.advanceTimersByTime(350)
+    expect(onCommitTextAnswer).toHaveBeenCalledWith('run1', 12, '补充要点')
+    result.current.handleTextInput('初始作答')
+    expect(result.current.textDirty).toBe(true)
+    vi.advanceTimersByTime(350)
+    expect(onCommitTextAnswer).toHaveBeenLastCalledWith('run1', 12, '初始作答')
     unmount()
   })
 

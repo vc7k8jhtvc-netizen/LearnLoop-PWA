@@ -408,15 +408,15 @@ export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
     }
 
     if (peer.mistakeAnnotation) {
-      const peerAnnotation = peer.mistakeAnnotation
+      const peerAnnotation = cloneMistakeAnnotation(peer.mistakeAnnotation)
       const currentAnnotation = clonedItem.mistakeAnnotation
       if (!currentAnnotation || peerAnnotation.updatedAt > currentAnnotation.updatedAt) {
-        clonedItem.mistakeAnnotation = cloneMistakeAnnotation(peerAnnotation)
+        clonedItem.mistakeAnnotation = peerAnnotation
       } else if (
         peerAnnotation.updatedAt === currentAnnotation.updatedAt &&
         compareStrings(stableJson(peerAnnotation), stableJson(currentAnnotation)) > 0
       ) {
-        clonedItem.mistakeAnnotation = cloneMistakeAnnotation(peerAnnotation)
+        clonedItem.mistakeAnnotation = peerAnnotation
       }
     }
     return clonedItem

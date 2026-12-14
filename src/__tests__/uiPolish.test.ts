@@ -690,4 +690,48 @@ describe('UI polish and CSS integrity guards', () => {
     const maxWidths = Array.from(allCss.matchAll(/@media \(max-width: (\d+)px\)/g), (match) => Number(match[1]))
     expect(Array.from(new Set(maxWidths)).sort((a, b) => a - b)).toEqual([440, 767, 959])
   })
+
+  it('Wave 1 CSS 级联顺序、降级回退与关键组件结构守卫', () => {
+    const practiceCss = read('src/styles/practice.css')
+    const tableDrillCss = read('src/styles/table-drill.css')
+    const homeCss = read('src/styles/home.css')
+    const responsiveCss = read('src/styles/responsive.css')
+    const historyCss = read('src/styles/history.css')
+    const aiModalTsx = read('src/components/practice/AiGradeImportModal.tsx')
+    const practiceViewTsx = read('src/components/PracticeView.tsx')
+
+    // Consolidated 767px tablet rule block must precede consolidated 440px mobile block so narrower screen overrides win
+    expect(practiceCss.indexOf('@media (max-width: 767px)')).toBeGreaterThan(-1)
+    expect(practiceCss.lastIndexOf('@media (max-width: 767px)')).toBeLessThan(
+      practiceCss.lastIndexOf('@media (max-width: 440px)'),
+    )
+    expect(tableDrillCss.lastIndexOf('@media (max-width: 767px)')).toBeLessThan(
+      tableDrillCss.indexOf('@media (max-width: 440px)'),
+    )
+    expect(responsiveCss.lastIndexOf('@media (max-width: 767px)')).toBeLessThan(
+      responsiveCss.indexOf('@media (max-width: 440px)'),
+    )
+
+    // Base .kpPartHeading precedes its responsive media overrides
+    expect(homeCss.indexOf('.kpPartHeading {')).toBeLessThan(
+      homeCss.lastIndexOf('@media (min-width: 768px) and (max-width: 959px)'),
+    )
+
+    // Low-specificity :where() resets + contrast rim disable + backdrop fallbacks + clean print
+    expect(responsiveCss).toContain(':where(')
+    expect(responsiveCss).toMatch(/@media \(prefers-contrast: more\)[\s\S]*--glass-optical-rim:\s*none/)
+    expect(practiceCss).toContain(
+      '@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))',
+    )
+    expect(practiceCss).toContain('@media print')
+    expect(historyCss.slice(historyCss.lastIndexOf('@media print'))).not.toContain('!important')
+
+    // Self-contained modal styles & semantic empty-state landmark
+    expect(aiModalTsx).toContain("import '../../styles/practice-case.css'")
+    expect(practiceViewTsx).toContain('const handleNoteChange = useCallback')
+    expect(practiceViewTsx.slice(practiceViewTsx.indexOf('const practiceNoteContextValue'))).not.toContain(
+      'react-hooks/exhaustive-deps',
+    )
+    expect(practiceViewTsx).toMatch(/return \(\s*<main className="pageWrap">/)
+  })
 })

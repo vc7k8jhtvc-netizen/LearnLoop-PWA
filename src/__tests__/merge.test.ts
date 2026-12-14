@@ -1481,4 +1481,63 @@ describe('mergeProgress', () => {
     expect(merged).not.toBe(run)
     expect(merged).toEqual(run)
   })
+
+  it('converges deterministically regardless of mistakeAnnotation.reasons order and omits empty rubricScores', () => {
+    const makeRunWithOrder = (reasons: Array<'careless_reading' | 'concept_unclear'>, includeEmptyRubric: boolean) => ({
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      settledRuns: {
+        r1: {
+          id: 'r1',
+          subjectCode: 'fire_case',
+          title: '2025年真题',
+          subtitle: '案例分析',
+          scopeKind: 'annual' as const,
+          mode: 'study' as const,
+          questionIds: [3],
+          items: [
+            {
+              questionId: 3,
+              canonicalId: 3,
+              questionType: 'short_answer' as const,
+              selected: [],
+              correctOptionIds: [],
+              textAnswer: '回答',
+              note: '',
+              noteUpdatedAt: 100,
+              outcome: 'wrong' as const,
+              earnedScore: 0,
+              maxScore: 4,
+              gradingStatus: 'self' as const,
+              ...(includeEmptyRubric ? { rubricScores: {} } : {}),
+              mistakeAnnotation: {
+                reasons,
+                note: '复盘错因',
+                updatedAt: 500,
+              },
+            },
+          ],
+          totalScore: 0,
+          maxScore: 4,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 1,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 200,
+          updatedAt: 500,
+        },
+      },
+    })
+
+    const left = makeRunWithOrder(['concept_unclear', 'careless_reading'], true)
+    const right = makeRunWithOrder(['careless_reading', 'concept_unclear'], false)
+    expect(canonicalProgressFingerprint(cloneProgress(left))).toBe(canonicalProgressFingerprint(cloneProgress(right)))
+
+    const mergedLR = mergeProgress(left, right)
+    const mergedRL = mergeProgress(right, left)
+    expect(canonicalProgressFingerprint(mergedLR)).toBe(canonicalProgressFingerprint(mergedRL))
+    expect(mergedLR.settledRuns.r1.items[0].mistakeAnnotation?.reasons).toEqual(['careless_reading', 'concept_unclear'])
+    expect(mergedLR.settledRuns.r1.items[0].rubricScores).toBeUndefined()
+  })
 })

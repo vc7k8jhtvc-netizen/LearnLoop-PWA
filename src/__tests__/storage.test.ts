@@ -1445,6 +1445,49 @@ describe('storage security and durability', () => {
       unsub()
     }
   })
+
+  it('does not poison lastKnownMirror when another tab writes localStorage concurrently during saveProgress', async () => {
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+    vi.stubGlobal('navigator', { storage: undefined })
+
+    const tabA = createEmptyProgress()
+    tabA.updatedAt = 1000
+    tabA.questionNotes['101'] = { canonicalId: 101, text: 'TabA笔记', updatedAt: 1000 }
+
+    const tabB = createEmptyProgress()
+    tabB.updatedAt = 1500
+    tabB.questionNotes['202'] = { canonicalId: 202, text: '并发TabB笔记', updatedAt: 1500 }
+
+    const origSetItem = mockLs.setItem.bind(mockLs)
+    let injectedTabB = false
+    mockLs.setItem = (key: string, value: string) => {
+      origSetItem(key, value)
+      if (!injectedTabB && key === 'learnloop:progress-v1') {
+        injectedTabB = true
+        const parsedEnv = JSON.parse(value) as Record<string, unknown>
+        origSetItem(key, JSON.stringify({ ...parsedEnv, revision: 9, data: tabB }))
+      }
+    }
+
+    await saveProgress(tabA)
+    expect(injectedTabB).toBe(true)
+
+    const tabC = {
+      ...tabA,
+      updatedAt: 2000,
+      questionNotes: {
+        ...tabA.questionNotes,
+        '303': { canonicalId: 303, text: 'TabC后续笔记', updatedAt: 2000 },
+      },
+    }
+
+    const res = await saveProgress(tabC)
+    expect(res.mergedExternal).toBe(true)
+    expect(res.data?.questionNotes['101']?.text).toBe('TabA笔记')
+    expect(res.data?.questionNotes['202']?.text).toBe('并发TabB笔记')
+    expect(res.data?.questionNotes['303']?.text).toBe('TabC后续笔记')
+  })
 })
 
 describe('theme mode normalization and theme-init.js bootstrap', () => {

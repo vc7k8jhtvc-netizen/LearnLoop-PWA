@@ -127,8 +127,10 @@ export function useDebouncedNote({
         prevNoteContextRef.current = noteContextKey
       }
       setNoteDraft(nextValue)
-      lastFlushedRef.current = null
-      if (nextValue === committedNoteRef.current) {
+      const flushed = lastFlushedRef.current
+      const flushedForContext = Boolean(flushed && flushed.contextKey === noteContextKey)
+      const baseline = flushedForContext ? flushed!.value : committedNoteRef.current
+      if (nextValue === baseline) {
         if (noteTimerRef.current !== null) {
           window.clearTimeout(noteTimerRef.current)
           noteTimerRef.current = null
@@ -137,6 +139,7 @@ export function useDebouncedNote({
         setNoteDirty(false)
         return
       }
+      lastFlushedRef.current = null
       pendingNoteRef.current = {
         runId,
         questionId,

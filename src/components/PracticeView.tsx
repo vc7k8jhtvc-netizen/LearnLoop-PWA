@@ -424,11 +424,15 @@ export function PracticeView({
     onExit()
   }
 
-  function handleNoteChange(value: string, immediate = false) {
-    if (!currentQuestion) return
-    cancelAutoAdvance()
-    commitDebouncedNoteInput(value, immediate)
-  }
+  const hasCurrentQuestion = Boolean(currentQuestion)
+  const handleNoteChange = useCallback(
+    (value: string, immediate = false) => {
+      if (!hasCurrentQuestion) return
+      cancelAutoAdvance()
+      commitDebouncedNoteInput(value, immediate)
+    },
+    [hasCurrentQuestion, cancelAutoAdvance, commitDebouncedNoteInput],
+  )
 
   function handleCheckCurrentInStudyMode() {
     if (!activeRun || !currentQuestion) return
@@ -602,6 +606,17 @@ export function PracticeView({
     )
   }
 
+  const copyReviewScopeRef = useRef(copyReviewScope)
+  copyReviewScopeRef.current = copyReviewScope
+  const wrongOrSkipCountRef = useRef(wrongOrSkipCount)
+  wrongOrSkipCountRef.current = wrongOrSkipCount
+  const handleCopyWrongReview = useCallback(() => copyReviewScopeRef.current('wrong'), [])
+  const handleCopySingleReview = useCallback(() => copyReviewScopeRef.current('single'), [])
+  const handleCopyDockSettledReview = useCallback(
+    () => copyReviewScopeRef.current(wrongOrSkipCountRef.current > 0 ? 'wrong' : 'single'),
+    [],
+  )
+
   const resolvedSyncState: SyncVisualState =
     syncVisualState ?? (syncConnected ? (!isOnline ? 'offline' : 'synced') : 'disconnected')
   const syncMeta = getSyncVisualMeta(resolvedSyncState)
@@ -683,9 +698,9 @@ export function PracticeView({
       onToggleSidePane: () => setSidePanePref(!sidePaneOpen),
       onCloseSidePane: handleCloseSidePane,
       onSubmitClick: handleSubmitClick,
-      onCopyWrongReview: () => copyReviewScope('wrong'),
-      onCopySingleReview: () => copyReviewScope('single'),
-      onCopyDockSettledReview: () => copyReviewScope(wrongOrSkipCount > 0 ? 'wrong' : 'single'),
+      onCopyWrongReview: handleCopyWrongReview,
+      onCopySingleReview: handleCopySingleReview,
+      onCopyDockSettledReview: handleCopyDockSettledReview,
       onNotify,
       onToggleFlag: () => {
         if (activeRun && currentQuestion) onToggleFlag?.(activeRun.id, currentQuestion.id)
@@ -777,6 +792,9 @@ export function PracticeView({
       hasSidePaneIndicator,
       autoAdvanceOnCorrect,
       disableCharacterShortcuts,
+      handleCopyWrongReview,
+      handleCopySingleReview,
+      handleCopyDockSettledReview,
       onToggleFlag,
       onToggleStar,
       onToggleAutoAdvance,
@@ -801,13 +819,21 @@ export function PracticeView({
       onFlushNote: flushNote,
       onUpdateMistakeAnnotation,
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [originalSettledNote, noteDraft, noteDirty, saveState, prevSavedNote, flushNote, onUpdateMistakeAnnotation],
+    [
+      originalSettledNote,
+      noteDraft,
+      noteDirty,
+      saveState,
+      prevSavedNote,
+      handleNoteChange,
+      flushNote,
+      onUpdateMistakeAnnotation,
+    ],
   )
 
   if (!currentQuestion) {
     return (
-      <div className="pageWrap">
+      <main className="pageWrap">
         <div className="emptyState">
           未找到这道练习的题目数据。
           <div style={{ marginTop: 14 }}>
@@ -816,7 +842,7 @@ export function PracticeView({
             </button>
           </div>
         </div>
-      </div>
+      </main>
     )
   }
 

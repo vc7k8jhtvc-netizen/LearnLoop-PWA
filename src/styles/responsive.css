@@ -23,8 +23,10 @@
     border-color: var(--line-strong);
     background: var(--surface-hover);
   }
-  .btn:not(:disabled):not(.primary):not(.ai):not(.danger):not(.dangerGhost):not(.paperSubBtn):not(
-      .sidePaneToggleBtn
+  .btn:where(
+      :not(:disabled):not(.primary):not(.ai):not(.danger):not(.dangerGhost):not(.dangerOutline):not(.paperMainBtn):not(
+          .paperSubBtn
+        ):not(.sidePaneToggleBtn)
     ):hover {
     border-color: var(--brand-border);
     background: var(--surface-hover);
@@ -79,9 +81,16 @@
   .kpRow:not(.selected):hover {
     background: var(--surface-soft-subtle);
   }
-  .kpLectureBtn:hover {
+  .btn.kpLectureBtn:hover {
     border-color: var(--brand-border);
     background: var(--brand-soft);
+  }
+}
+
+/* Home dashboard density and long-list browsing */
+@media (min-width: 768px) and (max-width: 1100px) {
+  .heroFocusHeadline {
+    font-size: clamp(1.35rem, 2.5vw, 1.75rem);
   }
 }
 
@@ -154,11 +163,11 @@
   .pageTitle {
     font-size: clamp(1.5rem, 6.4vw, 1.75rem);
   }
-  .learningHeroCard {
-    gap: 12px;
-  }
   .heroFocus {
     border-radius: var(--radius-2xl);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 18px;
   }
   .heroOverview,
   .sectionCard,
@@ -176,58 +185,7 @@
     left: max(10px, var(--safe-left));
     border-radius: var(--radius-xl);
   }
-}
 
-/* ── Mobile Narrow Refinements ── */
-@media (max-width: 440px) {
-  /* iOS Safari auto-zooms focused form controls below 16px. Keep user zoom enabled.
-     :not() 抬高优先级以压过 .noteTextarea / .kpSortSelect 等类选择器的小字号；主观题保留 reading-scale 放大。 */
-  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
-  textarea:not(.subjectiveTextarea),
-  select:not([multiple]) {
-    font-size: var(--fs-lg);
-  }
-
-  .heroPracticeActions .btn {
-    flex: 1 1 auto;
-  }
-  .resumeCard {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 11px;
-  }
-  .resumeProgressWrap .miniTrack {
-    max-width: none;
-  }
-  .resumeActions {
-    justify-content: flex-end;
-  }
-}
-
-@media (max-width: 440px) {
-  .subjectSegBtn {
-    padding: 6px 4px;
-  }
-  .subjectSegMeta {
-    font-size: var(--fs-xs);
-  }
-  .heroFocusHeadline {
-    font-size: 1.48rem;
-  }
-  .scopeSegBtn {
-    gap: 4px;
-    font-size: var(--fs-xs);
-  }
-}
-
-/* Home dashboard density and long-list browsing */
-@media (min-width: 768px) and (max-width: 1100px) {
-  .heroFocusHeadline {
-    font-size: clamp(1.35rem, 2.5vw, 1.75rem);
-  }
-}
-
-@media (max-width: 767px) {
   /* 底栏「学习」已标明当前页：首页大标题仅保留给读屏，把首屏让给讲义列表 */
   .homePageTitle {
     position: absolute;
@@ -251,12 +209,6 @@
     margin-bottom: 18px;
   }
 
-  .heroFocus {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 18px;
-  }
-
   .heroRingCol {
     display: none;
   }
@@ -267,10 +219,6 @@
 
   .heroFocusSub {
     font-size: var(--fs-sm);
-  }
-
-  .heroOverview {
-    border-radius: var(--radius-xl);
   }
 
   .heroOverviewToggle {
@@ -342,7 +290,52 @@
   }
 }
 
+/* ── Mobile Narrow Refinements (440px Baseline) ── */
 @media (max-width: 440px) {
+  /* iOS Safari auto-zooms focused form controls below 16px. Keep user zoom enabled.
+     :not() 抬高优先级以压过 .noteTextarea / .kpSortSelect 等类选择器的小字号；主观题保留 reading-scale 放大。 */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  textarea:not(.subjectiveTextarea),
+  select:not([multiple]) {
+    font-size: var(--fs-lg);
+  }
+
+  .heroPracticeActions .btn {
+    flex: 1 1 auto;
+  }
+  .resumeCard {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 11px;
+  }
+  .resumeProgressWrap .miniTrack {
+    max-width: none;
+  }
+  .resumeActions {
+    justify-content: flex-end;
+  }
+
+  .subjectSegBtn {
+    padding: 6px 4px;
+  }
+  .subjectSegMeta {
+    font-size: var(--fs-xs);
+  }
+  .subjectSegMetaKp {
+    display: none;
+  }
+  .heroFocusHeadline {
+    font-size: 1.48rem;
+  }
+  .scopeSegBtn {
+    gap: 4px;
+    font-size: var(--fs-xs);
+  }
+  .tabCountBadge {
+    font-size: var(--fs-xs);
+    padding: 0 4px;
+  }
+
   .kpSearchRow {
     flex-wrap: wrap;
   }
@@ -419,12 +412,6 @@
   }
 }
 
-@media (max-width: 440px) {
-  .subjectSegMetaKp {
-    display: none;
-  }
-}
-
 @media (hover: hover) {
   .kpChapterToggle:hover {
     background: var(--surface-hover);
@@ -443,13 +430,6 @@
   }
   button:not(:disabled):active {
     transform: none !important;
-  }
-}
-
-@media (max-width: 440px) {
-  .tabCountBadge {
-    font-size: var(--fs-xs);
-    padding: 0 4px;
   }
 }
 
@@ -532,7 +512,11 @@
   .resumeCard,
   .extraResumeToggle,
   .pillTab:not(.active),
-  .btn:not(.primary):not(.danger):not(.ai):not(.ghost):not(.active),
+  .btn:where(
+    :not(.primary):not(.danger):not(.ai):not(.ghost):not(.active):not(.dangerOutline):not(.paperMainBtn):not(
+        .paperSubBtn
+      )
+  ),
   .toast:not(.error):not(.success) {
     background: var(--surface);
     border-color: var(--line-strong);
@@ -590,6 +574,7 @@
     --glass-fill-strong: rgba(255, 255, 255, 0.96);
     --glass-optical-base: var(--contrast-light-surface);
     --glass-optical-sheen: none;
+    --glass-optical-rim: none;
     --surface-elevated: var(--contrast-light-surface);
   }
 
@@ -602,6 +587,7 @@
     --glass-fill-strong: rgba(18, 25, 36, 0.98);
     --glass-optical-base: var(--contrast-dark-surface);
     --glass-optical-sheen: none;
+    --glass-optical-rim: none;
     --surface-elevated: var(--contrast-dark-surface);
   }
 

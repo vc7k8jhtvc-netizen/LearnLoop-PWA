@@ -8,7 +8,7 @@ import type {
   SyncableProgress,
 } from '../types'
 import { beijingDayKey } from './dateTime'
-import { isSubjectiveSettledItem, scoreQuestion } from './scoring'
+import { isSubjectiveSettledItem, resolveEffectiveSubjectiveOutcome, scoreQuestion } from './scoring'
 import { isValidBeijingTimestamp } from './progressSanitize'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -104,9 +104,11 @@ function resetValidation(stat: KnowledgePointAdaptiveStat, at: number, canonical
 }
 
 function downgradeValidationOnOmission(stat: KnowledgePointAdaptiveStat, at: number, canonicalId: number) {
+  // MAINTENANCE_INTERVALS ([1,3,7,14,30]) is shifted +1 relative to VALIDATION_INTERVALS ([3,7,14,30]).
+  // Normalize into VALIDATION_INTERVALS space before stepping back so recovery drops one real tier.
+  const baseStep = stat.lastWrongAt === undefined ? Math.max(0, stat.validationSteps - 1) : stat.validationSteps
   stat.lastWrongAt = at
-  // Step back one interval tier on next-day due recheck instead of resetting to 0.
-  stat.validationSteps = Math.max(0, stat.validationSteps - 2)
+  stat.validationSteps = Math.max(0, baseStep - 2)
   stat.validationQuestionIds = [canonicalId]
   stat.lastValidationDay = beijingDayKey(at)
   stat.intervalDays = VALIDATION_INTERVALS[stat.validationSteps - 1] ?? 1
@@ -225,11 +227,9 @@ export function buildKnowledgePointAdaptiveStats(
       if (lastSeen === undefined || run.settledAt > lastSeen) stat.lastSeenAtByQuestion[canonicalId] = run.settledAt
 
       // Subjective items are never re-scored against objective answer keys;
-      // a self/AI grade strictly below 50% resets adaptive validation stage as 'wrong'.
+      // >=60% advances validation as 'correct', 50%-59.9% steps back as 'omission', <50% resets as 'wrong'.
       const outcome: QuestionOutcome = isSubj
-        ? item.maxScore > 0 && item.earnedScore / item.maxScore < 0.5
-          ? 'wrong'
-          : item.outcome
+        ? resolveEffectiveSubjectiveOutcome(item)
         : question
           ? scoreQuestion(question, item.selected).outcome
           : item.outcome

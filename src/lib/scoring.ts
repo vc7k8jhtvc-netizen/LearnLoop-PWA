@@ -205,7 +205,10 @@ export function scoreAnswer(
     (set) => selected.length < set.length && selected.every((opt) => set.includes(opt)),
   )
   if (isOmission) {
-    const cap = maxScore > 0.5 ? maxScore - 0.5 : maxScore
+    if (maxScore <= 0.5) {
+      return { outcome: 'wrong', earnedScore: 0, maxScore, label: '错选' }
+    }
+    const cap = maxScore - 0.5
     const earned = Math.min(cap, selected.length * 0.5)
     return {
       outcome: 'omission',
@@ -232,6 +235,27 @@ export function subjectiveOutcomeFromScore(earnedScore: number, maxScore: number
   if (Math.abs(earnedScore - maxScore) <= 1e-6) return 'correct'
   if (earnedScore > 1e-6) return 'omission'
   return 'wrong'
+}
+
+/**
+ * Evaluates graded subjective items for longitudinal mastery, review bank, and adaptive
+ * scheduling without altering persisted `SettledItem.outcome` full-score semantics.
+ * >= 60% counts as passing ('correct'), < 50% counts as 'wrong', and [50%, 60%) counts as 'omission'.
+ */
+export function resolveEffectiveSubjectiveOutcome(
+  item: { outcome: QuestionOutcome; earnedScore: number; maxScore: number },
+  opts?: { passAtRatio?: number; failBelowRatio?: number },
+): QuestionOutcome {
+  if (item.outcome === 'skipped') return 'skipped'
+  const passAtRatio = opts?.passAtRatio ?? 0.6
+  const failBelowRatio = opts?.failBelowRatio ?? 0.5
+  if (item.maxScore > 0) {
+    const ratio = item.earnedScore / item.maxScore
+    if (ratio >= passAtRatio - 1e-9) return 'correct'
+    if (item.earnedScore <= 1e-6 || ratio < failBelowRatio - 1e-9) return 'wrong'
+    return 'omission'
+  }
+  return item.outcome
 }
 
 /**

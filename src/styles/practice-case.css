@@ -238,6 +238,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
   max-height: 52vh;
+  max-height: 52dvh;
   overflow-y: auto;
   padding-right: 4px;
 }

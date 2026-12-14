@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildKnowledgePointAdaptiveStats } from '../lib/adaptive'
 import { buildHistoryDiagnostics } from '../lib/historyDiagnostics'
 import { createEmptyProgress } from '../lib/merge'
 import { buildMockExamQuestions } from '../lib/mockExamBuilder'
@@ -743,5 +744,96 @@ describe('buildYearSummaries', () => {
         coveragePct: 0,
       })
     })
+  })
+
+  it('counts graded subjective answers >=60% as mastered in stats and adaptive tracking while keeping <50% wrong', () => {
+    const base = makePack()
+    const mkSubj = (id: number, kpId: number): Question => ({
+      ...makeQuestion(id, '2026', 'single_choice'),
+      type: 'short_answer',
+      options: [],
+      correctOptionIds: [],
+      maxScore: 20,
+      kpIds: [kpId],
+    })
+    const pack: SubjectPack = {
+      ...base,
+      knowledgePoints: [101, 102, 103].map((id) => ({
+        id,
+        code: `L${id}`,
+        title: `考点${id}`,
+        kind: 'section' as const,
+        group: '第一篇',
+        sourceTitle: 'test',
+        pageStart: 1,
+        pageEnd: 5,
+      })),
+      questions: [mkSubj(11, 101), mkSubj(12, 102), mkSubj(13, 103)],
+    }
+    const ts = new Date('2026-12-01T10:00:00+08:00').getTime()
+    const progress = createEmptyProgress()
+    progress.settledRuns.subj = makeSettledRun({
+      id: 'subj',
+      questionIds: [11, 12, 13],
+      settledAt: ts,
+      updatedAt: ts,
+      items: [
+        {
+          questionId: 11,
+          canonicalId: 11,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          note: '',
+          noteUpdatedAt: ts,
+          outcome: 'omission',
+          earnedScore: 12,
+          maxScore: 20,
+          gradingStatus: 'self',
+        },
+        {
+          questionId: 12,
+          canonicalId: 12,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          note: '',
+          noteUpdatedAt: ts,
+          outcome: 'omission',
+          earnedScore: 10,
+          maxScore: 20,
+          gradingStatus: 'self',
+        },
+        {
+          questionId: 13,
+          canonicalId: 13,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          note: '',
+          noteUpdatedAt: ts,
+          outcome: 'omission',
+          earnedScore: 8,
+          maxScore: 20,
+          gradingStatus: 'self',
+        },
+      ],
+    })
+
+    const subjectStats = buildSubjectStats(pack, progress, ts + 1000)
+    expect(subjectStats.get(11)?.reviewStage).toBe('mastered')
+    expect(subjectStats.get(11)?.wrongCount).toBe(0)
+    expect(subjectStats.get(12)?.reviewStage).toBe('wrong')
+    expect(subjectStats.get(12)?.omissionCount).toBe(1)
+    expect(subjectStats.get(13)?.reviewStage).toBe('wrong')
+    expect(subjectStats.get(13)?.wrongCount).toBe(1)
+
+    const kpStats = buildKnowledgePointAdaptiveStats(pack, progress, ts + 1000)
+    expect(kpStats.get(101)?.status).toBe('stable')
+    expect(kpStats.get(101)?.currentWrongCount).toBe(0)
+    expect(kpStats.get(102)?.status).toBe('weak')
+    expect(kpStats.get(102)?.currentOmissionCount).toBe(1)
+    expect(kpStats.get(103)?.status).toBe('weak')
+    expect(kpStats.get(103)?.currentWrongCount).toBe(1)
   })
 })

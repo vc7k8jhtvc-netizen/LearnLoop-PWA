@@ -898,10 +898,10 @@
 @media print {
   .historyCard,
   .summaryTile {
-    background: #ffffff !important;
-    color: #000000 !important;
-    box-shadow: none !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
+    background: var(--print-bg);
+    color: var(--print-ink);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

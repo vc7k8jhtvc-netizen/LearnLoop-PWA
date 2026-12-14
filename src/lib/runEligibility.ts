@@ -1,4 +1,4 @@
-import type { Question, RunScopeKind, SubjectPack } from '../types'
+import type { PracticeMode, Question, RunScopeKind, SubjectPack } from '../types'
 
 export interface StartRunOptions {
   title: string
@@ -7,6 +7,7 @@ export interface StartRunOptions {
   questionIds: number[]
   subjectCode?: string
   paperYear?: string
+  mode?: PracticeMode
   isFullPaper?: boolean
   shuffleQuestions?: boolean
   shuffleOptions?: boolean

@@ -92,10 +92,11 @@ export function usePracticeRunActions({
             : shuffleWithSeed(rawQuestionIds, `q:${runId}`)
           : rawQuestionIds
 
+      const resolvedMode = opts.mode ?? (opts.scopeKind === 'mock' ? 'exam' : settingsRef.current.defaultMode)
       const defaultTimerLimit =
         opts.timerLimitSec !== undefined
           ? opts.timerLimitSec
-          : settingsRef.current.defaultMode === 'exam' && (opts.isFullPaper || opts.scopeKind === 'mock')
+          : resolvedMode === 'exam' && (opts.isFullPaper || opts.scopeKind === 'mock')
             ? (pack?.examConfig?.durationSec ?? 9000)
             : undefined
 
@@ -110,7 +111,7 @@ export function usePracticeRunActions({
         ...(useShuffleQuestions ? { shuffleQuestions: true } : {}),
         ...(useShuffleOptions ? { shuffleOptions: true } : {}),
         ...(defaultTimerLimit && defaultTimerLimit > 0 ? { timerLimitSec: defaultTimerLimit } : {}),
-        mode: settingsRef.current.defaultMode,
+        mode: resolvedMode,
         questionIds,
         currentIndex: 0,
         currentIndexUpdatedAt: now,

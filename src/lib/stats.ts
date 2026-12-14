@@ -1,5 +1,5 @@
 import type { CanonicalQuestionStat, Question, SettledRun, SubjectPack, SyncableProgress } from '../types'
-import { isSubjectiveSettledItem, scoreQuestion } from './scoring'
+import { isSubjectiveSettledItem, resolveEffectiveSubjectiveOutcome, scoreQuestion } from './scoring'
 
 export const CONSOLIDATION_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000
 export const MIN_CONSOLIDATION_GAP_MS = 24 * 60 * 60 * 1000
@@ -36,7 +36,11 @@ export function buildSubjectStatsFromSortedRuns(
         continue
       }
       const canonicalId = currentQ?.canonicalId ?? item.canonicalId
-      const evaluated = isSubj ? item.outcome : currentQ ? scoreQuestion(currentQ, item.selected).outcome : item.outcome
+      const evaluated = isSubj
+        ? resolveEffectiveSubjectiveOutcome(item)
+        : currentQ
+          ? scoreQuestion(currentQ, item.selected).outcome
+          : item.outcome
 
       let stat = stats.get(canonicalId)
       if (!stat) {

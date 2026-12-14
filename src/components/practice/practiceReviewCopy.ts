@@ -67,8 +67,18 @@ export async function copyPracticeReviewScope(
         }
       : ctx.settledRun
 
-  const [{ collectPracticeReviewEntries }, { buildReviewPrompt, copyTextToClipboard, PROMPT_PRESETS }] =
-    await Promise.all([import('./practiceReviewHelper'), import('../../lib/prompt')])
+  let collectPracticeReviewEntries: typeof import('./practiceReviewHelper').collectPracticeReviewEntries
+  let buildReviewPrompt: typeof import('../../lib/prompt').buildReviewPrompt
+  let copyTextToClipboard: typeof import('../../lib/prompt').copyTextToClipboard
+  let PROMPT_PRESETS: typeof import('../../lib/prompt').PROMPT_PRESETS
+  try {
+    ;[{ collectPracticeReviewEntries }, { buildReviewPrompt, copyTextToClipboard, PROMPT_PRESETS }] = await Promise.all(
+      [import('./practiceReviewHelper'), import('../../lib/prompt')],
+    )
+  } catch {
+    ctx.onNotify('复盘模块加载失败，请联网重试或刷新页面', 'error')
+    return
+  }
 
   const { entries, scopeLabel } = collectPracticeReviewEntries({
     scope,

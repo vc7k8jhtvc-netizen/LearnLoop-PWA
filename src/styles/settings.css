@@ -446,12 +446,12 @@
   color: var(--correct);
 }
 
-.passphraseRotationPanel {
+.securityCallout.passphraseRotationPanel {
   border-color: var(--brand-border);
   background: var(--brand-soft);
 }
 
-.passphraseRotationPanel > strong {
+.securityCallout.passphraseRotationPanel > strong {
   color: var(--brand);
 }
 
@@ -547,7 +547,7 @@
   font-size: var(--fs-xs);
 }
 
-.promptTextarea {
+.noteTextarea.promptTextarea {
   min-height: 140px;
 }
 
@@ -691,7 +691,7 @@
   }
 }
 
-.dangerConfirmCheckbox {
+.checkboxRow.dangerConfirmCheckbox {
   margin-top: 10px;
   color: var(--ink);
   font-weight: 600;

@@ -400,7 +400,9 @@ export function WrongBankTab({
                     {st && (
                       <span className="bankStatText">
                         作答 {st.attemptCount} 次 · 错 {st.wrongCount}
-                        {st.omissionCount > 0 ? ` · 少选 ${st.omissionCount}` : ''}
+                        {st.omissionCount > 0
+                          ? ` · ${q.type === 'short_answer' ? '待提分' : '少选'} ${st.omissionCount}`
+                          : ''}
                       </span>
                     )}
                   </div>

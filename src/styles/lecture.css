@@ -230,13 +230,13 @@
   color: var(--muted);
 }
 
-.lectureExToggleBtn {
+.btn.ghost.lectureExToggleBtn {
   border: 1px solid var(--line-strong);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.lectureExToggleBtn.active {
+.btn.ghost.lectureExToggleBtn.active {
   border-color: var(--brand-border);
   background: var(--brand-soft);
   color: var(--brand);
@@ -592,12 +592,12 @@
   flex-wrap: wrap;
 }
 
-.lectureExampleAnsBtn {
+.btn.ghost.lectureExampleAnsBtn {
   border: 1px solid var(--line-strong);
   color: var(--ink-secondary);
 }
 
-.lectureExampleAnsBtn.active {
+.btn.ghost.lectureExampleAnsBtn.active {
   border-color: var(--brand-border);
   background: var(--brand-soft);
   color: var(--brand);

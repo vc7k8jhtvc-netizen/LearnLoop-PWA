@@ -332,6 +332,14 @@ describe('question bank and manifest integrity', () => {
     expect(comp.get(903772)?.kpIds).toEqual([628])
     expect(comp.get(903772)?.lectureRef?.page).toBe(22)
 
+    expect(tech.get(903077)?.options.find((o) => o.id === 'A')?.text).toContain('B1级')
+    expect(JSON.stringify(tech.get(903077))).not.toMatch(/Br级/)
+    for (const sub of manifest.subjects) {
+      if (!sub.lectureFile) continue
+      const lecRaw = fs.readFileSync(path.resolve(PUBLIC_DIR, sub.lectureFile.replace(/^\.\//, '')), 'utf-8')
+      expect(lecRaw, `${sub.lectureFile} should not contain 粉尘尘`).not.toMatch(/粉尘尘/)
+    }
+
     expect(fc.get(910025)?.kpIds[0]).toBe(901)
     expect(fc.get(910025)?.lectureRef?.page).toBe(6)
     expect(fc.get(910155)?.kpIds).toContain(961)
