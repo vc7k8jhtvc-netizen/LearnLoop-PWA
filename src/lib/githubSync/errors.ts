@@ -58,6 +58,7 @@ function formatDroppedSanitizeSummary(report: Omit<SanitizeReport, 'progress'>):
   if (report.droppedStarred > 0) parts.push(`收藏 ${report.droppedStarred} 条`)
   if (report.droppedDeletedIds > 0) parts.push(`删除标记 ${report.droppedDeletedIds} 条`)
   if (report.droppedRestoredIds > 0) parts.push(`恢复标记 ${report.droppedRestoredIds} 条`)
+  if (report.droppedMeta > 0) parts.push(`元数据 ${report.droppedMeta} 项`)
   return parts.join('、') || '未知异常字段'
 }
 
@@ -76,6 +77,7 @@ export class RemoteDroppedRecordsError extends GitHubSyncError {
       droppedDeletedIds: details.report.droppedDeletedIds,
       droppedRestoredIds: details.report.droppedRestoredIds,
       droppedStarred: details.report.droppedStarred,
+      droppedMeta: details.report.droppedMeta ?? 0,
     }
     const droppedTotal = countDroppedSanitizeEntries(cleanReport)
     const summary = formatDroppedSanitizeSummary(cleanReport)
@@ -182,6 +184,13 @@ export function createGitHubHttpError(
       retryable: false,
     })
   }
+  if (status === 408) {
+    return new GitHubSyncError('GitHub API 请求超时，稍后将自动重试（HTTP 408）', {
+      status,
+      retryable: true,
+      retryAfterMs,
+    })
+  }
   if (status === 409) {
     return new GitHubSyncError('远端同步冲突，请重试（HTTP 409）', {
       status,
@@ -190,6 +199,13 @@ export function createGitHubHttpError(
   }
   if (status === 429) {
     return new GitHubSyncError('GitHub API 请求过于频繁，稍后将自动重试（HTTP 429）', {
+      status,
+      retryable: true,
+      retryAfterMs,
+    })
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return new GitHubSyncError(`GitHub 服务暂时不可用，稍后将自动重试（HTTP ${status}）`, {
       status,
       retryable: true,
       retryAfterMs,

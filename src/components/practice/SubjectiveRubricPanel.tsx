@@ -251,7 +251,7 @@ export function SubjectiveRubricPanel({
       </div>
 
       {aiComment && aiComment.trim() && (
-        <div className="rubricAiCommentBox" aria-label="AI 判分评语">
+        <div className="rubricAiCommentBox" role="region" aria-label="AI 判分评语">
           <div className="rubricAiCommentHead">
             <SparklesIcon size={13} />
             <strong>AI 评语</strong>

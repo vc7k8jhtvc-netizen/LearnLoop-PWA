@@ -48,6 +48,94 @@ import type {
 const DATA_DIR = path.resolve(__dirname, '../../public/data')
 const PUBLIC_DIR = path.resolve(__dirname, '../../public')
 
+describe('parseAiGradePayload Wave 2 tolerances and error cap', () => {
+  const shortQuestions: Question[] = [
+    {
+      id: 910001,
+      canonicalId: 910001,
+      sourceKey: 'fire-case|2026|Q1',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 第1问',
+      type: 'short_answer',
+      stem: '简述防火分隔措施。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '设防火墙和甲级防火门。',
+      maxScore: 4,
+      rubric: [
+        { id: 'R1', text: '防火墙', score: 2 },
+        { id: 'r2', text: '甲级防火门', score: 2 },
+      ],
+      explanation: '依据建规设置。',
+      kpIds: [],
+    },
+    {
+      id: 910002,
+      canonicalId: 910002,
+      sourceKey: 'fire-case|2026|Q2',
+      year: '2026',
+      questionNo: 2,
+      sourceLabel: '2026年真题 第2问',
+      type: 'short_answer',
+      stem: '简述排烟口风速要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '排烟口风速不宜大于10m/s。',
+      maxScore: 2,
+      rubric: [{ id: 'R1', text: '风速限值', score: 2 }],
+      explanation: '依据烟规设置。',
+      kpIds: [],
+    },
+  ]
+
+  it('accepts comments, trailing commas, smart quotes, numeric strings, and case-insensitive trimmed rubric keys while warning on omissions', () => {
+    const raw = [
+      '说明示例模板：',
+      '```json',
+      '[{"questionId": 910001, "rubricScores": {"R1": 1}, "comment": "简述命中点与遗漏点（纯文本，<=200字）"}]',
+      '```',
+      '实际批改结果（请使用下方）：',
+      '```json',
+      '[',
+      '  // 批改第 1 题（未提供 manualScoreOverride，且遗漏 r2）',
+      '  {',
+      '    “questionId”: “910001”,',
+      '    /* 仅给出 r1（小写+空格），遗漏 r2 */',
+      '    “rubricScores”: { “ r1 ”: “0.5” },',
+      '    “comment”: “命中防火墙，遗漏防火门”,',
+      '  },',
+      '  {',
+      '    “questionId”: “910002”,',
+      '    “manualScoreOverride”: “1.5”,',
+      '    “comment”: “人工给分”,',
+      '  },',
+      ']',
+      '```',
+    ].join('\n')
+
+    const parsed = parseAiGradePayload(raw, shortQuestions)
+    expect(parsed.errors).toEqual([])
+    expect(parsed.items).toHaveLength(2)
+    expect(parsed.items[0].questionId).toBe(910001)
+    expect(parsed.items[0].rubricScores).toEqual({ R1: 0.5 })
+    expect(parsed.items[0].comment).toBe('命中防火墙，遗漏防火门')
+    expect(parsed.items[0].warnings.some((w) => w.includes('未涵盖全部评分要点') && w.includes('r2'))).toBe(true)
+    expect(parsed.items[1].questionId).toBe(910002)
+    expect(parsed.items[1].manualScoreOverride).toBe(1.5)
+    expect(parsed.warnings.some((w) => w.includes('检测到非标准 JSON 语法'))).toBe(true)
+  })
+
+  it('caps collected parse errors at 50 entries', () => {
+    const badEntries = Array.from({ length: 80 }, (_, idx) => ({
+      questionId: 999000 + idx,
+      rubric: { r1: 1 },
+    }))
+    const parsed = parseAiGradePayload(JSON.stringify(badEntries), shortQuestions)
+    expect(parsed.errors.length).toBeLessThanOrEqual(50)
+  })
+})
+
 function makeRubricQuestion(id: number, caseId = '2026-C4', maxScore = 4): Question {
   return {
     id,

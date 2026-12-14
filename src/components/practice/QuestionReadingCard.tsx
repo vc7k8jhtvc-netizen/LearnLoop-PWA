@@ -1,10 +1,8 @@
 import { lazy, memo, Suspense } from 'preact/compat'
-import { useEffect, useState } from 'preact/hooks'
 import { getQuestionMaxScore, getQuestionTypeLabel, isSubjectiveQuestion } from '../../lib/scoring'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
-  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   FastForwardIcon,
@@ -54,6 +52,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
     onToggleOption,
     onToggleExclude,
     onChangeTextAnswer,
+    onBlurTextAnswer,
     onCheckCurrentInStudyMode,
     onToggleAutoAdvance,
     onGoToIndex,
@@ -64,11 +63,6 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
   } = usePracticeContext()
   const questionsLength = questions.length
   const shuffleOptions = Boolean(run.shuffleOptions)
-  const [noticeOpen, setNoticeOpen] = useState(false)
-
-  useEffect(() => {
-    setNoticeOpen(false)
-  }, [question.id])
 
   const isSubjective = isSubjectiveQuestion(question)
   const maxScore = getQuestionMaxScore(question)
@@ -142,19 +136,13 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
               </span>
             )}
             {question.notice && (
-              <button
-                type="button"
-                className="chip warn interactive"
-                aria-expanded={noticeOpen}
-                onClick={() => {
-                  onCancelAutoAdvance()
-                  setNoticeOpen((v) => !v)
-                }}
+              <span
+                className="chip warn"
+                title={isRevealed ? question.notice.label : '核对答案或交卷后将在解析区显示详细说明'}
               >
                 <AlertTriangleIcon size={12} />
-                <span>{question.notice.label}</span>
-                <ChevronDownIcon size={12} className={noticeOpen ? 'rotated' : undefined} />
-              </button>
+                <span>{isRevealed ? question.notice.label : `${question.notice.label}（核对后看详情）`}</span>
+              </span>
             )}
           </div>
         )}
@@ -163,13 +151,6 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
       {question.type === 'indefinite_choice' && !isRevealed && (
         <div className="indefiniteRuleHint">
           不定项选择：每题 1–4 个符合题意，全对得 2 分；少选每个正确项得 0.5 分（最高 1.5 分）；错选得 0 分。
-        </div>
-      )}
-
-      {question.notice && noticeOpen && (
-        <div className="noticePanel">
-          <strong>{question.notice.label}：</strong>
-          {question.notice.detail}
         </div>
       )}
 
@@ -193,6 +174,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
             isRevealed={isRevealed}
             rubric={question.rubric}
             onChange={onChangeTextAnswer}
+            onBlur={onBlurTextAnswer}
             onRevealStudyAnswer={onCheckCurrentInStudyMode}
           />
         </Suspense>

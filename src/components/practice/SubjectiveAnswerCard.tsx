@@ -13,6 +13,7 @@ interface SubjectiveAnswerCardProps {
   isRevealed: boolean
   rubric?: readonly RubricItem[]
   onChange: (nextValue: string) => void
+  onBlur?: () => void
   onRevealStudyAnswer: () => void
 }
 
@@ -30,6 +31,7 @@ export function SubjectiveAnswerCard({
   isRevealed,
   rubric,
   onChange,
+  onBlur,
   onRevealStudyAnswer,
 }: SubjectiveAnswerCardProps) {
   const [showKeywordPreview, setShowKeywordPreview] = useState(false)
@@ -123,9 +125,11 @@ export function SubjectiveAnswerCard({
           data-subjective-answer="true"
           className="subjectiveTextarea"
           rows={5}
+          maxLength={50000}
           value={value}
           placeholder="建议按 1) 2) 3) 分点列出结论、理由及规范数值。逐题看模式下留空也可直接查看参考答案并自评。"
           onInput={(e) => onChange((e.target as HTMLTextAreaElement).value)}
+          onBlur={onBlur}
         />
       )}
 

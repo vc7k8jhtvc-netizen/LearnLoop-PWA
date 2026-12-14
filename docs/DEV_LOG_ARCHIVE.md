@@ -6,6 +6,19 @@
 
 ## 迭代记录
 
+### 2026-12-09 15:20（UTC+8） · UI 精进与断点/交互打磨（P0–P2）
+
+- **P0 断点与核心入口**：[home.css](../src/styles/home.css) 为 `768–959px` 平板端 `.scopeSegmentBar` 补齐 `top: calc(78px + var(--safe-top))` 防顶栏重叠并改为实体不透明底色；[LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 与 [KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 将移动端「出题设置」与「规范表抽背」移出折叠区直达首屏，同步更新 [helpers.ts](../e2e/helpers.ts) 与 [home-navigation.spec.ts](../e2e/home-navigation.spec.ts)。
+- **P1 工作台与信息密度**：[practice.css](../src/styles/practice.css) 收紧 `<=560px` 刷题顶栏并提升焦点 `scroll-margin-top`；[KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 为章节手风琴补齐已选徽标、错题高亮与进度条；[QuestionGridPanel.tsx](../src/components/practice/QuestionGridPanel.tsx)、[PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 与 [PracticeMobileDockAndDrawer.tsx](../src/components/practice/PracticeMobileDockAndDrawer.tsx) 新增答题卡筛选实时计数、模考未结算禁用空错题筛选及统一移动端 AI 复盘按钮样式；[table-drill.css](../src/styles/table-drill.css) 压缩窄屏抽背抽屉头部。
+- **P2 骨架屏、样式卫生与 Token 化**：[base.css](../src/styles/base.css)、[HomeView.tsx](../src/components/HomeView.tsx)、[LectureDrawer.tsx](../src/components/LectureDrawer.tsx) 与 [TableDrillDrawer.tsx](../src/components/TableDrillDrawer.tsx) 替换纯文本加载态为无障碍轻量骨架屏（零 `opacity` 动画）；[responsive.css](../src/styles/responsive.css) 合并重复 `420px` 媒体查询并清理失效规则；[tokens.css](../src/styles/tokens.css) 与各样式表收口剩余硬编码色值。
+- **守护与全量验证**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增全量 P0–P2 守卫；`format:check`、`lint`、`typecheck`、`npm test`（41 文件 / 366 用例）、`build` 及 Playwright 双端全量 E2E（Chromium 28/28 + WebKit 28/28 = 56/56，0 axe 违规）全绿。
+
+### 2026-12-09 14:03（UTC+8） · Liquid Glass 收口为悬浮界面材质
+
+- **范围收口**：科目/范围/模式切换、Hero 概览、设置吸顶导航、恢复卡与记录/题库/设置内容卡统一改为实体 `surface + line` 层级；玻璃只保留给顶栏、底栏、刷题浮栏、多选浮条、弹窗、抽屉与遮罩。
+- **去嵌套玻璃**：桌面导航、顶栏工具按钮、滑动胶囊、练习卡与选项改用实色选中态和轻阴影，内容区移除 `backdrop-filter`、玻璃填充与高光 token，减少背景透色与视觉层级竞争。
+- **守护与验证**：新增逐选择器 Liquid Glass 白名单 CSS 守护，设置页 E2E 断言 `backdrop-filter: none`；`npm test`（41 文件 / 365 用例）、build、lint、format:check 与 Chromium/WebKit 定向 theme/axe 全绿，440×956 明暗截图手检通过。
+
 ### 2026-12-09 13:07（UTC+8） · iPhone 17 Pro Max 移动端复盘与信息密度修正
 
 - **复盘动线**：移动端切题自动将成绩报告收起为紧凑摘要，题卡定位到 sticky 顶栏下方并把焦点移到题号；修正“还差…达到…”及格线文案与“错题/未答 AI 复盘”语义。

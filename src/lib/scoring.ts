@@ -443,3 +443,25 @@ export function splitStemDirections(text: string): StemSegment[] {
   }
   return segments
 }
+
+const REFERENCE_ANSWER_PREFIX_RE = /^(?:【参考答案】|参考答案[:：])\s*/
+const EXPLANATION_CONTINUATION_PREFIX_RE =
+  /^[\s\n]*(?:【(?:参考)?解析】|(?:参考)?解析[:：]|规范依据(?:与拓展解析)?[:：])\s*/
+
+/**
+ * Removes duplicated reference-answer text at the start of a subjective question's
+ * explanation so UI panels, prompts, and Markdown exports avoid printing it twice.
+ */
+export function stripDuplicateReferenceAnswer(referenceAnswer: string | undefined, explanation: string): string {
+  const rawExpl = explanation.replace(/\r\n/g, '\n').trim()
+  const ref = (referenceAnswer ?? '').replace(/\r\n/g, '\n').trim()
+  if (!rawExpl || !ref) return rawExpl
+  const normalizedExpl = rawExpl.replace(REFERENCE_ANSWER_PREFIX_RE, '')
+  if (normalizedExpl === ref || normalizedExpl.replace(/\s+/g, '') === ref.replace(/\s+/g, '')) {
+    return ''
+  }
+  if (normalizedExpl.startsWith(ref)) {
+    return normalizedExpl.slice(ref.length).replace(EXPLANATION_CONTINUATION_PREFIX_RE, '').trim()
+  }
+  return rawExpl
+}

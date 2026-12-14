@@ -1340,16 +1340,16 @@ describe('mergeProgress', () => {
     )
   })
 
-  it('sanitizes and deterministically caps starredTables up to 500 entries', () => {
+  it('sanitizes and deterministically caps starredTables up to 5000 entries', () => {
     const rawTables: Record<string, unknown> = {
       '': { tableId: '', starred: true, updatedAt: 10 },
       badKeyMismatch: { tableId: 'other', starred: true, updatedAt: 10 },
       ' padded ': { tableId: ' padded ', starred: true, updatedAt: 10 },
       ['x'.repeat(161)]: { tableId: 'x'.repeat(161), starred: true, updatedAt: 10 },
     }
-    for (let i = 0; i < 505; i++) {
-      const id = `fire_technical:kp_${String(i).padStart(3, '0')}:t0`
-      rawTables[id] = { tableId: id, starred: i % 2 === 0, updatedAt: i === 504 ? 2000 : 1000 + i }
+    for (let i = 0; i < 5005; i++) {
+      const id = `fire_technical:kp_${String(i).padStart(4, '0')}:t0`
+      rawTables[id] = { tableId: id, starred: i % 2 === 0, updatedAt: i === 5004 ? 10_000 : 1000 + i }
     }
     const raw = {
       ...createEmptyProgress(),
@@ -1359,12 +1359,31 @@ describe('mergeProgress', () => {
     const report = sanitizeProgressWithReport(raw)
     expect(report.droppedStarred).toBe(4 + 5)
     const kept = report.progress.starredTables ?? {}
-    expect(Object.keys(kept)).toHaveLength(500)
-    // Oldest entries (updatedAt 1000..1004, keys kp_000..kp_004) are dropped deterministically
-    expect(kept['fire_technical:kp_000:t0']).toBeUndefined()
-    expect(kept['fire_technical:kp_004:t0']).toBeUndefined()
-    expect(kept['fire_technical:kp_005:t0']?.updatedAt).toBe(1005)
-    expect(kept['fire_technical:kp_504:t0']?.updatedAt).toBe(2000)
+    expect(Object.keys(kept)).toHaveLength(5000)
+    // Oldest entries (updatedAt 1000..1004, keys kp_0000..kp_0004) are dropped deterministically
+    expect(kept['fire_technical:kp_0000:t0']).toBeUndefined()
+    expect(kept['fire_technical:kp_0004:t0']).toBeUndefined()
+    expect(kept['fire_technical:kp_0005:t0']?.updatedAt).toBe(1005)
+    expect(kept['fire_technical:kp_5004:t0']?.updatedAt).toBe(10_000)
+  })
+
+  it('counts malformed appliedCloudClears and promptTemplate entries in droppedMeta', () => {
+    const raw = {
+      ...createEmptyProgress(),
+      appliedCloudClears: {
+        'valid-clear': true,
+        '': true,
+        badValue: false,
+      },
+      promptTemplate: {
+        text: 123,
+        updatedAt: -5,
+      },
+    }
+    const report = sanitizeProgressWithReport(raw)
+    expect(report.droppedMeta).toBe(3)
+    expect(report.progress.appliedCloudClears).toEqual({ 'valid-clear': true })
+    expect(report.progress.promptTemplate).toBeUndefined()
   })
 
   it('merges starredTables commutatively via LWW with true tie-break, backup restore, and clear cutoffs', () => {

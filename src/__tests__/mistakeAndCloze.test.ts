@@ -446,4 +446,20 @@ describe('countMaskableTableCellsInMarkdown', () => {
     ].join('\n')
     expect(countMaskableTableCellsInMarkdown(numericTable)).toBe(2)
   })
+
+  it('avoids masking alphanumeric model prefixes and hyphenated standard-code years', () => {
+    const dnSegs = splitMaskableTableCell('管径不小于DN100且≥13m')
+    expect(dnSegs.filter((s) => s.masked).map((s) => s.text)).toEqual(['≥13m'])
+
+    const concreteSegs = splitMaskableTableCell('混凝土强度C30或B1级')
+    expect(concreteSegs.some((s) => s.masked)).toBe(false)
+
+    const standardSegs = splitMaskableTableCell('执行GB 50016-2014耐火3.00h')
+    expect(standardSegs.filter((s) => s.masked).map((s) => s.text)).toEqual(['3.00h'])
+
+    const md = ['| 管径与材料 | 规范标准与耐火极限 |', '| --- | --- |', '| DN100、C30 | GB 50016-2014（3.00h） |'].join(
+      '\n',
+    )
+    expect(countMaskableTableCellsInMarkdown(md)).toBe(1)
+  })
 })

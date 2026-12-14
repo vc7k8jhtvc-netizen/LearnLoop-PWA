@@ -46,7 +46,6 @@ import {
   scrollPracticePaneToTop,
   scrollPracticeQuestionIntoView,
   useIsDesktop,
-  useSidePaneOverlayEscape,
   useSoftKeyboardOpen,
 } from './practice/usePracticeOverlays'
 import '../styles/shared-content.css'
@@ -335,27 +334,27 @@ export function PracticeView({
     lectureOpen
 
   const handleCloseSidePane = useCallback(() => setSidePanePref(false), [])
-  useSidePaneOverlayEscape({
-    active: isSidePaneOverlay,
-    blocked: hasHigherModalOpen,
-    onClose: handleCloseSidePane,
-  })
+
+  const prevCaseIdRef = useRef<string | undefined>(activeCaseMaterial?.id)
 
   // Cancel pending auto-advance and keep the new question in view. In settled mobile review,
   // collapse the long report first so question navigation does not bounce back to the overview.
   useEffect(() => {
     cancelAutoAdvance()
+    const currentCaseId = activeCaseMaterial?.id
+    const sameMobileCase = !isDesktop && Boolean(currentCaseId) && prevCaseIdRef.current === currentCaseId
+    prevCaseIdRef.current = currentCaseId
     const frame = requestAnimationFrame(() => {
-      if (isSettled && !isDesktop && settledOverviewCollapsed) {
+      if ((isSettled && !isDesktop && settledOverviewCollapsed) || (!isSettled && sameMobileCase)) {
         const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard') ?? null
         scrollPracticeQuestionIntoView(readingPaneRef.current, questionEl)
-        questionEl?.focus({ preventScroll: true })
+        if (isSettled) questionEl?.focus({ preventScroll: true })
         return
       }
       scrollPracticePaneToTop(readingPaneRef.current)
     })
     return () => cancelAnimationFrame(frame)
-  }, [currentQuestion?.id, cancelAutoAdvance, isDesktop, isSettled, settledOverviewCollapsed])
+  }, [currentQuestion?.id, activeCaseMaterial?.id, cancelAutoAdvance, isDesktop, isSettled, settledOverviewCollapsed])
 
   useEffect(() => {
     return () => {
@@ -721,6 +720,7 @@ export function PracticeView({
         cancelAutoAdvance()
         commitDebouncedTextInput(value)
       },
+      onBlurTextAnswer: flushTextAnswer,
       onUpdateSubjectiveGrade: (update) => {
         onUpdateSubjectiveGrade?.(run.id, currentQuestion.id, update, isSettled)
       },

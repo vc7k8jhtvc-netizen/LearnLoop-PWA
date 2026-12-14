@@ -9,7 +9,10 @@ interface SwStatusBadgeProps {
 
 export function SwStatusBadge({ swStatus }: SwStatusBadgeProps) {
   if (swStatus.state === 'registered') {
-    return <span className="statusPill connected">{swStatus.dataDeferred ? '按需离线缓存' : '题库与讲义已缓存'}</span>
+    if (swStatus.dataDeferred) {
+      return <span className="statusPill">按需离线缓存</span>
+    }
+    return <span className="statusPill connected">题库与讲义已缓存</span>
   }
   if (swStatus.state === 'preparing') return <span className="statusPill">正在缓存题库与讲义</span>
   if (swStatus.state === 'update_available') return <span className="statusPill connected">发现新版本</span>
@@ -91,6 +94,7 @@ export function MediaCacheControls({
 }: MediaCacheControlsProps) {
   const [mediaCaching, setMediaCaching] = useState(false)
   const [dataCaching, setDataCaching] = useState(false)
+  const [fullOfflineCaching, setFullOfflineCaching] = useState(false)
   const [mediaStatus, setMediaStatus] = useState<MediaCacheStatus | null>(null)
 
   useEffect(() => {
@@ -132,22 +136,50 @@ export function MediaCacheControls({
 
   async function handlePrecacheMedia() {
     setMediaCaching(true)
-    const status = await requestMediaPrecache()
-    if (status) setMediaStatus(status)
-    setMediaCaching(false)
-    if (!status || status.cached < status.total) {
-      onNotify('部分题图尚未缓存，请联网重试', 'error')
+    try {
+      const status = await requestMediaPrecache()
+      if (status) setMediaStatus(status)
+      if (!status || status.cached < status.total) {
+        onNotify('部分题图尚未缓存，请联网重试', 'error')
+      }
+    } finally {
+      setMediaCaching(false)
     }
   }
 
   async function handlePrecacheData() {
     setDataCaching(true)
-    const ok = await requestOfflineDataPrecache()
-    setDataCaching(false)
-    onNotify(ok ? '已缓存全部科目题库与离线讲义' : '全量题库缓存未完成，请联网重试', ok ? 'success' : 'error')
+    try {
+      const ok = await requestOfflineDataPrecache()
+      onNotify(ok ? '已缓存全部科目题库与离线讲义' : '全量题库缓存未完成，请联网重试', ok ? 'success' : 'error')
+    } finally {
+      setDataCaching(false)
+    }
+  }
+
+  async function handlePrepareAllOffline() {
+    setFullOfflineCaching(true)
+    try {
+      const dataOk = dataDeferred ? await requestOfflineDataPrecache() : true
+      const status = await requestMediaPrecache()
+      if (status) setMediaStatus(status)
+      const mediaOk = status !== null && status.cached >= status.total
+      if (dataOk && mediaOk) {
+        onNotify('已完成全部题库、讲义与题图离线缓存', 'success')
+      } else if (!dataOk && !mediaOk) {
+        onNotify('全量离线缓存未完成，请保持联网并重试', 'error')
+      } else if (!dataOk) {
+        onNotify('题图已缓存，但部分题库或讲义未缓存完成，请联网重试', 'error')
+      } else {
+        onNotify('题库与讲义已缓存，部分题图尚未完成，请联网重试', 'error')
+      }
+    } finally {
+      setFullOfflineCaching(false)
+    }
   }
 
   const mediaBusy = mediaCaching || mediaStatus?.caching
+  const anyBusy = fullOfflineCaching || dataCaching || mediaBusy
   const allMediaCached = mediaStatus !== null && mediaStatus.cached === mediaStatus.total
 
   return (
@@ -155,14 +187,25 @@ export function MediaCacheControls({
       <span className="sectionSub" role="status">
         {mediaStatus ? `离线题图 ${mediaStatus.cached}/${mediaStatus.total}` : '离线题图状态暂不可用'}
       </span>
+      {(dataDeferred || !allMediaCached) && (
+        <button
+          type="button"
+          className="btn sm primary"
+          disabled={anyBusy || !isOnline}
+          onClick={handlePrepareAllOffline}
+        >
+          <DownloadIcon size={14} />
+          <span>{fullOfflineCaching ? '正在准备全量离线…' : '一键准备全量离线'}</span>
+        </button>
+      )}
       {dataDeferred && (
-        <button type="button" className="btn sm soft" disabled={dataCaching || !isOnline} onClick={handlePrecacheData}>
+        <button type="button" className="btn sm soft" disabled={anyBusy || !isOnline} onClick={handlePrecacheData}>
           <DownloadIcon size={14} />
           <span>{dataCaching ? '正在缓存全科题库…' : '缓存全部题库与讲义'}</span>
         </button>
       )}
       {!allMediaCached && (
-        <button type="button" className="btn sm soft" disabled={mediaBusy || !isOnline} onClick={handlePrecacheMedia}>
+        <button type="button" className="btn sm soft" disabled={anyBusy || !isOnline} onClick={handlePrecacheMedia}>
           <DownloadIcon size={14} />
           <span>{mediaBusy ? '正在缓存题图…' : '缓存全部题图供离线查看'}</span>
         </button>

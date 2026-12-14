@@ -1,8 +1,9 @@
 import { getPrimaryKnowledgePointId } from './adaptive'
+import { formatBeijingDateTime } from './dateTime'
 import { buildCanonicalMistakeAnnotations, formatMistakeAnnotation } from './mistakeAnnotations'
-import { formatCorrectAnswer, getQuestionTypeLabel } from './scoring'
+import { formatCorrectAnswer, getQuestionTypeLabel, stripDuplicateReferenceAnswer } from './scoring'
 import { buildSubjectStats } from './stats'
-import type { KnowledgePoint, ManifestSubject, Question, SubjectPack, SyncableProgress } from '../types'
+import type { CaseMaterial, KnowledgePoint, ManifestSubject, Question, SubjectPack, SyncableProgress } from '../types'
 
 export type HandbookScope = 'notes' | 'wrong_and_notes'
 
@@ -13,10 +14,12 @@ export interface HandbookExportResult {
   subjectCount: number
 }
 
-function formatBeijingDateTime(ms: number): string {
-  const d = new Date(ms + 8 * 3600 * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+function sanitizeUserMarkdown(raw: string): string {
+  return raw
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/!\[([^\]]*)\]\(([^)\s]*)\)/g, '\\![$1]($2)')
+    .replace(/\[([^\]]+)\]\(\s*(?:javascript|data|vbscript):[^)]*\)/gi, '[$1](#blocked-link)')
 }
 
 function formatKpHeading(kp: KnowledgePoint | null): string {
@@ -56,6 +59,7 @@ export function buildNotesMarkdownHandbook(opts: {
     const stats = buildSubjectStats(pack, progress, nowMs)
     const kpById = new Map(pack.knowledgePoints.map((kp) => [kp.id, kp]))
     const kpOrder = new Map(pack.knowledgePoints.map((kp, idx) => [kp.id, idx]))
+    const caseById = new Map<string, CaseMaterial>((pack.caseMaterials ?? []).map((cm) => [cm.id, cm]))
     const groupOrder = new Map<string, number>()
     for (const kp of pack.knowledgePoints) {
       const label = kp.group || '其他专题'
@@ -198,6 +202,7 @@ export function buildNotesMarkdownHandbook(opts: {
     picked.sort((a, b) => a.groupOrder - b.groupOrder || a.order - b.order || a.q.id - b.q.id)
 
     const lines: string[] = [`## ${pack.subject.name}（共 ${picked.length} 题）`, '']
+    const emittedCaseIds = new Set<string>()
     let currentGroup = ''
     let currentKpHeading = ''
 
@@ -215,6 +220,17 @@ export function buildNotesMarkdownHandbook(opts: {
       if (kpHeading !== currentKpHeading) {
         currentKpHeading = kpHeading
         lines.push(`#### ${kpHeading}`, '')
+      }
+
+      const cid = item.q.caseId
+      if (cid && !emittedCaseIds.has(cid)) {
+        const mat = caseById.get(cid)
+        if (mat) {
+          emittedCaseIds.add(cid)
+          const imgNote =
+            mat.imageAltTexts && mat.imageAltTexts.length > 0 ? `\n\n> 附带图示：${mat.imageAltTexts.join('；')}` : ''
+          lines.push(`##### 案例背景｜${mat.year}年 ${mat.title}`, '', `${mat.content}${imgNote}`, '')
+        }
       }
 
       const typeLabel = getQuestionTypeLabel(item.q.type)
@@ -245,33 +261,41 @@ export function buildNotesMarkdownHandbook(opts: {
         )
       }
 
-      const escapeHtmlAngle = (s: string) => s.replace(/</g, '&lt;').replace(/>/g, '&gt;')
       if (item.firstNote) {
-        const quoted = escapeHtmlAngle(item.firstNote)
+        const quoted = sanitizeUserMarkdown(item.firstNote)
           .split(/\r?\n/)
           .map((l) => `  > ${l}`)
           .join('\n')
         lines.push(`- **首次提交笔记（只读）**：\n${quoted}`)
       }
       if (item.reviewNote) {
-        const quoted = escapeHtmlAngle(item.reviewNote)
+        const quoted = sanitizeUserMarkdown(item.reviewNote)
           .split(/\r?\n/)
           .map((l) => `  > ${l}`)
           .join('\n')
         lines.push(`- **复盘补记**：\n${quoted}`)
       }
       if (item.mistakeAnnotationText) {
-        const formatted = escapeHtmlAngle(item.mistakeAnnotationText)
-          .split(/\r?\n/)
-          .map((l, idx) => (idx === 0 ? l : `  ${l}`))
-          .join('\n')
-        lines.push(`- **错因标注**：${formatted}`)
+        const cleanAnnotation = sanitizeUserMarkdown(item.mistakeAnnotationText)
+        if (cleanAnnotation.includes('\n')) {
+          const quoted = cleanAnnotation
+            .split(/\r?\n/)
+            .map((l) => `  > ${l}`)
+            .join('\n')
+          lines.push(`- **错因标注**：\n${quoted}`)
+        } else {
+          lines.push(`- **错因标注**：${cleanAnnotation}`)
+        }
       }
       if (item.q.notice) {
         lines.push(`- **⚠️ ${item.q.notice.label}**：${item.q.notice.detail}`)
       }
-      if (item.q.explanation.trim()) {
-        lines.push('', `**参考解析**：${item.q.explanation.trim()}`)
+      const cleanExplanation =
+        item.q.type === 'short_answer'
+          ? stripDuplicateReferenceAnswer(item.q.referenceAnswer, item.q.explanation)
+          : item.q.explanation.trim()
+      if (cleanExplanation) {
+        lines.push('', `**参考解析**：${cleanExplanation}`)
       }
       lines.push('', '---', '')
     }

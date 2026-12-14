@@ -1,7 +1,12 @@
 import { lazy, Suspense } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import type { SubjectiveGradeUpdate } from '../../hooks/useProgressActions'
-import { formatCorrectAnswer, isSubjectiveQuestion, normalizeOptionIds } from '../../lib/scoring'
+import {
+  formatCorrectAnswer,
+  isSubjectiveQuestion,
+  normalizeOptionIds,
+  stripDuplicateReferenceAnswer,
+} from '../../lib/scoring'
 import { formatDisplayedAnswerIds, formatDisplayedCorrectAnswer, type DisplayedOption } from '../../lib/shuffle'
 import type {
   CanonicalQuestionStat,
@@ -239,6 +244,13 @@ export function ResultExplanationPanel({
       )}
 
       <div className="explanationBody">
+        {currentQuestion.notice && (
+          <div className="noticePanel">
+            <strong>{currentQuestion.notice.label}：</strong>
+            {currentQuestion.notice.detail}
+          </div>
+        )}
+
         {isSubjective && currentQuestion.referenceAnswer?.trim() && (
           <div className="referenceAnswerBlock">
             <div className="explanationHeading">参考答案</div>
@@ -246,18 +258,23 @@ export function ResultExplanationPanel({
           </div>
         )}
 
-        {(!isSubjective ||
-          currentQuestion.explanation.trim() ||
-          (currentQuestion.explanationImagePaths?.length ?? 0) > 0) && (
-          <>
-            <div className="explanationHeading">{isSubjective ? '规范依据与拓展解析' : '参考解析'}</div>
-            <ExplanationText
-              text={currentQuestion.explanation.trim() || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
-              imagePaths={currentQuestion.explanationImagePaths}
-              imageAltTexts={currentQuestion.explanationImageAltTexts}
-            />
-          </>
-        )}
+        {(() => {
+          const cleanExplanation = isSubjective
+            ? stripDuplicateReferenceAnswer(currentQuestion.referenceAnswer, currentQuestion.explanation)
+            : currentQuestion.explanation.trim()
+          const hasExplImages = (currentQuestion.explanationImagePaths?.length ?? 0) > 0
+          if (isSubjective && !cleanExplanation && !hasExplImages) return null
+          return (
+            <>
+              <div className="explanationHeading">{isSubjective ? '规范依据与拓展解析' : '参考解析'}</div>
+              <ExplanationText
+                text={cleanExplanation || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
+                imagePaths={currentQuestion.explanationImagePaths}
+                imageAltTexts={currentQuestion.explanationImageAltTexts}
+              />
+            </>
+          )
+        })()}
 
         {linkedKps.length > 0 && (
           <>

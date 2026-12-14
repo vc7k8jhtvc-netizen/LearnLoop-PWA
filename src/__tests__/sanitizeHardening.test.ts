@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { applyChangeTextAnswer, applyDraftPatch } from '../hooks/progress/activeRunMutations'
 import { isSafeDataImagePath } from '../lib/dataContract.mjs'
 import { promotePostClearLocalRecords } from '../lib/githubSync/postClearPromote'
 import { createEmptyProgress, restoreProgressFromBackup } from '../lib/merge'
-import { validateActiveRun, validateSettledRun } from '../lib/sanitize/validateRuns'
+import { MAX_TEXT_ANSWER_LEN, validateActiveRun, validateSettledRun } from '../lib/sanitize/validateRuns'
+import { DEFAULT_LOCAL_SETTINGS, sanitizeSettingsForStorage } from '../lib/storageSettings'
 import type { QuestionNoteRecord, SyncableProgress } from '../types'
 
 type Raw = Record<string, unknown>
@@ -376,5 +378,50 @@ describe('promotePostClearLocalRecords hardening', () => {
     })
     expect(promoted.starredQuestions?.s?.updatedAt).toBe(9501)
     expect(promoted.questionNotes).toEqual(local.questionNotes)
+  })
+
+  it('clamps textAnswer to MAX_TEXT_ANSWER_LEN in applyChangeTextAnswer and applyDraftPatch', () => {
+    const empty = createEmptyProgress()
+    const baseRun = {
+      id: 'subj-clamp',
+      subjectCode: 'fire_case',
+      title: '主观 clamped',
+      subtitle: '共 1 题',
+      scopeKind: 'annual' as const,
+      mode: 'study' as const,
+      questionIds: [910001],
+      currentIndex: 0,
+      drafts: {},
+      createdAt: 1000,
+      updatedAt: 1000,
+    }
+    const p = { ...empty, activeRuns: { [baseRun.id]: baseRun } }
+    const hugeText = '字'.repeat(MAX_TEXT_ANSWER_LEN + 250)
+
+    const changed = applyChangeTextAnswer(p, baseRun.id, 910001, hugeText, 2000)
+    expect(changed.activeRuns[baseRun.id].drafts[910001].textAnswer).toHaveLength(MAX_TEXT_ANSWER_LEN)
+
+    const patched = applyDraftPatch(p, {}, baseRun.id, 910001, { textAnswer: hugeText }, 3000)
+    expect(patched.activeRuns[baseRun.id].drafts[910001].textAnswer).toHaveLength(MAX_TEXT_ANSWER_LEN)
+  })
+
+  it('persists valid lastSubjectCode strings and ignores non-string values in sanitizeSettingsForStorage', () => {
+    const valid = sanitizeSettingsForStorage({
+      ...DEFAULT_LOCAL_SETTINGS,
+      lastSubjectCode: '  fire_case  ',
+    })
+    expect(valid.lastSubjectCode).toBe('fire_case')
+
+    const blank = sanitizeSettingsForStorage({
+      ...DEFAULT_LOCAL_SETTINGS,
+      lastSubjectCode: '   ',
+    })
+    expect(blank.lastSubjectCode).toBeUndefined()
+
+    const invalidType = sanitizeSettingsForStorage({
+      ...DEFAULT_LOCAL_SETTINGS,
+      lastSubjectCode: 123 as unknown as string,
+    })
+    expect(invalidType.lastSubjectCode).toBeUndefined()
   })
 })

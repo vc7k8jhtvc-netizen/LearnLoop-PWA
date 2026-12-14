@@ -42,6 +42,7 @@ interface Props {
   stats: Map<number, CanonicalQuestionStat>
   statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>
   onToggleStar?: (canonicalId: number) => void
+  onEnsureAllSubjectsLoaded?: () => void
   onStartRun: (opts: {
     subjectCode?: string
     title: string
@@ -73,6 +74,7 @@ export function FullTextSearchTab({
   stats,
   statsBySubject,
   onToggleStar,
+  onEnsureAllSubjectsLoaded,
   onStartRun,
   onOpenLecture,
   onCopyQuestionsForReview,
@@ -118,7 +120,19 @@ export function FullTextSearchTab({
     return outer
   }, [loadedCrossPacks])
 
-  const canCrossSearch = loadedCrossPacks.length > 1
+  const canCrossSearch = subjects.length > 1 || loadedCrossPacks.length > 1
+
+  useEffect(() => {
+    if (crossSubject && canCrossSearch && loadedCrossPacks.length < subjects.length) {
+      onEnsureAllSubjectsLoaded?.()
+    }
+  }, [crossSubject, canCrossSearch, loadedCrossPacks.length, subjects.length, onEnsureAllSubjectsLoaded])
+
+  const crossSubjectLabel = useMemo(() => {
+    if (subjects.length >= 3) return `全科联查（${subjects.length}科）`
+    if (subjects.length === 2) return `两科联查（${subjects.map((s) => s.shortName).join('+')}）`
+    return `全科联查（${loadedCrossPacks.length}科）`
+  }, [subjects, loadedCrossPacks.length])
   const lectureQuestionsBySubject = useMemo(() => {
     const subjects = new Map<string, Map<number, number[]>>()
     for (const subjectPack of loadedCrossPacks) {
@@ -437,6 +451,7 @@ export function FullTextSearchTab({
         canSearchLectures={canSearchLectures}
         canCrossSearch={canCrossSearch}
         crossSubjectCount={loadedCrossPacks.length}
+        crossSubjectLabel={crossSubjectLabel}
         hasCaseMaterials={hasCaseMaterials}
         availableQuestionTypes={availableQuestionTypes}
         hasLoadedTargetLectures={hasLoadedTargetLectures}

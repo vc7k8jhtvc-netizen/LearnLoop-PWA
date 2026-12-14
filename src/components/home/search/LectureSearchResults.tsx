@@ -74,7 +74,7 @@ export function LectureSearchResults({
   if (searchTokens.length === 0) {
     return (
       <div className="emptyState" style={{ marginTop: 14 }}>
-        输入规范参数或系统关键词（如「防火间距 12」「高位消防水箱」「稳压泵」），可离线速查 207 讲 2026 精讲正文与 611
+        输入规范参数或系统关键词（如「防火间距 12」「高位消防水箱」「稳压泵」），可离线速查 269 讲 2026 精讲正文与 890
         张规范表格，并一键跳至对应页码。
       </div>
     )

@@ -206,6 +206,7 @@ export function App() {
     initError,
     packErrors,
     loadSingleSubject,
+    ensureAllSubjectsLoaded,
     handleRetryBootstrap,
     handleRetrySubject,
   } = useSubjectPacks({
@@ -213,6 +214,32 @@ export function App() {
     setCurrentSubjectCode,
     notify,
   })
+
+  const userSelectedSubjectRef = useRef(false)
+  const restoredLastSubjectRef = useRef(false)
+
+  useEffect(() => {
+    if (!hydrated || restoredLastSubjectRef.current || userSelectedSubjectRef.current) return
+    const saved = settings.lastSubjectCode
+    if (!saved) return
+    if (subjects.length > 0 && !subjects.some((s) => s.code === saved)) {
+      restoredLastSubjectRef.current = true
+      return
+    }
+    restoredLastSubjectRef.current = true
+    if (saved !== currentSubjectCodeRef.current) {
+      setCurrentSubjectCode(saved)
+    }
+  }, [hydrated, settings.lastSubjectCode, subjects])
+
+  const handleSelectSubject = useCallback(
+    (code: string) => {
+      userSelectedSubjectRef.current = true
+      setCurrentSubjectCode(code)
+      void commitSettings((prev) => (prev.lastSubjectCode === code ? prev : { ...prev, lastSubjectCode: code }))
+    },
+    [commitSettings],
+  )
 
   const handleApplyResolvedTheme = useCallback(
     (nextTheme: ResolvedTheme) => {
@@ -470,6 +497,7 @@ export function App() {
         subject={subjects.find((s) => s.code === lectureReq.subjectCode)}
         pack={packs[lectureReq.subjectCode] ?? null}
         stats={statsBySubject[lectureReq.subjectCode]}
+        inPractice={route.view === 'practice'}
         onClose={() => setLectureReq(null)}
         onStartKpPractice={handleStartLectureKpPractice}
         onStartQuestionPractice={handleStartLectureQuestionPractice}
@@ -579,6 +607,7 @@ export function App() {
             </div>
           </div>
         </main>
+        {plaintextMigrationDialogNode}
         {toastNode}
       </>
     )
@@ -629,12 +658,13 @@ export function App() {
           <HomeView
             subjects={subjects}
             currentSubjectCode={currentSubjectCode}
-            onSelectSubject={setCurrentSubjectCode}
+            onSelectSubject={handleSelectSubject}
             pack={currentPack}
             packs={packs}
             loadingPack={loadingManifest || Boolean(loadingSubjects[currentSubjectCode])}
             packError={packErrors[currentSubjectCode] ?? null}
             onRetryLoadPacks={() => handleRetrySubject(currentSubjectCode)}
+            onEnsureAllSubjectsLoaded={ensureAllSubjectsLoaded}
             progress={progress}
             stats={currentStats}
             statsBySubject={statsBySubject}

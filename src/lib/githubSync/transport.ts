@@ -238,10 +238,11 @@ export function validateSyncConfig(
   }
   encodeBranchRefPath(settings.githubBranch)
   normalizeGitHubPath(settings.githubPath)
-  if (!credentials.githubToken.trim()) {
+  const trimmedToken = credentials.githubToken.trim()
+  if (!trimmedToken) {
     throw new GitHubSyncError('请先在设置中填写 GitHub Fine-grained Token', { retryable: false })
   }
-  if (!/^[\x21-\x7e]+$/.test(credentials.githubToken)) {
+  if (!/^[\x21-\x7e]+$/.test(trimmedToken)) {
     throw new GitHubSyncError('GitHub Token 包含空格、换行或其他非法字符，请重新粘贴', {
       retryable: false,
     })

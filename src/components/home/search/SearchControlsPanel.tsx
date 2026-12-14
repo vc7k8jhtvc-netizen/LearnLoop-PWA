@@ -26,6 +26,7 @@ interface Props {
   canSearchLectures: boolean
   canCrossSearch: boolean
   crossSubjectCount?: number
+  crossSubjectLabel?: string
   hasCaseMaterials?: boolean
   availableQuestionTypes?: ReadonlySet<string>
   hasLoadedTargetLectures: boolean
@@ -68,6 +69,7 @@ export function SearchControlsPanel({
   canSearchLectures,
   canCrossSearch,
   crossSubjectCount = 2,
+  crossSubjectLabel,
   hasCaseMaterials = false,
   availableQuestionTypes,
   hasLoadedTargetLectures,
@@ -171,7 +173,8 @@ export function SearchControlsPanel({
                 className={crossSubject ? 'active' : ''}
                 onClick={() => onChangeCrossSubject(true)}
               >
-                {crossSubjectCount >= 3 ? `全科联查（${crossSubjectCount}科）` : '两科联查（实务+综合）'}
+                {crossSubjectLabel ||
+                  (crossSubjectCount >= 3 ? `全科联查（${crossSubjectCount}科）` : '两科联查（实务+综合）')}
               </button>
             </div>
           )}

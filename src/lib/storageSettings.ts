@@ -55,6 +55,10 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
     starredTableIds.push(trimmed)
     if (starredTableIds.length >= 500) break
   }
+  const lastSubjectCode =
+    typeof obj.lastSubjectCode === 'string' && /^[a-z0-9_-]{1,64}$/i.test(obj.lastSubjectCode.trim())
+      ? obj.lastSubjectCode.trim()
+      : undefined
   return {
     githubOwner:
       typeof obj.githubOwner === 'string' && obj.githubOwner.trim()
@@ -77,6 +81,7 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
     defaultMode,
     theme,
     ...(fontScale ? { fontScale } : {}),
+    ...(lastSubjectCode ? { lastSubjectCode } : {}),
     ...(typeof obj.lastSyncedAt === 'number' && Number.isFinite(obj.lastSyncedAt)
       ? { lastSyncedAt: obj.lastSyncedAt }
       : {}),

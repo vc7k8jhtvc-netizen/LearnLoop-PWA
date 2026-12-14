@@ -513,6 +513,9 @@ export class MiniElement extends MiniNode {
   oncontextmenu: unknown = null
   ondblclick: unknown = null
   onwheel: unknown = null
+  onerror: unknown = null
+  onload: unknown = null
+  onscroll: unknown = null
 
   readonly style: MiniStyle
   readonly dataset: Record<string, string | undefined>
@@ -961,7 +964,12 @@ export function installMiniDom(): MiniDomHandle {
     history: historyObj,
     innerWidth: 390,
     innerHeight: 844,
-    visualViewport: { scale: 1 },
+    visualViewport: {
+      scale: 1,
+      height: 844,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
     selectedText: '',
     getSelection: () => ({
       toString: () => String(windowObj.selectedText ?? ''),

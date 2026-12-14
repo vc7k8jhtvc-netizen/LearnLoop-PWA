@@ -359,4 +359,140 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(clearedExport.markdown).not.toContain('旧复盘')
     expect(clearedExport.questionCount).toBe(0)
   })
+
+  it('deduplicates case background headers, sanitizes dangerous HTML/links, formats multi-line mistakes as blockquotes, and strips repeated referenceAnswer', () => {
+    const casePack: SubjectPack = {
+      ...pack,
+      caseMaterials: [
+        {
+          id: 'case-1',
+          year: '2026',
+          caseNo: 1,
+          kind: 'subjective',
+          title: '高层公共建筑综合案例',
+          content: '建筑高度 54m，耐火等级一级。',
+        },
+      ],
+      questions: [
+        {
+          id: 1,
+          canonicalId: 1,
+          sourceKey: 'fire_technical:2026:case1',
+          year: '2026',
+          questionNo: 1,
+          sourceLabel: '2026年真题 案例一第1问',
+          type: 'short_answer',
+          caseId: 'case-1',
+          stem: '简述安全出口数量要求。',
+          options: [],
+          correctOptionIds: [],
+          referenceAnswer: '每个防火分区不少于2个安全出口。',
+          maxScore: 5,
+          rubric: [{ id: 'r1', text: '2个安全出口', score: 5 }],
+          explanation: '参考答案：每个防火分区不少于2个安全出口。\n详细依据建规 5.5.8。',
+          kpIds: [1],
+        },
+        {
+          id: 2,
+          canonicalId: 2,
+          sourceKey: 'fire_technical:2026:case2',
+          year: '2026',
+          questionNo: 2,
+          sourceLabel: '2026年真题 案例一第2问',
+          type: 'short_answer',
+          caseId: 'case-1',
+          stem: '简述疏散楼梯间形式。',
+          options: [],
+          correctOptionIds: [],
+          referenceAnswer: '应采用防烟楼梯间。',
+          maxScore: 5,
+          rubric: [{ id: 'r1', text: '防烟楼梯间', score: 5 }],
+          explanation: '一类高层公共建筑应采用防烟楼梯间。',
+          kpIds: [1],
+        },
+      ],
+    }
+
+    const p = createEmptyProgress()
+    p.questionNotes['1'] = {
+      canonicalId: 1,
+      text: '<script>alert(1)</script> ![bad](https://evil.example/a.png) [点我](javascript:alert(1)) [坏链](data:text/html,hi)',
+      updatedAt: 5000,
+    }
+    p.settledRuns.case_run = {
+      id: 'case_run',
+      subjectCode: 'fire_technical',
+      title: '2026案例',
+      subtitle: '案例分析',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [1, 2],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '设 2 个安全出口',
+          outcome: 'correct',
+          earnedScore: 5,
+          maxScore: 5,
+          note: '',
+          noteUpdatedAt: 0,
+          mistakeAnnotation: {
+            reasons: ['careless_reading'],
+            note: '第一行错因\n第二行补充',
+            updatedAt: 5100,
+          },
+        },
+        {
+          questionId: 2,
+          canonicalId: 2,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '防烟楼梯间',
+          outcome: 'correct',
+          earnedScore: 5,
+          maxScore: 5,
+          note: '',
+          noteUpdatedAt: 0,
+          mistakeAnnotation: {
+            reasons: ['concept_unclear'],
+            note: '单行标注内容',
+            updatedAt: 5200,
+          },
+        },
+      ],
+      totalScore: 10,
+      maxScore: 10,
+      correctCount: 2,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 4000,
+      settledAt: 5000,
+      updatedAt: 5200,
+    }
+
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: casePack },
+      progress: p,
+      scope: 'wrong_and_notes',
+      nowMs: 6000,
+    })
+
+    expect(exported.markdown.match(/##### 案例背景｜/g)).toHaveLength(1)
+    expect(exported.markdown).toContain('建筑高度 54m，耐火等级一级。')
+    expect(exported.markdown).not.toContain('<script>')
+    expect(exported.markdown).toContain('\\![bad](https://evil.example/a.png)')
+    expect(exported.markdown).not.toContain('(javascript:')
+    expect(exported.markdown).not.toContain('(data:')
+    expect(exported.markdown).toContain('(#blocked-link)')
+    expect(exported.markdown).toContain('  > 审题失误；第一行错因\n  > 第二行补充')
+    expect(exported.markdown).toContain('- **错因标注**：概念未掌握；单行标注内容')
+    expect(exported.markdown.match(/每个防火分区不少于2个安全出口。/g)).toHaveLength(1)
+  })
 })

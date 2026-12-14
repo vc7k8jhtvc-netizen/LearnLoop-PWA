@@ -13,6 +13,22 @@ import { ClearRecordsDialog } from './ClearRecordsDialog'
 import { HistoryArchiveSection } from './HistoryArchiveSection'
 import { MediaCacheControls, SwStatusBadge, SwStatusCallouts } from './SwMediaCacheSection'
 
+export function isNonStandaloneIosSafari(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  const platform = navigator.platform || ''
+  const maxTouchPoints = navigator.maxTouchPoints || 0
+  const isIos = /iPad|iPhone|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)
+  if (!isIos) return false
+  const nav = navigator as Navigator & { standalone?: boolean }
+  const standalone =
+    nav.standalone === true ||
+    (typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches)
+  return !standalone
+}
+
 interface Props {
   progress: SyncableProgress
   subjects: ManifestSubject[]
@@ -171,6 +187,14 @@ export function LocalBackupCacheCard({
       <p className="sectionSub">所有做题记录默认保存在浏览器离线数据库中，随时可导出或无损合并。</p>
 
       <SwStatusCallouts swStatus={swStatus} onRetrySw={onRetrySw} onApplySwUpdate={onApplySwUpdate} />
+
+      {isNonStandaloneIosSafari() && (
+        <div className="securityCallout" role="note">
+          <strong>iOS Safari 存储提醒：</strong>
+          当前处于普通浏览器标签页模式；若连续 7 天未访问本页，Safari 可能自动清理本地缓存与进度。建议通过「分享 →
+          添加到主屏幕」安装，并定期导出备份或开启云同步。
+        </div>
+      )}
 
       <div className="dataStatsRow">
         <div className="dataStatChip">

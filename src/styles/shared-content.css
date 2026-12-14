@@ -434,6 +434,25 @@ textarea.noteTextarea:focus {
   cursor: default;
 }
 
+.offlineImageFallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--line-strong);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+.offlineImageFallbackText {
+  flex: 1 1 200px;
+}
+
 @media (hover: hover) {
   .qActionBtn:hover {
     background: var(--surface-soft);

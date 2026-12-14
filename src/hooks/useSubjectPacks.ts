@@ -25,6 +25,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
   const [retryNonce, setRetryNonce] = useState(0)
 
   const swTriggeredRef = useRef(false)
+  const nextTokenRef = useRef(0)
   const loadTokenRef = useRef<Record<string, number>>({})
   const packsRef = useRef(packs)
   packsRef.current = packs
@@ -40,7 +41,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
       if (existing) return existing
       if (loadingSubjectsRef.current[subject.code]) return null
 
-      const token = (loadTokenRef.current[subject.code] ?? 0) + 1
+      const token = ++nextTokenRef.current
       loadTokenRef.current[subject.code] = token
       loadingSubjectsRef.current = { ...loadingSubjectsRef.current, [subject.code]: true }
       setLoadingSubjects(loadingSubjectsRef.current)
@@ -263,6 +264,14 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
     [subjects, handleRetryBootstrap, loadSingleSubject],
   )
 
+  const ensureAllSubjectsLoaded = useCallback(() => {
+    for (const sub of subjects) {
+      if (!packsRef.current[sub.code] && !loadingSubjectsRef.current[sub.code]) {
+        void loadSingleSubject(sub, { silentError: true })
+      }
+    }
+  }, [subjects, loadSingleSubject])
+
   return {
     subjects,
     packs,
@@ -272,6 +281,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
     initError,
     packErrors,
     loadSingleSubject,
+    ensureAllSubjectsLoaded,
     handleRetryBootstrap,
     handleRetrySubject,
   }

@@ -247,13 +247,17 @@ export function usePracticeTimer({
   }, [hasLimit])
 
   const remainingMs = hasLimit ? Math.max(0, limitMs - elapsedMs) : 0
+  const overtimeMs = hasLimit ? Math.max(0, elapsedMs - limitMs) : 0
+  const isOvertime = hasLimit && overtimeMs > 0
   const isCountdown = hasLimit && displayMode === 'countdown'
-  const isWarning = isCountdown && remainingMs <= 10 * 60_000
+  const isWarning = isCountdown && (isOvertime || remainingMs <= 10 * 60_000)
   const hidden = displayMode === 'hidden'
   const displayText = hidden
     ? '计时隐藏'
     : isCountdown
-      ? `余 ${formatDurationClock(remainingMs)}`
+      ? isOvertime
+        ? `超时 +${formatDurationClock(overtimeMs)}`
+        : `余 ${formatDurationClock(remainingMs)}`
       : formatDurationClock(elapsedMs)
 
   return {

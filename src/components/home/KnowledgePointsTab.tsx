@@ -209,6 +209,30 @@ export function KnowledgePointsTab({
     return Array.from(groups, ([key, chapters]) => ({ key, label: key, chapters }))
   }, [chapterGroups])
 
+  const chapterSummaries = useMemo(() => {
+    const map = new Map<string, { totalCount: number; unseenCount: number; wrongCount: number }>()
+    for (const group of chapterGroups) {
+      const groupKpIds = new Set(group.items.map((kp) => kp.id))
+      const seenCanonicals = new Set<number>()
+      let totalCount = 0
+      let unseenCount = 0
+      let wrongCount = 0
+      for (const q of eligibleQuestions) {
+        if (seenCanonicals.has(q.canonicalId) || !q.kpIds.some((id) => groupKpIds.has(id))) continue
+        seenCanonicals.add(q.canonicalId)
+        totalCount += 1
+        const st = stats.get(q.canonicalId)
+        if (!st || st.attemptCount === 0) {
+          unseenCount += 1
+        } else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') {
+          wrongCount += 1
+        }
+      }
+      map.set(group.key, { totalCount, unseenCount, wrongCount })
+    }
+    return map
+  }, [chapterGroups, eligibleQuestions, stats])
+
   const effectiveOpenChapterKey = openChapterKey === undefined ? (chapterGroups[0]?.key ?? null) : openChapterKey
   const visibleFilteredKps = filteredKps.slice(0, filteredVisibleCount)
 
@@ -245,14 +269,29 @@ export function KnowledgePointsTab({
     })
   }
 
-  function startSelectedKps() {
+  function startSelectedKps(maxCount?: number) {
     if (selectedKpQuestions.length === 0) return
+    let chosen = selectedKpQuestions
+    if (typeof maxCount === 'number' && maxCount > 0 && selectedKpQuestions.length > maxCount) {
+      chosen = [...selectedKpQuestions]
+        .sort((a, b) => {
+          const sa = stats.get(a.canonicalId)
+          const sb = stats.get(b.canonicalId)
+          const pa =
+            sa?.latestOutcome === 'wrong' || sa?.latestOutcome === 'omission' ? 0 : !sa || sa.attemptCount === 0 ? 1 : 2
+          const pb =
+            sb?.latestOutcome === 'wrong' || sb?.latestOutcome === 'omission' ? 0 : !sb || sb.attemptCount === 0 ? 1 : 2
+          return pa - pb || a.id - b.id
+        })
+        .slice(0, maxCount)
+    }
     const filterSuffix = kpFilter === 'unseen' ? '（未做）' : kpFilter === 'wrong' ? '（错题）' : ''
+    const capSuffix = chosen.length < selectedKpQuestions.length ? ` · 精练 ${chosen.length} 题` : ''
     onStartRun({
-      title: `讲义多讲专项（已选 ${selectedKpIds.length} 项）${filterSuffix}`,
-      subtitle: `${pack.subject.shortName} · 共 ${selectedKpQuestions.length} 题`,
+      title: `讲义多讲专项（已选 ${selectedKpIds.length} 项）${filterSuffix}${capSuffix}`,
+      subtitle: `${pack.subject.shortName} · 共 ${chosen.length} 题`,
       scopeKind: 'kp',
-      questionIds: selectedKpQuestions.map((q) => q.id),
+      questionIds: chosen.map((q) => q.id),
     })
     setSelectedKpIds([])
   }
@@ -489,18 +528,10 @@ export function KnowledgePointsTab({
               </h3>
               {part.chapters.map((group, chapterIndex) => {
                 const isOpen = effectiveOpenChapterKey === group.key
-                const groupQuestionCount = group.items.reduce(
-                  (total, kp) => total + (kpSummaries.get(kp.id)?.totalCount ?? 0),
-                  0,
-                )
-                const groupUnseenCount = group.items.reduce(
-                  (total, kp) => total + (kpSummaries.get(kp.id)?.unseenCount ?? 0),
-                  0,
-                )
-                const groupWrongCount = group.items.reduce(
-                  (total, kp) => total + (kpSummaries.get(kp.id)?.wrongCount ?? 0),
-                  0,
-                )
+                const chSummary = chapterSummaries.get(group.key)
+                const groupQuestionCount = chSummary?.totalCount ?? 0
+                const groupUnseenCount = chSummary?.unseenCount ?? 0
+                const groupWrongCount = chSummary?.wrongCount ?? 0
                 const groupSelectedCount = group.items.reduce(
                   (total, kp) => total + (selectedKpIds.includes(kp.id) ? 1 : 0),
                   0,
@@ -577,11 +608,21 @@ export function KnowledgePointsTab({
             <button type="button" className="btn sm ghost" onClick={() => setSelectedKpIds([])}>
               清空
             </button>
+            {selectedKpQuestions.length > 15 && (
+              <button type="button" className="btn sm soft" onClick={() => startSelectedKps(15)}>
+                精练 15 题
+              </button>
+            )}
+            {selectedKpQuestions.length > 30 && (
+              <button type="button" className="btn sm soft" onClick={() => startSelectedKps(30)}>
+                精练 30 题
+              </button>
+            )}
             <button
               type="button"
               className="btn sm primary"
               disabled={selectedKpQuestions.length === 0}
-              onClick={startSelectedKps}
+              onClick={() => startSelectedKps()}
             >
               <span>合并开练</span>
               <ChevronRightIcon size={14} />

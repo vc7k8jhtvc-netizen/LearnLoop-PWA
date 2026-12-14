@@ -4,6 +4,7 @@ import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
 import type { CaseMaterial } from '../../types'
 import { BookOpenIcon, ChevronDownIcon, XIcon } from '../Icons'
 import { ImageLightbox } from '../ImageLightbox'
+import { OfflineSafeImage } from '../OfflineSafeImage'
 import '../../styles/practice-case.css'
 
 interface CaseMaterialPaneProps {
@@ -39,15 +40,14 @@ function CaseMaterialContent({
             const alt = material.imageAltTexts?.[idx] || `${material.title} 附图 ${idx + 1}`
             return (
               <figure key={src} className="caseMaterialFigure">
-                <button
-                  type="button"
-                  className="caseMaterialImgBtn"
-                  aria-label={`放大查看：${alt}`}
-                  onClick={(e) => onZoomImage(src, alt, e.currentTarget)}
-                >
-                  <img src={src} alt={alt} className="caseMaterialImg" loading="lazy" />
-                  <span className="caseMaterialZoomHint">点击放大</span>
-                </button>
+                <OfflineSafeImage
+                  src={src}
+                  alt={alt}
+                  buttonClassName="caseMaterialImgBtn"
+                  imgClassName="caseMaterialImg"
+                  onZoom={onZoomImage}
+                  buttonChildren={<span className="caseMaterialZoomHint">点击放大</span>}
+                />
                 <figcaption className="caseMaterialCaption">{alt}</figcaption>
               </figure>
             )
@@ -71,6 +71,9 @@ export function CaseMaterialPane({
   onDrawerOpenChange,
 }: CaseMaterialPaneProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+  const drawerBodyRef = useRef<HTMLDivElement | null>(null)
+  const paneScrollMapRef = useRef<Map<string, number>>(new Map())
+  const drawerScrollMapRef = useRef<Map<string, number>>(new Map())
   const prevCaseIdRef = useRef<string>(material.id)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [expandedInline, setExpandedInline] = useState(false)
@@ -84,16 +87,31 @@ export function CaseMaterialPane({
   const drawerCloseBtnRef = useRef<HTMLButtonElement | null>(null)
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
 
-  // Reset scroll position ONLY when switching to a different caseId; preserve scrollTop within the same case
+  // Preserve scrollTop per caseId while restoring stored position when switching cases
   useEffect(() => {
+    const el = scrollContainerRef.current
     if (prevCaseIdRef.current !== material.id) {
       prevCaseIdRef.current = material.id
-      if (scrollContainerRef.current) {
-        scrollContainerRef.current.scrollTop = 0
-      }
       setExpandedInline(false)
+      if (el) {
+        el.scrollTop = paneScrollMapRef.current.get(material.id) ?? 0
+      }
     }
-  }, [material.id])
+    if (!el) return
+    const handleScroll = () => paneScrollMapRef.current.set(material.id, el.scrollTop)
+    el.addEventListener('scroll', handleScroll, { passive: true })
+    return () => el.removeEventListener('scroll', handleScroll)
+  }, [material.id, isDesktop])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    const el = drawerBodyRef.current
+    if (!el) return
+    el.scrollTop = drawerScrollMapRef.current.get(material.id) ?? 0
+    const handleScroll = () => drawerScrollMapRef.current.set(material.id, el.scrollTop)
+    el.addEventListener('scroll', handleScroll, { passive: true })
+    return () => el.removeEventListener('scroll', handleScroll)
+  }, [drawerOpen, material.id])
 
   useEffect(() => {
     if (isDesktop && drawerOpen) {
@@ -243,7 +261,7 @@ export function CaseMaterialPane({
                 <XIcon size={16} />
               </button>
             </header>
-            <div className="caseDrawerBody" tabIndex={0} aria-label="案例背景正文">
+            <div ref={drawerBodyRef} className="caseDrawerBody" tabIndex={0} role="region" aria-label="案例背景正文">
               <CaseMaterialContent material={material} onZoomImage={handleOpenZoom} />
             </div>
           </section>

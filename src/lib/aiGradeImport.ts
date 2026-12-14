@@ -3,6 +3,8 @@ import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from './sco
 
 const MAX_INPUT_CHARS = 200_000
 const MAX_COMMENT_CODEPOINTS = 1000
+const MAX_IMPORT_ERRORS = 50
+const SCHEMA_PLACEHOLDER_COMMENT = '简述命中点与遗漏点（纯文本，<=200字）'
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 export interface ParsedAiGradeItem {
@@ -49,11 +51,120 @@ function safeJsonParse(raw: string): unknown {
   })
 }
 
+/** Strips single-line // comments, /* block comments * /, and trailing commas outside string literals. */
+function stripCommentsAndTrailingCommas(text: string): string {
+  const out: string[] = []
+  let inString = false
+  let escaped = false
+  const n = text.length
+
+  for (let i = 0; i < n; i++) {
+    const ch = text[i]
+    if (inString) {
+      out.push(ch)
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out.push(ch)
+      continue
+    }
+    if (ch === '/' && i + 1 < n && text[i + 1] === '/') {
+      i += 2
+      while (i < n && text[i] !== '\n' && text[i] !== '\r') i++
+      if (i < n) out.push(text[i])
+      continue
+    }
+    if (ch === '/' && i + 1 < n && text[i + 1] === '*') {
+      i += 2
+      while (i + 1 < n && !(text[i] === '*' && text[i + 1] === '/')) i++
+      i += 1
+      continue
+    }
+    if (ch === ',') {
+      let j = i + 1
+      let nextNonWs = ''
+      while (j < n) {
+        const c = text[j]
+        if (c === ' ' || c === '\t' || c === '\r' || c === '\n') {
+          j++
+          continue
+        }
+        if (c === '/' && j + 1 < n && text[j + 1] === '/') {
+          j += 2
+          while (j < n && text[j] !== '\n' && text[j] !== '\r') j++
+          continue
+        }
+        if (c === '/' && j + 1 < n && text[j + 1] === '*') {
+          j += 2
+          while (j + 1 < n && !(text[j] === '*' && text[j + 1] === '/')) j++
+          j += 2
+          continue
+        }
+        nextNonWs = c
+        break
+      }
+      if (nextNonWs === '}' || nextNonWs === ']') {
+        continue
+      }
+    }
+    out.push(ch)
+  }
+  return out.join('')
+}
+
+function tryParseJsonCandidate(cand: string): { obj: unknown; repaired: boolean } | null {
+  try {
+    return { obj: safeJsonParse(cand), repaired: false }
+  } catch {
+    // Fallback 1: comments + trailing commas with ASCII quotes intact
+    try {
+      return { obj: safeJsonParse(stripCommentsAndTrailingCommas(cand)), repaired: true }
+    } catch {
+      // Fallback 2: smart quotes normalized + comments + trailing commas
+      try {
+        const normalizedQuotes = cand.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")
+        return { obj: safeJsonParse(stripCommentsAndTrailingCommas(normalizedQuotes)), repaired: true }
+      } catch {
+        return null
+      }
+    }
+  }
+}
+
+function parsePositiveIntId(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isInteger(raw) && raw > 0 ? raw : null
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed)
+      return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+    }
+  }
+  return null
+}
+
+function parseNumericField(raw: unknown): { ok: true; value: number } | { ok: false } {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? { ok: true, value: raw } : { ok: false }
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return { ok: false }
+    const num = Number(trimmed)
+    return Number.isFinite(num) ? { ok: true, value: num } : { ok: false }
+  }
+  return { ok: false }
+}
+
 /**
- * Extracts JSON text from pasted AI output:
- * 1. Direct JSON object/array
- * 2. Markdown ```json ... ``` or ``` ... ``` fenced blocks (prefers block containing "grades")
- * 3. Balanced top-level `{ ... }` or `[ ... ]` scanner respecting string escapes
+ * Extracts JSON text from pasted AI output, preferring the last valid non-template
+ * fenced or balanced JSON block containing "grades".
  */
 export function extractJsonCandidates(input: string): string[] {
   const trimmed = input.trim()
@@ -68,12 +179,13 @@ export function extractJsonCandidates(input: string): string[] {
     }
   }
 
-  // Prefer fenced blocks containing JSON
+  // Prefer fenced blocks containing JSON; check later blocks first so copied templates don't shadow AI replies
   const fenceRe = /```(?:json|JSON)?\s*\n([\s\S]*?)```/g
   const fenced: string[] = []
   for (const m of trimmed.matchAll(fenceRe)) {
     if (m[1]) fenced.push(m[1].trim())
   }
+  fenced.reverse()
   fenced.sort((a, b) => Number(b.includes('grades')) - Number(a.includes('grades')))
   for (const f of fenced) push(f)
 
@@ -81,9 +193,9 @@ export function extractJsonCandidates(input: string): string[] {
     push(trimmed)
   }
 
-  // Single-pass O(n) stack scanner for embedded JSON inside prose
+  // Single-pass O(n) stack scanner for embedded JSON inside prose (reversed for last block preference)
   const balanced: string[] = []
-  const MAX_BALANCED_CANDIDATES = 32
+  const MAX_BALANCED_CANDIDATES = 64
   const stack: Array<{ close: '}' | ']'; start: number }> = []
   let inString = false
   let escaped = false
@@ -107,13 +219,14 @@ export function extractJsonCandidates(input: string): string[] {
           balanced.push(trimmed.slice(top.start, i + 1))
         } else if (c === '}' && stack.length <= 2) {
           const slice = trimmed.slice(top.start, i + 1)
-          if (slice.includes('"grades"')) balanced.push(slice)
+          if (slice.includes('"grades"') || slice.includes('“grades”')) balanced.push(slice)
         }
       } else {
         stack.length = 0
       }
     }
   }
+  balanced.reverse()
   balanced.sort((a, b) => Number(b.includes('grades')) - Number(a.includes('grades')) || b.length - a.length)
   for (const b of balanced) push(b)
 
@@ -123,7 +236,46 @@ export function extractJsonCandidates(input: string): string[] {
 function parseRubricHitState(raw: unknown): RubricHitState | null {
   if (raw === 0 || raw === 0.5 || raw === 1) return raw
   if (typeof raw === 'boolean') return raw ? 1 : 0
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (trimmed === '0') return 0
+    if (trimmed === '0.5') return 0.5
+    if (trimmed === '1') return 1
+  }
   return null
+}
+
+function isStructuredGradePayload(obj: unknown): boolean {
+  return (
+    Array.isArray(obj) ||
+    (isPlainRecord(obj) && (Array.isArray(obj.grades) || parsePositiveIntId(obj.questionId) !== null))
+  )
+}
+
+function extractRawEntries(obj: unknown): unknown[] | null {
+  if (Array.isArray(obj)) return obj
+  if (isPlainRecord(obj) && Array.isArray(obj.grades)) return obj.grades
+  if (isPlainRecord(obj) && parsePositiveIntId(obj.questionId) !== null) return [obj]
+  return null
+}
+
+function isTemplatePlaceholderPayload(entries: unknown[]): boolean {
+  return (
+    entries.length > 0 &&
+    entries.every(
+      (e) => isPlainRecord(e) && typeof e.comment === 'string' && e.comment.trim() === SCHEMA_PLACEHOLDER_COMMENT,
+    )
+  )
+}
+
+function countMatchedSubjectiveIds(entries: unknown[], subjById: Map<number, Question>): number {
+  let hits = 0
+  for (const entry of entries) {
+    if (!isPlainRecord(entry)) continue
+    const qid = parsePositiveIntId(entry.questionId)
+    if (qid !== null && subjById.has(qid)) hits += 1
+  }
+  return hits
 }
 
 /**
@@ -142,24 +294,45 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
     }
   }
 
+  const subjById = new Map<number, Question>()
+  for (const q of allowedQuestions) {
+    if (q.type === 'short_answer') subjById.set(q.id, q)
+  }
+  const allById = new Map<number, Question>(allowedQuestions.map((q) => [q.id, q]))
+
   const candidates = extractJsonCandidates(rawInput)
   let parsed: unknown = null
+  let parsedRepaired = false
   let foundValidJson = false
+  let fallbackParsed: { obj: unknown; repaired: boolean; matchedCount: number; isTemplate: boolean } | null = null
+
   for (const cand of candidates) {
-    try {
-      const obj = safeJsonParse(cand)
-      if (
-        Array.isArray(obj) ||
-        (isPlainRecord(obj) && (Array.isArray(obj.grades) || typeof obj.questionId === 'number'))
-      ) {
-        parsed = obj
-        foundValidJson = true
-        break
-      }
-    } catch {
-      // Try next candidate
+    const res = tryParseJsonCandidate(cand)
+    if (!res || !isStructuredGradePayload(res.obj)) continue
+    const rawList = extractRawEntries(res.obj) ?? []
+    const isTemplate = isTemplatePlaceholderPayload(rawList)
+    const matchedCount = countMatchedSubjectiveIds(rawList, subjById)
+    if (!isTemplate && (matchedCount > 0 || rawList.length === 0 || subjById.size === 0)) {
+      parsed = res.obj
+      parsedRepaired = res.repaired
+      foundValidJson = true
+      break
+    }
+    if (
+      !fallbackParsed ||
+      (!isTemplate && fallbackParsed.isTemplate) ||
+      (isTemplate === fallbackParsed.isTemplate && matchedCount > fallbackParsed.matchedCount)
+    ) {
+      fallbackParsed = { obj: res.obj, repaired: res.repaired, matchedCount, isTemplate }
     }
   }
+
+  if (!foundValidJson && fallbackParsed) {
+    parsed = fallbackParsed.obj
+    parsedRepaired = fallbackParsed.repaired
+    foundValidJson = true
+  }
+
   if (!foundValidJson) {
     return {
       items: [],
@@ -168,14 +341,8 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
     }
   }
 
-  let rawEntries: unknown[]
-  if (Array.isArray(parsed)) {
-    rawEntries = parsed
-  } else if (isPlainRecord(parsed) && Array.isArray(parsed.grades)) {
-    rawEntries = parsed.grades
-  } else if (isPlainRecord(parsed) && typeof parsed.questionId === 'number') {
-    rawEntries = [parsed]
-  } else {
+  const rawEntries = extractRawEntries(parsed)
+  if (!rawEntries) {
     return { items: [], errors: ['JSON 缺少 grades 数组。'], warnings: [] }
   }
 
@@ -183,15 +350,11 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
     return { items: [], errors: ['grades 数组为空，没有可回填的评分记录。'], warnings: [] }
   }
 
-  const subjById = new Map<number, Question>()
-  for (const q of allowedQuestions) {
-    if (q.type === 'short_answer') subjById.set(q.id, q)
-  }
-  const allById = new Map<number, Question>(allowedQuestions.map((q) => [q.id, q]))
-
   const items: ParsedAiGradeItem[] = []
   const errors: string[] = []
-  const globalWarnings: string[] = []
+  const globalWarnings: string[] = parsedRepaired
+    ? ['检测到非标准 JSON 语法（如尾部逗号、注释或智能引号），已自动容错清洗并解析。']
+    : []
   const seenIds = new Set<number>()
 
   for (let idx = 0; idx < rawEntries.length; idx++) {
@@ -200,9 +363,9 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
       errors.push(`第 ${idx + 1} 条评分不是对象，已拒绝。`)
       continue
     }
-    const qid = entry.questionId
-    if (typeof qid !== 'number' || !Number.isInteger(qid) || qid <= 0) {
-      errors.push(`第 ${idx + 1} 条缺少合法的整数 questionId。`)
+    const qid = parsePositiveIntId(entry.questionId)
+    if (qid === null) {
+      errors.push(`第 ${idx + 1} 条缺少合法的正整数 questionId。`)
       continue
     }
     if (seenIds.has(qid)) {
@@ -226,6 +389,11 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
     const maxScore = getQuestionMaxScore(subjQ)
     const rubric = subjQ.rubric ?? []
     const validRubricIds = new Set(rubric.map((r) => r.id))
+    const lowerRubricMap = new Map<string, string>()
+    for (const r of rubric) {
+      const norm = r.id.trim().toLowerCase()
+      if (!lowerRubricMap.has(norm)) lowerRubricMap.set(norm, r.id)
+    }
     const rubricScores: Record<string, RubricHitState> = Object.create(null) as Record<string, RubricHitState>
 
     if (entry.rubricScores !== undefined) {
@@ -236,7 +404,8 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
       let badState = false
       for (const [rk, rv] of Object.entries(entry.rubricScores)) {
         if (FORBIDDEN_KEYS.has(rk)) continue
-        if (!validRubricIds.has(rk)) {
+        const resolvedRk = validRubricIds.has(rk) ? rk : lowerRubricMap.get(rk.trim().toLowerCase())
+        if (!resolvedRk) {
           itemWarnings.push(`忽略不存在的评分要点 ${rk}`)
           continue
         }
@@ -246,27 +415,29 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
           badState = true
           break
         }
-        rubricScores[rk] = state
+        rubricScores[resolvedRk] = state
       }
       if (badState) continue
     }
 
     let manualScoreOverride: number | undefined
     if (entry.manualScoreOverride !== undefined && entry.manualScoreOverride !== null) {
-      if (typeof entry.manualScoreOverride !== 'number' || !Number.isFinite(entry.manualScoreOverride)) {
+      const parsedOverride = parseNumericField(entry.manualScoreOverride)
+      if (!parsedOverride.ok) {
         errors.push(`题目 ${qid} 的 manualScoreOverride 必须为数字。`)
         continue
       }
-      if (entry.manualScoreOverride < 0 || entry.manualScoreOverride > maxScore + 1e-6) {
-        errors.push(`题目 ${qid} 的手动覆盖分 ${entry.manualScoreOverride} 超出 [0, ${maxScore}] 范围。`)
+      const rawOverride = parsedOverride.value
+      if (rawOverride < 0 || rawOverride > maxScore + 1e-6) {
+        errors.push(`题目 ${qid} 的手动覆盖分 ${rawOverride} 超出 [0, ${maxScore}] 范围。`)
         continue
       }
-      if (!isHalfStep(entry.manualScoreOverride)) {
-        const snapped = Math.min(maxScore, Math.max(0, roundToHalf(entry.manualScoreOverride)))
-        itemWarnings.push(`覆盖分 ${entry.manualScoreOverride} 已按 0.5 步长四舍五入为 ${snapped}`)
+      if (!isHalfStep(rawOverride)) {
+        const snapped = Math.min(maxScore, Math.max(0, roundToHalf(rawOverride)))
+        itemWarnings.push(`覆盖分 ${rawOverride} 已按 0.5 步长四舍五入为 ${snapped}`)
         manualScoreOverride = snapped
       } else {
-        manualScoreOverride = roundToHalf(entry.manualScoreOverride)
+        manualScoreOverride = roundToHalf(rawOverride)
       }
     }
 
@@ -283,6 +454,15 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
       continue
     }
 
+    if (
+      rubric.length > 0 &&
+      Object.keys(cleanRubricScores).length < rubric.length &&
+      manualScoreOverride === undefined
+    ) {
+      const missingIds = rubric.filter((r) => !(r.id in cleanRubricScores)).map((r) => r.id)
+      itemWarnings.push(`未涵盖全部评分要点（缺少 ${missingIds.join('、')}，未填项按 0 分计）`)
+    }
+
     const scored = scoreSubjectiveQuestion({
       rubric,
       maxScore,
@@ -292,17 +472,10 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
     })
 
     // Check optional AI-declared score / totalScore consistency
-    const declaredScore =
-      typeof entry.totalScore === 'number'
-        ? entry.totalScore
-        : typeof entry.score === 'number'
-          ? entry.score
-          : undefined
-    if (
-      declaredScore !== undefined &&
-      Number.isFinite(declaredScore) &&
-      Math.abs(declaredScore - scored.earnedScore) > 1e-6
-    ) {
+    const totalScoreParsed = parseNumericField(entry.totalScore)
+    const scoreParsed = parseNumericField(entry.score)
+    const declaredScore = totalScoreParsed.ok ? totalScoreParsed.value : scoreParsed.ok ? scoreParsed.value : undefined
+    if (declaredScore !== undefined && Math.abs(declaredScore - scored.earnedScore) > 1e-6) {
       itemWarnings.push(`AI 自报总分 ${declaredScore} 与要点核算分 ${scored.earnedScore} 不一致，已以要点核算为准`)
     }
 
@@ -329,7 +502,12 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
     errors.push('未匹配到当前练习中的主观题，请检查 JSON 中的 questionId 是否对应当前试卷。')
   }
 
-  return { items, errors, warnings: globalWarnings }
+  const cappedErrors =
+    errors.length > MAX_IMPORT_ERRORS
+      ? [...errors.slice(0, MAX_IMPORT_ERRORS), `其余 ${errors.length - MAX_IMPORT_ERRORS} 条错误已折叠。`]
+      : errors
+
+  return { items, errors: cappedErrors, warnings: globalWarnings }
 }
 
 /** Builds an example strict JSON schema snippet for copying to external AI. */

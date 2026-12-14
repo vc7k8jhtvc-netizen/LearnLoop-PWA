@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat'
 import { useRef } from 'preact/hooks'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { XIcon } from './Icons'
@@ -21,7 +22,7 @@ export function ImageLightbox({ src, alt, triggerEl, onClose }: Props) {
     onEscape: onClose,
   })
 
-  return (
+  const modal = (
     <div ref={dialogRef} className="lightbox" role="dialog" aria-modal="true" aria-label={alt} onClick={onClose}>
       <button
         ref={closeBtnRef}
@@ -38,4 +39,9 @@ export function ImageLightbox({ src, alt, triggerEl, onClose }: Props) {
       <img src={src} alt={alt} onClick={(e) => e.stopPropagation()} />
     </div>
   )
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(modal, document.body)
+  }
+  return modal
 }

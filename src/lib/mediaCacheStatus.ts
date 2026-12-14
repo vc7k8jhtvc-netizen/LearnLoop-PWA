@@ -25,8 +25,12 @@ async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'
   const send = target.postMessage.bind(target)
   return new Promise((resolve) => {
     const channel = new MessageChannel()
+    let settled = false
     const finish = (status: MediaCacheStatus | null) => {
+      if (settled) return
+      settled = true
       clearTimeout(timeout)
+      channel.port1.onmessage = null
       channel.port1.close()
       resolve(status)
     }

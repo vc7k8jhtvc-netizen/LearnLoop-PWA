@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { formatBeijingDateTime } from '../../lib/dateTime'
 import { MIN_SYNC_PASSPHRASE_LENGTH } from '../../lib/syncCredentials'
 import { getSyncVisualMeta } from '../../lib/syncVisual'
 import type { SyncVisualState } from '../../types'
@@ -13,10 +14,7 @@ export interface SyncConfigForm {
 }
 
 function formatBeijingTime(ms?: number): string {
-  if (!ms) return '尚未同步'
-  const d = new Date(ms + 8 * 3600 * 1000)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+  return ms ? formatBeijingDateTime(ms) : '尚未同步'
 }
 
 interface SyncRepoAdvancedSectionProps {

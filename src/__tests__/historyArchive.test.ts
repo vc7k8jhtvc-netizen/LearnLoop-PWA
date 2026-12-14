@@ -276,4 +276,28 @@ describe('historyArchive retention & size health', () => {
     expect(pruned.prunedCount).toBe(1)
     expect(pruned.progress.settledRuns.subj_old).toBeUndefined()
   })
+
+  it('skips unchanged non-tombstoned settled runs on archive re-import and keeps skipped older notes out of importedNoteCount', () => {
+    const progress = createEmptyProgress()
+    progress.updatedAt = 2000
+    progress.settledRuns.r_keep = makeSettledRun('r_keep', 1500, '旧笔记')
+    const archive = buildSettledRunArchive(progress, { kind: 'keep_latest', keepCount: 0 }, 2000)
+
+    const reimported = restoreHistoryArchive(progress, archive.archive.progress, 3000)
+    expect(reimported.restoredCount).toBe(0)
+    expect(reimported.progress.settledRuns.r_keep).toEqual(progress.settledRuns.r_keep)
+
+    const localNewer = createEmptyProgress()
+    localNewer.updatedAt = 5000
+    localNewer.questionNotes['903662'] = { canonicalId: 903662, text: '本地更新的笔记', updatedAt: 5000 }
+
+    const backupOlder = createEmptyProgress()
+    backupOlder.updatedAt = 1000
+    backupOlder.questionNotes['903662'] = { canonicalId: 903662, text: '备份里的旧笔记', updatedAt: 1000 }
+
+    const restored = restoreProgressFromBackup(localNewer, backupOlder, 6000)
+    expect(restored.importedNoteCount).toBe(0)
+    expect(restored.skippedNoteCount).toBe(1)
+    expect(restored.progress.questionNotes['903662']?.text).toBe('本地更新的笔记')
+  })
 })

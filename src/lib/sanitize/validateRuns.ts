@@ -41,7 +41,7 @@ const VALID_OUTCOMES = new Set<QuestionOutcome>(['correct', 'omission', 'wrong',
 const VALID_GRADING_STATUSES = new Set<GradingStatus>(['auto', 'pending', 'self', 'ai_assisted'])
 const VALID_SUBJECTIVE_STATUSES = new Set<GradingStatus>(['pending', 'self', 'ai_assisted'])
 const SCORE_EPSILON = 1e-6
-const MAX_TEXT_ANSWER_LEN = 50_000
+export const MAX_TEXT_ANSWER_LEN = 50_000
 const MAX_AI_COMMENT_LEN = 4_000
 
 function validateDraftItem(raw: unknown): DraftItem | null {

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { collectPracticeReviewEntries } from '../components/practice/practiceReviewHelper'
+import { copyAsyncTextToClipboard } from '../lib/clipboard'
 import { PROMPT_PRESETS, buildReviewPrompt, buildSettledReviewEntry, sliceReviewBatch } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem, SettledRun } from '../types'
@@ -476,5 +477,94 @@ describe('buildReviewPrompt', () => {
     })
     expect(prompt).toContain('共 12 题')
     expect(prompt).not.toContain('共 0 题')
+  })
+
+  it('deduplicates repeated referenceAnswer inside short_answer explanation prompts', () => {
+    const q: Question = {
+      id: 910999,
+      canonicalId: 910999,
+      sourceKey: 'fire-case|2026|Q99',
+      year: '2026',
+      questionNo: 99,
+      sourceLabel: '2026年真题 案例第99问',
+      type: 'short_answer',
+      stem: '简述消防水泵吸水管设置要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '吸水管应采用自灌式吸水。',
+      maxScore: 5,
+      rubric: [{ id: 'r1', text: '自灌式吸水', score: 5 }],
+      explanation: '参考答案：吸水管应采用自灌式吸水。\n依据：消水规 5.1.12 条。',
+      kpIds: [],
+    }
+    const item: SettledItem = {
+      questionId: 910999,
+      canonicalId: 910999,
+      questionType: 'short_answer',
+      selected: [],
+      correctOptionIds: [],
+      textAnswer: '设自灌式吸水',
+      outcome: 'correct',
+      earnedScore: 5,
+      maxScore: 5,
+      note: '',
+      noteUpdatedAt: 0,
+    }
+    const entry = buildSettledReviewEntry({ index: 0, question: q, item })
+    const prompt = buildReviewPrompt({
+      subjectName: '消防安全案例分析',
+      runTitle: '2026案例',
+      entries: [entry],
+      kpById: new Map(),
+    })
+
+    expect(prompt.match(/吸水管应采用自灌式吸水。/g)).toHaveLength(1)
+    expect(prompt).toContain('消水规 5.1.12 条')
+  })
+})
+
+describe('copyAsyncTextToClipboard', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('uses ClipboardItem with text/plain Blob Promise when supported', async () => {
+    const writtenItems: unknown[] = []
+    class MockClipboardItem {
+      data: Record<string, Promise<Blob>>
+      constructor(data: Record<string, Promise<Blob>>) {
+        this.data = data
+      }
+    }
+    vi.stubGlobal('ClipboardItem', MockClipboardItem)
+    vi.stubGlobal('navigator', {
+      clipboard: {
+        write: vi.fn(async (items: unknown[]) => {
+          writtenItems.push(...items)
+        }),
+        writeText: vi.fn(async () => {}),
+      },
+    })
+
+    const ok = await copyAsyncTextToClipboard(Promise.resolve('异步复制内容'))
+    expect(ok).toBe(true)
+    expect(writtenItems).toHaveLength(1)
+    const item = writtenItems[0] as MockClipboardItem
+    const blob = await item.data['text/plain']
+    expect(await blob.text()).toBe('异步复制内容')
+  })
+
+  it('falls back to copyTextToClipboard when ClipboardItem is unavailable and handles rejected text promises cleanly', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('ClipboardItem', undefined)
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText },
+    })
+
+    expect(await copyAsyncTextToClipboard(Promise.resolve('回退文本'))).toBe(true)
+    expect(writeText).toHaveBeenCalledWith('回退文本')
+
+    expect(await copyAsyncTextToClipboard(Promise.reject(new Error('load failed')))).toBe(false)
   })
 })

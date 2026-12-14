@@ -130,8 +130,8 @@ export function restoreProgressFromBackup(
       skippedNoteCount += 1
       continue
     }
-    importedNoteCount += 1
     if (!existing || !existing.text.trim() || existing.updatedAt < source.updatedAt) {
+      importedNoteCount += 1
       restoredNoteCount += 1
       questionNotes[key] = {
         ...source,

@@ -8,6 +8,7 @@ import {
   resolveEffectiveSubjectiveOutcome,
   scoreAnswer,
   splitStemDirections,
+  stripDuplicateReferenceAnswer,
 } from '../lib/scoring'
 import { buildDisplayedOptions, formatDisplayedCorrectAnswer } from '../lib/shuffle'
 import type { MistakeReason } from '../types'
@@ -199,5 +200,21 @@ describe('classifyAnswer', () => {
     expect(resolveEffectiveSubjectiveOutcome({ outcome: 'omission', earnedScore: 10, maxScore: 20 })).toBe('omission')
     expect(resolveEffectiveSubjectiveOutcome({ outcome: 'omission', earnedScore: 8, maxScore: 20 })).toBe('wrong')
     expect(resolveEffectiveSubjectiveOutcome({ outcome: 'skipped', earnedScore: 0, maxScore: 20 })).toBe('skipped')
+  })
+
+  it('strips duplicated referenceAnswer prefixes from explanations while preserving distinct explanations', () => {
+    expect(stripDuplicateReferenceAnswer('应设两个安全出口。', '应设两个安全出口。')).toBe('')
+    expect(
+      stripDuplicateReferenceAnswer(
+        '应设两个安全出口。',
+        '参考答案：应设两个安全出口。\n解析：依据建筑设计防火规范第 5.5.8 条。',
+      ),
+    ).toBe('依据建筑设计防火规范第 5.5.8 条。')
+    expect(
+      stripDuplicateReferenceAnswer('应设两个安全出口。', '【参考答案】应设两个安全出口。\n解析：规范要求。'),
+    ).toBe('规范要求。')
+    expect(stripDuplicateReferenceAnswer('应设两个安全出口。', '依据建规 5.5.8 条设置防烟楼梯间。')).toBe(
+      '依据建规 5.5.8 条设置防烟楼梯间。',
+    )
   })
 })

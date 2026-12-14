@@ -1,3 +1,4 @@
+import { MAX_TEXT_ANSWER_LEN } from '../../lib/sanitize/validateRuns'
 import { isMultiSelectQuestionType, normalizeOptionIds } from '../../lib/scoring'
 import type { DraftItem, QuestionType, SubjectPack, SyncableProgress } from '../../types'
 import { type OptionTap, getOwnRecord, resolveSchemaVersion } from './shared'
@@ -7,6 +8,10 @@ const EMPTY_DRAFT: DraftItem = {
   excluded: [],
   note: '',
   updatedAt: 0,
+}
+
+function clampTextAnswer(text: string): string {
+  return text.length > MAX_TEXT_ANSWER_LEN ? text.slice(0, MAX_TEXT_ANSWER_LEN) : text
 }
 
 export function applyDraftPatch(
@@ -60,30 +65,38 @@ export function applyDraftPatch(
     return prev
   }
 
+  const normalizedPatch: Partial<DraftItem> =
+    patch.textAnswer !== undefined ? { ...patch, textAnswer: clampTextAnswer(patch.textAnswer) } : patch
   const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
   const answerChanged =
-    patch.selected !== undefined ||
-    patch.excluded !== undefined ||
-    patch.flagged !== undefined ||
-    patch.textAnswer !== undefined ||
-    patch.rubricScores !== undefined ||
-    patch.manualScoreOverride !== undefined ||
-    patch.gradingStatus !== undefined ||
-    patch.aiComment !== undefined
-  const isNoopEmptyNote = patch.note === '' && !oldDraft.note
-  const effectiveNoteChanged = patch.note !== undefined && patch.note !== oldDraft.note && !isNoopEmptyNote
-  if (!answerChanged && patch.revealed === undefined && patch.note !== undefined && !effectiveNoteChanged) {
+    normalizedPatch.selected !== undefined ||
+    normalizedPatch.excluded !== undefined ||
+    normalizedPatch.flagged !== undefined ||
+    normalizedPatch.textAnswer !== undefined ||
+    normalizedPatch.rubricScores !== undefined ||
+    normalizedPatch.manualScoreOverride !== undefined ||
+    normalizedPatch.gradingStatus !== undefined ||
+    normalizedPatch.aiComment !== undefined
+  const isNoopEmptyNote = normalizedPatch.note === '' && !oldDraft.note
+  const effectiveNoteChanged =
+    normalizedPatch.note !== undefined && normalizedPatch.note !== oldDraft.note && !isNoopEmptyNote
+  if (
+    !answerChanged &&
+    normalizedPatch.revealed === undefined &&
+    normalizedPatch.note !== undefined &&
+    !effectiveNoteChanged
+  ) {
     return prev
   }
   const textAnswerTs =
-    patch.textAnswer !== undefined
+    normalizedPatch.textAnswer !== undefined
       ? Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
       : oldDraft.textAnswerUpdatedAt
   const draftUpdatedAt = answerChanged ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0) : oldDraft.updatedAt
   const nextDraft: DraftItem = {
     ...oldDraft,
-    ...patch,
-    ...(textAnswerTs !== undefined && (patch.textAnswer !== undefined || oldDraft.textAnswer !== undefined)
+    ...normalizedPatch,
+    ...(textAnswerTs !== undefined && (normalizedPatch.textAnswer !== undefined || oldDraft.textAnswer !== undefined)
       ? { textAnswerUpdatedAt: textAnswerTs }
       : {}),
     noteUpdatedAt: effectiveNoteChanged ? now : oldDraft.noteUpdatedAt,
@@ -101,7 +114,7 @@ export function applyDraftPatch(
       (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
     )
     nextDraft.noteUpdatedAt = editedAt
-    nextNotes[String(cid)] = { canonicalId: cid, text: patch.note!, updatedAt: editedAt }
+    nextNotes[String(cid)] = { canonicalId: cid, text: normalizedPatch.note!, updatedAt: editedAt }
   }
   const nextActiveRuns = {
     ...prev.activeRuns,
@@ -343,7 +356,8 @@ export function applyChangeTextAnswer(
   if (!existingRun) return prev
   const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
   if (existingRun.mode === 'study' && oldDraft.revealed) return prev
-  if ((oldDraft.textAnswer ?? '') === textAnswer) return prev
+  const clamped = clampTextAnswer(textAnswer)
+  if ((oldDraft.textAnswer ?? '') === clamped) return prev
   const textAnswerUpdatedAt = Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
   const updatedAt = Math.max(textAnswerUpdatedAt, oldDraft.updatedAt + 1)
   const nextActiveRuns = {
@@ -356,7 +370,7 @@ export function applyChangeTextAnswer(
         ...existingRun.drafts,
         [questionId]: {
           ...oldDraft,
-          textAnswer,
+          textAnswer: clamped,
           textAnswerUpdatedAt,
           updatedAt,
         },

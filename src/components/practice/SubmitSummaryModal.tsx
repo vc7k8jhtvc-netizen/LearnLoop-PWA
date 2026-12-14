@@ -15,6 +15,7 @@ export function SubmitSummaryModal() {
     questions,
     missingQuestionCount,
     currentQuestion,
+    textAnswer,
     answeredCount,
     unansweredCount,
     flaggedCount,
@@ -52,10 +53,12 @@ export function SubmitSummaryModal() {
       const selected = draft?.selected ?? []
       const note = question.id === currentQuestionId ? noteDraft : (draft?.note ?? '')
       const isSubj = isSubjectiveQuestion(question)
-      const answered = isDraftAnswered(question, draft)
+      let answered = isDraftAnswered(question, draft)
       let answerLabel = ''
       if (isSubj) {
-        const textLen = Array.from((draft?.textAnswer ?? '').trim()).length
+        const liveText = question.id === currentQuestionId ? textAnswer : (draft?.textAnswer ?? '')
+        const textLen = Array.from(liveText.trim()).length
+        answered = textLen > 0 || draft?.gradingStatus === 'self' || draft?.gradingStatus === 'ai_assisted'
         if (draft?.gradingStatus === 'self' || draft?.gradingStatus === 'ai_assisted') {
           answerLabel = textLen > 0 ? `已填 ${textLen} 字 · 已自评` : '已自评'
         } else if (textLen > 0) {
@@ -78,7 +81,7 @@ export function SubmitSummaryModal() {
         answerLabel,
       }
     })
-  }, [isModalActive, activeRun, questions, currentQuestionId, noteDraft])
+  }, [isModalActive, activeRun, questions, currentQuestionId, noteDraft, textAnswer])
 
   const filteredEntries = useMemo(() => {
     if (summaryFilter === 'unanswered') return summaryEntries.filter((e) => !e.answered)

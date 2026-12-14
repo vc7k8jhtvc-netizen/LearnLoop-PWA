@@ -542,4 +542,79 @@ describe('mediaCacheStatus offline fallback and MessageChannel handling', () => 
     expect(getSwStatus()).toEqual({ state: 'registered' })
     expect(postMessage).toHaveBeenLastCalledWith({ type: 'PREPARE_OFFLINE' }, [expect.any(MessagePort)])
   })
+
+  it('defers controllerchange reload during active practice until hashchange and preserves update_available during PREPARE_OFFLINE', async () => {
+    const winTarget = new EventTarget()
+    vi.stubGlobal('window', Object.assign(winTarget, { setTimeout, clearTimeout }))
+
+    const controllerListeners = new Set<() => void>()
+    const waitingPostMessage = vi.fn()
+    let inPractice = true
+    const onReload = vi.fn()
+
+    const activeWorker = {
+      state: 'activated' as const,
+      postMessage: vi.fn((msg: { type?: string }, transfer?: Transferable[]) => {
+        const port = transfer?.[0] as unknown as MessagePort | undefined
+        if (msg.type === 'PREPARE_OFFLINE') {
+          port?.postMessage({ ready: true })
+          port?.close()
+        }
+      }),
+    }
+    const waitingWorker: SwWorkerLike = {
+      state: 'installed',
+      postMessage: waitingPostMessage,
+    }
+    const container = {
+      controller: activeWorker,
+      register: vi.fn(async () => ({
+        active: activeWorker,
+        waiting: waitingWorker,
+        addEventListener: vi.fn(),
+      })),
+      addEventListener: (type: string, fn: () => void) => {
+        if (type === 'controllerchange') controllerListeners.add(fn)
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        if (type === 'controllerchange') controllerListeners.delete(fn)
+      },
+    }
+
+    const status = await registerAppServiceWorker({
+      container,
+      onReload,
+      shouldDeferReload: () => inPractice,
+    })
+    expect(status).toEqual({ state: 'update_available' })
+
+    // Manual offline prep must not clobber update_available back to registered
+    await expect(requestOfflineDataPrecache()).resolves.toBe(true)
+    expect(getSwStatus()).toEqual({ state: 'update_available' })
+
+    // Passive controllerchange while inPractice === true defers reload until hashchange leaves practice
+    for (const fn of Array.from(controllerListeners)) fn()
+    expect(onReload).not.toHaveBeenCalled()
+
+    winTarget.dispatchEvent(new Event('hashchange'))
+    expect(onReload).not.toHaveBeenCalled()
+
+    inPractice = false
+    winTarget.dispatchEvent(new Event('hashchange'))
+    expect(onReload).toHaveBeenCalledTimes(1)
+
+    // Manual applyServiceWorkerUpdate clears any pending deferred reload and reloads immediately on controllerchange
+    resetSwStatusForTests()
+    inPractice = true
+    const manualReload = vi.fn()
+    await registerAppServiceWorker({
+      container,
+      onReload: manualReload,
+      shouldDeferReload: () => inPractice,
+    })
+    expect(applyServiceWorkerUpdate({ container, onReload: manualReload })).toBe(true)
+    expect(waitingPostMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' })
+    for (const fn of Array.from(controllerListeners)) fn()
+    expect(manualReload).toHaveBeenCalledTimes(1)
+  })
 })

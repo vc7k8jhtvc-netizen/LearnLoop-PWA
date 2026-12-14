@@ -39,6 +39,7 @@ export interface RegisterSwOptions {
   container?: SwContainerLike | null
   force?: boolean
   onReload?: () => void
+  shouldDeferReload?: () => boolean
 }
 
 export interface ApplySwUpdateOptions {
@@ -64,11 +65,26 @@ const listeners = new Set<(status: SwStatus) => void>()
 
 let controllerChangeBoundContainer: SwContainerLike | null = null
 let boundControllerChangeHandler: (() => void) | null = null
+let boundOnReload: () => void = defaultReload
+let boundShouldDeferReload: () => boolean = defaultShouldDeferReload
+let deferredReloadHandler: (() => void) | null = null
 let hadInitialController = false
 let globalReloadTriggered = false
 let applyUpdateInProgress = false
 let lastUpdateCheckAt = 0
 let offlineStatusProbe = 0
+
+function defaultShouldDeferReload(): boolean {
+  if (typeof window === 'undefined') return false
+  return /^#\/practice(?:\/|$|\?)/.test(window.location.hash)
+}
+
+function clearDeferredReload(): void {
+  if (deferredReloadHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+    window.removeEventListener('hashchange', deferredReloadHandler)
+  }
+  deferredReloadHandler = null
+}
 
 function requestIdleMediaPrecache(container: SwContainerLike): void {
   const controller = container.controller as SwWorkerLike | null | undefined
@@ -177,8 +193,12 @@ export async function requestOfflineDataPrecache(): Promise<boolean> {
   const send = target.postMessage.bind(target)
   const ready = await new Promise<boolean>((resolve) => {
     const channel = new MessageChannel()
+    let settled = false
     const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
       clearTimeout(timeout)
+      channel.port1.onmessage = null
       channel.port1.close()
       resolve(ok)
     }
@@ -191,7 +211,7 @@ export async function requestOfflineDataPrecache(): Promise<boolean> {
       finish(false)
     }
   })
-  if (ready) {
+  if (ready && currentStatus.state !== 'update_available') {
     updateStatus({ state: 'registered' })
   }
   return ready
@@ -232,6 +252,7 @@ export function applyServiceWorkerUpdate(opts?: ApplySwUpdateOptions): boolean {
     if (reloaded || globalReloadTriggered) return
     reloaded = true
     globalReloadTriggered = true
+    clearDeferredReload()
     cleanup()
     onReload()
   }
@@ -279,7 +300,13 @@ export async function checkForServiceWorkerUpdate(opts?: CheckSwUpdateOptions): 
   }
 }
 
-function bindGlobalControllerChange(container: SwContainerLike, onReload: () => void): void {
+function bindGlobalControllerChange(
+  container: SwContainerLike,
+  onReload: () => void,
+  shouldDeferReload: () => boolean,
+): void {
+  boundOnReload = onReload
+  boundShouldDeferReload = shouldDeferReload
   if (controllerChangeBoundContainer === container) return
   if (
     controllerChangeBoundContainer &&
@@ -301,8 +328,22 @@ function bindGlobalControllerChange(container: SwContainerLike, onReload: () => 
       return
     }
     if (applyUpdateInProgress || globalReloadTriggered) return
+    if (boundShouldDeferReload()) {
+      updateStatus({ state: 'update_available' })
+      if (!deferredReloadHandler && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        deferredReloadHandler = () => {
+          if (applyUpdateInProgress || globalReloadTriggered || boundShouldDeferReload()) return
+          clearDeferredReload()
+          globalReloadTriggered = true
+          boundOnReload()
+        }
+        window.addEventListener('hashchange', deferredReloadHandler)
+      }
+      return
+    }
+    clearDeferredReload()
     globalReloadTriggered = true
-    onReload()
+    boundOnReload()
   }
   container.addEventListener('controllerchange', boundControllerChangeHandler)
 }
@@ -317,8 +358,12 @@ function reportActiveWorker(reg: SwRegistrationLike, worker: unknown, container:
   }
   const probe = ++offlineStatusProbe
   const channel = new MessageChannel()
+  let settled = false
   const finish = (ready: boolean, dataDeferred = false) => {
+    if (settled) return
+    settled = true
     clearTimeout(timeout)
+    channel.port1.onmessage = null
     channel.port1.close()
     if (probe !== offlineStatusProbe || activeRegistration !== reg || reg.waiting) return
     updateStatus(
@@ -419,7 +464,11 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
     })
   }
 
-  bindGlobalControllerChange(container, options?.onReload ?? defaultReload)
+  bindGlobalControllerChange(
+    container,
+    options?.onReload ?? defaultReload,
+    options?.shouldDeferReload ?? defaultShouldDeferReload,
+  )
 
   const swUrl = options?.swUrl ?? './sw.js'
   const run = (async (): Promise<SwStatus> => {
@@ -482,6 +531,7 @@ export function resetSwStatusForTests(): void {
   ) {
     controllerChangeBoundContainer.removeEventListener('controllerchange', boundControllerChangeHandler)
   }
+  clearDeferredReload()
   currentStatus = { state: 'idle' }
   inFlightPromise = null
   activeRegistration = null
@@ -490,8 +540,11 @@ export function resetSwStatusForTests(): void {
   listeners.clear()
   controllerChangeBoundContainer = null
   boundControllerChangeHandler = null
+  boundOnReload = defaultReload
+  boundShouldDeferReload = defaultShouldDeferReload
   hadInitialController = false
   globalReloadTriggered = false
   applyUpdateInProgress = false
   lastUpdateCheckAt = 0
+  offlineStatusProbe = 0
 }

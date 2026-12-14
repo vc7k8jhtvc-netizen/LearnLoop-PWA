@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { HomeTabId } from '../hooks/useHashRoute'
+import { copyAsyncTextToClipboard } from '../lib/clipboard'
 import type {
   CanonicalQuestionStat,
   ManifestSubject,
@@ -38,6 +39,7 @@ interface Props {
   loadingPack: boolean
   packError?: string | null
   onRetryLoadPacks?: () => void
+  onEnsureAllSubjectsLoaded?: () => void
   progress: SyncableProgress
   stats: Map<number, CanonicalQuestionStat>
   statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>
@@ -68,6 +70,7 @@ export function HomeView({
   loadingPack,
   packError,
   onRetryLoadPacks,
+  onEnsureAllSubjectsLoaded,
   progress,
   stats,
   statsBySubject,
@@ -98,6 +101,22 @@ export function HomeView({
       setTab(next)
     }
   }, [initialTab])
+
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    const warm = () => {
+      void import('./home/homeReviewExport').catch(() => {})
+    }
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(warm, { timeout: 2500 })
+      return () => win.cancelIdleCallback?.(id)
+    }
+    const timer = window.setTimeout(warm, 800)
+    return () => window.clearTimeout(timer)
+  }, [])
 
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
@@ -179,13 +198,42 @@ export function HomeView({
     scopeLabel: string,
     opts?: { batchIndex?: number; targetPack?: SubjectPack; template?: string },
   ) {
-    const { copyHomeQuestionsForReview } = await import('./home/homeReviewExport')
-    await copyHomeQuestionsForReview(
-      { pack, progress, stats, statsBySubject, currentMistakeAnnotations, onNotify },
-      targetQuestions,
-      runTitle,
-      scopeLabel,
-      opts,
+    if (!(opts?.targetPack ?? pack) || targetQuestions.length === 0) return
+    let loadFailed = false
+    let noEntries = false
+    let resultCount = 0
+    const textPromise = import('./home/homeReviewExport')
+      .catch(() => {
+        loadFailed = true
+        throw new Error('CHUNK_LOAD_FAILED')
+      })
+      .then(({ buildHomeQuestionsReviewText }) => {
+        const built = buildHomeQuestionsReviewText(
+          { pack, progress, stats, statsBySubject, currentMistakeAnnotations },
+          targetQuestions,
+          runTitle,
+          scopeLabel,
+          opts,
+        )
+        if (!built || built.count === 0) {
+          noEntries = true
+          throw new Error('NO_REVIEW_QUESTIONS')
+        }
+        resultCount = built.count
+        return built.text
+      })
+    const ok = await copyAsyncTextToClipboard(textPromise)
+    if (loadFailed) {
+      onNotify('复盘导出模块加载失败，请联网重试或刷新页面', 'error')
+      return
+    }
+    if (noEntries) {
+      onNotify('没有符合条件的题目可复制', 'info')
+      return
+    }
+    onNotify(
+      ok ? `已复制 ${resultCount} 题 AI 复盘内容，粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
+      ok ? 'success' : 'error',
     )
   }
 
@@ -195,13 +243,42 @@ export function HomeView({
     scopeLabel: string,
     opts?: { batchIndex?: number; template?: string },
   ) {
-    const { copyHomeCrossSubjectSearchReview } = await import('./home/homeReviewExport')
-    await copyHomeCrossSubjectSearchReview(
-      { progress, stats, statsBySubject, onNotify },
-      hits,
-      runTitle,
-      scopeLabel,
-      opts,
+    if (hits.length === 0) return
+    let loadFailed = false
+    let noEntries = false
+    let resultCount = 0
+    const textPromise = import('./home/homeReviewExport')
+      .catch(() => {
+        loadFailed = true
+        throw new Error('CHUNK_LOAD_FAILED')
+      })
+      .then(({ buildHomeCrossSubjectSearchReviewText }) => {
+        const built = buildHomeCrossSubjectSearchReviewText(
+          { progress, stats, statsBySubject },
+          hits,
+          runTitle,
+          scopeLabel,
+          opts,
+        )
+        if (!built || built.count === 0) {
+          noEntries = true
+          throw new Error('NO_REVIEW_QUESTIONS')
+        }
+        resultCount = built.count
+        return built.text
+      })
+    const ok = await copyAsyncTextToClipboard(textPromise)
+    if (loadFailed) {
+      onNotify('复盘导出模块加载失败，请联网重试或刷新页面', 'error')
+      return
+    }
+    if (noEntries) {
+      onNotify('没有符合条件的题目可复制', 'info')
+      return
+    }
+    onNotify(
+      ok ? `已复制 ${resultCount} 题跨科 AI 复盘内容，粘贴给任意 AI 即可` : '复制失败，请检查浏览器剪贴板权限',
+      ok ? 'success' : 'error',
     )
   }
 
@@ -459,6 +536,7 @@ export function HomeView({
                   stats={stats}
                   statsBySubject={statsBySubject}
                   onToggleStar={onToggleStar}
+                  onEnsureAllSubjectsLoaded={onEnsureAllSubjectsLoaded}
                   onStartRun={onStartRun}
                   onOpenLecture={onOpenLecture}
                   onCopyQuestionsForReview={copyQuestionsForReview}

@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 43 个测试文件、464 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 43 个测试文件、485 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 29 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（58 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-14 16:28（UTC+8） · Wave 2 离线体验、备考实操链路、云同步与存储加固
+
+- **离线体验与 iOS 适配**：[swRegister.ts](../src/lib/swRegister.ts) 刷题途中延迟 `controllerchange` 刷新并在手动更新/离线预缓存时保护状态；[SwMediaCacheSection.tsx](../src/components/settings/SwMediaCacheSection.tsx) 与 [LocalBackupCacheCard.tsx](../src/components/settings/LocalBackupCacheCard.tsx) 新增「一键准备全量离线」与非独立 iOS Safari 7 天缓存提醒；[OfflineSafeImage.tsx](../src/components/OfflineSafeImage.tsx) 为配图提供离线失败重试，[clipboard.ts](../src/lib/clipboard.ts) 兼容 iOS Safari `ClipboardItem` Promise 复制。
+- **备考实操与内容消毒**：核对前隐藏规范提示详情防剧透，[scoring.ts](../src/lib/scoring.ts) 去除解析重复参考答案；[exportNotes.ts](../src/lib/exportNotes.ts) 补齐案例背景分组头、HTML/远端图/危险链接消毒与多行错因引用块；[aiGradeImport.ts](../src/lib/aiGradeImport.ts) 容错清洗注释/尾逗号/智能引号/数字串、忽略模板块并设 50 条错误上限；[tableMask.ts](../src/lib/tableMask.ts) 跳过型号前缀（`DN100`/`C30`）与规范年份后缀；补齐章节按 `canonicalId` 去重与「精练 15/30 题」、记住上次科目、跨科按需加载、超限时 `超时 +MM:SS`、案例滚动位保持及练习态隐藏讲义出题按钮。
+- **云同步、存储与无障碍**：[transport.ts](../src/lib/githubSync/transport.ts)/[errors.ts](../src/lib/githubSync/errors.ts) 支持 PAT 空白裁切与 `408`/`502`/`503`/`504` 重试；[progressSanitize.ts](../src/lib/progressSanitize.ts) 将 `starredTables` 上限扩至 5,000 并记录 `droppedMeta`，限制主观作答 50,000 字，修正归档重导计数与备份旧笔记统计；[main.tsx](../src/main.tsx)/[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 友好处理 chunk 加载失败；[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)/[useFocusTrap.ts](../src/hooks/useFocusTrap.ts)/[PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 补齐 Portal `#app` `inert`/`aria-hidden` 隔离与桌面浮层侧栏焦点陷阱。
+- **验证**：新增 21 项单元与组件回归测试并补充 `githubSync.test.ts` 15s 超时保护；`format:check`、`lint`、`npm test`（43 文件 / 485 用例）与 `build`（首屏 gzip `85.9 KiB`、离线负载 `6.25 MiB`）全绿。
 
 ### 2026-12-14 15:44（UTC+8） · Wave 1 全量审计修复：P0/P1 核心状态、CRDT/自适应与移动端样式级联
 
@@ -64,6 +71,7 @@
 - **答题与设置**：[shared-content.css](../src/styles/shared-content.css) 对齐笔记占位文字与横线格；[settings.css](../src/styles/settings.css) 移除主题选中项外光圈，[AppearancePreferencesCard.tsx](../src/components/settings/AppearancePreferencesCard.tsx) 将勾选项拆为标题与说明两行。
 - **记录与深色首页**：[HistoryView.tsx](../src/components/HistoryView.tsx) 在完全无交卷记录时只保留单一空状态；[tokens.css](../src/styles/tokens.css) 提亮深色 Hero 梯度，与画布拉开层次。
 - **验证**：新增 [uiReviewFixes.test.ts](../src/__tests__/uiReviewFixes.test.ts) 守护 7 处规则；`npm test`（43 文件 / 449 用例）与 `npm run build`（首屏 gzip 89.6 / 100 KiB）通过。
+
 ### 2026-12-11 16:25（UTC+8） · 全量审计收口：配图严格白名单、净化代码测试补强与小版本依赖升级
 
 - **配图路径统一严格白名单**：[dataContract.mjs](../src/lib/dataContract.mjs) 新增 `isSafeDataImagePath`，[packLoader.ts](../src/lib/packLoader.ts) 加载阶段与 [packValidator.mjs](../scripts/lib/packValidator.mjs) 构建校验统一调用，5 个配图组件复用并删除两份重复本地实现；现有 80 张配图全部通过。
@@ -117,19 +125,6 @@
 - **三科审计提示回填**：按 2027 年备考口径为 `fire_technical`、`fire_comprehensive`、`fire_case` 新增 154 条并修订 2 条 `verification_pending` 提示，覆盖规范废止/替代、条文编号调整、标准属性与认证目录变化、数值加严及少量答案/解析纠错；提示总数增至 190 条。
 - **题库清单与回归守卫**：同步三科 12 位 `sha` 与 `manifest.json` 日期，题干总数/可出题数保持 600、600、247；更新案例提示计数与技术实务提示 ID 断言并统一 Prettier 换行，防止漏标、误标与格式门禁回退。
 - **验证**：`npm run format:check`、`npm test`（41 文件 / 366 用例）与 `npm run build`（`data:check`、TypeScript 类型检查、Vite 构建）均通过；三科 `eligibleCount` 为 600/600/247，manifest SHA 校验全绿。
-
-### 2026-12-09 15:20（UTC+8） · UI 精进与断点/交互打磨（P0–P2）
-
-- **P0 断点与核心入口**：[home.css](../src/styles/home.css) 为 `768–959px` 平板端 `.scopeSegmentBar` 补齐 `top: calc(78px + var(--safe-top))` 防顶栏重叠并改为实体不透明底色；[LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 与 [KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 将移动端「出题设置」与「规范表抽背」移出折叠区直达首屏，同步更新 [helpers.ts](../e2e/helpers.ts) 与 [home-navigation.spec.ts](../e2e/home-navigation.spec.ts)。
-- **P1 工作台与信息密度**：[practice.css](../src/styles/practice.css) 收紧 `<=560px` 刷题顶栏并提升焦点 `scroll-margin-top`；[KnowledgePointsTab.tsx](../src/components/home/KnowledgePointsTab.tsx) 为章节手风琴补齐已选徽标、错题高亮与进度条；[QuestionGridPanel.tsx](../src/components/practice/QuestionGridPanel.tsx)、[PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 与 [PracticeMobileDockAndDrawer.tsx](../src/components/practice/PracticeMobileDockAndDrawer.tsx) 新增答题卡筛选实时计数、模考未结算禁用空错题筛选及统一移动端 AI 复盘按钮样式；[table-drill.css](../src/styles/table-drill.css) 压缩窄屏抽背抽屉头部。
-- **P2 骨架屏、样式卫生与 Token 化**：[base.css](../src/styles/base.css)、[HomeView.tsx](../src/components/HomeView.tsx)、[LectureDrawer.tsx](../src/components/LectureDrawer.tsx) 与 [TableDrillDrawer.tsx](../src/components/TableDrillDrawer.tsx) 替换纯文本加载态为无障碍轻量骨架屏（零 `opacity` 动画）；[responsive.css](../src/styles/responsive.css) 合并重复 `420px` 媒体查询并清理失效规则；[tokens.css](../src/styles/tokens.css) 与各样式表收口剩余硬编码色值。
-- **守护与全量验证**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增全量 P0–P2 守卫；`format:check`、`lint`、`typecheck`、`npm test`（41 文件 / 366 用例）、`build` 及 Playwright 双端全量 E2E（Chromium 28/28 + WebKit 28/28 = 56/56，0 axe 违规）全绿。
-
-### 2026-12-09 14:03（UTC+8） · Liquid Glass 收口为悬浮界面材质
-
-- **范围收口**：科目/范围/模式切换、Hero 概览、设置吸顶导航、恢复卡与记录/题库/设置内容卡统一改为实体 `surface + line` 层级；玻璃只保留给顶栏、底栏、刷题浮栏、多选浮条、弹窗、抽屉与遮罩。
-- **去嵌套玻璃**：桌面导航、顶栏工具按钮、滑动胶囊、练习卡与选项改用实色选中态和轻阴影，内容区移除 `backdrop-filter`、玻璃填充与高光 token，减少背景透色与视觉层级竞争。
-- **守护与验证**：新增逐选择器 Liquid Glass 白名单 CSS 守护，设置页 E2E 断言 `backdrop-filter: none`；`npm test`（41 文件 / 365 用例）、build、lint、format:check 与 Chromium/WebKit 定向 theme/axe 全绿，440×956 明暗截图手检通过。
 
 ## 已知边界与后续待办
 

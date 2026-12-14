@@ -386,3 +386,309 @@ describe('UI components with MiniDOM', () => {
     expect(textarea.value).toBe('审题遗漏')
   })
 })
+
+describe('Wave 2 UI, offline fallback, and portal a11y components', () => {
+  async function withMiniDom<T>(
+    run: (ctx: Awaited<ReturnType<typeof loadMiniDomHelpers>>) => Promise<T> | T,
+  ): Promise<T> {
+    const ctx = await loadMiniDomHelpers()
+    const dom = ctx.installMiniDom()
+    try {
+      return await run({ ...ctx, dom })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      dom.teardown()
+    }
+  }
+
+  async function loadMiniDomHelpers() {
+    const mini = await import('./helpers/miniDom')
+    return {
+      ...mini,
+      dom: null as unknown as ReturnType<typeof mini.installMiniDom>,
+    }
+  }
+
+  it('shows refresh-only guidance when ErrorBoundary catches a dynamic chunk load error', async () => {
+    await withMiniDom(async ({ dom }) => {
+      const spyErr = vi.spyOn(console, 'error').mockImplementation(() => {})
+      function ChunkFail(): null {
+        throw new TypeError('Failed to fetch dynamically imported module: https://example.com/assets/Settings.js')
+      }
+      const reloadPage = vi.fn()
+      const exportSnapshot = vi.fn(async () => '{}')
+      const resetStorage = vi.fn(async () => {})
+
+      renderComponent(
+        h(ErrorBoundary, {
+          exportSnapshot,
+          downloadFile: vi.fn(),
+          resetStorage,
+          reloadPage,
+          children: h(ChunkFail, null),
+        }),
+        dom.container,
+      )
+
+      expect(dom.container.textContent).toContain('刷新')
+      const refreshBtn = dom.container.querySelectorAll('button').find((b) => /刷新/.test(b.textContent))
+      expect(refreshBtn).toBeDefined()
+      refreshBtn?.click()
+      expect(reloadPage).toHaveBeenCalledTimes(1)
+      expect(resetStorage).not.toHaveBeenCalled()
+      expect(spyErr).toHaveBeenCalled()
+    })
+  })
+
+  it('renders SwStatusBadge without .connected when dataDeferred is true and exposes 一键准备全量离线 in MediaCacheControls', async () => {
+    await withMiniDom(async ({ dom }) => {
+      const { SwStatusBadge, MediaCacheControls } = await import('../components/settings/SwMediaCacheSection')
+      const { resetSwStatusForTests } = await import('../lib/swRegister')
+      resetSwStatusForTests()
+
+      renderComponent(h(SwStatusBadge, { swStatus: { state: 'registered', dataDeferred: true } }), dom.container)
+      const deferredBadge = dom.container.querySelector('.statusPill')
+      expect(deferredBadge).not.toBeNull()
+      expect(deferredBadge?.classList.contains('connected')).toBe(false)
+
+      renderComponent(h(SwStatusBadge, { swStatus: { state: 'registered' } }), dom.container)
+      const readyBadge = dom.container.querySelector('.statusPill')
+      expect(readyBadge?.classList.contains('connected')).toBe(true)
+
+      const onNotify = vi.fn()
+      renderComponent(
+        h(MediaCacheControls, {
+          offlineReady: true,
+          dataDeferred: true,
+          isOnline: true,
+          onNotify,
+        }),
+        dom.container,
+      )
+      const fullPrepBtn = dom.container
+        .querySelectorAll('button')
+        .find((b) => b.textContent.includes('一键准备全量离线'))
+      expect(fullPrepBtn).toBeDefined()
+    })
+  })
+
+  it('detects non-standalone iOS Safari accurately via isNonStandaloneIosSafari()', async () => {
+    await withMiniDom(async () => {
+      const { isNonStandaloneIosSafari } = await import('../components/settings/LocalBackupCacheCard')
+
+      vi.stubGlobal('navigator', {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1',
+        platform: 'iPhone',
+        maxTouchPoints: 5,
+        standalone: false,
+      })
+      vi.stubGlobal('window', {
+        matchMedia: vi.fn(() => ({ matches: false })),
+      })
+      expect(isNonStandaloneIosSafari()).toBe(true)
+
+      vi.stubGlobal('navigator', {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+        platform: 'iPhone',
+        maxTouchPoints: 5,
+        standalone: true,
+      })
+      expect(isNonStandaloneIosSafari()).toBe(false)
+
+      vi.stubGlobal('navigator', {
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+        platform: 'MacIntel',
+        maxTouchPoints: 0,
+      })
+      expect(isNonStandaloneIosSafari()).toBe(false)
+    })
+  })
+
+  it('renders OfflineSafeImage error fallback on load error and remounts with preserved URL on retry', async () => {
+    await withMiniDom(async ({ dom, flushMicrotasks }) => {
+      const { OfflineSafeImage } = await import('../components/OfflineSafeImage')
+      const onZoom = vi.fn()
+
+      renderComponent(
+        h(OfflineSafeImage, {
+          src: './data/images/fire_case/2022-C4.webp',
+          alt: '消防水泵房示意图',
+          buttonClassName: 'caseImgBtn',
+          imgClassName: 'caseImg',
+          onZoom,
+        }),
+        dom.container,
+      )
+
+      const img = dom.container.querySelector('img')
+      expect(img).not.toBeNull()
+      expect(img?.getAttribute('src')).toBe('./data/images/fire_case/2022-C4.webp')
+
+      img?.dispatchEvent(new MiniEvent('error'))
+      await flushMicrotasks()
+      const fallback = dom.container.querySelector('.offlineImageFallback')
+      expect(fallback).not.toBeNull()
+      const retryBtn = fallback?.querySelector('button')
+      expect(retryBtn?.textContent).toContain('重试加载')
+
+      retryBtn?.click()
+      await flushMicrotasks()
+      expect(dom.container.querySelector('.offlineImageFallback')).toBeNull()
+      const remountedImg = dom.container.querySelector('img')
+      expect(remountedImg?.getAttribute('src')).toBe('./data/images/fire_case/2022-C4.webp')
+    })
+  })
+
+  it('hides question notice detail spoilers before reveal in PracticeView and shows .noticePanel in ResultExplanationPanel', async () => {
+    await withMiniDom(async ({ dom, flushMicrotasks }) => {
+      const { PracticeView } = await import('../components/PracticeView')
+      const { ResultExplanationPanel } = await import('../components/practice/ResultExplanationPanel')
+      const { createEmptyProgress } = await import('../lib/merge')
+      const { DEFAULT_LOCAL_SETTINGS } = await import('../lib/storage')
+
+      const noticeQ = {
+        id: 7001,
+        canonicalId: 7001,
+        sourceKey: 'fire_technical:2026:7001',
+        year: '2026',
+        questionNo: 1,
+        sourceLabel: '2026年真题 第1题',
+        type: 'single_choice' as const,
+        stem: '关于防火隔墙耐火极限的说法，正确的是（ ）。',
+        options: [
+          { id: 'A', text: '1.00h' },
+          { id: 'B', text: '2.00h' },
+        ],
+        correctOptionIds: ['B'],
+        explanation: '规范要求为 2.00h。',
+        kpIds: [],
+        notice: {
+          level: 'verification_pending' as const,
+          label: '规范更新提示',
+          detail: '旧规范限值已废止',
+        },
+      }
+      const pack = {
+        schemaVersion: 1 as const,
+        exportedAt: '2026-12-01',
+        baseline: 'test',
+        subject: {
+          code: 'fire_technical',
+          name: '消防安全技术实务',
+          shortName: '技术实务',
+          exam: '一级注册消防工程师',
+        },
+        years: ['2026'],
+        knowledgePoints: [],
+        questions: [noticeQ],
+      }
+      const activeRun = {
+        id: 'notice-run',
+        subjectCode: 'fire_technical',
+        title: '规范提示测试',
+        subtitle: '共 1 题',
+        scopeKind: 'annual' as const,
+        mode: 'study' as const,
+        questionIds: [7001],
+        currentIndex: 0,
+        drafts: {},
+        createdAt: 1000,
+        updatedAt: 1000,
+      }
+      const progress = {
+        ...createEmptyProgress(),
+        activeRuns: { [activeRun.id]: activeRun },
+      }
+
+      renderComponent(
+        h(PracticeView, {
+          pack,
+          packsRef: { current: { fire_technical: pack } },
+          progressRef: { current: progress },
+          settingsRef: { current: { ...DEFAULT_LOCAL_SETTINGS } },
+          activeRun,
+          progress,
+          stats: new Map(),
+          theme: 'light',
+          commitProgress: vi.fn(),
+          setCurrentSubjectCode: vi.fn(),
+          onNavigateToPractice: vi.fn(),
+          onToggleTheme: vi.fn(),
+          onExit: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushMicrotasks()
+
+      expect(dom.container.textContent).toContain('规范更新提示（核对后看详情）')
+      expect(dom.container.textContent).not.toContain('旧规范限值已废止')
+      expect(dom.container.querySelector('.noticePanel')).toBeNull()
+
+      renderComponent(
+        h(ResultExplanationPanel, {
+          pack,
+          stats: new Map(),
+          currentQuestion: noticeQ,
+          isSettled: false,
+          shuffleOptions: false,
+          displayedOptions: noticeQ.options.map((o, idx) => ({
+            option: o,
+            displayLetter: String.fromCharCode(65 + idx),
+            originalId: o.id,
+          })),
+          effectiveCorrectOptionIds: ['B'],
+          currentSelected: ['B'],
+          currentScore: { outcome: 'correct', earnedScore: 1, maxScore: 1, label: '答对（1/1分）' },
+          linkedKps: [],
+          autoAdvancePending: false,
+          onCancelAutoAdvance: vi.fn(),
+          onCopySingleReview: vi.fn(),
+        }),
+        dom.container,
+      )
+
+      const noticePanel = dom.container.querySelector('.noticePanel')
+      expect(noticePanel).not.toBeNull()
+      expect(noticePanel?.textContent).toContain('旧规范限值已废止')
+    })
+  })
+
+  it('sets and restores inert/aria-hidden on #app when useFocusTrap traps a portal outside #app', async () => {
+    await withMiniDom(async ({ dom, renderHook }) => {
+      const { useFocusTrap } = await import('../hooks/useFocusTrap')
+      const appRoot = dom.document.createElement('div')
+      appRoot.id = 'app'
+      const trigger = dom.document.createElement('button')
+      appRoot.appendChild(trigger)
+      dom.document.body.appendChild(appRoot)
+
+      const dialogEl = dom.document.createElement('div')
+      const closeBtn = dom.document.createElement('button')
+      dialogEl.appendChild(closeBtn)
+      dom.document.body.appendChild(dialogEl)
+
+      const { unmount } = renderHook(
+        () =>
+          useFocusTrap({
+            active: true,
+            containerRef: { current: dialogEl as unknown as HTMLElement },
+            triggerEl: trigger as unknown as HTMLElement,
+            onEscape: vi.fn(),
+          }),
+        undefined,
+        dom,
+      )
+      dom.flushRaf()
+
+      expect(appRoot.getAttribute('aria-hidden')).toBe('true')
+      expect(appRoot.hasAttribute('inert')).toBe(true)
+
+      unmount()
+      expect(appRoot.getAttribute('aria-hidden')).toBeNull()
+      expect(appRoot.hasAttribute('inert')).toBe(false)
+    })
+  })
+})

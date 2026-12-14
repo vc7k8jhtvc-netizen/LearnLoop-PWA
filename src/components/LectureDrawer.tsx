@@ -56,6 +56,7 @@ interface Props {
   subject?: ManifestSubject
   pack?: SubjectPack | null
   stats?: Map<number, CanonicalQuestionStat>
+  inPractice?: boolean
   onClose: () => void
   onStartKpPractice?: (subjectCode: string, kp: KnowledgePoint) => void
   onStartQuestionPractice?: (subjectCode: string, questionId: number) => void
@@ -66,6 +67,7 @@ export function LectureDrawer({
   subject,
   pack,
   stats,
+  inPractice = false,
   onClose,
   onStartKpPractice,
   onStartQuestionPractice,
@@ -532,7 +534,7 @@ export function LectureDrawer({
                 setDebouncedSearchQuery('')
               }}
               onClose={onClose}
-              onStartQuestionPractice={onStartQuestionPractice}
+              onStartQuestionPractice={inPractice ? undefined : onStartQuestionPractice}
             />
           )}
         </div>
@@ -558,7 +560,7 @@ export function LectureDrawer({
               <ChevronRightIcon size={14} />
             </button>
           </div>
-          {currentKp && kpQuestionCount > 0 && onStartKpPractice && (
+          {!inPractice && currentKp && kpQuestionCount > 0 && onStartKpPractice && (
             <button
               type="button"
               className="btn sm primary"

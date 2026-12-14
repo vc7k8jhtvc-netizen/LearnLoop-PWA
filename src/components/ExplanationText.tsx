@@ -10,6 +10,7 @@ import {
 } from '../lib/tableMask'
 import type { LectureTableData } from '../types'
 import { ImageLightbox } from './ImageLightbox'
+import { OfflineSafeImage } from './OfflineSafeImage'
 
 export { parseExplanationBlocks }
 const FIRST_COLUMN_CELL_CLASS = 'explanationTableFirstColumn'
@@ -208,21 +209,20 @@ export const ExplanationText = memo(function ExplanationText({
             .map(({ src, idx }) => {
               const altText = imageAltTexts?.[idx]?.trim() || `解析配图 ${idx + 1}`
               return (
-                <button
-                  key={idx}
-                  type="button"
-                  className="explanationImageBtn"
-                  aria-label={`放大查看：${altText}`}
-                  onClick={(e) => {
+                <OfflineSafeImage
+                  key={`${src}-${idx}`}
+                  src={src}
+                  alt={altText}
+                  buttonClassName="explanationImageBtn"
+                  imgClassName="explanationImage"
+                  onZoom={(zoomSrc, zoomAlt, triggerEl) =>
                     setZoom({
-                      src,
-                      alt: altText,
-                      triggerEl: e.currentTarget,
+                      src: zoomSrc,
+                      alt: zoomAlt,
+                      triggerEl,
                     })
-                  }}
-                >
-                  <img src={src} alt={altText} className="explanationImage" loading="lazy" />
-                </button>
+                  }
+                />
               )
             })}
         </div>

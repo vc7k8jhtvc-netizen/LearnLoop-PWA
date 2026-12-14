@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { isSafeDataImagePath } from '../lib/dataContract.mjs'
 import { splitStemDirections } from '../lib/scoring'
 import { ImageLightbox } from './ImageLightbox'
+import { OfflineSafeImage } from './OfflineSafeImage'
 
 interface Props {
   stem: string
@@ -51,22 +52,17 @@ export const QuestionStem = memo(function QuestionStem({
             .map(({ src, idx }) => {
               const altText = imageAltTexts?.[idx]?.trim() || `题图 ${idx + 1}`
               return (
-                <button
-                  key={idx}
-                  type="button"
-                  className="stemImageBtn"
-                  aria-label={`放大查看：${altText}`}
-                  onClick={(e) => {
+                <OfflineSafeImage
+                  key={`${src}-${idx}`}
+                  src={src}
+                  alt={altText}
+                  buttonClassName="stemImageBtn"
+                  imgClassName="stemImage"
+                  onZoom={(zoomSrc, zoomAlt, triggerEl) => {
                     onOpenImage?.()
-                    setZoom({
-                      src,
-                      alt: altText,
-                      triggerEl: e.currentTarget,
-                    })
+                    setZoom({ src: zoomSrc, alt: zoomAlt, triggerEl })
                   }}
-                >
-                  <img src={src} alt={altText} className="stemImage" loading="lazy" />
-                </button>
+                />
               )
             })}
         </div>

@@ -706,6 +706,8 @@ describe('App & practice hooks with MiniDOM', () => {
     expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('10 分钟'), 'info')
     stepTo(60 * 60_000 + 1000)
     expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('参考时间已到'), 'info')
+    expect(result.current.isWarning).toBe(true)
+    expect(result.current.displayText).toMatch(/^超时 \+00:01$/)
 
     // Visibility hidden pauses and persists
     dom.document.visibilityState = 'hidden'

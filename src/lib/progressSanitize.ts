@@ -47,9 +47,10 @@ export interface SanitizeReport {
   droppedDeletedIds: number
   droppedRestoredIds: number
   droppedStarred: number
+  droppedMeta: number
 }
 
-const MAX_STARRED_TABLES = 500
+const MAX_STARRED_TABLES = 5_000
 const MAX_STARRED_TABLE_ID_LEN = 160
 
 /**
@@ -70,6 +71,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   let droppedDeletedIds = 0
   let droppedRestoredIds = 0
   let droppedStarred = 0
+  let droppedMeta = 0
 
   const activeRuns: Record<string, ActiveRun> = {}
   if (isPlainObject(raw.activeRuns)) {
@@ -123,7 +125,10 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   if (isPlainObject(raw.appliedCloudClears)) {
     for (const [id, applied] of Object.entries(raw.appliedCloudClears)) {
       if (isSafeObjectKey(id) && applied === true) appliedCloudClears[id] = true
+      else droppedMeta += 1
     }
+  } else if (raw.appliedCloudClears !== undefined) {
+    droppedMeta += 1
   }
   for (const runId of Object.keys(activeRuns)) {
     if (getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) delete activeRuns[runId]
@@ -246,6 +251,8 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
       text: raw.promptTemplate.text,
       updatedAt: isNonNegativeNum(raw.promptTemplate.updatedAt) ? raw.promptTemplate.updatedAt : 0,
     }
+  } else if (raw.promptTemplate !== undefined) {
+    droppedMeta += 1
   }
 
   const schemaVersion: 1 | 2 = raw.schemaVersion === 2 || hasSubjectiveProgressData(activeRuns, settledRuns) ? 2 : 1
@@ -270,6 +277,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedDeletedIds,
     droppedRestoredIds,
     droppedStarred,
+    droppedMeta,
   }
 }
 
@@ -282,7 +290,8 @@ export function countDroppedSanitizeEntries(
     | 'droppedDeletedIds'
     | 'droppedRestoredIds'
     | 'droppedStarred'
-  >,
+  > &
+    Partial<Pick<SanitizeReport, 'droppedMeta'>>,
 ): number {
   return (
     report.droppedActiveRuns +
@@ -290,7 +299,8 @@ export function countDroppedSanitizeEntries(
     report.droppedNotes +
     report.droppedDeletedIds +
     report.droppedRestoredIds +
-    report.droppedStarred
+    report.droppedStarred +
+    (report.droppedMeta ?? 0)
   )
 }
 

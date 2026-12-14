@@ -343,6 +343,7 @@ export interface LocalSettings {
   shuffleOptions?: boolean
   autoAdvanceOnCorrect?: boolean
   disableCharacterShortcuts?: boolean
+  lastSubjectCode?: string
   /** @deprecated Legacy local-only starred table list migrated into SyncableProgress.starredTables. */
   starredTableIds?: string[]
 }

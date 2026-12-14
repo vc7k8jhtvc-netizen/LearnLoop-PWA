@@ -49,17 +49,19 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
       if (e.isComposing || e.keyCode === 229 || e.repeat) return
       if (opts.blocked) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      const target = e.target as HTMLElement | null
+      const rawTarget = e.target
+      const targetEl = rawTarget instanceof Element ? rawTarget : null
+      const targetHtml = rawTarget instanceof HTMLElement ? rawTarget : null
 
       const isEditableTarget = Boolean(
-        target &&
-        (target.tagName === 'TEXTAREA' ||
-          target.tagName === 'INPUT' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable),
+        targetEl &&
+        (targetEl.tagName === 'TEXTAREA' ||
+          targetEl.tagName === 'INPUT' ||
+          targetEl.tagName === 'SELECT' ||
+          targetHtml?.isContentEditable),
       )
       const isSubjectiveTextarea = Boolean(
-        target && target.tagName === 'TEXTAREA' && target.dataset.subjectiveAnswer === 'true',
+        targetHtml && targetHtml.tagName === 'TEXTAREA' && targetHtml.dataset.subjectiveAnswer === 'true',
       )
 
       // Allow Ctrl/Cmd+Enter on subjective study cards (inside answer textarea or outside other inputs)
@@ -78,7 +80,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
       if (e.metaKey || e.ctrlKey || e.altKey) return
 
       if (e.key === 'ArrowLeft') {
-        if (e.shiftKey || hasHorizontallyScrollableAncestor(target)) return
+        if (e.shiftKey || hasHorizontallyScrollableAncestor(targetHtml)) return
         if (opts.currentIndex > 0) {
           e.preventDefault()
           opts.onGoToIndex(opts.currentIndex - 1)
@@ -86,7 +88,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         return
       }
       if (e.key === 'ArrowRight') {
-        if (e.shiftKey || hasHorizontallyScrollableAncestor(target)) return
+        if (e.shiftKey || hasHorizontallyScrollableAncestor(targetHtml)) return
         if (opts.currentIndex < opts.questionsLength - 1) {
           e.preventDefault()
           opts.onGoToIndex(opts.currentIndex + 1)
@@ -96,7 +98,7 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
       if (e.key === 'Enter' && !opts.isSettled && opts.hasActiveRun) {
         const interactiveSelector =
           'button, a, summary, [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="link"]'
-        if (target && (target.matches(interactiveSelector) || target.closest(interactiveSelector))) {
+        if (targetEl && (targetEl.matches(interactiveSelector) || targetEl.closest(interactiveSelector))) {
           return
         }
         e.preventDefault()

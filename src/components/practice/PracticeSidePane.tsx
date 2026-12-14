@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { GridIcon, SparklesIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
@@ -28,6 +29,16 @@ export function PracticeSidePane() {
   } = usePracticeContext()
   const { noteDraft } = usePracticeNoteContext()
   const [noteCollapsed, setNoteCollapsed] = useState(false)
+  const paneRef = useRef<HTMLElement | null>(null)
+  const closeOverlayBtnRef = useRef<HTMLButtonElement | null>(null)
+
+  useFocusTrap({
+    active: isSidePaneOverlay,
+    containerRef: paneRef,
+    initialFocusRef: closeOverlayBtnRef,
+    onEscape: onCloseSidePane,
+  })
+
   const currentQuestionId = currentQuestion.id
   const gridCounts = computeQuestionGridCounts({
     questions,
@@ -38,11 +49,18 @@ export function PracticeSidePane() {
   })
   const wrongFilterUnavailable = Boolean(activeRun && activeRun.mode === 'exam' && gridCounts.wrong === 0)
   return (
-    <aside className="sidePane" aria-label="题卡与笔记栏">
+    <aside
+      ref={paneRef}
+      className="sidePane"
+      role={isSidePaneOverlay ? 'dialog' : undefined}
+      aria-modal={isSidePaneOverlay ? 'true' : undefined}
+      aria-label="题卡与笔记栏"
+    >
       {isSidePaneOverlay && (
         <div className="sidePaneOverlayHead">
           <span className="sidePaneOverlayTitle">答题卡与笔记</span>
           <button
+            ref={closeOverlayBtnRef}
             type="button"
             className="iconToolBtn sm"
             aria-label="关闭题卡与笔记浮层"

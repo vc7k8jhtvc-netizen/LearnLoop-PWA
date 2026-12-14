@@ -10,7 +10,7 @@ import type {
   SettledItem,
 } from '../types'
 import { formatMistakeAnnotation } from './mistakeAnnotations'
-import { formatCorrectAnswer, getQuestionTypeLabel, normalizeOptionIds } from './scoring'
+import { formatCorrectAnswer, getQuestionTypeLabel, normalizeOptionIds, stripDuplicateReferenceAnswer } from './scoring'
 import type { DisplayedOption } from './shuffle'
 
 export const DEFAULT_PROMPT_TEMPLATE = `请作为一级注册消防工程师备考导师帮我复盘以下客观题：
@@ -343,13 +343,23 @@ export function formatSingleQuestionBlock(entry: ReviewEntry, kpById: Map<number
 
   const imageCount = question.explanationImagePaths?.length ?? 0
   const imageNote = imageCount > 0 ? `（注：本题原卷解析附带 ${imageCount} 张解析图示/对照表，请结合原卷图示核对）` : ''
-  if (question.explanation.trim()) {
-    lines.push('', `**参考解析**：${question.explanation.trim()}${imageNote}`)
+  const cleanExplanation =
+    question.type === 'short_answer'
+      ? stripDuplicateReferenceAnswer(question.referenceAnswer, question.explanation)
+      : question.explanation.trim()
+  if (cleanExplanation) {
+    lines.push('', `**参考解析**：${cleanExplanation}${imageNote}`)
   } else if (imageNote) {
     lines.push('', `**参考解析**：${imageNote}`)
   }
 
   return lines.join('\n')
+}
+
+export function formatCaseMaterialBlock(mat: CaseMaterial): string {
+  const imgNote =
+    mat.imageAltTexts && mat.imageAltTexts.length > 0 ? `\n\n> 附带图示：${mat.imageAltTexts.join('；')}` : ''
+  return `## 案例背景｜${mat.year}年 ${mat.title}\n\n${mat.content}${imgNote}`
 }
 
 export function buildReviewPrompt(options: {
@@ -383,9 +393,7 @@ export function buildReviewPrompt(options: {
       const mat = caseById.get(cid)
       if (mat) {
         emittedCaseIds.add(cid)
-        const imgNote =
-          mat.imageAltTexts && mat.imageAltTexts.length > 0 ? `\n\n> 附带图示：${mat.imageAltTexts.join('；')}` : ''
-        blocks.push(`## 案例背景｜${mat.year}年 ${mat.title}\n\n${mat.content}${imgNote}`)
+        blocks.push(formatCaseMaterialBlock(mat))
       }
     }
     blocks.push(formatSingleQuestionBlock(entry, options.kpById))
@@ -395,33 +403,4 @@ export function buildReviewPrompt(options: {
   return `${header}\n\n${meta}\n\n${body}\n`
 }
 
-export async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // Fall through to legacy execCommand fallback for iOS Safari edge cases
-  }
-
-  let textarea: HTMLTextAreaElement | null = null
-  try {
-    textarea = document.createElement('textarea')
-    textarea.value = text
-    textarea.setAttribute('readonly', '')
-    textarea.style.position = 'fixed'
-    textarea.style.top = '-9999px'
-    textarea.style.left = '-9999px'
-    textarea.style.opacity = '0'
-    document.body.appendChild(textarea)
-    textarea.focus({ preventScroll: true })
-    textarea.select()
-    textarea.setSelectionRange(0, text.length)
-    return document.execCommand('copy')
-  } catch {
-    return false
-  } finally {
-    textarea?.remove()
-  }
-}
+export { copyAsyncTextToClipboard, copyTextToClipboard } from './clipboard'

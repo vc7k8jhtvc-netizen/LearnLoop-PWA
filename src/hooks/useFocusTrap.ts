@@ -7,6 +7,40 @@ const FOCUSABLE_SELECTOR =
 const activeTrapStack: Array<() => void> = []
 let savedBodyOverflow: string | null = null
 let savedHtmlOverflow: string | null = null
+let portalInertCount = 0
+let savedAppAriaHidden: string | null = null
+let savedAppHadInert = false
+
+function setAppRootInert(inert: boolean): void {
+  if (typeof document === 'undefined') return
+  const appRoot = document.getElementById('app') as (HTMLElement & { inert?: boolean }) | null
+  if (!appRoot) return
+  if (inert) {
+    if (portalInertCount === 0) {
+      savedAppHadInert = Boolean(appRoot.inert) || appRoot.hasAttribute('inert')
+      savedAppAriaHidden = appRoot.getAttribute('aria-hidden')
+      if ('inert' in appRoot) appRoot.inert = true
+      appRoot.setAttribute('inert', '')
+      appRoot.setAttribute('aria-hidden', 'true')
+    }
+    portalInertCount += 1
+  } else if (portalInertCount > 0) {
+    portalInertCount -= 1
+    if (portalInertCount === 0) {
+      if (!savedAppHadInert) {
+        if ('inert' in appRoot) appRoot.inert = false
+        appRoot.removeAttribute('inert')
+      }
+      if (savedAppAriaHidden === null) {
+        appRoot.removeAttribute('aria-hidden')
+      } else {
+        appRoot.setAttribute('aria-hidden', savedAppAriaHidden)
+      }
+      savedAppAriaHidden = null
+      savedAppHadInert = false
+    }
+  }
+}
 
 function isVisibleFocusTarget(el: HTMLElement | null | undefined): el is HTMLElement {
   if (!el) return false
@@ -37,7 +71,8 @@ export interface UseFocusTrapOptions {
 
 /**
  * Accessible modal focus trap: locks body scroll, moves focus inside the container,
- * cycles Tab/Shift+Tab, handles Escape, and restores focus safely on close.
+ * applies inert to `#app` while an out-of-root portal modal is active, cycles Tab/Shift+Tab,
+ * handles Escape, and restores focus safely on close.
  */
 export function useFocusTrap({
   active,
@@ -60,6 +95,12 @@ export function useFocusTrap({
       : isRestorableFocusTarget(activeEl)
         ? activeEl
         : null
+    const appRoot = document.getElementById('app')
+    const isOutOfAppPortal = Boolean(appRoot && containerRef.current && !appRoot.contains(containerRef.current))
+    if (isOutOfAppPortal) {
+      setAppRootInert(true)
+    }
+
     const handleEscape = () => onEscapeRef.current()
     if (activeTrapStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
@@ -126,6 +167,9 @@ export function useFocusTrap({
         document.documentElement.style.overflow = savedHtmlOverflow ?? ''
         savedBodyOverflow = null
         savedHtmlOverflow = null
+      }
+      if (isOutOfAppPortal) {
+        setAppRootInert(false)
       }
       // Read lazily on unmount so callers can swap or mount fallback targets while dialog is open
       // eslint-disable-next-line react-hooks/exhaustive-deps

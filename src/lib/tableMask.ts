@@ -58,7 +58,9 @@ function isAreaColumn(columnHeader?: string): boolean {
 
 function isStandardCodePrefix(cellText: string, start: number): boolean {
   const prefix = cellText.slice(Math.max(0, start - 24), start)
-  return /(?:^|[^A-Za-z])(?:GB|JGJ|CJJ|NFPA|EN|ISO|BS|IEC|GA|XF)\s*(?:\/?[A-Z]+)?\s*$/i.test(prefix)
+  return /(?:^|[^A-Za-z])(?:GB|JGJ|CJJ|NFPA|EN|ISO|BS|IEC|GA|XF)\s*(?:\/?[A-Z]+)?(?:\s*\d+(?:\.\d+)*\s*[-—])?\s*$/i.test(
+    prefix,
+  )
 }
 
 /**
@@ -91,6 +93,7 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
     const nextChar = end < cellText.length ? cellText[end] : ''
     if (
       isStandardCodePrefix(cellText, start) ||
+      (/[A-Za-z]/.test(prevChar) && !/^[≤≥＜＞<>]/.test(matchedText)) ||
       prevChar === '第' ||
       (matchedText.endsWith('年') && FOUR_DIGIT_YEAR_RE.test(matchedText.slice(0, -1).trim())) ||
       nextChar === '号'

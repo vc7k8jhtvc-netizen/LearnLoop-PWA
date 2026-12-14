@@ -92,6 +92,7 @@ export interface PracticeContextValue {
   onToggleOption: (optionId: string) => OptionTap | undefined
   onToggleExclude: (optionId: string, tap?: OptionTap) => void
   onChangeTextAnswer: (value: string) => void
+  onBlurTextAnswer: () => void
   onUpdateSubjectiveGrade: (update: SubjectiveGradeUpdate) => void
   onOpenAiImport: (triggerEl: HTMLElement | null) => void
   onCheckCurrentInStudyMode: () => void

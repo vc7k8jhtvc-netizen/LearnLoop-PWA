@@ -22,6 +22,13 @@ interface State {
   confirmingForceReset: boolean
 }
 
+function isChunkLoadError(error: Error): boolean {
+  const msg = `${error.name} ${error.message}`
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|ChunkLoadError|Unable to preload CSS/i.test(
+    msg,
+  )
+}
+
 export class ErrorBoundary extends Component<Props, State> {
   state: State = {
     error: null,
@@ -173,18 +180,33 @@ export class ErrorBoundary extends Component<Props, State> {
       confirmingForceReset,
     } = this.state
 
+    const chunkFailure = isChunkLoadError(error)
+
     return (
       <main className="pageWrap errorBoundaryPage">
         <section className="sectionCard errorStateCard" aria-labelledby="error-boundary-heading">
           <h1 id="error-boundary-heading" className="errorStateTitle">
-            页面渲染遇到意外异常
+            {chunkFailure ? '页面资源需要刷新更新' : '页面渲染遇到意外异常'}
           </h1>
           <p className="errorStateDetail">
-            可能是本地缓存或导入的进度数据格式异常所致。为防止数据丢失，请按以下两步先导出备份，确认文件保存后再重置本地进度。
+            {chunkFailure
+              ? '应用刚刚发布新版本或网络暂时中断导致模块未加载成功。点击下方「刷新页面恢复」即可加载最新资源，你的做题进度、笔记与设置均完整保留。'
+              : '可能是本地缓存或导入的进度数据格式异常所致。为防止数据丢失，请按以下两步先导出备份，确认文件保存后再重置本地进度。'}
           </p>
           <pre className="errorBoundaryTrace" role="alert">
             {error.message || 'Unknown error'}
           </pre>
+
+          {chunkFailure && (
+            <div className="errorStateActions">
+              <button type="button" className="btn primary" disabled={busy} onClick={this.handleReload}>
+                刷新页面恢复
+              </button>
+              <button type="button" className="btn soft" disabled={busy} onClick={this.handleExportRaw}>
+                {backupExported ? '重新导出原始数据备份' : '导出原始数据备份'}
+              </button>
+            </div>
+          )}
 
           {statusMessage && (
             <p className={`errorBoundaryStatus ${statusTone}`} role={statusTone === 'error' ? 'alert' : 'status'}>
@@ -262,32 +284,34 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
           )}
 
-          <div className="errorStateActions">
-            <button type="button" className="btn primary" disabled={busy} onClick={this.handleExportRaw}>
-              {backupExported ? '重新导出原始数据备份' : '1. 导出原始数据备份'}
-            </button>
-            <button
-              type="button"
-              className="btn soft"
-              disabled={!backupExported || !backupConfirmed || busy}
-              onClick={this.handleRequestReset}
-            >
-              2. 重置本地进度
-            </button>
-            {exportFailed && !backupExported && (
+          {!chunkFailure && (
+            <div className="errorStateActions">
+              <button type="button" className="btn primary" disabled={busy} onClick={this.handleExportRaw}>
+                {backupExported ? '重新导出原始数据备份' : '1. 导出原始数据备份'}
+              </button>
               <button
                 type="button"
-                className="btn danger"
-                disabled={!skipBackupConfirmed || busy}
-                onClick={this.handleRequestForceReset}
+                className="btn soft"
+                disabled={!backupExported || !backupConfirmed || busy}
+                onClick={this.handleRequestReset}
               >
-                跳过备份强制重置
+                2. 重置本地进度
               </button>
-            )}
-            <button type="button" className="btn ghost" disabled={busy} onClick={this.handleReload}>
-              刷新重试
-            </button>
-          </div>
+              {exportFailed && !backupExported && (
+                <button
+                  type="button"
+                  className="btn danger"
+                  disabled={!skipBackupConfirmed || busy}
+                  onClick={this.handleRequestForceReset}
+                >
+                  跳过备份强制重置
+                </button>
+              )}
+              <button type="button" className="btn ghost" disabled={busy} onClick={this.handleReload}>
+                刷新重试
+              </button>
+            </div>
+          )}
         </section>
       </main>
     )

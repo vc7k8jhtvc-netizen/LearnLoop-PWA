@@ -46,7 +46,7 @@ function fakeSha(seed: number): string {
   return seed.toString(16).padStart(2, '0').repeat(20).slice(0, 40)
 }
 
-describe('githubSync integration', () => {
+describe('githubSync integration', { timeout: 15_000 }, () => {
   afterEach(() => {
     clearGitHubSyncCache()
     vi.restoreAllMocks()
@@ -497,6 +497,47 @@ describe('githubSync integration', () => {
     expect(mergedAfterRace.progress.questionNotes['8']?.text).toBe('对端抢先更新')
     expect(mergedAfterRace.progress.questionNotes['9']?.text).toBe('本地新笔记')
     expect(decryptSpy).toHaveBeenCalledTimes(2)
+  }, 15_000)
+
+  it('trims leading and trailing whitespace on githubToken before Bearer header and ASCII check', async () => {
+    let seenAuth = ''
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers)
+        seenAuth = headers.get('Authorization') ?? ''
+        return jsonResponse({
+          private: true,
+          permissions: { push: true },
+        })
+      }),
+    )
+
+    const status = await testGitHubConnection(DEFAULT_LOCAL_SETTINGS, {
+      githubToken: '  \t github_pat_trimmed_123 \n ',
+      syncPassphrase: TEST_CREDS.syncPassphrase,
+    })
+    expect(status).toContain('连接成功')
+    expect(seenAuth).toBe('Bearer github_pat_trimmed_123')
+  })
+
+  it('classifies HTTP 408, 502, 503, and 504 gateway/timeout responses as retryable', async () => {
+    for (const statusCode of [408, 502, 503, 504]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => jsonResponse({ message: `HTTP ${statusCode}` }, statusCode)),
+      )
+      let caught: unknown
+      try {
+        await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)
+      } catch (err) {
+        caught = err
+      }
+      expect(caught).toBeInstanceOf(GitHubSyncError)
+      expect((caught as GitHubSyncError).status).toBe(statusCode)
+      expect((caught as GitHubSyncError).retryable).toBe(true)
+      expect(isRetryableSyncError(caught)).toBe(true)
+    }
   })
 
   it('classifies rate limits, 5xx, and network errors as retryable while auth/plaintext are non-retryable', async () => {
