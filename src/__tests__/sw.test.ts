@@ -18,6 +18,10 @@ function shortSha256(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 12)
 }
 
+function fullSha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
 function createMockSwHarness(
   fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>,
   opts?: {
@@ -26,6 +30,7 @@ function createMockSwHarness(
     mediaStamp?: string
     mediaAssets?: string[]
     mediaHashes?: Record<string, string>
+    dataHashes?: Record<string, string>
     buildAssets?: string[]
     shellHashes?: Record<string, string>
     sharedCacheStore?: Map<string, Map<string, Response>>
@@ -49,6 +54,7 @@ function createMockSwHarness(
     .replace(/__DATA_STAMP__/g, dataStamp)
     .replace(/__MEDIA_STAMP__/g, mediaStamp)
     .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./data/fire_technical.json']))
+    .replace(/\/\*__DATA_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.dataHashes ?? {}))
     .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
     .replace(/\/\*__MEDIA_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.mediaHashes ?? {}))
     .replace(/\/\*__SHELL_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.shellHashes ?? {}))
@@ -138,21 +144,33 @@ function createMockSwHarness(
     fetch: async (reqOrUrl: string | Request, init?: RequestInit) => {
       const req = typeof reqOrUrl === 'string' ? new SandboxRequest(resolveKey(reqOrUrl)) : reqOrUrl
       let res = await fetchImpl(req, init)
-      if (res && (!res.headers.get('content-type') || res.headers.get('content-type')?.startsWith('text/plain'))) {
+      if (
+        res &&
+        res.type !== 'opaque' &&
+        (!res.headers.get('content-type') || res.headers.get('content-type')?.startsWith('text/plain'))
+      ) {
         const reqPath = new URL(req.url).pathname
         const inferredType = /\.json$/i.test(reqPath)
           ? 'application/json; charset=utf-8'
-          : /\.svg$/i.test(reqPath)
-            ? 'image/svg+xml'
-            : /\.webp$/i.test(reqPath)
-              ? 'image/webp'
-              : /\.png$/i.test(reqPath)
-                ? 'image/png'
-                : /\.jpe?g$/i.test(reqPath)
-                  ? 'image/jpeg'
-                  : /\.(?:gif|avif|ico)$/i.test(reqPath)
-                    ? 'image/png'
-                    : null
+          : /\.webmanifest$/i.test(reqPath)
+            ? 'application/manifest+json; charset=utf-8'
+            : /(?:\.html|\/)$/i.test(reqPath)
+              ? 'text/html; charset=utf-8'
+              : /\.css$/i.test(reqPath)
+                ? 'text/css; charset=utf-8'
+                : /\.m?js$/i.test(reqPath)
+                  ? 'application/javascript; charset=utf-8'
+                  : /\.svg$/i.test(reqPath)
+                    ? 'image/svg+xml'
+                    : /\.webp$/i.test(reqPath)
+                      ? 'image/webp'
+                      : /\.png$/i.test(reqPath)
+                        ? 'image/png'
+                        : /\.jpe?g$/i.test(reqPath)
+                          ? 'image/jpeg'
+                          : /\.(?:gif|avif|ico)$/i.test(reqPath)
+                            ? 'image/png'
+                            : null
         if (inferredType) {
           const headers = new Headers(res.headers)
           headers.set('Content-Type', inferredType)
@@ -206,6 +224,7 @@ function createMockSwHarness(
       mode?: string
       cache?: RequestCache
       clientId?: string
+      headers?: Record<string, string>
     }): Promise<Response | null> {
       let responsePromise: Promise<Response> | null = null
       const waits: Promise<unknown>[] = []
@@ -217,6 +236,7 @@ function createMockSwHarness(
           method: request.method ?? 'GET',
           mode: request.mode ?? 'cors',
           cache: request.cache ?? 'default',
+          headers: new Headers(request.headers),
         },
         respondWith: (p: Promise<Response>) => {
           responsePromise = p
@@ -467,7 +487,7 @@ describe('service worker and CSP security configuration', () => {
       {
         mediaStamp: 'partial-media',
         mediaAssets: ['./data/images/partial.webp'],
-        mediaHashes: { './data/images/partial.webp': shortSha256('partial') },
+        mediaHashes: { './data/images/partial.webp': fullSha256('partial') },
       },
     )
 
@@ -541,7 +561,7 @@ describe('service worker and CSP security configuration', () => {
       fs.writeFileSync(path.join(mediaDir, 'sample.webp'), bytes)
 
       expect(computeMediaHashes(tmpRoot, ['./data/images/sample.webp'])).toEqual({
-        './data/images/sample.webp': createHash('sha256').update(bytes).digest('hex').slice(0, 12),
+        './data/images/sample.webp': createHash('sha256').update(bytes).digest('hex'),
       })
       expect(() => computeMediaHashes(tmpRoot, ['./data/images/missing.webp'])).toThrow(/Media asset missing/)
     } finally {
@@ -597,7 +617,7 @@ describe('service worker and CSP security configuration', () => {
     })
     await oldWorker.dispatchLifecycle('install')
     await oldWorker.dispatchLifecycle('activate')
-    const expected = createHash('sha256').update(nextHtml).digest('hex').slice(0, 12)
+    const expected = fullSha256(nextHtml)
     const nextWorker = createMockSwHarness(async () => new Response(oldHtml), {
       buildStamp: 'new',
       dataStamp: 'two',
@@ -676,7 +696,7 @@ describe('service worker and CSP security configuration', () => {
     let fetchCount = 0
     const sharedStore = new Map<string, Map<string, Response>>()
     const imageAsset = './data/images/fire_technical/q1.webp'
-    const mediaHashes = { [imageAsset]: shortSha256(imageBody) }
+    const mediaHashes = { [imageAsset]: fullSha256(imageBody) }
 
     const fetcher = async (req: Request) => {
       if (req.url.includes('/data/images/')) {
@@ -749,7 +769,7 @@ describe('service worker and CSP security configuration', () => {
   it('defers automatic full-media precache on cellular/mobile first visits but supports an explicit user request', async () => {
     let imageFetchCount = 0
     const mediaAsset = './data/images/fire_technical/q1.webp'
-    const mediaHashes = { [mediaAsset]: shortSha256('image') }
+    const mediaHashes = { [mediaAsset]: fullSha256('image') }
     const fetcher = async (req: Request) => {
       if (req.url.includes('/data/images/')) {
         imageFetchCount += 1
@@ -797,9 +817,25 @@ describe('service worker and CSP security configuration', () => {
       if (req.url.endsWith('/data/fire_technical.json')) {
         return new Response(JSON.stringify({ packRelease: releaseTag }), { status: 200 })
       }
-      if (/\.(svg|png|webp|jpe?g)$/i.test(new URL(req.url).pathname)) {
+      const pathname = new URL(req.url).pathname
+      if (/\.(svg|png|webp|jpe?g)$/i.test(pathname)) {
         const mime = req.url.endsWith('.svg') ? 'image/svg+xml' : 'image/png'
         return new Response(releaseTag, { status: 200, headers: { 'Content-Type': mime } })
+      }
+      if (pathname.endsWith('.css')) {
+        return new Response(`/* ${releaseTag} */`, { status: 200, headers: { 'Content-Type': 'text/css' } })
+      }
+      if (pathname.endsWith('.js')) {
+        return new Response(`/* ${releaseTag} */`, {
+          status: 200,
+          headers: { 'Content-Type': 'application/javascript' },
+        })
+      }
+      if (pathname.endsWith('.webmanifest')) {
+        return new Response(JSON.stringify({ name: releaseTag }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/manifest+json' },
+        })
       }
       return new Response(`<html>${releaseTag}</html>`, {
         status: 200,
@@ -861,7 +897,7 @@ describe('service worker and CSP security configuration', () => {
       { length: 8 },
       (_, index) => './data/images/fire_technical/precache-' + index + '.webp',
     )
-    const mediaHashes = Object.fromEntries(mediaAssets.map((asset) => [asset, shortSha256('media')]))
+    const mediaHashes = Object.fromEntries(mediaAssets.map((asset) => [asset, fullSha256('media')]))
     let active = 0
     let maxActive = 0
     let mediaFetches = 0
@@ -1032,5 +1068,113 @@ describe('service worker and CSP security configuration', () => {
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+  })
+
+  it('enforces 64-hex DATA_HASHES fail-closed, rejects encoded path traversal and MIME mismatches, and returns 409 on stale data stamp misses', async () => {
+    const manifestJson = JSON.stringify({ ok: true })
+    const packJson = JSON.stringify({ questions: [] })
+    const jsBody = 'console.log("ok")'
+    const cssBody = 'body{color:#000}'
+    const htmlBody = '<!doctype html><html><body>ok</body></html>'
+    let badMime = false
+    let tamperPack = false
+
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        if (pathname.endsWith('/data/manifest.json')) {
+          return new Response(manifestJson, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/fire_technical.json')) {
+          return new Response(tamperPack ? '{"tampered":true}' : packJson, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        if (pathname.endsWith('/assets/bad-mime.js')) {
+          return new Response(jsBody, {
+            status: 200,
+            headers: { 'Content-Type': badMime ? 'text/html' : 'application/javascript' },
+          })
+        }
+        if (pathname.endsWith('/assets/bad-mime.css')) {
+          return new Response(cssBody, {
+            status: 200,
+            headers: { 'Content-Type': badMime ? 'text/html' : 'text/css' },
+          })
+        }
+        if (pathname.endsWith('/index.html') || pathname.endsWith('/')) {
+          return new Response(htmlBody, {
+            status: 200,
+            headers: { 'Content-Type': badMime ? 'application/octet-stream' : 'text/html; charset=utf-8' },
+          })
+        }
+        return new Response('{}', { status: 200 })
+      },
+      {
+        dataStamp: 'curstamp1234',
+        buildAssets: ['./assets/index.js'],
+        dataHashes: {
+          './data/manifest.json': fullSha256(manifestJson),
+          './data/fire_technical.json': fullSha256(packJson),
+        },
+        shellHashes: {
+          './': fullSha256(htmlBody),
+          './index.html': fullSha256(htmlBody),
+          './frame-blocker.css': fullSha256('{}'),
+          './manifest.webmanifest': fullSha256('{}'),
+          './theme-init.js': fullSha256('{}'),
+          './icons/icon.svg': fullSha256('{}'),
+          './icons/icon-192.png': fullSha256('{}'),
+          './icons/apple-touch-icon.png': fullSha256('{}'),
+          './assets/index.js': fullSha256('{}'),
+          './assets/bad-mime.js': fullSha256(jsBody),
+          './assets/bad-mime.css': fullSha256(cssBody),
+        },
+      },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    // Unknown data file fails closed when DATA_HASHES is populated
+    const unknownData = await harness.dispatchFetch({ url: `${harness.baseHref}data/unlisted.json` })
+    expect(unknownData?.status).toBe(503)
+
+    // Encoded traversal/backslash, NUL byte, and malformed URI under /data/ are rejected
+    const backslashTraversal = await harness.dispatchFetch({ url: `${harness.baseHref}data/sub%5c..%5csecret.json` })
+    expect(backslashTraversal?.status).toBe(503)
+    const nulPath = await harness.dispatchFetch({ url: `${harness.baseHref}data/bad%00.json` })
+    expect(nulPath?.status).toBe(503)
+    const malformedUri = await harness.dispatchFetch({ url: `${harness.baseHref}data/%E0%A4%A.json` })
+    expect(malformedUri?.status).toBe(503)
+
+    // Tampered data pack on reload fails 64-hex integrity check
+    tamperPack = true
+    const tampered = await harness.dispatchFetch({
+      url: `${harness.baseHref}data/fire_technical.json`,
+      cache: 'reload',
+    })
+    expect(tampered?.status).toBe(503)
+    tamperPack = false
+
+    // MIME mismatch on verified shell JS/CSS returns 503 and does not cache
+    badMime = true
+    const badJs = await harness.dispatchFetch({ url: `${harness.baseHref}assets/bad-mime.js` })
+    expect(badJs?.status).toBe(503)
+    const badCss = await harness.dispatchFetch({ url: `${harness.baseHref}assets/bad-mime.css` })
+    expect(badCss?.status).toBe(503)
+    const shellBucket = harness.cacheStore.get('learnloop-pwa-20261129000000-curstamp1234')
+    expect(shellBucket?.has(`${harness.baseHref}assets/bad-mime.js`)).toBe(false)
+    expect(shellBucket?.has(`${harness.baseHref}assets/bad-mime.css`)).toBe(false)
+    badMime = false
+
+    // Stale X-LearnLoop-Data-Stamp header whose cache is gone yields 409 + X-LearnLoop-Stamp-Mismatch: 1
+    const staleStampRes = await harness.dispatchFetch({
+      url: `${harness.baseHref}data/fire_technical.json`,
+      headers: { 'X-LearnLoop-Data-Stamp': 'evictedstamp' },
+    })
+    expect(staleStampRes?.status).toBe(409)
+    expect(staleStampRes?.headers.get('X-LearnLoop-Stamp-Mismatch')).toBe('1')
   })
 })

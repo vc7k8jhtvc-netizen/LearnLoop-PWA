@@ -25,6 +25,8 @@ const BUILD_ASSETS = /*__BUILD_ASSETS__*/ []
 const MEDIA_ASSETS = /*__MEDIA_ASSETS__*/ []
 const MEDIA_HASHES = /*__MEDIA_HASHES__*/ {}
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
+const HAS_SHELL_HASHES = Object.keys(SHELL_HASHES).length > 0
+const HAS_DATA_HASHES = Object.keys(DATA_HASHES).length > 0
 
 let trimMediaCacheInFlight = null
 let pendingMediaTrimReserve = 0
@@ -53,6 +55,30 @@ function offlineResponse(isNavigate = false) {
   })
 }
 
+function resolveRelativeAsset(pathname) {
+  let basePath = '/'
+  try {
+    if (self.location && self.location.href) {
+      basePath = new URL('./', self.location.href).pathname
+    }
+  } catch {
+    basePath = '/'
+  }
+  if (typeof pathname !== 'string' || !pathname.startsWith(basePath)) return null
+  let decoded
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  if (decoded.includes('\\') || decoded.includes('\0') || /(?:^|\/)\.\.(?:\/|$)/.test(decoded)) {
+    return null
+  }
+  if (!decoded.startsWith(basePath)) return null
+  const rel = decoded.slice(basePath.length)
+  return rel ? './' + rel : './'
+}
+
 function isCacheableResponse(res, requestUrl) {
   if (!res || res.status !== 200 || res.type !== 'basic' || res.redirected) return false
   let pathname
@@ -61,12 +87,19 @@ function isCacheableResponse(res, requestUrl) {
   } catch {
     pathname = typeof requestUrl === 'string' ? requestUrl : ''
   }
+  const contentType = res.headers.get('content-type') || ''
   if (/\.json$/i.test(pathname)) {
-    const contentType = res.headers.get('content-type') || ''
     if (!/application\/(?:[^;]+\+)?json/i.test(contentType)) return false
+  } else if (/\.webmanifest$/i.test(pathname)) {
+    if (!/application\/(?:manifest\+)?json/i.test(contentType)) return false
   } else if (/\.(?:png|jpe?g|webp|gif|svg|avif|ico)$/i.test(pathname)) {
-    const contentType = res.headers.get('content-type') || ''
     if (!/^image\//i.test(contentType)) return false
+  } else if (/(?:\.html|\/)$/i.test(pathname)) {
+    if (!/^text\/html\b/i.test(contentType)) return false
+  } else if (/\.css$/i.test(pathname)) {
+    if (!/^text\/css\b/i.test(contentType)) return false
+  } else if (/\.m?js$/i.test(pathname)) {
+    if (!/^(?:text|application)\/(?:x-)?javascript\b/i.test(contentType)) return false
   }
   return true
 }
@@ -248,9 +281,9 @@ async function precacheAppShell() {
   if (failed) throw failed.reason
 }
 
-async function shortSha256(bytes) {
+async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest).slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('')
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 async function readResponseBuffer(response) {
@@ -261,12 +294,13 @@ async function readResponseBuffer(response) {
 
 async function matchesShellHash(asset, response) {
   const expected = SHELL_HASHES[asset]
-  return !expected || (await shortSha256(await readResponseBuffer(response))) === expected
+  if (!expected) return !HAS_SHELL_HASHES
+  return (await sha256Hex(await readResponseBuffer(response))) === expected
 }
 
 async function matchesMediaHash(asset, response) {
   const expected = MEDIA_HASHES[asset]
-  return Boolean(expected) && (await shortSha256(await readResponseBuffer(response))) === expected
+  return Boolean(expected) && (await sha256Hex(await readResponseBuffer(response))) === expected
 }
 
 async function precacheDataManifest() {
@@ -284,16 +318,16 @@ async function precacheDataManifest() {
 
 async function matchesDataHash(asset, response) {
   const expected = DATA_HASHES[asset]
-  if (!expected) return true
+  if (!expected) return !HAS_DATA_HASHES
   const buf = await readResponseBuffer(response)
   const view = new Uint8Array(buf)
   const hasUtf8Bom = view.length >= 3 && view[0] === 0xef && view[1] === 0xbb && view[2] === 0xbf
   if (!hasUtf8Bom && view.indexOf(0x0d) === -1) {
-    return (await shortSha256(buf)) === expected
+    return (await sha256Hex(buf)) === expected
   }
   const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf)
   const normalized = text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n')
-  return (await shortSha256(new TextEncoder().encode(normalized))) === expected
+  return (await sha256Hex(new TextEncoder().encode(normalized))) === expected
 }
 
 function fetchDataAsset(cache, request, asset, forceReload = false) {
@@ -301,9 +335,12 @@ function fetchDataAsset(cache, request, asset, forceReload = false) {
   if (pending) return pending
 
   const download = (async () => {
+    if (!asset || (HAS_DATA_HASHES && !DATA_HASHES[asset])) {
+      throw new Error(`Precache rejected unknown data asset: ${String(asset)}`)
+    }
     const response = await fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
     const cacheable = isCacheableResponse(response, request.url)
-    if (response.ok && DATA_HASHES[asset]) {
+    if (response.ok && (HAS_DATA_HASHES || DATA_HASHES[asset])) {
       if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
       if (!(await matchesDataHash(asset, response))) throw new Error(`Precache integrity mismatch for ${asset}`)
     }
@@ -448,7 +485,8 @@ self.addEventListener('message', (event) => {
       const url = new URL(data.url, self.location.href)
       const base = new URL('./', self.location.href)
       if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname) || !isDataPath(url.pathname)) return
-      const asset = './' + url.pathname.slice(base.pathname.length)
+      const asset = resolveRelativeAsset(url.pathname)
+      if (!asset) return
       if (!data.stamp && asset !== './data/manifest.json') return
       const cache = await caches.open(DATA_CACHE_NAME)
       const cached = await cache.match(url.href, { ignoreVary: true })
@@ -592,9 +630,8 @@ self.addEventListener('fetch', (event) => {
   // never wipe cached images and cold-start install stays fast.
   if (isDataMediaPath(url.pathname)) {
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
-    const basePath = new URL('./', self.location.href).pathname
-    const asset = './' + url.pathname.slice(basePath.length)
-    if (!MEDIA_HASHES[asset]) {
+    const asset = resolveRelativeAsset(url.pathname)
+    if (!asset || !MEDIA_HASHES[asset]) {
       event.respondWith(Promise.resolve(offlineResponse()))
       return
     }
@@ -631,13 +668,32 @@ self.addEventListener('fetch', (event) => {
       ? `${CACHE_PREFIX}data-${requestedStamp}`
       : previousDataByClient.get(event.clientId)
     if (previousData && previousData !== DATA_CACHE_NAME) {
+      const stampMismatchResponse = () =>
+        new Response('Data stamp mismatch', {
+          status: 409,
+          statusText: 'Conflict',
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'X-LearnLoop-Stamp-Mismatch': '1',
+          },
+        })
       event.respondWith(
         caches.keys().then(async (keys) => {
-          if (!keys.includes(previousData)) return offlineResponse()
+          if (!keys.includes(previousData)) {
+            return requestedStamp ? stampMismatchResponse() : offlineResponse()
+          }
           const cache = await caches.open(previousData)
-          return (await cache.match(request, { ignoreVary: true })) || offlineResponse()
+          return (
+            (await cache.match(request, { ignoreVary: true })) ||
+            (requestedStamp ? stampMismatchResponse() : offlineResponse())
+          )
         }),
       )
+      return
+    }
+    const asset = resolveRelativeAsset(url.pathname)
+    if (!asset || (HAS_DATA_HASHES && !DATA_HASHES[asset])) {
+      event.respondWith(Promise.resolve(offlineResponse()))
       return
     }
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
@@ -647,7 +703,6 @@ self.addEventListener('fetch', (event) => {
           if (cached && !forceReload) {
             return cached
           }
-          const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
           return fetchDataAsset(cache, request, asset, forceReload)
             .then(({ response, stored }) => {
               event.waitUntil(stored)
@@ -669,15 +724,17 @@ self.addEventListener('fetch', (event) => {
         if (previous) return previous
         return fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
           .then(async (res) => {
-            const asset = './' + url.pathname.slice(new URL('./', self.location.href).pathname.length)
+            const asset = resolveRelativeAsset(url.pathname)
+            if (!asset) return res
+            const isKnownShellAsset = Boolean(SHELL_HASHES[asset])
             if (
               res.ok &&
-              SHELL_HASHES[asset] &&
+              isKnownShellAsset &&
               (!isCacheableResponse(res, request.url) || !(await matchesShellHash(asset, res)))
             ) {
               return offlineResponse()
             }
-            if (isCacheableResponse(res, request.url)) {
+            if ((!HAS_SHELL_HASHES || isKnownShellAsset) && isCacheableResponse(res, request.url)) {
               const clone = res.clone()
               event.waitUntil(cache.put(request, clone).catch(() => {}))
             }

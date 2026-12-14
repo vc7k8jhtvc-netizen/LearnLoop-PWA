@@ -443,4 +443,40 @@ describe('packLoader validation and integrity recovery', () => {
     expect(crlfResult.buffer).not.toBe(crlfBytes.buffer)
     expect(new TextDecoder().decode(crlfResult)).toBe('{"ok":true}\n')
   })
+
+  it('recovers from SW HTTP 409 X-LearnLoop-Stamp-Mismatch by retrying once with reload and no stale stamp header', async () => {
+    const { fetchPackBuffer } = await import('../lib/packCache')
+    const seenRequests: Array<{ cache?: RequestCache; stamp: string | null }> = []
+
+    vi.stubGlobal('navigator', { serviceWorker: { controller: {} } })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        const headers = new Headers(init?.headers)
+        seenRequests.push({ cache: init?.cache, stamp: headers.get('X-LearnLoop-Data-Stamp') })
+        if (seenRequests.length === 1) {
+          return new Response('Data stamp mismatch', {
+            status: 409,
+            headers: { 'X-LearnLoop-Stamp-Mismatch': '1' },
+          })
+        }
+        return new Response('{"recovered":true}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+
+    const buf = await fetchPackBuffer(
+      './data/fire_technical.json',
+      'data/fire_technical.json',
+      undefined,
+      'oldstamp1234',
+    )
+    expect(new TextDecoder().decode(buf)).toBe('{"recovered":true}')
+    expect(seenRequests).toEqual([
+      { cache: undefined, stamp: 'oldstamp1234' },
+      { cache: 'reload', stamp: null },
+    ])
+  })
 })

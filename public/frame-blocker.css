@@ -21,3 +21,10 @@ html[data-framed='true'] #app {
 html[data-framed='true'] #frame-blocker {
   display: flex !important;
 }
+
+@media (prefers-color-scheme: dark) {
+  #frame-blocker {
+    background: #070a10;
+    color: #eef4fc;
+  }
+}

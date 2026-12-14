@@ -197,6 +197,7 @@ function validateQuestionAnswersAndRubric(q, optIds, subCode) {
       throw new Error(`${subCode}: 主观题 ${q.id} 缺少评分要点 rubric`)
     }
     const seenRubricIds = new Set()
+    let rubricScoreSum = 0
     for (const r of q.rubric) {
       if (
         !r ||
@@ -211,6 +212,10 @@ function validateQuestionAnswersAndRubric(q, optIds, subCode) {
         throw new Error(`${subCode}: 主观题 ${q.id} 存在无效或重复评分要点`)
       }
       seenRubricIds.add(r.id)
+      rubricScoreSum += r.score
+    }
+    if (Math.abs(rubricScoreSum - q.maxScore) > 1e-6) {
+      throw new Error(`${subCode}: 主观题 ${q.id} 评分要点总分 (${rubricScoreSum}) 与 maxScore (${q.maxScore}) 不一致`)
     }
   }
   const seenCorrectIds = new Set()
@@ -263,11 +268,14 @@ function validatePackQuestion(q, ctx) {
   const { subCode, publicDir, packYears, kpMap, caseMaterialIds, seenQuestionIds, seenCanonical, seenSourceKeys } = ctx
   if (
     !q ||
-    typeof q.id !== 'number' ||
-    typeof q.canonicalId !== 'number' ||
+    !Number.isInteger(q.id) ||
+    q.id <= 0 ||
+    !Number.isInteger(q.canonicalId) ||
+    q.canonicalId <= 0 ||
     typeof q.sourceKey !== 'string' ||
     !q.sourceKey.trim() ||
-    typeof q.questionNo !== 'number' ||
+    !Number.isInteger(q.questionNo) ||
+    q.questionNo <= 0 ||
     typeof q.year !== 'string' ||
     typeof q.sourceLabel !== 'string' ||
     !isValidQuestionType(q.type) ||

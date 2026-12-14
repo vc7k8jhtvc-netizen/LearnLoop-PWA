@@ -1647,4 +1647,70 @@ describe('theme mode normalization and theme-init.js bootstrap', () => {
     expect(cleaned.starredTableIds?.[0]).toBe('fire_technical:L0:s1:0')
     expect(new Set(cleaned.starredTableIds).size).toBe(500)
   })
+
+  it('theme-init.js marks data-framed, unhides #frame-blocker, and hides/inerts #app when framed or when window.top throws', () => {
+    const scriptPath = path.resolve(process.cwd(), 'public/theme-init.js')
+    const scriptCode = fs.readFileSync(scriptPath, 'utf8')
+
+    function runFramed(throwOnTop: boolean) {
+      const dataset: Record<string, string> = {}
+      const blockerAttrs = new Set<string>(['hidden'])
+      const appAttrs = new Map<string, string>()
+      const appEl = {
+        inert: false,
+        setAttribute: (k: string, v: string) => appAttrs.set(k, v),
+      }
+      const blockerEl = {
+        removeAttribute: (k: string) => blockerAttrs.delete(k),
+      }
+      const domReadyListeners: Array<() => void> = []
+      const winObj: Record<string, unknown> = {
+        location: { href: 'https://learnloop.test/' },
+      }
+      winObj.self = winObj
+      if (throwOnTop) {
+        Object.defineProperty(winObj, 'top', {
+          get() {
+            throw new Error('Cross-origin top blocked')
+          },
+        })
+      } else {
+        winObj.top = { location: '' }
+      }
+      vm.runInNewContext(scriptCode, {
+        window: winObj,
+        document: {
+          readyState: 'loading',
+          documentElement: { dataset },
+          getElementById: (id: string) => (id === 'frame-blocker' ? blockerEl : id === 'app' ? appEl : null),
+          addEventListener: (type: string, fn: () => void) => {
+            if (type === 'DOMContentLoaded') domReadyListeners.push(fn)
+          },
+        },
+      })
+      for (const fn of domReadyListeners) fn()
+      return {
+        framed: dataset.framed,
+        blockerHidden: blockerAttrs.has('hidden'),
+        appHidden: appAttrs.has('hidden'),
+        appInertAttr: appAttrs.has('inert'),
+        appInertProp: appEl.inert,
+      }
+    }
+
+    expect(runFramed(false)).toEqual({
+      framed: 'true',
+      blockerHidden: false,
+      appHidden: true,
+      appInertAttr: true,
+      appInertProp: true,
+    })
+    expect(runFramed(true)).toEqual({
+      framed: 'true',
+      blockerHidden: false,
+      appHidden: true,
+      appInertAttr: true,
+      appInertProp: true,
+    })
+  })
 })

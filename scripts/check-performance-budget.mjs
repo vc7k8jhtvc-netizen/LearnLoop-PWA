@@ -51,18 +51,24 @@ function assertWithinBudget(label, actual, budget) {
 
 const files = walk(DIST_DIR)
 const indexPath = path.join(DIST_DIR, 'index.html')
+if (!fs.existsSync(indexPath)) throw new Error('[perf] dist/index.html is missing')
 const indexHtml = fs.readFileSync(indexPath, 'utf8')
 const entryAssets = Array.from(
   new Set(
-    Array.from(indexHtml.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g), (match) =>
-      path.resolve(DIST_DIR, match[1].replace(/^\.\//, '')),
-    ),
+    Array.from(indexHtml.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g))
+      .map((match) => match[1])
+      .filter((ref) => !/^https?:\/\//i.test(ref))
+      .map((ref) => path.resolve(DIST_DIR, ref.replace(/^\.\//, ''))),
   ),
 )
+for (const assetPath of entryAssets) {
+  if (!fs.existsSync(assetPath) || !fs.statSync(assetPath).isFile()) {
+    throw new Error(`[perf] referenced entry asset is missing in dist: ${relative(assetPath)}`)
+  }
+}
 const dataFiles = files.filter((file) => relative(file).startsWith('data/') && /\.json$/.test(relative(file)))
 const mediaFiles = files.filter((file) => relative(file).startsWith('data/images/'))
 
-if (!fs.existsSync(indexPath)) throw new Error('[perf] dist/index.html is missing')
 if (entryAssets.length === 0) throw new Error('[perf] no entry JS/CSS assets were found in dist/assets')
 if (dataFiles.length === 0) throw new Error('[perf] no built JSON data packs were found in dist/data')
 if (mediaFiles.length === 0) throw new Error('[perf] no built offline media assets were found in dist/data/images')

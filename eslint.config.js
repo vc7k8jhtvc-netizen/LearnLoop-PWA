@@ -25,6 +25,7 @@ export default tseslint.config(
       'react-hooks': reactHooks,
     },
     rules: {
+      'no-undef': 'off',
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       '@typescript-eslint/no-explicit-any': 'error',
@@ -41,7 +42,19 @@ export default tseslint.config(
     },
   },
   {
-    files: ['public/theme-init.js', 'scripts/**/*.mjs'],
+    files: ['public/theme-init.js'],
+    languageOptions: {
+      globals: globals.browser,
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': 'off',
+    },
+  },
+  {
+    files: ['scripts/**/*.mjs', 'eslint.config.js'],
+    languageOptions: {
+      globals: globals.node,
+    },
     rules: {
       '@typescript-eslint/no-unused-vars': 'off',
     },
@@ -53,7 +66,6 @@ export default tseslint.config(
     rules: {
       'no-control-regex': 'off',
       'no-empty': 'off',
-      'no-undef': 'off',
     },
   },
 )

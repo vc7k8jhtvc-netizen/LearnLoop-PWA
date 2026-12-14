@@ -351,4 +351,61 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
 
     await expectNoAxeViolations(page)
   })
+
+  test('23. Cold #/settings & #/home at 440x800 first-screen, 820x1180 tablet layout, and prefers-contrast: more pass layout and axe', async ({
+    page,
+    browserName,
+  }) => {
+    // 1. iPhone 17 Pro Max Safari initial visible height (440x800) on cold #/settings
+    await page.setViewportSize({ width: 440, height: 800 })
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
+    await expect(page.locator('.settingsNav')).toBeVisible()
+    await expect(page.locator('#settings-backup')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+    await expectNoAxeViolations(page)
+
+    // 2. Navigate to #/home at 440x800 and verify first-screen lecture list + zero overflow
+    await clickMainNavigation(page, '学习')
+    await expectLectureTabReady(page)
+    await expect(page.locator('.kpRow').first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+    await expectNoAxeViolations(page)
+
+    // 3. Tablet 820x1180: horizontal topbar nav visible, sticky .scopeSegmentBar clears header.topbar without overlap
+    await page.setViewportSize({ width: 820, height: 1180 })
+    const topbar = page.locator('header.topbar')
+    const scopeBar = page.locator('.scopeSegmentBar')
+    await expect(topbar).toBeVisible()
+    await expect(scopeBar).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 560))
+    const tabletMetrics = await page.evaluate(() => {
+      const topRect = document.querySelector('header.topbar')?.getBoundingClientRect()
+      const scopeRect = document.querySelector('.scopeSegmentBar')?.getBoundingClientRect()
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        topBottom: topRect ? Math.round(topRect.bottom) : 0,
+        scopeTop: scopeRect ? Math.round(scopeRect.top) : 0,
+      }
+    })
+    expect(tabletMetrics.overflow).toBeLessThanOrEqual(1)
+    expect(tabletMetrics.scopeTop).toBeGreaterThanOrEqual(tabletMetrics.topBottom - 1)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expectNoAxeViolations(page)
+
+    // 4. Chromium CDP prefers-contrast: more + prefers-reduced-transparency: reduce
+    if (browserName === 'chromium') {
+      const session = await page.context().newCDPSession(page)
+      await session.send('Emulation.setEmulatedMedia', {
+        features: [
+          { name: 'prefers-contrast', value: 'more' },
+          { name: 'prefers-reduced-transparency', value: 'reduce' },
+        ],
+      })
+      await expect(topbar).toHaveCSS('backdrop-filter', 'none')
+      await expectNoAxeViolations(page)
+      await session.send('Emulation.setEmulatedMedia', { features: [] })
+      await session.detach()
+    }
+  })
 })

@@ -45,8 +45,9 @@
 - 拒绝远端明文降级，只有用户明确确认历史明文迁移时才允许覆盖。
 - PAT 与口令不写 `localStorage`、不进入 `exportRawStorageSnapshot`、不进入普通备份。
 - 所有题库、图片和同步路径经过相对路径/目录逃逸校验；应用不使用动态脚本执行入口。
-- 首屏嵌入检测在应用挂载前隐藏全部交互并尝试退出 iframe。
-- Service Worker 缓存应用、题库和媒体时校验内容哈希与 Content-Type，媒体图像摘要由构建产物逐文件注入。
+- 首屏嵌入检测以异常容错方式判定 iframe，在应用挂载前移除 `#frame-blocker` 的 `hidden` 属性、对 `#app` 施加 `hidden` + `inert` 并尝试退出顶层窗口。
+- Service Worker 对 App Shell、题库/讲义包与媒体图像均注入 **64 位完整 SHA-256** 摘要，采用 fail-closed 缓存策略、规范路径解码防穿越与全类型 MIME（HTML/CSS/JS/JSON/WebManifest/图片）校验；当旧标签页携带过期 `X-LearnLoop-Data-Stamp` 命中已清理桶时返回 HTTP `409`（`X-LearnLoop-Stamp-Mismatch: 1`）并由客户端单次 `reload` 安全恢复。
+- Markdown 笔记与错题手册导出对用户笔记中的 HTML 标签、远端 Markdown 图片语法与危险链接协议（`javascript:`/`data:`/`vbscript:`）执行转义与拦截。
 
 ## 5. 运维与事件响应
 
@@ -60,4 +61,4 @@
 
 本应用不试图防御已被完全控制的浏览器、操作系统、宿主设备、恶意扩展、被窃取的 GitHub 账户，也不提供服务端密钥托管、账户找回或多因素认证替代品。
 
-**最近复核：2026-12-10**
+**最近复核：2026-12-14**

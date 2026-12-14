@@ -805,8 +805,11 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     const sourceIndex = await fs.readFile(path.join(v1Dir, 'index.html'), 'utf-8')
     const v1Entry = sourceIndex.match(/<script\b[^>]*type="module"[^>]*src="(\.\/assets\/[^"]+)"/)?.[1]
     if (!v1Entry) throw new Error('Production fixture is missing its module entry')
-    const shortSha = (content: string | Buffer) =>
-      crypto.createHash('sha256').update(content).digest('hex').slice(0, 12)
+    const fullSha = (content: string | Buffer) =>
+      crypto
+        .createHash('sha256')
+        .update(typeof content === 'string' ? content.replace(/\r\n/g, '\n') : content)
+        .digest('hex')
     const v2Entry = './assets/index-v2Test01.js'
     const gateEntry = './assets/e2e-boot-v1Test01.js'
     const gateSource = [
@@ -831,18 +834,11 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     v2Pack.baseline = 'v2-upgrade-e2e'
     const v2PackText = JSON.stringify(v2Pack, null, 2) + '\n'
     await fs.writeFile(v2PackPath, v2PackText, 'utf-8')
-    const v2PackSha = crypto
-      .createHash('sha256')
-      .update(v2PackText.replace(/\r\n/g, '\n'), 'utf-8')
-      .digest('hex')
-      .slice(0, 12)
+    const v2PackFullSha = fullSha(v2PackText)
+    const v2PackSha = v2PackFullSha.slice(0, 12)
 
     const v1ManifestRaw = await fs.readFile(path.join(v1Dir, 'data', 'manifest.json'), 'utf-8')
-    const v1DataStamp = crypto
-      .createHash('sha256')
-      .update(v1ManifestRaw.replace(/\r\n/g, '\n'), 'utf-8')
-      .digest('hex')
-      .slice(0, 12)
+    const v1DataStamp = fullSha(v1ManifestRaw).slice(0, 12)
 
     const v2Manifest = JSON.parse(v1ManifestRaw) as {
       updatedAt: string
@@ -854,11 +850,8 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     }
     const v2ManifestText = JSON.stringify(v2Manifest, null, 2) + '\n'
     await fs.writeFile(path.join(v2Dir, 'data', 'manifest.json'), v2ManifestText, 'utf-8')
-    const v2DataStamp = crypto
-      .createHash('sha256')
-      .update(v2ManifestText.replace(/\r\n/g, '\n'), 'utf-8')
-      .digest('hex')
-      .slice(0, 12)
+    const v2ManifestFullSha = fullSha(v2ManifestText)
+    const v2DataStamp = v2ManifestFullSha.slice(0, 12)
 
     const v1SwRaw = await fs.readFile(path.join(v1Dir, 'sw.js'), 'utf-8')
     const buildStampMatch = v1SwRaw.match(/learnloop-pwa-([a-f0-9]+)-[a-f0-9]+/)
@@ -869,28 +862,35 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       .update(`${v1BuildStamp}:${v2Index}`, 'utf-8')
       .digest('hex')
       .slice(0, 12)
-    const v1PackSha = (JSON.parse(v1ManifestRaw) as typeof v2Manifest).subjects.find(
-      (sub) => sub.code === 'fire_technical',
-    )!.sha
     const replaceShellHashes = (source: string, index: string, entry: string, newEntry: string, keepEntry: boolean) =>
       source.replace(/const SHELL_HASHES = (\{[^\n]+\})/, (_line, raw: string) => {
         const hashes = JSON.parse(raw) as Record<string, string>
         const entrySha = hashes[entry]
         if (!keepEntry) delete hashes[entry]
-        hashes[newEntry] = keepEntry ? shortSha(gateSource) : entrySha
-        hashes['./'] = hashes['./index.html'] = shortSha(index)
+        hashes[newEntry] = keepEntry ? fullSha(gateSource) : entrySha
+        hashes['./'] = hashes['./index.html'] = fullSha(index)
         return 'const SHELL_HASHES = ' + JSON.stringify(hashes)
+      })
+    const replaceDataHashes = (source: string, updates: Record<string, string>) =>
+      source.replace(/const DATA_HASHES = (\{[^\n]+\})/, (_line, raw: string) => {
+        const hashes = JSON.parse(raw) as Record<string, string>
+        return 'const DATA_HASHES = ' + JSON.stringify({ ...hashes, ...updates })
       })
     const v1Sw = replaceShellHashes(v1SwRaw, v1Index, v1Entry, gateEntry, true).replace(
       /const BUILD_ASSETS = (\[[^\n]+\])/,
       (_line, raw: string) => 'const BUILD_ASSETS = ' + JSON.stringify([...(JSON.parse(raw) as string[]), gateEntry]),
     )
     await fs.writeFile(path.join(v1Dir, 'sw.js'), v1Sw, 'utf-8')
-    const v2Sw = replaceShellHashes(v1SwRaw, v2Index, v1Entry, v2Entry, false)
-      .replace(/const BUILD_ASSETS = (\[[^\n]+\])/, (line) => line.replace(v1Entry, v2Entry))
-      .replaceAll(v1BuildStamp, v2BuildStamp)
-      .replaceAll(v1DataStamp, v2DataStamp)
-      .replaceAll(v1PackSha, v2PackSha)
+    const v2Sw = replaceDataHashes(
+      replaceShellHashes(v1SwRaw, v2Index, v1Entry, v2Entry, false)
+        .replace(/const BUILD_ASSETS = (\[[^\n]+\])/, (line) => line.replace(v1Entry, v2Entry))
+        .replaceAll(v1BuildStamp, v2BuildStamp)
+        .replaceAll(v1DataStamp, v2DataStamp),
+      {
+        './data/manifest.json': v2ManifestFullSha,
+        './data/fire_technical.json': v2PackFullSha,
+      },
+    )
     await fs.writeFile(path.join(v2Dir, 'sw.js'), v2Sw, 'utf-8')
 
     const srv = await createHttpsStaticServer({ rootDir: v1Dir, port: 0 })

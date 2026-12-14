@@ -178,7 +178,7 @@ export function computeMediaHashes(distDir: string, mediaAssets: string[]): Reco
       if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
         throw new Error(`Media asset missing while computing integrity hashes: ${abs}`)
       }
-      const hash = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex').slice(0, 12)
+      const hash = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex')
       return [asset, hash]
     }),
   )
@@ -271,21 +271,20 @@ function stampServiceWorker(): Plugin {
       const dataHashes = Object.fromEntries(
         dataAssets.map((file) => {
           const raw = fs.readFileSync(path.join(distDir, file), 'utf8')
-          return [
-            file,
-            crypto.createHash('sha256').update(normalizeTextLineEndings(raw), 'utf8').digest('hex').slice(0, 12),
-          ]
+          return [file, crypto.createHash('sha256').update(normalizeTextLineEndings(raw), 'utf8').digest('hex')]
         }),
       )
-      dataHashes['./data/manifest.json'] = dataStamp
+      dataHashes['./data/manifest.json'] = crypto
+        .createHash('sha256')
+        .update(normalizedManifestRaw, 'utf-8')
+        .digest('hex')
       const shellHashes = Object.fromEntries(
         [...APP_SHELL_STATIC_FILES, ...buildAssets].map((file) => [
           './' + file.replace(/^\.\//, ''),
           crypto
             .createHash('sha256')
             .update(fs.readFileSync(path.join(distDir, file)))
-            .digest('hex')
-            .slice(0, 12),
+            .digest('hex'),
         ]),
       )
       shellHashes['./'] = shellHashes['./index.html']

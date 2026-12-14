@@ -173,8 +173,12 @@ function runCli(argv) {
   let nextVersion
 
   const setIdx = argv.indexOf('--set')
-  if (setIdx !== -1 && argv[setIdx + 1]) {
-    nextVersion = argv[setIdx + 1]
+  if (setIdx !== -1) {
+    const requestedVersion = argv[setIdx + 1]
+    if (!requestedVersion || requestedVersion.startsWith('--')) {
+      throw new Error('--set requires an explicit MAJOR.MINOR.PATCH version argument')
+    }
+    nextVersion = requestedVersion
     parseSemver(nextVersion)
     level = 'set'
   } else if (argv.includes('--major')) {

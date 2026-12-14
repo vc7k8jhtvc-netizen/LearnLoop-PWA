@@ -235,4 +235,73 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     const region = page.getByRole('region', { name: /^解析表格/ }).filter({ has: table })
     await expect.poll(() => region.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   })
+
+  test('24. 440x956 KP selection exposes 15/30 quick-cap buttons and in-practice LectureDrawer hides practice launchers', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
+    await page.goto('/')
+    await expectLectureTabReady(page)
+
+    // Switch to study mode so we can immediately check answer and open linked lecture from PracticeView
+    await openHeroPracticePrefs(page)
+    await page.getByRole('button', { name: '逐题看' }).click()
+
+    // Select enough KPs across chapters so selectedKpQuestions > 30 (revealing both 精练 15 题 and 精练 30 题)
+    const selectVisibleEligible = async () => {
+      const btns = page.locator('.kpSelectBtn:not(.lectureOnly)[aria-pressed="false"]')
+      const count = await btns.count()
+      for (let i = 0; i < count; i++) {
+        if ((await page.getByRole('button', { name: '精练 30 题', exact: true }).count()) > 0) return true
+        const nextBtn = btns.first()
+        await nextBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        await nextBtn.click()
+      }
+      return (await page.getByRole('button', { name: '精练 30 题', exact: true }).count()) > 0
+    }
+
+    let reached30 = await selectVisibleEligible()
+    if (!reached30) {
+      const toggles = page.locator('.kpChapterToggle:not(.open)')
+      const toggleCount = await toggles.count()
+      for (let i = 0; i < toggleCount && !reached30; i++) {
+        const nextToggle = toggles.first()
+        await nextToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        await nextToggle.click()
+        reached30 = await selectVisibleEligible()
+      }
+    }
+
+    const selectionBar = page.locator('.stickySelectionBar')
+    await expect(selectionBar).toBeVisible()
+    const cap15Btn = selectionBar.getByRole('button', { name: '精练 15 题', exact: true })
+    const cap30Btn = selectionBar.getByRole('button', { name: '精练 30 题', exact: true })
+    await expect(cap15Btn).toBeVisible()
+    await expect(cap30Btn).toBeVisible()
+
+    // Launch 15-question quick session and verify count = 15
+    await cap15Btn.click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+    await expect(page.locator('button.dockGridBtn')).toHaveAccessibleName(/1 \/ 15/)
+
+    // Reveal answer in study mode and open LectureDrawer from inside PracticeView
+    await page.locator('.optBtn').first().click()
+    await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
+    await expect(page.locator('.resultPanel')).toBeVisible()
+    await page
+      .locator('.resultPanel')
+      .getByRole('button', { name: /翻看讲义|查看讲义内容/ })
+      .first()
+      .click()
+
+    const lectureDialog = page.getByRole('dialog')
+    await expect(lectureDialog).toBeVisible()
+    await expect(lectureDialog.locator('.lectureToolsBar')).toBeVisible()
+    // Practice launchers inside LectureDrawer must stay hidden while inside an active PracticeView session
+    await expect(lectureDialog.getByRole('button', { name: /刷本讲真题/ })).toHaveCount(0)
+    await expectNoAxeViolations(page)
+
+    await page.keyboard.press('Escape')
+    await expect(lectureDialog).toHaveCount(0)
+  })
 })

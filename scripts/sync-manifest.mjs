@@ -81,7 +81,17 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
     if (lectureKpMap.has(lec.kpId)) {
       throw new Error(`${sub.code}: 讲义包存在重复 kpId ${lec.kpId}`)
     }
-    lectureKpMap.set(lec.kpId, new Set(lec.sections.map((s) => s.id)))
+    const secIdSet = new Set()
+    for (const sec of lec.sections) {
+      if (!sec || typeof sec.id !== 'string' || !sec.id.trim() || !Array.isArray(sec.blocks)) {
+        throw new Error(`${sub.code}: 讲义 ${lec.kpId} 存在无效小节定义`)
+      }
+      if (secIdSet.has(sec.id)) {
+        throw new Error(`${sub.code}: 讲义 ${lec.kpId} 存在重复小节 id ${sec.id}`)
+      }
+      secIdSet.add(sec.id)
+    }
+    lectureKpMap.set(lec.kpId, secIdSet)
   }
   const questionsById = new Map(pack.questions.map((q) => [q.id, q]))
   const linkedExampleIds = new Set()
@@ -165,6 +175,8 @@ export function runSyncManifest(options = {}) {
 
   const seenCanonical = new Set()
   const seenSourceKeys = new Set()
+  const seenSubjectCodes = new Set()
+  const seenDataFiles = new Set()
   const nextSubjects = []
   const summaries = []
   const driftIssues = []
@@ -182,8 +194,16 @@ export function runSyncManifest(options = {}) {
     ) {
       throw new Error('manifest.json 存在缺少基础字段的科目条目')
     }
+    if (seenSubjectCodes.has(sub.code)) {
+      throw new Error(`manifest.json 存在重复科目代码: ${sub.code}`)
+    }
+    seenSubjectCodes.add(sub.code)
 
     const packPath = resolveInsidePublicDir(publicDir, sub.file, `${sub.code} file`)
+    if (seenDataFiles.has(packPath)) {
+      throw new Error(`manifest.json 存在重复引用的题库/讲义文件: ${sub.file}`)
+    }
+    seenDataFiles.add(packPath)
     if (!fs.existsSync(packPath)) {
       throw new Error(`未找到科目包文件: ${packPath}`)
     }
@@ -212,6 +232,10 @@ export function runSyncManifest(options = {}) {
     let lectureSha = sub.lectureSha
     if (sub.lectureFile !== undefined) {
       const lecturePath = resolveInsidePublicDir(publicDir, sub.lectureFile, `${sub.code} lectureFile`)
+      if (seenDataFiles.has(lecturePath)) {
+        throw new Error(`manifest.json 存在重复引用的题库/讲义文件: ${sub.lectureFile}`)
+      }
+      seenDataFiles.add(lecturePath)
       if (!fs.existsSync(lecturePath)) {
         throw new Error(`未找到讲义包文件: ${lecturePath}`)
       }

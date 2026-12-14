@@ -122,7 +122,11 @@ describe('scripts/sync-manifest.mjs', () => {
     const corrupt = Buffer.concat([bytes, Buffer.from([0xff])])
     fs.writeFileSync(first, bytes)
     fs.writeFileSync(second, corrupt)
-    const subjects = [first, second].map((file) => ({ ...pack.subject, file: 'data/' + path.basename(file) }))
+    const subjects = [first, second].map((file, idx) => ({
+      ...pack.subject,
+      code: idx === 0 ? pack.subject.code : `${pack.subject.code}_2`,
+      file: 'data/' + path.basename(file),
+    }))
     const originalManifest = JSON.stringify({ schemaVersion: 1, subjects })
     fs.writeFileSync(manifestPath, originalManifest)
 

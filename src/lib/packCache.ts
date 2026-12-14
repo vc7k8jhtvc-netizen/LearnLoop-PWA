@@ -95,12 +95,20 @@ export async function fetchPackBuffer(
     }, 20_000)
   })
   const download = async () => {
-    const useStamp = stamp && globalThis.navigator?.serviceWorker?.controller
+    const useStamp = Boolean(stamp && globalThis.navigator?.serviceWorker?.controller)
     const res = await fetch(url, {
       signal: controller?.signal,
       ...(cacheMode ? { cache: cacheMode } : {}),
-      ...(useStamp ? { headers: { 'X-LearnLoop-Data-Stamp': stamp } } : {}),
+      ...(useStamp && stamp ? { headers: { 'X-LearnLoop-Data-Stamp': stamp } } : {}),
     })
+    if (res.status === 409 && res.headers.get('X-LearnLoop-Stamp-Mismatch') === '1' && useStamp) {
+      const retryRes = await fetch(url, {
+        signal: controller?.signal,
+        cache: 'reload',
+      })
+      if (!retryRes.ok) throw new Error(`无法加载 ${file}（HTTP ${retryRes.status}）`)
+      return await retryRes.arrayBuffer()
+    }
     if (!res.ok) throw new Error(`无法加载 ${file}（HTTP ${res.status}）`)
     return await res.arrayBuffer()
   }

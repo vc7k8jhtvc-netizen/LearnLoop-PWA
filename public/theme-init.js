@@ -1,7 +1,30 @@
 ;(function () {
-  var isFramed = window.self !== window.top
+  var isFramed
+  try {
+    isFramed = window.self !== window.top
+  } catch (frameErr) {
+    isFramed = true
+  }
   if (isFramed) {
     document.documentElement.dataset.framed = 'true'
+    var revealFrameBlocker = function () {
+      try {
+        var blocker = typeof document.getElementById === 'function' ? document.getElementById('frame-blocker') : null
+        if (blocker && typeof blocker.removeAttribute === 'function') {
+          blocker.removeAttribute('hidden')
+        }
+        var app = typeof document.getElementById === 'function' ? document.getElementById('app') : null
+        if (app && typeof app.setAttribute === 'function') {
+          app.setAttribute('hidden', '')
+          app.setAttribute('inert', '')
+          if ('inert' in app) app.inert = true
+        }
+      } catch (domBlockErr) {}
+    }
+    revealFrameBlocker()
+    if (document.readyState === 'loading' && typeof document.addEventListener === 'function') {
+      document.addEventListener('DOMContentLoaded', revealFrameBlocker, { once: true })
+    }
     try {
       window.top.location = window.location.href
     } catch (navigationError) {}
