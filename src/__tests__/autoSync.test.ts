@@ -792,7 +792,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     expect(seen[1]).toEqual(['RepoA', { includeNotes: true }])
   })
 
-  it('persists offline clear intent across reloads and wipes remote-only records on reconnect without resurrection (P1)', async () => {
+  it('persists the confirmed versions across reloads and keeps unseen remote work (P1)', async () => {
     const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
     let persistedClear: PendingCloudClear | null = null
@@ -846,6 +846,8 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
 
     let offline = true
     let localProgress = createEmptyProgress()
+    localProgress.questionNotes['8'] = { canonicalId: 8, text: '已确认', updatedAt: 2400 }
+    remoteSnapshot.questionNotes['8'] = { ...localProgress.questionNotes['8'] }
 
     const firstController = new CloudSyncController({
       getProgress: () => localProgress,
@@ -903,15 +905,18 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
       saveProgressFn: async () => undefined,
       syncWithGitHubFn: async (local, _s, _c, opts): Promise<SyncResult> => {
         if (opts?.clearOptions) {
-          const clearedRemote = clearProgressRecords(
+          expect(opts.clearVersions).toEqual({ 'note:8': 2400 })
+          const clearedRemote = clearProgressRecordsUpTo(
             remoteSnapshot,
             opts.clearOptions,
             opts.clearRequestedAt ?? 5000,
+            opts,
           ).progress
           const clearedLocal = clearProgressRecordsUpTo(
             local,
             opts.clearOptions,
             opts.clearRequestedAt ?? 5000,
+            opts,
           ).progress
           remoteSnapshot = mergeProgress(clearedLocal, clearedRemote)
         } else {
@@ -940,12 +945,12 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
 
     expect(persistedClear).toBeNull()
     expect(pendingClearUiState).toBe(false)
-    expect(rehydratedProgress.settledRuns).toEqual({})
-    expect(rehydratedProgress.questionNotes['7']?.text).toBe('')
-    expect(rehydratedProgress.starredQuestions?.['7']?.starred).toBe(false)
-    expect(remoteSnapshot.settledRuns).toEqual({})
-    expect(remoteSnapshot.questionNotes['7']?.text).toBe('')
-    expect(remoteSnapshot.starredQuestions?.['7']?.starred).toBe(false)
+    for (const saved of [rehydratedProgress, remoteSnapshot]) {
+      expect(saved.settledRuns.remote_only_run).toBeDefined()
+      expect(saved.questionNotes['7']?.text).toBe('远端独有笔记')
+      expect(saved.questionNotes['8']?.text).toBe('')
+      expect(saved.starredQuestions?.['7']?.starred).toBe(true)
+    }
     scheduler.dispose()
   })
 

@@ -146,6 +146,9 @@ export function validateActiveRun(runKey: string, raw: unknown): ActiveRun | nul
 
   return {
     id: raw.id,
+    ...(isValidBeijingTimestamp(raw.backupRestoreAt) && raw.backupRestoreAt > 0
+      ? { backupRestoreAt: raw.backupRestoreAt }
+      : {}),
     subjectCode: raw.subjectCode,
     title: raw.title,
     subtitle: raw.subtitle,
@@ -267,6 +270,16 @@ function validateSettledItem(raw: unknown): SettledItem | null {
       if (typeof raw.textAnswer !== 'string' || raw.textAnswer.length > MAX_TEXT_ANSWER_LEN) return null
       textAnswer = raw.textAnswer.replace(/\r\n?/g, '\n')
     }
+    const otherAnswers = Array.isArray(raw.otherAnswers)
+      ? [
+          ...new Set(
+            raw.otherAnswers
+              .filter((v): v is string => typeof v === 'string' && v.length <= MAX_TEXT_ANSWER_LEN)
+              .map((v) => v.replace(/\r\n?/g, '\n'))
+              .filter((v) => v !== textAnswer),
+          ),
+        ].sort()
+      : []
     let rubricScores: Record<string, RubricHitState> | undefined
     if (raw.rubricScores !== undefined) {
       const clean = sanitizeRubricScores(raw.rubricScores)
@@ -311,6 +324,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
       selected: [],
       correctOptionIds: [],
       textAnswer,
+      ...(otherAnswers.length ? { otherAnswers } : {}),
       gradingStatus,
       ...(rubricScores ? { rubricScores } : {}),
       ...(manualScoreOverride !== undefined ? { manualScoreOverride } : {}),

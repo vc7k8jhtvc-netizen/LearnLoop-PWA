@@ -6,10 +6,11 @@ import type {
   StarredTableRecord,
   SyncableProgress,
 } from '../../types'
-import { getOwn, isSafeObjectKey } from '../progressSanitize'
+import { abandonActiveRunMarker, getOwn, isSafeObjectKey } from '../progressSanitize'
 import { mergeSettledRun, settledRunImmutableKey } from './crdtRuns'
 import { cloneActiveRun, cloneSettledRun, stableJson } from './fingerprint'
 import { mergeProgress } from './mergeCore'
+import { restoredDraftId } from './abandonRun'
 
 export interface RestoreProgressReport {
   progress: SyncableProgress
@@ -42,11 +43,16 @@ export function restoreProgressFromBackup(
     ...Object.keys(current.activeRuns),
     ...Object.keys(current.settledRuns),
     ...Object.keys(current.deletedRunIds),
+    ...Object.keys(current.restoredRunIds ?? {}),
   ])
   let restoreSequence = 0
   const newRestoredId = (baseId: string) => {
-    let candidate = `${baseId}-restored-${effectiveNow}`
-    while (!isSafeObjectKey(candidate) || occupiedRunIds.has(candidate)) {
+    let candidate = restoredDraftId(baseId, effectiveNow)
+    while (
+      !isSafeObjectKey(candidate) ||
+      occupiedRunIds.has(candidate) ||
+      getOwn(current.appliedCloudClears, abandonActiveRunMarker(candidate))
+    ) {
       restoreSequence += 1
       candidate = `${baseId}-restored-${effectiveNow}-${restoreSequence}`
     }
@@ -58,6 +64,7 @@ export function restoreProgressFromBackup(
     Object.values(current.settledRuns).map((run) => [settledRunImmutableKey({ ...run, id: '' }), run]),
   )
   const settledRuns: Record<string, SettledRun> = {}
+  const restoredRunIds: Record<string, number> = {}
   let importedSettledCount = 0
   let restoredSettledCount = 0
   let skippedSettledCount = 0
@@ -66,6 +73,17 @@ export function restoreProgressFromBackup(
     if (!source) continue
     const contentKey = settledRunImmutableKey({ ...source, id: '' })
     const existing = settledContent.get(contentKey)
+    // Carry proof of an earlier archive restore only for a retained, matching identity.
+    const revival = getOwn(imported.restoredRunIds, runId)
+    const revivesLocalDeletion =
+      revival &&
+      revival > (getOwn(current.deletedRunIds, runId) ?? 0) &&
+      !getOwn(current.activeRuns, runId) &&
+      !getOwn(current.settledRuns, runId) &&
+      !getOwn(settledRuns, runId)
+    if (revival && (existing?.id === runId || (!existing && revivesLocalDeletion))) {
+      restoredRunIds[runId] = revival
+    }
     if (existing) {
       const merged = mergeSettledRun(existing, { ...source, id: existing.id })
       if (stableJson(merged.items) === stableJson(existing.items)) {
@@ -78,7 +96,7 @@ export function restoreProgressFromBackup(
       continue
     }
     const cloned = cloneSettledRun(source)
-    if (occupiedRunIds.has(runId)) {
+    if (occupiedRunIds.has(runId) && !revivesLocalDeletion) {
       cloned.id = newRestoredId(runId)
       restoredSettledCount += 1
     } else {
@@ -89,7 +107,8 @@ export function restoreProgressFromBackup(
     settledContent.set(contentKey, cloned)
   }
 
-  const activeContent = new Set(Object.values(current.activeRuns).map((run) => stableJson({ ...run, id: '' })))
+  const draftKey = (run: ActiveRun) => stableJson({ ...run, id: '', backupRestoreAt: undefined })
+  const activeContent = new Set(Object.values(current.activeRuns).map(draftKey))
   const activeRuns: Record<string, ActiveRun> = {}
   let importedActiveCount = 0
   let restoredActiveCount = 0
@@ -97,17 +116,20 @@ export function restoreProgressFromBackup(
   for (const runId of Object.keys(imported.activeRuns).filter(isSafeObjectKey)) {
     const source = getOwn(imported.activeRuns, runId)
     if (!source) continue
-    const contentKey = stableJson({ ...source, id: '' })
+    const contentKey = draftKey(source)
     if (activeContent.has(contentKey)) {
       skippedActiveCount += 1
       continue
     }
     activeContent.add(contentKey)
     const cloned = cloneActiveRun(source)
-    if (occupiedRunIds.has(runId)) {
+    delete cloned.backupRestoreAt
+    if (occupiedRunIds.has(runId) || getOwn(current.appliedCloudClears, abandonActiveRunMarker(runId))) {
       cloned.id = newRestoredId(runId)
       restoredActiveCount += 1
     } else {
+      // A fresh device may not yet know about abandonment on a different device.
+      cloned.backupRestoreAt = effectiveNow
       occupiedRunIds.add(runId)
       importedActiveCount += 1
     }
@@ -189,7 +211,7 @@ export function restoreProgressFromBackup(
 
   const revivedImport: SyncableProgress = {
     ...imported,
-    restoredRunIds: undefined,
+    restoredRunIds,
     appliedCloudClears: undefined,
     updatedAt: effectiveNow,
     settledRuns,
@@ -200,6 +222,13 @@ export function restoreProgressFromBackup(
     starredTables,
   }
   const merged = mergeProgress(current, revivedImport)
+  // Report what survived the merge, including when a legacy backup has conflicting markers.
+  for (const id of Object.keys(activeRuns)) {
+    if (getOwn(merged.activeRuns, id)) continue
+    if (getOwn(imported.activeRuns, id)) importedActiveCount--
+    else restoredActiveCount--
+    skippedActiveCount++
+  }
   return {
     progress: { ...merged, updatedAt: Math.max(merged.updatedAt, effectiveNow) },
     importedSettledCount,

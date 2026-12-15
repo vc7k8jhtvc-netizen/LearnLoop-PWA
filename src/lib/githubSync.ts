@@ -77,12 +77,12 @@ export async function syncWithGitHub(
         Number.isFinite(options.clearRequestedAt) &&
         options.clearRequestedAt > 0
       ) {
-        // Clear all remote records unconditionally (handling remote clock skew) while
-        // preserving post-clear offline edits made locally after clearRequestedAt.
-        const clearedRemote = clearProgressRecords(
+        // Reapply the original confirmation scope on every SHA conflict retry.
+        const clearedRemote = clearProgressRecordsUpTo(
           remoteState.progress,
           options.clearOptions,
           options.clearRequestedAt,
+          options,
         ).progress
         const clearedLocal = clearProgressRecordsUpTo(
           local,
@@ -90,12 +90,20 @@ export async function syncWithGitHub(
           options.clearRequestedAt,
           options,
         ).progress
-        const promotedLocal = promotePostClearLocalRecords(clearedLocal, clearedRemote, options.clearRequestedAt, {
+        const scope = {
           ...options.clearOptions,
+          clearVersions: options.clearVersions,
           notesRequestedAt: options.notesRequestedAt,
           starredRequestedAt: options.starredRequestedAt,
-        })
-        merged = mergeProgress(promotedLocal, clearedRemote)
+        }
+        const promotedLocal = promotePostClearLocalRecords(clearedLocal, clearedRemote, options.clearRequestedAt, scope)
+        const promotedRemote = promotePostClearLocalRecords(
+          clearedRemote,
+          clearedLocal,
+          options.clearRequestedAt,
+          scope,
+        )
+        merged = mergeProgress(promotedLocal, promotedRemote)
       } else {
         merged = clearProgressRecords(mergeProgress(local, remoteState.progress), options.clearOptions, now).progress
       }
@@ -121,7 +129,9 @@ export async function syncWithGitHub(
         summary: alreadyApplied
           ? '该云端清除请求已完成，已同步之后的学习记录'
           : options?.clearOptions
-            ? '本地与 GitHub 云端学习记录均已清空'
+            ? options.clearRequestedAt
+              ? '已同步清除确认范围内的学习记录'
+              : '本地与 GitHub 云端学习记录均已清空'
             : pulled
               ? '已从 GitHub 解密拉取最新进度'
               : '已是最新加密状态，无需上传',
@@ -164,7 +174,9 @@ export async function syncWithGitHub(
           : alreadyApplied
             ? '该云端清除请求已完成，已同步之后的学习记录'
             : options?.clearOptions
-              ? '已清除学习记录并加密同步至 GitHub 云端'
+              ? options.clearRequestedAt
+                ? '已清除确认范围内的记录，其他变更已合并'
+                : '已清除学习记录并加密同步至 GitHub 云端'
               : pulled
                 ? '已解密合并并加密上传至 GitHub'
                 : '已使用 AES-256-GCM 加密并上传至 GitHub',

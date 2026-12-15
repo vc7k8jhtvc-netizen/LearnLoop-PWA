@@ -27,6 +27,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
   const {
     run,
     currentQuestion: question,
+    currentSettledItem,
     currentIndex,
     questionTransitionDir,
     questions,
@@ -177,6 +178,13 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
             onBlur={onBlurTextAnswer}
             onRevealStudyAnswer={onCheckCurrentInStudyMode}
           />
+          {isSettled &&
+            currentSettledItem?.otherAnswers?.map((answer, index) => (
+              <details key={answer} className="noticePanel">
+                <summary>其他设备的不同作答 {index + 1}（未计入本题评分）</summary>
+                <p className="subjectiveReadonlyText">{answer || '（未填写文字作答）'}</p>
+              </details>
+            ))}
         </Suspense>
       ) : (
         <>

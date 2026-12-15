@@ -85,6 +85,21 @@ export function sanitizePendingCloudClear(raw: unknown): PendingCloudClear | nul
     return null
   }
   const requestedAt = Math.floor(obj.requestedAt)
+  const versions = obj.clearVersions
+  if (
+    versions !== undefined &&
+    (!versions ||
+      typeof versions !== 'object' ||
+      Array.isArray(versions) ||
+      Object.entries(versions).some(
+        ([key, version]) =>
+          !/^(active|settled|note|star|table):./.test(key) ||
+          typeof version !== 'number' ||
+          !Number.isFinite(version) ||
+          version < 0,
+      ))
+  )
+    return null
   const scopeTimestamps = [obj.notesRequestedAt, obj.starredRequestedAt]
   if (
     scopeTimestamps.some(
@@ -102,6 +117,7 @@ export function sanitizePendingCloudClear(raw: unknown): PendingCloudClear | nul
       : {}),
     includeNotes: obj.includeNotes,
     includeStarred: obj.includeStarred,
+    ...(versions ? { clearVersions: { ...versions } as Record<string, number> } : {}),
     requestedAt,
     ...(obj.includeNotes && typeof obj.notesRequestedAt === 'number' ? { notesRequestedAt: obj.notesRequestedAt } : {}),
     ...(obj.includeStarred && typeof obj.starredRequestedAt === 'number'

@@ -18,8 +18,30 @@ export interface ClearProgressOptions {
 }
 
 export interface ClearScopeCutoffs {
+  clearVersions?: Record<string, number>
   notesRequestedAt?: number
   starredRequestedAt?: number
+}
+
+/** Keep only version numbers in the durable request, never the answer/note text. */
+export function captureClearVersions(
+  progress: SyncableProgress,
+  options: ClearProgressOptions,
+): Record<string, number> {
+  const versions: Record<string, number> = {}
+  for (const [id, run] of Object.entries(progress.activeRuns)) versions['active:' + id] = run.updatedAt
+  for (const [id, run] of Object.entries(progress.settledRuns))
+    versions['settled:' + id] = Math.max(run.updatedAt, getOwn(progress.restoredRunIds, id) ?? 0)
+  if (options.includeNotes)
+    for (const [id, note] of Object.entries(progress.questionNotes))
+      if (note.text) versions['note:' + id] = note.updatedAt
+  if (options.includeStarred) {
+    for (const [id, star] of Object.entries(progress.starredQuestions ?? {}))
+      if (star.starred) versions['star:' + id] = star.updatedAt
+    for (const [id, star] of Object.entries(progress.starredTables ?? {}))
+      if (star.starred) versions['table:' + id] = star.updatedAt
+  }
+  return versions
 }
 
 export interface ClearProgressResult {
@@ -48,6 +70,9 @@ function clearProgressRecordsInternal(
   let clearedNoteCount = 0
   let clearedStarredCount = 0
   let changed = false
+  const versions = scopeCutoffs?.clearVersions
+  const confirmed = (key: string, updatedAt: number, limit: number | null = cutoff) =>
+    versions ? updatedAt <= (getOwn(versions, key) ?? -1) : limit === null || updatedAt <= limit
 
   const deletedRunIds: Record<string, number> = {}
   for (const runId of Object.keys(progress.deletedRunIds || {})) {
@@ -71,7 +96,7 @@ function clearProgressRecordsInternal(
     if (!isSafeObjectKey(runId)) continue
     const run = getOwn(progress.settledRuns, runId)
     if (!run) continue
-    if (cutoff !== null && Number.isFinite(run.updatedAt) && run.updatedAt > cutoff) {
+    if (!confirmed('settled:' + runId, Math.max(run.updatedAt, getOwn(restoredRunIds, runId) ?? 0))) {
       settledRuns[runId] = cloneSettledRun(run)
       continue
     }
@@ -90,7 +115,7 @@ function clearProgressRecordsInternal(
     if (!isSafeObjectKey(runId)) continue
     const run = getOwn(progress.activeRuns, runId)
     if (!run) continue
-    if (cutoff !== null && Number.isFinite(run.updatedAt) && run.updatedAt > cutoff) {
+    if (!confirmed('active:' + runId, run.updatedAt)) {
       activeRuns[runId] = cloneActiveRun(run)
       continue
     }
@@ -110,7 +135,7 @@ function clearProgressRecordsInternal(
     if (!isSafeObjectKey(key)) continue
     const note = getOwn(progress.questionNotes, key)
     if (!note) continue
-    const withinCutoff = noteCutoff === null || !Number.isFinite(note.updatedAt) || note.updatedAt <= noteCutoff
+    const withinCutoff = confirmed('note:' + key, note.updatedAt, noteCutoff)
     if (options.includeNotes && note.text.length > 0 && withinCutoff) {
       if (note.text.trim().length > 0) {
         clearedNoteCount += 1
@@ -132,7 +157,7 @@ function clearProgressRecordsInternal(
     if (!isSafeObjectKey(key)) continue
     const star = getOwn(progress.starredQuestions, key)
     if (!star) continue
-    const withinCutoff = starCutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= starCutoff
+    const withinCutoff = confirmed('star:' + key, star.updatedAt, starCutoff)
     if (options.includeStarred && star.starred === true && withinCutoff) {
       clearedStarredCount += 1
       changed = true
@@ -151,7 +176,7 @@ function clearProgressRecordsInternal(
     if (!isSafeObjectKey(key)) continue
     const star = getOwn(progress.starredTables, key)
     if (!star) continue
-    const withinCutoff = starCutoff === null || !Number.isFinite(star.updatedAt) || star.updatedAt <= starCutoff
+    const withinCutoff = confirmed('table:' + key, star.updatedAt, starCutoff)
     if (options.includeStarred && star.starred === true && withinCutoff) {
       clearedStarredCount += 1
       changed = true

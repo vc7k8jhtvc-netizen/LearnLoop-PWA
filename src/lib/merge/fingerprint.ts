@@ -98,6 +98,7 @@ export function cloneSettledRun(run: SettledRun): SettledRun {
       const { rubricScores: _oldRubric, ...restItem } = item
       return {
         ...restItem,
+        ...(item.otherAnswers ? { otherAnswers: [...item.otherAnswers] } : {}),
         selected: [...item.selected],
         correctOptionIds: [...item.correctOptionIds],
         ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),

@@ -234,8 +234,10 @@ describe('audit batch 1–3 regression suite', () => {
     const m2 = mergeProgress(remote, local)
     for (const merged of [m1, m2]) {
       const draft = merged.activeRuns['a1'].drafts[101]
-      expect(draft.gradingStatus).toBe('self')
-      expect(draft.manualScoreOverride).toBe(4)
+      // The winning text must keep its own grade despite a later grade on the old text.
+      expect(draft.gradingStatus).toBe('ai_assisted')
+      expect(draft.manualScoreOverride).toBe(2)
+      expect(draft.selfGradedAt).toBe(3000)
       expect(draft.textAnswer).toBe('更新后的补充作答文本')
       expect(draft.textAnswerUpdatedAt).toBe(8000)
     }

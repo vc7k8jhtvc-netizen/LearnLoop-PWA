@@ -1027,7 +1027,7 @@ describe('App & practice hooks with MiniDOM', () => {
     expect(cloudSyncRuntimeMock.methods.onExitPractice).toHaveBeenCalledOnce()
     expect(cloudSyncRuntimeMock.methods.hydratePendingCloudClear).toHaveBeenCalledOnce()
     expect(cloudSyncRuntimeMock.methods.runSync).toHaveBeenCalledWith(false, false, 0, undefined)
-    expect(cloudSyncRuntimeMock.methods.registerPendingCloudClear).toHaveBeenCalledWith({}, 2000)
+    expect(cloudSyncRuntimeMock.methods.registerPendingCloudClear).toHaveBeenCalledWith({}, 2000, progressRef.current)
     expect(cloudSyncRuntimeMock.methods.rotatePassphrase).toHaveBeenCalledWith('NextSyncPassphrase#2026')
 
     unmount()

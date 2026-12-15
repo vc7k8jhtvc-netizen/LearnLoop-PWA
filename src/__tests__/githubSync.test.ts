@@ -798,6 +798,7 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
     const res = await syncWithGitHub(localPostClear, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
       clearOptions: { includeNotes: true, includeStarred: true },
       // Both records were added between the first clear and a later runs-only clear.
+      clearVersions: { 'note:7': 99_999_999, 'star:7': 99_999_999 },
       clearRequestedAt: 9000,
       notesRequestedAt: 5000,
       starredRequestedAt: 5000,

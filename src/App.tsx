@@ -291,10 +291,12 @@ export function App() {
       const now = Date.now()
       // Capture and persist the destination before any local destructive change.
       const intent = syncConnected ? await registerPendingCloudClear(options, now) : null
-      const { clearProgressRecords } = await import('./lib/merge/clearRecords')
+      const { clearProgressRecords, clearProgressRecordsUpTo } = await import('./lib/merge/clearRecords')
       let changed = false
       commitProgress((prev) => {
-        const res = clearProgressRecords(prev, options, now)
+        const res = intent
+          ? clearProgressRecordsUpTo(prev, options, now, intent)
+          : clearProgressRecords(prev, options, now)
         changed = res.changed
         return res.changed ? res.progress : prev
       })

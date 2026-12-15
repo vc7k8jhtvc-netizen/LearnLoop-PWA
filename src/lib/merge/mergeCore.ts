@@ -8,7 +8,8 @@ import type {
 } from '../../types'
 import { abandonActiveRunMarker, getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
 import { mergeActiveRun, mergeQuestionNote, mergeSettledRun, mergeStarredQuestion, mergeStarredTable } from './crdtRuns'
-import { cloneActiveRun, cloneAppliedCloudClears, cloneSettledRun, compareStrings } from './fingerprint'
+import { cloneActiveRun, cloneAppliedCloudClears, cloneSettledRun, compareStrings, stableJson } from './fingerprint'
+import { restoredDraftId } from './abandonRun'
 
 /**
  * Deterministically merges two SyncableProgress snapshots without losing runs or notes.
@@ -73,7 +74,7 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
   const appliedCloudClears = cloneAppliedCloudClears(local.appliedCloudClears, remote.appliedCloudClears)
   for (const runId of activeIds) {
     // Settled (even if subsequently tombstoned) always wins over active for the same run ID
-    if (everSettledIds.has(runId) || getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) continue
+    if (everSettledIds.has(runId)) continue
     const a = getOwn(local.activeRuns, runId)
     const b = getOwn(remote.activeRuns, runId)
     if (!a && !b) continue
@@ -81,7 +82,21 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     const deletedAt = getOwn(deletedRunIds, runId) ?? 0
     const restoredAt = getOwn(restoredRunIds, runId) ?? 0
     if (restoredAt > 0 || (deletedAt > 0 && deletedAt >= restoredAt)) continue
-    activeRuns[runId] = merged
+    if (getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) {
+      if (!merged.backupRestoreAt) continue
+      const id = restoredDraftId(runId, merged.backupRestoreAt)
+      if (
+        everSettledIds.has(id) ||
+        getOwn(deletedRunIds, id) ||
+        getOwn(restoredRunIds, id) ||
+        getOwn(appliedCloudClears, abandonActiveRunMarker(id))
+      )
+        continue
+      merged.id = id
+      delete merged.backupRestoreAt
+    }
+    const prior = getOwn(activeRuns, merged.id)
+    activeRuns[merged.id] = prior && stableJson(prior) !== stableJson(merged) ? mergeActiveRun(prior, merged) : merged
   }
 
   const questionNotes: Record<string, QuestionNoteRecord> = {}

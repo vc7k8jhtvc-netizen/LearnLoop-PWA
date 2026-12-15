@@ -71,8 +71,12 @@ export class CloudSyncRuntime {
     this.controller.hydratePendingCloudClear(intent)
   }
 
-  registerPendingCloudClear(options: ClearProgressOptions, requestedAt?: number): Promise<PendingCloudClear> {
-    return this.controller.registerPendingCloudClear(options, requestedAt)
+  registerPendingCloudClear(
+    options: ClearProgressOptions,
+    requestedAt?: number,
+    snapshot?: SyncableProgress,
+  ): Promise<PendingCloudClear> {
+    return this.controller.registerPendingCloudClear(options, requestedAt, snapshot)
   }
 
   onLocalProgressMutated(

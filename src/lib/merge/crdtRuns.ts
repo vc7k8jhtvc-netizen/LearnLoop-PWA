@@ -138,7 +138,6 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     }
     gradeWinner = compareGradeBundles(bundleB, bundleA) >= 0 ? b : a
   }
-  const winningRubric = gradeWinner ? cloneRubricScores(gradeWinner.rubricScores) : undefined
   const hasTextA = a.textAnswer !== undefined
   const hasTextB = b.textAnswer !== undefined
   const hasTextAnswer = hasTextA || hasTextB
@@ -162,6 +161,12 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     winningTextTs = resolveTextAnswerTimestamp(b)
   }
 
+  // Grades belong to the exact response, even when the other device graded later.
+  if (gradeWinner && (gradeWinner.textAnswer ?? '') !== (winningTextAnswer ?? '')) {
+    const other = gradeWinner === a ? b : a
+    gradeWinner = hasDraftGradeBundle(other) ? other : null
+  }
+  const winningRubric = gradeWinner ? cloneRubricScores(gradeWinner.rubricScores) : undefined
   const revealed = Boolean(primary.revealed || secondary.revealed)
   const flagged = Boolean(primary.flagged)
   return {
@@ -241,6 +246,9 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
   const mergedElapsed = Math.max(a.elapsedMs ?? 0, b.elapsedMs ?? 0)
   const mergedRun: ActiveRun = {
     ...newer,
+    ...(a.backupRestoreAt || b.backupRestoreAt
+      ? { backupRestoreAt: Math.max(a.backupRestoreAt ?? 0, b.backupRestoreAt ?? 0) }
+      : {}),
     questionIds: [...newer.questionIds],
     drafts,
     createdAt: Math.min(a.createdAt, b.createdAt),
@@ -358,6 +366,15 @@ export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
 
     if (isSubjectiveSettledItem(clonedItem) && isSubjectiveSettledItem(peer)) {
       clonedItem.gradingStatus = clonedItem.gradingStatus ?? 'pending'
+      const answer = item.textAnswer ?? ''
+      const peerAnswer = peer.textAnswer ?? ''
+      const alternatives = new Set([...(item.otherAnswers ?? []), ...(peer.otherAnswers ?? []), peerAnswer])
+      alternatives.delete(answer)
+      if (alternatives.size) clonedItem.otherAnswers = [...alternatives].sort()
+      else delete clonedItem.otherAnswers
+      // Never attribute a different submission's grade, AI feedback or annotations to this one.
+      if (peerAnswer !== answer || peer.canonicalId !== item.canonicalId || peer.maxScore !== item.maxScore)
+        return clonedItem
       const curBundle: SubjectiveGradeBundle = {
         gradingStatus: clonedItem.gradingStatus ?? 'pending',
         rubricScores: cloneRubricScores(clonedItem.rubricScores),

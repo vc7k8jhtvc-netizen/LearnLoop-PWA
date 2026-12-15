@@ -223,6 +223,8 @@ export interface DraftItem {
 
 export interface ActiveRun {
   id: string
+  /** Fresh identity reserved by explicit import in case an old abandonment arrives later. */
+  backupRestoreAt?: number
   subjectCode: string
   title: string
   subtitle: string
@@ -250,6 +252,8 @@ export interface SettledItem {
   correctOptionIds: string[]
   acceptedAnswerSets?: string[][]
   textAnswer?: string
+  /** Other submissions for this question, kept out of grading and review prompts. */
+  otherAnswers?: string[]
   gradingStatus?: GradingStatus
   rubricScores?: Record<string, RubricHitState>
   manualScoreOverride?: number
@@ -361,6 +365,8 @@ export interface SyncTargetBinding {
 }
 
 export interface PendingCloudClear {
+  /** Record identities and versions observed at confirmation. Absent for legacy requests. */
+  clearVersions?: Record<string, number>
   target: SyncTargetBinding
   operationId?: string
   includeNotes: boolean

@@ -1,4 +1,5 @@
 import type { AutoSyncScheduler, AutoSyncTrigger } from '../../lib/autoSync'
+import { captureClearVersions } from '../../lib/merge/clearRecords'
 import {
   GitHubSyncError,
   RemotePlaintextError,
@@ -124,7 +125,11 @@ export class CloudSyncController {
     }
   }
 
-  async registerPendingCloudClear(options: ClearProgressOptions, requestedAt = Date.now()): Promise<PendingCloudClear> {
+  async registerPendingCloudClear(
+    options: ClearProgressOptions,
+    requestedAt = Date.now(),
+    snapshot = this.deps.getProgress(),
+  ): Promise<PendingCloudClear> {
     const target = buildSyncTargetBinding(this.deps.getSettings())
     if (!target) throw new Error('云端同步目标无效，请先检查同步设置')
     const incoming: PendingCloudClear = {
@@ -132,6 +137,7 @@ export class CloudSyncController {
       operationId: `clear-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`,
       includeNotes: Boolean(options.includeNotes),
       includeStarred: Boolean(options.includeStarred),
+      clearVersions: captureClearVersions(snapshot, options),
       requestedAt,
     }
     await this.deps.savePendingCloudClearFn?.(incoming)
@@ -276,6 +282,7 @@ export class CloudSyncController {
           ...(consumedPendingClear
             ? {
                 clearRequestedAt: consumedPendingClear.requestedAt,
+                clearVersions: consumedPendingClear.clearVersions,
                 notesRequestedAt: consumedPendingClear.notesRequestedAt,
                 starredRequestedAt: consumedPendingClear.starredRequestedAt,
                 clearOperationId: getCloudClearOperationId(consumedPendingClear),

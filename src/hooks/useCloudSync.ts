@@ -241,10 +241,11 @@ export function useCloudSync({
 
   const registerPendingCloudClear = useCallback(
     async (options: ClearProgressOptions, requestedAt?: number) => {
+      const snapshot = progressRef.current
       const runtime = await ensureRuntime()
-      return runtime.registerPendingCloudClear(options, requestedAt)
+      return runtime.registerPendingCloudClear(options, requestedAt, snapshot)
     },
-    [ensureRuntime],
+    [ensureRuntime, progressRef],
   )
 
   const rotatePassphrase = useCallback(
