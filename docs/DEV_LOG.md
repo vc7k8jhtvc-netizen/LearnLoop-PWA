@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 46 个测试文件、510 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 46 个测试文件、511 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -36,6 +36,11 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-15 21:59（UTC+8） · 移除「错题笔记」页签角标
+
+- **UI 清理**：移除 [HomeView.tsx](../src/components/HomeView.tsx)、[home.css](../src/styles/home.css) 与 [responsive.css](../src/styles/responsive.css) 中「错题笔记」分段按钮上的 `.tabCountBadge` 错题数量角标及样式，解决 440px 移动端压字遮挡与多处重复计数突兀问题（保留底部错题本内精细计数）。
+- **回归守卫与验证**：[uiReviewFixes.test.ts](../src/__tests__/uiReviewFixes.test.ts) 新增回归断言防止角标回退；`format:check`、`lint`、`npm test`（46 文件 / 511 用例）与 `build`（首屏 gzip `86.8 KiB`）全绿。
 
 ### 2026-12-15 19:59（UTC+8） · 审计遗留修复：CRDT 代数、E2E 稳定性、AI 回执绑定与明文导出提示
 
@@ -123,19 +128,6 @@
 - **浮层退场动画与无障碍兜底**：新增 [useExitTransition.ts](../src/hooks/useExitTransition.ts) 为 `ActionDialog`、`LectureDrawer`、`TableDrillDrawer` 及移动端答题卡抽屉补齐 `150ms` 退场动画，系统开启减少动态效果或非浏览器环境自动瞬关；保留 `dialogRise`/`sheetSlideUp`/`drawerSlideIn` 纯 `transform` 入场与零第三方依赖。
 - **守护断言**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增 P1 动效、CSS 变量与退场钩子守护用例。
 - **CI 回归**：移除解析面板缩放，避免动画压缩 44px 触控目标；类型检查、ESLint、Prettier、373 项 Vitest、构建、性能预算、Chromium/WebKit E2E 与 axe 均通过，Pages 部署成功。
-
-### 2026-12-10 16:42（UTC+8） · 学习记录汇总卡与仪表入场动效
-
-- **汇总卡与仪表入场**：[history.css](../src/styles/history.css) 先以 48ms 间隔让四张汇总卡轻抬出现；[HistorySummaryDashboard.tsx](../src/components/history/HistorySummaryDashboard.tsx) 随后同步绘制两条得分弧线、端点与读数，达标状态和统计说明跟随当前进度更新。
-- **无障碍与性能回归**：系统开启减少动态效果时保留完整静态数据；无新依赖、额外路由资源或 SVG 自动循环。
-- **验证**：`npm test`（41 文件、372 项）、`npm run build`（题库检查、TypeScript、Vite 和性能预算）及 Prettier 格式检查通过。
-
-### 2026-12-10 14:10（UTC+8） · 同步输入限流、媒体完整性与嵌入防护
-
-- **同步响应限流**：GitHub API 响应改为带字节上限的流式读取，超限时取消响应流；补充超限中止回归测试。
-- **离线媒体完整性**：构建逐文件注入媒体 SHA-256 摘要，Service Worker 预缓存与运行时读取均校验哈希和 MIME，异常响应不入缓存；补充损坏媒体与摘要生成测试。
-- **嵌入阻断与同步覆盖率**：首屏识别 iframe、尝试顶层跳转并在受限时隐藏应用交互；扩充云同步 Hook 状态/生命周期测试，为 Hook 和控制器配置文件级覆盖率门槛。
-- **验证**：npm test（41 文件 / 372 用例）、test:coverage（85.50% / 74.89% / 90.01% / 89.23%）、build、lint、format:check、version:check 通过，npm audit 0 漏洞。
 
 ## 已知边界与后续待办
 

@@ -331,10 +331,6 @@
     gap: 4px;
     font-size: var(--fs-xs);
   }
-  .tabCountBadge {
-    font-size: var(--fs-xs);
-    padding: 0 4px;
-  }
 
   .kpSearchRow {
     flex-wrap: wrap;

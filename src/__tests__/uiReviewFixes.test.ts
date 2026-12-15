@@ -46,4 +46,10 @@ describe('440px 截图复核修正守卫', () => {
     )
     expect(tokensCss).not.toContain('#162438')
   })
+
+  it('错题笔记分段按钮不再渲染遮挡文字的独立数量角标', () => {
+    expect(read('src/components/HomeView.tsx')).not.toContain('tabCountBadge')
+    expect(homeCss).not.toContain('.tabCountBadge')
+    expect(responsiveCss).not.toContain('.tabCountBadge')
+  })
 })

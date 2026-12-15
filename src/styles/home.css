@@ -983,24 +983,6 @@
     font-size: var(--fs-xs);
     white-space: nowrap;
   }
-
-  .scopeSegBtn .tabCountBadge {
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    font-size: var(--fs-xs);
-  }
-}
-
-.tabCountBadge {
-  font-style: normal;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--wrong-bg);
-  color: var(--wrong);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Knowledge Points Browser */

@@ -431,9 +431,6 @@ export function HomeView({
                 <Icon size={18} />
               </span>
               <span>{label}</span>
-              {id === 'bank' && bankCounts.currentWrong > 0 && (
-                <em className="tabCountBadge">{bankCounts.currentWrong}</em>
-              )}
             </button>
           ))}
         </div>

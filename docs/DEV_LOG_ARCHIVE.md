@@ -6,6 +6,19 @@
 
 ## 迭代记录
 
+### 2026-12-10 16:42（UTC+8） · 学习记录汇总卡与仪表入场动效
+
+- **汇总卡与仪表入场**：[history.css](../src/styles/history.css) 先以 48ms 间隔让四张汇总卡轻抬出现；[HistorySummaryDashboard.tsx](../src/components/history/HistorySummaryDashboard.tsx) 随后同步绘制两条得分弧线、端点与读数，达标状态和统计说明跟随当前进度更新。
+- **无障碍与性能回归**：系统开启减少动态效果时保留完整静态数据；无新依赖、额外路由资源或 SVG 自动循环。
+- **验证**：`npm test`（41 文件、372 项）、`npm run build`（题库检查、TypeScript、Vite 和性能预算）及 Prettier 格式检查通过。
+
+### 2026-12-10 14:10（UTC+8） · 同步输入限流、媒体完整性与嵌入防护
+
+- **同步响应限流**：GitHub API 响应改为带字节上限的流式读取，超限时取消响应流；补充超限中止回归测试。
+- **离线媒体完整性**：构建逐文件注入媒体 SHA-256 摘要，Service Worker 预缓存与运行时读取均校验哈希和 MIME，异常响应不入缓存；补充损坏媒体与摘要生成测试。
+- **嵌入阻断与同步覆盖率**：首屏识别 iframe、尝试顶层跳转并在受限时隐藏应用交互；扩充云同步 Hook 状态/生命周期测试，为 Hook 和控制器配置文件级覆盖率门槛。
+- **验证**：npm test（41 文件 / 372 用例）、test:coverage（85.50% / 74.89% / 90.01% / 89.23%）、build、lint、format:check、version:check 通过，npm audit 0 漏洞。
+
 ### 2026-12-10 10:45（UTC+8） · 安全与离线性能门禁收口
 
 - **开发工具链与依赖治理**：升级 [package.json](../package.json) 中 `@preact/preset-vite`、`vite-prerender-plugin@0.5.15` 与 Vite `6.4.6` 锁文件，并通过 `overrides.css-what=8.1.0` 关闭 Preact 预设传递的 5 个 Moderate 漏洞；`npm audit` 归零，并将 CI 全依赖门禁收紧至 Moderate；未新增运行时依赖。
