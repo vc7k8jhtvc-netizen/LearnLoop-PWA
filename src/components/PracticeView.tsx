@@ -272,6 +272,18 @@ export function PracticeView({
     onCommitTextAnswer: commitTextAnswerImmediate,
   })
 
+  const answerTextByQid = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const q of questions) {
+      let answer = isSettled ? settledByQid.get(q.id)?.textAnswer : activeRun?.drafts[q.id]?.textAnswer
+      if (!isSettled && currentQuestion && q.id === currentQuestion.id) {
+        answer = textAnswerDraft
+      }
+      map.set(q.id, answer ?? '')
+    }
+    return map
+  }, [questions, isSettled, settledByQid, activeRun, currentQuestion, textAnswerDraft])
+
   const hasSidePaneIndicator = Boolean(
     noteDraft.trim() ||
     originalSettledNote.trim() ||
@@ -985,7 +997,9 @@ export function PracticeView({
             <Suspense fallback={null}>
               <AiGradeImportModal
                 open
+                runId={run.id}
                 questions={questions}
+                answerTextByQid={answerTextByQid}
                 currentScoreByQid={currentScoreByQid}
                 triggerEl={aiImportState.triggerEl}
                 onClose={() => setAiImportState({ open: false, triggerEl: null })}

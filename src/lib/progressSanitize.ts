@@ -153,6 +153,14 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
       delete activeRuns[runId]
     }
   }
+  // Restoration markers only carry meaning alongside the settled content they restored.
+  // Orphan markers (after a later deletion or from damaged imports) would otherwise make
+  // binary merges order-dependent.
+  for (const runId of Object.keys(restoredRunIds)) {
+    if (!Object.prototype.hasOwnProperty.call(settledRuns, runId)) {
+      delete restoredRunIds[runId]
+    }
+  }
 
   const questionNotes: Record<string, QuestionNoteRecord> = {}
   if (isPlainObject(raw.questionNotes)) {

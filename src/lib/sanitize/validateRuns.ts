@@ -58,6 +58,17 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     textAnswer = raw.textAnswer.replace(/\r\n?/g, '\n')
   }
   if (raw.textAnswerUpdatedAt !== undefined && !isNonNegativeNum(raw.textAnswerUpdatedAt)) return null
+  // One-time normalization for legacy drafts that predate dedicated timestamps: freeze
+  // the legacy fallback (updatedAt) now, before later option edits advance updatedAt.
+  // New edits always write explicit timestamps, so subsequent merges stay associative.
+  const noteUpdatedAt =
+    raw.noteUpdatedAt !== undefined ? raw.noteUpdatedAt : raw.note.trim().length > 0 ? raw.updatedAt : undefined
+  const textAnswerUpdatedAt =
+    textAnswer !== undefined
+      ? raw.textAnswerUpdatedAt !== undefined
+        ? raw.textAnswerUpdatedAt
+        : raw.updatedAt
+      : undefined
 
   let rubricScores: Record<string, RubricHitState> | undefined
   if (raw.rubricScores !== undefined) {
@@ -94,16 +105,14 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     selected: sanitizeOptionIds(raw.selected),
     excluded: sanitizeOptionIds(raw.excluded),
     ...(textAnswer !== undefined ? { textAnswer } : {}),
-    ...(textAnswer !== undefined && raw.textAnswerUpdatedAt !== undefined
-      ? { textAnswerUpdatedAt: raw.textAnswerUpdatedAt }
-      : {}),
+    ...(textAnswerUpdatedAt !== undefined ? { textAnswerUpdatedAt } : {}),
     ...(rubricScores ? { rubricScores } : {}),
     ...(manualScoreOverride !== undefined ? { manualScoreOverride } : {}),
     ...(gradingStatus !== undefined ? { gradingStatus } : {}),
     ...(selfGradedAt !== undefined ? { selfGradedAt } : {}),
     ...(aiComment !== undefined ? { aiComment } : {}),
     note: raw.note,
-    ...(raw.noteUpdatedAt !== undefined ? { noteUpdatedAt: raw.noteUpdatedAt } : {}),
+    ...(noteUpdatedAt !== undefined ? { noteUpdatedAt } : {}),
     ...(raw.revealed === true ? { revealed: true } : {}),
     ...(raw.flagged === true ? { flagged: true } : {}),
     updatedAt: raw.updatedAt,

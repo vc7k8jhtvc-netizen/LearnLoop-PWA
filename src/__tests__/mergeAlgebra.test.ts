@@ -1,0 +1,344 @@
+import { describe, expect, it } from 'vitest'
+import type { ActiveRun, DraftItem, RubricHitState, SettledItem, SettledRun, SyncableProgress } from '../types'
+import { mergeProgress } from '../lib/merge/mergeCore'
+import { canonicalProgressFingerprint } from '../lib/merge/fingerprint'
+import { sanitizeProgressWithReport } from '../lib/progressSanitize'
+import { clearProgressRecordsUpTo } from '../lib/merge/clearRecords'
+import { restoreProgressFromBackup } from '../lib/merge/restoreBackup'
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function makeRng(seed: number) {
+  const r = mulberry32(seed)
+  const int = (n: number) => Math.floor(r() * n)
+  const pick = <T>(arr: readonly T[]): T => arr[int(arr.length)]
+  const chance = (p: number) => r() < p
+  const ts = () => pick([100, 200, 300, 400, 500, 600, 700])
+  return { r, int, pick, chance, ts }
+}
+
+function makeDraftItem(rng: ReturnType<typeof makeRng>, subjective: boolean): DraftItem {
+  const selected = rng.chance(0.7) ? [rng.pick(['A', 'B', 'C', 'D'])] : []
+  const item: DraftItem = {
+    selected,
+    excluded: [],
+    note: rng.chance(0.5) ? rng.pick(['', 'n1', 'n2', '长笔记']) : '',
+    updatedAt: rng.ts(),
+  }
+  if (rng.chance(0.5)) item.noteUpdatedAt = rng.ts()
+  if (subjective) {
+    if (rng.chance(0.7)) item.textAnswer = rng.pick(['', '答案一', '答案二', '答案一'])
+    if (rng.chance(0.5)) item.textAnswerUpdatedAt = rng.ts()
+    if (rng.chance(0.6)) item.gradingStatus = rng.pick(['pending', 'self', 'ai_assisted'] as const)
+    if (rng.chance(0.5)) {
+      item.rubricScores = rng.pick([{ r1: 1 }, { r1: 0.5, r2: 0 }, { r1: 0, r2: 1 }] as Array<
+        Record<string, RubricHitState>
+      >)
+    }
+    if (rng.chance(0.4)) item.manualScoreOverride = rng.pick([0, 0.5, 1, 2])
+    if (rng.chance(0.5)) item.selfGradedAt = rng.ts()
+    if (rng.chance(0.3)) item.aiComment = rng.pick(['AI评语1', 'AI评语2'])
+  }
+  if (rng.chance(0.3)) item.revealed = true
+  if (rng.chance(0.3)) item.flagged = true
+  return item
+}
+
+function makeActive(rng: ReturnType<typeof makeRng>, id: string, subjective: boolean): ActiveRun {
+  const qids = [1, 2, 3]
+  const drafts: Record<number, DraftItem> = {}
+  for (const q of qids) {
+    if (rng.chance(0.75)) drafts[q] = makeDraftItem(rng, subjective)
+  }
+  return {
+    id,
+    subjectCode: 'sub',
+    title: 't',
+    subtitle: 's',
+    scopeKind: 'all',
+    mode: 'study',
+    questionIds: qids,
+    currentIndex: rng.int(qids.length),
+    ...(rng.chance(0.4) ? { currentIndexUpdatedAt: rng.ts() } : {}),
+    ...(rng.chance(0.4) ? { elapsedMs: rng.ts() * 10 } : {}),
+    drafts,
+    createdAt: rng.ts(),
+    updatedAt: rng.ts(),
+    ...(rng.chance(0.2) ? { backupRestoreAt: rng.ts() } : {}),
+  }
+}
+
+function makeSettled(rng: ReturnType<typeof makeRng>, id: string, subjective: boolean): SettledRun {
+  const qids = [1, 2]
+  const items: SettledItem[] = qids.map((qid) => {
+    const base: SettledItem = {
+      questionId: qid,
+      canonicalId: 1000 + qid,
+      questionType: subjective ? 'short_answer' : 'single_choice',
+      selected: [],
+      correctOptionIds: [],
+      outcome: 'wrong',
+      earnedScore: 0,
+      maxScore: 4,
+      note: rng.chance(0.5) ? 'n' : '',
+      noteUpdatedAt: rng.ts(),
+      ...(rng.chance(0.3) ? { flagged: true } : {}),
+    }
+    if (subjective) {
+      const earned = rng.pick([0, 1, 2, 3, 4])
+      const status = rng.pick(['pending', 'self', 'ai_assisted'] as const)
+      const pending = status === 'pending'
+      return {
+        ...base,
+        questionType: 'short_answer',
+        gradingStatus: status,
+        textAnswer: rng.pick(['甲', '乙', '甲', '']),
+        ...(rng.chance(0.4) ? { otherAnswers: [rng.pick(['丙', '丁'])] } : {}),
+        earnedScore: pending ? 0 : earned,
+        maxScore: 4,
+        outcome: pending ? 'skipped' : earned === 4 ? 'correct' : earned === 0 ? 'wrong' : 'omission',
+        ...(rng.chance(0.4) ? { rubricScores: { r1: rng.pick([0, 0.5, 1]) as 0 | 0.5 | 1 } } : {}),
+        ...(rng.chance(0.4) ? { selfGradedAt: rng.ts() } : {}),
+        ...(rng.chance(0.3) ? { aiComment: 'cmt' } : {}),
+        ...(rng.chance(0.4) ? { reviewNote: rng.pick(['', '复盘A', '复盘B']) } : {}),
+        ...(rng.chance(0.4) ? { reviewNoteUpdatedAt: rng.ts() } : {}),
+        ...(rng.chance(0.3) ? { mistakeAnnotation: { reasons: ['概念不清'], note: '', updatedAt: rng.ts() } } : {}),
+      } as SettledItem
+    }
+    const selected = rng.pick([[], ['A'], ['A'], ['B']])
+    return {
+      ...base,
+      questionType: 'single_choice',
+      selected,
+      correctOptionIds: ['A'],
+      earnedScore: selected[0] === 'A' ? 1 : 0,
+      maxScore: 1,
+      outcome: selected[0] === 'A' ? 'correct' : selected.length ? 'wrong' : 'skipped',
+      ...(rng.chance(0.3) ? { reviewNote: 'r', reviewNoteUpdatedAt: rng.ts() } : {}),
+    } as SettledItem
+  })
+  const totalEarned = items.reduce((s, i) => s + i.earnedScore, 0)
+  const totalMax = items.reduce((s, i) => s + i.maxScore, 0)
+  return {
+    id,
+    subjectCode: 'sub',
+    title: 't',
+    subtitle: 's',
+    scopeKind: 'all',
+    mode: 'exam',
+    questionIds: qids,
+    items,
+    totalScore: totalEarned,
+    maxScore: totalMax,
+    correctCount: items.filter((i) => i.outcome === 'correct').length,
+    omissionCount: items.filter((i) => i.outcome === 'omission').length,
+    wrongCount: items.filter((i) => i.outcome === 'wrong').length,
+    skippedCount: items.filter((i) => i.outcome === 'skipped').length,
+    ...(subjective ? { pendingCount: items.filter((i) => i.gradingStatus === 'pending').length || undefined } : {}),
+    startedAt: 100,
+    settledAt: rng.ts(),
+    updatedAt: rng.ts(),
+  } as SettledRun
+}
+
+function makeProgress(seed: number): SyncableProgress {
+  const rng = makeRng(seed)
+  const subjective = rng.chance(0.5)
+  const activeRuns: Record<string, ActiveRun> = {}
+  const settledRuns: Record<string, SettledRun> = {}
+  const deletedRunIds: Record<string, number> = {}
+  const restoredRunIds: Record<string, number> = {}
+  const questionNotes: Record<string, { canonicalId: number; text: string; updatedAt: number }> = {}
+  const starredQuestions: Record<string, { canonicalId: number; starred: boolean; updatedAt: number }> = {}
+  const starredTables: Record<string, { tableId: string; starred: boolean; updatedAt: number }> = {}
+
+  const ids = ['r1', 'r2', 'r3', 'r4']
+  for (const id of ids) {
+    const kind = rng.int(4)
+    if (kind === 0) activeRuns[id] = makeActive(rng, id, subjective)
+    else if (kind === 1) settledRuns[id] = makeSettled(rng, id, subjective)
+    else if (kind === 2) deletedRunIds[id] = rng.ts()
+    else if (kind === 3 && rng.chance(0.5)) restoredRunIds[id] = rng.ts()
+  }
+  for (const cid of [1001, 1002, 1003]) {
+    if (rng.chance(0.6))
+      questionNotes[String(cid)] = { canonicalId: cid, text: rng.pick(['', '笔记1', '笔记2']), updatedAt: rng.ts() }
+    if (rng.chance(0.5))
+      starredQuestions[String(cid)] = { canonicalId: cid, starred: rng.chance(0.6), updatedAt: rng.ts() }
+  }
+  for (const tid of ['t1', 't2']) {
+    if (rng.chance(0.5)) starredTables[tid] = { tableId: tid, starred: rng.chance(0.6), updatedAt: rng.ts() }
+  }
+  const raw = {
+    schemaVersion: subjective ? 2 : 1,
+    updatedAt: rng.ts(),
+    activeRuns,
+    settledRuns,
+    deletedRunIds,
+    ...(Object.keys(restoredRunIds).length ? { restoredRunIds } : {}),
+    appliedCloudClears: rng.chance(0.3) ? { 'clear-op-1': true } : {},
+    questionNotes,
+    ...(Object.keys(starredQuestions).length ? { starredQuestions } : {}),
+    ...(Object.keys(starredTables).length ? { starredTables } : {}),
+    ...(rng.chance(0.3) ? { promptTemplate: { text: rng.pick(['p1', 'p2']), updatedAt: rng.ts() } } : {}),
+  }
+  return sanitizeProgressWithReport(raw).progress
+}
+
+const fp = (p: SyncableProgress) => canonicalProgressFingerprint(p)
+const base = (over: Partial<SyncableProgress>): SyncableProgress =>
+  sanitizeProgressWithReport({
+    schemaVersion: 1,
+    updatedAt: 0,
+    activeRuns: {},
+    settledRuns: {},
+    deletedRunIds: {},
+    questionNotes: {},
+    ...over,
+  }).progress
+
+const settledItem = (qid: number): SettledItem => ({
+  questionId: qid,
+  canonicalId: 1000 + qid,
+  questionType: 'single_choice',
+  selected: ['A'],
+  correctOptionIds: ['A'],
+  outcome: 'correct',
+  earnedScore: 1,
+  maxScore: 1,
+  note: '',
+  noteUpdatedAt: 0,
+})
+const settled = (id: string, settledAt: number): SettledRun => ({
+  id,
+  subjectCode: 'sub',
+  title: 't',
+  subtitle: 's',
+  scopeKind: 'all',
+  mode: 'exam',
+  questionIds: [1],
+  items: [settledItem(1)],
+  totalScore: 1,
+  maxScore: 1,
+  correctCount: 1,
+  omissionCount: 0,
+  wrongCount: 0,
+  skippedCount: 0,
+  startedAt: 100,
+  settledAt,
+  updatedAt: 200,
+})
+const active = (id: string, updatedAt: number): ActiveRun => ({
+  id,
+  subjectCode: 'sub',
+  title: 't',
+  subtitle: 's',
+  scopeKind: 'all',
+  mode: 'study',
+  questionIds: [1, 2, 3],
+  currentIndex: 0,
+  drafts: {},
+  createdAt: 100,
+  updatedAt,
+})
+
+describe('merge algebra regression', () => {
+  it('does not synthesize derived timestamps for legacy drafts when merging a snapshot with itself', () => {
+    const draft: DraftItem = { selected: ['A'], excluded: [], note: '旧版笔记', textAnswer: '', updatedAt: 100 }
+    const a = base({
+      schemaVersion: 2,
+      activeRuns: { runA: { ...active('runA', 100), drafts: { 1: draft } } },
+    })
+    const aa = mergeProgress(a, a)
+    expect(fp(aa)).toBe(fp(a))
+  })
+
+  it('drops orphaned restore markers so merge order does not matter', () => {
+    const a = base({
+      settledRuns: { r3: settled('r3', 100) },
+      deletedRunIds: { r2: 500, r4: 300 },
+      restoredRunIds: { r1: 600 },
+    })
+    const b = base({
+      settledRuns: { r1: settled('r1', 100) },
+      activeRuns: { r2: active('r2', 600), r3: active('r3', 700) },
+      restoredRunIds: { r4: 700 },
+    })
+    const c = base({ deletedRunIds: { r1: 300, r3: 300, r4: 300 }, restoredRunIds: { r2: 600 } })
+    const left = mergeProgress(mergeProgress(a, b), c)
+    const right = mergeProgress(a, mergeProgress(b, c))
+    expect(fp(left)).toBe(fp(right))
+    expect(Object.keys(left.settledRuns)).toEqual(Object.keys(right.settledRuns))
+  })
+
+  it('merge is commutative, associative and idempotent on sanitized snapshots', () => {
+    const failures: string[] = []
+    for (let seed = 1; seed <= 300; seed++) {
+      const a = makeProgress(seed)
+      const b = makeProgress(seed * 7 + 1)
+      const c = makeProgress(seed * 13 + 2)
+      const ab = mergeProgress(a, b)
+      const ba = mergeProgress(b, a)
+      if (fp(ab) !== fp(ba)) failures.push(`seed ${seed}: non-commutative`)
+      if (fp(mergeProgress(a, a)) !== fp(a)) failures.push(`seed ${seed}: not idempotent`)
+      if (fp(mergeProgress(ab, c)) !== fp(mergeProgress(a, mergeProgress(b, c)))) {
+        failures.push(`seed ${seed}: non-associative`)
+      }
+      if (failures.length > 12) break
+    }
+    expect(failures).toEqual([])
+  })
+
+  it('restore from backup over empty device is idempotent and non-lossy', () => {
+    const failures: string[] = []
+    for (let seed = 1; seed <= 150; seed++) {
+      const backup = makeProgress(seed)
+      const empty = sanitizeProgressWithReport({
+        schemaVersion: backup.schemaVersion,
+        updatedAt: 0,
+        activeRuns: {},
+        settledRuns: {},
+        deletedRunIds: {},
+        questionNotes: {},
+      }).progress
+      const r1 = restoreProgressFromBackup(empty, backup, 1000).progress
+      const r2 = restoreProgressFromBackup(r1, backup, 2000).progress
+      if (fp(mergeProgress(r1, empty)) !== fp(r1)) failures.push(`seed ${seed}: r1 not stable under merge w/ empty`)
+      if (Object.keys(r2.activeRuns).length !== Object.keys(r1.activeRuns).length) {
+        failures.push(
+          `seed ${seed}: second restore changed active count ${Object.keys(r1.activeRuns).length} -> ${Object.keys(r2.activeRuns).length}`,
+        )
+      }
+      if (failures.length > 12) break
+    }
+    expect(failures).toEqual([])
+  })
+
+  it('cloud clear up to cutoff removes only confirmed entries and is deterministic', () => {
+    const failures: string[] = []
+    for (let seed = 1; seed <= 200; seed++) {
+      const p = makeProgress(seed)
+      const cutoff = 400
+      const cleared = clearProgressRecordsUpTo(p, { includeNotes: true, includeStarred: true }, cutoff).progress
+      for (const run of Object.values(cleared.settledRuns)) {
+        if (run.updatedAt <= cutoff && (p.deletedRunIds[run.id] ?? 0) < cutoff) {
+          if ((p.restoredRunIds?.[run.id] ?? 0) <= cutoff)
+            failures.push(`seed ${seed}: settled run ${run.id} not cleared`)
+        }
+      }
+      const twice = clearProgressRecordsUpTo(cleared, { includeNotes: true, includeStarred: true }, cutoff).progress
+      if (fp(twice) !== fp(cleared)) failures.push(`seed ${seed}: clear not idempotent`)
+      if (failures.length > 12) break
+    }
+    expect(failures).toEqual([])
+  })
+})

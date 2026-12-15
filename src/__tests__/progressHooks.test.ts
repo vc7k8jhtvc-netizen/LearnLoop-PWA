@@ -113,6 +113,34 @@ describe('Progress action hooks with MiniDOM', () => {
     result.current.handleApplyAiGrades(runId, parsedAi.items, false, { appendCommentToNote: true })
     expect(progressRef.current.activeRuns[runId].drafts[3].aiComment).toBe('不错')
 
+    // Bound items from an old run or old answer digest are rejected as defense-in-depth
+    result.current.handleApplyAiGrades(
+      runId,
+      [
+        {
+          ...parsedAi.items[0],
+          runId: 'run-old',
+          answerDigest: '0000000000000000',
+          comment: '旧轮次回执',
+        },
+      ],
+      false,
+    )
+    expect(progressRef.current.activeRuns[runId].drafts[3].aiComment).toBe('不错')
+    result.current.handleApplyAiGrades(
+      runId,
+      [
+        {
+          ...parsedAi.items[0],
+          runId,
+          answerDigest: 'ffffffffffffffff',
+          comment: '旧作答回执',
+        },
+      ],
+      false,
+    )
+    expect(progressRef.current.activeRuns[runId].drafts[3].aiComment).toBe('不错')
+
     // Star question & norm table
     result.current.handleToggleStar(1)
     expect(progressRef.current.starredQuestions?.['1']?.starred).toBe(true)

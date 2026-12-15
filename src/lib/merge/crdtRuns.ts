@@ -169,26 +169,33 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
   const winningRubric = gradeWinner ? cloneRubricScores(gradeWinner.rubricScores) : undefined
   const revealed = Boolean(primary.revealed || secondary.revealed)
   const flagged = Boolean(primary.flagged)
+  const mergedUpdatedAt = Math.max(a.updatedAt, b.updatedAt)
+  // Legacy drafts without explicit note/text timestamps derive them from updatedAt.
+  // Persist the derived timestamp only when merging made updatedAt larger than the
+  // winning field timestamp, so later merges keep comparing the same values; an
+  // untouched legacy draft still merges(idempotently) without gaining new fields.
+  const shouldPersistTextTs =
+    hasTextAnswer &&
+    (a.textAnswerUpdatedAt !== undefined || b.textAnswerUpdatedAt !== undefined || winningTextTs !== mergedUpdatedAt)
+  const shouldPersistNoteTs =
+    a.noteUpdatedAt !== undefined ||
+    b.noteUpdatedAt !== undefined ||
+    (winningNote.trim().length > 0 ? winningNoteTs !== mergedUpdatedAt : false)
   return {
     selected: [...primary.selected],
     excluded: [...primary.excluded],
     ...(hasTextAnswer && winningTextAnswer !== undefined ? { textAnswer: winningTextAnswer } : {}),
-    ...(hasTextAnswer &&
-    (winningTextTs > 0 || a.textAnswerUpdatedAt !== undefined || b.textAnswerUpdatedAt !== undefined)
-      ? { textAnswerUpdatedAt: winningTextTs }
-      : {}),
+    ...(shouldPersistTextTs ? { textAnswerUpdatedAt: winningTextTs } : {}),
     ...(winningRubric ? { rubricScores: winningRubric } : {}),
     ...(gradeWinner?.manualScoreOverride !== undefined ? { manualScoreOverride: gradeWinner.manualScoreOverride } : {}),
     ...(gradeWinner?.gradingStatus !== undefined ? { gradingStatus: gradeWinner.gradingStatus } : {}),
     ...(gradeWinner?.selfGradedAt !== undefined ? { selfGradedAt: gradeWinner.selfGradedAt } : {}),
     ...(gradeWinner?.aiComment !== undefined ? { aiComment: gradeWinner.aiComment } : {}),
     note: winningNote,
-    ...(winningNoteTs > 0 || a.noteUpdatedAt !== undefined || b.noteUpdatedAt !== undefined
-      ? { noteUpdatedAt: winningNoteTs }
-      : {}),
+    ...(shouldPersistNoteTs ? { noteUpdatedAt: winningNoteTs } : {}),
     ...(revealed ? { revealed: true } : {}),
     ...(flagged ? { flagged: true } : {}),
-    updatedAt: Math.max(a.updatedAt, b.updatedAt),
+    updatedAt: mergedUpdatedAt,
   }
 }
 
@@ -338,43 +345,24 @@ export function settledRunImmutableKey(run: SettledRun): string {
   return key
 }
 
-export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
-  if (a === b) return cloneSettledRun(a)
-  // Official settled answers and the original submission note are immutable.
-  // Later review text and structured mistake annotations merge separately.
-  let base: SettledRun
-  if (a.settledAt !== b.settledAt) {
-    base = a.settledAt < b.settledAt ? a : b
-  } else {
-    base = compareStrings(settledRunImmutableKey(a), settledRunImmutableKey(b)) <= 0 ? a : b
-  }
-  const other = base === a ? b : a
-  const otherByQid = new Map<number, SettledItem>(other.items.map((it) => [it.questionId, it]))
-  const mergedItems: SettledItem[] = base.items.map((item) => {
-    const clonedItem: SettledItem = {
-      ...item,
-      selected: [...item.selected],
-      correctOptionIds: [...item.correctOptionIds],
-      ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
-      ...(item.rubricScores ? { rubricScores: cloneRubricScores(item.rubricScores) } : {}),
-      ...(item.reviewNote !== undefined ? { reviewNote: item.reviewNote } : {}),
-      ...(item.reviewNoteUpdatedAt !== undefined ? { reviewNoteUpdatedAt: item.reviewNoteUpdatedAt } : {}),
-      ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
-    }
-    const peer = otherByQid.get(item.questionId)
-    if (!peer) return clonedItem
-
-    if (isSubjectiveSettledItem(clonedItem) && isSubjectiveSettledItem(peer)) {
-      clonedItem.gradingStatus = clonedItem.gradingStatus ?? 'pending'
-      const answer = item.textAnswer ?? ''
-      const peerAnswer = peer.textAnswer ?? ''
-      const alternatives = new Set([...(item.otherAnswers ?? []), ...(peer.otherAnswers ?? []), peerAnswer])
-      alternatives.delete(answer)
-      if (alternatives.size) clonedItem.otherAnswers = [...alternatives].sort()
-      else delete clonedItem.otherAnswers
-      // Never attribute a different submission's grade, AI feedback or annotations to this one.
-      if (peerAnswer !== answer || peer.canonicalId !== item.canonicalId || peer.maxScore !== item.maxScore)
-        return clonedItem
+function mergeSettledItemMutableFields(
+  clonedItem: SettledItem,
+  item: SettledItem,
+  peer: SettledItem,
+  opts: { mergeGrades: boolean },
+): void {
+  if (isSubjectiveSettledItem(clonedItem) && isSubjectiveSettledItem(peer)) {
+    clonedItem.gradingStatus = clonedItem.gradingStatus ?? 'pending'
+    const answer = item.textAnswer ?? ''
+    const peerAnswer = peer.textAnswer ?? ''
+    const alternatives = new Set([...(item.otherAnswers ?? []), ...(peer.otherAnswers ?? []), peerAnswer])
+    alternatives.delete(answer)
+    if (alternatives.size) clonedItem.otherAnswers = [...alternatives].sort()
+    else delete clonedItem.otherAnswers
+    // Never attribute a different submission's grade or AI feedback to this one.
+    const sameSubmission =
+      peerAnswer === answer && peer.canonicalId === item.canonicalId && peer.maxScore === item.maxScore
+    if (opts.mergeGrades && sameSubmission) {
       const curBundle: SubjectiveGradeBundle = {
         gradingStatus: clonedItem.gradingStatus ?? 'pending',
         rubricScores: cloneRubricScores(clonedItem.rubricScores),
@@ -408,49 +396,98 @@ export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
         clonedItem.outcome = peer.outcome
       }
     }
+  }
 
-    if ((peer.reviewNoteUpdatedAt ?? 0) > (clonedItem.reviewNoteUpdatedAt ?? 0)) {
-      clonedItem.reviewNote = peer.reviewNote ?? ''
-      clonedItem.reviewNoteUpdatedAt = peer.reviewNoteUpdatedAt
+  if ((peer.reviewNoteUpdatedAt ?? 0) > (clonedItem.reviewNoteUpdatedAt ?? 0)) {
+    clonedItem.reviewNote = peer.reviewNote ?? ''
+    clonedItem.reviewNoteUpdatedAt = peer.reviewNoteUpdatedAt
+  } else if (
+    (peer.reviewNoteUpdatedAt ?? 0) === (clonedItem.reviewNoteUpdatedAt ?? 0) &&
+    compareStrings(peer.reviewNote ?? '', clonedItem.reviewNote ?? '') > 0
+  ) {
+    clonedItem.reviewNote = peer.reviewNote ?? ''
+  }
+
+  if (typeof clonedItem.reviewNoteUpdatedAt !== 'number' || clonedItem.reviewNoteUpdatedAt <= 0) {
+    delete clonedItem.reviewNoteUpdatedAt
+    if (clonedItem.reviewNote === '') delete clonedItem.reviewNote
+  }
+
+  if (peer.mistakeAnnotation) {
+    const peerAnnotation = cloneMistakeAnnotation(peer.mistakeAnnotation)
+    const currentAnnotation = clonedItem.mistakeAnnotation
+    if (!currentAnnotation || peerAnnotation.updatedAt > currentAnnotation.updatedAt) {
+      clonedItem.mistakeAnnotation = peerAnnotation
     } else if (
-      (peer.reviewNoteUpdatedAt ?? 0) === (clonedItem.reviewNoteUpdatedAt ?? 0) &&
-      compareStrings(peer.reviewNote ?? '', clonedItem.reviewNote ?? '') > 0
+      peerAnnotation.updatedAt === currentAnnotation.updatedAt &&
+      compareStrings(stableJson(peerAnnotation), stableJson(currentAnnotation)) > 0
     ) {
-      clonedItem.reviewNote = peer.reviewNote ?? ''
+      clonedItem.mistakeAnnotation = peerAnnotation
     }
+  }
+}
 
-    if (typeof clonedItem.reviewNoteUpdatedAt !== 'number' || clonedItem.reviewNoteUpdatedAt <= 0) {
-      delete clonedItem.reviewNoteUpdatedAt
-      if (clonedItem.reviewNote === '') delete clonedItem.reviewNote
-    }
+function compareSettledRunPriority(a: SettledRun, b: SettledRun, keyA: string, keyB: string): number {
+  const subjA = a.items.some((it) => isSubjectiveSettledItem(it))
+  const subjB = b.items.some((it) => isSubjectiveSettledItem(it))
+  if (subjA !== subjB) return subjA ? -1 : 1
+  if (a.settledAt !== b.settledAt) return a.settledAt < b.settledAt ? -1 : 1
+  return compareStrings(keyA, keyB)
+}
 
-    if (peer.mistakeAnnotation) {
-      const peerAnnotation = cloneMistakeAnnotation(peer.mistakeAnnotation)
-      const currentAnnotation = clonedItem.mistakeAnnotation
-      if (!currentAnnotation || peerAnnotation.updatedAt > currentAnnotation.updatedAt) {
-        clonedItem.mistakeAnnotation = peerAnnotation
-      } else if (
-        peerAnnotation.updatedAt === currentAnnotation.updatedAt &&
-        compareStrings(stableJson(peerAnnotation), stableJson(currentAnnotation)) > 0
-      ) {
-        clonedItem.mistakeAnnotation = peerAnnotation
-      }
+export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
+  if (a === b) return cloneSettledRun(a)
+  const keyA = settledRunImmutableKey(a)
+  const keyB = settledRunImmutableKey(b)
+  const sameImmutableIdentity = keyA === keyB
+  // Official settled answers and the original submission note are immutable.
+  // When two snapshots disagree on that identity (damaged or conflicting imports),
+  // converge on one deterministic winner. Only fields excluded from the immutable
+  // key (review notes, mistake annotations, alternate answers) merge across them,
+  // which keeps the binary operation associative and idempotent.
+  const winner = sameImmutableIdentity ? a : compareSettledRunPriority(a, b, keyA, keyB) <= 0 ? a : b
+  const other = winner === a ? b : a
+  const otherByQid = new Map<number, SettledItem>(other.items.map((it) => [it.questionId, it]))
+  const mergedItems: SettledItem[] = winner.items.map((item) => {
+    const clonedItem: SettledItem = {
+      ...item,
+      selected: [...item.selected],
+      correctOptionIds: [...item.correctOptionIds],
+      ...(item.acceptedAnswerSets ? { acceptedAnswerSets: item.acceptedAnswerSets.map((s) => [...s]) } : {}),
+      ...(item.rubricScores ? { rubricScores: cloneRubricScores(item.rubricScores) } : {}),
+      ...(item.reviewNote !== undefined ? { reviewNote: item.reviewNote } : {}),
+      ...(item.reviewNoteUpdatedAt !== undefined ? { reviewNoteUpdatedAt: item.reviewNoteUpdatedAt } : {}),
+      ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
     }
+    const peer = otherByQid.get(item.questionId)
+    if (peer) mergeSettledItemMutableFields(clonedItem, item, peer, { mergeGrades: sameImmutableIdentity })
     return clonedItem
   })
+
+  if (!sameImmutableIdentity) {
+    // Keep the winner's official totals and metadata untouched; mutable fields merged
+    // above do not affect scores, so the winner's immutable key stays stable.
+    return {
+      ...winner,
+      questionIds: [...winner.questionIds],
+      items: mergedItems,
+      updatedAt: Math.max(a.updatedAt, b.updatedAt),
+    }
+  }
+
   const hasSubjective = mergedItems.some((it) => isSubjectiveSettledItem(it))
   if (!hasSubjective) {
     return {
-      ...base,
-      questionIds: [...base.questionIds],
+      ...winner,
+      questionIds: [...winner.questionIds],
       items: mergedItems,
       updatedAt: Math.max(a.updatedAt, b.updatedAt),
     }
   }
   const totals = recomputeSettledRunTotals(mergedItems)
   const mergedRun: SettledRun = {
-    ...base,
-    questionIds: [...base.questionIds],
+    ...winner,
+    questionIds: [...winner.questionIds],
     items: mergedItems,
     totalScore: totals.totalScore,
     maxScore: totals.maxScore,

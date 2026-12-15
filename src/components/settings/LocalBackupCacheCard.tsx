@@ -84,7 +84,7 @@ export function LocalBackupCacheCard({
       setBackupParts(files.length > 1 ? files : [])
       if (files.length === 1) {
         downloadBlobFile(files[0].name, files[0].blob)
-        onNotify('已导出本地进度备份（不含 Token 与加密口令）', 'success')
+        onNotify('已导出本地进度备份（明文 JSON，不含 Token 与加密口令）', 'success')
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '备份导出失败', 'error')
@@ -104,7 +104,7 @@ export function LocalBackupCacheCard({
     }
     const prefix = scope === 'notes' ? 'learnloop-notes' : 'learnloop-handbook'
     downloadTextFile(`${prefix}-${formatBeijingFileStamp()}.md`, result.markdown, 'text/markdown;charset=utf-8')
-    onNotify(`已导出 Markdown 手册（共 ${result.questionCount} 题）`, 'success')
+    onNotify(`已导出明文 Markdown 手册（共 ${result.questionCount} 题，请妥善保管）`, 'success')
   }
 
   async function handleFileChange(e: Event) {
@@ -160,7 +160,7 @@ export function LocalBackupCacheCard({
 
   const backupPartDownloads = backupParts.length > 0 && (
     <div className="securityCallout">
-      <p>请下载全部备份分卷。恢复时，在「导入并合并」中一次选择同组的全部文件。</p>
+      <p>请下载全部备份分卷（均为明文 JSON）。恢复时，在「导入并合并」中一次选择同组的全部文件。</p>
       <div className="settingsActions">
         {backupParts.map((file, i) => (
           <button
@@ -185,6 +185,12 @@ export function LocalBackupCacheCard({
         <SwStatusBadge swStatus={swStatus} />
       </div>
       <p className="sectionSub">所有做题记录默认保存在浏览器离线数据库中，随时可导出或无损合并。</p>
+      <div className="securityCallout" role="note">
+        <strong>明文导出提醒：</strong>「导出进度备份」的 JSON 与 Markdown 复习手册/笔记均为
+        <strong>未加密明文文件</strong>
+        ，包含作答记录、笔记与复盘内容（仅不含 GitHub Token 与同步加密口令）。云同步的加密只保护上传到 GitHub
+        的同步数据，不会加密本地导出的文件；请妥善保管导出的明文文件，勿直接分享到公开渠道。
+      </div>
 
       <SwStatusCallouts swStatus={swStatus} onRetrySw={onRetrySw} onApplySwUpdate={onApplySwUpdate} />
 

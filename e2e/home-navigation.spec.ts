@@ -184,6 +184,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     const firstExpandBtn = page.getByRole('button', { name: '查看答案与解析' }).first()
     await firstExpandBtn.click()
     await expect(page.locator('.searchExpandPanel').first()).toContainText('参考答案')
+    await page.evaluate(() => window.scrollTo(0, 0))
     await expectNoAxeViolations(page)
 
     await page.getByRole('button', { name: /组卷刷全部/ }).click()

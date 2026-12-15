@@ -13,6 +13,9 @@ async function waitForSettledTransitions(page: Page) {
 }
 
 export async function expectNoAxeViolations(page: Page) {
+  // Axe's target-size rule can mis-report sticky-header overlap when the page is left scrolled
+  // (WebKit especially). Scan from the top deterministically before waiting for animations.
+  await page.evaluate(() => window.scrollTo(0, 0))
   await waitForSettledTransitions(page)
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

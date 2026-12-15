@@ -1,4 +1,5 @@
 import { useCallback } from 'preact/hooks'
+import { matchesAiGradeBinding } from '../../lib/aiGradeBinding'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
 import { compareStrings } from '../../lib/merge/fingerprint'
 import { MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
@@ -193,6 +194,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
       if (parsedItems.length === 0) return
       const now = Date.now()
       let appliedCount = 0
+      let rejectedBindingCount = 0
       const byQid = new Map(parsedItems.map((it) => [it.questionId, it]))
       const appendComment = Boolean(opts?.appendCommentToNote)
 
@@ -209,6 +211,10 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             const nextItems = existing.items.map((it) => {
               const parsed = byQid.get(it.questionId)
               if (!parsed) return it
+              if (!matchesAiGradeBinding(parsed, runId, it.textAnswer)) {
+                rejectedBindingCount += 1
+                return it
+              }
               const question = qById.get(it.questionId)
               const maxScore = question ? getQuestionMaxScore(question) : it.maxScore
               const cleanRubric = nonEmptyRubric(parsed.rubricScores)
@@ -317,6 +323,10 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               note: '',
               updatedAt: 0,
             }
+            if (!matchesAiGradeBinding(parsed, runId, oldDraft.textAnswer)) {
+              rejectedBindingCount += 1
+              continue
+            }
             const cleanRubric = nonEmptyRubric(parsed.rubricScores)
             const maxScore = question ? getQuestionMaxScore(question) : parsed.maxScore
             const override =
@@ -383,6 +393,8 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
 
       if (appliedCount > 0) {
         notify(`已成功回填 ${appliedCount} 道主观题 AI 评分`, 'success')
+      } else if (rejectedBindingCount > 0) {
+        notify('AI 评分回执与当前练习轮次或作答摘要不匹配，未回填任何评分', 'error')
       } else {
         notify('未匹配到可更新的主观题', 'info')
       }

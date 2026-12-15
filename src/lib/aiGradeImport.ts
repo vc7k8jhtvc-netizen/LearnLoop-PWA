@@ -1,4 +1,5 @@
 import type { Question, RubricHitState } from '../types'
+import { computeAnswerDigest, type AiGradeBinding } from './aiGradeBinding'
 import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from './scoring'
 
 const MAX_INPUT_CHARS = 200_000
@@ -9,6 +10,8 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 export interface ParsedAiGradeItem {
   questionId: number
+  runId?: string
+  answerDigest?: string
   sourceLabel: string
   maxScore: number
   rubricScores: Record<string, RubricHitState>
@@ -282,7 +285,11 @@ function countMatchedSubjectiveIds(entries: unknown[], subjById: Map<number, Que
  * Parses and validates pasted AI grading JSON against the subjective questions
  * available in the current run. Never throws; returns structured items, warnings, and errors.
  */
-export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly Question[]): AiGradeParseResult {
+export function parseAiGradePayload(
+  rawInput: string,
+  allowedQuestions: readonly Question[],
+  binding?: AiGradeBinding,
+): AiGradeParseResult {
   if (typeof rawInput !== 'string' || !rawInput.trim()) {
     return { items: [], errors: ['请先粘贴外部 AI 返回的评分 JSON 内容。'], warnings: [] }
   }
@@ -346,15 +353,39 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
     return { items: [], errors: ['JSON 缺少 grades 数组。'], warnings: [] }
   }
 
+  const repairWarnings = parsedRepaired
+    ? ['检测到非标准 JSON 语法（如尾部逗号、注释或智能引号），已自动容错清洗并解析。']
+    : []
+
+  let boundRunId: string | undefined
+  if (binding) {
+    const rootRunId = isPlainRecord(parsed) && typeof parsed.runId === 'string' ? parsed.runId.trim() : ''
+    if (!rootRunId) {
+      return {
+        items: [],
+        errors: ['评分回执缺少顶层 runId，无法确认属于当前练习轮次；请重新复制本轮判分 Prompt 生成完整回执。'],
+        warnings: repairWarnings,
+      }
+    }
+    if (rootRunId !== binding.runId) {
+      return {
+        items: [],
+        errors: [
+          `评分回执的 runId（${rootRunId}）与当前练习轮次（${binding.runId}）不一致，疑似粘贴了旧轮次或重练前的回执；请重新复制本轮判分 Prompt 后再导入。`,
+        ],
+        warnings: repairWarnings,
+      }
+    }
+    boundRunId = rootRunId
+  }
+
   if (rawEntries.length === 0) {
     return { items: [], errors: ['grades 数组为空，没有可回填的评分记录。'], warnings: [] }
   }
 
   const items: ParsedAiGradeItem[] = []
   const errors: string[] = []
-  const globalWarnings: string[] = parsedRepaired
-    ? ['检测到非标准 JSON 语法（如尾部逗号、注释或智能引号），已自动容错清洗并解析。']
-    : []
+  const globalWarnings: string[] = repairWarnings
   const seenIds = new Set<number>()
 
   for (let idx = 0; idx < rawEntries.length; idx++) {
@@ -383,6 +414,27 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
         globalWarnings.push(`已忽略不属于当前练习的主观题 ID：${qid}。`)
       }
       continue
+    }
+
+    let itemAnswerDigest: string | undefined
+    if (binding) {
+      const expectedDigest = binding.answerDigests.get(qid)
+      const rawDigest = typeof entry.answerDigest === 'string' ? entry.answerDigest.trim() : ''
+      if (!expectedDigest) {
+        errors.push(`当前练习缺少题目 ${qid} 的作答摘要，无法校验回执；请重新复制本轮判分 Prompt。`)
+        continue
+      }
+      if (!rawDigest) {
+        errors.push(`题目 ${qid} 缺少 answerDigest（作答摘要）；请重新复制本轮判分 Prompt 生成完整回执。`)
+        continue
+      }
+      if (rawDigest !== expectedDigest) {
+        errors.push(
+          `题目 ${qid} 的 answerDigest 与当前作答不一致（可能粘贴了旧回执或修改过作答），已阻止回填；请重新复制本轮判分 Prompt。`,
+        )
+        continue
+      }
+      itemAnswerDigest = rawDigest
     }
 
     const itemWarnings: string[] = []
@@ -488,6 +540,7 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
 
     items.push({
       questionId: qid,
+      ...(binding && boundRunId && itemAnswerDigest ? { runId: boundRunId, answerDigest: itemAnswerDigest } : {}),
       sourceLabel: subjQ.sourceLabel,
       maxScore,
       rubricScores: cleanRubricScores,
@@ -511,14 +564,15 @@ export function parseAiGradePayload(rawInput: string, allowedQuestions: readonly
 }
 
 /** Builds an example strict JSON schema snippet for copying to external AI. */
-export function buildAiGradingSchemaSnippet(questions: readonly Question[]): string {
+export function buildAiGradingSchemaSnippet(questions: readonly Question[], binding?: AiGradeBinding): string {
   const sample = questions
     .filter((q) => q.type === 'short_answer')
     .slice(0, 2)
     .map((q) => ({
       questionId: q.id,
+      ...(binding ? { answerDigest: binding.answerDigests.get(q.id) ?? computeAnswerDigest('') } : {}),
       rubricScores: Object.fromEntries((q.rubric ?? []).map((r) => [r.id, 0])),
       comment: '简述命中点与遗漏点（纯文本，<=200字）',
     }))
-  return JSON.stringify({ grades: sample }, null, 2)
+  return JSON.stringify({ ...(binding ? { runId: binding.runId } : {}), grades: sample }, null, 2)
 }

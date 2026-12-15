@@ -42,9 +42,17 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
   for (const runId of restoredKeys) {
     const localTs = getOwn(local.restoredRunIds, runId)
     const remoteTs = getOwn(remote.restoredRunIds, runId)
-    const a = typeof localTs === 'number' && Number.isFinite(localTs) ? localTs : 0
-    const b = typeof remoteTs === 'number' && Number.isFinite(remoteTs) ? remoteTs : 0
-    restoredRunIds[runId] = Math.max(a, b)
+    // A restoration marker only counts alongside the settled content it restores.
+    // Orphan markers (e.g. after the run was deleted again or from damaged imports)
+    // must not resurrect content arriving from another snapshot, otherwise binary
+    // merging stops being associative.
+    const a = typeof localTs === 'number' && Number.isFinite(localTs) && getOwn(local.settledRuns, runId) ? localTs : 0
+    const b =
+      typeof remoteTs === 'number' && Number.isFinite(remoteTs) && getOwn(remote.settledRuns, runId) ? remoteTs : 0
+    const restoredAt = Math.max(a, b)
+    if (restoredAt > 0) {
+      restoredRunIds[runId] = restoredAt
+    }
   }
 
   const settledRuns: Record<string, SettledRun> = {}
@@ -63,6 +71,9 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     const restoredAt = getOwn(restoredRunIds, runId) ?? 0
     if (deletedAt > 0 && deletedAt >= restoredAt) continue
     settledRuns[runId] = merged
+  }
+  for (const runId of Object.keys(restoredRunIds)) {
+    if (!getOwn(settledRuns, runId)) delete restoredRunIds[runId]
   }
 
   const activeRuns: Record<string, ActiveRun> = {}

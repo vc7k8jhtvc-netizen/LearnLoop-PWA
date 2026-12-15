@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { createHttpsStaticServer } from '../scripts/e2e-https-server.mjs'
+import { decryptProgress, type EncryptedProgressEnvelope } from '../src/lib/crypto'
 import {
   clickMainNavigation,
   jumpToQuestion,
@@ -40,6 +41,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     // Navigate to settings
     await clickMainNavigation(page, '设置')
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
+    await expect(page.locator('#settings-backup')).toContainText('未加密明文文件')
     await expectNoAxeViolations(page)
 
     // Export backup and validate payload
@@ -467,15 +469,60 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
         }
       }
 
+      const passphrase = 'AutoSyncPass#2026'
+      let cachedUploadedRaw = ''
+      let cachedProgress: Awaited<ReturnType<typeof decryptProgress>> | null = null
+      const readUploadedProgress = async () => {
+        const raw = lastUploadedRaw
+        if (!raw) return null
+        if (raw === cachedUploadedRaw) return cachedProgress
+        try {
+          const envelope = JSON.parse(raw) as EncryptedProgressEnvelope
+          if (envelope.format !== 'learnloop-encrypted-progress') return null
+          const progress = await decryptProgress(envelope, passphrase)
+          cachedUploadedRaw = raw
+          cachedProgress = progress
+          return progress
+        } catch {
+          return null
+        }
+      }
+      const waitForRemoteRun = async (
+        predicate: (snapshot: { currentIndex: number; answeredCount: number }) => boolean,
+      ) => {
+        await expect
+          .poll(
+            async () => {
+              const progress = await readUploadedProgress()
+              if (!progress) return false
+              const run = Object.values(progress.activeRuns)[0]
+              if (!run) return false
+              const answeredCount = Object.values(run.drafts).filter(
+                (draft) => Array.isArray(draft.selected) && draft.selected.length > 0,
+              ).length
+              return predicate({ currentIndex: run.currentIndex, answeredCount })
+            },
+            // Non-urgent edits respect the 20s min push interval after the startup push.
+            { timeout: 30_000 },
+          )
+          .toBe(true)
+      }
+
       await page.goto('/')
       await expectLectureTabReady(page)
 
       // 1. Configure sync credentials in Settings (auto-sync checkbox defaults to checked)
       await clickMainNavigation(page, '设置')
       await page.locator('#gh-token').fill('github_pat_e2e_autosync')
-      await page.locator('#sync-passphrase').fill('AutoSyncPass#2026')
+      await page.locator('#sync-passphrase').fill(passphrase)
       await page.getByRole('button', { name: '保存配置' }).click()
       await expect(page.locator('.statusPill').first()).toHaveText('已开启加密同步')
+      await expect(page.locator('#settings-sync')).toContainText('明文文件')
+
+      // Wait for startup auto-sync to settle before making edits so later assertions don't race it
+      await expect(page.locator('.syncMetaFooter b')).not.toHaveText('尚未同步', { timeout: 15_000 })
+      await expect(page.getByRole('button', { name: '立即同步' })).toBeEnabled()
+      const putsAfterStartup = putCount
 
       // 2. Start unfinished exam run, answer Q1 without submitting -> debounced auto-sync uploads encrypted envelope
       await clickMainNavigation(page, '学习')
@@ -485,7 +532,8 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('header.practiceBar .syncIconBtn')).toBeVisible()
 
-      await expect.poll(() => putCount, { timeout: 12_000 }).toBe(1)
+      await waitForRemoteRun((snap) => snap.currentIndex === 0 && snap.answeredCount >= 1)
+      await expect.poll(() => putCount).toBeGreaterThan(putsAfterStartup)
       expect(lastUploadedRaw).not.toContain('2026 年真题卷')
       const uploadedEnv = JSON.parse(lastUploadedRaw) as { format?: string }
       expect(uploadedEnv.format).toBe('learnloop-encrypted-progress')
@@ -496,7 +544,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await page.locator('.optBtn').first().click()
       await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
       await page.locator('button.practiceBackBtn').click()
-      await expect.poll(() => putCount, { timeout: 10_000 }).toBe(2)
+      await waitForRemoteRun((snap) => snap.currentIndex === 1 && snap.answeredCount >= 2)
 
       // 4. Clear local progress (preserving credentials) and reload -> startup auto-sync restores unfinished Q2
       await page.evaluate(async () => {
@@ -529,6 +577,8 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await expect(page.locator('.optBtn').first()).toHaveAttribute('aria-pressed', 'true')
 
       // 5. Offline edit defers silently with explicit offline-dirty indicator, then online reconnect flushes
+      await expect(page.locator('header.practiceBar .syncIconBtn.syncing')).toHaveCount(0)
+      const putCountBeforeOffline = putCount
       await setNetworkOffline(true)
       await expect(page.locator('header.practiceBar .syncIconBtn.offline')).toBeVisible()
       await jumpToQuestion(page, 3)
@@ -549,11 +599,12 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
           return false
         }
       })
-      expect(putCount).toBe(2)
+      expect(putCount).toBe(putCountBeforeOffline)
       await expect(page.locator('.toast.error')).toHaveCount(0)
 
       await setNetworkOffline(false)
-      await expect.poll(() => putCount, { timeout: 10_000 }).toBe(3)
+      await waitForRemoteRun((snap) => snap.currentIndex === 2 && snap.answeredCount >= 3)
+      await expect.poll(() => putCount).toBeGreaterThan(putCountBeforeOffline)
       await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toHaveCount(0)
     })
   })

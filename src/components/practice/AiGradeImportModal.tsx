@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { computeAnswerDigest, type AiGradeBinding } from '../../lib/aiGradeBinding'
 import { buildAiGradingSchemaSnippet, parseAiGradePayload, type ParsedAiGradeItem } from '../../lib/aiGradeImport'
 import { copyTextToClipboard } from '../../lib/prompt'
 import type { Question } from '../../types'
@@ -8,7 +9,9 @@ import '../../styles/practice-case.css'
 
 interface AiGradeImportModalProps {
   open: boolean
+  runId: string
   questions: readonly Question[]
+  answerTextByQid: ReadonlyMap<number, string>
   currentScoreByQid: ReadonlyMap<number, { earnedScore?: number; gradingStatus?: string }>
   triggerEl: HTMLElement | null
   onClose: () => void
@@ -28,7 +31,9 @@ function formatNum(n: number): string {
  */
 export function AiGradeImportModal({
   open,
+  runId,
   questions,
+  answerTextByQid,
   currentScoreByQid,
   triggerEl,
   onClose,
@@ -56,19 +61,30 @@ export function AiGradeImportModal({
     onEscape: onClose,
   })
 
+  const binding = useMemo<AiGradeBinding>(() => {
+    const answerDigests = new Map<number, string>()
+    for (const [qid, text] of answerTextByQid) {
+      answerDigests.set(qid, computeAnswerDigest(text))
+    }
+    return { runId, answerDigests }
+  }, [runId, answerTextByQid])
+
   const parseResult = useMemo(() => {
     if (!open || !rawText.trim()) return null
-    return parseAiGradePayload(rawText, questions)
-  }, [open, rawText, questions])
+    return parseAiGradePayload(rawText, questions, binding)
+  }, [open, rawText, questions, binding])
 
   const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
 
   const canConfirm = Boolean(parseResult && parseResult.errors.length === 0 && parseResult.items.length > 0)
 
   async function handleCopySchema() {
-    const snippet = buildAiGradingSchemaSnippet(questions)
+    const snippet = buildAiGradingSchemaSnippet(questions, binding)
     const ok = await copyTextToClipboard(snippet)
-    onNotify(ok ? '已复制 JSON 示例模板' : '复制失败，请检查剪贴板权限', ok ? 'success' : 'error')
+    onNotify(
+      ok ? '已复制 JSON 示例模板（含本轮 runId 与作答摘要）' : '复制失败，请检查剪贴板权限',
+      ok ? 'success' : 'error',
+    )
   }
 
   if (!open) return null
@@ -101,7 +117,9 @@ export function AiGradeImportModal({
             </div>
             <p id="ai-grade-import-desc" className="summaryIntro">
               可直接粘贴外部 AI（ChatGPT / Gemini / Claude / DeepSeek 等）的完整回复，系统会自动提取其中的{' '}
-              <code>```json</code> 代码块并校验要点分值（当前练习含 {subjectiveCount} 道主观题）。
+              <code>```json</code> 代码块并校验要点分值（当前练习含 {subjectiveCount} 道主观题）。回执必须携带本轮{' '}
+              <code>runId</code> 与各题 <code>answerDigest</code>（复制本轮判分 Prompt 或格式示例会自动带出）；
+              旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
             </p>
             <div className="aiImportHelperRow">
               {onCopyGradingPrompt && (
@@ -127,7 +145,7 @@ export function AiGradeImportModal({
               rows={7}
               value={rawText}
               placeholder={
-                '粘贴 AI 回复全文或 JSON，例如：\n{"grades":[{"questionId":910025,"rubricScores":{"r1":1,"r2":0.5},"comment":"要点1准确"}]}'
+                '粘贴 AI 回复全文或 JSON，例如：\n{"runId":"<本轮 runId>","grades":[{"questionId":910025,"answerDigest":"<该题 answerDigest>","rubricScores":{"r1":1,"r2":0.5},"comment":"要点1准确"}]}'
               }
               onInput={(e) => setRawText((e.target as HTMLTextAreaElement).value)}
             />

@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-10 10:45（UTC+8） · 安全与离线性能门禁收口
+
+- **开发工具链与依赖治理**：升级 [package.json](../package.json) 中 `@preact/preset-vite`、`vite-prerender-plugin@0.5.15` 与 Vite `6.4.6` 锁文件，并通过 `overrides.css-what=8.1.0` 关闭 Preact 预设传递的 5 个 Moderate 漏洞；`npm audit` 归零，并将 CI 全依赖门禁收紧至 Moderate；未新增运行时依赖。
+- **安全模型落地**：[SECURITY.md](./SECURITY.md) 明确 PAT/同步口令仅存 IndexedDB 明文、浏览器 Profile/扩展/XSS、GitHub Pages 无法提供 `frame-ancestors` 响应头、明文备份和公开仓库元数据等残余风险；README 与同步安全说明同步链接。
+- **构建与体积门禁**：[index.html](../index.html) 用 `vite-ignore` 保留首屏同步主题脚本并消除 Vite 警告；新增 [check-performance-budget.mjs](../scripts/check-performance-budget.mjs)，在 `npm run build` 与 CI 中校验首屏 gzip、题库、媒体、离线缓存和 dist 总预算。
+- **验证**：`npm audit --audit-level=moderate` 0 漏洞；`npm test`（41 文件 / 368 用例）与 `npm run build`（`data:check`、TypeScript、Vite、`perf:check`）全绿。
+
 ### 2026-12-09 17:07（UTC+8） · 反义高亮重塑与全站 UI 视觉语义精修
 
 - **视觉克制化**：[tokens.css](../src/styles/tokens.css) 补充明暗双态 `--seal-underline` 令牌，[shared-content.css](../src/styles/shared-content.css) 将 `.directionHighlight` 由荧光黄块（`--highlight-bg` + 左右 `padding/margin`）改为印泥红（`--seal`）加粗配细下划线，消除字距撑开与跨色系跳脱感。

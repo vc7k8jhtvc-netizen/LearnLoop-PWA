@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { computeAnswerDigest } from '../src/lib/aiGradeBinding'
 import { clickPracticeNext, expectNoAxeViolations, openAnnualPapers, openHeroPracticePrefs } from './helpers'
 
 async function switchToFireCase(page: Page) {
@@ -159,6 +160,45 @@ test.describe('fire safety case analysis workflow', () => {
     // Pending banner should appear
     await expect(page.locator('.rubricPendingBanner')).toBeVisible({ timeout: 10_000 })
 
+    type RunBindingRaw = { runId: string; answerText: string }
+    const runBindingRaw: RunBindingRaw = { runId: '', answerText: '' }
+    await expect
+      .poll(async () => {
+        const next = await page.evaluate(() => {
+          const raw = localStorage.getItem('learnloop:progress-v1')
+          if (!raw) return null
+          try {
+            const parsed = JSON.parse(raw) as {
+              data?: {
+                settledRuns?: Record<
+                  string,
+                  { id?: string; items?: Array<{ questionId?: number; textAnswer?: string }> }
+                >
+              }
+              settledRuns?: Record<string, { id?: string; items?: Array<{ questionId?: number; textAnswer?: string }> }>
+            }
+            const data = parsed.data ?? parsed
+            const run = Object.values(data.settledRuns ?? {})[0]
+            if (!run?.id) return null
+            const item = run.items?.find((row) => row.questionId === 910025)
+            return { runId: run.id, answerText: item?.textAnswer ?? '' }
+          } catch {
+            return null
+          }
+        })
+        if (next) {
+          runBindingRaw.runId = next.runId
+          runBindingRaw.answerText = next.answerText
+        }
+        return next !== null
+      })
+      .toBe(true)
+    if (!runBindingRaw.runId) throw new Error('未读取到本轮已结算记录')
+    const runBinding = {
+      runId: runBindingRaw.runId,
+      answerDigest: computeAnswerDigest(runBindingRaw.answerText),
+    }
+
     // Open AI Grade JSON import modal
     const openAiBtn = page.locator('.rubricPanel').getByRole('button', { name: 'AI 评分 JSON 回填' })
     await openAiBtn.click()
@@ -168,10 +208,28 @@ test.describe('fire safety case analysis workflow', () => {
     // Check WCAG 2.2 AA on open modal
     await expectNoAxeViolations(page)
 
-    // Paste fenced JSON with first 2026 subjective question ID (910025)
     const jsonInput = dialog.locator('#ai-grade-json-input')
+
+    // Stale receipt without runId/answerDigest binding must be blocked
     await jsonInput.fill(
       'AI 判分如下：\n```json\n{"grades":[{"questionId":910025,"rubricScores":{"r1":1},"comment":"要点1表述准确"}]}\n```',
+    )
+    await expect(dialog.locator('.aiImportAlert.error')).toContainText('runId')
+    await expect(dialog.getByRole('button', { name: /确认回填/ })).toBeDisabled()
+
+    // Paste fenced JSON bound to the current run and answer digest
+    await jsonInput.fill(
+      `AI 判分如下：\n\`\`\`json\n${JSON.stringify({
+        runId: runBinding.runId,
+        grades: [
+          {
+            questionId: 910025,
+            answerDigest: runBinding.answerDigest,
+            rubricScores: { r1: 1 },
+            comment: '要点1表述准确',
+          },
+        ],
+      })}\n\`\`\``,
     )
     await expect(dialog.locator('.aiImportPreviewWrap')).toBeVisible()
 

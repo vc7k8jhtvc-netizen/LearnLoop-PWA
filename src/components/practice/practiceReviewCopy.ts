@@ -118,6 +118,7 @@ export async function copyPracticeReviewScope(
         caseMaterials: ctx.pack.caseMaterials,
         template,
         scopeLabel,
+        ...(useCaseGrading ? { gradingRunId: ctx.run.id } : {}),
       })
     })
 
@@ -133,7 +134,7 @@ export async function copyPracticeReviewScope(
   ctx.onNotify(
     ok
       ? useCaseGrading
-        ? `已复制 ${entryCount} 道主观题判分 Prompt（含去重案例背景与 JSON 模板）`
+        ? `已复制 ${entryCount} 道主观题判分 Prompt（含去重案例背景、本轮 runId/作答摘要与 JSON 模板）`
         : `已复制 ${entryCount} 题 AI 复盘内容，直接粘贴给任意 AI 即可`
       : '复制失败，请检查浏览器剪贴板权限',
     ok ? 'success' : 'error',

@@ -10,6 +10,7 @@ import type {
   SettledItem,
 } from '../types'
 import { formatMistakeAnnotation } from './mistakeAnnotations'
+import { computeAnswerDigest } from './aiGradeBinding'
 import { formatCorrectAnswer, getQuestionTypeLabel, normalizeOptionIds, stripDuplicateReferenceAnswer } from './scoring'
 import type { DisplayedOption } from './shuffle'
 
@@ -68,11 +69,14 @@ export const PROMPT_PRESETS: readonly PromptPreset[] = [
 1. 每条要点仅可给 0（未命中）、0.5（答对一半或表述不完整）、1（准确命中核心规范/数值/结论）。
 2. 先给出简要文字点评，指出遗漏的关键规范数值与得分技巧。
 3. **最后必须附带一个合法的 \`\`\`json 代码块**，严格使用下方格式（questionId 与要点 id 必须与题目完全一致，comment 为纯文本且不超过 200 字），以便我一键回填至 LearnLoop：
+4. **回执防误贴绑定（必须逐字保留）**：顶层 \`runId\` 必须原样复制题目块/元信息中的本轮 runId；每个评分对象的 \`answerDigest\` 必须原样复制该题块中的 answerDigest。不得省略、改写或猜测这两个字段，否则回执会被拒绝。
 \`\`\`json
 {
+  "runId": "本轮 runId（原样复制）",
   "grades": [
     {
       "questionId": 910025,
+      "answerDigest": "该题 answerDigest（原样复制）",
       "rubricScores": { "r1": 1, "r2": 0.5, "r3": 0 },
       "comment": "简要点评命中点与失分点"
     }
@@ -203,7 +207,11 @@ function formatKpLine(kp: KnowledgePoint, lectureRef?: Question['lectureRef']): 
   return `${source}${kp.title}${metaSuffix}`
 }
 
-export function formatSingleQuestionBlock(entry: ReviewEntry, kpById: Map<number, KnowledgePoint>): string {
+export function formatSingleQuestionBlock(
+  entry: ReviewEntry,
+  kpById: Map<number, KnowledgePoint>,
+  gradingRunId?: string,
+): string {
   const {
     question,
     selected,
@@ -243,6 +251,11 @@ export function formatSingleQuestionBlock(entry: ReviewEntry, kpById: Map<number
         : '- **我的作答**：（未填写文字作答）',
       `- **当前评分状态**：${statusText}`,
     )
+    if (gradingRunId) {
+      lines.push(
+        `- **判分回执绑定**：runId：\`${gradingRunId}\`；answerDigest：\`${computeAnswerDigest(entry.textAnswer)}\``,
+      )
+    }
     if (question.rubric && question.rubric.length > 0) {
       lines.push('- **评分要点（用于 0 / 0.5 / 1 判分）**：')
       for (const r of question.rubric) {
@@ -371,6 +384,7 @@ export function buildReviewPrompt(options: {
   template?: string
   scopeLabel?: string
   entryCount?: number
+  gradingRunId?: string
 }): string {
   const header = (options.template?.trim() || DEFAULT_PROMPT_TEMPLATE).trim()
   const trimmedScope = options.scopeLabel?.trim()
@@ -383,7 +397,8 @@ export function buildReviewPrompt(options: {
   } else {
     scopeNote = `（${trimmedScope}，共 ${entryCount} 题）`
   }
-  const meta = `> 科目：${options.subjectName}｜来源：${options.runTitle}${scopeNote}`
+  const gradingMeta = options.gradingRunId ? `｜判分回执 runId：\`${options.gradingRunId}\`` : ''
+  const meta = `> 科目：${options.subjectName}｜来源：${options.runTitle}${scopeNote}${gradingMeta}`
   const caseById = new Map<string, CaseMaterial>((options.caseMaterials ?? []).map((cm) => [cm.id, cm]))
   const emittedCaseIds = new Set<string>()
   const blocks: string[] = []
@@ -396,7 +411,7 @@ export function buildReviewPrompt(options: {
         blocks.push(formatCaseMaterialBlock(mat))
       }
     }
-    blocks.push(formatSingleQuestionBlock(entry, options.kpById))
+    blocks.push(formatSingleQuestionBlock(entry, options.kpById, options.gradingRunId))
   }
   const body = blocks.join('\n\n---\n\n')
 
