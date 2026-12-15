@@ -12,6 +12,7 @@ import {
   type WeakKpEntry,
 } from '../lib/historyDiagnostics'
 import { formatDurationHuman } from '../lib/stats'
+import { displayScorePercent, pendingScore, isSubjectiveSettledItem } from '../lib/scoring'
 import type { StartRunOptions } from '../hooks/useProgressActions'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
@@ -284,8 +285,10 @@ export function HistoryView({
             const wrongOrSkip = run.wrongCount + run.omissionCount + run.skippedCount
             const flaggedCount = run.items.filter((it) => it.flagged).length
             const ratio = run.maxScore > 0 ? run.totalScore / run.maxScore : 0
-            const pct = Math.round(ratio * 100)
-            const passed = ratio >= 0.6
+            const pct = displayScorePercent(ratio * 100)
+            const pending = pendingScore(run.items)
+            const passed = !pending && ratio >= 0.6
+            const hasSubjective = run.items.some(isSubjectiveSettledItem)
             return (
               <article key={run.id} className="historyCard">
                 <div className="historyTop">
@@ -308,15 +311,23 @@ export function HistoryView({
                     </div>
                     <div className="historyScoreRate">
                       {passed && <AwardIcon size={12} />}
-                      <span>{passed ? `达标 ${pct}%` : `得分率 ${pct}%`}</span>
+                      <span>{pending ? `暂计 · 待评 ${pending} 分` : passed ? `达标 ${pct}%` : `得分率 ${pct}%`}</span>
                     </div>
                   </div>
                 </div>
 
                 <div className="metricChips">
                   <span className="chip correct">正确 {run.correctCount}</span>
-                  {run.omissionCount > 0 && <span className="chip omission">少选 {run.omissionCount}</span>}
-                  {run.wrongCount > 0 && <span className="chip wrong">错选 {run.wrongCount}</span>}
+                  {run.omissionCount > 0 && (
+                    <span className="chip omission">
+                      {hasSubjective ? '部分得分' : '少选'} {run.omissionCount}
+                    </span>
+                  )}
+                  {run.wrongCount > 0 && (
+                    <span className="chip wrong">
+                      {hasSubjective ? '零分' : '错选'} {run.wrongCount}
+                    </span>
+                  )}
                   {(run.pendingCount ?? 0) > 0 && <span className="chip warn">待自评 {run.pendingCount}</span>}
                   {Math.max(0, run.skippedCount - (run.pendingCount ?? 0)) > 0 && (
                     <span className="chip">跳过 {Math.max(0, run.skippedCount - (run.pendingCount ?? 0))}</span>
@@ -340,7 +351,7 @@ export function HistoryView({
                         <span>AI 复盘 ({wrongOrSkip})</span>
                       </button>
                     )}
-                    {wrongOrSkip > 0 && (
+                    {wrongOrSkip > (run.pendingCount ?? 0) && (
                       <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(run)}>
                         <RotateCcwIcon size={13} />
                         <span>重练错题</span>

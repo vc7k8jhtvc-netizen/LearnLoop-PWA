@@ -423,6 +423,12 @@ describe('buildYearSummaries', () => {
     }
 
     const sameDayStats = buildSubjectStats(pack, progress, baseTime + 200_000)
+    const neverWrong = buildSubjectStats(
+      pack,
+      { ...progress, settledRuns: { r2: progress.settledRuns.r2, r3: progress.settledRuns.r3 } },
+      baseTime + 200_000,
+    )
+    expect(neverWrong.get(1)).toMatchObject({ consecutiveCorrect: 1, reviewStage: 'consolidating' })
     expect(sameDayStats.get(1)?.consecutiveCorrect).toBe(1)
     expect(sameDayStats.get(1)?.reviewStage).toBe('consolidating')
 
@@ -746,7 +752,7 @@ describe('buildYearSummaries', () => {
     })
   })
 
-  it('counts graded subjective answers >=60% as mastered in stats and adaptive tracking while keeping <50% wrong', () => {
+  it('keeps a first subjective pass in consolidation while tracking <50% as wrong', () => {
     const base = makePack()
     const mkSubj = (id: number, kpId: number): Question => ({
       ...makeQuestion(id, '2026', 'single_choice'),
@@ -821,7 +827,7 @@ describe('buildYearSummaries', () => {
     })
 
     const subjectStats = buildSubjectStats(pack, progress, ts + 1000)
-    expect(subjectStats.get(11)?.reviewStage).toBe('mastered')
+    expect(subjectStats.get(11)?.reviewStage).toBe('consolidating')
     expect(subjectStats.get(11)?.wrongCount).toBe(0)
     expect(subjectStats.get(12)?.reviewStage).toBe('wrong')
     expect(subjectStats.get(12)?.omissionCount).toBe(1)

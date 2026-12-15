@@ -35,7 +35,7 @@ export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnua
           const pct = ys.eligibleCount > 0 ? Math.round((ys.answeredCount / ys.eligibleCount) * 100) : 0
           const fullRun = ys.latestFullRun
           const scoreRatio = fullRun && fullRun.maxScore > 0 ? fullRun.totalScore / fullRun.maxScore : null
-          const passed = scoreRatio !== null && scoreRatio >= 0.6
+          const passed = !fullRun?.pendingCount && scoreRatio !== null && scoreRatio >= 0.6
           const subsetInfo =
             ys.latestSubsetRun && (!fullRun || ys.latestSubsetRun.run.settledAt > fullRun.settledAt)
               ? ys.latestSubsetRun
@@ -63,6 +63,7 @@ export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnua
                       <h3 className="paperTitle">{ys.year} 年真题卷</h3>
                       {fullRun ? (
                         <span className={`scorePill ${passed ? 'pass' : 'warn'}`}>
+                          {fullRun.pendingCount ? '暂计 ' : ''}
                           {fullRun.totalScore}/{fullRun.maxScore}分
                         </span>
                       ) : (

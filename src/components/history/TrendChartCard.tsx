@@ -50,7 +50,9 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
           {hasFullExamTrend ? '整卷得分率走势' : '近期练习得分率走势'}
         </h3>
         <span className="diagCardSub">
-          {trendPoints.length > 0 ? `近 ${trendPoints.length} 次 · 虚线为 60%` : '完成 ≥20 分练习或整卷模考后生成走势'}
+          {trendPoints.length > 0
+            ? `近 ${trendPoints.length} 次已评完 · 虚线为 60%`
+            : '完成 ≥20 分练习或整卷模考并评完后生成走势'}
         </span>
       </div>
 
@@ -91,7 +93,7 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
                     cx={x}
                     cy={y}
                     r={coords.length === 1 ? 5.5 : 4}
-                    className={`trendPointDot${pt.pct >= 60 ? ' pass' : ''}`}
+                    className={`trendPointDot${pt.maxScore > 0 && pt.score / pt.maxScore >= 0.6 ? ' pass' : ''}`}
                   >
                     <title>
                       {pt.title}：{pt.score}/{pt.gradedMaxScore ?? pt.maxScore} 分 ({pt.pct}%)

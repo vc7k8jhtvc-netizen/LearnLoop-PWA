@@ -1,5 +1,6 @@
 import type { RefObject } from 'preact'
 import { formatDurationHuman } from '../../lib/stats'
+import { displayScorePercent, pendingScore } from '../../lib/scoring'
 import type { SettledRun } from '../../types'
 import {
   AlertTriangleIcon,
@@ -51,16 +52,16 @@ export function SettledOverviewCard({
 }: Props) {
   // Settled overview ring & 60% passing-line feedback (72/120 official exam vs scoped reference line)
   const settledRatio = settledRun.maxScore > 0 ? settledRun.totalScore / settledRun.maxScore : 0
-  const settledPct = Math.round(settledRatio * 100)
-  const settledPassed = settledRatio >= 0.6
-  const isStandardFullExam = settledRun.maxScore === 120
+  const settledPct = displayScorePercent(settledRatio * 100)
+  const settledPassed = !pendingCount && settledRatio >= 0.6
+  const isStandardFullExam = settledRun.maxScore === 120 && (settledRun.isFullPaper || settledRun.scopeKind === 'mock')
   const passLineScore = Math.ceil(settledRun.maxScore * 0.6 * 10) / 10
   const gapToPass = Math.max(0, Math.round((passLineScore - settledRun.totalScore) * 10) / 10)
-  const passLineName = isStandardFullExam ? '官方及格线' : '本轮 60% 参考线'
+  const passLineName = isStandardFullExam ? '整卷 60% 参考线' : '本轮 60% 参考线'
   const passLineScoreLabel = `${formatScoreValue(passLineScore)} 分`
   const passHeadline =
     pendingCount > 0
-      ? `尚有 ${pendingCount} 道主观题待自评（当前为已评得分）`
+      ? `尚有 ${pendingCount} 道主观题待自评（共 ${pendingScore(settledRun.items)} 分），评完后判定达标情况`
       : settledPct >= 80
         ? `表现出色！远超${passLineName}（${passLineScoreLabel}）`
         : settledPassed
@@ -90,11 +91,11 @@ export function SettledOverviewCard({
 
       <div className="settledMobileHead">
         <div className="settledCompactSummary">
-          <strong>{settledPct}%</strong>
+          <strong>{pendingCount ? '暂计' : `${settledPct}%`}</strong>
           <span>
             {formatScoreValue(settledRun.totalScore)} / {formatScoreValue(settledRun.maxScore)} 分
           </span>
-          <em>错/未答 {wrongOrSkipCount}</em>
+          <em>{pendingCount ? `待评 ${pendingCount} 题` : `错/未答 ${wrongOrSkipCount}`}</em>
         </div>
         {onToggleCollapsed && (
           <button
@@ -125,8 +126,8 @@ export function SettledOverviewCard({
               />
             </svg>
             <div className="progressRingCenter">
-              <strong>{settledPct}%</strong>
-              <span>{pendingCount > 0 ? '暂计' : '得分率'}</span>
+              <strong>{pendingCount ? '待评' : `${settledPct}%`}</strong>
+              <span>{pendingCount > 0 ? `${pendingCount} 题` : '得分率'}</span>
             </div>
           </div>
 
@@ -152,7 +153,7 @@ export function SettledOverviewCard({
                 {hasSubjectiveQuestions ? '满分/正确' : '正确'} {settledRun.correctCount}
               </span>
               <span className="chip omission">
-                {hasSubjectiveQuestions ? '部分/少选' : '少选'} {settledRun.omissionCount}
+                {hasSubjectiveQuestions ? '部分得分' : '少选'} {settledRun.omissionCount}
               </span>
               <span className="chip wrong">
                 {hasSubjectiveQuestions ? '零分/错误' : '错误'} {settledRun.wrongCount}

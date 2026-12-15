@@ -377,10 +377,7 @@ describe('audit batch 1–3 regression suite', () => {
     expect(stats.get(2)?.attemptCount ?? 0).toBe(0)
 
     const diag = buildHistoryDiagnostics([run], { fire_case: pack }, 'fire_case')
-    expect(diag.trendPoints).toHaveLength(1)
-    expect(diag.trendPoints[0].gradedMaxScore).toBe(1)
-    expect(diag.trendPoints[0].pendingCount).toBe(1)
-    expect(diag.trendPoints[0].pct).toBe(100)
+    expect(diag.trendPoints).toEqual([])
   })
 
   it('F-14: extractJsonCandidates parses large noisy input in linear time without backtracking hangs', () => {

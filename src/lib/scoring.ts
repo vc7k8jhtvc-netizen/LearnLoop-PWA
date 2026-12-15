@@ -26,6 +26,16 @@ export interface SubjectiveScoreResult extends ScoreResult {
   usedOverride: boolean
 }
 
+/** Display only. Never round a failing score up to the 60% threshold. */
+export function displayScorePercent(pct: number): number {
+  const rounded = Math.round(pct * 10) / 10
+  return pct < 60 && rounded >= 60 ? 59.9 : rounded
+}
+
+export function pendingScore(items: readonly SettledItem[]): number {
+  return items.reduce((total, item) => total + (isSettledItemPending(item) ? item.maxScore : 0), 0)
+}
+
 export function roundToHalf(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.round(value * 2) / 2 || 0

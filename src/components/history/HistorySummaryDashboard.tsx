@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { HistorySummaryMetrics } from '../../lib/historyDiagnostics'
+import { displayScorePercent } from '../../lib/scoring'
 import { BookOpenIcon, FileTextIcon, TargetIcon, TrendingUpIcon } from '../Icons'
 
 interface HistorySummaryDashboardProps {
@@ -309,7 +310,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
           </span>
           {!summary.hasGradedScore ? (
             <span className="summaryTileBadge">待评分</span>
-          ) : scoreGaugePct >= 60 ? (
+          ) : summary.avgPct >= 60 ? (
             <span className="summaryTileBadge pass">已达标</span>
           ) : (
             <span className="summaryTileBadge warn">冲刺中</span>
@@ -321,7 +322,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
             {(displayPct) => (
               <>
                 <strong className="summaryTileValue">
-                  {summary.hasGradedScore ? `${Math.round(displayPct)}%` : '—'}
+                  {summary.hasGradedScore ? `${displayScorePercent(displayPct)}%` : '—'}
                 </strong>
                 <span className="summaryGaugeSub">60% 达标线</span>
               </>
@@ -332,9 +333,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
         <div className="summaryTileFoot">
           {!summary.hasGradedScore
             ? '完成评分后生成得分仪表'
-            : scoreGaugePct >= 60
-              ? `高于及格线 +${Math.round(scoreGaugePct - 60)}%`
-              : `距 60% 及格线差 ${Math.ceil(60 - scoreGaugePct)}%`}
+            : `按满分加权 · 仅统计已评完的 ${summary.gradedRunCount} 轮`}
         </div>
       </div>
 

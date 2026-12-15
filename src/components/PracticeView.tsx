@@ -291,11 +291,12 @@ export function PracticeView({
   }, [settledRun, activeRun, questions, currentQuestion?.id, noteDraft])
 
   const prevSavedNote = useMemo(() => {
-    if (!currentQuestion) return ''
+    // Keep answer-bearing notes out of both note editors until feedback is available.
+    if (!currentQuestion || !isRevealed) return ''
     const saved = progress.questionNotes[String(currentQuestion.canonicalId)]?.text?.trim() ?? ''
     if (!saved || saved === noteDraft.trim()) return ''
     return saved
-  }, [currentQuestion, progress.questionNotes, noteDraft])
+  }, [currentQuestion, progress.questionNotes, noteDraft, isRevealed])
 
   useEffect(() => {
     if (isDesktop && drawerOpen) setDrawerOpen(false)

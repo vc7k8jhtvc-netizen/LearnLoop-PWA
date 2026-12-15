@@ -39,8 +39,8 @@ const WRONG_SUB_FILTER_LABELS: Record<WrongSubFilterMode, string> = {
   current_wrong: '待修错题',
   due_review: '到期二刷',
   all_wrong: '历史曾错',
-  wrong_only: '仅错选',
-  omission_only: '仅少选',
+  wrong_only: '仅答错',
+  omission_only: '部分得分',
 }
 
 export interface BankFilterCounts {
@@ -192,8 +192,8 @@ export function WrongBankTab({
       current_wrong: '待修错题巩固',
       due_review: '到期二刷巩固',
       all_wrong: '历史错题回顾',
-      wrong_only: '错选题专项',
-      omission_only: '少选题专项',
+      wrong_only: '答错题专项',
+      omission_only: '部分得分专项',
       with_notes: '笔记题回顾',
       starred: '收藏夹专项',
     }
@@ -270,8 +270,8 @@ export function WrongBankTab({
                   ['current_wrong', `待修错题 (${bankCounts.currentWrong})`],
                   ['due_review', `到期二刷 (${bankCounts.dueReview})`],
                   ['all_wrong', `历史曾错 (${bankCounts.allWrong})`],
-                  ['wrong_only', `仅错选 (${bankCounts.wrongOnly})`],
-                  ['omission_only', `仅少选 (${bankCounts.omissionOnly})`],
+                  ['wrong_only', `仅答错 (${bankCounts.wrongOnly})`],
+                  ['omission_only', `部分得分 (${bankCounts.omissionOnly})`],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -394,7 +394,9 @@ export function WrongBankTab({
                         <span className="bankReviewStatusTag">{st.isDueForReview ? '到期二刷' : '巩固期'}</span>
                       )}
                       {st?.reviewStage === 'mastered' && (
-                        <span className="bankReviewStatusTag mastered">已连对掌握</span>
+                        <span className="bankReviewStatusTag mastered">
+                          {q.type === 'short_answer' ? '连续达标' : '已连对掌握'}
+                        </span>
                       )}
                     </div>
                     {st && (
@@ -407,18 +409,20 @@ export function WrongBankTab({
                     )}
                   </div>
                   <div className="bankStem">{q.stem}</div>
-                  {annotation && (annotationReasonsLabel || annotation.note) && (
+                  {annotation && (annotationReasonsLabel || (bankFilter === 'with_notes' && annotation.note)) && (
                     <div className="bankMistakePreview">
                       <AlertTriangleIcon size={13} className="bankMistakeIcon" />
                       <div className="bankMistakeBody">
                         {annotationReasonsLabel && (
                           <strong className="bankMistakeReasons">{annotationReasonsLabel}</strong>
                         )}
-                        {annotation.note && <span className="bankMistakeNote">{annotation.note}</span>}
+                        {bankFilter === 'with_notes' && annotation.note && (
+                          <span className="bankMistakeNote">{annotation.note}</span>
+                        )}
                       </div>
                     </div>
                   )}
-                  {note && (
+                  {note && bankFilter === 'with_notes' && (
                     <div className="bankNotePreview">
                       <EditNoteIcon size={13} className="bankNoteIcon" />
                       <span>{note}</span>

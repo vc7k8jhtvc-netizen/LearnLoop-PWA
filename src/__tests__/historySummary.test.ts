@@ -162,16 +162,50 @@ describe('buildHistorySummary', () => {
     expect(summary.correctRatePct).toBe(50)
     expect(summary.avgQuestionsPerRun).toBe(2.3)
 
-    // Earned graded sum: 3.5 + 1 + 2 = 6.5; graded max sum: 5 + 3 + 2 = 10 => 65%
+    // Only finished rounds contribute: (3.5 + 1) / (5 + 3).
     expect(summary.hasGradedScore).toBe(true)
-    expect(summary.avgPct).toBe(65)
+    expect(summary.avgPct).toBe(56.25)
 
     // Chronological order preserved (1000 -> 2000 -> 3000)
     expect(summary.recentRuns).toEqual([
       { id: 'run-pass', title: '达标卷', pct: 70, passed: true, pending: false },
-      { id: 'run-fail', title: '未达标卷', pct: 33, passed: false, pending: false },
-      { id: 'run-pending', title: '待自评案例卷', pct: 100, passed: false, pending: true },
+      { id: 'run-fail', title: '未达标卷', pct: 33.3, passed: false, pending: false },
+      { id: 'run-pending', title: '待自评案例卷', pct: null, passed: false, pending: true },
     ])
+  })
+
+  it.each([
+    [71.5, 59.6, false],
+    [72, 60, true],
+    [72.5, 60.4, true],
+  ] as const)('checks %s/120 without rounding up to a pass', (totalScore, pct, passed) => {
+    const summary = buildHistorySummary([makeRun({ totalScore, maxScore: 120 })])
+    expect(summary.avgPct >= 60).toBe(passed)
+    expect(summary.recentRuns[0]).toMatchObject({ pct, passed })
+    expect(summary.passRatePct).toBe(passed ? 100 : 0)
+  })
+
+  it('does not treat 48/48 objective points as a completed 120 point case paper', () => {
+    const summary = buildHistorySummary([
+      makeRun({
+        totalScore: 48,
+        maxScore: 120,
+        items: [
+          makeItem({ earnedScore: 48, maxScore: 48 }),
+          makeItem({
+            gradingStatus: 'pending',
+            questionType: 'short_answer',
+            selected: [],
+            correctOptionIds: [],
+            earnedScore: 0,
+            maxScore: 72,
+            outcome: 'skipped',
+          }),
+        ],
+      }),
+    ])
+    expect(summary).toMatchObject({ hasGradedScore: false, passRatePct: null, pendingRunCount: 1, gradedRunCount: 0 })
+    expect(summary.recentRuns[0].pct).toBeNull()
   })
 
   it('caps recentRuns to the latest 8 runs in ascending chronological order', () => {

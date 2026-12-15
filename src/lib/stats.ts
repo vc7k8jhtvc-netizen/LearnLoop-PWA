@@ -62,7 +62,7 @@ export function buildSubjectStatsFromSortedRuns(
       stat.attemptCount += 1
       if (evaluated === 'correct') {
         stat.correctCount += 1
-        if (stat.consecutiveCorrect === 0 || (!stat.hasWrong && !stat.hasOmission)) {
+        if (stat.consecutiveCorrect === 0) {
           stat.consecutiveCorrect += 1
           lastCorrectAtByCanonical.set(canonicalId, run.settledAt)
         } else {
@@ -95,7 +95,7 @@ export function buildSubjectStatsFromSortedRuns(
     if (stat.latestOutcome === 'wrong' || stat.latestOutcome === 'omission') {
       stat.reviewStage = 'wrong'
       stat.isDueForReview = true
-    } else if ((stat.hasWrong || stat.hasOmission) && stat.consecutiveCorrect < 2) {
+    } else if (stat.attemptCount > 0 && stat.consecutiveCorrect < 2) {
       stat.reviewStage = 'consolidating'
       const nextAt =
         (lastCorrectAtByCanonical.get(stat.canonicalId) ?? stat.latestSettledAt ?? 0) + CONSOLIDATION_INTERVAL_MS

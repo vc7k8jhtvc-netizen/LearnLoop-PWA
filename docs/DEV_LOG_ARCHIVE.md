@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-09 17:07（UTC+8） · 反义高亮重塑与全站 UI 视觉语义精修
+
+- **视觉克制化**：[tokens.css](../src/styles/tokens.css) 补充明暗双态 `--seal-underline` 令牌，[shared-content.css](../src/styles/shared-content.css) 将 `.directionHighlight` 由荧光黄块（`--highlight-bg` + 左右 `padding/margin`）改为印泥红（`--seal`）加粗配细下划线，消除字距撑开与跨色系跳脱感。
+- **匹配逻辑收紧**：[scoring.ts](../src/lib/scoring.ts) 的 `splitStemDirections` 收敛为仅在末尾设问分句匹配最后一次否定指向词，[QuestionStem.tsx](../src/components/QuestionStem.tsx) 与 [QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 在主观简答题上关闭反向选择高亮，消除全库背景叙述误伤与双处闪亮。
+- **全站语义与观感打磨**：[practice.css](../src/styles/practice.css) 将选项排除态字母改为中性灰，消除与判错红串味；[tokens.css](../src/styles/tokens.css)、[shared-content.css](../src/styles/shared-content.css) 与 [practice-case.css](../src/styles/practice-case.css) 收口题图/案例附图 `--media-canvas` 并在深色模式轻柔降亮，主观题关键词命中改为正向浅绿且去撑开留白；[home.css](../src/styles/home.css) 与 [base.css](../src/styles/base.css) 将 Hero 降饱和为沉静墨蓝并收紧首屏标题占比；[settings.css](../src/styles/settings.css) 移动端吸顶导航改为不透明 `var(--surface)`，全站 `10–10.5px` 极小标签抬至 `11–11.5px`。
+- **回归守卫与验证**：[scoring.test.ts](../src/__tests__/scoring.test.ts) 与 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 补齐分句匹配、背景防误伤与样式令牌守护断言；`npm run format:check`、`npm test`（41 文件 / 368 用例）与 `npm run build`（`data:check`、TypeScript 类型检查、Vite 构建）全绿。
+
 ### 2026-12-09 16:17（UTC+8） · 2027 消防规范审计提示回填与题库守卫
 
 - **三科审计提示回填**：按 2027 年备考口径为 `fire_technical`、`fire_comprehensive`、`fire_case` 新增 154 条并修订 2 条 `verification_pending` 提示，覆盖规范废止/替代、条文编号调整、标准属性与认证目录变化、数值加严及少量答案/解析纠错；提示总数增至 190 条。

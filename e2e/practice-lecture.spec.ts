@@ -9,6 +9,32 @@ import {
 } from './helpers'
 
 test.describe('Practice & Lecture Drawer E2E Suite', () => {
+  test('retest hides previous notes until the next submission, including after reload', async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
+    await page.goto('/')
+    await openAnnualPapers(page)
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    const submit = async () => {
+      await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
+      await page.getByRole('dialog', { name: '确认本轮作答' }).getByRole('button', { name: '确认交卷' }).click()
+      await expect(page.locator('.settledOverview')).toBeVisible()
+    }
+    const note = '本题历史答案提示 D'
+    const editor = page.locator('#note-input-mobile')
+    await editor.fill(note)
+    await submit()
+    await expect(page.locator('.mobileNoteSection .originalNoteReadonly')).toContainText(note)
+    await page.locator('.settledOverview').getByRole('button', { name: '重练错题' }).click()
+    await expect(page.locator('.settledOverview')).toHaveCount(0)
+    await expect(editor).toHaveValue('')
+    await expect(page.locator('.prevNoteHint')).toHaveCount(0)
+    await page.reload()
+    await expect(editor).toHaveValue('')
+    await expect(page.locator('.prevNoteHint')).toHaveCount(0)
+    await submit()
+    await expect(page.locator('.mobileNoteSection .prevNoteHint')).toContainText(note)
+  })
+
   test('iPhone 17 Pro Max 440x956 practice active, drawer focus restore, settled collapse, and study revealed pass axe', async ({
     page,
   }) => {

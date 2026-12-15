@@ -9,7 +9,7 @@ import type {
 import { getPrimaryKnowledgePointId } from '../adaptive'
 import { getKnowledgePointCategory } from '../lectureLink'
 import { buildCanonicalMistakeAnnotations, MISTAKE_REASON_OPTIONS } from '../mistakeAnnotations'
-import { isSubjectiveSettledItem, roundToHalf } from '../scoring'
+import { displayScorePercent, isSubjectiveSettledItem, roundToHalf } from '../scoring'
 import { buildSubjectStatsFromSortedRuns } from '../stats'
 import type {
   HistoryDiagnostics,
@@ -39,41 +39,21 @@ function buildTrendDiagnostics(
     const isCasePack = pack?.examConfig?.mockPolicy === 'case_3_3' || (pack?.caseMaterials?.length ?? 0) > 0
     return run.questionIds.length >= (isCasePack ? 35 : 100)
   }
-  const fullCandidates = scopedRuns.filter(isFullExamRun)
+  const complete = scopedRuns.filter((run) => !run.items.some((item) => item.gradingStatus === 'pending'))
+  const fullCandidates = complete.filter(isFullExamRun)
   const hasFullExamTrend = fullCandidates.length > 0
-  const trendSource = hasFullExamTrend
-    ? fullCandidates.slice(-12)
-    : scopedRuns.filter((r) => r.maxScore >= 20).slice(-12)
+  const trendSource = hasFullExamTrend ? fullCandidates.slice(-12) : complete.filter((r) => r.maxScore >= 20).slice(-12)
 
-  const trendPoints: TrendPoint[] = trendSource.flatMap((r) => {
-    let pendingCount = 0
-    let gradedScore = 0
-    let gradedMax = 0
-    for (const it of r.items) {
-      if (it.gradingStatus === 'pending') {
-        pendingCount += 1
-      } else {
-        gradedScore += it.earnedScore
-        gradedMax += it.maxScore
-      }
-    }
-    if (pendingCount > 0 && gradedMax <= 0) return []
-    const denom = pendingCount > 0 ? gradedMax : r.maxScore
-    const numer = pendingCount > 0 ? gradedScore : r.totalScore
-    return [
-      {
-        runId: r.id,
-        title: r.title,
-        subjectCode: r.subjectCode,
-        settledAt: r.settledAt,
-        score: numer,
-        maxScore: r.maxScore,
-        ...(pendingCount > 0 ? { gradedMaxScore: gradedMax, pendingCount } : {}),
-        pct: denom > 0 ? Math.round((numer / denom) * 100) : 0,
-        isFullExam: isFullExamRun(r),
-      },
-    ]
-  })
+  const trendPoints: TrendPoint[] = trendSource.map((r) => ({
+    runId: r.id,
+    title: r.title,
+    subjectCode: r.subjectCode,
+    settledAt: r.settledAt,
+    score: r.totalScore,
+    maxScore: r.maxScore,
+    pct: r.maxScore > 0 ? displayScorePercent((r.totalScore / r.maxScore) * 100) : 0,
+    isFullExam: isFullExamRun(r),
+  }))
   return { trendPoints, hasFullExamTrend }
 }
 

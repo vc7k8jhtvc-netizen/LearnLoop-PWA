@@ -1,5 +1,5 @@
 import type { SettledRun } from '../../types'
-import { isSettledItemAnswered, isSettledItemPending } from '../scoring'
+import { displayScorePercent, isSettledItemAnswered, isSettledItemPending } from '../scoring'
 import type { HistorySummaryMetrics, HistorySummaryRunPoint } from './types'
 
 /**
@@ -26,8 +26,6 @@ export function buildHistorySummary(runs: readonly SettledRun[]): HistorySummary
 
   for (const r of sorted) {
     let runPending = 0
-    let runGradedScore = 0
-    let runGradedMax = 0
     for (const it of r.items) {
       if (isSettledItemPending(it)) {
         runPending += 1
@@ -42,22 +40,20 @@ export function buildHistorySummary(runs: readonly SettledRun[]): HistorySummary
           else if (it.outcome === 'omission') omissionItems += 1
           else wrongItems += 1
         }
-        runGradedScore += it.earnedScore
-        runGradedMax += it.maxScore
-        earnedSum += it.earnedScore
-        maxSum += it.maxScore
       }
     }
 
     if (runPending > 0) pendingRunCount += 1
     const isGradedRun = runPending === 0 && r.maxScore > 0
-    if (isGradedRun) gradedRunCount += 1
+    if (isGradedRun) {
+      gradedRunCount += 1
+      earnedSum += r.totalScore
+      maxSum += r.maxScore
+    }
     const passed = isGradedRun && r.totalScore / r.maxScore >= 0.6
     if (passed) passedCount += 1
 
-    const denom = runPending > 0 ? runGradedMax : r.maxScore
-    const numer = runPending > 0 ? runGradedScore : r.totalScore
-    const pct = denom > 0 ? Math.max(0, Math.min(100, Math.round((numer / denom) * 100))) : null
+    const pct = isGradedRun ? displayScorePercent((r.totalScore / r.maxScore) * 100) : null
     allRunPoints.push({
       id: r.id,
       title: r.title,
@@ -69,7 +65,7 @@ export function buildHistorySummary(runs: readonly SettledRun[]): HistorySummary
 
   const recentRuns = allRunPoints.slice(-8)
   const hasGradedScore = maxSum > 0
-  const avgPct = hasGradedScore ? Math.max(0, Math.min(100, Math.round((earnedSum / maxSum) * 100))) : 0
+  const avgPct = hasGradedScore ? (earnedSum / maxSum) * 100 : 0
   const passRatePct = gradedRunCount > 0 ? Math.round((passedCount / gradedRunCount) * 100) : null
   const gradedAnswered = correctItems + omissionItems + wrongItems
   const correctRatePct = gradedAnswered > 0 ? Math.round((correctItems / gradedAnswered) * 100) : null
