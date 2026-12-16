@@ -1,5 +1,6 @@
+import type { ComponentChildren } from 'preact'
 import { memo } from 'preact/compat'
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { isSafeDataImagePath } from '../lib/dataContract.mjs'
 import { splitHighlightSegments } from '../lib/search'
 import {
@@ -14,6 +15,53 @@ import { OfflineSafeImage } from './OfflineSafeImage'
 
 export { parseExplanationBlocks }
 const FIRST_COLUMN_CELL_CLASS = 'explanationTableFirstColumn'
+
+/** 横向可滚动表格容器：溢出时给出渐隐与滑动提示，避免右侧内容被硬切 */
+function TableScrollArea({ label, children }: { label: string; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const updateRef = useRef<() => void>(() => {})
+  const [edges, setEdges] = useState({ left: false, right: false })
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth
+      const left = el.scrollLeft > 2
+      const right = max - el.scrollLeft > 2
+      setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+    }
+    updateRef.current = update
+    update()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    ro?.observe(el)
+    el.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      ro?.disconnect()
+      el.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+
+  useEffect(() => {
+    updateRef.current()
+  })
+
+  const cls = `explanationTableWrap${edges.left ? ' fadeLeft' : ''}${edges.right ? ' fadeRight' : ''}`
+  return (
+    <div className="explanationTableShell">
+      {edges.right && (
+        <span className="explanationTableHint" aria-hidden="true">
+          左右滑动查看完整表格
+        </span>
+      )}
+      <div ref={ref} className={cls} role="region" aria-label={label} tabIndex={0}>
+        {children}
+      </div>
+    </div>
+  )
+}
 
 function renderHighlightedContent(value: string, highlightTokens?: readonly string[]) {
   if (!highlightTokens || highlightTokens.length === 0 || !value) {
@@ -134,11 +182,8 @@ export const ExplanationText = memo(function ExplanationText({
   return (
     <div className="explanationRich">
       {resolvedTable ? (
-        <div
-          className="explanationTableWrap"
-          role="region"
-          aria-label={resolvedTable.caption || '讲义表格'}
-          tabIndex={0}
+        <TableScrollArea
+          label={resolvedTable.caption || `讲义表格：${text.replace(/\s+/g, ' ').trim().slice(0, 18) || '未命名'}`}
         >
           <table
             className={`explanationTable${resolvedTable.keyValue ? ' explanationTableKeyValue' : ''}`}
@@ -152,7 +197,7 @@ export const ExplanationText = memo(function ExplanationText({
             {resolvedTable.headRows.length > 0 && <thead>{resolvedTable.headRows.map(renderStructuredRow)}</thead>}
             {resolvedTable.bodyRows.length > 0 && <tbody>{resolvedTable.bodyRows.map(renderStructuredRow)}</tbody>}
           </table>
-        </div>
+        </TableScrollArea>
       ) : (
         blocks.map((block, idx) =>
           block.kind === 'text' ? (
@@ -160,13 +205,7 @@ export const ExplanationText = memo(function ExplanationText({
               {renderHighlightedContent(block.text, highlightTokens)}
             </p>
           ) : (
-            <div
-              key={`tbl-${idx}`}
-              className="explanationTableWrap"
-              role="region"
-              aria-label={`解析表格 ${idx + 1}`}
-              tabIndex={0}
-            >
+            <TableScrollArea key={`tbl-${idx}`} label={`解析表格 ${idx + 1}`}>
               <table
                 className="explanationTable"
                 style={{
@@ -180,7 +219,11 @@ export const ExplanationText = memo(function ExplanationText({
                   <tr>
                     {block.headers.map((h, hIdx) => (
                       <th key={hIdx} className={hIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined} scope="col">
-                        {h ? renderHighlightedContent(h, highlightTokens) : null}
+                        {h ? (
+                          renderHighlightedContent(h, highlightTokens)
+                        ) : (
+                          <span className="srOnly">第 {hIdx + 1} 列</span>
+                        )}
                       </th>
                     ))}
                   </tr>
@@ -197,7 +240,7 @@ export const ExplanationText = memo(function ExplanationText({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScrollArea>
           ),
         )
       )}

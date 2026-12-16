@@ -24,7 +24,7 @@ export function TypeBreakdownCard({
   return (
     <section className="diagCard">
       <div className="diagCardHead">
-        <h3 className="diagCardTitle">题型正确率与用时</h3>
+        <h2 className="diagCardTitle">题型正确率与用时</h2>
         {timedRunCount > 0 && avgElapsedMs !== null && (
           <span className="diagCardSub">
             <ClockIcon size={12} /> 平均用时 {formatDurationHuman(avgElapsedMs)}

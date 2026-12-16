@@ -234,7 +234,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await expectLectureTabReady(page)
     await clickMainNavigation(page, '设置')
     await expect(page.getByText('题库与讲义已缓存', { exact: true })).toBeVisible()
-    await expect(page.getByText(/^离线题图 \d+\/\d+$/)).toBeVisible()
+    await expect(page.getByText(/^离线图片缓存 \d+\/\d+$/)).toBeVisible()
   })
 
   test('surfaces visible warning when Service Worker registration is rejected while preserving online study', async ({
@@ -1021,7 +1021,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
     // Open Settings and verify payload health / history archive retention + high-risk clear warning & baseline stats
     await clickMainNavigation(page, '设置')
-    await expect(page.locator('.archiveRetentionRow')).toContainText('同步载荷：')
+    await expect(page.locator('.archiveRetentionRow')).toContainText('历史归档占用：')
     await page.getByRole('button', { name: '历史轮次归档与保留' }).click()
     const archiveRegion = page.getByRole('region', { name: '历史轮次归档与保留' })
     await expect(archiveRegion).toBeVisible()

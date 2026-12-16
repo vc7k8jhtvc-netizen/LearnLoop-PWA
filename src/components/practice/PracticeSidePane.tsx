@@ -29,6 +29,7 @@ export function PracticeSidePane() {
   } = usePracticeContext()
   const { noteDraft } = usePracticeNoteContext()
   const [noteCollapsed, setNoteCollapsed] = useState(false)
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
   const paneRef = useRef<HTMLElement | null>(null)
   const closeOverlayBtnRef = useRef<HTMLButtonElement | null>(null)
 
@@ -142,9 +143,66 @@ export function PracticeSidePane() {
           </button>
         )}
 
-        <div className="shortcutHint">
-          快捷键：{!disableCharacterShortcuts && 'A–E / 1–5 选项 · F 标疑 · Shift+A–E 排除（非限时） · '}
-          Enter 核对/下题 · ← / → 切题 · 双击 / 右键排除
+        <div className="shortcutHintRow">
+          <button
+            type="button"
+            className={`shortcutHelpBtn${shortcutHelpOpen ? ' active' : ''}`}
+            aria-expanded={shortcutHelpOpen}
+            aria-controls="practice-shortcut-help"
+            aria-label="查看键盘快捷键"
+            title="键盘快捷键"
+            onClick={() => setShortcutHelpOpen((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setShortcutHelpOpen(false)
+            }}
+          >
+            ?
+          </button>
+          {shortcutHelpOpen && (
+            <div id="practice-shortcut-help" className="shortcutHelpPop" role="note">
+              <div className="shortcutHelpTitle">键盘快捷键</div>
+              <dl className="shortcutHelpList">
+                {!disableCharacterShortcuts && (
+                  <>
+                    <div>
+                      <dt>
+                        <kbd>A</kbd>–<kbd>E</kbd> / <kbd>1</kbd>–<kbd>5</kbd>
+                      </dt>
+                      <dd>选择选项</dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <kbd>F</kbd>
+                      </dt>
+                      <dd>标记存疑</dd>
+                    </div>
+                    <div>
+                      <dt>
+                        <kbd>Shift</kbd>+<kbd>A</kbd>–<kbd>E</kbd>
+                      </dt>
+                      <dd>排除选项（非限时）</dd>
+                    </div>
+                  </>
+                )}
+                <div>
+                  <dt>
+                    <kbd>Enter</kbd>
+                  </dt>
+                  <dd>核对答案 / 下一题</dd>
+                </div>
+                <div>
+                  <dt>
+                    <kbd>←</kbd> / <kbd>→</kbd>
+                  </dt>
+                  <dd>上一题 / 下一题</dd>
+                </div>
+                <div>
+                  <dt>双击 / 右键</dt>
+                  <dd>排除该选项</dd>
+                </div>
+              </dl>
+            </div>
+          )}
         </div>
       </div>
     </aside>

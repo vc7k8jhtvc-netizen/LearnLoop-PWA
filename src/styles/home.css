@@ -88,6 +88,11 @@
   margin-bottom: 20px;
 }
 
+/* 移动端非「按讲义出题」页签的折叠进度条，桌面端不显示 */
+.heroCompactStrip {
+  display: none;
+}
+
 .heroFocus {
   position: relative;
   isolation: isolate;
@@ -402,6 +407,18 @@
   background: rgba(6, 20, 56, 0.2);
   color: var(--solid-ink);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* 破坏性操作降级为文字链接，避免与「仿真模考」同权重并列 */
+.heroFocus .btn.ghost.heroAbandonBtn {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 8px;
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .heroFocus :focus-visible {
@@ -1094,6 +1111,13 @@
 .kpTableDrillBtn {
   white-space: nowrap;
   gap: 5px;
+}
+
+.kpMultiHint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
 }
 
 .kpTableStarBadge {

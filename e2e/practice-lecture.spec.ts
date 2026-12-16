@@ -116,9 +116,10 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     expect(scoreRingCenterBox!.y + scoreRingCenterBox!.height).toBeLessThanOrEqual(
       scoreRingBox!.y + scoreRingBox!.height,
     )
-    // Mobile topbar "错题/未答复盘" button must retain accessible name even when visually hidden
+    // 窄屏保留「复盘」短标签（不再退化为无文字图标），桌面端保留完整文案
     const topReviewBtn = page.locator('header.practiceBar button.btn.ai')
-    await expect(topReviewBtn).toHaveAccessibleName('错题/未答复盘')
+    await expect(topReviewBtn).toHaveAccessibleName('复盘')
+    await expect(topReviewBtn).toBeVisible()
 
     // Moving to the next settled question collapses the long report and keeps the question in view.
     const settledOverview = page.locator('.settledOverview')
@@ -203,7 +204,7 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
 
     const dialog = page.getByRole('dialog')
     await openKpLecture(page, '第13讲 建筑分类（三）')
-    const narrowRegion = dialog.getByRole('region', { name: '讲义表格', exact: true }).filter({
+    const narrowRegion = dialog.getByRole('region', { name: /^讲义表格/ }).filter({
       has: page.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true }),
     })
     const stepsTable = narrowRegion.getByRole('table')

@@ -16,10 +16,10 @@ export function WeakKpsCard({ weakKps, showSubjectPrefix, onStartWeakKpDrill, on
   return (
     <section className="diagCard fullSpan">
       <div className="diagCardHead">
-        <h3 className="diagCardTitle">
+        <h2 className="diagCardTitle">
           <TargetIcon size={16} />
           高频薄弱考点（当前剩余错题 TOP {Math.min(weakKps.length, showAllWeakKps ? 10 : 6)}）
-        </h3>
+        </h2>
         {weakKps.length > 6 && (
           <button type="button" className="btn ghost sm" onClick={() => setShowAllWeakKps((v) => !v)}>
             {showAllWeakKps ? '收起到前 6 项' : `展开全部 ${weakKps.length} 项`}
@@ -52,7 +52,7 @@ export function WeakKpsCard({ weakKps, showSubjectPrefix, onStartWeakKpDrill, on
               )}
               {onStartWeakKpDrill && (
                 <button type="button" className="btn soft sm" onClick={() => onStartWeakKpDrill(entry)}>
-                  1键重练错题 ({entry.wrongQuestionIds.length})
+                  一键重练错题 ({entry.wrongQuestionIds.length})
                 </button>
               )}
             </div>

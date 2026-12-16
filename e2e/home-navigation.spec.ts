@@ -501,7 +501,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     // 6. History diagnostics SVG + mistake reason profile + axe
     await clickMainNavigation(page, '记录')
     await expect(page.locator('[aria-label="做题诊断看板"]')).toBeVisible()
-    await expect(page.locator('svg.trendChartSvg')).toBeVisible()
+    await expect(page.locator('svg.trendChartSvg, .trendSingleSummary').first()).toBeVisible()
     const mistakeDiag = page.locator('[aria-label="错因画像统计"]')
     await expect(mistakeDiag).toBeVisible()
     await expect(mistakeDiag).toContainText('概念混淆')

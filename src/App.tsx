@@ -527,6 +527,10 @@ export function App() {
   )
   const toastNode = <AppToast toast={toast} />
 
+  const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
+  const missingPackMsg = packErrors[practiceSubjectCode] ?? null
+  const loadingPracticePack = !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
+
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {
     if ((practiceActiveRun || practiceSettledRun) && practicePack) {
@@ -580,39 +584,6 @@ export function App() {
         </>
       )
     }
-
-    const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
-    const missingPackMsg = packErrors[practiceSubjectCode] ?? null
-    const loadingPracticePack = !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
-
-    return (
-      <>
-        <main className="pageWrap">
-          <div className="emptyState">
-            <p>
-              {loadingPracticePack
-                ? '正在加载题库数据…'
-                : hasRun && !practicePack
-                  ? missingPackMsg || '该练习所属科目题库未能加载，请重试加载题库。'
-                  : '该练习记录已失效或已被同步删除。'}
-            </p>
-            <div className="errorStateActions">
-              {hasRun && !practicePack && !loadingPracticePack && (
-                <button type="button" className="btn soft" onClick={() => handleRetrySubject(practiceSubjectCode)}>
-                  <RefreshIcon size={15} />
-                  <span>重新加载题库</span>
-                </button>
-              )}
-              <button type="button" className="btn primary" onClick={() => navigateRoute({ view: 'home' })}>
-                返回学习主页
-              </button>
-            </div>
-          </div>
-        </main>
-        {plaintextMigrationDialogNode}
-        {toastNode}
-      </>
-    )
   }
 
   return (
@@ -639,6 +610,37 @@ export function App() {
         {!hydrated ? (
           <main className="pageWrap">
             <div className="emptyState">正在打开你的学习空间…</div>
+          </main>
+        ) : route.view === 'practice' ? (
+          <main className="pageWrap">
+            <header className="pageHeader">
+              <h1 className="pageTitle">
+                {loadingPracticePack ? '正在加载练习…' : hasRun && !practicePack ? '题库加载失败' : '练习记录不可用'}
+              </h1>
+            </header>
+            <div className="emptyState">
+              <p>
+                {loadingPracticePack
+                  ? '正在加载题库数据…'
+                  : hasRun && !practicePack
+                    ? missingPackMsg || '该练习所属科目题库未能加载，请重试加载题库。'
+                    : '该练习记录已失效或已被同步删除：可能本地记录被清理，或云同步在另一台设备上移除了它。'}
+              </p>
+              <div className="errorStateActions">
+                {hasRun && !practicePack && !loadingPracticePack && (
+                  <button type="button" className="btn soft" onClick={() => handleRetrySubject(practiceSubjectCode)}>
+                    <RefreshIcon size={15} />
+                    <span>重新加载题库</span>
+                  </button>
+                )}
+                <button type="button" className="btn primary" onClick={() => navigateRoute({ view: 'home' })}>
+                  返回学习主页
+                </button>
+                <button type="button" className="btn soft" onClick={() => navigateRoute({ view: 'history' })}>
+                  查看学习记录
+                </button>
+              </div>
+            </div>
           </main>
         ) : route.view === 'home' && initError ? (
           <main className="pageWrap">

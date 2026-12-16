@@ -265,7 +265,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
             className={`summaryTileBadge${summary.correctRatePct !== null && summary.correctRatePct >= 60 ? ' pass' : ''}`}
           >
             {summary.correctRatePct !== null
-              ? `全对 ${summary.correctRatePct}%`
+              ? `正确率 ${summary.correctRatePct}%`
               : summary.pendingAnsweredItems > 0
                 ? `待评 ${summary.pendingAnsweredItems}`
                 : '未作答'}
@@ -341,14 +341,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
       <div className={`summaryTile${summary.passedCount > 0 ? ' pass' : ''}`}>
         <div className="summaryTileHead">
           <span className="summaryTileLabel">
-            <TargetIcon size={16} /> 得分率达到 60%
-          </span>
-          <span
-            className={`summaryTileBadge${
-              summary.passRatePct !== null ? (passGaugePct >= 60 ? ' pass' : ' brand') : ''
-            }`}
-          >
-            {summary.passRatePct !== null ? `达标 ${Math.round(passGaugePct)}%` : '0 轮'}
+            <TargetIcon size={16} /> 60% 达标率
           </span>
         </div>
 
@@ -357,11 +350,10 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
             {() => (
               <>
                 <strong className="summaryTileValue">
-                  {displayedPassedCount}
-                  <small> 次</small>
+                  {summary.gradedRunCount > 0 ? `${Math.round(passGaugePct)}%` : '—'}
                 </strong>
                 <span className="summaryGaugeSub">
-                  {summary.gradedRunCount > 0 ? `共 ${summary.gradedRunCount} 轮已评` : '待评分'}
+                  {summary.gradedRunCount > 0 ? `${displayedPassedCount} / ${summary.gradedRunCount} 轮达标` : '待评分'}
                 </span>
               </>
             )}
@@ -369,9 +361,7 @@ export function HistorySummaryDashboard({ summary }: HistorySummaryDashboardProp
         </div>
 
         <div className="summaryTileFoot">
-          {summary.gradedRunCount === 0
-            ? '完成评分后统计达标率'
-            : `达标率 ${Math.round(passGaugePct)}%（${displayedPassedCount}/${summary.gradedRunCount} 轮）`}
+          {summary.gradedRunCount === 0 ? '完成评分后统计达标率' : '按单轮得分率 ≥ 60% 统计'}
         </div>
       </div>
     </section>

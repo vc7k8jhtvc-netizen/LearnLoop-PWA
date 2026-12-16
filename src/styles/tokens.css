@@ -178,6 +178,7 @@
   --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) brightness(1.06) contrast(1.03);
   --glass-filter-strong: blur(var(--glass-blur-strong)) saturate(215%) brightness(1.06) contrast(1.03);
   --glass-optical-base: rgba(255, 255, 255, 0.36);
+  --glass-bar-fill: rgba(253, 254, 255, 0.93);
   --glass-optical-sheen: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.56) 0%,
@@ -293,6 +294,7 @@
   --glass-filter: blur(var(--glass-blur)) saturate(200%) brightness(1.12) contrast(1.04);
   --glass-filter-strong: blur(var(--glass-blur-strong)) saturate(205%) brightness(1.14) contrast(1.04);
   --glass-optical-base: rgba(18, 25, 38, 0.42);
+  --glass-bar-fill: rgba(18, 25, 38, 0.92);
   --glass-optical-sheen: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.18) 0%,

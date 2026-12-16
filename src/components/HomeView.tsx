@@ -10,10 +10,10 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../types'
-import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, RefreshIcon, SearchIcon } from './Icons'
+import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, PlayIcon, RefreshIcon, SearchIcon } from './Icons'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
-import { LearningHeroCard, ResumeRunCard } from './home/LearningHeroCard'
+import { LearningHeroCard, ResumeRunCard, countActiveAnswered } from './home/LearningHeroCard'
 import type { BankFilterMode } from './home/WrongBankTab'
 import type { CrossSubjectSearchHit } from './home/search/searchShared'
 import { useHomeDashboard, type HomeStartRunInput } from './home/useHomeDashboard'
@@ -151,6 +151,15 @@ export function HomeView({
     if (nextTab !== 'kp') setKpSelectionCount(0)
     setTab(nextTab)
     onTabChange?.(nextTab)
+    requestAnimationFrame(() => {
+      const bar = scopeBarRef.current
+      if (!bar) return
+      const rect = bar.getBoundingClientRect()
+      // 页签条已吸顶或滚出视口时，切页签后把它带回视野，避免落点停在半截列表
+      if (rect.top < 0 || rect.top > window.innerHeight - 80) {
+        bar.scrollIntoView({ block: 'start' })
+      }
+    })
   }
 
   function openLearningTab(nextTab: HomeTab) {
@@ -293,12 +302,14 @@ export function HomeView({
   )
   const primaryActiveRun = activeRuns[0]
   const extraActiveRuns = activeRuns.slice(1)
+  const activeAnswered = countActiveAnswered(primaryActiveRun)
+  const heroTotalPool = subjectOverview.total || currentSubject?.eligibleCount || 0
 
   return (
     <main
       ref={pageMainRef}
       tabIndex={-1}
-      className={`pageWrap homePage${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}
+      className={`pageWrap homePage homeTab-${tab}${kpSelectionCount > 0 && tab === 'kp' ? ' withStickyBar' : ''}`}
     >
       <header className="pageHeader homePageHeader">
         <h1 className="pageTitle homePageTitle">学习工作台</h1>
@@ -371,6 +382,37 @@ export function HomeView({
           onResumeRun={onResumeRun}
           onAbandonRun={onAbandonRun}
         />
+
+        {/* 移动端非「按讲义出题」页签：Hero 收成一行进度条，把首屏让给页签内容 */}
+        {tab !== 'kp' && (
+          <div className="heroCompactStrip">
+            <div className="heroCompactMain">
+              <span className="heroCompactTitle">
+                {primaryActiveRun ? primaryActiveRun.title : (currentSubject?.name ?? '学习进度')}
+              </span>
+              <span className="heroCompactMeta">
+                {primaryActiveRun
+                  ? `未完成练习 · 已答 ${activeAnswered} / ${primaryActiveRun.questionIds.length} 题`
+                  : `科目进度 · 已刷 ${subjectOverview.answered} / ${heroTotalPool} 题 · 正确率 ${
+                      subjectOverview.answered > 0 ? `${Math.round(subjectOverview.accuracy)}%` : '—'
+                    }`}
+              </span>
+            </div>
+            <div className="heroCompactActions">
+              {primaryActiveRun ? (
+                <button type="button" className="btn primary sm" onClick={() => onResumeRun(primaryActiveRun.id)}>
+                  <PlayIcon size={14} />
+                  <span>继续刷题</span>
+                </button>
+              ) : !loadingPack && adaptiveReview.questions.length > 0 ? (
+                <button type="button" className="btn primary sm" onClick={startAdaptiveReview}>
+                  <PlayIcon size={14} />
+                  <span>今日温故 {adaptiveReview.questions.length}</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        )}
 
         {/* Additional Unfinished Runs (collapsed by default) */}
         {extraActiveRuns.length > 0 && (

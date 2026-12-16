@@ -202,7 +202,7 @@ export function TableDrillDrawer({
         aria-labelledby="table-drill-title"
         tabIndex={-1}
       >
-        <header className="lectureSheetHeader">
+        <div className="lectureSheetHeader">
           <div className="lectureSheetHeaderMain">
             <div className="lectureBreadcrumbRow">
               <span className="lectureSourceBadge">
@@ -229,7 +229,7 @@ export function TableDrillDrawer({
           >
             <XIcon size={18} />
           </button>
-        </header>
+        </div>
 
         <div className="tableDrillTools">
           <div className="tableDrillSearchRow">

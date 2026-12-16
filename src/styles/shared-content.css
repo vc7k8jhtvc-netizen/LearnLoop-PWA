@@ -349,6 +349,24 @@ textarea.noteTextarea:focus {
   margin-top: 16px;
 }
 
+.settingsExportGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settingsExportGroup .settingsActions {
+  margin-top: 6px;
+}
+
+.settingsGroupLabel {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .sectionSub code,
 .securityCallout code {
   padding: 1px 6px;

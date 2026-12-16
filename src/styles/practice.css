@@ -53,7 +53,7 @@
   padding-top: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-xl);
-  background-color: var(--glass-optical-base);
+  background-color: var(--glass-bar-fill);
   background-image: var(--glass-optical-sheen);
   box-shadow: var(--glass-optical-shadow);
   -webkit-backdrop-filter: var(--glass-filter-strong);
@@ -130,6 +130,11 @@
 
 .practiceBarRight .btn {
   min-height: var(--control-h);
+}
+
+/* 仅 ≤440px 显示的短标签（与 .hideOnTiny 配对） */
+.showOnTiny {
+  display: none;
 }
 
 .practiceBarRight .iconToolBtn.active,
@@ -1931,8 +1936,9 @@
   }
 
   .sidePaneGridBox {
-    flex: 1 1 auto;
-    min-height: 220px;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: min(52vh, 520px);
     padding: 15px 16px;
     display: flex;
     flex-direction: column;
@@ -2002,10 +2008,89 @@
     min-width: 148px;
   }
 
-  .shortcutHint {
-    text-align: center;
+  .shortcutHintRow {
+    position: relative;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .shortcutHelpBtn {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface-soft-subtle);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-weight: 700;
+  }
+
+  .shortcutHelpBtn.active {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+
+  .shortcutHelpPop {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 6;
+    width: min(300px, 100%);
+    padding: 12px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font-size: var(--fs-md);
+    line-height: 1.5;
+  }
+
+  .shortcutHelpTitle {
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
+
+  .shortcutHelpList {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 0;
+  }
+
+  .shortcutHelpList > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .shortcutHelpList dt {
+    flex-shrink: 0;
+    color: var(--ink-secondary);
+  }
+
+  .shortcutHelpList dd {
+    margin: 0;
+    color: var(--muted);
+    text-align: right;
+  }
+
+  .shortcutHelpList kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 1px 5px;
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
+    background: var(--surface-soft);
+    color: var(--ink-secondary);
+    font-family: inherit;
     font-size: var(--fs-xs);
-    color: var(--dim);
+    font-weight: 600;
+    text-align: center;
   }
 
   .mobileNoteSection,
@@ -2283,16 +2368,12 @@
     justify-content: center;
   }
 
+  .showOnTiny {
+    display: inline;
+  }
+
   .hideOnTiny {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+    display: none;
   }
 
   .mobileDock {
@@ -2318,6 +2399,11 @@
   .practiceTimerBtn {
     padding: 0 7px;
     font-size: var(--fs-xs);
+  }
+
+  /* 窄屏进度已由底部题号与进度线承担，避免挤占标题宽度 */
+  .practiceTimerMeta {
+    display: none;
   }
 }
 
@@ -2423,7 +2509,7 @@
 
 .gridFilterCount {
   font-style: normal;
-  font-size: 0.72em;
+  font-size: max(11px, 0.8em);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   opacity: 0.85;

@@ -89,7 +89,9 @@ export function LectureDrawer({
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const secNavRef = useRef<HTMLElement | null>(null)
   const scrolledKeyRef = useRef<string | null>(null)
+  const [secNavEdges, setSecNavEdges] = useState({ left: false, right: false })
 
   const { closing, requestClose, reset: resetExitTransition } = useExitTransition(onClose)
 
@@ -257,18 +259,28 @@ export function LectureDrawer({
       ? (container.querySelector<HTMLElement>(`[data-lecture-sec="${escapeAttrValue(request.targetSectionId)}"]`) ??
         null)
       : null
-    const targetEl =
-      (request.highlightQuestionId
-        ? container.querySelector<HTMLElement>(`[data-linked-qid="${request.highlightQuestionId}"]`)
-        : null) ??
-      (request.targetPage
-        ? (targetedSection?.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`) ??
-          container.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`))
-        : null) ??
-      targetedSection
+    const highlightEl = request.highlightQuestionId
+      ? container.querySelector<HTMLElement>(`[data-linked-qid="${request.highlightQuestionId}"]`)
+      : null
+    const pageEl = request.targetPage
+      ? (targetedSection?.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`) ??
+        container.querySelector<HTMLElement>(`[data-lecture-page="${request.targetPage}"]`))
+      : null
+    const targetEl = highlightEl ?? pageEl ?? targetedSection
 
-    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
-      targetEl.scrollIntoView({ block: 'start', behavior: 'auto' })
+    if (targetEl) {
+      const containerTop = container.getBoundingClientRect().top
+      const scrollTo = (el: HTMLElement) => container.scrollTop + (el.getBoundingClientRect().top - containerTop) - 16
+      let nextTop = scrollTo(targetEl)
+      // 按页码定位时若所属小节标题就在锚点上方，则连同小节标题一起滚进视野，避免标题被裁成半行
+      if (!highlightEl && pageEl) {
+        const sec = pageEl.closest<HTMLElement>('[data-lecture-sec]')
+        if (sec && sec !== pageEl) {
+          const secTop = scrollTo(sec)
+          if (secTop <= nextTop && nextTop - secTop <= 120) nextTop = secTop
+        }
+      }
+      container.scrollTop = Math.max(0, nextTop)
     } else {
       container.scrollTop = 0
     }
@@ -281,6 +293,31 @@ export function LectureDrawer({
     request.initialSearchQuery,
     request.initialSearchScope,
   ])
+
+  // 小节导航横向滚动时显示两端渐隐，提示还有更多小节
+  useEffect(() => {
+    const el = secNavRef.current
+    if (!el) {
+      setSecNavEdges({ left: false, right: false })
+      return
+    }
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth
+      const left = el.scrollLeft > 2
+      const right = max - el.scrollLeft > 2
+      setSecNavEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+    }
+    update()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    ro?.observe(el)
+    el.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      ro?.disconnect()
+      el.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [lecture, activeKpId])
 
   function handleSwitchLecture(targetKpId: number) {
     setActiveKpId(targetKpId)
@@ -357,7 +394,7 @@ export function LectureDrawer({
         aria-modal="true"
         aria-labelledby="lecture-drawer-title"
       >
-        <header className="lectureSheetHeader">
+        <div className="lectureSheetHeader">
           <div className="lectureSheetHeaderMain">
             <div className="lectureBreadcrumbRow">
               <span className="lectureSourceBadge">
@@ -392,7 +429,7 @@ export function LectureDrawer({
           >
             <XIcon size={18} />
           </button>
-        </header>
+        </div>
 
         {lecture && (
           <div className="lectureToolsBar">
@@ -454,7 +491,11 @@ export function LectureDrawer({
         )}
 
         {lecture && lecture.sections.length > 1 && (
-          <nav className="lectureSecNav" aria-label="本讲小节导航">
+          <nav
+            ref={secNavRef}
+            className={`lectureSecNav${secNavEdges.left ? ' fadeLeft' : ''}${secNavEdges.right ? ' fadeRight' : ''}`}
+            aria-label="本讲小节导航"
+          >
             {lecture.sections.map((sec) => {
               const isTargetedSec = isTargetLecture && request.targetSectionId === sec.id
               return (

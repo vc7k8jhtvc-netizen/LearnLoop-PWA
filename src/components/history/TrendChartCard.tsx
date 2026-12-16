@@ -45,19 +45,45 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
   return (
     <section className="diagCard">
       <div className="diagCardHead">
-        <h3 className="diagCardTitle">
+        <h2 className="diagCardTitle">
           <TrendingUpIcon size={16} />
           {hasFullExamTrend ? '整卷得分率走势' : '近期练习得分率走势'}
-        </h3>
+        </h2>
         <span className="diagCardSub">
-          {trendPoints.length > 0
+          {trendPoints.length > 1
             ? `近 ${trendPoints.length} 次已评完 · 虚线为 60%`
-            : '完成 ≥20 分练习或整卷模考并评完后生成走势'}
+            : trendPoints.length === 1
+              ? '再完成 1 次已评练习即可生成走势'
+              : '完成 ≥20 分练习或整卷模考并评完后生成走势'}
         </span>
       </div>
 
       {trendPoints.length === 0 ? (
         <p className="diagCardSub">暂未满足走势统计条件，完成整卷真题或随机模考即可查看趋势。</p>
+      ) : trendPoints.length === 1 ? (
+        (() => {
+          const pt = trendPoints[0]
+          const passed = pt.pct >= 60
+          return (
+            <div className="trendSingleSummary" role="group" aria-label={`最近一次得分率 ${pt.pct}%：${pt.title}`}>
+              <div className="trendSingleTop">
+                <strong className="trendSinglePct">{pt.pct}%</strong>
+                <span className={`trendSingleBadge ${passed ? 'pass' : 'warn'}`}>
+                  {passed ? '已达 60% 线' : '低于 60% 线'}
+                </span>
+              </div>
+              <div className="trendSingleMeta">
+                <span className="trendSingleTitle">{pt.title}</span>
+                <span>
+                  {formatBeijingShortDate(pt.settledAt)} · {pt.score}/{pt.gradedMaxScore ?? pt.maxScore} 分
+                </span>
+              </div>
+              <div className="trendSingleTrack" aria-hidden="true">
+                <i className={passed ? 'pass' : 'warn'} style={{ width: `${Math.max(4, Math.min(100, pt.pct))}%` }} />
+              </div>
+            </div>
+          )
+        })()
       ) : (
         <div className="trendChartWrap" role="group" aria-label="得分率走势图" tabIndex={0}>
           <svg className="trendChartSvg" viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label={trendAria}>

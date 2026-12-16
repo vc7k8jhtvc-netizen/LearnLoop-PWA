@@ -289,6 +289,21 @@
   font-weight: 600;
 }
 
+.lectureSecNav.fadeRight {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+}
+
+.lectureSecNav.fadeLeft {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px);
+  mask-image: linear-gradient(to right, transparent 0, #000 28px);
+}
+
+.lectureSecNav.fadeLeft.fadeRight {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+}
+
 /* Scrollable Reading Body */
 .lectureSheetBody {
   flex: 1;
@@ -665,6 +680,10 @@
 }
 
 @media (pointer: coarse) {
+  .lectureSecPill {
+    min-height: 40px;
+    padding: 6px 12px;
+  }
   .lectureSearchInput {
     min-height: 44px;
     padding-right: 48px;

@@ -62,6 +62,17 @@ export function computeHeroTelemetry(overview: SubjectOverviewMetrics, fallbackT
   }
 }
 
+export function countActiveAnswered(run?: ActiveRun): number {
+  if (!run) return 0
+  return Object.values(run.drafts).filter(
+    (d) =>
+      d.selected.length > 0 ||
+      Boolean(d.textAnswer?.trim()) ||
+      d.gradingStatus === 'self' ||
+      d.gradingStatus === 'ai_assisted',
+  ).length
+}
+
 const RING_CX = 66
 const RING_CY = 66
 const RING_OUTER_R = 54
@@ -121,15 +132,7 @@ export function LearningHeroCard({
   const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
   const prefsSummary = [modeLabel, shuffleQuestions && '乱序', shuffleOptions && '洗牌'].filter(Boolean).join(' · ')
 
-  const activeAnswered = primaryActiveRun
-    ? Object.values(primaryActiveRun.drafts).filter(
-        (d) =>
-          d.selected.length > 0 ||
-          Boolean(d.textAnswer?.trim()) ||
-          d.gradingStatus === 'self' ||
-          d.gradingStatus === 'ai_assisted',
-      ).length
-    : 0
+  const activeAnswered = countActiveAnswered(primaryActiveRun)
 
   const telemetry = computeHeroTelemetry(subjectOverview, currentSubject?.eligibleCount ?? 0)
   const accTone = telemetry.clampedAccuracy >= 60 ? 'pass' : 'warn'
@@ -165,7 +168,9 @@ export function LearningHeroCard({
           ) : (
             telemetry.totalPool > 0 && (
               <p className="heroFocusSub">
-                共 {telemetry.totalPool} 道可练真题 · 尚余 {telemetry.remainingCount} 题未练
+                {subjectOverview.answered === 0
+                  ? `共 ${telemetry.totalPool} 道可练真题 · 尚未开始`
+                  : `共 ${telemetry.totalPool} 道可练真题 · 尚余 ${telemetry.remainingCount} 题未练`}
               </p>
             )
           )}
@@ -232,12 +237,8 @@ export function LearningHeroCard({
           </div>
           <div className="heroRingPill">
             <span>
-              <i className="heroRingDot coverage" aria-hidden="true" />
-              覆盖 {telemetry.totalPool > 0 ? `${telemetry.clampedPct}%` : '—'}
-            </span>
-            <span>
               <i className={`heroRingDot ${subjectOverview.answered > 0 ? accTone : 'muted'}`} aria-hidden="true" />
-              正确 {subjectOverview.answered > 0 ? `${telemetry.clampedAccuracy}%` : '—'}
+              {subjectOverview.answered > 0 ? `正确率 ${telemetry.clampedAccuracy}%` : '尚未作答'}
             </span>
           </div>
         </div>
@@ -278,7 +279,7 @@ export function LearningHeroCard({
           {primaryActiveRun && (
             <button
               type="button"
-              className="btn ghost"
+              className="btn ghost sm heroAbandonBtn"
               aria-haspopup="dialog"
               onClick={(event) => setAbandonPrimaryTrigger(event.currentTarget)}
             >
@@ -301,8 +302,9 @@ export function LearningHeroCard({
             学习数据
           </span>
           <span className="heroOverviewToggleSummary">
-            {subjectOverview.answered}/{telemetry.totalPool} · 正确{' '}
-            {subjectOverview.answered > 0 ? `${telemetry.clampedAccuracy}%` : '—'} · 错题 {subjectOverview.wrongLatest}
+            {subjectOverview.answered}/{telemetry.totalPool} ·{' '}
+            {subjectOverview.answered > 0 ? `正确率 ${telemetry.clampedAccuracy}%` : '尚未作答'} · 错题{' '}
+            {subjectOverview.wrongLatest}
           </span>
           <ChevronDownIcon size={15} className="heroOverviewChevron" />
         </button>

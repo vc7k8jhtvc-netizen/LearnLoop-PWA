@@ -15,10 +15,10 @@ export function MistakeReasonCard({ mistakeReasons, onStartMistakeReasonDrill }:
   return (
     <section className="diagCard fullSpan" aria-label="错因画像统计">
       <div className="diagCardHead">
-        <h3 className="diagCardTitle">
+        <h2 className="diagCardTitle">
           <AlertTriangleIcon size={16} />
           错因画像（已标注 {mistakeReasons.annotatedQuestionCount} 题）
-        </h3>
+        </h2>
         <span className="diagCardSub">按最新有效错因去重统计 · 单题可标多因</span>
       </div>
 

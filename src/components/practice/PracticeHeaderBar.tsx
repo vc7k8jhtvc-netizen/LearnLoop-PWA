@@ -144,6 +144,7 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
             <button type="button" className="btn sm ai" title="错题/未答复盘" onClick={onCopyWrongReview}>
               <FileTextIcon size={14} />
               <span className="hideOnTiny">错题/未答复盘</span>
+              <span className="showOnTiny">复盘</span>
             </button>
           )}
         </div>

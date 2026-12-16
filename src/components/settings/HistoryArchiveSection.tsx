@@ -98,7 +98,7 @@ export function HistoryArchiveSection({
       <div className="archiveRetentionRow">
         <div className="archiveHealthMeta">
           <span>
-            同步载荷：<b>{formatByteSize(storageHealth.plaintextBytes)}</b> / 24 MB
+            历史归档占用：<b>{formatByteSize(storageHealth.plaintextBytes)}</b> / 24 MB
           </span>
           <span
             className={`statusPill ${
@@ -151,7 +151,7 @@ export function HistoryArchiveSection({
           </div>
           <p className="archivePreviewText">
             {archivePreview.archivedRunCount > 0
-              ? `按当前策略将导出并归档 ${archivePreview.archivedRunCount} 轮早期记录（保留 ${archivePreview.keptRunCount} 轮），预计可精简载荷约 ${formatByteSize(archivePreview.estimatedSavedBytes)}（精简后约 ${formatByteSize(archivePreview.resultingPlaintextBytes)}）；题目笔记、收藏夹与未交卷草稿均完整保留。`
+              ? `按当前策略将导出并归档 ${archivePreview.archivedRunCount} 轮早期记录（保留 ${archivePreview.keptRunCount} 轮），预计可释放空间约 ${formatByteSize(archivePreview.estimatedSavedBytes)}（精简后约 ${formatByteSize(archivePreview.resultingPlaintextBytes)}）；题目笔记、收藏夹与未交卷草稿均完整保留。`
               : `当前共 ${storageHealth.settledRunCount} 轮已结算记录，符合保留策略，暂无可归档的早期轮次。`}
           </p>
           <div className="settingsActions" style={{ marginTop: 0 }}>

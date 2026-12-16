@@ -228,31 +228,40 @@ export function LocalBackupCacheCard({
         onNotify={onNotify}
       />
 
-      <div className="settingsActions">
-        <button type="button" className="btn soft" onClick={handleExportBackup}>
-          <DownloadIcon size={15} />
-          <span>导出进度备份</span>
-        </button>
-        <button type="button" className="btn soft" onClick={() => handleExportHandbook('wrong_and_notes')}>
-          <FileTextIcon size={15} />
-          <span>导出复习手册 (.md)</span>
-        </button>
-        <button type="button" className="btn soft" onClick={() => handleExportHandbook('notes')}>
-          <FileTextIcon size={15} />
-          <span>仅导出笔记 (.md)</span>
-        </button>
-        <button type="button" className="btn soft" onClick={() => fileInputRef.current?.click()}>
-          <UploadIcon size={15} />
-          <span>导入并合并</span>
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/json,.json,.llpart"
-          multiple
-          style={{ display: 'none' }}
-          onChange={handleFileChange}
-        />
+      <div className="settingsExportGroup">
+        <span className="settingsGroupLabel">备份与迁移</span>
+        <div className="settingsActions">
+          <button type="button" className="btn primary" onClick={handleExportBackup}>
+            <DownloadIcon size={15} />
+            <span>导出进度备份</span>
+          </button>
+          <button type="button" className="btn soft" onClick={() => fileInputRef.current?.click()}>
+            <UploadIcon size={15} />
+            <span>导入并合并</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json,.llpart"
+            multiple
+            style={{ display: 'none' }}
+            onChange={handleFileChange}
+          />
+        </div>
+      </div>
+
+      <div className="settingsExportGroup">
+        <span className="settingsGroupLabel">导出可读资料</span>
+        <div className="settingsActions">
+          <button type="button" className="btn ghost" onClick={() => handleExportHandbook('wrong_and_notes')}>
+            <FileTextIcon size={15} />
+            <span>导出复习手册 (.md)</span>
+          </button>
+          <button type="button" className="btn ghost" onClick={() => handleExportHandbook('notes')}>
+            <FileTextIcon size={15} />
+            <span>仅导出笔记 (.md)</span>
+          </button>
+        </div>
       </div>
 
       {!clearTrigger && backupPartDownloads}

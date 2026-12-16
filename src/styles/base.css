@@ -494,7 +494,7 @@ select,
 }
 
 .pageWrap.withStickyBar {
-  padding-bottom: calc(var(--bottom-nav-h) + 114px + max(10px, var(--safe-bottom)));
+  padding-bottom: calc(var(--bottom-nav-h) + 168px + max(10px, var(--safe-bottom)));
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -1058,6 +1058,15 @@ select:focus {
   padding: 0 9px;
 }
 
+/* 隐藏 WebKit 原生搜索框的清除/装饰按钮，避免与自定义清除按钮并排出现两个 × */
+input[type='search']::-webkit-search-decoration,
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-results-button,
+input[type='search']::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
 /* Progress Tracks */
 .miniTrack {
   display: block;
@@ -1191,6 +1200,11 @@ select:focus {
   max-width: 100%;
 }
 
+.explanationTableShell {
+  position: relative;
+  min-width: 0;
+}
+
 .explanationTableWrap {
   width: 100%;
   max-width: 100%;
@@ -1199,6 +1213,30 @@ select:focus {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   background: var(--surface);
+}
+
+.explanationTableWrap.fadeRight {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+}
+
+.explanationTableWrap.fadeLeft {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px);
+}
+
+.explanationTableWrap.fadeLeft.fadeRight {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+}
+
+.explanationTableHint {
+  display: block;
+  margin-bottom: 4px;
+  padding-right: 2px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: right;
 }
 
 .explanationTable {
@@ -1250,13 +1288,14 @@ select:focus {
 }
 
 .explanationTable .explanationTableFirstColumn {
+  min-width: 128px;
   text-align: center;
   vertical-align: middle;
 }
 
 .explanationTableKeyValue th.explanationTableFirstColumn {
   width: 24%;
-  min-width: 72px;
+  min-width: 128px;
   max-width: 150px;
 }
 

@@ -363,8 +363,10 @@ export function KnowledgePointsTab({
             type="button"
             className="kpSelectBtn"
             aria-pressed={isSelected}
+            title={isSelected ? '取消选择本讲' : '选择本讲，加入合并开练'}
             onClick={() => toggleKpSelection(kp.id)}
           >
+            <span className="srOnly">选择本讲：</span>
             <span className="kpCheck" aria-hidden="true">
               <CheckIcon size={13} strokeWidth={2.6} />
             </span>
@@ -458,6 +460,8 @@ export function KnowledgePointsTab({
             <span>筛选</span>
           </button>
         </div>
+
+        <p className="kpMultiHint">勾选每行左侧方框可多选讲义，底部会汇总「合并开练」。</p>
 
         <div id="kp-advanced-controls" className={`kpAdvancedControls${mobileFiltersOpen ? ' mobileOpen' : ''}`}>
           <div className="scrollPills" role="group" aria-label="考点课程分类">

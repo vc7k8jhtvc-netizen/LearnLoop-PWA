@@ -613,6 +613,89 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 单次记录：退化为摘要条，避免 200px 空坐标系 */
+.trendSingleSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+}
+
+.trendSingleTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.trendSinglePct {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.trendSingleBadge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.trendSingleBadge.pass {
+  background: var(--correct-bg);
+  color: var(--correct);
+}
+
+.trendSingleBadge.warn {
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
+.trendSingleMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.trendSingleTitle {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trendSingleTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.trendSingleTrack i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+}
+
+.trendSingleTrack i.pass {
+  background: var(--correct);
+}
+
+.trendSingleTrack i.warn {
+  background: var(--omission);
+}
+
 .breakdownStackList {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

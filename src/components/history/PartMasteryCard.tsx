@@ -11,10 +11,10 @@ export function PartMasteryCard({ partBreakdown, showSubjectPrefix, onStartPartD
   return (
     <section className="diagCard fullSpan" aria-label="教材分篇掌握度">
       <div className="diagCardHead">
-        <h3 className="diagCardTitle">
+        <h2 className="diagCardTitle">
           <LayersIcon size={16} />
           教材分篇掌握度
-        </h3>
+        </h2>
         <span className="diagCardSub">按每题主考点归属统计 · 实时反映最新作答结果</span>
       </div>
 

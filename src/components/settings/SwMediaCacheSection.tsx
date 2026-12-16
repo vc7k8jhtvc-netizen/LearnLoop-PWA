@@ -185,7 +185,7 @@ export function MediaCacheControls({
   return (
     <div className="settingsActions">
       <span className="sectionSub" role="status">
-        {mediaStatus ? `离线题图 ${mediaStatus.cached}/${mediaStatus.total}` : '离线题图状态暂不可用'}
+        {mediaStatus ? `离线图片缓存 ${mediaStatus.cached}/${mediaStatus.total}` : '离线图片缓存状态暂不可用'}
       </span>
       {(dataDeferred || !allMediaCached) && (
         <button
