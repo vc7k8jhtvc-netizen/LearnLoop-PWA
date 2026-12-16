@@ -393,8 +393,8 @@ export function HomeView({
               <span className="heroCompactMeta">
                 {primaryActiveRun
                   ? `未完成练习 · 已答 ${activeAnswered} / ${primaryActiveRun.questionIds.length} 题`
-                  : `科目进度 · 已刷 ${subjectOverview.answered} / ${heroTotalPool} 题 · 正确率 ${
-                      subjectOverview.answered > 0 ? `${Math.round(subjectOverview.accuracy)}%` : '—'
+                  : `科目进度 · 已刷 ${subjectOverview.answered} / ${heroTotalPool} 题 · ${
+                      subjectOverview.answered > 0 ? `正确率 ${Math.round(subjectOverview.accuracy)}%` : '尚未作答'
                     }`}
               </span>
             </div>
