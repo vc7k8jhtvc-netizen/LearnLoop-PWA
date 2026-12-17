@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { HomeTabId } from '../hooks/useHashRoute'
 import { copyAsyncTextToClipboard } from '../lib/clipboard'
+import { adaptiveReviewEmptyHint } from '../lib/adaptive'
 import type {
   CanonicalQuestionStat,
   ManifestSubject,
@@ -146,6 +147,8 @@ export function HomeView({
     onStartRun,
     onNotify,
   })
+
+  const adaptiveReviewHint = !loadingPack && pack ? adaptiveReviewEmptyHint(adaptiveReview) : undefined
 
   function handleSelectTab(nextTab: HomeTab) {
     if (nextTab !== 'kp') setKpSelectionCount(0)
@@ -363,6 +366,7 @@ export function HomeView({
           currentSubject={currentSubject}
           subjectOverview={subjectOverview}
           adaptiveReviewCount={adaptiveReview.questions.length}
+          adaptiveReviewHint={adaptiveReviewHint}
           practiceMode={practiceMode}
           shuffleQuestions={shuffleQuestions}
           shuffleOptions={shuffleOptions}

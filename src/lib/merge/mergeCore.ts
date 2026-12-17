@@ -66,7 +66,22 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     const a = getOwn(local.settledRuns, runId)
     const b = getOwn(remote.settledRuns, runId)
     if (!a && !b) continue
-    const merged = a && b ? mergeSettledRun(a, b) : cloneSettledRun((a ?? b)!)
+    // A snapshot that carries a restoration marker is authoritative for that run's
+    // content: restoration is a lifecycle event, not a field-level edit. When two
+    // live copies disagree, the newer restoration wins outright and a tie merges
+    // field-wise; copies without a marker never merge into a restored one. Otherwise
+    // a tombstone sitting between two restorations would make the result depend on
+    // which pair merged first (breaking associativity).
+    const aRestoredAt = a ? (getOwn(local.restoredRunIds, runId) ?? 0) : 0
+    const bRestoredAt = b ? (getOwn(remote.restoredRunIds, runId) ?? 0) : 0
+    let merged: SettledRun
+    if (a && b) {
+      if (aRestoredAt > bRestoredAt) merged = cloneSettledRun(a)
+      else if (bRestoredAt > aRestoredAt) merged = cloneSettledRun(b)
+      else merged = mergeSettledRun(a, b)
+    } else {
+      merged = cloneSettledRun((a ?? b)!)
+    }
     const deletedAt = getOwn(deletedRunIds, runId) ?? 0
     const restoredAt = getOwn(restoredRunIds, runId) ?? 0
     if (deletedAt > 0 && deletedAt >= restoredAt) continue

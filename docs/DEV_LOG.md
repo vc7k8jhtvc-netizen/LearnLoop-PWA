@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-15）
+## 当前基线（截至 2026-12-17）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -15,7 +15,7 @@
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 46 个测试文件、511 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 46 个测试文件、516 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -27,7 +27,7 @@
 3. **客户端端到端加密、凭证隔离与严格 CSP**：云同步通过 [crypto.ts](../src/lib/crypto.ts) 使用 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM**（`v2` 自动启用 Gzip+AAD 绑定，缺失原生流解压的老版本 Safari 由 [gunzip.ts](../src/lib/gunzip.ts) 兜底），全入口统一口令 trim + ≥8 位校验并默认拒绝远端明文合并；GitHub PAT 与同步口令仅存 IndexedDB 专属键 `sync-creds-v1`，严禁入 `localStorage` 与备份，并由 [SECURITY.md](./SECURITY.md) 明确同源脚本、恶意扩展、本机 Profile 与 GitHub Pages 无法配置 `frame-ancestors` 的残余风险；首屏脚本检测 iframe 并在应用挂载前阻断交互；重载的同步传输/调度/加密代码集中至 `src/features/cloudSync/`，仅在有效凭证或待清除操作时动态加载；[index.html](../index.html) 启用严格 CSP（外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src 'self' https://api.github.com`）与 `no-referrer`。自动同步由 [useCloudSync.ts](../src/hooks/useCloudSync.ts) + [githubSync.ts](../src/lib/githubSync.ts) 协同 ETag/SHA 缓存、指数退避、24MB/16MB 载荷上限、[historyArchive.ts](../src/lib/historyArchive.ts) 归档及双端持久化 `PendingCloudClear` 驱动。清除请求保留确认时的记录 ID 与版本，旧请求按时间截止点兼容。
 4. **本地耐久存储、跨标签页同步与两步安全恢复**：[storage.ts](../src/lib/storage.ts) 读取时合并 IndexedDB 与同重置代次 `localStorage` 退出镜像（`LocalSettings` 白名单落盘至 `learnloop:prefs-v1`）；[useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 处理跨标签页采纳与退出刷盘；刷题笔记 350ms 防抖、错因补充 600ms 防抖并在切题/交卷/切后台时显式刷盘；顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 强制先导出快照（失败即中止）并二次确认后方可清空恢复。
 5. **Apple Liquid Glass 外观、按路由懒加载 CSS 与全站无障碍断点**：采用「浮层/导航液态玻璃（指针高光经 `requestAnimationFrame` + 250ms `DOMRect` 缓存节流）+ 高遮罩实体阅读表面」双层结构与三态主题切换，全站达 WCAG 2.2 AA。主导航与刷题工作台采用 `960px` 主断点（`<768px` 底部 `TabBar`、`1200px` 案例三栏、`44px` 粗指针热区），[practice.css](../src/styles/practice.css)、[lecture.css](../src/styles/lecture.css) 与 [settings.css](../src/styles/settings.css) 拆分为独立按视图懒加载模块且各自自包含响应式及回退规则、零 `@layer` 兼容 Safari 15.4+，[responsive.css](../src/styles/responsive.css) 置于首屏入口末尾，确认弹窗统一使用 `ActionDialog`。
-6. **确定性可交换、可结合且幂等的 CRDT 合并（`schemaVersion: 1 | 2`）与深度校验**：[merge.ts](../src/lib/merge.ts) 对客观/主观题草稿及结算流水（含 `SubjectiveGradeBundle`、`noteUpdatedAt`、`textAnswerUpdatedAt`、`restoredRunIds`、`starredQuestions`、`starredTables`、`reviewNote`、`mistakeAnnotation` 与 `settledRuns` 墓碑）执行确定性、可交换、可结合且幂等的 LWW 合并与键序无关指纹计算；[progressSanitize.ts](../src/lib/progressSanitize.ts) 校验分值/要点/题型一致并拦截原型污染键；显式导入保留对应的归档恢复时间，遇放弃标记时为恢复草稿分配新 ID。主观评分只合并相同作答，结算冲突文本独立保留并按确定性胜者合并可变复盘字段。
+6. **确定性可交换、可结合且幂等的 CRDT 合并（`schemaVersion: 1 | 2`）与深度校验**：[merge.ts](../src/lib/merge.ts) 对客观/主观题草稿及结算流水（含 `SubjectiveGradeBundle`、`noteUpdatedAt`、`textAnswerUpdatedAt`、`restoredRunIds`、`starredQuestions`、`starredTables`、`reviewNote`、`mistakeAnnotation` 与 `settledRuns` 墓碑）执行确定性、可交换、可结合且幂等的 LWW 合并与键序无关指纹计算；[progressSanitize.ts](../src/lib/progressSanitize.ts) 校验分值/要点/题型一致并拦截原型污染键；显式导入保留对应的归档恢复时间，遇放弃标记时为恢复草稿分配新 ID。主观评分只合并相同作答，结算冲突文本独立保留并按确定性胜者合并可变复盘字段。带 `restoredRunIds` 的恢复快照对同名卷内容具权威性：多次恢复取较新恢复时间独占、同时刻才字段级合并，无恢复标记的副本不并入已恢复卷，使「墓碑 + 恢复 + 批注」三元组合并仍满足结合律。
 7. **三桶版本化 Service Worker 与平滑升级**：[vite.config.ts](../vite.config.ts) 注入 12 位桶版本戳与完整 64 位 SHA-256 摘要表（App Shell、数据包与 80 张题图），[sw.js](../public/sw.js) 分桶执行规范路径解码、全类型 MIME 与 64 位哈希 fail-closed 校验；跨版本数据戳失配返回 `409` + `X-LearnLoop-Stamp-Mismatch: 1` 由 [packCache.ts](../src/lib/packCache.ts) 单次 `reload` 自愈；[swRegister.ts](../src/lib/swRegister.ts) 跟踪多标签激活并向设置页暴露非打扰升级与真实离线媒体计数。
 8. **判分规则、单调计时、知识点自适应与全科备考闭环**：[scoring.ts](../src/lib/scoring.ts) 覆盖单选、多选、案例不定项（少选 0.5 封顶 1.5）与主观简答三态要点自评；[usePracticeTimer.ts](../src/hooks/usePracticeTimer.ts) 基于单调时钟在切后台自动暂停；[adaptive.ts](../src/lib/adaptive.ts) 按主考点执行 1/3/7/14/30 天跨天变式验证（隔离题与待评分题不计入），[stats.ts](../src/lib/stats.ts) 与 [historyDiagnostics.ts](../src/lib/historyDiagnostics.ts) 保留单题巩固周期、走势图、分篇掌握度与 7 类错因画像；[tableDrill.ts](../src/lib/tableDrill.ts) 聚合讲义规范表支持数字挖空抽背与收藏。
 9. **纯 Hash 路由、首页 Tab 顺序与模块边界**：采用纯 Hash 路由（`#/home`、`#/history`、`#/settings`、`#/practice/<runId>`）保护 `./data/*` 相对路径与子路径部署；首页学习方式固定为「按讲义出题」「历年真题」「错题笔记」「全库检索」（默认「按讲义出题」），自适应与跨年仿真模考位于学习进度卡；交卷前统一进入可逐题修改核对摘要；搜索、讲义与练习视图下沉至 `search/`、`lecture/` 与 `PracticeContext.tsx` 子模块。
@@ -36,6 +36,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-17 11:15（UTC+8） · 全量审计发现 F-01/F-02 修复：合并结合律与今日温故提示
+
+- **F-01 合并结合律**：[mergeCore.ts](../src/lib/merge/mergeCore.ts) 中带 `restoredRunIds` 的恢复快照改为同名卷内容的权威版本（多次恢复取较新恢复时间独占、同时刻才字段级合并；无标记副本不并入已恢复卷），消除删除墓碑夹在两次恢复之间时二元合并对合并顺序的依赖；[mergeAlgebra.test.ts](../src/__tests__/mergeAlgebra.test.ts) 补最小复现、恢复胜者规则与 120 组随机三元组回归。
+- **F-02 今日温故提示与文案**：[adaptive.ts](../src/lib/adaptive.ts) 新增 `adaptiveReviewEmptyHint`，[HomeView.tsx](../src/components/HomeView.tsx) 与 [LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 在 0 题时显示可见原因（先练一组 / 冷却中 / 暂无到期）；[README.md](../README.md) 移除未实现的「覆盖优先配额」，按薄弱/到期的 6:4 实际配额与「不掺入未练考点」准确描述。
+- **验证**：独立复核脚本 51/51 通过（原 2 项 F-01 失败转绿；同源内容随机 300 组有/无恢复标记均 0 内容级偏差）；`npm test`（46 文件 / 516 用例）、`test:coverage`、`lint`、`format:check`、`version:check`、`build` 与 `perf:check` 全绿。
 
 ### 2026-12-16 13:03（UTC+8） · UI/交互审核 P1–P3 全量修复
 
@@ -128,13 +134,6 @@
 - **P1 体验与语义**：新用户默认跟随系统主题；Toast 在移动端移至底栏上方、桌面端移至顶栏下方；移动刷题顶栏收为单行并把已答进度并入计时胶囊；交卷核对弹层改实体表面，桌面答题卡扩容、笔记可折叠、筛选改双字标签，讲次列表增加吸顶「篇」标题，学习记录无数据时改用中性态并隐藏无效指针；案例抽屉滚动区补键盘聚焦，快速重开讲义时重置退场计时器。
 - **P2 与守护**：字号收敛为 5 档 token，主题预览/对比度/打印颜色收回 token，移动断点统一到 440px 基线，!important 从 34 处降至 14 处，缩短移动搜索占位；补充 ISSUE #28 全量 CSS/组件守护。
 - **验证**：npm test（41 文件 / 374 用例）、npm run build、npm run lint、npm run format:check 及 Chromium 定向 3/3 回归均通过。
-
-### 2026-12-11 09:15（UTC+8） · P1 轻量交互动效落地（微反馈、切题方向感与浮层退场）
-
-- **刷题与挖空微反馈**：[practice.css](../src/styles/practice.css)、[shared-content.css](../src/styles/shared-content.css) 与 [table-drill.css](../src/styles/table-drill.css) 新增判对徽章轻弹（`optLetterPop`/`optMarkPop`）、判错克制微抖（`optWrongShake`）、表格挖空揭晓弹出（`clozeRevealPop`）及收藏/标疑图标弹簧回弹；[PracticeView.tsx](../src/components/PracticeView.tsx) 与 [QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 增加切题方向位移（`questionSlideNext`/`Prev`），解析区与章节手风琴补齐柔和展开。
-- **浮层退场动画与无障碍兜底**：新增 [useExitTransition.ts](../src/hooks/useExitTransition.ts) 为 `ActionDialog`、`LectureDrawer`、`TableDrillDrawer` 及移动端答题卡抽屉补齐 `150ms` 退场动画，系统开启减少动态效果或非浏览器环境自动瞬关；保留 `dialogRise`/`sheetSlideUp`/`drawerSlideIn` 纯 `transform` 入场与零第三方依赖。
-- **守护断言**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增 P1 动效、CSS 变量与退场钩子守护用例。
-- **CI 回归**：移除解析面板缩放，避免动画压缩 44px 触控目标；类型检查、ESLint、Prettier、373 项 Vitest、构建、性能预算、Chromium/WebKit E2E 与 axe 均通过，Pages 部署成功。
 
 ## 已知边界与后续待办
 

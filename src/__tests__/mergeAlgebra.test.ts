@@ -341,4 +341,100 @@ describe('merge algebra regression', () => {
     }
     expect(failures).toEqual([])
   })
+
+  it('restoration supersedes older copies so tombstone/restore/note triples stay associative', () => {
+    const run0 = settled('rx', 20)
+    const noted: SettledRun = {
+      ...run0,
+      updatedAt: 100,
+      items: [{ ...run0.items[0], reviewNote: 'A 端离线补写的批注', reviewNoteUpdatedAt: 100 }],
+    }
+    const a = base({ settledRuns: { rx: noted } })
+    const b = base({ deletedRunIds: { rx: 90 } })
+    const c = base({ settledRuns: { rx: { ...run0, updatedAt: 95 } }, restoredRunIds: { rx: 95 } })
+    const results = [
+      mergeProgress(mergeProgress(a, b), c),
+      mergeProgress(a, mergeProgress(b, c)),
+      mergeProgress(mergeProgress(a, c), b),
+      mergeProgress(mergeProgress(b, c), a),
+    ]
+    for (const result of results) {
+      expect(fp(result)).toBe(fp(results[0]))
+      expect(result.settledRuns.rx).toBeDefined()
+      expect(result.restoredRunIds).toEqual({ rx: 95 })
+      expect(result.settledRuns.rx.items[0].reviewNote).toBeUndefined()
+    }
+  })
+
+  it('newer restoration wins exclusively while equal restorations still merge field-wise', () => {
+    const runA = settled('rx', 20)
+    const notedA: SettledRun = {
+      ...runA,
+      updatedAt: 96,
+      items: [{ ...runA.items[0], reviewNote: 'A 批注', reviewNoteUpdatedAt: 96 }],
+    }
+    const notedB: SettledRun = {
+      ...runA,
+      updatedAt: 97,
+      items: [{ ...runA.items[0], reviewNote: 'B 批注', reviewNoteUpdatedAt: 97 }],
+    }
+    const older = base({ settledRuns: { rx: notedA }, restoredRunIds: { rx: 95 } })
+    const newer = base({ settledRuns: { rx: notedB }, restoredRunIds: { rx: 100 } })
+    const merged = mergeProgress(older, newer)
+    expect(fp(merged)).toBe(fp(mergeProgress(newer, older)))
+    expect(merged.settledRuns.rx.items[0].reviewNote).toBe('B 批注')
+    expect(merged.restoredRunIds).toEqual({ rx: 100 })
+
+    const twin = base({ settledRuns: { rx: notedA }, restoredRunIds: { rx: 100 } })
+    const twinMerged = mergeProgress(twin, newer)
+    expect(fp(twinMerged)).toBe(fp(mergeProgress(newer, twin)))
+    expect(twinMerged.settledRuns.rx.items[0].reviewNote).toBe('B 批注')
+    expect(twinMerged.restoredRunIds).toEqual({ rx: 100 })
+  })
+
+  it('merge stays associative across randomized tombstone/restoration triples', () => {
+    const rnd = mulberry32(20261217)
+    const pick = <T>(arr: readonly T[]): T => arr[Math.floor(rnd() * arr.length)]
+    const randomSnapshot = (): SyncableProgress => {
+      const t = 1000 + Math.floor(rnd() * 5)
+      const settledRuns: Record<string, SettledRun> = {}
+      const deletedRunIds: Record<string, number> = {}
+      const restoredRunIds: Record<string, number> = {}
+      for (const id of ['r1', 'r2']) {
+        if (rnd() < 0.5) {
+          const template = settled(id, 20 + Math.floor(rnd() * 20))
+          const note = pick(['', '补记A', '补记B'])
+          const run: SettledRun = {
+            ...template,
+            updatedAt: t + Math.floor(rnd() * 60),
+            items: [
+              {
+                ...template.items[0],
+                ...(note ? { reviewNote: note, reviewNoteUpdatedAt: t + Math.floor(rnd() * 60) } : {}),
+              },
+            ],
+          }
+          settledRuns[id] = run
+          if (rnd() < 0.3) restoredRunIds[id] = t + Math.floor(rnd() * 80)
+        }
+        if (rnd() < 0.3) deletedRunIds[id] = t + Math.floor(rnd() * 100)
+      }
+      return base({
+        settledRuns,
+        deletedRunIds,
+        ...(Object.keys(restoredRunIds).length ? { restoredRunIds } : {}),
+      })
+    }
+    const failures: string[] = []
+    for (let i = 0; i < 120; i++) {
+      const a = randomSnapshot()
+      const b = randomSnapshot()
+      const c = randomSnapshot()
+      if (fp(mergeProgress(mergeProgress(a, b), c)) !== fp(mergeProgress(a, mergeProgress(b, c)))) {
+        failures.push(`triple ${i}`)
+      }
+      if (failures.length > 5) break
+    }
+    expect(failures).toEqual([])
+  })
 })

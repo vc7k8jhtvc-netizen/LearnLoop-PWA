@@ -381,6 +381,14 @@
   gap: 8px;
 }
 
+.heroAdaptiveHint {
+  flex-basis: 100%;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
 .heroFocus .btn {
   white-space: normal;
   text-align: center;

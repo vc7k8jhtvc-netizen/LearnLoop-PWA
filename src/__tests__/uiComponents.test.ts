@@ -226,6 +226,51 @@ describe('UI components with MiniDOM', () => {
     expect(onResumeRun).toHaveBeenCalledWith('run-active')
   })
 
+  it('shows the adaptive review empty hint in the hero card only while no review run is offered', () => {
+    const subject: ManifestSubject = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: 'abc123def456',
+      questionCount: 600,
+      eligibleCount: 600,
+      kpCount: 135,
+      years: ['2025'],
+    }
+    const overview: SubjectOverviewMetrics = {
+      total: 600,
+      answered: 0,
+      correctLatest: 0,
+      wrongLatest: 0,
+      accuracy: 0,
+      pct: 0,
+    }
+    const props = {
+      currentSubject: subject,
+      subjectOverview: overview,
+      adaptiveReviewCount: 0,
+      adaptiveReviewHint: '今日温故暂无任务：先完成一组练习，薄弱和到期考点会在这里安排复习',
+      practiceMode: 'study' as const,
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      onChangePracticeMode: vi.fn(),
+      onToggleShuffleQuestions: vi.fn(),
+      onToggleShuffleOptions: vi.fn(),
+      onOpenWrongBank: vi.fn(),
+      onOpenCatalog: vi.fn(),
+      onStartMockExam: vi.fn(),
+      onResumeRun: vi.fn(),
+      onAbandonRun: vi.fn(),
+    }
+    renderComponent(h(LearningHeroCard, props), dom.container)
+    expect(dom.container.querySelector('.heroAdaptiveHint')?.textContent).toContain('先完成一组练习')
+
+    renderComponent(h(LearningHeroCard, { ...props, onStartAdaptiveReview: vi.fn() }), dom.container)
+    expect(dom.container.querySelector('.heroAdaptiveHint')).toBeNull()
+  })
+
   it('renders HistorySummaryDashboard for empty and populated metrics', () => {
     const emptySummary = buildHistorySummary([])
     renderComponent(h(HistorySummaryDashboard, { summary: emptySummary }), dom.container)

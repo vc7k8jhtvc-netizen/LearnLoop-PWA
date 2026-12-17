@@ -91,6 +91,7 @@ interface LearningHeroCardProps {
   currentSubject?: ManifestSubject
   subjectOverview: SubjectOverviewMetrics
   adaptiveReviewCount: number
+  adaptiveReviewHint?: string
   practiceMode: PracticeMode
   shuffleQuestions: boolean
   shuffleOptions: boolean
@@ -110,6 +111,7 @@ export function LearningHeroCard({
   currentSubject,
   subjectOverview,
   adaptiveReviewCount,
+  adaptiveReviewHint,
   practiceMode,
   shuffleQuestions,
   shuffleOptions,
@@ -285,6 +287,11 @@ export function LearningHeroCard({
             >
               放弃草稿
             </button>
+          )}
+          {adaptiveReviewHint && !onStartAdaptiveReview && (
+            <p className="heroAdaptiveHint" role="status">
+              {adaptiveReviewHint}
+            </p>
           )}
         </div>
       </div>

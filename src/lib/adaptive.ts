@@ -493,6 +493,15 @@ export function selectAdaptiveReviewQuestions(
   }
 }
 
+export function adaptiveReviewEmptyHint(review: AdaptiveReviewSelection): string | undefined {
+  if (review.questions.length > 0) return undefined
+  if (review.weakKpCount + review.dueKpCount > 0) {
+    return '今日温故暂无任务：待修复/到期考点今日已练过，冷却结束后明日再来巩固'
+  }
+  if (review.insufficientData) return '今日温故暂无任务：先完成一组练习，薄弱和到期考点会在这里安排复习'
+  return '今日温故暂无任务：目前没有待修复或到期的考点'
+}
+
 export function adaptiveStatLabel(stat: KnowledgePointAdaptiveStat | undefined): string {
   if (!stat || stat.attemptCount === 0) return '未练'
   if (stat.status === 'weak') return '待修复'

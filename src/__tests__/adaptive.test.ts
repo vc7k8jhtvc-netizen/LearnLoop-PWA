@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_REVIEW_TIMER_DELAY_MS, computeReviewTimerDelayMs } from '../hooks/useReviewRefreshClock'
 import {
+  adaptiveReviewEmptyHint,
   buildKnowledgePointAdaptiveStats,
   findNextAdaptiveRefreshAt,
   getPrimaryKnowledgePointId,
@@ -601,4 +602,25 @@ describe('knowledge-point adaptive scheduling', () => {
       }
     },
   )
+
+  it('explains an empty adaptive review queue instead of showing nothing (new learner / cooldown / calm)', () => {
+    const questions = [1, 2, 3, 4, 5].map((id) => question(id, [id * 10]))
+    const p = pack(
+      questions,
+      [10, 20, 30, 40, 50].map((id) => kp(id)),
+    )
+    const empty = selectAdaptiveReviewQuestions(p, createEmptyProgress(), questions, { nowMs: BASE })
+    expect(empty.questions).toHaveLength(0)
+    expect(adaptiveReviewEmptyHint(empty)).toBe('今日温故暂无任务：先完成一组练习，薄弱和到期考点会在这里安排复习')
+
+    const wrong = { ...createEmptyProgress(), settledRuns: { r1: run('r1', BASE, [item(1, false)]) } }
+    const cooling = selectAdaptiveReviewQuestions(p, wrong, questions, { nowMs: BASE + 60_000 })
+    expect(cooling.questions).toHaveLength(0)
+    expect(adaptiveReviewEmptyHint(cooling)).toContain('冷却结束后明日再来巩固')
+
+    expect(adaptiveReviewEmptyHint({ ...empty, insufficientData: false, weakKpCount: 0, dueKpCount: 0 })).toBe(
+      '今日温故暂无任务：目前没有待修复或到期的考点',
+    )
+    expect(adaptiveReviewEmptyHint({ ...empty, questions: [questions[0]] })).toBeUndefined()
+  })
 })

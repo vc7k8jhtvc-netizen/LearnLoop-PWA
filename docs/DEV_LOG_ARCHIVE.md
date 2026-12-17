@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-11 09:15（UTC+8） · P1 轻量交互动效落地（微反馈、切题方向感与浮层退场）
+
+- **刷题与挖空微反馈**：[practice.css](../src/styles/practice.css)、[shared-content.css](../src/styles/shared-content.css) 与 [table-drill.css](../src/styles/table-drill.css) 新增判对徽章轻弹（`optLetterPop`/`optMarkPop`）、判错克制微抖（`optWrongShake`）、表格挖空揭晓弹出（`clozeRevealPop`）及收藏/标疑图标弹簧回弹；[PracticeView.tsx](../src/components/PracticeView.tsx) 与 [QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 增加切题方向位移（`questionSlideNext`/`Prev`），解析区与章节手风琴补齐柔和展开。
+- **浮层退场动画与无障碍兜底**：新增 [useExitTransition.ts](../src/hooks/useExitTransition.ts) 为 `ActionDialog`、`LectureDrawer`、`TableDrillDrawer` 及移动端答题卡抽屉补齐 `150ms` 退场动画，系统开启减少动态效果或非浏览器环境自动瞬关；保留 `dialogRise`/`sheetSlideUp`/`drawerSlideIn` 纯 `transform` 入场与零第三方依赖。
+- **守护断言**：[uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增 P1 动效、CSS 变量与退场钩子守护用例。
+- **CI 回归**：移除解析面板缩放，避免动画压缩 44px 触控目标；类型检查、ESLint、Prettier、373 项 Vitest、构建、性能预算、Chromium/WebKit E2E 与 axe 均通过，Pages 部署成功。
+
 ### 2026-12-10 16:42（UTC+8） · 学习记录汇总卡与仪表入场动效
 
 - **汇总卡与仪表入场**：[history.css](../src/styles/history.css) 先以 48ms 间隔让四张汇总卡轻抬出现；[HistorySummaryDashboard.tsx](../src/components/history/HistorySummaryDashboard.tsx) 随后同步绘制两条得分弧线、端点与读数，达标状态和统计说明跟随当前进度更新。
