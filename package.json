@@ -26,7 +26,7 @@
     "perf:check": "node scripts/check-performance-budget.mjs"
   },
   "dependencies": {
-    "preact": "^10.25.4"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
