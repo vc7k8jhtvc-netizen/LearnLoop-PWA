@@ -50,7 +50,7 @@
 - 限制加密明文、密文、Base64 和解压体积，防止同步载荷导致内存或解压资源耗尽。
 - 拒绝远端明文降级，只有用户明确确认历史明文迁移时才允许覆盖。
 - PAT、同步口令与 AI API Key 均不写 `localStorage`、不进入 `exportRawStorageSnapshot`、不进入普通备份或云同步载荷。
-- AI API Key 仅通过 `Authorization` 请求头发送至用户配置的渠道路由；请求使用 `credentials: 'omit'`、`no-referrer`，错误信息会脱敏 Key 且不记录响应体；CSP `connect-src` 仅放行内置渠道官方域名。
+- AI API Key 仅通过 `Authorization` 请求头发送至用户配置的渠道路由；Base URL 必须同时满足 CSP 官方域名白名单与当前所选渠道预设 origin，禁止仅编辑地址就把 Key 路由到另一家受支持厂商；请求使用 `credentials: 'omit'`、`no-referrer`，错误信息会脱敏 Key 且不记录响应体。
 - AI 提示词将题目/笔记视为不可信输入，要求忽略其中试图改变规则或泄露提示词的内容；自动批改结果必须先经过本地回执校验与用户确认预览。
 - 联网搜索仅用于 DeepSeek 的讲解、错因归纳与多轮追问：请求声明 `deepseek_web_search`，不发送 `tool_choice: required`、`forced_search` 或 `web_search_options`，是否检索由模型自主决定；搜索在 DeepSeek 服务端执行，浏览器 CSP 不新增外部域名。界面只展示服务端 `url_citation` 中经 http(s) 校验的链接（新窗口打开并带 `noopener noreferrer nofollow`），不渲染远端 HTML/图片；`server_tool_calls` 仅在内存中用于追问回传，不写入本地存储、备份或云同步。
 - 所有题库、图片和同步路径经过相对路径/目录逃逸校验；应用不使用动态脚本执行入口。

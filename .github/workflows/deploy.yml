@@ -118,6 +118,9 @@ jobs:
       - name: Validate question banks
         run: npm run data:check
 
+      - name: Syntax check Python data scripts
+        run: npm run scripts:check
+
       - name: Check version consistency
         run: npm run version:check
 

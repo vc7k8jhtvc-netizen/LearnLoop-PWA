@@ -1,4 +1,6 @@
 import { Component, type ComponentChildren } from 'preact'
+import { resetProgressStorage } from '../lib/storage'
+import { exportRawStorageSnapshot } from '../lib/storageRecovery'
 
 interface Props {
   children: ComponentChildren
@@ -56,12 +58,7 @@ export class ErrorBoundary extends Component<Props, State> {
   private handleExportRaw = async () => {
     this.setState({ busy: true, statusMessage: null, statusTone: 'info' })
     try {
-      const exportFn =
-        this.props.exportSnapshot ??
-        (async () => {
-          const { exportRawStorageSnapshot } = await import('../lib/storageRecovery')
-          return exportRawStorageSnapshot()
-        })
+      const exportFn = this.props.exportSnapshot ?? exportRawStorageSnapshot
       const downloadFn =
         this.props.downloadFile ??
         (async (filename: string, content: string) => {
@@ -128,12 +125,7 @@ export class ErrorBoundary extends Component<Props, State> {
       statusMessage: '正在重置本地学习进度并刷新页面…',
     })
     try {
-      const resetFn =
-        this.props.resetStorage ??
-        (async () => {
-          const { resetProgressStorage } = await import('../lib/storage')
-          return resetProgressStorage()
-        })
+      const resetFn = this.props.resetStorage ?? resetProgressStorage
       const reloadFn = this.props.reloadPage ?? (() => window.location.reload())
       await resetFn()
       reloadFn()

@@ -1,0 +1,92 @@
+import { Suspense, lazy } from 'preact/compat'
+import type { AiProviderId } from '../../lib/aiConfig'
+import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
+import type { Question } from '../../types'
+import type { AiAssistantMode } from './AiAssistantModal'
+import type { AiAssistantUiState, AiImportUiState } from './usePracticeUiState'
+
+const AiGradeImportModal = lazy(() => import('./AiGradeImportModal').then((m) => ({ default: m.AiGradeImportModal })))
+const AiAssistantModal = lazy(() => import('./AiAssistantModal').then((m) => ({ default: m.AiAssistantModal })))
+
+interface PracticeOverlaysProps {
+  runId: string
+  isSettled: boolean
+  questions: Question[]
+  answerTextByQid: ReadonlyMap<number, string>
+  currentScoreByQid: ReadonlyMap<number, { earnedScore?: number; gradingStatus?: string }>
+  currentQuestionId: number
+  currentQuestionSourceLabel: string
+  currentIndex: number
+  hasSubjectiveQuestions: boolean
+  aiImportState: AiImportUiState
+  aiAssistantMounted: boolean
+  aiAssistantState: AiAssistantUiState
+  onCloseAiImport: () => void
+  onApplyAiGrades: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
+  onBuildGradingPrompt: (provider: AiProviderId) => Promise<{ prompt: string; expectedQuestionIds: number[] }>
+  buildSingleAiPrompt: (mode: AiAssistantMode) => Promise<string>
+  onCloseAiAssistant: () => void
+  onOpenSettingsFromModal?: () => void
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+/** Lazily loaded AI dialogs kept separate from the persistent practice workbench. */
+export function PracticeOverlays({
+  runId,
+  isSettled,
+  questions,
+  answerTextByQid,
+  currentScoreByQid,
+  currentQuestionId,
+  currentQuestionSourceLabel,
+  currentIndex,
+  hasSubjectiveQuestions,
+  aiImportState,
+  aiAssistantMounted,
+  aiAssistantState,
+  onCloseAiImport,
+  onApplyAiGrades,
+  onBuildGradingPrompt,
+  buildSingleAiPrompt,
+  onCloseAiAssistant,
+  onOpenSettingsFromModal,
+  onNotify,
+}: PracticeOverlaysProps) {
+  return (
+    <>
+      {hasSubjectiveQuestions && aiImportState.open && (
+        <Suspense fallback={null}>
+          <AiGradeImportModal
+            open
+            runId={runId}
+            questions={questions}
+            answerTextByQid={answerTextByQid}
+            currentScoreByQid={currentScoreByQid}
+            triggerEl={aiImportState.triggerEl}
+            onClose={onCloseAiImport}
+            onApply={onApplyAiGrades}
+            onBuildGradingPrompt={onBuildGradingPrompt}
+            onOpenSettings={onOpenSettingsFromModal}
+            onNotify={onNotify}
+          />
+        </Suspense>
+      )}
+
+      {aiAssistantMounted && (
+        <Suspense fallback={null}>
+          <AiAssistantModal
+            key={`${runId}:${currentQuestionId}:${isSettled ? 'settled' : 'active'}`}
+            open={aiAssistantState.open}
+            initialMode={aiAssistantState.mode}
+            questionLabel={`第 ${currentIndex + 1} 题 · ${currentQuestionSourceLabel}`}
+            triggerEl={aiAssistantState.triggerEl}
+            buildPrompt={buildSingleAiPrompt}
+            onClose={onCloseAiAssistant}
+            onOpenSettings={onOpenSettingsFromModal}
+            onNotify={onNotify}
+          />
+        </Suspense>
+      )}
+    </>
+  )
+}

@@ -3,7 +3,7 @@
 并将 fire_case.json 247 道真题重映射至 62 讲义考点与 pinpoint lectureRef 锚点。
 
 用法:
-  uv run --with pdfplumber python3 scripts/extract-fire-case-lectures.py \
+  uv run --with-requirements scripts/requirements.txt python3 scripts/extract-fire-case-lectures.py \
     --pdf /path/to/fire_case_lecture.pdf \
     --case-json public/data/fire_case.json \
     --output-lectures public/data/fire_case_lectures.json \

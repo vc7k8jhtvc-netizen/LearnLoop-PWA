@@ -33,6 +33,7 @@ import {
   savePendingCloudClear,
   saveProgress,
   saveSettings,
+  saveSettingsWithCredentials,
   saveSyncCredentials,
   subscribeProgressChanges,
 } from '../lib/storage'
@@ -271,6 +272,35 @@ describe('storage security and durability', () => {
 
     const migratedCreds = await loadSyncCredentials()
     expect(migratedCreds.githubToken).toBe('github_pat_legacy_idb')
+  })
+
+  it('persists a sync settings and credentials bundle through one IndexedDB transaction', async () => {
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    await saveSettingsWithCredentials(
+      {
+        ...DEFAULT_LOCAL_SETTINGS,
+        githubRepo: 'LearnLoop-Next',
+        theme: 'dark',
+      },
+      {
+        githubToken: 'github_pat_bundle',
+        syncPassphrase: 'bundle-passphrase',
+      },
+    )
+
+    expect(await loadSettings()).toMatchObject({
+      githubRepo: 'LearnLoop-Next',
+      theme: 'dark',
+    })
+    expect(await loadSyncCredentials()).toEqual({
+      githubToken: 'github_pat_bundle',
+      syncPassphrase: 'bundle-passphrase',
+    })
+    expect(mockLs.getItem(THEME_LOCAL_KEY)).toBe('dark')
+    expect(JSON.stringify(mockLs._dump())).not.toContain('github_pat_bundle')
+    expect(JSON.stringify(mockLs._dump())).not.toContain('bundle-passphrase')
   })
 
   it('serializes coalesced progress writes with monotonic revisions and reloads latest snapshot', async () => {

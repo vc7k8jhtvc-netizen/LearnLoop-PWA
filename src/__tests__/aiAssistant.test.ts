@@ -14,6 +14,7 @@ import {
   changeAiProvider,
   clearAiConfig,
   createEmptyAiConfig,
+  isAiBaseUrlAllowedForProvider,
   isAiConfigReady,
   loadAiConfig,
   normalizeAiBaseUrl,
@@ -106,6 +107,18 @@ describe('AI config validation and persistence', () => {
     const validation = validateAiConfig({ ...VALID_CONFIG, baseUrl: 'https://evil.example.com/v1' })
     expect(validation.ok).toBe(false)
     if (!validation.ok) expect(validation.error).toContain('域名')
+
+    expect(isAiBaseUrlAllowedForProvider('deepseek', 'https://api.deepseek.com/custom/v2')).toBe(true)
+    expect(isAiBaseUrlAllowedForProvider('deepseek', 'https://api.openai.com/v1')).toBe(false)
+    const crossed = validateAiConfig({ ...VALID_CONFIG, baseUrl: 'https://api.openai.com/v1' })
+    expect(crossed.ok).toBe(false)
+    if (!crossed.ok) expect(crossed.error).toContain('当前所选渠道')
+    expect(
+      isAiConfigReady({
+        ...VALID_CONFIG,
+        baseUrl: 'https://api.openai.com/v1',
+      }),
+    ).toBe(false)
   })
 
   it('validates key, model, and base URL and sanitizes stored fallbacks', () => {
@@ -133,6 +146,17 @@ describe('AI config validation and persistence', () => {
     const clamped = sanitizeAiConfig({ ...VALID_CONFIG, reasoningEffort: 'turbo', temperature: 9 })
     expect(clamped.reasoningEffort).toBe(DEFAULT_AI_REASONING_EFFORT)
     expect(clamped.temperature).toBe(2)
+    const crossProviderSanitized = sanitizeAiConfig({
+      ...VALID_CONFIG,
+      provider: 'openai',
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'gpt-4o-mini',
+    })
+    expect(crossProviderSanitized).toMatchObject({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+    })
     expect(isAiConfigReady(fallback)).toBe(false)
   })
 
@@ -251,6 +275,18 @@ describe('AI client request handling', () => {
       finishReason: 'stop',
       usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
     })
+  })
+
+  it('refuses to route a retained key to another provider origin', async () => {
+    const fetchMock = vi.fn()
+    await expect(
+      requestAiChat(
+        { ...VALID_CONFIG, baseUrl: 'https://api.openai.com/v1' },
+        [{ role: 'user', content: '不要发送密钥' }],
+        { fetchImpl: fetchMock as unknown as typeof fetch },
+      ),
+    ).rejects.toMatchObject({ code: 'not_configured' })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('applies configured DeepSeek thinking depth and temperature rules', async () => {
@@ -717,11 +753,14 @@ describe('AI assistant UI integration guards', () => {
     expect(assistantModal).toContain('AiCitationList')
     expect(assistantModal).toContain('已联网检索')
     const practiceView = read('src/components/PracticeView.tsx')
-    expect(practiceView).toContain('AiAssistantModal')
-    expect(practiceView).toContain('aiAssistantMounted')
-    expect(practiceView).toContain('open={aiAssistantState.open}')
-    expect(practiceView).toContain('buildGradingPrompt')
-    expect(practiceView).toContain('buildSingleAiPrompt')
+    const practiceOverlays = read('src/components/practice/PracticeOverlays.tsx')
+    const promptActions = read('src/components/practice/usePracticePromptActions.ts')
+    expect(practiceView).toContain('<PracticeOverlays')
+    expect(practiceView).toContain('aiAssistantMounted={aiAssistantMounted}')
+    expect(practiceOverlays).toContain('AiAssistantModal')
+    expect(practiceOverlays).toContain('open={aiAssistantState.open}')
+    expect(promptActions).toContain('buildGradingPrompt')
+    expect(promptActions).toContain('buildSingleAiPrompt')
 
     // 旧版 AI 复盘复制入口已彻底删除，仅保留站内直连 AI 与判分 JSON 回填
     expect(settingsView).not.toContain('PromptTemplateCard')

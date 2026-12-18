@@ -580,7 +580,7 @@ describe('service worker and CSP security configuration', () => {
     expect(html).toContain('name="referrer" content="no-referrer"')
     expect(html).toContain('<meta name="theme-color" content="#eef4fc" />')
     expect(html).toContain('<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070a10" />')
-    expect(html).toContain('<link rel="stylesheet" href="./frame-blocker.css" />')
+    expect(html).toContain('<link rel="stylesheet" href="/frame-blocker.css" />')
     expect(html).toContain('<script vite-ignore src="./theme-init.js"></script>')
     expect(html).toContain('id="frame-blocker"')
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i)

@@ -1,5 +1,6 @@
 import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncableProgress } from '../types'
 import {
+  STORE_NAME,
   type StorageEnvelope,
   getResetGeneration,
   hasIndexedDb,
@@ -10,6 +11,7 @@ import {
   removeLocalStorageItem,
   resetIdbClientForTests,
   unwrapEnvelope,
+  withDbRetry,
   writeLocalStorageRaw,
 } from './idbClient'
 import { canonicalProgressFingerprint } from './merge/fingerprint'
@@ -51,6 +53,7 @@ import {
   loadSettingsWithHandlers,
   normalizeStrictSyncPath,
   normalizeThemeMode,
+  persistThemePreference,
   sanitizeCredentials,
   sanitizeSettingsForStorage,
 } from './storageSettings'
@@ -223,6 +226,80 @@ export async function saveSyncCredentials(creds: SyncCredentials): Promise<void>
     return
   }
   await enqueueWrite(SYNC_CREDS_KEY, clean)
+}
+
+/**
+ * Persists sync target settings and credentials in one IndexedDB transaction so a
+ * failed bundle can never leave the app pointing at a half-applied target.
+ * Credentials remain IndexedDB-only; the non-secret settings mirror is updated
+ * only after the transaction commits.
+ */
+export async function saveSettingsWithCredentials(
+  settings: LocalSettings,
+  credentials: SyncCredentials,
+): Promise<void> {
+  const cleanSettings = sanitizeSettingsForStorage(settings)
+  const cleanCreds = sanitizeCredentials(credentials)
+  const hasCreds = Boolean(cleanCreds.githubToken || cleanCreds.syncPassphrase)
+
+  if (!hasIndexedDb()) {
+    if (hasCreds) {
+      throw new Error('当前浏览器环境不支持或禁止访问 IndexedDB，无法保存同步密钥')
+    }
+    await saveSettings(cleanSettings)
+    return
+  }
+
+  const savedAt = Date.now()
+  const settingsRevision = bumpRevision(SETTINGS_KEY)
+  const credsRevision = bumpRevision(SYNC_CREDS_KEY)
+  try {
+    await withDbRetry(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite')
+          const store = tx.objectStore(STORE_NAME)
+          const settingsEnvelope: StorageEnvelope<LocalSettings> = {
+            __v: 1,
+            revision: settingsRevision,
+            savedAt,
+            data: cleanSettings,
+          }
+          store.put(settingsEnvelope, SETTINGS_KEY)
+          if (hasCreds) {
+            const credsEnvelope: StorageEnvelope<SyncCredentials> = {
+              __v: 1,
+              revision: credsRevision,
+              savedAt,
+              data: cleanCreds,
+            }
+            store.put(credsEnvelope, SYNC_CREDS_KEY)
+          } else {
+            store.delete(SYNC_CREDS_KEY)
+          }
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error ?? new Error('IndexedDB bundle write failed'))
+          tx.onabort = () => reject(tx.error ?? new Error('IndexedDB bundle write aborted'))
+        }),
+    )
+  } catch (err) {
+    if (!hasCreds && isIdbUnavailableError(err)) {
+      await saveSettings(cleanSettings)
+      return
+    }
+    const detail = err instanceof Error && err.message ? `：${err.message}` : ''
+    throw new Error(`无法原子保存同步配置与本机密钥，原有配置保持不变${detail}`, { cause: err })
+  }
+
+  observeRevision(SETTINGS_KEY, settingsRevision)
+  observeRevision(SYNC_CREDS_KEY, credsRevision)
+  persistThemePreference(normalizeThemeMode(cleanSettings.theme))
+  writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
+    __v: 1,
+    revision: settingsRevision,
+    savedAt,
+    data: cleanSettings,
+  } satisfies StorageEnvelope<LocalSettings>)
 }
 
 export async function clearSyncCredentials(): Promise<void> {

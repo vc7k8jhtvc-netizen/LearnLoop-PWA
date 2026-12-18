@@ -10,7 +10,7 @@ while guaranteeing zero drift on `kpId`, `section.id`, `page`, and
 `linkedQuestionId`.
 
 Usage:
-  pip install pdfplumber
+  python3 -m pip install -r scripts/requirements.txt
   python3 scripts/reextract-lecture-tables.py \
     --technical-pdf "/path/to/2026-《消防安全技术实务》教材精讲班-黄明峰-.pdf" \
     --comprehensive-pdf "/path/to/2026-《消防安全技术综合能力》教材精讲班-黄明峰-.pdf"

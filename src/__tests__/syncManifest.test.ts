@@ -110,6 +110,48 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(res.stdout).toContain('[fire_comprehensive]')
   })
 
+  it('blocks placeholder explanations and truncated stems before writing any data file', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+    const pack = makeSamplePack()
+    pack.questions[0] = { ...pack.questions[0], explanation: '暂无解析' }
+    const packBytes = Buffer.from(JSON.stringify(pack, null, 2) + '\n')
+    const packPath = path.join(dataDir, 'fire_technical.json')
+    const manifestPath = path.join(dataDir, 'manifest.json')
+    fs.writeFileSync(packPath, packBytes)
+    fs.writeFileSync(
+      manifestPath,
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          subjects: [
+            {
+              code: 'fire_technical',
+              name: '消防安全技术实务',
+              shortName: '技术实务',
+              exam: '一级注册消防工程师',
+              file: 'data/fire_technical.json',
+              sha: '000000000000',
+              questionCount: 2,
+              eligibleCount: 2,
+              kpCount: 1,
+              years: ['2026', '2025'],
+            },
+          ],
+        },
+        null,
+        2,
+      ) + '\n',
+    )
+
+    const res = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(res.ok).toBe(false)
+    expect(res.stderr).toContain('题库质量门禁失败')
+    expect(res.stderr).toContain('占位解析 1 题')
+    expect(fs.readFileSync(packPath)).toEqual(packBytes)
+  })
+
   it('validates every input before writing normalized files', () => {
     const tmp = makeTempDir()
     const dataDir = path.join(tmp, 'data')
@@ -312,7 +354,7 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(dupCorrectRes.stderr).toContain('重复答案')
   })
 
-  it('outputs non-blocking quality warnings for fullwidth truncation, placeholder explanations, and orphan KPs', () => {
+  it('blocks fullwidth truncation and placeholder explanations while keeping orphan KPs non-blocking', () => {
     const tmp = makeTempDir()
     const dataDir = path.join(tmp, 'data')
     fs.mkdirSync(dataDir, { recursive: true })
@@ -374,10 +416,9 @@ describe('scripts/sync-manifest.mjs', () => {
     )
 
     const res = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
-    expect(res.ok, res.stderr).toBe(true)
-    expect(res.stdout).toContain('[WARN]')
-    expect(res.stdout).toContain('中文全角截断=1')
-    expect(res.stdout).toContain('占位解析=1')
-    expect(res.stdout).toContain('孤立考点=1')
+    expect(res.ok).toBe(false)
+    expect(res.stderr).toContain('中文全角截断 1 题')
+    expect(res.stderr).toContain('占位解析 1 题')
+    expect(res.stderr).not.toContain('孤立考点 1 个')
   })
 })

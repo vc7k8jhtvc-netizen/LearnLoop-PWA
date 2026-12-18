@@ -6,6 +6,11 @@
 
 ## 迭代记录
 
+### 2026-12-15 21:59（UTC+8） · 移除「错题笔记」页签角标
+
+- **UI 清理**：移除 [HomeView.tsx](../src/components/HomeView.tsx)、[home.css](../src/styles/home.css) 与 [responsive.css](../src/styles/responsive.css) 中「错题笔记」分段按钮上的 `.tabCountBadge` 错题数量角标及样式，解决 440px 移动端压字遮挡与多处重复计数突兀问题（保留底部错题本内精细计数）。
+- **回归守卫与验证**：[uiReviewFixes.test.ts](../src/__tests__/uiReviewFixes.test.ts) 新增回归断言防止角标回退；`format:check`、`lint`、`npm test`（46 文件 / 511 用例）与 `build`（首屏 gzip `86.8 KiB`）全绿。
+
 ### 2026-12-15 19:59（UTC+8） · 审计遗留修复：CRDT 代数、E2E 稳定性、AI 回执绑定与明文导出提示
 
 - **CRDT 合并代数**：旧版草稿仅按真实变更冻结派生时间戳，清理无对应记录的孤立恢复标记，同 ID 结算冲突改为确定性胜者并仅合并复盘类可变字段；新增随机性质回归覆盖交换律/结合律/幂等性及备份恢复、云清除幂等。

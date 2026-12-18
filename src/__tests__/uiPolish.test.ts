@@ -150,10 +150,13 @@ describe('UI polish and CSS integrity guards', () => {
   it('preserves accessible desktop sidePane toggle naming and smart default visibility', () => {
     const header = read('src/components/practice/PracticeHeaderBar.tsx')
     const practiceView = read('src/components/PracticeView.tsx')
+    const practiceUiState = read('src/components/practice/usePracticeUiState.ts')
+    const practiceWorkspace = read('src/components/practice/PracticeWorkspace.tsx')
     expect(header).toContain("sidePaneOpen ? '收起答题卡与笔记' : '展开答题卡与笔记'")
     expect(header).toContain('答题卡与笔记</span>')
     expect(practiceView).toContain('sidePanePref ?? !activeCaseMaterial')
-    expect(practiceView).toContain('sidePaneOverlayBackdrop')
+    expect(practiceUiState).toContain('handleCloseSidePane')
+    expect(practiceWorkspace).toContain('sidePaneOverlayBackdrop')
   })
 
   it('keeps entrance animations transform-only without opacity animations', () => {

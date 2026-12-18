@@ -6,6 +6,7 @@ import {
   sanitizeSettingsForStorage,
   saveSettings,
   saveSyncCredentials,
+  saveSettingsWithCredentials,
 } from '../../lib/storage'
 
 interface UseSettingsSyncConfigParams {
@@ -31,39 +32,57 @@ function readInitialLocalSettings(): LocalSettings {
  * on failed updates and sync-target change notifications.
  */
 export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, notify }: UseSettingsSyncConfigParams) {
-  const [settings, setSettings] = useState<LocalSettings>(readInitialLocalSettings)
+  const [settings, setSettingsState] = useState<LocalSettings>(readInitialLocalSettings)
   // Credentials are persisted solely inside IndexedDB (never written to localStorage)
-  const [syncCreds, setSyncCreds] = useState<SyncCredentials>({
+  const [syncCreds, setSyncCredsState] = useState<SyncCredentials>({
     githubToken: '',
     syncPassphrase: '',
   })
 
   const settingsRef = useRef(settings)
-  settingsRef.current = settings
   const syncCredsRef = useRef(syncCreds)
-  syncCredsRef.current = syncCreds
+  const persistenceQueueRef = useRef<Promise<void>>(Promise.resolve())
+
+  const enqueuePersistence = useCallback(<T>(task: () => Promise<T>): Promise<T> => {
+    const result = persistenceQueueRef.current.catch(() => undefined).then(task)
+    persistenceQueueRef.current = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
+  }, [])
+
+  const adoptSettings = useCallback((next: LocalSettings) => {
+    settingsRef.current = next
+    setSettingsState(next)
+  }, [])
+
+  const adoptSyncCreds = useCallback((next: SyncCredentials) => {
+    syncCredsRef.current = next
+    setSyncCredsState(next)
+  }, [])
 
   const persistSettingsWithSnapshot = useCallback(
     async (
       updater: LocalSettings | ((prev: LocalSettings) => LocalSettings),
     ): Promise<{ ok: boolean; prev: LocalSettings; next: LocalSettings }> => {
-      const prev = settingsRef.current
-      if (!hydratedRef.current) return { ok: false, prev, next: prev }
-      const rawNext = typeof updater === 'function' ? updater(prev) : updater
-      const next = sanitizeSettingsForStorage(rawNext)
-      settingsRef.current = next
-      setSettings(next)
-      try {
-        await saveSettings(next)
-        return { ok: true, prev, next }
-      } catch (err) {
-        settingsRef.current = prev
-        setSettings(prev)
-        notify(err instanceof Error ? err.message : '本地设置保存失败', 'error')
-        return { ok: false, prev, next: prev }
-      }
+      return enqueuePersistence(async () => {
+        const prev = settingsRef.current
+        if (!hydratedRef.current) return { ok: false, prev, next: prev }
+        const rawNext = typeof updater === 'function' ? updater(prev) : updater
+        const next = sanitizeSettingsForStorage(rawNext)
+        adoptSettings(next)
+        try {
+          await saveSettings(next)
+          return { ok: true, prev, next }
+        } catch (err) {
+          adoptSettings(prev)
+          notify(err instanceof Error ? err.message : '本地设置保存失败', 'error')
+          return { ok: false, prev, next: prev }
+        }
+      })
     },
-    [hydratedRef, notify],
+    [adoptSettings, enqueuePersistence, hydratedRef, notify],
   )
 
   const persistSettingsOnly = useCallback(
@@ -93,67 +112,74 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
 
   const updateSyncConfigBundle = useCallback(
     async (nextSettings: LocalSettings, nextCreds: SyncCredentials): Promise<boolean> => {
-      const prevSettings = settingsRef.current
-      const prevCreds = syncCredsRef.current
-      const cleanSettings = sanitizeSettingsForStorage(nextSettings)
-      const cleanCreds: SyncCredentials = {
-        githubToken: nextCreds.githubToken.trim(),
-        syncPassphrase: nextCreds.syncPassphrase,
-      }
-      try {
-        await saveSettings(cleanSettings)
-        await saveSyncCredentials(cleanCreds)
-      } catch (err) {
-        await Promise.allSettled([saveSettings(prevSettings), saveSyncCredentials(prevCreds)])
-        settingsRef.current = prevSettings
-        syncCredsRef.current = prevCreds
-        setSettings(prevSettings)
-        setSyncCreds(prevCreds)
+      return enqueuePersistence(async () => {
+        const prevSettings = settingsRef.current
+        const prevCreds = syncCredsRef.current
+        // Only take the sync-target fields from the form snapshot so stale form props
+        // cannot overwrite a newer theme, font or other preference update.
+        const cleanSettings = sanitizeSettingsForStorage({
+          ...prevSettings,
+          githubOwner: nextSettings.githubOwner,
+          githubRepo: nextSettings.githubRepo,
+          githubBranch: nextSettings.githubBranch,
+          githubPath: nextSettings.githubPath,
+          autoSyncOnSubmit: nextSettings.autoSyncOnSubmit,
+        })
+        const cleanCreds: SyncCredentials = {
+          githubToken: nextCreds.githubToken.trim(),
+          syncPassphrase: nextCreds.syncPassphrase,
+        }
+        adoptSettings(cleanSettings)
+        adoptSyncCreds(cleanCreds)
+        try {
+          await saveSettingsWithCredentials(cleanSettings, cleanCreds)
+        } catch (err) {
+          adoptSettings(prevSettings)
+          adoptSyncCreds(prevCreds)
+          notify(
+            err instanceof Error
+              ? `同步配置保存失败，原有配置保持不变：${err.message}`
+              : '同步配置保存失败，原有配置保持不变',
+            'error',
+          )
+          return false
+        }
         onSyncConfigChangedRef.current(true)
-        notify(
-          err instanceof Error
-            ? `同步配置保存失败，已回滚原有配置：${err.message}`
-            : '同步配置保存失败，已回滚原有配置',
-          'error',
-        )
-        return false
-      }
-      settingsRef.current = cleanSettings
-      syncCredsRef.current = cleanCreds
-      setSettings(cleanSettings)
-      setSyncCreds(cleanCreds)
-      onSyncConfigChangedRef.current(true)
-      return true
+        return true
+      })
     },
-    [notify, onSyncConfigChangedRef],
+    [adoptSettings, adoptSyncCreds, enqueuePersistence, notify, onSyncConfigChangedRef],
   )
 
   const updateSyncCreds = useCallback(
     async (next: SyncCredentials): Promise<boolean> => {
-      const clean: SyncCredentials = {
-        githubToken: next.githubToken.trim(),
-        syncPassphrase: next.syncPassphrase,
-      }
-      try {
-        await saveSyncCredentials(clean)
-        syncCredsRef.current = clean
-        setSyncCreds(clean)
-        onSyncConfigChangedRef.current(true)
-        return true
-      } catch (err) {
-        notify(err instanceof Error ? err.message : '同步密钥保存失败', 'error')
-        return false
-      }
+      return enqueuePersistence(async () => {
+        const prev = syncCredsRef.current
+        const clean: SyncCredentials = {
+          githubToken: next.githubToken.trim(),
+          syncPassphrase: next.syncPassphrase,
+        }
+        adoptSyncCreds(clean)
+        try {
+          await saveSyncCredentials(clean)
+          onSyncConfigChangedRef.current(true)
+          return true
+        } catch (err) {
+          adoptSyncCreds(prev)
+          notify(err instanceof Error ? err.message : '同步密钥保存失败', 'error')
+          return false
+        }
+      })
     },
-    [notify, onSyncConfigChangedRef],
+    [adoptSyncCreds, enqueuePersistence, notify, onSyncConfigChangedRef],
   )
 
   return {
     settings,
-    setSettings,
+    setSettings: adoptSettings,
     settingsRef,
     syncCreds,
-    setSyncCreds,
+    setSyncCreds: adoptSyncCreds,
     syncCredsRef,
     persistSettingsOnly,
     commitSettings,

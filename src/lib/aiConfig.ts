@@ -189,11 +189,24 @@ export function isAllowedAiBaseUrl(raw: unknown): boolean {
   return AI_ALLOWED_ORIGINS.includes(new URL(normalized).origin)
 }
 
+/**
+ * Binds a configured endpoint to the selected provider's official origin so a
+ * retained API key can never be re-routed to another allowlisted vendor merely
+ * by editing the Base URL text field.
+ */
+export function isAiBaseUrlAllowedForProvider(providerId: AiProviderId, raw: unknown): boolean {
+  const normalized = normalizeAiBaseUrl(raw)
+  if (!normalized) return false
+  const preset = getAiProviderPreset(providerId)
+  return new URL(normalized).origin === new URL(preset.baseUrl).origin
+}
+
 export function sanitizeAiConfig(raw: unknown): AiConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
   const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
-  let baseUrl = normalizedUrl && isAllowedAiBaseUrl(normalizedUrl) ? normalizedUrl : preset.baseUrl
+  let baseUrl =
+    normalizedUrl && isAiBaseUrlAllowedForProvider(preset.id, normalizedUrl) ? normalizedUrl : preset.baseUrl
   let model = typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : preset.defaultModel
   if (preset.id === 'deepseek') {
     if (baseUrl === LEGACY_DEEPSEEK_BASE_URL) baseUrl = preset.baseUrl
@@ -242,6 +255,12 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
   if (!isAllowedAiBaseUrl(normalizedUrl)) {
     return { ok: false, error: '接口地址域名不在受支持渠道列表内，请选择内置渠道或使用其官方域名' }
   }
+  if (!isAiBaseUrlAllowedForProvider(preset.id, normalizedUrl)) {
+    return {
+      ok: false,
+      error: `接口地址必须属于当前所选渠道「${preset.label}」的官方域名；如需切换厂商，请先更改模型渠道`,
+    }
+  }
 
   return {
     ok: true,
@@ -257,7 +276,12 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
 }
 
 export function isAiConfigReady(config: AiConfig): boolean {
-  return Boolean(config.apiKey.trim() && config.model.trim() && isAllowedAiBaseUrl(config.baseUrl))
+  return Boolean(
+    config.apiKey.trim() &&
+    config.model.trim() &&
+    isAllowedAiBaseUrl(config.baseUrl) &&
+    isAiBaseUrlAllowedForProvider(config.provider, config.baseUrl),
+  )
 }
 
 export async function loadAiConfig(): Promise<AiConfig> {

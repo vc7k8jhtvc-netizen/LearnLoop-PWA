@@ -303,6 +303,18 @@ export function runSyncManifest(options = {}) {
     throw new Error(`发现 manifest.json 同步漂移:\n- ${driftIssues.join('\n- ')}`)
   }
 
+  const qualityGateIssues = summaries.flatMap((item) => {
+    const issues = []
+    if (item.fullwidthTruncatedCount > 0) issues.push(`${item.code}: 中文全角截断 ${item.fullwidthTruncatedCount} 题`)
+    if (item.placeholderExplanationCount > 0) {
+      issues.push(`${item.code}: 占位解析 ${item.placeholderExplanationCount} 题`)
+    }
+    return issues
+  })
+  if (qualityGateIssues.length > 0) {
+    throw new Error(`题库质量门禁失败（孤立考点仅告警，截断与占位解析必须修复）:\n- ${qualityGateIssues.join('\n- ')}`)
+  }
+
   let manifestUpdated = false
   if (write) {
     const nextManifest = {

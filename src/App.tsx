@@ -1,13 +1,6 @@
 import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type {
-  CanonicalQuestionStat,
-  KnowledgePoint,
-  PracticeMode,
-  ResolvedTheme,
-  SubjectPack,
-  SyncableProgress,
-} from './types'
+import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme, SyncableProgress } from './types'
 import type { ClearProgressOptions } from './lib/merge/clearRecords'
 import { createEmptyProgress } from './lib/progressSanitize'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
@@ -17,14 +10,13 @@ import { useCloudSync } from './hooks/useCloudSync'
 import { useHomeRunActions } from './hooks/progress/useHomeRunActions'
 import { useStarActions } from './hooks/progress/useStarActions'
 import { useProgressPersistence } from './hooks/useProgressPersistence'
-import { useReviewRefreshSchedule } from './hooks/useReviewRefreshClock'
 import { useSubjectPacks } from './hooks/useSubjectPacks'
-import { buildSubjectStats, findNextConsolidationDueAt } from './lib/stats'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
 import type { LectureOpenRequest } from './components/LectureDrawer'
 import { AppToast, PlaintextMigrationDialog, usePlaintextMigrationDialog, useToast } from './components/app/AppOverlays'
 import { useAppHydration } from './components/app/useAppHydration'
+import { useAppSubjectStats } from './components/app/useAppSubjectStats'
 import { useSettingsSyncConfig } from './components/app/useSettingsSyncConfig'
 import { useSwLifecycle } from './components/app/useSwLifecycle'
 import { RefreshIcon } from './components/Icons'
@@ -320,59 +312,11 @@ export function App() {
     [commitProgress, isOnline, notify, registerPendingCloudClear, runSync, settingsRef, syncConnected],
   )
 
-  const [statsRefreshTick, setStatsRefreshTick] = useState(0)
-  const refreshStatsNow = useCallback(() => setStatsRefreshTick((t) => t + 1), [])
-  const statsNowRef = useRef<{ settledRuns: SyncableProgress['settledRuns']; tick: number; nowMs: number }>({
-    settledRuns: progress.settledRuns,
-    tick: statsRefreshTick,
-    nowMs: Date.now(),
+  const { statsBySubject } = useAppSubjectStats({
+    progress,
+    progressRef,
+    packs,
   })
-  if (statsNowRef.current.settledRuns !== progress.settledRuns || statsNowRef.current.tick !== statsRefreshTick) {
-    statsNowRef.current = {
-      settledRuns: progress.settledRuns,
-      tick: statsRefreshTick,
-      nowMs: Date.now(),
-    }
-  }
-  const statsNowMs = statsNowRef.current.nowMs
-  const statsCacheRef = useRef<{
-    settledRuns: SyncableProgress['settledRuns']
-    nowMs: number
-    bySubject: Record<string, { pack: SubjectPack; stats: Map<number, CanonicalQuestionStat> }>
-  }>({ settledRuns: progress.settledRuns, nowMs: statsNowMs, bySubject: {} })
-
-  const statsBySubject = useMemo(() => {
-    const cache = statsCacheRef.current
-    const canReuse = cache.settledRuns === progress.settledRuns && cache.nowMs === statsNowMs
-    const nextCache: Record<string, { pack: SubjectPack; stats: Map<number, CanonicalQuestionStat> }> = {}
-    const result: Record<string, Map<number, CanonicalQuestionStat>> = {}
-    const settledSnapshot = { ...progressRef.current, settledRuns: progress.settledRuns }
-    for (const [code, pack] of Object.entries(packs)) {
-      const cached = canReuse ? cache.bySubject[code] : undefined
-      if (cached && cached.pack === pack) {
-        result[code] = cached.stats
-        nextCache[code] = cached
-      } else {
-        const computed = buildSubjectStats(pack, settledSnapshot, statsNowMs)
-        result[code] = computed
-        nextCache[code] = { pack, stats: computed }
-      }
-    }
-    statsCacheRef.current = { settledRuns: progress.settledRuns, nowMs: statsNowMs, bySubject: nextCache }
-    return result
-  }, [packs, progress.settledRuns, statsNowMs])
-
-  const nextConsolidationDueAt = useMemo(() => {
-    let earliest: number | null = null
-    for (const subjectStats of Object.values(statsBySubject)) {
-      const candidate = findNextConsolidationDueAt(subjectStats, statsNowMs)
-      if (candidate !== null && (earliest === null || candidate < earliest)) {
-        earliest = candidate
-      }
-    }
-    return earliest
-  }, [statsBySubject, statsNowMs])
-  useReviewRefreshSchedule(nextConsolidationDueAt, statsNowMs, refreshStatsNow)
 
   const currentPack = packs[currentSubjectCode] ?? null
   const currentStats = statsBySubject[currentSubjectCode] ?? EMPTY_STATS

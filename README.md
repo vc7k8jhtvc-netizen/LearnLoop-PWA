@@ -18,7 +18,7 @@
   - **知识点级自适应与结构化错因复盘**：按知识点而非单题计算 1/3/7/14/30 天复习节奏，使用跨天不同题验证、同题冷却与薄弱/到期优先配额（按 6:4 分配，仅从待修复/到期的已学考点取题，不掺入未练考点）；交卷后保留首次提交笔记只读，可追加复盘补记和 7 类结构化错因标注，支持在错题本按错因筛选重练，并随笔记手册导出。
   - **轻量单题巩固与诊断看板**：保留「错题即需复练、答对转入单题巩固、2 次连续答对标记单题掌握、到期提醒」的历史视图，并另用知识点自适应处理跨题验证；讲义支持 5 维排序；记录页内嵌纯 SVG 得分率走势图、单/多选拆解条、**教材分篇掌握度与一键重练**、错因画像分布及 TOP 10 薄弱考点一键重练与看讲义。
   - **真题/讲义三科联查与 Markdown 手册导出**：全库检索支持切换「真题题库 / 2026 讲义（含「仅规范表格」筛选）」与单科 / 三科按需联查（实务+综合+案例），长列表分段展开；支持离线导出按科目与讲义分组且完成安全消毒的 Markdown 复习手册 / 笔记手册（`.md`）。
-- **可选 AI 站内直连（BYOK）**：在设置页配置 OpenAI 兼容模型渠道（DeepSeek / 通义千问 / Kimi / 智谱 / 硅基流动 / OpenAI / OpenRouter）的模型与 API Key 后，可在结算解析面板直接进行「单题讲解」「错因归纳」，并在 AI 评分弹窗中用「AI 自动批改」直连模型生成可回填 JSON；AI 回复以安全 Markdown 排版展示。DeepSeek 的讲解、错因归纳与多轮追问会声明服务端 `deepseek_web_search` 工具，由模型自主决定是否联网检索（不强制每次搜索）；触发检索时会在回复下方展示经安全校验的参考来源，追问原样回传搜索工具状态以延续上下文。其他渠道与 AI 自动批改不启用联网搜索。Key 仅存本机 IndexedDB `ai-config-v1`，不写入 `localStorage`、备份或云同步，CSP 仅放行内置渠道官方域名（DeepSeek 搜索由服务端执行，不新增浏览器直连域名）。未配置或无网络时仍可手动粘贴外部 AI 返回的评分 JSON 完成回填。
+- **可选 AI 站内直连（BYOK）**：在设置页配置 OpenAI 兼容模型渠道（DeepSeek / 通义千问 / Kimi / 智谱 / 硅基流动 / OpenAI / OpenRouter）的模型与 API Key 后，可在结算解析面板直接进行「单题讲解」「错因归纳」，并在 AI 评分弹窗中用「AI 自动批改」直连模型生成可回填 JSON；AI 回复以安全 Markdown 排版展示。DeepSeek 的讲解、错因归纳与多轮追问会声明服务端 `deepseek_web_search` 工具，由模型自主决定是否联网检索（不强制每次搜索）；触发检索时会在回复下方展示经安全校验的参考来源，追问原样回传搜索工具状态以延续上下文。其他渠道与 AI 自动批改不启用联网搜索。Key 仅存本机 IndexedDB `ai-config-v1`，不写入 `localStorage`、备份或云同步，CSP 仅放行内置渠道官方域名，且 Base URL 的 origin 必须与当前所选渠道一致，不能通过改地址将 Key 发往另一家受支持厂商（DeepSeek 搜索由服务端执行，不新增浏览器直连域名）。未配置或无网络时仍可手动粘贴外部 AI 返回的评分 JSON 完成回填。
 - **端到端加密多端同步与安全隔离**：
   - 进度、收藏与笔记在上传前通过 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM** 客户端加密，再写入 GitHub `sync` 分支（或自定义私有仓库）；较大载荷自动启用 `v2` Gzip 压缩，且默认拒绝未加密远端数据的自动合并。
   - GitHub PAT 与加密口令**仅保存于本机 IndexedDB**，不写入 `localStorage`，也不会随备份导出；但 IndexedDB 不是硬件安全区，同源脚本、恶意扩展或本机 Profile 泄露仍可能读取凭证。页面启用严格 CSP 与 `no-referrer` 策略，同时支持本地 JSON 备份的导入导出。详见 [安全模型与已知边界](docs/SECURITY.md)。
@@ -52,9 +52,10 @@ npm run test:coverage
 npm audit --omit=dev
 npm run data:check
 npm run perf:check
+npm run scripts:check
 ```
 
-修改 `public/data/*.json` 后运行 `npm run data:sync`，并复核生成的 `manifest.json` 数量、年份与 SHA-256。Chromium 与 WebKit + axe-core 的全量 E2E 回归（按领域拆分为 `e2e/*.spec.ts`）默认由 GitHub Actions CI 并行矩阵执行；仅在 CI 失败排查或明确需要时，本地定向运行 `npm run test:e2e -- <用例文件>` 或 `npm run test:e2e:webkit`。
+修改 `public/data/*.json` 后运行 `npm run data:sync`，并复核生成的 `manifest.json` 数量、年份与 SHA-256；占位解析与全角截断会直接阻断校验。重新抽取 PDF 题库/讲义前，请按 `scripts/requirements.txt` 固定 `pdfplumber` 版本。Chromium 与 WebKit + axe-core 的全量 E2E 回归（按领域拆分为 `e2e/*.spec.ts`）默认由 GitHub Actions CI 并行矩阵执行；仅在 CI 失败排查或明确需要时，本地定向运行 `npm run test:e2e -- <用例文件>` 或 `npm run test:e2e:webkit`。
 
 ## 文档
 
