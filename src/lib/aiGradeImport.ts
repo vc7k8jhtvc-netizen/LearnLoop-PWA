@@ -27,6 +27,14 @@ export interface AiGradeParseResult {
   warnings: string[]
 }
 
+export function findMissingAiGradeQuestionIds(
+  expectedQuestionIds: readonly number[],
+  returnedItems: readonly Pick<ParsedAiGradeItem, 'questionId'>[],
+): number[] {
+  const returnedQuestionIds = new Set(returnedItems.map((item) => item.questionId))
+  return Array.from(new Set(expectedQuestionIds)).filter((questionId) => !returnedQuestionIds.has(questionId))
+}
+
 function isPlainRecord(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val)
 }

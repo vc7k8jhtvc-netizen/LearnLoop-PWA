@@ -16,7 +16,7 @@
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、530 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、533 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-18 16:38（UTC+8） · 修复 AI 渠道 Key 串用与 DeepSeek 批量批改截断
+
+- **渠道凭证隔离**：切换模型渠道时立即清空编辑态 API Key，要求填写对应渠道的 Key 后才能测试或保存，避免将旧渠道 Key 发往新渠道。
+- **DeepSeek 批量批改**：按目标题数设置 2,048–32,768 token 输出预算，采用低推理强度与 JSON 输出模式；自动回填前校验本轮题目完整覆盖、回执绑定和正常结束状态，缺题或截断时阻止确认，编辑 JSON 后仍可手动回填。
+- **回归验证**：新增 Key 切换隔离、动态输出预算、缺题检测与 token 截断测试；`npm test`（47 文件 / 533 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
 
 ### 2026-12-18 14:30（UTC+8） · 删除全部 AI 复盘复制文本入口
 
@@ -127,13 +133,6 @@
 - **出题策略、判分与自适应调度**：仿真模考默认强制 `exam` 模式，[scoring.ts](../src/lib/scoring.ts) 补齐低分多选保护及主观题 `>=60%` 达标语义（`resolveEffectiveSubjectiveOutcome`，保持存档 schema 不变），[WrongBankTab.tsx](../src/components/home/WrongBankTab.tsx) 简答题欠分改标「待提分」，[adaptive.ts](../src/lib/adaptive.ts) 修正无近期失误时的少选回退 off-by-1。
 - **样式级联与题库勘误**：重排 `practice`/`table-drill`/`responsive`/`home` 媒体查询至 `767px -> 440px` 顺序、使用 `:where()` 与复合选择器降低权重，补齐 `prefers-contrast: more`、`drawerBackdrop`/`lightbox` 回退、`history.css` 打印去 `!important` 及 `AiGradeImportModal` 样式导入；修正实务 Q903077 `Br级→B1级` 与讲义 `粉尘尘→粉尘` 错字并同步 `manifest.json`。
 - **验证**：新增 7 组单元测试与样式结构守护；`format:check`、`lint`、`typecheck`、`data:check`、`npm test`（43 文件 / 464 用例）与 `build`（首屏 gzip `83.7 KiB`、离线负载 `6.25 MiB`）全绿。
-
-### 2026-12-13 10:08（UTC+8） · 全站性能优化：SW 省流量门控、热路径减负与首屏/离线包瘦身
-
-- **离线门控与零拷贝优化**：新增 [networkPolicy.ts](../src/lib/networkPolicy.ts) 统一省流量/蜂窝/移动无连接信息门控，[sw.js](../public/sw.js) 与 [useSubjectPacks.ts](../src/hooks/useSubjectPacks.ts) 延迟非关键预缓存并在设置页提供手动缓存入口；[vite.config.ts](../vite.config.ts) 构建期清空讲义结构化表格冗余 `blk.text`（JSON 数据包 `4.80 → 4.33 MiB`），[sw.js](../public/sw.js) 与 [packCache.ts](../src/lib/packCache.ts) 为纯 LF 与 SHA 校验补齐零拷贝快路径。
-- **交互与渲染热路径**：新增 [useDebouncedTextAnswer.ts](../src/hooks/useDebouncedTextAnswer.ts) 为主观题作答提供 350ms 防抖与切题/切后台刷盘；[storageWriteQueue.ts](../src/lib/storageWriteQueue.ts) 增加内存镜像缓存避免重复反序列化；[MistakeAnnotationPanel.tsx](../src/components/practice/MistakeAnnotationPanel.tsx) 仅在失焦/保存时回写 trim 以防光标跳动；[PracticeContext.tsx](../src/components/practice/PracticeContext.tsx) 拆分笔记上下文并记忆化头部/题卡；[App.tsx](../src/App.tsx)、[useHomeDashboard.ts](../src/components/home/useHomeDashboard.ts)、[adaptive.ts](../src/lib/adaptive.ts) 与 [crdtRuns.ts](../src/lib/merge/crdtRuns.ts) 消除二次渲染及重复计算。
-- **首屏拆包与复用收口**：拆出 [syncCredentials.ts](../src/lib/syncCredentials.ts)、[runEligibility.ts](../src/lib/runEligibility.ts)、[abandonRun.ts](../src/lib/merge/abandonRun.ts)、[storageRecovery.ts](../src/lib/storageRecovery.ts) 与 [shell-overlays.css](../src/styles/shell-overlays.css)，并按视图懒加载样式表，使首屏 gzip 由 `89.8 KiB` 降至 `83.5 KiB`（离线缓存 `6.71 → 6.25 MiB`）；统一复用 [dateTime.ts](../src/lib/dateTime.ts) 与 `loadVerifiedJsonPack`。
-- **验证**：补充 [sw.test.ts](../src/__tests__/sw.test.ts)、[swRegister.test.ts](../src/__tests__/swRegister.test.ts)、[appHooks.test.ts](../src/__tests__/appHooks.test.ts)、[packLoader.test.ts](../src/__tests__/packLoader.test.ts)、[merge.test.ts](../src/__tests__/merge.test.ts) 与 [uiComponents.test.ts](../src/__tests__/uiComponents.test.ts) 回归测试；`format:check`、`lint`、`typecheck`、`test:coverage`（43 文件 / 457 用例，`85.27% / 74.89% / 89.11% / 88.72%`）与 `build`（`data:check` + `perf:check`）全绿。
 
 ## 已知边界与后续待办
 

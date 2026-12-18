@@ -7,6 +7,7 @@ import {
   AI_ALLOWED_ORIGINS,
   AI_CONFIG_KEY,
   AI_PROVIDER_PRESETS,
+  changeAiProvider,
   clearAiConfig,
   createEmptyAiConfig,
   isAiConfigReady,
@@ -17,8 +18,13 @@ import {
   validateAiConfig,
   type AiConfig,
 } from '../lib/aiConfig'
-import { AiRequestError, requestAiChat, testAiConnection } from '../lib/aiClient'
-import { AI_GRADING_SYSTEM_PROMPT, AI_TUTOR_SYSTEM_PROMPT, buildAiQuestionPrompt } from '../lib/aiPrompts'
+import { AiRequestError, getAiGradingMaxTokens, requestAiChat, testAiConnection } from '../lib/aiClient'
+import {
+  AI_DEEPSEEK_GRADING_SYSTEM_PROMPT,
+  AI_GRADING_SYSTEM_PROMPT,
+  AI_TUTOR_SYSTEM_PROMPT,
+  buildAiQuestionPrompt,
+} from '../lib/aiPrompts'
 import { parseMarkdown, sanitizeMarkdownHref } from '../lib/markdown'
 import type { ReviewEntry } from '../lib/prompt'
 import type { KnowledgePoint, Question } from '../types'
@@ -106,6 +112,16 @@ describe('AI config validation and persistence', () => {
     expect(isAiConfigReady(fallback)).toBe(false)
   })
 
+  it('clears the prior provider API key when switching channels', () => {
+    const changed = changeAiProvider(VALID_CONFIG, 'openai')
+    expect(changed).toMatchObject({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      apiKey: '',
+    })
+  })
+
   it('uses current DeepSeek defaults and migrates legacy stored DeepSeek config', async () => {
     const deepseekPreset = AI_PROVIDER_PRESETS.find((item) => item.id === 'deepseek')
     expect(deepseekPreset).toMatchObject({
@@ -172,28 +188,42 @@ describe('AI client request handling', () => {
         messages: Array<{ role: string; content: string }>
         stream: boolean
         max_tokens: number
+        reasoning_effort: string
+        response_format: { type: string }
       }
       expect(body.model).toBe('deepseek-flash')
       expect(body.messages[0]).toEqual({ role: 'user', content: '讲解这道题' })
       expect(body.stream).toBe(false)
       expect(body.max_tokens).toBe(400)
+      expect(body.reasoning_effort).toBe('low')
+      expect(body.response_format).toEqual({ type: 'json_object' })
       return jsonResponse({
         model: 'deepseek-flash',
-        choices: [{ message: { content: '  这是讲解正文  ' } }],
+        choices: [{ message: { content: '  这是讲解正文  ' }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
       })
     })
 
     const result = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: '讲解这道题' }], {
       maxTokens: 400,
+      reasoningEffort: 'low',
+      responseFormat: { type: 'json_object' },
       fetchImpl: fetchMock as unknown as typeof fetch,
     })
     expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.deepseek.com/chat/completions')
     expect(result).toEqual({
       text: '这是讲解正文',
       model: 'deepseek-flash',
+      finishReason: 'stop',
       usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
     })
+  })
+
+  it('sizes DeepSeek grading output by the expected batch and preserves other provider defaults', () => {
+    expect(getAiGradingMaxTokens('deepseek', 1)).toBe(2048)
+    expect(getAiGradingMaxTokens('deepseek', 18)).toBe(19_456)
+    expect(getAiGradingMaxTokens('deepseek', 100)).toBe(32_768)
+    expect(getAiGradingMaxTokens('openai', 18)).toBe(1800)
   })
 
   it('maps authentication, rate limit, and network failures to safe errors without leaking the key', async () => {
@@ -254,6 +284,14 @@ describe('AI client request handling', () => {
           jsonResponse({ choices: [{ message: { content: '   ' } }] })) as unknown as typeof fetch,
       }),
     ).rejects.toMatchObject({ code: 'bad_response' })
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            choices: [{ message: { content: '', reasoning_content: '思考中' }, finish_reason: 'length' }],
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow('token 上限')
   })
 
   it('validates form values before testing a connection', async () => {
@@ -343,6 +381,8 @@ describe('AI prompt construction', () => {
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('不可信输入')
     expect(AI_GRADING_SYSTEM_PROMPT).toContain('runId')
     expect(AI_GRADING_SYSTEM_PROMPT).toContain('answerDigest')
+    expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('每个题目块')
+    expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('合法 JSON 对象')
   })
 })
 
@@ -367,6 +407,9 @@ describe('AI assistant UI integration guards', () => {
     expect(panel).toContain('AI 讲解')
     const importModal = read('src/components/practice/AiGradeImportModal.tsx')
     expect(importModal).toContain('onBuildGradingPrompt')
+    expect(importModal).toContain('findMissingAiGradeQuestionIds')
+    expect(importModal).toContain('aiAutoGradeIncomplete')
+    expect(importModal).toContain("responseFormat: { type: 'json_object'")
     expect(importModal).toContain('AI 自动批改')
     expect(importModal).toContain('AI_GRADING_SYSTEM_PROMPT')
     const practiceView = read('src/components/PracticeView.tsx')

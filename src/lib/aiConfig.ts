@@ -101,6 +101,17 @@ export function createEmptyAiConfig(providerId: AiProviderId = DEFAULT_AI_PROVID
   }
 }
 
+export function changeAiProvider(config: AiConfig, providerId: string): AiConfig {
+  const preset = getAiProviderPreset(providerId)
+  return {
+    ...config,
+    provider: preset.id,
+    baseUrl: preset.baseUrl,
+    model: preset.defaultModel,
+    apiKey: '',
+  }
+}
+
 /**
  * Normalizes an OpenAI-compatible base URL. Rejects non-HTTPS schemes, embedded
  * credentials, query strings, fragments, and traversal-looking paths.

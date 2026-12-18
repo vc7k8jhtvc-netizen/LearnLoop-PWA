@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   AI_PROVIDER_PRESETS,
+  changeAiProvider,
   clearAiConfig,
   createEmptyAiConfig,
   getAiProviderPreset,
@@ -9,7 +10,6 @@ import {
   saveAiConfig,
   validateAiConfig,
   type AiConfig,
-  type AiProviderId,
 } from '../../lib/aiConfig'
 import { testAiConnection } from '../../lib/aiClient'
 import { ActionDialog } from '../ActionDialog'
@@ -57,13 +57,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   }
 
   function handleProviderChange(nextId: string) {
-    const nextPreset = getAiProviderPreset(nextId)
-    setForm((prev) => ({
-      ...prev,
-      provider: nextPreset.id as AiProviderId,
-      baseUrl: nextPreset.baseUrl,
-      model: nextPreset.defaultModel,
-    }))
+    setForm((prev) => changeAiProvider(prev, nextId))
   }
 
   async function handleSave() {

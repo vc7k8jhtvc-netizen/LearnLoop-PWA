@@ -20,6 +20,7 @@ import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
 import { usePracticeSessionActions } from '../hooks/progress/usePracticeSessionActions'
 import type { ProgressSaveState } from '../hooks/useProgressPersistence'
 import type { StartRunOptions } from '../hooks/useProgressActions'
+import type { AiProviderId } from '../lib/aiConfig'
 import type { LectureOpenRequest } from './LectureDrawer'
 import {
   PracticeNoteProvider,
@@ -615,7 +616,9 @@ export function PracticeView({
     },
   })
 
-  async function buildGradingPrompt(): Promise<string> {
+  async function buildGradingPrompt(
+    provider: AiProviderId,
+  ): Promise<{ prompt: string; expectedQuestionIds: number[] }> {
     if (!currentQuestion) throw new Error('当前没有可提交判分的主观题')
     flushNote()
     const flushedAnnotation = flushMistakeAnnotation(`${run.id}:${currentQuestion.id}`)
@@ -639,6 +642,7 @@ export function PracticeView({
       kpById,
       caseMaterials: pack.caseMaterials,
       runId: run.id,
+      directJson: provider === 'deepseek',
       currentQuestion,
       currentIndex,
       isSettled,
@@ -657,7 +661,7 @@ export function PracticeView({
       qById,
     })
     if (!built) throw new Error('当前没有可提交判分的主观题')
-    return built.prompt
+    return { prompt: built.prompt, expectedQuestionIds: built.expectedQuestionIds }
   }
 
   async function buildSingleAiPrompt(mode: AiAssistantMode): Promise<string> {

@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { computeAnswerDigest, type AiGradeBinding } from '../../lib/aiGradeBinding'
-import { buildAiGradingSchemaSnippet, parseAiGradePayload, type ParsedAiGradeItem } from '../../lib/aiGradeImport'
-import { AiRequestError, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
-import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
-import { AI_GRADING_SYSTEM_PROMPT } from '../../lib/aiPrompts'
+import {
+  buildAiGradingSchemaSnippet,
+  findMissingAiGradeQuestionIds,
+  parseAiGradePayload,
+  type ParsedAiGradeItem,
+} from '../../lib/aiGradeImport'
+import { AiRequestError, getAiGradingMaxTokens, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
+import { getAiProviderPreset, isAiConfigReady, loadAiConfig, type AiProviderId } from '../../lib/aiConfig'
+import { AI_DEEPSEEK_GRADING_SYSTEM_PROMPT, AI_GRADING_SYSTEM_PROMPT } from '../../lib/aiPrompts'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
@@ -19,7 +24,7 @@ interface AiGradeImportModalProps {
   triggerEl: HTMLElement | null
   onClose: () => void
   onApply: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
-  onBuildGradingPrompt?: () => Promise<string>
+  onBuildGradingPrompt?: (provider: AiProviderId) => Promise<{ prompt: string; expectedQuestionIds: number[] }>
   onOpenSettings?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -49,6 +54,7 @@ export function AiGradeImportModal({
   const [rawText, setRawText] = useState('')
   const [appendCommentToNote, setAppendCommentToNote] = useState(false)
   const [aiLoading, setAiLoading] = useState(false)
+  const [aiAutoGradeIncomplete, setAiAutoGradeIncomplete] = useState(false)
   const [aiError, setAiError] = useState<{ message: string; code?: AiRequestErrorCode } | null>(null)
   const [aiModelLabel, setAiModelLabel] = useState('')
   const dialogRef = useRef<HTMLDivElement | null>(null)
@@ -61,6 +67,7 @@ export function AiGradeImportModal({
       setRawText('')
       setAppendCommentToNote(false)
       setAiLoading(false)
+      setAiAutoGradeIncomplete(false)
       setAiError(null)
       setAiModelLabel('')
       aiSeqRef.current += 1
@@ -100,7 +107,13 @@ export function AiGradeImportModal({
 
   const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
 
-  const canConfirm = Boolean(parseResult && parseResult.errors.length === 0 && parseResult.items.length > 0)
+  const canConfirm = Boolean(
+    !aiLoading &&
+    !aiAutoGradeIncomplete &&
+    parseResult &&
+    parseResult.errors.length === 0 &&
+    parseResult.items.length > 0,
+  )
 
   async function handleAiAutoGrade() {
     if (aiLoading || !onBuildGradingPrompt) return
@@ -121,18 +134,48 @@ export function AiGradeImportModal({
         return
       }
       setAiModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
-      const prompt = await onBuildGradingPrompt()
+      const { prompt, expectedQuestionIds } = await onBuildGradingPrompt(config.provider)
       if (seq !== aiSeqRef.current || controller.signal.aborted) return
+      const isDeepSeek = config.provider === 'deepseek'
       const res = await requestAiChat(
         config,
         [
-          { role: 'system', content: AI_GRADING_SYSTEM_PROMPT },
+          {
+            role: 'system',
+            content: isDeepSeek ? AI_DEEPSEEK_GRADING_SYSTEM_PROMPT : AI_GRADING_SYSTEM_PROMPT,
+          },
           { role: 'user', content: prompt },
         ],
-        { maxTokens: 1800, temperature: 0.1, signal: controller.signal },
+        {
+          maxTokens: getAiGradingMaxTokens(config.provider, expectedQuestionIds.length),
+          ...(isDeepSeek
+            ? { reasoningEffort: 'low' as const, responseFormat: { type: 'json_object' as const } }
+            : { temperature: 0.1 }),
+          signal: controller.signal,
+        },
       )
       if (seq !== aiSeqRef.current) return
       setRawText(res.text)
+      const result = parseAiGradePayload(res.text, questions, binding)
+      const missingQuestionIds = findMissingAiGradeQuestionIds(expectedQuestionIds, result.items)
+      const incompleteFinish = isDeepSeek && Boolean(res.finishReason && res.finishReason !== 'stop')
+      const incomplete = result.errors.length > 0 || missingQuestionIds.length > 0 || incompleteFinish
+      setAiAutoGradeIncomplete(incomplete)
+      if (incomplete) {
+        const details = [
+          missingQuestionIds.length > 0
+            ? `缺少 ${missingQuestionIds.length} 道题（${missingQuestionIds.join('、')}）`
+            : '',
+          res.finishReason === 'length' ? '模型输出达到 token 上限' : '',
+          result.errors.length > 0 ? '返回内容未通过评分回执校验' : '',
+          incompleteFinish && res.finishReason !== 'length' ? '模型未正常结束响应' : '',
+        ].filter(Boolean)
+        const message = `AI 自动批改结果不完整（${details.join('；')}），已阻止一键回填。可重试，或编辑 JSON 后按预览手动确认。`
+        setAiError({ message, code: 'bad_response' })
+        onNotify('AI 自动批改结果不完整，已阻止一键回填', 'error')
+        return
+      }
+      setAiError(null)
       onNotify('AI 已返回评分结果，已自动生成解析预览，请核对后确认回填', 'success')
     } catch (err) {
       if (seq !== aiSeqRef.current) return
@@ -251,7 +294,11 @@ export function AiGradeImportModal({
               placeholder={
                 '粘贴 AI 回复全文或 JSON，例如：\n{"runId":"<本轮 runId>","grades":[{"questionId":910025,"answerDigest":"<该题 answerDigest>","rubricScores":{"r1":1,"r2":0.5},"comment":"要点1准确"}]}'
               }
-              onInput={(e) => setRawText((e.target as HTMLTextAreaElement).value)}
+              onInput={(e) => {
+                setRawText((e.target as HTMLTextAreaElement).value)
+                setAiAutoGradeIncomplete(false)
+                setAiError(null)
+              }}
             />
 
             <label className="aiImportCheckboxRow">

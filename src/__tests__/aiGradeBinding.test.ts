@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { computeAnswerDigest, matchesAiGradeBinding, type AiGradeBinding } from '../lib/aiGradeBinding'
-import { buildAiGradingSchemaSnippet, parseAiGradePayload } from '../lib/aiGradeImport'
+import { buildAiGradingSchemaSnippet, findMissingAiGradeQuestionIds, parseAiGradePayload } from '../lib/aiGradeImport'
 import { buildReviewPrompt, PROMPT_PRESETS, type ReviewEntry } from '../lib/prompt'
 import type { Question } from '../types'
 
@@ -52,6 +52,12 @@ describe('AI grading receipt binding', () => {
       false,
     )
     expect(matchesAiGradeBinding({}, 'run-1', '甲')).toBe(true)
+  })
+
+  it('identifies every expected question omitted from an automatic grade response', () => {
+    const items = [{ questionId: 910025 }]
+    expect(findMissingAiGradeQuestionIds([910025, 910026], items)).toEqual([910026])
+    expect(findMissingAiGradeQuestionIds([910025, 910026], [...items, { questionId: 910026 }])).toEqual([])
   })
 
   it('accepts a receipt bound to the current run and answer digest', () => {

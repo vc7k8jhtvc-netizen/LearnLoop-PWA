@@ -1,4 +1,4 @@
-import { isAiConfigReady, validateAiConfig, type AiConfig } from './aiConfig'
+import { isAiConfigReady, validateAiConfig, type AiConfig, type AiProviderId } from './aiConfig'
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -8,6 +8,7 @@ export interface AiChatMessage {
 export interface AiChatResult {
   text: string
   model: string
+  finishReason?: string
   usage?: {
     promptTokens?: number
     completionTokens?: number
@@ -44,6 +45,8 @@ export class AiRequestError extends Error {
 export interface AiChatOptions {
   maxTokens?: number
   temperature?: number
+  reasoningEffort?: 'low' | 'high' | 'max'
+  responseFormat?: { type: 'json_object' }
   timeoutMs?: number
   signal?: AbortSignal
   fetchImpl?: typeof fetch
@@ -51,6 +54,12 @@ export interface AiChatOptions {
 
 const DEFAULT_TIMEOUT_MS = 45_000
 const SERVER_MESSAGE_LIMIT = 180
+
+export function getAiGradingMaxTokens(provider: AiProviderId, questionCount: number): number {
+  if (provider !== 'deepseek') return 1800
+  const count = Number.isFinite(questionCount) ? Math.max(1, Math.floor(questionCount)) : 1
+  return Math.min(32_768, Math.max(2_048, 1_024 + count * 1_024))
+}
 
 function redactSecret(text: string, secret: string): string {
   if (!secret) return text
@@ -116,15 +125,18 @@ function mapHttpError(status: number, detail: string): AiRequestError {
   return new AiRequestError('http', `模型渠道返回错误${suffix}`, status)
 }
 
-function extractContent(payload: unknown): string {
-  if (!payload || typeof payload !== 'object') return ''
+function extractContent(payload: unknown): { text: string; finishReason?: string } {
+  if (!payload || typeof payload !== 'object') return { text: '' }
   const choices = (payload as { choices?: unknown }).choices
-  if (!Array.isArray(choices) || choices.length === 0) return ''
-  const first = choices[0] as { message?: { content?: unknown }; text?: unknown }
+  if (!Array.isArray(choices) || choices.length === 0) return { text: '' }
+  const first = choices[0] as { message?: { content?: unknown }; text?: unknown; finish_reason?: unknown }
   const content = first?.message?.content ?? first?.text
-  if (typeof content === 'string') return content.trim()
+  const finishReason = typeof first?.finish_reason === 'string' ? first.finish_reason : undefined
+  if (typeof content === 'string') {
+    return { text: content.trim(), ...(finishReason ? { finishReason } : {}) }
+  }
   if (Array.isArray(content)) {
-    return content
+    const text = content
       .map((part) => {
         if (typeof part === 'string') return part
         if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
@@ -134,8 +146,9 @@ function extractContent(payload: unknown): string {
       })
       .join('')
       .trim()
+    return { text, ...(finishReason ? { finishReason } : {}) }
   }
-  return ''
+  return { text: '', ...(finishReason ? { finishReason } : {}) }
 }
 
 /**
@@ -182,8 +195,10 @@ export async function requestAiChat(
       body: JSON.stringify({
         model: config.model,
         messages,
-        temperature: opts?.temperature ?? 0.2,
+        ...(opts?.temperature !== undefined || !opts?.reasoningEffort ? { temperature: opts?.temperature ?? 0.2 } : {}),
         max_tokens: opts?.maxTokens ?? 1200,
+        ...(opts?.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
+        ...(opts?.responseFormat ? { response_format: opts.responseFormat } : {}),
         stream: false,
       }),
       signal: controller.signal,
@@ -217,8 +232,14 @@ export async function requestAiChat(
     externalSignal?.removeEventListener('abort', onExternalAbort)
   }
 
-  const text = extractContent(payload)
-  if (!text) {
+  const extracted = extractContent(payload)
+  if (!extracted.text) {
+    if (extracted.finishReason === 'length') {
+      throw new AiRequestError(
+        'bad_response',
+        '模型输出达到 token 上限且未返回完整内容，请减少批改题目或提高输出上限后重试。',
+      )
+    }
     throw new AiRequestError('bad_response', '模型返回了空内容，请更换模型或稍后重试。')
   }
 
@@ -233,9 +254,10 @@ export async function requestAiChat(
       : undefined
 
   return {
-    text,
+    text: extracted.text,
     model:
       typeof (payload as { model?: unknown }).model === 'string' ? (payload as { model: string }).model : config.model,
+    ...(extracted.finishReason ? { finishReason: extracted.finishReason } : {}),
     ...(usage ? { usage } : {}),
   }
 }
