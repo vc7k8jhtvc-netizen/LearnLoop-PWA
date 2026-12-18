@@ -1,6 +1,6 @@
 # LearnLoop-PWA 开发日志
 
-记录项目基线、关键架构决策、每次迭代变更与后续待办，方便跨会话继续开发。日期与时间统一使用北京时间（UTC+8）。
+记录项目基线、关键架构决策与每次迭代变更，方便跨会话继续开发。日期与时间统一使用北京时间（UTC+8）。
 
 ---
 
@@ -13,17 +13,17 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + ESLint 10 + Vitest 4 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填 |
+| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、535 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、537 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
 
 ## 关键架构决策（后续改动请保持一致）
 
-1. **纯静态离线优先与单通道 AI 直连**：不引入独立后端服务或数据库，所有刷题、草稿、主观自评与笔记均在本地浏览器完成；AI 仅采用可选「BYOK 站内直连」（设置页配置 OpenAI 兼容渠道，调用单题讲解/错因归纳/主观题自动批改，用户主动触发才发送当前题目与笔记），不再提供 AI 复盘复制文本入口；案例主观题仍支持判分 JSON 离线回填（[aiGradeImport.ts](../src/lib/aiGradeImport.ts)），回执必须绑定本轮 `runId` 与每题 `answerDigest`，拒绝旧轮次或改作答后的旧回执。
+1. **纯静态离线优先与单通道 AI 直连**：不引入独立后端服务或数据库，所有刷题、草稿、主观自评与笔记均在本地浏览器完成；AI 仅采用可选「BYOK 站内直连」（设置页配置 OpenAI 兼容渠道，调用单题讲解/错因归纳/多轮追问/主观题自动批改，用户主动触发才发送当前题目、笔记与所需对话上下文），不再提供 AI 复盘复制文本入口；案例主观题仍支持判分 JSON 离线回填（[aiGradeImport.ts](../src/lib/aiGradeImport.ts)），回执必须绑定本轮 `runId` 与每题 `answerDigest`，拒绝旧轮次或改作答后的旧回执。
 2. **数据预扁平化、LF 归一化、按科优先加载与独立讲义包懒加载**：题库（`public/data/*.json`）与配套 2026 讲义包（`*_lectures.json`）均由 `manifest.json` 索引并以 [.gitattributes](../.gitattributes) 强制 LF 行尾；[sync-manifest.mjs](../scripts/sync-manifest.mjs) 与 [packLoader.ts](../src/lib/packLoader.ts) 联合执行 CRLF→LF 12 位 SHA-256 核验、跨科唯一性、配图路径统一严格白名单（`isSafeDataImagePath`：仅 `data/images/` 下图片扩展名）、结构化表格几何与 `linkedQuestionId`↔`lectureRef` 双向关联校验。首屏仅加载 `manifest.json` 与当前科目题库，其余科目于 SW 就绪后空闲后台预取，讲义包与图片缓存按需懒加载。
 3. **客户端端到端加密、凭证隔离与严格 CSP**：云同步通过 [crypto.ts](../src/lib/crypto.ts) 使用 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM**（`v2` 自动启用 Gzip+AAD 绑定，缺失原生流解压的老版本 Safari 由 [gunzip.ts](../src/lib/gunzip.ts) 兜底），全入口统一口令 trim + ≥8 位校验并默认拒绝远端明文合并；GitHub PAT 与同步口令仅存 IndexedDB 专属键 `sync-creds-v1`，AI 渠道配置与 API Key 仅存 `ai-config-v1`，均严禁入 `localStorage`、备份与云同步，并由 [SECURITY.md](./SECURITY.md) 明确同源脚本、恶意扩展、本机 Profile 与 GitHub Pages 无法配置 `frame-ancestors` 的残余风险；首屏脚本检测 iframe 并在应用挂载前阻断交互；重载的同步传输/调度/加密代码集中至 `src/features/cloudSync/`，仅在有效凭证或待清除操作时动态加载；[index.html](../index.html) 启用严格 CSP（外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src` 为 `'self'`、GitHub API 与内置模型渠道官方域名白名单）与 `no-referrer`。自动同步由 [useCloudSync.ts](../src/hooks/useCloudSync.ts) + [githubSync.ts](../src/lib/githubSync.ts) 协同 ETag/SHA 缓存、指数退避、24MB/16MB 载荷上限、[historyArchive.ts](../src/lib/historyArchive.ts) 归档及双端持久化 `PendingCloudClear` 驱动。清除请求保留确认时的记录 ID 与版本，旧请求按时间截止点兼容。
 4. **本地耐久存储、跨标签页同步与两步安全恢复**：[storage.ts](../src/lib/storage.ts) 读取时合并 IndexedDB 与同重置代次 `localStorage` 退出镜像（`LocalSettings` 白名单落盘至 `learnloop:prefs-v1`）；[useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 处理跨标签页采纳与退出刷盘；刷题笔记 350ms 防抖、错因补充 600ms 防抖并在切题/交卷/切后台时显式刷盘；顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 强制先导出快照（失败即中止）并二次确认后方可清空恢复。
@@ -37,6 +37,11 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-18 17:49（UTC+8） · AI 解读支持多轮追问与精简开发日志
+
+- **多轮追问**：[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 按「本题讲解 / 错因归纳」分别保留对话，展示用户追问与 AI 回复，支持 Enter 发送、Shift+Enter 换行、2,000 字上限、失败重试与重新生成；[aiPrompts.ts](../src/lib/aiPrompts.ts) 将原始题目上下文、初始讲解和全部历史追问完整传入模型。
+- **文档清理与验证**：删除开发日志尾部不再维护的边界与待办清单并按 15 条上限滚动归档；新增多轮消息构建与组件交互回归，`npm test`（47 文件 / 537 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
 
 ### 2026-12-18 17:14（UTC+8） · DeepSeek 思考深度与模型温度设置
 
@@ -125,20 +130,3 @@
 - **Node 24 CI、ESLint 收口与脚本校验**：[deploy.yml](../.github/workflows/deploy.yml) 与 [auto-version.yml](../.github/workflows/auto-version.yml) 将 7 项 GitHub Actions 全部升级并固定为 Node 24 兼容 40 位 SHA；[eslint.config.js](../eslint.config.js) 将 `no-undef: 'off'` 收窄至 TypeScript 文件并为 `theme-init.js`/`scripts/*.mjs` 补齐显式全局；[packValidator.mjs](../scripts/lib/packValidator.mjs)、[sync-manifest.mjs](../scripts/sync-manifest.mjs)、[check-performance-budget.mjs](../scripts/check-performance-budget.mjs) 与 [bump-version.mjs](../scripts/bump-version.mjs) 补齐简答要点分值和、正整数 ID、重复科目/讲义节号、外链过滤及 `--set` 缺参校验。
 - **文档同步与端到端守护**：更新 [README.md](../README.md) 与 [SECURITY.md](./SECURITY.md) 安全基线；补齐 [sw.test.ts](../src/__tests__/sw.test.ts)、[packLoader.test.ts](../src/__tests__/packLoader.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts) 单测，并在 [theme-a11y.spec.ts](../e2e/theme-a11y.spec.ts) 与 [practice-lecture.spec.ts](../e2e/practice-lecture.spec.ts) 新增 `440×800` 冷启、`820×1180` 平板吸顶、`prefers-contrast: more` 及「精练 15/30 题」+ 练习内讲义抽屉 2 条 E2E 回归。
 - **验证**：`format:check`、`lint`、`typecheck`、`data:check`、`version:check`、`test:coverage`（43 文件 / 488 用例，`85.80% / 75.85% / 89.85% / 89.31%`）与 `build`（首屏 gzip `86.2 KiB`、离线负载 `6.25 MiB`）全绿；首轮 CI 回归修正 [practice-lecture.spec.ts](../e2e/practice-lecture.spec.ts) 用例 24 按固定索引遍历单开手风琴章节以稳定触发「精练 15/30 题」。
-
-### 2026-12-14 16:28（UTC+8） · Wave 2 离线体验、备考实操链路、云同步与存储加固
-
-- **离线体验与 iOS 适配**：[swRegister.ts](../src/lib/swRegister.ts) 刷题途中延迟 `controllerchange` 刷新并在手动更新/离线预缓存时保护状态；[SwMediaCacheSection.tsx](../src/components/settings/SwMediaCacheSection.tsx) 与 [LocalBackupCacheCard.tsx](../src/components/settings/LocalBackupCacheCard.tsx) 新增「一键准备全量离线」与非独立 iOS Safari 7 天缓存提醒；[OfflineSafeImage.tsx](../src/components/OfflineSafeImage.tsx) 为配图提供离线失败重试，[clipboard.ts](../src/lib/clipboard.ts) 兼容 iOS Safari `ClipboardItem` Promise 复制。
-- **备考实操与内容消毒**：核对前隐藏规范提示详情防剧透，[scoring.ts](../src/lib/scoring.ts) 去除解析重复参考答案；[exportNotes.ts](../src/lib/exportNotes.ts) 补齐案例背景分组头、HTML/远端图/危险链接消毒与多行错因引用块；[aiGradeImport.ts](../src/lib/aiGradeImport.ts) 容错清洗注释/尾逗号/智能引号/数字串、忽略模板块并设 50 条错误上限；[tableMask.ts](../src/lib/tableMask.ts) 跳过型号前缀（`DN100`/`C30`）与规范年份后缀；补齐章节按 `canonicalId` 去重与「精练 15/30 题」、记住上次科目、跨科按需加载、超限时 `超时 +MM:SS`、案例滚动位保持及练习态隐藏讲义出题按钮。
-- **云同步、存储与无障碍**：[transport.ts](../src/lib/githubSync/transport.ts)/[errors.ts](../src/lib/githubSync/errors.ts) 支持 PAT 空白裁切与 `408`/`502`/`503`/`504` 重试；[progressSanitize.ts](../src/lib/progressSanitize.ts) 将 `starredTables` 上限扩至 5,000 并记录 `droppedMeta`，限制主观作答 50,000 字，修正归档重导计数与备份旧笔记统计；[main.tsx](../src/main.tsx)/[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 友好处理 chunk 加载失败；[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)/[useFocusTrap.ts](../src/hooks/useFocusTrap.ts)/[PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 补齐 Portal `#app` `inert`/`aria-hidden` 隔离与桌面浮层侧栏焦点陷阱。
-- **验证**：新增 21 项单元与组件回归测试并补充 `githubSync.test.ts` 15s 超时保护；`format:check`、`lint`、`npm test`（43 文件 / 485 用例）与 `build`（首屏 gzip `85.9 KiB`、离线负载 `6.25 MiB`）全绿。
-
-## 已知边界与后续待办
-
-- **待用户手工清理或实机验证**：
-  - [x] 已删除并重建干净的孤儿 `sync` 分支（`sync@0e9fc83`，不含旧明文提交）；如历史曾使用过旧 Fine-grained PAT，请在 GitHub 手动轮换生成新 PAT。
-  - [x] iPhone 实机 Safari「添加到主屏幕」后的首次离线冷启动、新品牌图标展示、软键盘弹出与剪贴板复制手感确认。
-  - [x] 填入 Fine-grained PAT 与 ≥8 位加密口令后，在 iPhone 与 Windows 间完成一次端到端 AES-256-GCM 双向合并同步验证。
-- **后续可按需扩展（保持极简，用得到再做）**：
-  - [x] 已补齐原卷 68 张题图与解析配图，并完成全部 7 道历史隔离题核查校订与解除隔离（两科 1,200 题全部 100% 进入可出题学习池，0 隔离）；后续若有题库勘误，更新对应 JSON 与 `manifest.json` 的 `sha` 即可，前端与 [data.test.ts](../src/__tests__/data.test.ts) 会自动核验。
-  - [x] 已引入《消防安全案例分析》（`fire_case`，2021–2026 真题 247 题 + 12 张附图）及配套 2026 教材精讲班 62 讲离线讲义包；后续如需扩展注安等其他科目，按 `manifest.json` 科目包格式增量挂载即可。

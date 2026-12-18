@@ -1174,7 +1174,19 @@
 
 /* ── AI Assistant Direct Modal ── */
 .aiAssistantSheet {
-  max-width: 720px;
+  width: min(720px, 100%);
+  height: min(86vh, 820px);
+  height: min(86dvh, 820px);
+}
+
+.aiAssistantSheet .summaryContent {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.aiAssistantSheet .summaryHead {
+  flex-shrink: 0;
 }
 
 .aiAssistantTabs {
@@ -1182,7 +1194,78 @@
 }
 
 .aiAssistantBody {
-  min-height: 160px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-content: stretch;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.aiAssistantUserMessage {
+  align-self: flex-end;
+  max-width: min(86%, 560px);
+  padding: 9px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.aiAssistantPendingMessage {
+  opacity: 0.85;
+}
+
+.aiAssistantComposer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.aiAssistantChatInput {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 110px;
+  padding: 10px 12px;
+  border: 1px solid var(--input-border);
+  border-radius: 14px;
+  background: var(--surface-soft-subtle);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+}
+
+.aiAssistantChatInput:focus {
+  outline: 2px solid transparent;
+  border-color: var(--brand);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.aiAssistantChatInput:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.aiAssistantSendBtn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding-inline: 16px;
 }
 
 .aiAssistantLoading {
@@ -1378,6 +1461,22 @@
 
 .aiAssistantFooter .btn {
   flex: 1;
+}
+
+@media (max-width: 440px) {
+  .aiAssistantSheet {
+    height: 92vh;
+    height: 92dvh;
+  }
+
+  .aiAssistantComposer {
+    padding: 10px max(12px, var(--safe-right)) 10px max(12px, var(--safe-left));
+  }
+
+  .aiAssistantSendBtn {
+    min-height: 46px;
+    padding-inline: 14px;
+  }
 }
 
 .aiImportModelHint {

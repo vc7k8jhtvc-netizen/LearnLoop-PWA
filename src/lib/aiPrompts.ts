@@ -1,7 +1,37 @@
 import type { CaseMaterial, KnowledgePoint } from '../types'
+import type { AiChatMessage } from './aiClient'
 import { formatCaseMaterialBlock, formatSingleQuestionBlock, type ReviewEntry } from './prompt'
 
 export type AiQuestionPromptMode = 'explain' | 'mistake'
+
+export interface AiConversationTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface BuildAiFollowUpMessagesParams {
+  systemPrompt: string
+  initialPrompt: string
+  initialAnswer: string
+  history: readonly AiConversationTurn[]
+  question: string
+}
+
+export function buildAiFollowUpMessages({
+  systemPrompt,
+  initialPrompt,
+  initialAnswer,
+  history,
+  question,
+}: BuildAiFollowUpMessagesParams): AiChatMessage[] {
+  return [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: initialPrompt },
+    { role: 'assistant', content: initialAnswer },
+    ...history.map((turn) => ({ role: turn.role, content: turn.content })),
+    { role: 'user', content: question },
+  ]
+}
 
 export const AI_TUTOR_SYSTEM_PROMPT = `你是一级注册消防工程师备考辅导老师，擅长把真题讲透、帮考生定位错因。
 要求：

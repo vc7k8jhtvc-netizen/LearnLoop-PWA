@@ -3,6 +3,7 @@ import path from 'node:path'
 import { h } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownContent } from '../components/MarkdownContent'
+import { AiAssistantModal } from '../components/practice/AiAssistantModal'
 import {
   AI_ALLOWED_ORIGINS,
   AI_CONFIG_KEY,
@@ -32,12 +33,13 @@ import {
   AI_DEEPSEEK_GRADING_SYSTEM_PROMPT,
   AI_GRADING_SYSTEM_PROMPT,
   AI_TUTOR_SYSTEM_PROMPT,
+  buildAiFollowUpMessages,
   buildAiQuestionPrompt,
 } from '../lib/aiPrompts'
 import { parseMarkdown, sanitizeMarkdownHref } from '../lib/markdown'
 import type { ReviewEntry } from '../lib/prompt'
 import type { KnowledgePoint, Question } from '../types'
-import { installMiniDom, renderComponent } from './helpers/miniDom'
+import { flushMicrotasks, installMiniDom, MiniEvent, renderComponent } from './helpers/miniDom'
 
 const { fakeIdb } = vi.hoisted(() => ({ fakeIdb: new Map<string, unknown>() }))
 
@@ -467,6 +469,32 @@ describe('AI prompt construction', () => {
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('每个题目块')
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('合法 JSON 对象')
   })
+
+  it('builds multi-turn follow-up messages with the original question context and history', () => {
+    const history = [
+      { role: 'user' as const, content: '第一轮追问' },
+      { role: 'assistant' as const, content: '第一轮回复' },
+    ]
+    const messages = buildAiFollowUpMessages({
+      systemPrompt: '系统提示',
+      initialPrompt: '原始题目上下文',
+      initialAnswer: '初始讲解',
+      history,
+      question: '第二轮追问',
+    })
+    expect(messages).toEqual([
+      { role: 'system', content: '系统提示' },
+      { role: 'user', content: '原始题目上下文' },
+      { role: 'assistant', content: '初始讲解' },
+      { role: 'user', content: '第一轮追问' },
+      { role: 'assistant', content: '第一轮回复' },
+      { role: 'user', content: '第二轮追问' },
+    ])
+    expect(history).toEqual([
+      { role: 'user', content: '第一轮追问' },
+      { role: 'assistant', content: '第一轮回复' },
+    ])
+  })
 })
 
 describe('AI assistant UI integration guards', () => {
@@ -502,7 +530,13 @@ describe('AI assistant UI integration guards', () => {
     expect(importModal).not.toContain("reasoningEffort: 'low'")
     expect(importModal).toContain('AI 自动批改')
     expect(importModal).toContain('AI_GRADING_SYSTEM_PROMPT')
-    expect(read('src/components/practice/AiAssistantModal.tsx')).toContain('getAiAssistantMaxTokens')
+    const assistantModal = read('src/components/practice/AiAssistantModal.tsx')
+    expect(assistantModal).toContain('getAiAssistantMaxTokens')
+    expect(assistantModal).toContain('buildAiFollowUpMessages')
+    expect(assistantModal).toContain('ai-assistant-follow-up-input')
+    expect(assistantModal).toContain('aiAssistantUserMessage')
+    expect(assistantModal).toContain('followUpDrafts')
+    expect(assistantModal).toContain('MAX_FOLLOW_UP_CHARS')
     const practiceView = read('src/components/PracticeView.tsx')
     expect(practiceView).toContain('AiAssistantModal')
     expect(practiceView).toContain('buildGradingPrompt')
@@ -528,6 +562,69 @@ describe('AI assistant UI integration guards', () => {
     expect(read('src/components/home/WrongBankTab.tsx')).not.toContain('复制 AI 复盘')
     expect(read('src/components/home/search/SearchControlsPanel.tsx')).not.toContain('复制 AI 横向复盘')
     expect(read('src/components/HistoryView.tsx')).not.toContain('handleCopyWrong')
+  })
+})
+
+describe('AI assistant follow-up chat', () => {
+  afterEach(() => {
+    fakeIdb.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the initial explanation context and supports multi-turn follow-up questions', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const requests: Array<{ messages: Array<{ role: string; content: string }> }> = []
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        messages: Array<{ role: string; content: string }>
+      }
+      requests.push(body)
+      const content = requests.length === 1 ? '初始讲解内容' : '追问回复内容'
+      return jsonResponse({ choices: [{ message: { content }, finish_reason: 'stop' }] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiAssistantModal, {
+          open: true,
+          initialMode: 'explain',
+          questionLabel: '第 1 题 · 测试题',
+          triggerEl: null,
+          buildPrompt: async () => '原始题目上下文',
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushMicrotasks()
+      await flushMicrotasks()
+      expect(dom.container.textContent).toContain('初始讲解内容')
+
+      const input = dom.container.querySelector('#ai-assistant-follow-up-input')
+      expect(input).not.toBeNull()
+      input!.value = '为什么 B 选项不对？'
+      input!.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+      const sendBtn = dom.container.querySelector('button.aiAssistantSendBtn')
+      expect(sendBtn).not.toBeNull()
+      sendBtn!.click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(dom.container.textContent).toContain('为什么 B 选项不对？')
+      expect(dom.container.textContent).toContain('追问回复内容')
+      expect(requests).toHaveLength(2)
+      expect(requests[1].messages).toEqual([
+        { role: 'system', content: expect.stringContaining('一级注册消防工程师') },
+        { role: 'user', content: '原始题目上下文' },
+        { role: 'assistant', content: '初始讲解内容' },
+        { role: 'user', content: '为什么 B 选项不对？' },
+      ])
+    } finally {
+      dom.teardown()
+    }
   })
 })
 
@@ -629,6 +726,9 @@ describe('AI Markdown rendering', () => {
     const css = read('src/styles/practice-case.css')
     expect(css).toContain('.aiAssistantResultText h2')
     expect(css).toContain('.aiAssistantResultText ul')
+    expect(css).toContain('.aiAssistantUserMessage')
+    expect(css).toContain('.aiAssistantChatInput')
+    expect(css).toContain('.aiAssistantComposer')
     expect(css).toContain('white-space: normal')
   })
 })
