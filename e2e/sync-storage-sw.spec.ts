@@ -197,7 +197,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await noIdbPage.getByRole('button', { name: /逐题即看/ }).click()
     await noIdbPage.getByRole('button', { name: '自定义同步仓库' }).click()
     await noIdbPage.locator('#gh-branch').fill('private-sync')
-    await noIdbPage.getByRole('button', { name: '保存配置' }).click()
+    await noIdbPage.locator('#settings-sync').getByRole('button', { name: '保存配置' }).click()
     await expect(noIdbPage.locator('.toast')).toContainText('仓库配置已保存到本机')
 
     // Reload with IDB still blocked: non-secret preferences & repo settings persist
@@ -210,7 +210,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     // Attempt to save secret credentials when IDB is blocked -> explicit error, never stored in localStorage
     await noIdbPage.locator('#gh-token').fill('github_pat_e2e_secret')
     await noIdbPage.locator('#sync-passphrase').fill('SecretPass#2026')
-    await noIdbPage.getByRole('button', { name: '保存配置' }).click()
+    await noIdbPage.locator('#settings-sync').getByRole('button', { name: '保存配置' }).click()
     await expect(noIdbPage.locator('.toast')).toContainText('IndexedDB')
     await expect(noIdbPage.locator('.statusPill').first()).toHaveText('仅本地存储')
 
@@ -515,7 +515,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await clickMainNavigation(page, '设置')
       await page.locator('#gh-token').fill('github_pat_e2e_autosync')
       await page.locator('#sync-passphrase').fill(passphrase)
-      await page.getByRole('button', { name: '保存配置' }).click()
+      await page.locator('#settings-sync').getByRole('button', { name: '保存配置' }).click()
       await expect(page.locator('.statusPill').first()).toHaveText('已开启加密同步')
       await expect(page.locator('#settings-sync')).toContainText('明文文件')
 

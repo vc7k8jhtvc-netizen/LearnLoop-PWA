@@ -223,7 +223,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
           disabled={!loaded || saving || testing}
           onClick={() => void handleSave()}
         >
-          {saving ? '保存中…' : '保存配置'}
+          {saving ? '保存中…' : '保存 AI 配置'}
         </button>
         <button
           type="button"
@@ -231,7 +231,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
           disabled={!loaded || testing || saving}
           onClick={() => void handleTest()}
         >
-          {testing ? '测试中…' : '测试连接'}
+          {testing ? '测试中…' : '测试 AI 连接'}
         </button>
         {hasSavedKey && (
           <button
@@ -241,7 +241,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
             aria-haspopup="dialog"
             onClick={(event) => setClearTrigger(event.currentTarget)}
           >
-            清除配置
+            清除 AI 配置
           </button>
         )}
       </div>

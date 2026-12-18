@@ -327,6 +327,12 @@ describe('AI assistant UI integration guards', () => {
     const card = read('src/components/settings/AiAssistantSettingsCard.tsx')
     expect(card).toContain('type="password"')
     expect(card).toContain('ai-config-v1')
+    // AI 设置卡按钮名称必须带「AI」限定，避免与同步配置卡的「保存配置 / 测试连接」重名造成歧义与 E2E strict mode 冲突
+    expect(card).toContain("'保存 AI 配置'")
+    expect(card).toContain("'测试 AI 连接'")
+    expect(card).toContain('清除 AI 配置')
+    expect(card).not.toContain("'保存配置'")
+    expect(card).not.toContain("'测试连接'")
     const panel = read('src/components/practice/ResultExplanationPanel.tsx')
     expect(panel).toContain('onOpenAiAssistant')
     expect(panel).toContain('AI 讲解')
