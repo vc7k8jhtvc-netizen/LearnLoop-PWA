@@ -16,7 +16,7 @@
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳与主观题自动批改，保留复制 Markdown / JSON 回填兜底 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、531 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、532 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -38,11 +38,12 @@
 
 ## 迭代记录
 
-### 2026-12-18 13:50（UTC+8） · AI 回复改为安全 Markdown 排版渲染
+### 2026-12-18 13:50（UTC+8） · AI 回复 Markdown 渲染与 DeepSeek 默认配置更新
 
 - **安全 Markdown 渲染**：新增 [markdown.ts](../src/lib/markdown.ts) 与 [MarkdownContent.tsx](../src/components/MarkdownContent.tsx)，将 AI 回复中的标题、加粗/斜体、嵌套列表、引用、代码块与表格渲染为语义化 Preact 节点；不解析原始 HTML，链接仅放行 http(s)/mailto，复制回复仍保留原始 Markdown 文本。
 - **弹层排版与提示词**：[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 接入 Markdown 渲染，[practice-case.css](../src/styles/practice-case.css) 补齐 440px 基线下紧凑的标题、列表、代码与表格样式；[aiPrompts.ts](../src/lib/aiPrompts.ts) 明确允许简洁 Markdown 并禁止 HTML，消除弹层直接显示 `##` / `**` 的原始标记。
-- **验证**：[aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 补充解析、安全链接、原始 HTML 转义与弹层接线守护用例；`npm test`（47 文件 / 531 用例）、`lint`、`format:check` 与 `npm run build`（首屏 gzip 88.2 KiB / 100 KiB、离线负载 6.25 MiB）全通过。
+- **DeepSeek 默认配置更新**：按 2026-12 官方文档将 [aiConfig.ts](../src/lib/aiConfig.ts) 的默认 Base URL 改为 `https://api.deepseek.com`、默认模型改为 `deepseek-flash`（DeepSeek-V4.1-Flash，可手动改为 `deepseek-v4-pro`）；读取旧配置时自动将旧默认 `https://api.deepseek.com/v1` 与 `deepseek-chat` / `deepseek-reasoner` 迁移到新默认，[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 同步更新 Base URL 说明。
+- **验证**：[aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 补充 Markdown 解析、安全链接、原始 HTML 转义、DeepSeek 默认值与旧配置迁移守护用例；`npm test`（47 文件 / 532 用例）、`lint`、`format:check` 与 `npm run build`（首屏 gzip 88.2 KiB / 100 KiB、离线负载 6.25 MiB）全通过。
 
 ### 2026-12-18 12:25（UTC+8） · AI 站内直连（BYOK）：单题讲解、错因归纳与主观题自动批改
 

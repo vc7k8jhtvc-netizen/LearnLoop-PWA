@@ -44,8 +44,8 @@ vi.mock('../lib/idbClient', async () => {
 const ROOT = process.cwd()
 const VALID_CONFIG: AiConfig = {
   provider: 'deepseek',
-  baseUrl: 'https://api.deepseek.com/v1',
-  model: 'deepseek-chat',
+  baseUrl: 'https://api.deepseek.com',
+  model: 'deepseek-flash',
   apiKey: 'sk-test-secret-key',
 }
 
@@ -100,10 +100,35 @@ describe('AI config validation and persistence', () => {
 
     const fallback = sanitizeAiConfig({ provider: 'unknown', baseUrl: 'http://bad', model: '  ', apiKey: 123 })
     expect(fallback.provider).toBe('deepseek')
-    expect(fallback.baseUrl).toBe('https://api.deepseek.com/v1')
-    expect(fallback.model).toBe('deepseek-chat')
+    expect(fallback.baseUrl).toBe('https://api.deepseek.com')
+    expect(fallback.model).toBe('deepseek-flash')
     expect(fallback.apiKey).toBe('')
     expect(isAiConfigReady(fallback)).toBe(false)
+  })
+
+  it('uses current DeepSeek defaults and migrates legacy stored DeepSeek config', async () => {
+    const deepseekPreset = AI_PROVIDER_PRESETS.find((item) => item.id === 'deepseek')
+    expect(deepseekPreset).toMatchObject({
+      baseUrl: 'https://api.deepseek.com',
+      defaultModel: 'deepseek-flash',
+    })
+
+    const legacy = {
+      provider: 'deepseek' as const,
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      apiKey: 'sk-legacy-key',
+    }
+    const migrated = {
+      provider: 'deepseek' as const,
+      baseUrl: 'https://api.deepseek.com',
+      model: 'deepseek-flash',
+      apiKey: 'sk-legacy-key',
+    }
+    expect(sanitizeAiConfig(legacy)).toEqual(migrated)
+
+    fakeIdb.set(AI_CONFIG_KEY, { __v: 1, revision: 1, savedAt: 1, data: legacy })
+    expect(await loadAiConfig()).toEqual(migrated)
   })
 
   it('stores only sanitized config in IndexedDB ai-config-v1 and clears it completely', async () => {
@@ -148,12 +173,12 @@ describe('AI client request handling', () => {
         stream: boolean
         max_tokens: number
       }
-      expect(body.model).toBe('deepseek-chat')
+      expect(body.model).toBe('deepseek-flash')
       expect(body.messages[0]).toEqual({ role: 'user', content: '讲解这道题' })
       expect(body.stream).toBe(false)
       expect(body.max_tokens).toBe(400)
       return jsonResponse({
-        model: 'deepseek-chat',
+        model: 'deepseek-flash',
         choices: [{ message: { content: '  这是讲解正文  ' } }],
         usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
       })
@@ -163,10 +188,10 @@ describe('AI client request handling', () => {
       maxTokens: 400,
       fetchImpl: fetchMock as unknown as typeof fetch,
     })
-    expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.deepseek.com/v1/chat/completions')
+    expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.deepseek.com/chat/completions')
     expect(result).toEqual({
       text: '这是讲解正文',
-      model: 'deepseek-chat',
+      model: 'deepseek-flash',
       usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 },
     })
   })

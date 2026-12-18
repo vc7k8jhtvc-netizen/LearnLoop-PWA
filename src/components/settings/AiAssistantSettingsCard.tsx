@@ -171,8 +171,8 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
           onInput={(e) => updateForm({ baseUrl: (e.target as HTMLInputElement).value })}
         />
         <span className="aiFieldHint">
-          仅支持 HTTPS，且域名需在受支持渠道列表内（与站点 CSP 白名单一致）；填写到 <code>/v1</code>{' '}
-          等版本路径即可，无需包含 <code>/chat/completions</code>。
+          仅支持 HTTPS，且域名需在受支持渠道列表内（与站点 CSP 白名单一致）；填写到版本路径即可（如 <code>/v1</code>
+          ；DeepSeek 官方当前为根域名），无需包含 <code>/chat/completions</code>。
         </span>
       </div>
 

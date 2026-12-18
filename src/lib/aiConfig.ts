@@ -12,6 +12,9 @@ export interface AiProviderPreset {
   hint: string
 }
 
+const LEGACY_DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1'
+const LEGACY_DEEPSEEK_MODELS = new Set(['deepseek-chat', 'deepseek-reasoner'])
+
 export interface AiConfig {
   provider: AiProviderId
   baseUrl: string
@@ -27,9 +30,9 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   {
     id: 'deepseek',
     label: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    hint: 'OpenAI 兼容接口，国内可直接访问',
+    baseUrl: 'https://api.deepseek.com',
+    defaultModel: 'deepseek-flash',
+    hint: 'OpenAI 兼容接口；默认 deepseek-flash，也可手动改为 deepseek-v4-pro',
   },
   {
     id: 'qwen',
@@ -130,8 +133,12 @@ export function sanitizeAiConfig(raw: unknown): AiConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
   const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
-  const baseUrl = normalizedUrl && isAllowedAiBaseUrl(normalizedUrl) ? normalizedUrl : preset.baseUrl
-  const model = typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : preset.defaultModel
+  let baseUrl = normalizedUrl && isAllowedAiBaseUrl(normalizedUrl) ? normalizedUrl : preset.baseUrl
+  let model = typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : preset.defaultModel
+  if (preset.id === 'deepseek') {
+    if (baseUrl === LEGACY_DEEPSEEK_BASE_URL) baseUrl = preset.baseUrl
+    if (LEGACY_DEEPSEEK_MODELS.has(model)) model = preset.defaultModel
+  }
   const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim().slice(0, 512) : ''
   return {
     provider: preset.id,
