@@ -272,7 +272,9 @@ test.describe('fire safety case analysis workflow', () => {
     const hitBtn = page.locator('.rubricHitBtn').first()
     await expect(hitBtn).toBeVisible()
     const box = await hitBtn.boundingBox()
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+    expect(await hitBtn.evaluate((el) => getComputedStyle(el).minHeight)).toBe('44px')
+    // Chromium can report 43.99994 for an exact 44px CSS box at fractional layout scale.
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.5)
   })
 
   test('fire_case lecture tab exposes table drill and opens LectureDrawer with 0 axe violations', async ({ page }) => {
