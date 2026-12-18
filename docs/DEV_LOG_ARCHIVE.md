@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-11 13:20（UTC+8） · ISSUE #28 UI 审查 P0–P2 收口
+
+- **P0 可见缺陷**：修正首页「待修错题」统计行宽度与分隔线裁切，为移动答题卡当前题/焦点描边预留安全内边距；顶栏、底栏与刷题底栏改为高不透明度表面，并补齐降低透明度模式实色回退。
+- **P1 体验与语义**：新用户默认跟随系统主题；Toast 在移动端移至底栏上方、桌面端移至顶栏下方；移动刷题顶栏收为单行并把已答进度并入计时胶囊；交卷核对弹层改实体表面，桌面答题卡扩容、笔记可折叠、筛选改双字标签，讲次列表增加吸顶「篇」标题，学习记录无数据时改用中性态并隐藏无效指针；案例抽屉滚动区补键盘聚焦，快速重开讲义时重置退场计时器。
+- **P2 与守护**：字号收敛为 5 档 token，主题预览/对比度/打印颜色收回 token，移动断点统一到 440px 基线，!important 从 34 处降至 14 处，缩短移动搜索占位；补充 ISSUE #28 全量 CSS/组件守护。
+- **验证**：npm test（41 文件 / 374 用例）、npm run build、npm run lint、npm run format:check 及 Chromium 定向 3/3 回归均通过。
+
 ### 2026-12-11 09:15（UTC+8） · P1 轻量交互动效落地（微反馈、切题方向感与浮层退场）
 
 - **刷题与挖空微反馈**：[practice.css](../src/styles/practice.css)、[shared-content.css](../src/styles/shared-content.css) 与 [table-drill.css](../src/styles/table-drill.css) 新增判对徽章轻弹（`optLetterPop`/`optMarkPop`）、判错克制微抖（`optWrongShake`）、表格挖空揭晓弹出（`clozeRevealPop`）及收藏/标疑图标弹簧回弹；[PracticeView.tsx](../src/components/PracticeView.tsx) 与 [QuestionReadingCard.tsx](../src/components/practice/QuestionReadingCard.tsx) 增加切题方向位移（`questionSlideNext`/`Prev`），解析区与章节手风琴补齐柔和展开。
