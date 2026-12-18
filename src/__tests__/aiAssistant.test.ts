@@ -7,6 +7,9 @@ import {
   AI_ALLOWED_ORIGINS,
   AI_CONFIG_KEY,
   AI_PROVIDER_PRESETS,
+  AI_REASONING_EFFORT_OPTIONS,
+  DEFAULT_AI_REASONING_EFFORT,
+  DEFAULT_AI_TEMPERATURE,
   changeAiProvider,
   clearAiConfig,
   createEmptyAiConfig,
@@ -18,7 +21,13 @@ import {
   validateAiConfig,
   type AiConfig,
 } from '../lib/aiConfig'
-import { AiRequestError, getAiGradingMaxTokens, requestAiChat, testAiConnection } from '../lib/aiClient'
+import {
+  AiRequestError,
+  getAiAssistantMaxTokens,
+  getAiGradingMaxTokens,
+  requestAiChat,
+  testAiConnection,
+} from '../lib/aiClient'
 import {
   AI_DEEPSEEK_GRADING_SYSTEM_PROMPT,
   AI_GRADING_SYSTEM_PROMPT,
@@ -53,6 +62,8 @@ const VALID_CONFIG: AiConfig = {
   baseUrl: 'https://api.deepseek.com',
   model: 'deepseek-flash',
   apiKey: 'sk-test-secret-key',
+  reasoningEffort: 'high',
+  temperature: 0.3,
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -97,11 +108,16 @@ describe('AI config validation and persistence', () => {
   it('validates key, model, and base URL and sanitizes stored fallbacks', () => {
     expect(validateAiConfig({ ...VALID_CONFIG, apiKey: '   ' }).ok).toBe(false)
     expect(validateAiConfig({ ...VALID_CONFIG, model: '' }).ok).toBe(false)
+    expect(validateAiConfig({ ...VALID_CONFIG, reasoningEffort: 'turbo' }).ok).toBe(false)
+    expect(validateAiConfig({ ...VALID_CONFIG, temperature: 2.1 }).ok).toBe(false)
+    expect(validateAiConfig({ ...VALID_CONFIG, temperature: -0.1 }).ok).toBe(false)
     const ok = validateAiConfig({ ...VALID_CONFIG, baseUrl: 'https://api.deepseek.com/v1/', apiKey: '  sk-a  ' })
     expect(ok.ok).toBe(true)
     if (ok.ok) {
       expect(ok.config.baseUrl).toBe('https://api.deepseek.com/v1')
       expect(ok.config.apiKey).toBe('sk-a')
+      expect(ok.config.reasoningEffort).toBe('high')
+      expect(ok.config.temperature).toBe(0.3)
     }
 
     const fallback = sanitizeAiConfig({ provider: 'unknown', baseUrl: 'http://bad', model: '  ', apiKey: 123 })
@@ -109,6 +125,11 @@ describe('AI config validation and persistence', () => {
     expect(fallback.baseUrl).toBe('https://api.deepseek.com')
     expect(fallback.model).toBe('deepseek-flash')
     expect(fallback.apiKey).toBe('')
+    expect(fallback.reasoningEffort).toBe(DEFAULT_AI_REASONING_EFFORT)
+    expect(fallback.temperature).toBe(DEFAULT_AI_TEMPERATURE)
+    const clamped = sanitizeAiConfig({ ...VALID_CONFIG, reasoningEffort: 'turbo', temperature: 9 })
+    expect(clamped.reasoningEffort).toBe(DEFAULT_AI_REASONING_EFFORT)
+    expect(clamped.temperature).toBe(2)
     expect(isAiConfigReady(fallback)).toBe(false)
   })
 
@@ -123,6 +144,12 @@ describe('AI config validation and persistence', () => {
   })
 
   it('uses current DeepSeek defaults and migrates legacy stored DeepSeek config', async () => {
+    expect(createEmptyAiConfig()).toMatchObject({
+      provider: 'deepseek',
+      reasoningEffort: 'high',
+      temperature: 0.3,
+    })
+    expect(AI_REASONING_EFFORT_OPTIONS.map((option) => option.id)).toEqual(['none', 'low', 'high', 'max'])
     const deepseekPreset = AI_PROVIDER_PRESETS.find((item) => item.id === 'deepseek')
     expect(deepseekPreset).toMatchObject({
       baseUrl: 'https://api.deepseek.com',
@@ -140,6 +167,8 @@ describe('AI config validation and persistence', () => {
       baseUrl: 'https://api.deepseek.com',
       model: 'deepseek-flash',
       apiKey: 'sk-legacy-key',
+      reasoningEffort: DEFAULT_AI_REASONING_EFFORT,
+      temperature: DEFAULT_AI_TEMPERATURE,
     }
     expect(sanitizeAiConfig(legacy)).toEqual(migrated)
 
@@ -188,6 +217,7 @@ describe('AI client request handling', () => {
         messages: Array<{ role: string; content: string }>
         stream: boolean
         max_tokens: number
+        temperature?: number
         reasoning_effort: string
         response_format: { type: string }
       }
@@ -195,6 +225,7 @@ describe('AI client request handling', () => {
       expect(body.messages[0]).toEqual({ role: 'user', content: '讲解这道题' })
       expect(body.stream).toBe(false)
       expect(body.max_tokens).toBe(400)
+      expect(body.temperature).toBeUndefined()
       expect(body.reasoning_effort).toBe('low')
       expect(body.response_format).toEqual({ type: 'json_object' })
       return jsonResponse({
@@ -219,10 +250,43 @@ describe('AI client request handling', () => {
     })
   })
 
-  it('sizes DeepSeek grading output by the expected batch and preserves other provider defaults', () => {
+  it('applies configured DeepSeek thinking depth and temperature rules', async () => {
+    const requests: Array<Record<string, unknown>> = []
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return jsonResponse({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] })
+    })
+
+    await requestAiChat(
+      { ...VALID_CONFIG, reasoningEffort: 'high', temperature: 0.7 },
+      [{ role: 'user', content: 'hi' }],
+      { fetchImpl: fetchMock as unknown as typeof fetch },
+    )
+    await requestAiChat(
+      { ...VALID_CONFIG, reasoningEffort: 'none', temperature: 0.7 },
+      [{ role: 'user', content: 'hi' }],
+      { fetchImpl: fetchMock as unknown as typeof fetch },
+    )
+
+    expect(requests[0].reasoning_effort).toBe('high')
+    expect(requests[0]).not.toHaveProperty('temperature')
+    expect(requests[1].reasoning_effort).toBe('none')
+    expect(requests[1].temperature).toBe(0.7)
+  })
+
+  it('sizes DeepSeek assistant and grading output by thinking depth', () => {
+    expect(getAiAssistantMaxTokens('deepseek', 'none')).toBe(1400)
+    expect(getAiAssistantMaxTokens('deepseek', 'low')).toBe(4096)
+    expect(getAiAssistantMaxTokens('deepseek', 'high')).toBe(8192)
+    expect(getAiAssistantMaxTokens('deepseek', 'max')).toBe(16_384)
+    expect(getAiAssistantMaxTokens('openai', 'max')).toBe(1400)
+
     expect(getAiGradingMaxTokens('deepseek', 1)).toBe(2048)
     expect(getAiGradingMaxTokens('deepseek', 18)).toBe(19_456)
     expect(getAiGradingMaxTokens('deepseek', 100)).toBe(32_768)
+    expect(getAiGradingMaxTokens('deepseek', 18, 'high')).toBe(28_672)
+    expect(getAiGradingMaxTokens('deepseek', 18, 'max')).toBe(37_888)
+    expect(getAiGradingMaxTokens('deepseek', 100, 'max')).toBe(131_072)
     expect(getAiGradingMaxTokens('openai', 18)).toBe(1800)
   })
 
@@ -298,6 +362,25 @@ describe('AI client request handling', () => {
     await expect(testAiConnection({ ...VALID_CONFIG, baseUrl: 'http://bad' })).rejects.toMatchObject({
       code: 'invalid_config',
     })
+  })
+
+  it('uses non-thinking mode for the DeepSeek connection test', async () => {
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        max_tokens: number
+        temperature: number
+        reasoning_effort: string
+      }
+      expect(body.max_tokens).toBe(8)
+      expect(body.temperature).toBe(0)
+      expect(body.reasoning_effort).toBe('none')
+      return jsonResponse({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await testAiConnection({ ...VALID_CONFIG, reasoningEffort: 'max', temperature: 1.2 })
+    expect(result.text).toBe('OK')
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 })
 
@@ -400,6 +483,11 @@ describe('AI assistant UI integration guards', () => {
     expect(card).toContain("'保存 AI 配置'")
     expect(card).toContain("'测试 AI 连接'")
     expect(card).toContain('清除 AI 配置')
+    expect(card).toContain('AI_REASONING_EFFORT_OPTIONS')
+    expect(card).toContain('id="ai-reasoning-effort"')
+    expect(card).toContain('id="ai-temperature"')
+    expect(card).toContain('type="range"')
+    expect(card).toContain("form.provider === 'deepseek'")
     expect(card).not.toContain("'保存配置'")
     expect(card).not.toContain("'测试连接'")
     const panel = read('src/components/practice/ResultExplanationPanel.tsx')
@@ -410,8 +498,11 @@ describe('AI assistant UI integration guards', () => {
     expect(importModal).toContain('findMissingAiGradeQuestionIds')
     expect(importModal).toContain('aiAutoGradeIncomplete')
     expect(importModal).toContain("responseFormat: { type: 'json_object'")
+    expect(importModal).toContain('config.reasoningEffort')
+    expect(importModal).not.toContain("reasoningEffort: 'low'")
     expect(importModal).toContain('AI 自动批改')
     expect(importModal).toContain('AI_GRADING_SYSTEM_PROMPT')
+    expect(read('src/components/practice/AiAssistantModal.tsx')).toContain('getAiAssistantMaxTokens')
     const practiceView = read('src/components/PracticeView.tsx')
     expect(practiceView).toContain('AiAssistantModal')
     expect(practiceView).toContain('buildGradingPrompt')

@@ -13,10 +13,10 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + ESLint 10 + Vitest 4 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填 |
+| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、533 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、535 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-18 17:14（UTC+8） · DeepSeek 思考深度与模型温度设置
+
+- **默认与持久化**：确认 AI 默认渠道为 DeepSeek；[aiConfig.ts](../src/lib/aiConfig.ts) 新增思考深度（关闭 / 低 / 高 / 最高）与模型温度（0–2，默认 0.3）配置，旧 IndexedDB 配置读取时自动补齐默认值并校验范围。
+- **请求与界面**：[aiClient.ts](../src/lib/aiClient.ts) 按 DeepSeek 档位发送 `reasoning_effort`，思考模式自动省略无效温度、关闭思考时发送用户温度，并提高高/最高档输出预算与超时；[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 提供档位下拉与温度滑杆，讲解、错因归纳与自动批改统一读取配置。
+- **验证**：补充配置校验/迁移、请求体档位与温度规则、连接测试非思考模式及 UI 守护用例；`npm test`（47 文件 / 535 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
 
 ### 2026-12-18 16:38（UTC+8） · 修复 AI 渠道 Key 串用与 DeepSeek 批量批改截断
 
@@ -126,13 +132,6 @@
 - **备考实操与内容消毒**：核对前隐藏规范提示详情防剧透，[scoring.ts](../src/lib/scoring.ts) 去除解析重复参考答案；[exportNotes.ts](../src/lib/exportNotes.ts) 补齐案例背景分组头、HTML/远端图/危险链接消毒与多行错因引用块；[aiGradeImport.ts](../src/lib/aiGradeImport.ts) 容错清洗注释/尾逗号/智能引号/数字串、忽略模板块并设 50 条错误上限；[tableMask.ts](../src/lib/tableMask.ts) 跳过型号前缀（`DN100`/`C30`）与规范年份后缀；补齐章节按 `canonicalId` 去重与「精练 15/30 题」、记住上次科目、跨科按需加载、超限时 `超时 +MM:SS`、案例滚动位保持及练习态隐藏讲义出题按钮。
 - **云同步、存储与无障碍**：[transport.ts](../src/lib/githubSync/transport.ts)/[errors.ts](../src/lib/githubSync/errors.ts) 支持 PAT 空白裁切与 `408`/`502`/`503`/`504` 重试；[progressSanitize.ts](../src/lib/progressSanitize.ts) 将 `starredTables` 上限扩至 5,000 并记录 `droppedMeta`，限制主观作答 50,000 字，修正归档重导计数与备份旧笔记统计；[main.tsx](../src/main.tsx)/[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 友好处理 chunk 加载失败；[ImageLightbox.tsx](../src/components/ImageLightbox.tsx)/[useFocusTrap.ts](../src/hooks/useFocusTrap.ts)/[PracticeSidePane.tsx](../src/components/practice/PracticeSidePane.tsx) 补齐 Portal `#app` `inert`/`aria-hidden` 隔离与桌面浮层侧栏焦点陷阱。
 - **验证**：新增 21 项单元与组件回归测试并补充 `githubSync.test.ts` 15s 超时保护；`format:check`、`lint`、`npm test`（43 文件 / 485 用例）与 `build`（首屏 gzip `85.9 KiB`、离线负载 `6.25 MiB`）全绿。
-
-### 2026-12-14 15:44（UTC+8） · Wave 1 全量审计修复：P0/P1 核心状态、CRDT/自适应与移动端样式级联
-
-- **状态、防抖与 CRDT 一致性**：修正 [PracticeView.tsx](../src/components/PracticeView.tsx) 与 `useDebouncedNote`/`useDebouncedTextAnswer` 切题/同 tick 回退竞态；重写 [storageWriteQueue.ts](../src/lib/storageWriteQueue.ts) 镜像缓存序列化消除跨标签 TOCTOU；规范化 `mistakeAnnotation.reasons` 排序、清理空 `rubricScores`（同步至 CRDT 与历史归档指纹），并让复盘补记与 `[AI评语]` 持续回写至 `progress.questionNotes`。
-- **出题策略、判分与自适应调度**：仿真模考默认强制 `exam` 模式，[scoring.ts](../src/lib/scoring.ts) 补齐低分多选保护及主观题 `>=60%` 达标语义（`resolveEffectiveSubjectiveOutcome`，保持存档 schema 不变），[WrongBankTab.tsx](../src/components/home/WrongBankTab.tsx) 简答题欠分改标「待提分」，[adaptive.ts](../src/lib/adaptive.ts) 修正无近期失误时的少选回退 off-by-1。
-- **样式级联与题库勘误**：重排 `practice`/`table-drill`/`responsive`/`home` 媒体查询至 `767px -> 440px` 顺序、使用 `:where()` 与复合选择器降低权重，补齐 `prefers-contrast: more`、`drawerBackdrop`/`lightbox` 回退、`history.css` 打印去 `!important` 及 `AiGradeImportModal` 样式导入；修正实务 Q903077 `Br级→B1级` 与讲义 `粉尘尘→粉尘` 错字并同步 `manifest.json`。
-- **验证**：新增 7 组单元测试与样式结构守护；`format:check`、`lint`、`typecheck`、`data:check`、`npm test`（43 文件 / 464 用例）与 `build`（首屏 gzip `83.7 KiB`、离线负载 `6.25 MiB`）全绿。
 
 ## 已知边界与后续待办
 

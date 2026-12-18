@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { copyTextToClipboard } from '../../lib/clipboard'
-import { AiRequestError, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
+import { AiRequestError, getAiAssistantMaxTokens, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT } from '../../lib/aiPrompts'
 import { MarkdownContent } from '../MarkdownContent'
@@ -105,7 +105,11 @@ export function AiAssistantModal({
           { role: 'system', content: AI_TUTOR_SYSTEM_PROMPT },
           { role: 'user', content: prompt },
         ],
-        { maxTokens: 1400, temperature: 0.3, signal: controller.signal },
+        {
+          maxTokens: getAiAssistantMaxTokens(config.provider, config.reasoningEffort),
+          ...(config.provider === 'deepseek' ? {} : { temperature: 0.3 }),
+          signal: controller.signal,
+        },
       )
       if (seq !== seqRef.current) return
       setResults((prev) => ({ ...prev, [targetMode]: res.text }))

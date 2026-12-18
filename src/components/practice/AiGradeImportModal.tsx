@@ -147,10 +147,8 @@ export function AiGradeImportModal({
           { role: 'user', content: prompt },
         ],
         {
-          maxTokens: getAiGradingMaxTokens(config.provider, expectedQuestionIds.length),
-          ...(isDeepSeek
-            ? { reasoningEffort: 'low' as const, responseFormat: { type: 'json_object' as const } }
-            : { temperature: 0.1 }),
+          maxTokens: getAiGradingMaxTokens(config.provider, expectedQuestionIds.length, config.reasoningEffort),
+          ...(isDeepSeek ? { responseFormat: { type: 'json_object' as const } } : { temperature: 0.1 }),
           signal: controller.signal,
         },
       )

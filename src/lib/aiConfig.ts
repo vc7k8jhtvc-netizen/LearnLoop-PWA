@@ -4,6 +4,26 @@ export const AI_CONFIG_KEY = 'ai-config-v1'
 
 export type AiProviderId = 'deepseek' | 'qwen' | 'moonshot' | 'zhipu' | 'siliconflow' | 'openai' | 'openrouter'
 
+export type AiReasoningEffort = 'none' | 'low' | 'high' | 'max'
+
+export interface AiReasoningEffortOption {
+  id: AiReasoningEffort
+  label: string
+  hint: string
+}
+
+export const AI_REASONING_EFFORT_OPTIONS: readonly AiReasoningEffortOption[] = [
+  { id: 'none', label: '关闭', hint: '关闭思考模式，模型温度设置生效，响应更快。' },
+  { id: 'low', label: '低', hint: '轻度思考，速度更快。' },
+  { id: 'high', label: '高（推荐）', hint: 'DeepSeek 默认档位，兼顾质量与耗时。' },
+  { id: 'max', label: '最高', hint: '最深入思考，耗时与 token 消耗更高。' },
+]
+
+export const DEFAULT_AI_REASONING_EFFORT: AiReasoningEffort = 'high'
+export const DEFAULT_AI_TEMPERATURE = 0.3
+const MIN_AI_TEMPERATURE = 0
+const MAX_AI_TEMPERATURE = 2
+
 export interface AiProviderPreset {
   id: AiProviderId
   label: string
@@ -20,6 +40,8 @@ export interface AiConfig {
   baseUrl: string
   model: string
   apiKey: string
+  reasoningEffort: AiReasoningEffort
+  temperature: number
 }
 
 /**
@@ -98,6 +120,8 @@ export function createEmptyAiConfig(providerId: AiProviderId = DEFAULT_AI_PROVID
     baseUrl: preset.baseUrl,
     model: preset.defaultModel,
     apiKey: '',
+    reasoningEffort: DEFAULT_AI_REASONING_EFFORT,
+    temperature: DEFAULT_AI_TEMPERATURE,
   }
 }
 
@@ -110,6 +134,31 @@ export function changeAiProvider(config: AiConfig, providerId: string): AiConfig
     model: preset.defaultModel,
     apiKey: '',
   }
+}
+
+function normalizeReasoningEffort(raw: unknown, fallback: AiReasoningEffort): AiReasoningEffort {
+  return typeof raw === 'string' && AI_REASONING_EFFORT_OPTIONS.some((option) => option.id === raw)
+    ? (raw as AiReasoningEffort)
+    : fallback
+}
+
+function parseTemperatureNumber(raw: unknown): number {
+  if (typeof raw === 'number') return raw
+  if (typeof raw === 'string' && raw.trim()) return Number(raw)
+  return Number.NaN
+}
+
+function sanitizeTemperature(raw: unknown): number {
+  const value = parseTemperatureNumber(raw)
+  if (!Number.isFinite(value)) return DEFAULT_AI_TEMPERATURE
+  return Math.round(Math.min(MAX_AI_TEMPERATURE, Math.max(MIN_AI_TEMPERATURE, value)) * 10) / 10
+}
+
+function validateTemperature(raw: unknown): { ok: true; value: number } | { ok: false } {
+  if (raw === undefined || raw === null) return { ok: true, value: DEFAULT_AI_TEMPERATURE }
+  const value = parseTemperatureNumber(raw)
+  if (!Number.isFinite(value) || value < MIN_AI_TEMPERATURE || value > MAX_AI_TEMPERATURE) return { ok: false }
+  return { ok: true, value: Math.round(value * 10) / 10 }
 }
 
 /**
@@ -151,11 +200,15 @@ export function sanitizeAiConfig(raw: unknown): AiConfig {
     if (LEGACY_DEEPSEEK_MODELS.has(model)) model = preset.defaultModel
   }
   const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim().slice(0, 512) : ''
+  const reasoningEffort = normalizeReasoningEffort(obj.reasoningEffort, DEFAULT_AI_REASONING_EFFORT)
+  const temperature = sanitizeTemperature(obj.temperature)
   return {
     provider: preset.id,
     baseUrl,
     model,
     apiKey,
+    reasoningEffort,
+    temperature,
   }
 }
 
@@ -167,9 +220,20 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
   const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim() : ''
   const model = typeof obj.model === 'string' ? obj.model.trim() : ''
   const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
+  const rawReasoningEffort = obj.reasoningEffort
+  const reasoningEffort =
+    rawReasoningEffort === undefined || rawReasoningEffort === null
+      ? DEFAULT_AI_REASONING_EFFORT
+      : typeof rawReasoningEffort === 'string' &&
+          AI_REASONING_EFFORT_OPTIONS.some((option) => option.id === rawReasoningEffort)
+        ? (rawReasoningEffort as AiReasoningEffort)
+        : null
+  const temperature = validateTemperature(obj.temperature)
 
   if (!apiKey) return { ok: false, error: '请填写 API Key' }
   if (apiKey.length > 512) return { ok: false, error: 'API Key 过长，请检查是否粘贴了多余内容' }
+  if (!reasoningEffort) return { ok: false, error: '思考深度档位无效，请重新选择' }
+  if (!temperature.ok) return { ok: false, error: '模型温度必须在 0 到 2 之间' }
   if (!model) return { ok: false, error: '请填写模型名称' }
   if (model.length > 120) return { ok: false, error: '模型名称过长' }
   if (!normalizedUrl) {
@@ -186,6 +250,8 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
       baseUrl: normalizedUrl,
       model,
       apiKey,
+      reasoningEffort,
+      temperature: temperature.value,
     },
   }
 }

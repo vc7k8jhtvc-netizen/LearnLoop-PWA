@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   AI_PROVIDER_PRESETS,
+  AI_REASONING_EFFORT_OPTIONS,
   changeAiProvider,
   clearAiConfig,
   createEmptyAiConfig,
@@ -10,6 +11,7 @@ import {
   saveAiConfig,
   validateAiConfig,
   type AiConfig,
+  type AiReasoningEffort,
 } from '../../lib/aiConfig'
 import { testAiConnection } from '../../lib/aiClient'
 import { ActionDialog } from '../ActionDialog'
@@ -49,6 +51,8 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   }, [])
 
   const preset = getAiProviderPreset(form.provider)
+  const reasoningEffortHint =
+    AI_REASONING_EFFORT_OPTIONS.find((option) => option.id === form.reasoningEffort)?.hint ?? ''
   const configured = isAiConfigReady(savedConfig)
   const hasSavedKey = savedConfig.apiKey.trim().length > 0
 
@@ -129,7 +133,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         <span className={`statusPill${configured ? ' connected' : ''}`}>{configured ? '已配置' : '未配置'}</span>
       </div>
       <p className="sectionSub">
-        配置你自己的 OpenAI 兼容模型渠道后，可在刷题结算页直接进行单题讲解、错因归纳与主观题自动批改。API Key
+        默认使用 DeepSeek，可配置思考深度与模型温度，并在刷题结算页直接进行单题讲解、错因归纳与主观题自动批改。API Key
         仅保存在本机 IndexedDB 的 <code>ai-config-v1</code>，不写入 <code>localStorage</code>、本地备份或云同步。
       </p>
 
@@ -200,6 +204,53 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
           />
         </div>
       </div>
+
+      {form.provider === 'deepseek' && (
+        <div className="fieldGrid2">
+          <div className="fieldGroup">
+            <label htmlFor="ai-reasoning-effort">思考深度</label>
+            <select
+              id="ai-reasoning-effort"
+              className="textInput"
+              value={form.reasoningEffort}
+              disabled={!loaded || saving || testing}
+              onChange={(e) =>
+                updateForm({ reasoningEffort: (e.target as HTMLSelectElement).value as AiReasoningEffort })
+              }
+            >
+              {AI_REASONING_EFFORT_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <span className="aiFieldHint">{reasoningEffortHint}</span>
+          </div>
+          <div className="fieldGroup">
+            <label htmlFor="ai-temperature" className="aiTemperatureLabel">
+              <span>模型温度</span>
+              <span className="aiTemperatureValue">{form.temperature.toFixed(1)}</span>
+            </label>
+            <input
+              id="ai-temperature"
+              className="aiTemperatureRange"
+              type="range"
+              min={0}
+              max={2}
+              step={0.1}
+              value={form.temperature}
+              disabled={!loaded || saving || testing}
+              aria-valuetext={`${form.temperature.toFixed(1)}（0 最稳定，2 最随机）`}
+              onInput={(e) => updateForm({ temperature: Number((e.target as HTMLInputElement).value) })}
+            />
+            <span className="aiFieldHint">
+              {form.reasoningEffort === 'none'
+                ? '0 最稳定、2 最随机；当前已关闭思考，温度设置会随请求生效。'
+                : 'DeepSeek 思考模式下会忽略温度；将思考深度设为「关闭」后可生效。'}
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="securityCallout aiPrivacyCallout">
         <strong>发送范围与隐私提示</strong>

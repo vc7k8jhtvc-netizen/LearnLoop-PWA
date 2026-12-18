@@ -1,4 +1,4 @@
-import { isAiConfigReady, validateAiConfig, type AiConfig, type AiProviderId } from './aiConfig'
+import { isAiConfigReady, validateAiConfig, type AiConfig, type AiProviderId, type AiReasoningEffort } from './aiConfig'
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -45,7 +45,7 @@ export class AiRequestError extends Error {
 export interface AiChatOptions {
   maxTokens?: number
   temperature?: number
-  reasoningEffort?: 'low' | 'high' | 'max'
+  reasoningEffort?: AiReasoningEffort
   responseFormat?: { type: 'json_object' }
   timeoutMs?: number
   signal?: AbortSignal
@@ -55,10 +55,32 @@ export interface AiChatOptions {
 const DEFAULT_TIMEOUT_MS = 45_000
 const SERVER_MESSAGE_LIMIT = 180
 
-export function getAiGradingMaxTokens(provider: AiProviderId, questionCount: number): number {
+export function getAiRequestTimeoutMs(reasoningEffort?: AiReasoningEffort): number {
+  if (reasoningEffort === 'max') return 180_000
+  if (reasoningEffort === 'high') return 120_000
+  if (reasoningEffort === 'low') return 60_000
+  return DEFAULT_TIMEOUT_MS
+}
+
+export function getAiAssistantMaxTokens(provider: AiProviderId, reasoningEffort: AiReasoningEffort): number {
+  if (provider !== 'deepseek') return 1400
+  if (reasoningEffort === 'max') return 16_384
+  if (reasoningEffort === 'high') return 8_192
+  if (reasoningEffort === 'low') return 4_096
+  return 1400
+}
+
+export function getAiGradingMaxTokens(
+  provider: AiProviderId,
+  questionCount: number,
+  reasoningEffort?: AiReasoningEffort,
+): number {
   if (provider !== 'deepseek') return 1800
   const count = Number.isFinite(questionCount) ? Math.max(1, Math.floor(questionCount)) : 1
-  return Math.min(32_768, Math.max(2_048, 1_024 + count * 1_024))
+  const multiplier = reasoningEffort === 'max' ? 2 : reasoningEffort === 'high' ? 1.5 : 1
+  const cap = reasoningEffort === 'max' ? 131_072 : reasoningEffort === 'high' ? 65_536 : 32_768
+  const floor = reasoningEffort === 'max' ? 4_096 : reasoningEffort === 'high' ? 3_072 : 2_048
+  return Math.min(cap, Math.max(floor, Math.round(1_024 + count * 1_024 * multiplier)))
 }
 
 function redactSecret(text: string, secret: string): string {
@@ -168,7 +190,11 @@ export async function requestAiChat(
     throw new AiRequestError('invalid_config', '缺少要发送给 AI 的内容')
   }
 
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const isDeepSeek = config.provider === 'deepseek'
+  const reasoningEffort = opts?.reasoningEffort ?? (isDeepSeek ? config.reasoningEffort : undefined)
+  const thinkingEnabled = Boolean(reasoningEffort && reasoningEffort !== 'none')
+  const temperature = opts?.temperature ?? (isDeepSeek ? config.temperature : 0.2)
+  const timeoutMs = opts?.timeoutMs ?? getAiRequestTimeoutMs(reasoningEffort)
   const fetchImpl = opts?.fetchImpl ?? fetch
   const controller = new AbortController()
   let timedOut = false
@@ -195,9 +221,9 @@ export async function requestAiChat(
       body: JSON.stringify({
         model: config.model,
         messages,
-        ...(opts?.temperature !== undefined || !opts?.reasoningEffort ? { temperature: opts?.temperature ?? 0.2 } : {}),
+        ...(opts?.temperature !== undefined || !thinkingEnabled ? { temperature } : {}),
         max_tokens: opts?.maxTokens ?? 1200,
-        ...(opts?.reasoningEffort ? { reasoning_effort: opts.reasoningEffort } : {}),
+        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
         ...(opts?.responseFormat ? { response_format: opts.responseFormat } : {}),
         stream: false,
       }),
@@ -237,7 +263,7 @@ export async function requestAiChat(
     if (extracted.finishReason === 'length') {
       throw new AiRequestError(
         'bad_response',
-        '模型输出达到 token 上限且未返回完整内容，请减少批改题目或提高输出上限后重试。',
+        '模型输出达到 token 上限且未返回完整内容，请减少批改题目、降低思考深度或提高输出上限后重试。',
       )
     }
     throw new AiRequestError('bad_response', '模型返回了空内容，请更换模型或稍后重试。')
@@ -274,6 +300,7 @@ export async function testAiConnection(input: unknown): Promise<AiChatResult> {
   return requestAiChat(validation.config, [{ role: 'user', content: '请只回复：OK' }], {
     maxTokens: 8,
     temperature: 0,
+    ...(validation.config.provider === 'deepseek' ? { reasoningEffort: 'none' as const } : {}),
     timeoutMs: 20_000,
   })
 }
