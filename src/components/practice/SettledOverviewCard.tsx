@@ -7,7 +7,6 @@ import {
   AwardIcon,
   ChevronDownIcon,
   ClockIcon,
-  FlagIcon,
   RotateCcwIcon,
   SparklesIcon,
   TargetIcon,
@@ -22,12 +21,10 @@ interface Props {
   settledMixedCount: number
   wrongOrSkipCount: number
   flaggedCount: number
-  wrongAndFlaggedCount: number
   pendingCount?: number
   hasSubjectiveQuestions?: boolean
   onJumpToFirstPending?: () => void
   onOpenAiImport?: (triggerEl: HTMLElement | null) => void
-  onCopyReviewScope: (scope: 'wrong' | 'wrong_or_flagged' | 'all' | 'subjective_grading') => void
   onRetestWrongFromRun: (run: SettledRun) => void
   titleRef?: RefObject<HTMLHeadingElement>
   collapsed?: boolean
@@ -39,12 +36,10 @@ export function SettledOverviewCard({
   settledMixedCount,
   wrongOrSkipCount,
   flaggedCount,
-  wrongAndFlaggedCount,
   pendingCount = 0,
   hasSubjectiveQuestions = false,
   onJumpToFirstPending,
   onOpenAiImport,
-  onCopyReviewScope,
   onRetestWrongFromRun,
   titleRef,
   collapsed = false,
@@ -190,12 +185,6 @@ export function SettledOverviewCard({
               <span>去自评待评题 ({pendingCount})</span>
             </button>
           )}
-          {hasSubjectiveQuestions && (
-            <button type="button" className="btn sm soft" onClick={() => onCopyReviewScope('subjective_grading')}>
-              <SparklesIcon size={13} />
-              <span>复制判分 Prompt</span>
-            </button>
-          )}
           {hasSubjectiveQuestions && onOpenAiImport && (
             <button
               type="button"
@@ -207,31 +196,12 @@ export function SettledOverviewCard({
               <span>AI 评分 JSON 回填</span>
             </button>
           )}
-          {wrongOrSkipCount > 0 && (
-            <button
-              type="button"
-              className={`btn sm ${pendingCount > 0 ? 'soft' : 'primary'}`}
-              onClick={() => onCopyReviewScope('wrong')}
-            >
-              <SparklesIcon size={14} />
-              <span>复制错题/未答 AI 复盘 ({wrongOrSkipCount})</span>
-            </button>
-          )}
-          {wrongAndFlaggedCount > wrongOrSkipCount && (
-            <button type="button" className="btn sm soft" onClick={() => onCopyReviewScope('wrong_or_flagged')}>
-              <FlagIcon size={13} />
-              <span>错题+存疑复盘 ({wrongAndFlaggedCount})</span>
-            </button>
-          )}
           {wrongOrSkipCount > pendingCount && (
             <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(settledRun)}>
               <RotateCcwIcon size={13} />
               <span>重练错题</span>
             </button>
           )}
-          <button type="button" className="btn sm ghost" onClick={() => onCopyReviewScope('all')}>
-            复制整轮 ({settledRun.items.length})
-          </button>
         </div>
       </div>
     </section>

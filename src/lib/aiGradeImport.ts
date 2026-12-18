@@ -363,7 +363,7 @@ export function parseAiGradePayload(
     if (!rootRunId) {
       return {
         items: [],
-        errors: ['评分回执缺少顶层 runId，无法确认属于当前练习轮次；请重新复制本轮判分 Prompt 生成完整回执。'],
+        errors: ['评分回执缺少顶层 runId，无法确认属于当前练习轮次；请重新运行 AI 自动批改生成完整回执。'],
         warnings: repairWarnings,
       }
     }
@@ -371,7 +371,7 @@ export function parseAiGradePayload(
       return {
         items: [],
         errors: [
-          `评分回执的 runId（${rootRunId}）与当前练习轮次（${binding.runId}）不一致，疑似粘贴了旧轮次或重练前的回执；请重新复制本轮判分 Prompt 后再导入。`,
+          `评分回执的 runId（${rootRunId}）与当前练习轮次（${binding.runId}）不一致，疑似粘贴了旧轮次或重练前的回执；请重新运行 AI 自动批改后再导入。`,
         ],
         warnings: repairWarnings,
       }
@@ -421,16 +421,18 @@ export function parseAiGradePayload(
       const expectedDigest = binding.answerDigests.get(qid)
       const rawDigest = typeof entry.answerDigest === 'string' ? entry.answerDigest.trim() : ''
       if (!expectedDigest) {
-        errors.push(`当前练习缺少题目 ${qid} 的作答摘要，无法校验回执；请重新复制本轮判分 Prompt。`)
+        errors.push(
+          `当前练习缺少题目 ${qid} 的作答摘要，无法校验回执；请重新运行 AI 自动批改或重新粘贴匹配当前轮次的回执。`,
+        )
         continue
       }
       if (!rawDigest) {
-        errors.push(`题目 ${qid} 缺少 answerDigest（作答摘要）；请重新复制本轮判分 Prompt 生成完整回执。`)
+        errors.push(`题目 ${qid} 缺少 answerDigest（作答摘要）；请重新运行 AI 自动批改生成完整回执。`)
         continue
       }
       if (rawDigest !== expectedDigest) {
         errors.push(
-          `题目 ${qid} 的 answerDigest 与当前作答不一致（可能粘贴了旧回执或修改过作答），已阻止回填；请重新复制本轮判分 Prompt。`,
+          `题目 ${qid} 的 answerDigest 与当前作答不一致（可能粘贴了旧回执或修改过作答），已阻止回填；请重新运行 AI 自动批改或重新粘贴匹配当前轮次的回执。`,
         )
         continue
       }

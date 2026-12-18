@@ -1,7 +1,7 @@
 import { useRef } from 'preact/hooks'
 import { useExitTransition } from '../../hooks/useExitTransition'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import { ChevronLeftIcon, ChevronRightIcon, GridIcon, SparklesIcon, XIcon } from '../Icons'
+import { ChevronLeftIcon, ChevronRightIcon, GridIcon, XIcon } from '../Icons'
 import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
 import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
 
@@ -26,7 +26,6 @@ export function PracticeMobileDockAndDrawer() {
     onChangeGridFilter,
     onGoToIndex,
     onSubmitClick,
-    onCopyDockSettledReview,
   } = usePracticeContext()
   const { noteDraft } = usePracticeNoteContext()
   const currentQuestionId = currentQuestion.id
@@ -88,12 +87,7 @@ export function PracticeMobileDockAndDrawer() {
             <button type="button" className="btn primary" onClick={onSubmitClick}>
               查看摘要
             </button>
-          ) : (
-            <button type="button" className="btn ai" onClick={onCopyDockSettledReview}>
-              <SparklesIcon size={15} />
-              <span>AI 复盘</span>
-            </button>
-          )}
+          ) : null}
         </div>
       </footer>
 

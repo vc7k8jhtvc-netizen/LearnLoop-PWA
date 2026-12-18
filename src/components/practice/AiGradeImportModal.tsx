@@ -5,7 +5,7 @@ import { buildAiGradingSchemaSnippet, parseAiGradePayload, type ParsedAiGradeIte
 import { AiRequestError, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_GRADING_SYSTEM_PROMPT } from '../../lib/aiPrompts'
-import { copyTextToClipboard } from '../../lib/prompt'
+import { copyTextToClipboard } from '../../lib/clipboard'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
 import '../../styles/practice-case.css'
@@ -21,7 +21,6 @@ interface AiGradeImportModalProps {
   onApply: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
   onBuildGradingPrompt?: () => Promise<string>
   onOpenSettings?: () => void
-  onCopyGradingPrompt?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -45,7 +44,6 @@ export function AiGradeImportModal({
   onApply,
   onBuildGradingPrompt,
   onOpenSettings,
-  onCopyGradingPrompt,
   onNotify,
 }: AiGradeImportModalProps) {
   const [rawText, setRawText] = useState('')
@@ -190,7 +188,7 @@ export function AiGradeImportModal({
               可在设置中配置 AI 助手后点击「AI 自动批改」直连模型，也可继续粘贴外部 AI（ChatGPT / Gemini / Claude /
               DeepSeek 等）的完整回复；系统会自动提取其中的 <code>```json</code> 代码块并校验要点分值（当前练习含{' '}
               {subjectiveCount} 道主观题）。回执必须携带本轮 <code>runId</code> 与各题 <code>answerDigest</code>
-              （复制本轮判分 Prompt 或格式示例会自动带出）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
+              （复制 JSON 格式示例会自动带出）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
             </p>
             <div className="aiImportHelperRow">
               {onBuildGradingPrompt && (
@@ -202,12 +200,6 @@ export function AiGradeImportModal({
                 >
                   <SparklesIcon size={13} />
                   <span>{aiLoading ? 'AI 批改中…' : 'AI 自动批改'}</span>
-                </button>
-              )}
-              {onCopyGradingPrompt && (
-                <button type="button" className="btn sm soft" onClick={onCopyGradingPrompt}>
-                  <SparklesIcon size={13} />
-                  <span>复制本轮判分 Prompt</span>
                 </button>
               )}
               <button type="button" className="btn sm ghost" onClick={() => void handleCopySchema()}>

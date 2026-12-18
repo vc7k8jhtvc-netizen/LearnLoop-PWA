@@ -332,7 +332,8 @@ describe('UI polish and CSS integrity guards', () => {
 
     expect(settledTsx).toContain('mobileCollapsed')
     expect(settledTsx).toContain('展开成绩报告')
-    expect(settledTsx).toContain('复制错题/未答 AI 复盘')
+    expect(settledTsx).not.toContain('AI 复盘')
+    expect(settledTsx).toContain('AI 评分 JSON 回填')
     expect(practiceCss).toContain('.settledOverview.mobileCollapsed .settledOverviewBody')
     expect(settingsCss).toMatch(/@media \(max-width: 767px\)[\s\S]*?\.settingsNav\s*\{[\s\S]*?position: sticky;/)
     expect(sharedContentCss).toMatch(/@media \(pointer: coarse\)[\s\S]*?\.kpLectureQuickBtn/)
@@ -478,7 +479,8 @@ describe('UI polish and CSS integrity guards', () => {
 
     // Mobile practiceBar compact scroll margin & unified AI button tone
     expect(practiceCss).toContain('scroll-margin-top: calc(78px + var(--safe-top))')
-    expect(mobileDockTsx).toContain('className="btn ai" onClick={onCopyDockSettledReview}')
+    expect(mobileDockTsx).not.toContain('onCopyDockSettledReview')
+    expect(mobileDockTsx).not.toContain('AI 复盘')
 
     // Mobile table drill compact header
     expect(tableDrillCss).toMatch(/@media \(max-width: 767px\)[\s\S]*?\.tableDrillSheet \.lectureChapterSub/)

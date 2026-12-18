@@ -145,38 +145,6 @@ export function buildSettledReviewEntry(params: {
   }
 }
 
-export function sliceReviewBatch<T>(
-  items: readonly T[],
-  batchIndex: number,
-  batchSize = 30,
-): {
-  batch: T[]
-  start: number
-  end: number
-  total: number
-  totalBatches: number
-  scopeLabel: string
-} {
-  const total = items.length
-  const safeSize = Number.isFinite(batchSize) ? Math.max(1, Math.floor(batchSize)) : 30
-  const totalBatches = Math.max(1, Math.ceil(total / safeSize))
-  const safeIndex = Number.isFinite(batchIndex) ? Math.floor(batchIndex) : 0
-  const clampedIndex = Math.max(0, Math.min(totalBatches - 1, safeIndex))
-  const startIdx = clampedIndex * safeSize
-  const batch = items.slice(startIdx, startIdx + safeSize)
-  const start = total === 0 ? 0 : startIdx + 1
-  const end = startIdx + batch.length
-  const scopeLabel = totalBatches > 1 ? `第 ${start}–${end} 题（共 ${total} 题）` : `全部 ${total} 题`
-  return {
-    batch,
-    start,
-    end,
-    total,
-    totalBatches,
-    scopeLabel,
-  }
-}
-
 function outcomeText(outcome: QuestionOutcome, earnedScore: number, maxScore: number): string {
   switch (outcome) {
     case 'correct':
@@ -417,5 +385,3 @@ export function buildReviewPrompt(options: {
 
   return `${header}\n\n${meta}\n\n${body}\n`
 }
-
-export { copyAsyncTextToClipboard, copyTextToClipboard } from './clipboard'

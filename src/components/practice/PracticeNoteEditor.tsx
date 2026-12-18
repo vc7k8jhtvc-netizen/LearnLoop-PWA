@@ -72,9 +72,7 @@ export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = 
             onInput={(e) => onNoteChange((e.target as HTMLTextAreaElement).value)}
             onBlur={onFlushNote}
             placeholder={
-              isSettledEditor
-                ? '补充交卷后的复盘结论；不会覆盖首次提交笔记…'
-                : '记录判断依据、规范口诀或易混考点（AI 复盘时会自动带上）…'
+              isSettledEditor ? '补充交卷后的复盘结论；不会覆盖首次提交笔记…' : '记录判断依据、规范口诀或易混考点…'
             }
           />
           {prevSavedNote && (

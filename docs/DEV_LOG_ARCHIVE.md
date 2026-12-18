@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-12 14:10（UTC+8） · 全量审计 10 项修复：SW/主题/自适应缺陷、构建期 JSON 压缩、热路径与严格 CSP
+
+- **逻辑与体验修复**：[swRegister.ts](../src/lib/swRegister.ts) `isSameStatus` 补齐 `updateError` 比较；[useHomeDashboard.ts](../src/components/home/useHomeDashboard.ts) 随 `settledRuns` 刷新 `adaptiveNowMs` 并收窄 `buildYearSummaries` 依赖；[theme-init.js](../public/theme-init.js) 仅读取旧版主题而不提前删除 `learnloop:settings-v1`，避免非主题配置在 `loadSettings()` 迁移前丢失；[sw.js](../public/sw.js) `activate` 后台预缓存按省流量/蜂窝网络条件门控。
+- **体积与运行时性能**：[vite.config.ts](../vite.config.ts) `closeBundle` 新增 `minifyDistDataFiles` 压缩 `dist/data/*.json`（减少约 2.63 MB 离线缓存体积）并重算 `manifest.json` 摘要；[storageWriteQueue.ts](../src/lib/storageWriteQueue.ts) 消除重复 `localStorage` 反序列化；[controller.ts](../src/features/cloudSync/controller.ts) 与 [fingerprint.ts](../src/lib/merge/fingerprint.ts) 增加首同步短路与 `WeakMap<SettledRun, string>` 记忆化；`CaseMaterialPane`、`SubjectiveAnswerCard`、`SubjectiveRubricPanel` 及 `practice-case.css` 改为案例题按需懒加载。
+- **安全与样式收口**：[index.html](../index.html) 移除 `style-src 'unsafe-inline'` 并外置 [frame-blocker.css](../public/frame-blocker.css)（纳入 SW App Shell）；清理 `tokens.css` / `responsive.css` 4 个未使用玻璃变量并用 `--z-pane-backdrop` / `--z-pane-overlay` 替代硬编码层级；同步补齐 `swRegister.test.ts`、`sw.test.ts` 与 `storage.test.ts` 回归守护。
+- **验证**：`npm test`（43 文件 / 452 用例）、`test:coverage`（86.08/75.78/90.14/89.66）、`build`（首屏 gzip 89.8 / 100 KiB，离线负载 6.71 / 11 MiB）、Lint 与格式检查全绿；440×956 生产预览无 CSP 拒绝，构建期题库摘要重算一致。
+
 ### 2026-12-11 17:02（UTC+8） · 440px 截图复核修正 7 处视觉与可访问性问题
 
 - **首页与讲义**：[home.css](../src/styles/home.css) 让讲义篇标题相对视口吸顶并解除列表卡片裁切；440px 下隐藏重复页面标题、四个页签横排，使讲义列表进入首屏，[responsive.css](../src/styles/responsive.css) 同时将表单控件字号提升到 16px，阻止 iOS 聚焦自动放大。

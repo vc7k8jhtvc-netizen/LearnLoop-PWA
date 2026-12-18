@@ -14,7 +14,6 @@ import { AiAssistantSettingsCard } from './settings/AiAssistantSettingsCard'
 import { AppearancePreferencesCard } from './settings/AppearancePreferencesCard'
 import { CloudSyncSettingsCard } from './settings/CloudSyncSettingsCard'
 import { LocalBackupCacheCard } from './settings/LocalBackupCacheCard'
-import { PromptTemplateCard } from './settings/PromptTemplateCard'
 import { ChevronRightIcon, CloudIcon, DownloadIcon, SettingsIcon, SparklesIcon } from './Icons'
 import '../styles/shared-content.css'
 import '../styles/settings.css'
@@ -22,7 +21,6 @@ import '../styles/settings.css'
 const SETTINGS_SECTIONS = [
   { id: 'settings-appearance', label: '外观与刷题', Icon: SettingsIcon },
   { id: 'settings-sync', label: '云同步', Icon: CloudIcon },
-  { id: 'settings-review', label: '复盘模板', Icon: SparklesIcon },
   { id: 'settings-ai', label: 'AI 助手', Icon: SparklesIcon },
   { id: 'settings-backup', label: '备份与离线', Icon: DownloadIcon },
 ] as const
@@ -75,21 +73,6 @@ export function SettingsView({
   onNotify,
 }: Props) {
   const [activeSectionId, setActiveSectionId] = useState<string>(SETTINGS_SECTIONS[0].id)
-
-  const onUpdatePromptTemplate = useCallback(
-    (text: string) => {
-      const now = Date.now()
-      commitProgress((prev) => {
-        const editedAt = Math.max(now, (prev.promptTemplate?.updatedAt ?? 0) + 1)
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, editedAt),
-          promptTemplate: { text, updatedAt: editedAt },
-        }
-      })
-    },
-    [commitProgress],
-  )
 
   const onImportProgress = useCallback(
     (imported: SyncableProgress): RestoreProgressReport => {
@@ -212,12 +195,6 @@ export function SettingsView({
             onUpdateSyncConfig={onUpdateSyncConfig}
             onSyncNow={onSyncNow}
             onRotatePassphrase={onRotatePassphrase}
-            onNotify={onNotify}
-          />
-
-          <PromptTemplateCard
-            committedTemplate={progress.promptTemplate?.text}
-            onUpdatePromptTemplate={onUpdatePromptTemplate}
             onNotify={onNotify}
           />
 

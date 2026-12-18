@@ -18,7 +18,6 @@ interface SubjectiveRubricPanelProps {
   aiComment?: string
   onUpdateGrade: (payload: SubjectiveGradePayload) => void
   onOpenAiImport?: (triggerEl: HTMLElement | null) => void
-  onCopyGradingPrompt?: () => void
 }
 
 const HIT_OPTIONS: ReadonlyArray<{ value: RubricHitState; label: string; shortLabel: string; tone: string }> = [
@@ -43,7 +42,6 @@ export function SubjectiveRubricPanel({
   aiComment,
   onUpdateGrade,
   onOpenAiImport,
-  onCopyGradingPrompt,
 }: SubjectiveRubricPanelProps) {
   const maxScore = getQuestionMaxScore(question)
   const rubric = question.rubric ?? []
@@ -230,12 +228,6 @@ export function SubjectiveRubricPanel({
         </div>
 
         <div className="rubricAiActions">
-          {onCopyGradingPrompt && (
-            <button type="button" className="btn sm soft" onClick={onCopyGradingPrompt}>
-              <SparklesIcon size={13} />
-              <span>复制判分 Prompt</span>
-            </button>
-          )}
           {onOpenAiImport && (
             <button
               type="button"

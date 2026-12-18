@@ -507,13 +507,13 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(mistakeDiag).toContainText('概念混淆')
     await expectNoAxeViolations(page)
 
-    // 7. Settings: font scale, AI presets, Markdown export buttons
+    // 7. Settings: font scale, AI assistant config, Markdown export buttons
     await clickMainNavigation(page, '设置')
     await page.locator('[aria-label="阅读字号"]').getByRole('button', { name: /较大/ }).click()
     await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'large')
 
-    await page.locator('[aria-label="AI 复盘模板预设"]').getByRole('button', { name: '规范数值对比表' }).click()
-    await expect(page.getByRole('textbox', { name: 'AI 复盘提示词模板' })).toHaveValue(/横向对比分析/)
+    await expect(page.getByRole('textbox', { name: 'AI 复盘提示词模板' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'AI 助手（直连模型）' })).toBeVisible()
     await expect(page.getByRole('button', { name: '导出复习手册 (.md)' })).toBeVisible()
   })
 

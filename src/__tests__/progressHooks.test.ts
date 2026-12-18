@@ -177,10 +177,7 @@ describe('Progress action hooks with MiniDOM', () => {
     result.current.handleAbandonRun(retestRunId)
     expect(progressRef.current.activeRuns[retestRunId]).toBeUndefined()
 
-    // Template, import backup, restore archive, archive settled runs, clear records, delete
-    result.current.handleUpdatePromptTemplate('自定义提示词')
-    expect(progressRef.current.promptTemplate?.text).toBe('自定义提示词')
-
+    // Import backup, restore archive, archive settled runs, clear records, delete
     const importedSnap = createEmptyProgress()
     importedSnap.questionNotes['99'] = { canonicalId: 99, text: '导入笔记', updatedAt: 123 }
     const restoreReport = result.current.handleImportProgress(importedSnap)
@@ -210,13 +207,12 @@ describe('Progress action hooks with MiniDOM', () => {
     unmount()
   })
 
-  it('clamps prompt template, flag, timer, start, and submit timestamps monotonically against fast-clock remote state', () => {
+  it('clamps flag, timer, start, and submit timestamps monotonically against fast-clock remote state', () => {
     const pack = makeSampleSubjectPack()
     const future = Date.now() + 3_600_000
     const remoteFastClock: SyncableProgress = {
       ...createEmptyProgress(),
       updatedAt: future + 50,
-      promptTemplate: { text: '快时钟旧模板', updatedAt: future },
       activeRuns: {
         run_fast: {
           id: 'run_fast',
@@ -263,12 +259,6 @@ describe('Progress action hooks with MiniDOM', () => {
       },
       dom,
     )
-
-    // Prompt template edit beats remote fast-clock timestamp on subsequent CRDT merge
-    result.current.handleUpdatePromptTemplate('本地后写新模板')
-    expect(progressRef.current.promptTemplate?.updatedAt).toBe(future + 1)
-    expect(progressRef.current.updatedAt).toBe(future + 50)
-    expect(mergeProgress(progressRef.current, remoteFastClock).promptTemplate?.text).toBe('本地后写新模板')
 
     // Flagging a draft advances draft.updatedAt monotonically and beats fast-clock draft
     result.current.handleToggleFlag('run_fast', 1)

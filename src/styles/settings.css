@@ -547,10 +547,6 @@
   font-size: var(--fs-xs);
 }
 
-.noteTextarea.promptTextarea {
-  min-height: 140px;
-}
-
 .advancedRepoBox {
   margin-top: 8px;
   padding: 6px 14px 14px;
@@ -701,13 +697,6 @@
   border-color: var(--wrong-border);
   background: var(--wrong-bg);
   color: var(--wrong);
-}
-
-.presetPills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-bottom: 12px;
 }
 
 .fontScaleGroup {

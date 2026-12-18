@@ -40,7 +40,7 @@ function hasSameDraft(
   )
 }
 
-/** Flushes a mounted settled-question annotation editor before copy/export. */
+/** Flushes a mounted settled-question annotation editor before export. */
 export function flushMistakeAnnotation(keyOrPrefix: string): MistakeAnnotation | null {
   const direct = flushHandlers.get(keyOrPrefix)
   if (direct) return direct()

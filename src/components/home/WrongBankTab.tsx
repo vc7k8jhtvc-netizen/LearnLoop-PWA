@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { resolveQuestionLectureLink } from '../../lib/lectureLink'
 import { formatMistakeReasons, getMistakeReasonLabel, MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
-import { sliceReviewBatch } from '../../lib/prompt'
 import { getQuestionTypeLabel } from '../../lib/scoring'
 import type {
   CanonicalQuestionStat,
@@ -14,15 +13,7 @@ import type {
   SubjectPack,
 } from '../../types'
 import type { LectureOpenRequest } from '../LectureDrawer'
-import {
-  AlertTriangleIcon,
-  BookOpenIcon,
-  ChevronDownIcon,
-  EditNoteIcon,
-  PlayIcon,
-  SparklesIcon,
-  StarIcon,
-} from '../Icons'
+import { AlertTriangleIcon, BookOpenIcon, ChevronDownIcon, EditNoteIcon, PlayIcon, StarIcon } from '../Icons'
 import '../../styles/shared-content.css'
 import '../../styles/home-bank.css'
 
@@ -72,12 +63,6 @@ interface Props {
     questionIds: number[]
   }) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
-  onCopyQuestionsForReview: (
-    questions: readonly Question[],
-    runTitle: string,
-    scopeLabel: string,
-    opts?: { batchIndex?: number; targetPack?: SubjectPack },
-  ) => Promise<void>
 }
 
 export function WrongBankTab({
@@ -93,7 +78,6 @@ export function WrongBankTab({
   onToggleStar,
   onStartRun,
   onOpenLecture,
-  onCopyQuestionsForReview,
 }: Props) {
   const [visibleLimit, setVisibleLimit] = useState(60)
   const [reasonFilter, setReasonFilter] = useState<MistakeReason | 'all'>('all')
@@ -206,18 +190,6 @@ export function WrongBankTab({
       questionIds: chosen.map((q) => q.id),
     })
   }
-
-  async function handleCopyBankReview(batchIndex = 0) {
-    const sliced = sliceReviewBatch(bankQuestions, batchIndex, 30)
-    const runTitle =
-      activeReasonFilter !== 'all' ? `错题与笔记集 · ${getMistakeReasonLabel(activeReasonFilter)}` : '错题与笔记集'
-    await onCopyQuestionsForReview(bankQuestions, runTitle, sliced.scopeLabel, {
-      batchIndex,
-      targetPack: pack,
-    })
-  }
-
-  const totalBatches = Math.max(1, Math.ceil(bankQuestions.length / 30))
 
   return (
     <section>
@@ -333,29 +305,7 @@ export function WrongBankTab({
               先练 20 题
             </button>
           )}
-          <button
-            type="button"
-            className="btn sm ai"
-            disabled={bankQuestions.length === 0}
-            onClick={() => handleCopyBankReview(0)}
-          >
-            <SparklesIcon size={14} />
-            <span>{totalBatches > 1 ? '复制 AI 复盘（1–30）' : '复制 AI 复盘'}</span>
-          </button>
         </div>
-
-        {totalBatches > 1 && (
-          <div className="batchCopyRow" role="group" aria-label="分批复制 AI 复盘">
-            {Array.from({ length: totalBatches }, (_, idx) => {
-              const info = sliceReviewBatch(bankQuestions, idx, 30)
-              return (
-                <button key={idx} type="button" className="btn sm soft" onClick={() => handleCopyBankReview(idx)}>
-                  第 {idx + 1} 批（{info.start}–{info.end}）
-                </button>
-              )
-            })}
-          </div>
-        )}
       </div>
 
       {bankQuestions.length === 0 ? (

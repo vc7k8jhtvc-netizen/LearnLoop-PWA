@@ -3,8 +3,6 @@ import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, S
 import { formatBeijingDateTime } from '../lib/dateTime'
 import { pruneSettledRuns } from '../lib/historyArchiveOps'
 import { filterEligibleQuestionIds, formatSkippedQuestionsNotice } from '../lib/runEligibility'
-import { buildReviewPrompt, buildSettledReviewEntry, copyTextToClipboard } from '../lib/prompt'
-import { buildDisplayedOptions } from '../lib/shuffle'
 import {
   buildHistoryDiagnostics,
   buildHistorySummary,
@@ -18,16 +16,7 @@ import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
 import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
 import { HistorySummaryDashboard } from './history/HistorySummaryDashboard'
-import {
-  AwardIcon,
-  BookOpenIcon,
-  ClockIcon,
-  FileTextIcon,
-  FlagIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-  TrashIcon,
-} from './Icons'
+import { AwardIcon, BookOpenIcon, ClockIcon, FileTextIcon, FlagIcon, RotateCcwIcon, TrashIcon } from './Icons'
 import '../styles/shared-content.css'
 import '../styles/history.css'
 
@@ -137,56 +126,6 @@ export function HistoryView({
       scopeKind: 'kp',
       questionIds: entry.wrongQuestionIds,
     })
-  }
-
-  async function handleCopyWrong(run: SettledRun) {
-    const pack = packs[run.subjectCode]
-    if (!pack) {
-      onNotify('请先返回学习页加载该科目后再复制', 'error')
-      return
-    }
-    const qById = new Map(pack.questions.map((q) => [q.id, q]))
-    const kpById = new Map(pack.knowledgePoints.map((k) => [k.id, k]))
-    const targetItems = run.items.map((item, idx) => ({ item, idx })).filter(({ item }) => item.outcome !== 'correct')
-
-    if (targetItems.length === 0) {
-      onNotify('本轮全部答对，没有错题需要复盘', 'info')
-      return
-    }
-
-    const subjectStats = statsBySubject?.[run.subjectCode]
-    const entries = targetItems
-      .map(({ item, idx }) => {
-        const question = qById.get(item.questionId)
-        if (!question) return null
-        return buildSettledReviewEntry({
-          index: idx,
-          question,
-          item,
-          historyStat: subjectStats?.get(question.canonicalId),
-          ...(run.shuffleOptions
-            ? { displayedOptions: buildDisplayedOptions(question.options, `${run.id}:${question.id}`) }
-            : {}),
-        })
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x))
-
-    if (entries.length === 0) {
-      onNotify('当前题库中未找到对应题目，无法生成复盘', 'error')
-      return
-    }
-
-    const text = buildReviewPrompt({
-      subjectName: pack.subject.name,
-      runTitle: run.title,
-      entries,
-      kpById,
-      caseMaterials: pack.caseMaterials,
-      template: progress.promptTemplate?.text,
-      scopeLabel: '错题与未全对题',
-    })
-    const ok = await copyTextToClipboard(text)
-    onNotify(ok ? `已复制本轮 ${entries.length} 道错题复盘内容` : '复制失败', ok ? 'success' : 'error')
   }
 
   // 一条交卷记录都没有时，只保留下方单一空状态，不再叠加零值统计卡与科目筛选
@@ -345,12 +284,6 @@ export function HistoryView({
                       <BookOpenIcon size={14} />
                       <span>{(run.pendingCount ?? 0) > 0 ? '去自评 / 解析' : '查看解析'}</span>
                     </button>
-                    {wrongOrSkip > 0 && (
-                      <button type="button" className="btn sm ai" onClick={() => handleCopyWrong(run)}>
-                        <SparklesIcon size={14} />
-                        <span>AI 复盘 ({wrongOrSkip})</span>
-                      </button>
-                    )}
                     {wrongOrSkip > (run.pendingCount ?? 0) && (
                       <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(run)}>
                         <RotateCcwIcon size={13} />

@@ -234,8 +234,8 @@ export function CloudSyncSettingsCard({
         </span>
       </div>
       <p className="sectionSub">
-        开启云同步后，所有学习记录、笔记与复盘模板在上传到 GitHub 前均强制使用{' '}
-        <strong>PBKDF2-SHA256 + AES-256-GCM</strong> 加密。Token 与口令仅存本机 <code>IndexedDB</code>
+        开启云同步后，所有学习记录与笔记在上传到 GitHub 前均强制使用 <strong>PBKDF2-SHA256 + AES-256-GCM</strong>{' '}
+        加密。Token 与口令仅存本机 <code>IndexedDB</code>
         （一次填写长期免重输），绝不写入 <code>localStorage</code>，也不会随备份导出。注意：该加密仅作用于云端同步；
         设置页的「导出进度备份」与 Markdown 导出仍为<strong>明文文件</strong>，请自行妥善保管。
       </p>

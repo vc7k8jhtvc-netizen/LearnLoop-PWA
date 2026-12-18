@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { loadSubjectLecturePack } from '../../lib/lecturePackLoader'
 import { clearPackCache } from '../../lib/packLoader'
-import { PROMPT_PRESETS, sliceReviewBatch } from '../../lib/prompt'
 import {
   searchLectures,
   searchQuestions,
@@ -14,7 +13,6 @@ import type {
   CanonicalQuestionStat,
   KnowledgePoint,
   ManifestSubject,
-  Question,
   QuestionNoteRecord,
   RunScopeKind,
   StarredQuestionRecord,
@@ -30,8 +28,6 @@ import type { CrossSubjectLectureHit, CrossSubjectSearchHit, SearchTargetMode } 
 import '../../styles/shared-content.css'
 import '../../styles/home-bank.css'
 import '../../styles/home-search.css'
-
-export type { CrossSubjectSearchHit } from './search/searchShared'
 
 interface Props {
   pack: SubjectPack
@@ -51,18 +47,6 @@ interface Props {
     questionIds: number[]
   }) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
-  onCopyQuestionsForReview: (
-    questions: readonly Question[],
-    runTitle: string,
-    scopeLabel: string,
-    opts?: { batchIndex?: number; targetPack?: SubjectPack; template?: string },
-  ) => Promise<void>
-  onCopyCrossSubjectReview?: (
-    hits: readonly CrossSubjectSearchHit[],
-    runTitle: string,
-    scopeLabel: string,
-    opts?: { batchIndex?: number; template?: string },
-  ) => Promise<void>
 }
 
 export function FullTextSearchTab({
@@ -77,8 +61,6 @@ export function FullTextSearchTab({
   onEnsureAllSubjectsLoaded,
   onStartRun,
   onOpenLecture,
-  onCopyQuestionsForReview,
-  onCopyCrossSubjectReview,
 }: Props) {
   const [searchQuery, setSearchQuery] = useState('')
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
@@ -390,26 +372,6 @@ export function FullTextSearchTab({
     launchSearchPractice(subjectCode, subjectShortName, title, questionIds)
   }
 
-  async function handleCopySearchReview(batchIndex = 0, useCompareTemplate = false) {
-    if (isQueryPending) return
-    const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
-    const sliced = sliceReviewBatch(searchMatches, batchIndex, 30)
-    const template = useCompareTemplate ? PROMPT_PRESETS.find((p) => p.id === 'compare_table')?.text : undefined
-    if (crossSubject && canCrossSearch && onCopyCrossSubjectReview) {
-      await onCopyCrossSubjectReview(searchMatches, `跨科检索「${activeQuery}」`, sliced.scopeLabel, {
-        batchIndex,
-        template,
-      })
-      return
-    }
-    const qs = searchMatches.map((m) => m.question)
-    await onCopyQuestionsForReview(qs, `关键词检索「${activeQuery}」`, sliced.scopeLabel, {
-      batchIndex,
-      targetPack: pack,
-      template,
-    })
-  }
-
   const availableQuestionTypes = useMemo(() => {
     const targetPacks = crossSubject && canCrossSearch ? loadedCrossPacks : [pack]
     const set = new Set<string>()
@@ -433,7 +395,6 @@ export function FullTextSearchTab({
   }, [crossSubject, canCrossSearch, loadedCrossPacks, pack])
 
   const isMultiSubjectResult = crossSubject && canCrossSearch && matchesBySubject.length > 1
-  const totalBatches = Math.max(1, Math.ceil(searchMatches.length / 30))
   const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
 
   return (
@@ -462,7 +423,6 @@ export function FullTextSearchTab({
         lectureMatchesCount={lectureMatches.length}
         matchesBySubject={matchesBySubject}
         isMultiSubjectResult={isMultiSubjectResult}
-        totalBatches={totalBatches}
         onQueryInput={(val) => {
           setSearchQuery(val)
           setSearchExpandedIds({})
@@ -496,7 +456,6 @@ export function FullTextSearchTab({
         }}
         onChangeLectureScope={setLectureScope}
         onStartSearchPractice={startSearchPracticeForHits}
-        onCopySearchReview={(batchIdx, useCompare) => void handleCopySearchReview(batchIdx, useCompare)}
       />
 
       {isQueryPending ? (

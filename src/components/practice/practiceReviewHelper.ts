@@ -1,9 +1,18 @@
-import { buildSettledReviewEntry, type ReviewEntry } from '../../lib/prompt'
+import { buildReviewPrompt, buildSettledReviewEntry, PROMPT_PRESETS, type ReviewEntry } from '../../lib/prompt'
 import { getQuestionMaxScore, scoreQuestion, scoreSubjectiveQuestion } from '../../lib/scoring'
-import { buildDisplayedOptions, type DisplayedOption } from '../../lib/shuffle'
-import type { CanonicalQuestionStat, DraftItem, Question, QuestionOutcome, SettledItem, SettledRun } from '../../types'
+import type { DisplayedOption } from '../../lib/shuffle'
+import type {
+  CanonicalQuestionStat,
+  CaseMaterial,
+  DraftItem,
+  KnowledgePoint,
+  Question,
+  QuestionOutcome,
+  SettledItem,
+  SettledRun,
+} from '../../types'
 
-export type PracticeReviewScope = 'single' | 'wrong' | 'wrong_or_flagged' | 'all' | 'subjective_grading'
+export type PracticeReviewScope = 'single' | 'subjective_grading'
 
 export interface CollectPracticeReviewParams {
   scope: PracticeReviewScope
@@ -30,8 +39,7 @@ export interface CollectPracticeReviewParams {
 }
 
 /**
- * Collects formatted AI review entries and scope label for single-question,
- * subjective grading, or batch settled-run clipboard export.
+ * Collects formatted review entries and scope labels for direct AI prompt building.
  */
 export function collectPracticeReviewEntries({
   scope,
@@ -142,35 +150,45 @@ export function collectPracticeReviewEntries({
         .filter((x): x is ReviewEntry => Boolean(x))
       scopeLabel = '主观题判分（JSON）'
     }
-  } else if (settledRun) {
-    const raw = settledRun.items
-      .map((item, idx): ReviewEntry | null => {
-        const q = qById.get(item.questionId)
-        if (!q) return null
-        return buildSettledReviewEntry({
-          index: idx,
-          question: q,
-          item,
-          ...(item.questionId === currentQuestion.id ? { liveReviewNote: noteDraft } : {}),
-          historyStat: stats.get(q.canonicalId),
-          ...(settledRun.shuffleOptions && q.type !== 'short_answer'
-            ? { displayedOptions: buildDisplayedOptions(q.options, `${settledRun.id}:${q.id}`) }
-            : {}),
-        })
-      })
-      .filter((x): x is ReviewEntry => Boolean(x))
-
-    if (scope === 'wrong') {
-      entries = raw.filter((e) => e.outcome !== 'correct')
-      scopeLabel = '错题与未全对题'
-    } else if (scope === 'wrong_or_flagged') {
-      entries = raw.filter((e) => e.outcome !== 'correct' || Boolean(e.flagged))
-      scopeLabel = '错题与存疑题'
-    } else {
-      entries = raw
-      scopeLabel = '本轮全部题目'
-    }
   }
 
   return { entries, scopeLabel }
+}
+
+export interface BuildSubjectiveGradingPromptParams extends Omit<CollectPracticeReviewParams, 'scope'> {
+  subjectName: string
+  runTitle: string
+  kpById: Map<number, KnowledgePoint>
+  caseMaterials?: readonly CaseMaterial[]
+  runId: string
+}
+
+/** Builds the direct AI subjective-grading prompt with runId/answerDigest binding. */
+export function buildSubjectiveGradingPromptText({
+  subjectName,
+  runTitle,
+  kpById,
+  caseMaterials,
+  runId,
+  ...params
+}: BuildSubjectiveGradingPromptParams): { prompt: string; entryCount: number } | null {
+  const { entries, scopeLabel } = collectPracticeReviewEntries({
+    ...params,
+    scope: 'subjective_grading',
+  })
+  if (entries.length === 0) return null
+  const template = PROMPT_PRESETS.find((preset) => preset.id === 'case_grading')?.text
+  return {
+    prompt: buildReviewPrompt({
+      subjectName,
+      runTitle,
+      entries,
+      kpById,
+      caseMaterials,
+      template,
+      scopeLabel,
+      gradingRunId: runId,
+    }),
+    entryCount: entries.length,
+  }
 }

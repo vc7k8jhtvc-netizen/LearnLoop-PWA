@@ -254,8 +254,8 @@ export class ErrorBoundary extends Component<Props, State> {
           {confirmingForceReset && exportFailed && skipBackupConfirmed && (
             <div className="securityCallout errorBoundaryWarn" role="region" aria-label="跳过备份强制重置确认">
               <strong>高风险操作二次确认（未保存备份）：</strong>
-              本次备份导出未成功，确认后将永久清空本机已结算轮次、进行中草稿、错题统计、题目笔记与 AI
-              复盘提示词模板且无法从本地找回；外观主题、同步仓库配置与 IndexedDB 中的同步密钥将被保留。
+              本次备份导出未成功，确认后将永久清空本机已结算轮次、进行中草稿、错题统计与题目笔记且无法从本地找回；外观主题、同步仓库配置与
+              IndexedDB 中的同步密钥将被保留。
               <div className="errorStateActions">
                 <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
                   取消重置
@@ -270,9 +270,9 @@ export class ErrorBoundary extends Component<Props, State> {
           {confirmingReset && backupExported && backupConfirmed && (
             <div className="securityCallout errorBoundaryWarn" role="region" aria-label="重置影响范围确认">
               <strong>重置影响范围确认：</strong>
-              确认后将永久清空本机已结算轮次、进行中草稿、错题统计、题目笔记与 AI
-              复盘提示词模板，并刷新页面；外观主题、同步仓库配置与 IndexedDB
-              中的同步密钥将被保留。请再次确认已保存备份文件 {backupFilename && <code>{backupFilename}</code>}。
+              确认后将永久清空本机已结算轮次、进行中草稿、错题统计与题目笔记，并刷新页面；外观主题、同步仓库配置与
+              IndexedDB 中的同步密钥将被保留。请再次确认已保存备份文件 {backupFilename && <code>{backupFilename}</code>}
+              。
               <div className="errorStateActions">
                 <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
                   取消重置

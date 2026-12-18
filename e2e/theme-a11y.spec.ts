@@ -340,11 +340,11 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     const navTop = await page.locator('.settingsNav').evaluate((el) => Math.round(el.getBoundingClientRect().top))
     expect(navTop).toBeGreaterThanOrEqual(0)
 
-    await page.getByRole('button', { name: '复盘模板', exact: true }).click()
+    await page.getByRole('button', { name: 'AI 助手', exact: true }).click()
     await expect
       .poll(async () => {
         const navBottom = await page.locator('.settingsNav').evaluate((el) => el.getBoundingClientRect().bottom)
-        const sectionTop = await page.locator('#settings-review').evaluate((el) => el.getBoundingClientRect().top)
+        const sectionTop = await page.locator('#settings-ai').evaluate((el) => el.getBoundingClientRect().top)
         return Math.round(sectionTop - navBottom)
       })
       .toBeGreaterThanOrEqual(-1)

@@ -1,11 +1,10 @@
-import { sliceReviewBatch } from '../../../lib/prompt'
 import {
   HOT_FIRE_SEARCH_KEYWORDS,
   type LectureSearchScope,
   type SearchFieldScope,
   type SearchTypeFilter,
 } from '../../../lib/search'
-import { PlayIcon, SearchIcon, SparklesIcon, XIcon } from '../../Icons'
+import { PlayIcon, SearchIcon, XIcon } from '../../Icons'
 import type { CrossSubjectSearchHit, SearchTargetMode } from './searchShared'
 
 interface SubjectMatchGroup {
@@ -37,7 +36,6 @@ interface Props {
   lectureMatchesCount: number
   matchesBySubject: ReadonlyArray<readonly [string, SubjectMatchGroup]>
   isMultiSubjectResult: boolean
-  totalBatches: number
   onQueryInput: (value: string) => void
   onClearQuery: () => void
   onSelectHotKeyword: (kw: string) => void
@@ -53,7 +51,6 @@ interface Props {
     targetShortName: string,
     limit?: number,
   ) => void
-  onCopySearchReview: (batchIndex: number, useCompareTemplate: boolean) => void
 }
 
 export function SearchControlsPanel({
@@ -80,7 +77,6 @@ export function SearchControlsPanel({
   lectureMatchesCount,
   matchesBySubject,
   isMultiSubjectResult,
-  totalBatches,
   onQueryInput,
   onClearQuery,
   onSelectHotKeyword,
@@ -91,7 +87,6 @@ export function SearchControlsPanel({
   onChangeSearchYear,
   onChangeLectureScope,
   onStartSearchPractice,
-  onCopySearchReview,
 }: Props) {
   return (
     <div className="sectionCard bankHeaderCard">
@@ -257,88 +252,52 @@ export function SearchControlsPanel({
           </div>
 
           {searchTokens.length > 0 && !isQueryPending && (
-            <>
-              <div className="settingsActions">
-                {!isMultiSubjectResult ? (
-                  <>
+            <div className="settingsActions">
+              {!isMultiSubjectResult ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    disabled={searchMatches.length === 0}
+                    onClick={() => {
+                      const targetCode = searchMatches[0]?.subjectCode ?? subjectCode
+                      const targetShort = searchMatches[0]?.subjectShortName ?? subjectShortName
+                      onStartSearchPractice(searchMatches, targetCode, targetShort)
+                    }}
+                  >
+                    <PlayIcon size={13} />
+                    <span>组卷刷全部（{searchMatches.length} 题）</span>
+                  </button>
+                  {searchMatches.length > 20 && (
                     <button
                       type="button"
-                      className="btn sm primary"
-                      disabled={searchMatches.length === 0}
+                      className="btn sm soft"
                       onClick={() => {
                         const targetCode = searchMatches[0]?.subjectCode ?? subjectCode
                         const targetShort = searchMatches[0]?.subjectShortName ?? subjectShortName
-                        onStartSearchPractice(searchMatches, targetCode, targetShort)
+                        onStartSearchPractice(searchMatches, targetCode, targetShort, 20)
                       }}
                     >
-                      <PlayIcon size={13} />
-                      <span>组卷刷全部（{searchMatches.length} 题）</span>
+                      刷前 20 题
                     </button>
-                    {searchMatches.length > 20 && (
-                      <button
-                        type="button"
-                        className="btn sm soft"
-                        onClick={() => {
-                          const targetCode = searchMatches[0]?.subjectCode ?? subjectCode
-                          const targetShort = searchMatches[0]?.subjectShortName ?? subjectShortName
-                          onStartSearchPractice(searchMatches, targetCode, targetShort, 20)
-                        }}
-                      >
-                        刷前 20 题
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  matchesBySubject.map(([subCode, group]) => (
-                    <button
-                      key={subCode}
-                      type="button"
-                      className="btn sm primary"
-                      onClick={() => onStartSearchPractice(group.hits, subCode, group.shortName)}
-                    >
-                      <PlayIcon size={13} />
-                      <span>
-                        刷{group.shortName}（{group.hits.length} 题）
-                      </span>
-                    </button>
-                  ))
-                )}
-
-                <button
-                  type="button"
-                  className="btn sm ai"
-                  disabled={searchMatches.length === 0}
-                  onClick={() => onCopySearchReview(0, false)}
-                >
-                  <SparklesIcon size={14} />
-                  <span>复制 AI 横向复盘</span>
-                </button>
-
-                {searchMatches.length >= 2 && (
-                  <button type="button" className="btn sm soft" onClick={() => onCopySearchReview(0, true)}>
-                    生成规范对比表
+                  )}
+                </>
+              ) : (
+                matchesBySubject.map(([subCode, group]) => (
+                  <button
+                    key={subCode}
+                    type="button"
+                    className="btn sm primary"
+                    onClick={() => onStartSearchPractice(group.hits, subCode, group.shortName)}
+                  >
+                    <PlayIcon size={13} />
+                    <span>
+                      刷{group.shortName}（{group.hits.length} 题）
+                    </span>
                   </button>
-                )}
-              </div>
-
-              {totalBatches > 1 && (
-                <div className="batchCopyRow" role="group" aria-label="分批复制检索结果">
-                  {Array.from({ length: totalBatches }, (_, idx) => {
-                    const info = sliceReviewBatch(searchMatches, idx, 30)
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        className="btn sm soft"
-                        onClick={() => onCopySearchReview(idx, false)}
-                      >
-                        第 {idx + 1} 批（{info.start}–{info.end}）
-                      </button>
-                    )
-                  })}
-                </div>
+                ))
               )}
-            </>
+            </div>
           )}
         </>
       ) : (

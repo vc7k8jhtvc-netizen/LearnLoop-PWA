@@ -116,10 +116,9 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     expect(scoreRingCenterBox!.y + scoreRingCenterBox!.height).toBeLessThanOrEqual(
       scoreRingBox!.y + scoreRingBox!.height,
     )
-    // 窄屏保留「复盘」短标签（不再退化为无文字图标），桌面端保留完整文案
-    const topReviewBtn = page.locator('header.practiceBar button.btn.ai')
-    await expect(topReviewBtn).toHaveAccessibleName('复盘')
-    await expect(topReviewBtn).toBeVisible()
+    // 已删除旧版 AI 复盘复制入口：顶部栏与底部 Dock 均不再显示复制按钮
+    await expect(page.locator('header.practiceBar button.btn.ai')).toHaveCount(0)
+    await expect(page.locator('footer.mobileDock button.btn.ai')).toHaveCount(0)
 
     // Moving to the next settled question collapses the long report and keeps the question in view.
     const settledOverview = page.locator('.settledOverview')

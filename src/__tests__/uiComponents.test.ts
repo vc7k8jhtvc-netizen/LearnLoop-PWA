@@ -690,7 +690,6 @@ describe('Wave 2 UI, offline fallback, and portal a11y components', () => {
           linkedKps: [],
           autoAdvancePending: false,
           onCancelAutoAdvance: vi.fn(),
-          onCopySingleReview: vi.fn(),
         }),
         dom.container,
       )

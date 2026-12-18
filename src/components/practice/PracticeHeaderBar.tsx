@@ -1,15 +1,6 @@
 import { memo } from 'preact/compat'
 import { handleGlassPointerLeave, handleGlassPointerMove } from '../AppShellChrome'
-import {
-  ChevronLeftIcon,
-  CloudIcon,
-  CloudOffIcon,
-  GridIcon,
-  MoonIcon,
-  RefreshIcon,
-  FileTextIcon,
-  SunIcon,
-} from '../Icons'
+import { ChevronLeftIcon, CloudIcon, CloudOffIcon, GridIcon, MoonIcon, RefreshIcon, SunIcon } from '../Icons'
 import { usePracticeContext } from './PracticeContext'
 import { PracticeTimerButton } from './PracticeTimerButton'
 import { formatScoreValue } from './SettledOverviewCard'
@@ -29,7 +20,6 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
     unansweredCount,
     flaggedCount,
     noteCount,
-    wrongOrSkipCount,
     progressAnswered,
     progressPct,
     theme,
@@ -49,7 +39,6 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
     sidePaneOpen,
     hasSidePaneIndicator,
     onToggleSidePane,
-    onCopyWrongReview,
     onNotify,
   } = usePracticeContext()
   const questionsLength = questions.length
@@ -138,13 +127,6 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
           {!isSettled && (
             <button type="button" className="btn sm primary" onClick={onSubmitClick}>
               交卷
-            </button>
-          )}
-          {isSettled && wrongOrSkipCount > 0 && (
-            <button type="button" className="btn sm ai" title="错题/未答复盘" onClick={onCopyWrongReview}>
-              <FileTextIcon size={14} />
-              <span className="hideOnTiny">错题/未答复盘</span>
-              <span className="showOnTiny">复盘</span>
             </button>
           )}
         </div>

@@ -1023,7 +1023,6 @@ select,
 /* Form controls */
 .textInput,
 .noteTextarea,
-.promptTextarea,
 .archivePolicySelect,
 .searchInput,
 input[type='text'],
@@ -1042,7 +1041,6 @@ select {
 
 .textInput:focus,
 .noteTextarea:focus,
-.promptTextarea:focus,
 .archivePolicySelect:focus,
 .searchInput:focus,
 input:not([type='checkbox']):not([type='radio']):focus,

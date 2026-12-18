@@ -86,21 +86,6 @@ export function useProgressMaintenanceActions({
     [handleStartRun, notify, packsRef],
   )
 
-  const handleUpdatePromptTemplate = useCallback(
-    (text: string) => {
-      const now = Date.now()
-      commitProgress((prev) => {
-        const editedAt = Math.max(now, (prev.promptTemplate?.updatedAt ?? 0) + 1)
-        return {
-          ...prev,
-          updatedAt: Math.max(prev.updatedAt, editedAt),
-          promptTemplate: { text, updatedAt: editedAt },
-        }
-      })
-    },
-    [commitProgress],
-  )
-
   const handleImportProgress = useCallback(
     (imported: SyncableProgress): RestoreProgressReport => {
       let report: RestoreProgressReport | null = null
@@ -173,7 +158,6 @@ export function useProgressMaintenanceActions({
     handleAbandonRun,
     handleDeleteSettledRun,
     handleRetestWrongFromRun,
-    handleUpdatePromptTemplate,
     handleImportProgress,
     handleRestoreHistoryArchive,
     handleClearLearningRecords,

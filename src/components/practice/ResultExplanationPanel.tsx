@@ -54,9 +54,7 @@ interface Props {
   linkedKps: KnowledgePoint[]
   autoAdvancePending: boolean
   onCancelAutoAdvance: () => void
-  onCopySingleReview: () => void
   onOpenAiAssistant?: (mode: 'explain' | 'mistake', triggerEl: HTMLElement | null) => void
-  onCopyGradingPrompt?: () => void
   onUpdateSubjectiveGrade?: (update: SubjectiveGradeUpdate) => void
   onOpenAiImport?: (triggerEl: HTMLElement | null) => void
   onStartKpPractice?: (kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') => void
@@ -79,9 +77,7 @@ export function ResultExplanationPanel({
   linkedKps,
   autoAdvancePending,
   onCancelAutoAdvance,
-  onCopySingleReview,
   onOpenAiAssistant,
-  onCopyGradingPrompt,
   onUpdateSubjectiveGrade,
   onOpenAiImport,
   onStartKpPractice,
@@ -232,10 +228,6 @@ export function ResultExplanationPanel({
               <span>AI 讲解</span>
             </button>
           )}
-          <button type="button" className="btn sm ai" onClick={onCopySingleReview}>
-            <SparklesIcon size={14} />
-            <span>AI 复盘本题</span>
-          </button>
         </div>
       </div>
 
@@ -250,7 +242,6 @@ export function ResultExplanationPanel({
               aiComment={subjAiComment}
               onUpdateGrade={onUpdateSubjectiveGrade}
               onOpenAiImport={onOpenAiImport}
-              onCopyGradingPrompt={onCopyGradingPrompt}
             />
           </Suspense>
         </div>
@@ -281,7 +272,7 @@ export function ResultExplanationPanel({
             <>
               <div className="explanationHeading">{isSubjective ? '规范依据与拓展解析' : '参考解析'}</div>
               <ExplanationText
-                text={cleanExplanation || '题源暂未提供解析，可点击上方 AI 复盘深度拆解本题。'}
+                text={cleanExplanation || '题源暂未提供解析，可点击上方 AI 讲解深度拆解本题。'}
                 imagePaths={currentQuestion.explanationImagePaths}
                 imageAltTexts={currentQuestion.explanationImageAltTexts}
               />

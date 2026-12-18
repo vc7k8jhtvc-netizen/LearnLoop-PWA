@@ -29,7 +29,7 @@ import {
 } from './practice/PracticeContext'
 import { PracticeHeaderBar } from './practice/PracticeHeaderBar'
 import { PracticeMobileDockAndDrawer } from './practice/PracticeMobileDockAndDrawer'
-import { flushAllMistakeAnnotations } from './practice/MistakeAnnotationPanel'
+import { flushAllMistakeAnnotations, flushMistakeAnnotation } from './practice/MistakeAnnotationPanel'
 import { PracticeNoteEditor } from './practice/PracticeNoteEditor'
 import { PracticeSidePane } from './practice/PracticeSidePane'
 import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
@@ -38,13 +38,7 @@ import { QuestionReadingCard } from './practice/QuestionReadingCard'
 import { ResultExplanationPanel } from './practice/ResultExplanationPanel'
 import { SettledOverviewCard } from './practice/SettledOverviewCard'
 import { SubmitSummaryModal } from './practice/SubmitSummaryModal'
-import {
-  buildPracticeReviewPromptText,
-  copyPracticeReviewScope,
-  type PracticeReviewCopyContext,
-} from './practice/practiceReviewCopy'
 import type { AiAssistantMode } from './practice/AiAssistantModal'
-import type { PracticeReviewScope } from './practice/practiceReviewHelper'
 import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
 import {
@@ -229,7 +223,6 @@ export function PracticeView({
     pendingCount,
     flaggedCount,
     settledMixedCount,
-    wrongAndFlaggedCount,
     wrongOrSkipCount,
     qStat,
     linkedKps,
@@ -622,41 +615,46 @@ export function PracticeView({
     },
   })
 
-  function createReviewCopyContext(): PracticeReviewCopyContext {
-    return {
-      pack,
-      run,
-      activeRun,
-      settledRun,
-      progress,
-      stats,
-      qById,
+  async function buildGradingPrompt(): Promise<string> {
+    if (!currentQuestion) throw new Error('当前没有可提交判分的主观题')
+    flushNote()
+    const flushedAnnotation = flushMistakeAnnotation(`${run.id}:${currentQuestion.id}`)
+    const currentSettledItemForReview =
+      flushedAnnotation && currentSettledItem
+        ? { ...currentSettledItem, mistakeAnnotation: flushedAnnotation }
+        : currentSettledItem
+    const settledRunForReview =
+      flushedAnnotation && settledRun
+        ? {
+            ...settledRun,
+            items: settledRun.items.map((item) =>
+              item.questionId === currentQuestion.id ? { ...item, mistakeAnnotation: flushedAnnotation } : item,
+            ),
+          }
+        : settledRun
+    const { buildSubjectiveGradingPromptText } = await import('./practice/practiceReviewHelper')
+    const built = buildSubjectiveGradingPromptText({
+      subjectName: pack.subject.name,
+      runTitle: run.title,
       kpById,
-      questions,
-      isSettled,
-      currentIndex,
+      caseMaterials: pack.caseMaterials,
+      runId: run.id,
       currentQuestion,
+      currentIndex,
+      isSettled,
       currentDraft,
-      currentSettledItem,
+      currentSettledItem: currentSettledItemForReview,
+      settledRun: settledRunForReview,
+      activeDrafts: activeRun?.drafts,
+      questions,
+      shuffleOptions: Boolean(run.shuffleOptions),
       displayedOptions,
       currentSelected,
       currentScore,
       currentFlagged,
       noteDraft,
-      cancelAutoAdvance,
-      flushNote,
-      onNotify,
-    }
-  }
-
-  function copyReviewScope(scope: PracticeReviewScope, opts?: { useGradingPreset?: boolean }) {
-    flushTextAnswer()
-    void copyPracticeReviewScope(createReviewCopyContext(), scope, opts)
-  }
-
-  async function buildGradingPrompt(): Promise<string> {
-    const built = await buildPracticeReviewPromptText(createReviewCopyContext(), 'subjective_grading', {
-      useGradingPreset: true,
+      stats,
+      qById,
     })
     if (!built) throw new Error('当前没有可提交判分的主观题')
     return built.prompt
@@ -710,17 +708,6 @@ export function PracticeView({
       ...(caseMaterial ? { caseMaterial } : {}),
     })
   }
-
-  const copyReviewScopeRef = useRef(copyReviewScope)
-  copyReviewScopeRef.current = copyReviewScope
-  const wrongOrSkipCountRef = useRef(wrongOrSkipCount)
-  wrongOrSkipCountRef.current = wrongOrSkipCount
-  const handleCopyWrongReview = useCallback(() => copyReviewScopeRef.current('wrong'), [])
-  const handleCopySingleReview = useCallback(() => copyReviewScopeRef.current('single'), [])
-  const handleCopyDockSettledReview = useCallback(
-    () => copyReviewScopeRef.current(wrongOrSkipCountRef.current > 0 ? 'wrong' : 'single'),
-    [],
-  )
 
   const resolvedSyncState: SyncVisualState =
     syncVisualState ?? (syncConnected ? (!isOnline ? 'offline' : 'synced') : 'disconnected')
@@ -803,9 +790,6 @@ export function PracticeView({
       onToggleSidePane: () => setSidePanePref(!sidePaneOpen),
       onCloseSidePane: handleCloseSidePane,
       onSubmitClick: handleSubmitClick,
-      onCopyWrongReview: handleCopyWrongReview,
-      onCopySingleReview: handleCopySingleReview,
-      onCopyDockSettledReview: handleCopyDockSettledReview,
       onNotify,
       onToggleFlag: () => {
         if (activeRun && currentQuestion) onToggleFlag?.(activeRun.id, currentQuestion.id)
@@ -898,9 +882,6 @@ export function PracticeView({
       hasSidePaneIndicator,
       autoAdvanceOnCorrect,
       disableCharacterShortcuts,
-      handleCopyWrongReview,
-      handleCopySingleReview,
-      handleCopyDockSettledReview,
       onToggleFlag,
       onToggleStar,
       onToggleAutoAdvance,
@@ -989,12 +970,10 @@ export function PracticeView({
                   settledMixedCount={settledMixedCount}
                   wrongOrSkipCount={wrongOrSkipCount}
                   flaggedCount={flaggedCount}
-                  wrongAndFlaggedCount={wrongAndFlaggedCount}
                   pendingCount={pendingCount}
                   hasSubjectiveQuestions={hasSubjectiveQuestions}
                   onJumpToFirstPending={pendingCount > 0 ? handleJumpToFirstPending : undefined}
                   onOpenAiImport={hasSubjectiveQuestions ? handleOpenAiImport : undefined}
-                  onCopyReviewScope={(scope) => copyReviewScope(scope)}
                   onRetestWrongFromRun={onRetestWrongFromRun}
                   collapsed={settledOverviewCollapsed}
                   onToggleCollapsed={() => setSettledOverviewCollapsed((collapsed) => !collapsed)}
@@ -1031,13 +1010,7 @@ export function PracticeView({
                   linkedKps={linkedKps}
                   autoAdvancePending={autoAdvancePending}
                   onCancelAutoAdvance={cancelAutoAdvance}
-                  onCopySingleReview={() => copyReviewScope('single')}
                   onOpenAiAssistant={handleOpenAiAssistant}
-                  onCopyGradingPrompt={
-                    isSubjectiveQuestion(currentQuestion)
-                      ? () => copyReviewScope('single', { useGradingPreset: true })
-                      : undefined
-                  }
                   onUpdateSubjectiveGrade={
                     isSubjectiveQuestion(currentQuestion)
                       ? (update) => onUpdateSubjectiveGrade(run.id, currentQuestion.id, update, isSettled)
@@ -1104,7 +1077,6 @@ export function PracticeView({
                 }}
                 onBuildGradingPrompt={buildGradingPrompt}
                 onOpenSettings={onOpenSettings ? handleOpenSettingsFromModal : undefined}
-                onCopyGradingPrompt={() => copyReviewScope('subjective_grading', { useGradingPreset: true })}
                 onNotify={onNotify}
               />
             </Suspense>

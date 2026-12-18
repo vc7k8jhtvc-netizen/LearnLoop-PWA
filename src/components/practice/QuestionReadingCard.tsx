@@ -7,7 +7,6 @@ import {
   ChevronRightIcon,
   FastForwardIcon,
   FlagIcon,
-  SparklesIcon,
   StarIcon,
 } from '../Icons'
 import { QuestionStem } from '../QuestionStem'
@@ -58,7 +57,6 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
     onToggleAutoAdvance,
     onGoToIndex,
     onSubmitClick,
-    onCopyDockSettledReview: onCopyReview,
     onCancelAutoAdvance,
     onLightboxOpenChange,
   } = usePracticeContext()
@@ -258,12 +256,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
           <button type="button" className="btn primary desktopNextBtn" onClick={onSubmitClick}>
             查看交卷摘要
           </button>
-        ) : (
-          <button type="button" className="btn ai desktopNextBtn" onClick={onCopyReview}>
-            <SparklesIcon size={15} />
-            <span>复制 AI 复盘</span>
-          </button>
-        )}
+        ) : null}
       </div>
     </article>
   )

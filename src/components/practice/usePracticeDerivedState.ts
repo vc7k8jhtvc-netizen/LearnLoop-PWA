@@ -213,11 +213,6 @@ export function usePracticeDerivedState({
     }, 0)
   }, [settledRun, qById])
 
-  const wrongAndFlaggedCount = useMemo(() => {
-    if (!settledRun) return 0
-    return settledRun.items.filter((it) => it.outcome !== 'correct' || Boolean(it.flagged)).length
-  }, [settledRun])
-
   const wrongOrSkipCount = settledRun ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount : 0
   const progressAnswered = isSettled ? questions.length : answeredCount
   const progressPct = questions.length > 0 ? Math.round((progressAnswered / questions.length) * 100) : 0
@@ -292,7 +287,6 @@ export function usePracticeDerivedState({
     flaggedCount,
     unansweredCount,
     settledMixedCount,
-    wrongAndFlaggedCount,
     wrongOrSkipCount,
     progressAnswered,
     progressPct,

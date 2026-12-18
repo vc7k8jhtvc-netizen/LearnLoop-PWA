@@ -1,6 +1,6 @@
 import { useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import { GridIcon, SparklesIcon, XIcon } from '../Icons'
+import { GridIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
 import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
@@ -18,14 +18,12 @@ export function PracticeSidePane() {
     answeredCount,
     gridFilter,
     activeRun,
-    isRevealed,
     settledByQid,
     isSidePaneOverlay,
     onCloseSidePane,
     onChangeGridFilter,
     onGoToIndex: onSelectIndex,
     disableCharacterShortcuts,
-    onCopySingleReview,
   } = usePracticeContext()
   const { noteDraft } = usePracticeNoteContext()
   const [noteCollapsed, setNoteCollapsed] = useState(false)
@@ -136,13 +134,6 @@ export function PracticeSidePane() {
       </div>
 
       <div className="sidePaneFooter">
-        {isRevealed && (
-          <button type="button" className="btn ai full" onClick={onCopySingleReview}>
-            <SparklesIcon size={15} />
-            <span>复制本题 AI 复盘</span>
-          </button>
-        )}
-
         <div className="shortcutHintRow">
           <button
             type="button"

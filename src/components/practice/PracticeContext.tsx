@@ -83,9 +83,6 @@ export interface PracticeContextValue {
   onToggleSidePane: () => void
   onCloseSidePane: () => void
   onSubmitClick: (e?: Event) => void
-  onCopyWrongReview: () => void
-  onCopySingleReview: () => void
-  onCopyDockSettledReview: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
   onToggleFlag: () => void
   onToggleStar: () => void

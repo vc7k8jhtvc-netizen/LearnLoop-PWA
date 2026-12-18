@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { collectPracticeReviewEntries } from '../components/practice/practiceReviewHelper'
-import { copyAsyncTextToClipboard } from '../lib/clipboard'
-import { PROMPT_PRESETS, buildReviewPrompt, buildSettledReviewEntry, sliceReviewBatch } from '../lib/prompt'
+import { PROMPT_PRESETS, buildReviewPrompt, buildSettledReviewEntry } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem, SettledRun } from '../types'
 
@@ -140,20 +139,6 @@ describe('buildReviewPrompt', () => {
     // No nested duplicate parentheses when scopeLabel already carries count
     expect(prompt).toContain('来源：模考｜第 1–30 题（共 45 题）')
     expect(prompt).not.toContain('（第 1–30 题（共 45 题）')
-
-    const items = Array.from({ length: 45 }, (_, i) => i + 1)
-    const b1 = sliceReviewBatch(items, 0, 30)
-    const b2 = sliceReviewBatch(items, 1, 30)
-    expect(b1.batch).toHaveLength(30)
-    expect(b1.scopeLabel).toBe('第 1–30 题（共 45 题）')
-    expect(b2.batch).toHaveLength(15)
-    expect(b2.totalBatches).toBe(2)
-    expect(b2.scopeLabel).toBe('第 31–45 题（共 45 题）')
-
-    // Non-finite batchIndex / batchSize guard (P2-10)
-    const safeNan = sliceReviewBatch(items, Number.NaN, Number.POSITIVE_INFINITY)
-    expect(safeNan.batch).toHaveLength(30)
-    expect(safeNan.start).toBe(1)
   })
 
   it('uses settled answer snapshots without leaking newer bank acceptedAnswerSets and preserves live reviewNote drafts (Issue #11 P2-6)', () => {
@@ -347,64 +332,6 @@ describe('buildReviewPrompt', () => {
     expect(settledSingle.entries[0]?.note).toBe('交卷时错题笔记')
     expect(settledSingle.entries[0]?.reviewNote).toBe('当前题实时复盘草稿')
     expect(settledSingle.entries[0]?.displayedOptions).toHaveLength(2)
-
-    const wrongOnly = collectPracticeReviewEntries({
-      scope: 'wrong',
-      currentQuestion: q1,
-      currentIndex: 0,
-      isSettled: true,
-      currentSettledItem: settledRun.items[0],
-      settledRun,
-      shuffleOptions: true,
-      displayedOptions: buildDisplayedOptions(q1.options, `${settledRun.id}:${q1.id}`),
-      currentSelected: ['B'],
-      currentScore: null,
-      currentFlagged: false,
-      noteDraft: '当前题实时复盘草稿',
-      stats: new Map(),
-      qById,
-    })
-    expect(wrongOnly.scopeLabel).toBe('错题与未全对题')
-    expect(wrongOnly.entries.map((e) => e.question.id)).toEqual([11])
-    expect(wrongOnly.entries[0]?.reviewNote).toBe('当前题实时复盘草稿')
-
-    const wrongOrFlagged = collectPracticeReviewEntries({
-      scope: 'wrong_or_flagged',
-      currentQuestion: q3,
-      currentIndex: 2,
-      isSettled: true,
-      currentSettledItem: settledRun.items[2],
-      settledRun,
-      shuffleOptions: true,
-      displayedOptions: buildDisplayedOptions(q3.options, `${settledRun.id}:${q3.id}`),
-      currentSelected: ['A'],
-      currentScore: null,
-      currentFlagged: false,
-      noteDraft: '',
-      stats: new Map(),
-      qById,
-    })
-    expect(wrongOrFlagged.scopeLabel).toBe('错题与存疑题')
-    expect(wrongOrFlagged.entries.map((e) => e.question.id)).toEqual([11, 12])
-
-    const allEntries = collectPracticeReviewEntries({
-      scope: 'all',
-      currentQuestion: q3,
-      currentIndex: 2,
-      isSettled: true,
-      currentSettledItem: settledRun.items[2],
-      settledRun,
-      shuffleOptions: true,
-      displayedOptions: buildDisplayedOptions(q3.options, `${settledRun.id}:${q3.id}`),
-      currentSelected: ['A'],
-      currentScore: null,
-      currentFlagged: false,
-      noteDraft: '',
-      stats: new Map(),
-      qById,
-    })
-    expect(allEntries.scopeLabel).toBe('本轮全部题目')
-    expect(allEntries.entries.map((e) => e.question.id)).toEqual([11, 12, 13])
   })
 
   it('appends precise lectureRef page and section anchor to matched KP lines in AI review prompt', () => {
@@ -520,51 +447,5 @@ describe('buildReviewPrompt', () => {
 
     expect(prompt.match(/吸水管应采用自灌式吸水。/g)).toHaveLength(1)
     expect(prompt).toContain('消水规 5.1.12 条')
-  })
-})
-
-describe('copyAsyncTextToClipboard', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-  })
-
-  it('uses ClipboardItem with text/plain Blob Promise when supported', async () => {
-    const writtenItems: unknown[] = []
-    class MockClipboardItem {
-      data: Record<string, Promise<Blob>>
-      constructor(data: Record<string, Promise<Blob>>) {
-        this.data = data
-      }
-    }
-    vi.stubGlobal('ClipboardItem', MockClipboardItem)
-    vi.stubGlobal('navigator', {
-      clipboard: {
-        write: vi.fn(async (items: unknown[]) => {
-          writtenItems.push(...items)
-        }),
-        writeText: vi.fn(async () => {}),
-      },
-    })
-
-    const ok = await copyAsyncTextToClipboard(Promise.resolve('异步复制内容'))
-    expect(ok).toBe(true)
-    expect(writtenItems).toHaveLength(1)
-    const item = writtenItems[0] as MockClipboardItem
-    const blob = await item.data['text/plain']
-    expect(await blob.text()).toBe('异步复制内容')
-  })
-
-  it('falls back to copyTextToClipboard when ClipboardItem is unavailable and handles rejected text promises cleanly', async () => {
-    const writeText = vi.fn(async () => {})
-    vi.stubGlobal('ClipboardItem', undefined)
-    vi.stubGlobal('navigator', {
-      clipboard: { writeText },
-    })
-
-    expect(await copyAsyncTextToClipboard(Promise.resolve('回退文本'))).toBe(true)
-    expect(writeText).toHaveBeenCalledWith('回退文本')
-
-    expect(await copyAsyncTextToClipboard(Promise.reject(new Error('load failed')))).toBe(false)
   })
 })

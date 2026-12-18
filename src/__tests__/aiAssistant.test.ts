@@ -373,6 +373,27 @@ describe('AI assistant UI integration guards', () => {
     expect(practiceView).toContain('AiAssistantModal')
     expect(practiceView).toContain('buildGradingPrompt')
     expect(practiceView).toContain('buildSingleAiPrompt')
+
+    // 旧版 AI 复盘复制入口已彻底删除，仅保留站内直连 AI 与判分 JSON 回填
+    expect(settingsView).not.toContain('PromptTemplateCard')
+    expect(settingsView).not.toContain('settings-review')
+    for (const removedFile of [
+      'src/components/home/homeReviewExport.ts',
+      'src/components/practice/practiceReviewCopy.ts',
+      'src/components/settings/PromptTemplateCard.tsx',
+    ]) {
+      expect(fs.existsSync(path.join(ROOT, removedFile))).toBe(false)
+    }
+    expect(read('src/components/practice/SettledOverviewCard.tsx')).not.toContain('onCopyReviewScope')
+    expect(read('src/components/practice/ResultExplanationPanel.tsx')).not.toContain('onCopySingleReview')
+    expect(read('src/components/practice/PracticeHeaderBar.tsx')).not.toContain('onCopyWrongReview')
+    expect(read('src/components/practice/QuestionReadingCard.tsx')).not.toContain('onCopyReview')
+    expect(read('src/components/practice/PracticeMobileDockAndDrawer.tsx')).not.toContain('onCopyDockSettledReview')
+    expect(read('src/components/practice/AiGradeImportModal.tsx')).not.toContain('onCopyGradingPrompt')
+    expect(read('src/components/HomeView.tsx')).not.toContain('copyQuestionsForReview')
+    expect(read('src/components/home/WrongBankTab.tsx')).not.toContain('复制 AI 复盘')
+    expect(read('src/components/home/search/SearchControlsPanel.tsx')).not.toContain('复制 AI 横向复盘')
+    expect(read('src/components/HistoryView.tsx')).not.toContain('handleCopyWrong')
   })
 })
 
