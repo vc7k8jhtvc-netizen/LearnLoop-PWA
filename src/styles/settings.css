@@ -845,6 +845,11 @@
   color: var(--ink-secondary);
 }
 
+.securityCallout.aiWebSearchCallout {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+}
+
 .aiSetupHint {
   display: flex;
   align-items: flex-start;

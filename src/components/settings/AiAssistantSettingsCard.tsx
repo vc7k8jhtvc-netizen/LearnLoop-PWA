@@ -133,8 +133,9 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         <span className={`statusPill${configured ? ' connected' : ''}`}>{configured ? '已配置' : '未配置'}</span>
       </div>
       <p className="sectionSub">
-        默认使用 DeepSeek，可配置思考深度与模型温度，并在刷题结算页直接进行单题讲解、错因归纳与主观题自动批改。API Key
-        仅保存在本机 IndexedDB 的 <code>ai-config-v1</code>，不写入 <code>localStorage</code>、本地备份或云同步。
+        默认使用 DeepSeek，可配置思考深度与模型温度，并在刷题结算页直接进行单题讲解、错因归纳与主观题自动批改；DeepSeek
+        会在需要时自主联网核实并附参考来源。API Key 仅保存在本机 IndexedDB 的 <code>ai-config-v1</code>，不写入{' '}
+        <code>localStorage</code>、本地备份或云同步。
       </p>
 
       <div className="fieldGroup">
@@ -245,10 +246,22 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
             />
             <span className="aiFieldHint">
               {form.reasoningEffort === 'none'
-                ? '0 最稳定、2 最随机；当前已关闭思考，温度设置会随请求生效。'
-                : 'DeepSeek 思考模式下会忽略温度；将思考深度设为「关闭」后可生效。'}
+                ? '0 最稳定、2 最随机；关闭思考后普通请求会使用该温度，但 DeepSeek 在联网搜索请求中会忽略温度。'
+                : 'DeepSeek 思考模式或启用联网搜索工具时会忽略温度；仅在关闭思考的普通请求中生效。'}
             </span>
           </div>
+        </div>
+      )}
+
+      {form.provider === 'deepseek' && (
+        <div className="securityCallout aiPrivacyCallout aiWebSearchCallout">
+          <strong>DeepSeek 按需联网搜索已启用</strong>
+          <p>
+            AI 讲解与追问会把服务端搜索工具 <code>deepseek_web_search</code>{' '}
+            交给模型，由模型根据题目自主判断是否需要联网检索，不会强制每次都搜索。遇到需要核实现行规范或最新信息的问题时，模型可自行搜索并读取公开网页；搜索由
+            DeepSeek 服务端执行，不经过 LearnLoop
+            服务器。回复下方会列出服务端返回的可点击参考来源，联网检索到的网页内容会增加模型 token 消耗。
+          </p>
         </div>
       )}
 
@@ -257,7 +270,9 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         <p>
           调用 AI 时，当前题目（题干、选项/评分要点、参考答案与解析）、你的作答、笔记与错因标注会通过 HTTPS
           直接发送到你选择的模型渠道，不经过 LearnLoop 服务器。请确认该渠道的隐私政策；AI
-          生成内容可能存在错误，请以现行规范与教材为准。
+          生成内容可能存在错误，请以现行规范与教材为准。使用 DeepSeek
+          且模型触发联网搜索时，模型生成的检索词和必要上下文会由 DeepSeek 服务端用于检索公开网页，网页内容与来源由
+          DeepSeek 处理；LearnLoop 只展示服务端返回的引用链接，不会自行抓取或加载来源网页。
         </p>
       </div>
 

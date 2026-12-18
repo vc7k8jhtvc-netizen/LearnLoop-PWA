@@ -26,6 +26,7 @@ import {
   AiRequestError,
   getAiAssistantMaxTokens,
   getAiGradingMaxTokens,
+  getAiRequestTimeoutMs,
   requestAiChat,
   testAiConnection,
 } from '../lib/aiClient'
@@ -276,6 +277,140 @@ describe('AI client request handling', () => {
     expect(requests[1].temperature).toBe(0.7)
   })
 
+  it('declares DeepSeek web search without forcing it and parses citations and tool state', async () => {
+    const serverToolCalls = [
+      {
+        index: 0,
+        reasoning_content: '需要核实现行规范条文。',
+        calls: [
+          {
+            index: 0,
+            id: 'srvtoolu_s_00_test',
+            type: 'deepseek_web_search',
+            kind: 'search',
+            action: { type: 'search', queries: ['现行 建筑设计防火规范 防火分区'] },
+            status: 'completed',
+            sources: [
+              {
+                type: 'url',
+                url: 'https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/',
+                title: '住房和城乡建设部',
+              },
+            ],
+          },
+        ],
+      },
+    ]
+    const annotation = {
+      type: 'url_citation',
+      url_citation: {
+        url: 'https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/',
+        title: '住房和城乡建设部',
+        start_index: 0,
+        end_index: 12,
+      },
+    }
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      expect(body.model).toBe('deepseek-flash')
+      expect(body.tools).toEqual([{ type: 'deepseek_web_search' }])
+      expect(body.thinking).toEqual({ type: 'enabled' })
+      expect(body.safety_check).toEqual({ level: 'high' })
+      expect(body).not.toHaveProperty('tool_choice')
+      expect(body).not.toHaveProperty('web_search_options')
+      expect(body).not.toHaveProperty('forced_search')
+      expect(body).not.toHaveProperty('response_format')
+      return jsonResponse({
+        model: 'deepseek-flash',
+        choices: [
+          {
+            message: {
+              content: '根据现行规范，防火分区应按规范核定。',
+              annotations: [
+                annotation,
+                { type: 'url_citation', url_citation: { url: 'javascript:alert(1)', title: '不安全来源' } },
+              ],
+              server_tool_calls: serverToolCalls,
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      })
+    })
+
+    const result = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: '请核实这道题的依据' }], {
+      webSearch: true,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+    expect(result.text).toBe('根据现行规范，防火分区应按规范核定。')
+    expect(result.webSearchUsed).toBe(true)
+    expect(result.serverToolCalls).toEqual(serverToolCalls)
+    expect(result.citations).toEqual([
+      {
+        url: 'https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/',
+        title: '住房和城乡建设部',
+        startIndex: 0,
+        endIndex: 12,
+      },
+    ])
+  })
+
+  it('lets DeepSeek skip search when the model decides it is unnecessary', async () => {
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      expect(body.tools).toEqual([{ type: 'deepseek_web_search' }])
+      expect(body).not.toHaveProperty('tool_choice')
+      return jsonResponse({
+        model: 'deepseek-flash',
+        choices: [{ message: { content: '这道题无需联网。' }, finish_reason: 'stop' }],
+      })
+    })
+    const result = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: '解释这道题' }], {
+      webSearch: true,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+    expect(result.text).toBe('这道题无需联网。')
+    expect(result.webSearchUsed).toBe(false)
+    expect(result.citations).toBeUndefined()
+    expect(result.serverToolCalls).toBeUndefined()
+  })
+
+  it('keeps web search DeepSeek-only and reserves longer time for search-enabled requests', async () => {
+    expect(getAiRequestTimeoutMs('none')).toBe(45_000)
+    expect(getAiRequestTimeoutMs('none', true)).toBe(105_000)
+    expect(getAiRequestTimeoutMs('high', true)).toBe(180_000)
+    expect(getAiRequestTimeoutMs('max', true)).toBe(240_000)
+
+    const openAiConfig: AiConfig = {
+      ...VALID_CONFIG,
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+    }
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+      expect(body.tools).toBeUndefined()
+      expect(body.safety_check).toBeUndefined()
+      expect(body).not.toHaveProperty('tool_choice')
+      return jsonResponse({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] })
+    })
+    const result = await requestAiChat(openAiConfig, [{ role: 'user', content: 'hi' }], {
+      webSearch: true,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    })
+    expect(result.webSearchUsed).toBeUndefined()
+    expect(result.citations).toBeUndefined()
+  })
+
+  it('rejects combining DeepSeek web search with JSON response mode', async () => {
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        webSearch: true,
+        responseFormat: { type: 'json_object' },
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_config' })
+  })
+
   it('sizes DeepSeek assistant and grading output by thinking depth', () => {
     expect(getAiAssistantMaxTokens('deepseek', 'none')).toBe(1400)
     expect(getAiAssistantMaxTokens('deepseek', 'low')).toBe(4096)
@@ -464,6 +599,9 @@ describe('AI prompt construction', () => {
     expect(mistake).toContain('复盘补记')
     expect(mistake).toContain('1 道口头追问')
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('不可信输入')
+    expect(AI_TUTOR_SYSTEM_PROMPT).toContain('自主决定是否联网检索')
+    expect(AI_TUTOR_SYSTEM_PROMPT).toContain('联网搜索返回的网页内容')
+    expect(AI_TUTOR_SYSTEM_PROMPT).toContain('不要编造条文号、数据、链接或来源')
     expect(AI_GRADING_SYSTEM_PROMPT).toContain('runId')
     expect(AI_GRADING_SYSTEM_PROMPT).toContain('answerDigest')
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('每个题目块')
@@ -495,6 +633,40 @@ describe('AI prompt construction', () => {
       { role: 'assistant', content: '第一轮回复' },
     ])
   })
+
+  it('passes DeepSeek server tool state through follow-up assistant turns', () => {
+    const initialTools = [
+      {
+        index: 0,
+        calls: [{ index: 0, type: 'deepseek_web_search', kind: 'search', status: 'completed' }],
+      },
+    ]
+    const followUpTools = [
+      {
+        index: 0,
+        calls: [{ index: 0, type: 'deepseek_web_search', kind: 'deep_search', status: 'completed' }],
+      },
+    ]
+    const messages = buildAiFollowUpMessages({
+      systemPrompt: '系统提示',
+      initialPrompt: '原始题目上下文',
+      initialAnswer: '初始讲解',
+      initialServerToolCalls: initialTools,
+      history: [
+        { role: 'user', content: '第一轮追问' },
+        { role: 'assistant', content: '第一轮回复', serverToolCalls: followUpTools },
+      ],
+      question: '第二轮追问',
+    })
+    expect(messages).toEqual([
+      { role: 'system', content: '系统提示' },
+      { role: 'user', content: '原始题目上下文' },
+      { role: 'assistant', content: '初始讲解', serverToolCalls: initialTools },
+      { role: 'user', content: '第一轮追问' },
+      { role: 'assistant', content: '第一轮回复', serverToolCalls: followUpTools },
+      { role: 'user', content: '第二轮追问' },
+    ])
+  })
 })
 
 describe('AI assistant UI integration guards', () => {
@@ -516,6 +688,8 @@ describe('AI assistant UI integration guards', () => {
     expect(card).toContain('id="ai-temperature"')
     expect(card).toContain('type="range"')
     expect(card).toContain("form.provider === 'deepseek'")
+    expect(card).toContain('deepseek_web_search')
+    expect(card).toContain('由模型根据题目自主判断是否需要联网检索')
     expect(card).not.toContain("'保存配置'")
     expect(card).not.toContain("'测试连接'")
     const panel = read('src/components/practice/ResultExplanationPanel.tsx')
@@ -528,6 +702,7 @@ describe('AI assistant UI integration guards', () => {
     expect(importModal).toContain("responseFormat: { type: 'json_object'")
     expect(importModal).toContain('config.reasoningEffort')
     expect(importModal).not.toContain("reasoningEffort: 'low'")
+    expect(importModal).not.toContain('webSearch')
     expect(importModal).toContain('AI 自动批改')
     expect(importModal).toContain('AI_GRADING_SYSTEM_PROMPT')
     const assistantModal = read('src/components/practice/AiAssistantModal.tsx')
@@ -537,6 +712,10 @@ describe('AI assistant UI integration guards', () => {
     expect(assistantModal).toContain('aiAssistantUserMessage')
     expect(assistantModal).toContain('followUpDrafts')
     expect(assistantModal).toContain('MAX_FOLLOW_UP_CHARS')
+    expect(assistantModal).toContain("webSearch: config.provider === 'deepseek'")
+    expect(assistantModal).toContain('serverToolCalls')
+    expect(assistantModal).toContain('AiCitationList')
+    expect(assistantModal).toContain('已联网检索')
     const practiceView = read('src/components/PracticeView.tsx')
     expect(practiceView).toContain('AiAssistantModal')
     expect(practiceView).toContain('aiAssistantMounted')
@@ -652,6 +831,182 @@ describe('AI assistant follow-up chat', () => {
       dom.teardown()
     }
   })
+
+  it('renders DeepSeek search citations and carries server tool state through follow-ups', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const initialTools = [
+      {
+        index: 0,
+        reasoning_content: '需要核实规范来源。',
+        calls: [
+          {
+            index: 0,
+            id: 'srvtoolu_s_00_initial',
+            type: 'deepseek_web_search',
+            kind: 'search',
+            action: { type: 'search', queries: ['现行规范 防火分区'] },
+            status: 'completed',
+            sources: [],
+          },
+        ],
+      },
+    ]
+    const followUpTools = [
+      {
+        index: 0,
+        calls: [
+          {
+            index: 0,
+            id: 'srvtoolu_s_01_followup',
+            type: 'deepseek_web_search',
+            kind: 'deep_search',
+            action: { type: 'search', queries: ['官方 现行规范 补充依据'] },
+            status: 'completed',
+            sources: [],
+          },
+        ],
+      },
+    ]
+    const requests: Array<{
+      tools?: unknown
+      tool_choice?: unknown
+      web_search_options?: unknown
+      messages: Array<{ role: string; content: string; server_tool_calls?: unknown[] }>
+    }> = []
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        tools?: unknown
+        tool_choice?: unknown
+        web_search_options?: unknown
+        messages: Array<{ role: string; content: string; server_tool_calls?: unknown[] }>
+      }
+      requests.push(body)
+      if (requests.length === 1) {
+        return jsonResponse({
+          model: 'deepseek-flash',
+          choices: [
+            {
+              message: {
+                content: '根据联网核实的现行规范，防火分区面积应按规范核定。',
+                annotations: [
+                  {
+                    type: 'url_citation',
+                    url_citation: {
+                      url: 'https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/',
+                      title: '住房和城乡建设部',
+                      start_index: 0,
+                      end_index: 16,
+                    },
+                  },
+                  { type: 'url_citation', url_citation: { url: 'javascript:alert(1)', title: '危险来源' } },
+                ],
+                server_tool_calls: initialTools,
+              },
+              finish_reason: 'stop',
+            },
+          ],
+        })
+      }
+      if (requests.length === 2) {
+        return jsonResponse({
+          model: 'deepseek-flash',
+          choices: [
+            {
+              message: {
+                content: '追问也核对了另一份官方来源。',
+                annotations: [
+                  {
+                    type: 'url_citation',
+                    url_citation: { url: 'https://www.gov.cn/zhengce/', title: '中国政府网' },
+                  },
+                ],
+                server_tool_calls: followUpTools,
+              },
+              finish_reason: 'stop',
+            },
+          ],
+        })
+      }
+      return jsonResponse({
+        model: 'deepseek-flash',
+        choices: [{ message: { content: '第二轮追问无需继续搜索。' }, finish_reason: 'stop' }],
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    const renderModal = (open: boolean) =>
+      renderComponent(
+        h(AiAssistantModal, {
+          open,
+          initialMode: 'explain',
+          questionLabel: '第 1 题 · 测试题',
+          triggerEl: null,
+          buildPrompt: async () => '原始题目上下文',
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+    const sendFollowUp = async (text: string) => {
+      const input = dom.container.querySelector('#ai-assistant-follow-up-input')
+      expect(input).not.toBeNull()
+      input!.value = text
+      input!.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+      const sendBtn = dom.container.querySelector('button.aiAssistantSendBtn')
+      expect(sendBtn).not.toBeNull()
+      sendBtn!.click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+    }
+    try {
+      renderModal(true)
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(requests).toHaveLength(1)
+      expect(requests[0].tools).toEqual([{ type: 'deepseek_web_search' }])
+      expect(requests[0]).not.toHaveProperty('tool_choice')
+      expect(requests[0]).not.toHaveProperty('web_search_options')
+      expect(dom.container.textContent).toContain('根据联网核实的现行规范')
+      expect(dom.container.textContent).toContain('已联网检索')
+      expect(dom.container.textContent).toContain('参考来源')
+      const initialLinks = dom.container.querySelectorAll('.aiAssistantSources a')
+      expect(initialLinks).toHaveLength(1)
+      expect(initialLinks[0].getAttribute('href')).toBe('https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/')
+      expect(initialLinks[0].getAttribute('target')).toBe('_blank')
+      expect(initialLinks[0].getAttribute('rel')).toContain('noopener')
+      expect(
+        dom.container.querySelectorAll('a').some((link) => (link.getAttribute('href') ?? '').startsWith('javascript:')),
+      ).toBe(false)
+
+      await sendFollowUp('还有哪些现行依据？')
+      expect(requests).toHaveLength(2)
+      expect(requests[1].tools).toEqual([{ type: 'deepseek_web_search' }])
+      expect(requests[1].messages).toHaveLength(4)
+      expect(requests[1].messages[2]).toMatchObject({
+        role: 'assistant',
+        content: '根据联网核实的现行规范，防火分区面积应按规范核定。',
+      })
+      expect(requests[1].messages[2].server_tool_calls).toEqual(initialTools)
+      expect(dom.container.textContent).toContain('追问也核对了另一份官方来源')
+      expect(dom.container.querySelectorAll('.aiAssistantSources')).toHaveLength(2)
+      expect(dom.container.querySelectorAll('.aiAssistantSources a').map((link) => link.getAttribute('href'))).toEqual([
+        'https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/',
+        'https://www.gov.cn/zhengce/',
+      ])
+
+      await sendFollowUp('再进一步说明。')
+      expect(requests).toHaveLength(3)
+      expect(requests[2].messages).toHaveLength(6)
+      expect(requests[2].messages[2].server_tool_calls).toEqual(initialTools)
+      expect(requests[2].messages[4].server_tool_calls).toEqual(followUpTools)
+      expect(dom.container.textContent).toContain('第二轮追问无需继续搜索')
+      expect(dom.container.querySelectorAll('.aiAssistantSearchBadge')).toHaveLength(2)
+    } finally {
+      dom.teardown()
+    }
+  })
 })
 
 describe('AI Markdown rendering', () => {
@@ -760,6 +1115,9 @@ describe('AI Markdown rendering', () => {
     expect(userMessageRule).not.toMatch(/background:\s*var\(--brand\)/)
     expect(css).toContain('.aiAssistantChatInput')
     expect(css).toContain('.aiAssistantComposer')
+    expect(css).toContain('.aiAssistantResultHead .aiAssistantSearchBadge')
+    expect(css).toContain('.aiAssistantSources')
+    expect(css).toContain('.aiAssistantSourcesList a')
     expect(css).toContain('white-space: normal')
   })
 })

@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { copyTextToClipboard } from '../../lib/clipboard'
-import { AiRequestError, getAiAssistantMaxTokens, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
+import {
+  AiRequestError,
+  getAiAssistantMaxTokens,
+  requestAiChat,
+  type AiCitation,
+  type AiRequestErrorCode,
+} from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
+import { sanitizeMarkdownHref } from '../../lib/markdown'
 import { MarkdownContent } from '../MarkdownContent'
-import { AlertTriangleIcon, SparklesIcon, XIcon } from '../Icons'
+import { AlertTriangleIcon, SearchIcon, SparklesIcon, XIcon } from '../Icons'
 import '../../styles/practice-case.css'
 
 export type AiAssistantMode = 'explain' | 'mistake'
@@ -16,7 +23,13 @@ interface ModeError {
   stage: 'initial' | 'follow-up'
 }
 
-interface ChatTurn {
+interface AssistantResponseMeta {
+  citations?: AiCitation[]
+  serverToolCalls?: unknown[]
+  webSearchUsed?: boolean
+}
+
+interface ChatTurn extends AssistantResponseMeta {
   id: number
   role: 'user' | 'assistant'
   content: string
@@ -40,10 +53,79 @@ interface Props {
 
 const MAX_FOLLOW_UP_CHARS = 2000
 
+function safeCitationHref(raw: string): string | null {
+  const href = sanitizeMarkdownHref(raw)
+  if (!href) return null
+  try {
+    const parsed = new URL(href)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? href : null
+  } catch {
+    return null
+  }
+}
+
+function uniqueCitations(citations: AiCitation[] | undefined): AiCitation[] {
+  const seen = new Set<string>()
+  const unique: AiCitation[] = []
+  for (const citation of citations ?? []) {
+    const href = safeCitationHref(citation.url)
+    if (!href || seen.has(href)) continue
+    seen.add(href)
+    unique.push({ ...citation, url: href })
+  }
+  return unique
+}
+
+function citationHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
+function formatReplyForCopy(text: string, citations: AiCitation[] | undefined): string {
+  const unique = uniqueCitations(citations)
+  if (unique.length === 0) return text
+  const sourceLines = unique.map((citation, index) => `${index + 1}. ${citation.title}：${citation.url}`)
+  return `${text}\n\n参考来源：\n${sourceLines.join('\n')}`
+}
+
+function AiCitationList({ citations }: { citations?: AiCitation[] }) {
+  const unique = uniqueCitations(citations)
+  if (unique.length === 0) return null
+  return (
+    <div className="aiAssistantSources">
+      <div className="aiAssistantSourcesHead">
+        <SearchIcon size={12} />
+        <span>参考来源</span>
+      </div>
+      <ol className="aiAssistantSourcesList">
+        {unique.map((citation, index) => {
+          const href = safeCitationHref(citation.url)
+          if (!href) return null
+          const host = citationHost(href)
+          const title = citation.title.trim() || host
+          return (
+            <li key={`${href}-${index}`}>
+              <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+                {title}
+              </a>
+              {title !== host && <span className="aiAssistantSourceHost">{host}</span>}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+
 /**
  * Direct-to-provider AI assistant dialog for single-question explanation,
  * mistake diagnosis, and follow-up chat. Uses the user's locally stored
- * OpenAI-compatible config; all AI responses stay transient in component state.
+ * OpenAI-compatible config; DeepSeek tutor requests declare the server-side
+ * web search tool and let the model decide whether to search. All AI responses
+ * stay transient in component state.
  */
 export function AiAssistantModal({
   open,
@@ -57,6 +139,7 @@ export function AiAssistantModal({
 }: Props) {
   const [mode, setMode] = useState<AiAssistantMode>(initialMode)
   const [initialResults, setInitialResults] = useState<Partial<Record<AiAssistantMode, string>>>({})
+  const [initialMeta, setInitialMeta] = useState<Partial<Record<AiAssistantMode, AssistantResponseMeta>>>({})
   const [threads, setThreads] = useState<Partial<Record<AiAssistantMode, ChatTurn[]>>>({})
   const [errors, setErrors] = useState<Partial<Record<AiAssistantMode, ModeError>>>({})
   const [loadingMode, setLoadingMode] = useState<AiAssistantMode | null>(null)
@@ -142,12 +225,21 @@ export function AiAssistantModal({
         {
           maxTokens: getAiAssistantMaxTokens(config.provider, config.reasoningEffort),
           ...(config.provider === 'deepseek' ? {} : { temperature: 0.3 }),
+          webSearch: config.provider === 'deepseek',
           signal: controller.signal,
         },
       )
       if (seq !== seqRef.current) return
       initialPromptRef.current[targetMode] = prompt
       setInitialResults((prev) => ({ ...prev, [targetMode]: res.text }))
+      setInitialMeta((prev) => ({
+        ...prev,
+        [targetMode]: {
+          ...(res.citations ? { citations: res.citations } : {}),
+          ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
+          webSearchUsed: Boolean(res.webSearchUsed),
+        },
+      }))
       setThreads((prev) => ({ ...prev, [targetMode]: [] }))
     } catch (err) {
       if (seq !== seqRef.current) return
@@ -209,19 +301,28 @@ export function AiAssistantModal({
           systemPrompt: AI_TUTOR_SYSTEM_PROMPT,
           initialPrompt,
           initialAnswer,
+          initialServerToolCalls: initialMeta[targetMode]?.serverToolCalls,
           history,
           question,
         }),
         {
           maxTokens: getAiAssistantMaxTokens(config.provider, config.reasoningEffort),
           ...(config.provider === 'deepseek' ? {} : { temperature: 0.3 }),
+          webSearch: config.provider === 'deepseek',
           signal: controller.signal,
         },
       )
       if (seq !== seqRef.current) return
       const pair: ChatTurn[] = [
         { id: ++messageIdRef.current, role: 'user', content: question },
-        { id: ++messageIdRef.current, role: 'assistant', content: res.text },
+        {
+          id: ++messageIdRef.current,
+          role: 'assistant',
+          content: res.text,
+          ...(res.citations ? { citations: res.citations } : {}),
+          ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
+          webSearchUsed: Boolean(res.webSearchUsed),
+        },
       ]
       setThreads((prev) => ({ ...prev, [targetMode]: [...(prev[targetMode] ?? []), ...pair] }))
       setFollowUpDrafts((prev) => {
@@ -259,6 +360,7 @@ export function AiAssistantModal({
   }, [open, mode, initialResults, errors, loadingMode])
 
   const initialResult = initialResults[mode]
+  const currentMeta = initialMeta[mode]
   const chatTurns = threads[mode] ?? []
   const error = errors[mode]
   const loading = loadingMode === mode
@@ -266,7 +368,10 @@ export function AiAssistantModal({
   const followUpLoading = loading && loadingStage === 'follow-up'
   const followUpDraft = followUpDrafts[mode] ?? ''
   const pendingForMode = pendingFollowUp?.mode === mode ? pendingFollowUp.text : null
-  const latestReply = chatTurns.filter((turn) => turn.role === 'assistant').at(-1)?.content ?? initialResult
+  const latestAssistantTurn = chatTurns.filter((turn) => turn.role === 'assistant').at(-1)
+  const latestReply = latestAssistantTurn?.content ?? initialResult
+  const latestCitations = latestAssistantTurn ? latestAssistantTurn.citations : currentMeta?.citations
+  const webSearchCapable = modelLabel.startsWith('DeepSeek')
 
   function handleFollowUpInput(value: string) {
     setFollowUpDrafts((prev) => ({ ...prev, [mode]: value }))
@@ -290,6 +395,11 @@ export function AiAssistantModal({
       delete next[targetMode]
       return next
     })
+    setInitialMeta((prev) => {
+      const next = { ...prev }
+      delete next[targetMode]
+      return next
+    })
     setThreads((prev) => ({ ...prev, [targetMode]: [] }))
     setPendingFollowUp(null)
     setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
@@ -299,7 +409,7 @@ export function AiAssistantModal({
 
   async function handleCopyResult() {
     if (!latestReply) return
-    const ok = await copyTextToClipboard(latestReply)
+    const ok = await copyTextToClipboard(formatReplyForCopy(latestReply, latestCitations))
     onNotify(ok ? '已复制 AI 回复' : '复制失败，请检查剪贴板权限', ok ? 'success' : 'error')
   }
 
@@ -340,6 +450,7 @@ export function AiAssistantModal({
             <p id="ai-assistant-desc" className="summaryIntro">
               {questionLabel}
               。内容由你配置的模型渠道生成，仅供参考，请以现行规范与教材为准；题干、作答与笔记会直接发送至该渠道，回复后可继续追问。
+              {webSearchCapable && ' DeepSeek 会在需要时自主联网检索，引用来源会列在回复下方。'}
             </p>
             <div className="pillTabs aiAssistantTabs" role="group" aria-label="AI 任务类型">
               <button
@@ -365,7 +476,11 @@ export function AiAssistantModal({
             {initialLoading && (
               <div className="aiAssistantLoading" role="status">
                 <span className="aiAssistantSpinner" aria-hidden="true" />
-                <span>AI 正在分析本题，通常需要几秒到数十秒…</span>
+                <span>
+                  {webSearchCapable
+                    ? 'AI 正在分析本题，必要时会自动联网检索，通常需要几秒到数十秒…'
+                    : 'AI 正在分析本题，通常需要几秒到数十秒…'}
+                </span>
               </div>
             )}
 
@@ -394,9 +509,16 @@ export function AiAssistantModal({
                 <div className="aiAssistantResultHead">
                   <SparklesIcon size={14} />
                   <strong>{mode === 'mistake' ? '错因归纳' : '本题讲解'}</strong>
+                  {currentMeta?.webSearchUsed && (
+                    <span className="aiAssistantSearchBadge">
+                      <SearchIcon size={11} />
+                      已联网检索
+                    </span>
+                  )}
                   {modelLabel && <span>{modelLabel}</span>}
                 </div>
                 <MarkdownContent text={initialResult} className="aiAssistantResultText" />
+                <AiCitationList citations={currentMeta?.citations} />
               </div>
             )}
 
@@ -415,9 +537,16 @@ export function AiAssistantModal({
                   <div className="aiAssistantResultHead">
                     <SparklesIcon size={14} />
                     <strong>追问回复</strong>
+                    {turn.webSearchUsed && (
+                      <span className="aiAssistantSearchBadge">
+                        <SearchIcon size={11} />
+                        已联网检索
+                      </span>
+                    )}
                     {modelLabel && <span>{modelLabel}</span>}
                   </div>
                   <MarkdownContent text={turn.content} className="aiAssistantResultText" />
+                  <AiCitationList citations={turn.citations} />
                 </div>
               ),
             )}
@@ -427,7 +556,9 @@ export function AiAssistantModal({
                 <div className="aiAssistantUserMessage aiAssistantPendingMessage">{pendingForMode}</div>
                 <div className="aiAssistantLoading" role="status">
                   <span className="aiAssistantSpinner" aria-hidden="true" />
-                  <span>AI 正在思考你的追问…</span>
+                  <span>
+                    {webSearchCapable ? 'AI 正在思考你的追问，必要时会自动联网检索…' : 'AI 正在思考你的追问…'}
+                  </span>
                 </div>
               </>
             )}

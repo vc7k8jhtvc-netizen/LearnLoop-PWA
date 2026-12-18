@@ -3,12 +3,26 @@ import { isAiConfigReady, validateAiConfig, type AiConfig, type AiProviderId, ty
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
+  /** DeepSeek server-side tool state that must be returned unchanged in later turns. */
+  serverToolCalls?: unknown[]
+  /** Raw DeepSeek wire alias accepted when replaying a provider response. */
+  server_tool_calls?: unknown[]
+}
+
+export interface AiCitation {
+  url: string
+  title: string
+  startIndex?: number
+  endIndex?: number
 }
 
 export interface AiChatResult {
   text: string
   model: string
   finishReason?: string
+  citations?: AiCitation[]
+  serverToolCalls?: unknown[]
+  webSearchUsed?: boolean
   usage?: {
     promptTokens?: number
     completionTokens?: number
@@ -47,6 +61,8 @@ export interface AiChatOptions {
   temperature?: number
   reasoningEffort?: AiReasoningEffort
   responseFormat?: { type: 'json_object' }
+  /** Declares DeepSeek's server-side web tool; the model decides whether to search. */
+  webSearch?: boolean
   timeoutMs?: number
   signal?: AbortSignal
   fetchImpl?: typeof fetch
@@ -55,11 +71,12 @@ export interface AiChatOptions {
 const DEFAULT_TIMEOUT_MS = 45_000
 const SERVER_MESSAGE_LIMIT = 180
 
-export function getAiRequestTimeoutMs(reasoningEffort?: AiReasoningEffort): number {
-  if (reasoningEffort === 'max') return 180_000
-  if (reasoningEffort === 'high') return 120_000
-  if (reasoningEffort === 'low') return 60_000
-  return DEFAULT_TIMEOUT_MS
+export function getAiRequestTimeoutMs(reasoningEffort?: AiReasoningEffort, webSearch = false): number {
+  let timeoutMs = DEFAULT_TIMEOUT_MS
+  if (reasoningEffort === 'max') timeoutMs = 180_000
+  else if (reasoningEffort === 'high') timeoutMs = 120_000
+  else if (reasoningEffort === 'low') timeoutMs = 60_000
+  return webSearch ? timeoutMs + 60_000 : timeoutMs
 }
 
 export function getAiAssistantMaxTokens(provider: AiProviderId, reasoningEffort: AiReasoningEffort): number {
@@ -147,18 +164,101 @@ function mapHttpError(status: number, detail: string): AiRequestError {
   return new AiRequestError('http', `模型渠道返回错误${suffix}`, status)
 }
 
-function extractContent(payload: unknown): { text: string; finishReason?: string } {
+interface ExtractedChatResponse {
+  text: string
+  finishReason?: string
+  citations?: AiCitation[]
+  serverToolCalls?: unknown[]
+  webSearchUsed?: boolean
+}
+
+function sanitizeCitationUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 2048 || /[\u0000-\u001f\u007f]/.test(trimmed)) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return parsed.href
+  } catch {
+    return null
+  }
+}
+
+function sanitizeCitationTitle(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return fallback
+  return cleaned.length > 200 ? `${cleaned.slice(0, 199)}…` : cleaned
+}
+
+function parseCitations(raw: unknown): AiCitation[] {
+  if (!Array.isArray(raw)) return []
+  const citations: AiCitation[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const annotation = entry as Record<string, unknown>
+    if (annotation.type !== 'url_citation') continue
+    const nested =
+      annotation.url_citation && typeof annotation.url_citation === 'object' && !Array.isArray(annotation.url_citation)
+        ? (annotation.url_citation as Record<string, unknown>)
+        : annotation
+    const url = sanitizeCitationUrl(nested.url)
+    if (!url) continue
+    const citation: AiCitation = { url, title: sanitizeCitationTitle(nested.title, url) }
+    if (typeof nested.start_index === 'number' && Number.isInteger(nested.start_index) && nested.start_index >= 0) {
+      citation.startIndex = nested.start_index
+    }
+    if (typeof nested.end_index === 'number' && Number.isInteger(nested.end_index) && nested.end_index >= 0) {
+      citation.endIndex = nested.end_index
+    }
+    citations.push(citation)
+  }
+  return citations
+}
+
+function detectWebSearchUsed(serverToolCalls: unknown[] | undefined): boolean {
+  if (!serverToolCalls) return false
+  for (const step of serverToolCalls) {
+    if (!step || typeof step !== 'object') continue
+    const rawCalls = (step as { calls?: unknown }).calls
+    const calls = Array.isArray(rawCalls) ? rawCalls : [step]
+    for (const call of calls) {
+      if (!call || typeof call !== 'object') continue
+      const { type, kind } = call as { type?: unknown; kind?: unknown }
+      if (
+        type === 'deepseek_web_search' ||
+        kind === 'search' ||
+        kind === 'deep_search' ||
+        kind === 'image_search' ||
+        kind === 'deep_image_search'
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function extractContent(payload: unknown): ExtractedChatResponse {
   if (!payload || typeof payload !== 'object') return { text: '' }
   const choices = (payload as { choices?: unknown }).choices
   if (!Array.isArray(choices) || choices.length === 0) return { text: '' }
-  const first = choices[0] as { message?: { content?: unknown }; text?: unknown; finish_reason?: unknown }
+  const first = choices[0] as {
+    message?: { content?: unknown; annotations?: unknown; server_tool_calls?: unknown }
+    text?: unknown
+    finish_reason?: unknown
+  }
   const content = first?.message?.content ?? first?.text
   const finishReason = typeof first?.finish_reason === 'string' ? first.finish_reason : undefined
+  let text = ''
   if (typeof content === 'string') {
-    return { text: content.trim(), ...(finishReason ? { finishReason } : {}) }
-  }
-  if (Array.isArray(content)) {
-    const text = content
+    text = content.trim()
+  } else if (Array.isArray(content)) {
+    text = content
       .map((part) => {
         if (typeof part === 'string') return part
         if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
@@ -168,9 +268,18 @@ function extractContent(payload: unknown): { text: string; finishReason?: string
       })
       .join('')
       .trim()
-    return { text, ...(finishReason ? { finishReason } : {}) }
   }
-  return { text: '', ...(finishReason ? { finishReason } : {}) }
+  const rawServerToolCalls = first?.message?.server_tool_calls
+  const serverToolCalls = Array.isArray(rawServerToolCalls) ? rawServerToolCalls : undefined
+  const citations = parseCitations(first?.message?.annotations)
+  const webSearchUsed = detectWebSearchUsed(serverToolCalls)
+  return {
+    text,
+    ...(finishReason ? { finishReason } : {}),
+    ...(citations.length > 0 ? { citations } : {}),
+    ...(serverToolCalls && serverToolCalls.length > 0 ? { serverToolCalls } : {}),
+    ...(webSearchUsed ? { webSearchUsed: true } : {}),
+  }
 }
 
 /**
@@ -191,11 +300,23 @@ export async function requestAiChat(
   }
 
   const isDeepSeek = config.provider === 'deepseek'
+  const webSearchEnabled = Boolean(isDeepSeek && opts?.webSearch)
+  if (webSearchEnabled && opts?.responseFormat) {
+    throw new AiRequestError('invalid_config', '联网搜索仅支持文本输出，不能与 JSON 输出模式同时使用。')
+  }
   const reasoningEffort = opts?.reasoningEffort ?? (isDeepSeek ? config.reasoningEffort : undefined)
   const thinkingEnabled = Boolean(reasoningEffort && reasoningEffort !== 'none')
   const temperature = opts?.temperature ?? (isDeepSeek ? config.temperature : 0.2)
-  const timeoutMs = opts?.timeoutMs ?? getAiRequestTimeoutMs(reasoningEffort)
+  const timeoutMs = opts?.timeoutMs ?? getAiRequestTimeoutMs(reasoningEffort, webSearchEnabled)
   const fetchImpl = opts?.fetchImpl ?? fetch
+  const requestMessages = messages.map(({ role, content, serverToolCalls, server_tool_calls }) => {
+    const toolState = serverToolCalls ?? server_tool_calls
+    return {
+      role,
+      content,
+      ...(webSearchEnabled && Array.isArray(toolState) && toolState.length > 0 ? { server_tool_calls: toolState } : {}),
+    }
+  })
   const controller = new AbortController()
   let timedOut = false
   const externalSignal = opts?.signal
@@ -220,11 +341,18 @@ export async function requestAiChat(
       },
       body: JSON.stringify({
         model: config.model,
-        messages,
+        messages: requestMessages,
         ...(opts?.temperature !== undefined || !thinkingEnabled ? { temperature } : {}),
         max_tokens: opts?.maxTokens ?? 1200,
         ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-        ...(opts?.responseFormat ? { response_format: opts.responseFormat } : {}),
+        ...(opts?.responseFormat && !webSearchEnabled ? { response_format: opts.responseFormat } : {}),
+        ...(webSearchEnabled
+          ? {
+              tools: [{ type: 'deepseek_web_search' }],
+              thinking: { type: thinkingEnabled ? 'enabled' : 'disabled' },
+              safety_check: { level: 'high' },
+            }
+          : {}),
         stream: false,
       }),
       signal: controller.signal,
@@ -284,6 +412,9 @@ export async function requestAiChat(
     model:
       typeof (payload as { model?: unknown }).model === 'string' ? (payload as { model: string }).model : config.model,
     ...(extracted.finishReason ? { finishReason: extracted.finishReason } : {}),
+    ...(extracted.citations ? { citations: extracted.citations } : {}),
+    ...(extracted.serverToolCalls ? { serverToolCalls: extracted.serverToolCalls } : {}),
+    ...(webSearchEnabled ? { webSearchUsed: Boolean(extracted.webSearchUsed) } : {}),
     ...(usage ? { usage } : {}),
   }
 }

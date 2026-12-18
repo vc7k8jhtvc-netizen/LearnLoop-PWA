@@ -54,7 +54,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com',
     defaultModel: 'deepseek-flash',
-    hint: 'OpenAI 兼容接口；默认 deepseek-flash，也可手动改为 deepseek-v4-pro',
+    hint: 'OpenAI 兼容接口；默认 deepseek-flash，AI 讲解与追问由模型按需自主联网检索（官方推荐使用 deepseek-flash），也可手动改为 deepseek-v4-pro',
   },
   {
     id: 'qwen',
