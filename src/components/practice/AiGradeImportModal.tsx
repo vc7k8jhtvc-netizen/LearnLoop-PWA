@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { computeAnswerDigest, type AiGradeBinding } from '../../lib/aiGradeBinding'
 import { buildAiGradingSchemaSnippet, parseAiGradePayload, type ParsedAiGradeItem } from '../../lib/aiGradeImport'
+import { AiRequestError, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
+import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
+import { AI_GRADING_SYSTEM_PROMPT } from '../../lib/aiPrompts'
 import { copyTextToClipboard } from '../../lib/prompt'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
@@ -16,6 +19,8 @@ interface AiGradeImportModalProps {
   triggerEl: HTMLElement | null
   onClose: () => void
   onApply: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
+  onBuildGradingPrompt?: () => Promise<string>
+  onOpenSettings?: () => void
   onCopyGradingPrompt?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -38,20 +43,41 @@ export function AiGradeImportModal({
   triggerEl,
   onClose,
   onApply,
+  onBuildGradingPrompt,
+  onOpenSettings,
   onCopyGradingPrompt,
   onNotify,
 }: AiGradeImportModalProps) {
   const [rawText, setRawText] = useState('')
   const [appendCommentToNote, setAppendCommentToNote] = useState(false)
+  const [aiLoading, setAiLoading] = useState(false)
+  const [aiError, setAiError] = useState<{ message: string; code?: AiRequestErrorCode } | null>(null)
+  const [aiModelLabel, setAiModelLabel] = useState('')
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const aiAbortRef = useRef<AbortController | null>(null)
+  const aiSeqRef = useRef(0)
 
   useEffect(() => {
     if (!open) {
       setRawText('')
       setAppendCommentToNote(false)
+      setAiLoading(false)
+      setAiError(null)
+      setAiModelLabel('')
+      aiSeqRef.current += 1
+      aiAbortRef.current?.abort()
+      aiAbortRef.current = null
     }
   }, [open])
+
+  useEffect(() => {
+    return () => {
+      aiSeqRef.current += 1
+      aiAbortRef.current?.abort()
+      aiAbortRef.current = null
+    }
+  }, [])
 
   useFocusTrap({
     active: open,
@@ -77,6 +103,51 @@ export function AiGradeImportModal({
   const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
 
   const canConfirm = Boolean(parseResult && parseResult.errors.length === 0 && parseResult.items.length > 0)
+
+  async function handleAiAutoGrade() {
+    if (aiLoading || !onBuildGradingPrompt) return
+    const seq = ++aiSeqRef.current
+    aiAbortRef.current?.abort()
+    const controller = new AbortController()
+    aiAbortRef.current = controller
+    setAiLoading(true)
+    setAiError(null)
+    try {
+      const config = await loadAiConfig()
+      if (seq !== aiSeqRef.current) return
+      if (!isAiConfigReady(config)) {
+        setAiError({
+          message: '尚未配置 AI 助手。请先在「设置 → AI 助手」选择渠道、填写模型名称与 API Key。',
+          code: 'not_configured',
+        })
+        return
+      }
+      setAiModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
+      const prompt = await onBuildGradingPrompt()
+      if (seq !== aiSeqRef.current || controller.signal.aborted) return
+      const res = await requestAiChat(
+        config,
+        [
+          { role: 'system', content: AI_GRADING_SYSTEM_PROMPT },
+          { role: 'user', content: prompt },
+        ],
+        { maxTokens: 1800, temperature: 0.1, signal: controller.signal },
+      )
+      if (seq !== aiSeqRef.current) return
+      setRawText(res.text)
+      onNotify('AI 已返回评分结果，已自动生成解析预览，请核对后确认回填', 'success')
+    } catch (err) {
+      if (seq !== aiSeqRef.current) return
+      if (err instanceof AiRequestError && err.code === 'aborted') return
+      setAiError({
+        message: err instanceof Error ? err.message : 'AI 自动批改失败，请稍后重试',
+        ...(err instanceof AiRequestError ? { code: err.code } : {}),
+      })
+      onNotify('AI 自动批改未完成，请查看弹窗内提示', 'error')
+    } finally {
+      if (seq === aiSeqRef.current) setAiLoading(false)
+    }
+  }
 
   async function handleCopySchema() {
     const snippet = buildAiGradingSchemaSnippet(questions, binding)
@@ -116,12 +187,23 @@ export function AiGradeImportModal({
               </button>
             </div>
             <p id="ai-grade-import-desc" className="summaryIntro">
-              可直接粘贴外部 AI（ChatGPT / Gemini / Claude / DeepSeek 等）的完整回复，系统会自动提取其中的{' '}
-              <code>```json</code> 代码块并校验要点分值（当前练习含 {subjectiveCount} 道主观题）。回执必须携带本轮{' '}
-              <code>runId</code> 与各题 <code>answerDigest</code>（复制本轮判分 Prompt 或格式示例会自动带出）；
-              旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
+              可在设置中配置 AI 助手后点击「AI 自动批改」直连模型，也可继续粘贴外部 AI（ChatGPT / Gemini / Claude /
+              DeepSeek 等）的完整回复；系统会自动提取其中的 <code>```json</code> 代码块并校验要点分值（当前练习含{' '}
+              {subjectiveCount} 道主观题）。回执必须携带本轮 <code>runId</code> 与各题 <code>answerDigest</code>
+              （复制本轮判分 Prompt 或格式示例会自动带出）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
             </p>
             <div className="aiImportHelperRow">
+              {onBuildGradingPrompt && (
+                <button
+                  type="button"
+                  className="btn sm ai"
+                  disabled={aiLoading}
+                  onClick={() => void handleAiAutoGrade()}
+                >
+                  <SparklesIcon size={13} />
+                  <span>{aiLoading ? 'AI 批改中…' : 'AI 自动批改'}</span>
+                </button>
+              )}
               {onCopyGradingPrompt && (
                 <button type="button" className="btn sm soft" onClick={onCopyGradingPrompt}>
                   <SparklesIcon size={13} />
@@ -135,6 +217,36 @@ export function AiGradeImportModal({
           </header>
 
           <div className="summaryBody aiImportBody">
+            {aiError && (
+              <div className="aiImportAlert error" role="alert">
+                <div className="aiImportAlertHead">
+                  <AlertTriangleIcon size={15} />
+                  <strong>AI 自动批改未完成</strong>
+                </div>
+                <p className="aiAssistantErrorText">{aiError.message}</p>
+                <div className="aiAssistantErrorActions">
+                  {aiError.code === 'not_configured' && onOpenSettings && (
+                    <button type="button" className="btn sm soft" onClick={onOpenSettings}>
+                      前往设置配置 AI 助手
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn sm soft"
+                    disabled={aiLoading}
+                    onClick={() => void handleAiAutoGrade()}
+                  >
+                    重试
+                  </button>
+                </div>
+              </div>
+            )}
+            {aiModelLabel && !aiError && (
+              <div className="aiImportModelHint" role="status">
+                当前 AI 渠道：{aiModelLabel}
+                {aiLoading ? ' · 正在批改…' : ''}
+              </div>
+            )}
             <label htmlFor="ai-grade-json-input" className="srOnly">
               粘贴 AI 返回的评分 JSON 内容
             </label>

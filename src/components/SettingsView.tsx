@@ -10,6 +10,7 @@ import type {
   SyncVisualState,
   SyncableProgress,
 } from '../types'
+import { AiAssistantSettingsCard } from './settings/AiAssistantSettingsCard'
 import { AppearancePreferencesCard } from './settings/AppearancePreferencesCard'
 import { CloudSyncSettingsCard } from './settings/CloudSyncSettingsCard'
 import { LocalBackupCacheCard } from './settings/LocalBackupCacheCard'
@@ -22,6 +23,7 @@ const SETTINGS_SECTIONS = [
   { id: 'settings-appearance', label: '外观与刷题', Icon: SettingsIcon },
   { id: 'settings-sync', label: '云同步', Icon: CloudIcon },
   { id: 'settings-review', label: '复盘模板', Icon: SparklesIcon },
+  { id: 'settings-ai', label: 'AI 助手', Icon: SparklesIcon },
   { id: 'settings-backup', label: '备份与离线', Icon: DownloadIcon },
 ] as const
 
@@ -218,6 +220,8 @@ export function SettingsView({
             onUpdatePromptTemplate={onUpdatePromptTemplate}
             onNotify={onNotify}
           />
+
+          <AiAssistantSettingsCard onNotify={onNotify} />
 
           <LocalBackupCacheCard
             progress={progress}

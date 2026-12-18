@@ -38,7 +38,12 @@ import { QuestionReadingCard } from './practice/QuestionReadingCard'
 import { ResultExplanationPanel } from './practice/ResultExplanationPanel'
 import { SettledOverviewCard } from './practice/SettledOverviewCard'
 import { SubmitSummaryModal } from './practice/SubmitSummaryModal'
-import { copyPracticeReviewScope } from './practice/practiceReviewCopy'
+import {
+  buildPracticeReviewPromptText,
+  copyPracticeReviewScope,
+  type PracticeReviewCopyContext,
+} from './practice/practiceReviewCopy'
+import type { AiAssistantMode } from './practice/AiAssistantModal'
 import type { PracticeReviewScope } from './practice/practiceReviewHelper'
 import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
@@ -56,6 +61,9 @@ const CaseMaterialPane = lazy(() =>
 )
 const AiGradeImportModal = lazy(() =>
   import('./practice/AiGradeImportModal').then((m) => ({ default: m.AiGradeImportModal })),
+)
+const AiAssistantModal = lazy(() =>
+  import('./practice/AiAssistantModal').then((m) => ({ default: m.AiAssistantModal })),
 )
 
 interface Props {
@@ -88,6 +96,7 @@ interface Props {
   onToggleStar?: (canonicalId: number) => void
   onStartRun?: (opts: StartRunOptions) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
+  onOpenSettings?: () => void
   onExit: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -119,6 +128,7 @@ export function PracticeView({
   onToggleStar,
   onStartRun,
   onOpenLecture,
+  onOpenSettings,
   onExit,
   onNotify,
 }: Props) {
@@ -157,6 +167,11 @@ export function PracticeView({
     open: false,
     triggerEl: null,
   })
+  const [aiAssistantState, setAiAssistantState] = useState<{
+    open: boolean
+    mode: AiAssistantMode
+    triggerEl: HTMLElement | null
+  }>({ open: false, mode: 'explain', triggerEl: null })
   const [sidePanePref, setSidePanePref] = useState<boolean | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
@@ -331,6 +346,7 @@ export function PracticeView({
     setSummaryOpen(false)
     setQuestionTransitionDir(null)
     setAiImportState({ open: false, triggerEl: null })
+    setAiAssistantState({ open: false, mode: 'explain', triggerEl: null })
   }, [run.id, isSettled, cancelAutoAdvance])
 
   useEffect(() => {
@@ -342,6 +358,7 @@ export function PracticeView({
     caseDrawerOpen ||
     caseLightboxOpen ||
     aiImportState.open ||
+    aiAssistantState.open ||
     summaryOpen ||
     optionLightboxOpen ||
     lectureOpen
@@ -522,6 +539,25 @@ export function PracticeView({
     setAiImportState({ open: true, triggerEl })
   }
 
+  function handleOpenAiAssistant(mode: AiAssistantMode, triggerEl: HTMLElement | null) {
+    cancelAutoAdvance()
+    flushNote()
+    flushTextAnswer()
+    setAiAssistantState({ open: true, mode, triggerEl })
+  }
+
+  function handleCloseAiAssistant() {
+    setAiAssistantState({ open: false, mode: 'explain', triggerEl: null })
+  }
+
+  function handleOpenSettingsFromModal() {
+    cancelAutoAdvance()
+    flushPracticeEdits()
+    setAiImportState({ open: false, triggerEl: null })
+    setAiAssistantState({ open: false, mode: 'explain', triggerEl: null })
+    onOpenSettings?.()
+  }
+
   function handleStartKpPractice(kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') {
     if (!onStartRun) return
     cancelAutoAdvance()
@@ -586,36 +622,93 @@ export function PracticeView({
     },
   })
 
+  function createReviewCopyContext(): PracticeReviewCopyContext {
+    return {
+      pack,
+      run,
+      activeRun,
+      settledRun,
+      progress,
+      stats,
+      qById,
+      kpById,
+      questions,
+      isSettled,
+      currentIndex,
+      currentQuestion,
+      currentDraft,
+      currentSettledItem,
+      displayedOptions,
+      currentSelected,
+      currentScore,
+      currentFlagged,
+      noteDraft,
+      cancelAutoAdvance,
+      flushNote,
+      onNotify,
+    }
+  }
+
   function copyReviewScope(scope: PracticeReviewScope, opts?: { useGradingPreset?: boolean }) {
     flushTextAnswer()
-    void copyPracticeReviewScope(
-      {
-        pack,
-        run,
-        activeRun,
-        settledRun,
-        progress,
-        stats,
-        qById,
-        kpById,
-        questions,
-        isSettled,
-        currentIndex,
-        currentQuestion,
-        currentDraft,
-        currentSettledItem,
-        displayedOptions,
-        currentSelected,
-        currentScore,
-        currentFlagged,
-        noteDraft,
-        cancelAutoAdvance,
-        flushNote,
-        onNotify,
-      },
-      scope,
-      opts,
-    )
+    void copyPracticeReviewScope(createReviewCopyContext(), scope, opts)
+  }
+
+  async function buildGradingPrompt(): Promise<string> {
+    const built = await buildPracticeReviewPromptText(createReviewCopyContext(), 'subjective_grading', {
+      useGradingPreset: true,
+    })
+    if (!built) throw new Error('当前没有可提交判分的主观题')
+    return built.prompt
+  }
+
+  async function buildSingleAiPrompt(mode: AiAssistantMode): Promise<string> {
+    const [{ collectPracticeReviewEntries }, { buildAiQuestionPrompt }] = await Promise.all([
+      import('./practice/practiceReviewHelper'),
+      import('../lib/aiPrompts'),
+    ])
+    const draftForPrompt =
+      !isSettled && isSubjectiveQuestion(currentQuestion)
+        ? currentDraft
+          ? { ...currentDraft, textAnswer: textAnswerDraft }
+          : {
+              selected: currentSelected,
+              excluded: currentExcluded,
+              note: noteDraft,
+              updatedAt: 0,
+              textAnswer: textAnswerDraft,
+            }
+        : currentDraft
+    const { entries } = collectPracticeReviewEntries({
+      scope: 'single',
+      currentQuestion,
+      currentIndex,
+      isSettled,
+      currentDraft: draftForPrompt,
+      currentSettledItem,
+      settledRun,
+      activeDrafts: activeRun?.drafts,
+      questions,
+      shuffleOptions: Boolean(run.shuffleOptions),
+      displayedOptions,
+      currentSelected,
+      currentScore,
+      currentFlagged,
+      noteDraft,
+      stats,
+      qById,
+    })
+    const entry = entries[0]
+    if (!entry) throw new Error('未能构建本题内容，请返回后重试')
+    const caseMaterial = currentQuestion.caseId ? caseMaterialsById.get(currentQuestion.caseId) : undefined
+    return buildAiQuestionPrompt({
+      mode,
+      subjectName: pack.subject.name,
+      runTitle: run.title,
+      entry,
+      kpById,
+      ...(caseMaterial ? { caseMaterial } : {}),
+    })
   }
 
   const copyReviewScopeRef = useRef(copyReviewScope)
@@ -939,6 +1032,7 @@ export function PracticeView({
                   autoAdvancePending={autoAdvancePending}
                   onCancelAutoAdvance={cancelAutoAdvance}
                   onCopySingleReview={() => copyReviewScope('single')}
+                  onOpenAiAssistant={handleOpenAiAssistant}
                   onCopyGradingPrompt={
                     isSubjectiveQuestion(currentQuestion)
                       ? () => copyReviewScope('single', { useGradingPreset: true })
@@ -1008,7 +1102,24 @@ export function PracticeView({
                   flushTextAnswer()
                   onApplyAiGrades(run.id, items, isSettled, opts)
                 }}
+                onBuildGradingPrompt={buildGradingPrompt}
+                onOpenSettings={onOpenSettings ? handleOpenSettingsFromModal : undefined}
                 onCopyGradingPrompt={() => copyReviewScope('subjective_grading', { useGradingPreset: true })}
+                onNotify={onNotify}
+              />
+            </Suspense>
+          )}
+
+          {aiAssistantState.open && (
+            <Suspense fallback={null}>
+              <AiAssistantModal
+                open
+                initialMode={aiAssistantState.mode}
+                questionLabel={`第 ${currentIndex + 1} 题 · ${currentQuestion.sourceLabel}`}
+                triggerEl={aiAssistantState.triggerEl}
+                buildPrompt={buildSingleAiPrompt}
+                onClose={handleCloseAiAssistant}
+                onOpenSettings={onOpenSettings ? handleOpenSettingsFromModal : undefined}
                 onNotify={onNotify}
               />
             </Suspense>

@@ -55,6 +55,7 @@ interface Props {
   autoAdvancePending: boolean
   onCancelAutoAdvance: () => void
   onCopySingleReview: () => void
+  onOpenAiAssistant?: (mode: 'explain' | 'mistake', triggerEl: HTMLElement | null) => void
   onCopyGradingPrompt?: () => void
   onUpdateSubjectiveGrade?: (update: SubjectiveGradeUpdate) => void
   onOpenAiImport?: (triggerEl: HTMLElement | null) => void
@@ -79,6 +80,7 @@ export function ResultExplanationPanel({
   autoAdvancePending,
   onCancelAutoAdvance,
   onCopySingleReview,
+  onOpenAiAssistant,
   onCopyGradingPrompt,
   onUpdateSubjectiveGrade,
   onOpenAiImport,
@@ -218,6 +220,17 @@ export function ResultExplanationPanel({
                 留在本题
               </button>
             </div>
+          )}
+          {onOpenAiAssistant && (
+            <button
+              type="button"
+              className="btn sm ai"
+              aria-haspopup="dialog"
+              onClick={(e) => onOpenAiAssistant('explain', e.currentTarget)}
+            >
+              <SparklesIcon size={14} />
+              <span>AI 讲解</span>
+            </button>
           )}
           <button type="button" className="btn sm ai" onClick={onCopySingleReview}>
             <SparklesIcon size={14} />

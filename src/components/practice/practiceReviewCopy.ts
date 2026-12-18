@@ -15,7 +15,7 @@ import { flushMistakeAnnotation } from './MistakeAnnotationPanel'
 import type { PracticeReviewScope } from './practiceReviewHelper'
 import type { DisplayedOption } from '../../lib/shuffle'
 
-interface PracticeReviewCopyContext {
+export interface PracticeReviewCopyContext {
   pack: SubjectPack
   run: ActiveRun | SettledRun
   activeRun?: ActiveRun
@@ -139,4 +139,79 @@ export async function copyPracticeReviewScope(
       : '复制失败，请检查浏览器剪贴板权限',
     ok ? 'success' : 'error',
   )
+}
+
+/**
+ * Builds the same prompt text that "复制复盘" would put on the clipboard, for direct
+ * AI provider calls. Returns null when the scope has no eligible questions.
+ */
+export async function buildPracticeReviewPromptText(
+  ctx: PracticeReviewCopyContext,
+  scope: PracticeReviewScope,
+  opts?: { useGradingPreset?: boolean },
+): Promise<{ prompt: string; entryCount: number } | null> {
+  const currentQuestion = ctx.currentQuestion
+  if (!currentQuestion) return null
+  ctx.flushNote()
+
+  const flushedAnnotation = flushMistakeAnnotation(`${ctx.run.id}:${currentQuestion.id}`)
+  const currentSettledItemForReview =
+    flushedAnnotation && ctx.currentSettledItem
+      ? { ...ctx.currentSettledItem, mistakeAnnotation: flushedAnnotation }
+      : ctx.currentSettledItem
+  const settledRunForReview =
+    flushedAnnotation && ctx.settledRun
+      ? {
+          ...ctx.settledRun,
+          items: ctx.settledRun.items.map((item) =>
+            item.questionId === currentQuestion.id ? { ...item, mistakeAnnotation: flushedAnnotation } : item,
+          ),
+        }
+      : ctx.settledRun
+
+  const useCaseGrading = Boolean(opts?.useGradingPreset || scope === 'subjective_grading')
+  const [{ collectPracticeReviewEntries }, { buildReviewPrompt, PROMPT_PRESETS }] = await Promise.all([
+    import('./practiceReviewHelper'),
+    import('../../lib/prompt'),
+  ])
+
+  const { entries, scopeLabel } = collectPracticeReviewEntries({
+    scope,
+    currentQuestion,
+    currentIndex: ctx.currentIndex,
+    isSettled: ctx.isSettled,
+    currentDraft: ctx.currentDraft,
+    currentSettledItem: currentSettledItemForReview,
+    settledRun: settledRunForReview,
+    activeDrafts: ctx.activeRun?.drafts,
+    questions: ctx.questions,
+    shuffleOptions: Boolean(ctx.run.shuffleOptions),
+    displayedOptions: ctx.displayedOptions,
+    currentSelected: ctx.currentSelected,
+    currentScore: ctx.currentScore,
+    currentFlagged: ctx.currentFlagged,
+    noteDraft: ctx.noteDraft,
+    stats: ctx.stats,
+    qById: ctx.qById,
+  })
+
+  if (entries.length === 0) return null
+
+  const template = useCaseGrading
+    ? (PROMPT_PRESETS.find((p) => p.id === 'case_grading')?.text ?? ctx.progress.promptTemplate?.text)
+    : ctx.progress.promptTemplate?.text
+
+  return {
+    prompt: buildReviewPrompt({
+      subjectName: ctx.pack.subject.name,
+      runTitle: ctx.run.title,
+      entries,
+      kpById: ctx.kpById,
+      caseMaterials: ctx.pack.caseMaterials,
+      template,
+      scopeLabel,
+      ...(useCaseGrading ? { gradingRunId: ctx.run.id } : {}),
+    }),
+    entryCount: entries.length,
+  }
 }

@@ -1,0 +1,257 @@
+import { isAiConfigReady, validateAiConfig, type AiConfig } from './aiConfig'
+
+export interface AiChatMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+export interface AiChatResult {
+  text: string
+  model: string
+  usage?: {
+    promptTokens?: number
+    completionTokens?: number
+    totalTokens?: number
+  }
+}
+
+export type AiRequestErrorCode =
+  | 'not_configured'
+  | 'invalid_config'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'rate_limited'
+  | 'insufficient_quota'
+  | 'timeout'
+  | 'aborted'
+  | 'network'
+  | 'http'
+  | 'bad_response'
+
+export class AiRequestError extends Error {
+  readonly code: AiRequestErrorCode
+  readonly status?: number
+
+  constructor(code: AiRequestErrorCode, message: string, status?: number) {
+    super(message)
+    this.name = 'AiRequestError'
+    this.code = code
+    this.status = status
+  }
+}
+
+export interface AiChatOptions {
+  maxTokens?: number
+  temperature?: number
+  timeoutMs?: number
+  signal?: AbortSignal
+  fetchImpl?: typeof fetch
+}
+
+const DEFAULT_TIMEOUT_MS = 45_000
+const SERVER_MESSAGE_LIMIT = 180
+
+function redactSecret(text: string, secret: string): string {
+  if (!secret) return text
+  return text.split(secret).join('[redacted]')
+}
+
+function cleanServerMessage(raw: unknown, apiKey: string): string {
+  if (typeof raw !== 'string') return ''
+  const collapsed = redactSecret(raw, apiKey)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!collapsed) return ''
+  return collapsed.length > SERVER_MESSAGE_LIMIT ? `${collapsed.slice(0, SERVER_MESSAGE_LIMIT)}…` : collapsed
+}
+
+async function readErrorDetail(response: Response, apiKey: string): Promise<string> {
+  try {
+    const contentType = response.headers.get('content-type') ?? ''
+    if (contentType.includes('application/json')) {
+      const data = (await response.json()) as { error?: { message?: unknown } | string; message?: unknown }
+      const err = data?.error
+      const detail =
+        typeof err === 'string'
+          ? err
+          : err && typeof err === 'object' && typeof err.message === 'string'
+            ? err.message
+            : typeof data?.message === 'string'
+              ? data.message
+              : ''
+      return cleanServerMessage(detail, apiKey)
+    }
+    const text = await response.text()
+    return cleanServerMessage(text, apiKey)
+  } catch {
+    return ''
+  }
+}
+
+function mapHttpError(status: number, detail: string): AiRequestError {
+  const suffix = detail ? `（${detail}）` : `（HTTP ${status}）`
+  if (status === 401) {
+    return new AiRequestError('unauthorized', 'API Key 无效或已过期，请到「设置 → AI 助手」检查 Key 与渠道。', status)
+  }
+  if (status === 403) {
+    return new AiRequestError('forbidden', `当前 API Key 没有访问该模型的权限${suffix}`, status)
+  }
+  if (status === 404) {
+    return new AiRequestError('not_found', `接口地址或模型名称不正确（404），请检查 Base URL 与模型名${suffix}`, status)
+  }
+  if (status === 402) {
+    return new AiRequestError('insufficient_quota', `模型渠道账户余额或额度不足${suffix}`, status)
+  }
+  if (status === 429) {
+    return new AiRequestError('rate_limited', `模型渠道提示请求过于频繁或额度不足（429），请稍后重试${suffix}`, status)
+  }
+  if (status === 400 || status === 422) {
+    return new AiRequestError('http', `模型渠道拒绝了本次请求${suffix}`, status)
+  }
+  if (status >= 500) {
+    return new AiRequestError('http', `模型服务暂时不可用${suffix}，请稍后重试`, status)
+  }
+  return new AiRequestError('http', `模型渠道返回错误${suffix}`, status)
+}
+
+function extractContent(payload: unknown): string {
+  if (!payload || typeof payload !== 'object') return ''
+  const choices = (payload as { choices?: unknown }).choices
+  if (!Array.isArray(choices) || choices.length === 0) return ''
+  const first = choices[0] as { message?: { content?: unknown }; text?: unknown }
+  const content = first?.message?.content ?? first?.text
+  if (typeof content === 'string') return content.trim()
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === 'string') return part
+        if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
+          return (part as { text: string }).text
+        }
+        return ''
+      })
+      .join('')
+      .trim()
+  }
+  return ''
+}
+
+/**
+ * Calls an OpenAI-compatible `/chat/completions` endpoint directly from the browser.
+ * The API key is only sent in the Authorization header to the user-configured origin;
+ * error messages redact the key and response bodies are never logged.
+ */
+export async function requestAiChat(
+  config: AiConfig,
+  messages: readonly AiChatMessage[],
+  opts?: AiChatOptions,
+): Promise<AiChatResult> {
+  if (!isAiConfigReady(config)) {
+    throw new AiRequestError('not_configured', '尚未配置 AI 助手，请先在「设置 → AI 助手」填写 API Key 与模型。')
+  }
+  if (messages.length === 0) {
+    throw new AiRequestError('invalid_config', '缺少要发送给 AI 的内容')
+  }
+
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const fetchImpl = opts?.fetchImpl ?? fetch
+  const controller = new AbortController()
+  let timedOut = false
+  const externalSignal = opts?.signal
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort()
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+  }
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+
+  let payload: unknown
+  try {
+    const response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        temperature: opts?.temperature ?? 0.2,
+        max_tokens: opts?.maxTokens ?? 1200,
+        stream: false,
+      }),
+      signal: controller.signal,
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    })
+
+    if (!response.ok) {
+      const detail = await readErrorDetail(response, config.apiKey)
+      throw mapHttpError(response.status, detail)
+    }
+
+    try {
+      payload = await response.json()
+    } catch (err) {
+      if (timedOut || controller.signal.aborted) throw err
+      throw new AiRequestError('bad_response', '模型渠道返回了无法解析的响应，请检查接口地址是否为 OpenAI 兼容接口。')
+    }
+  } catch (err) {
+    if (err instanceof AiRequestError) throw err
+    if (timedOut) {
+      throw new AiRequestError('timeout', 'AI 请求超时，请稍后重试或换用响应更快的模型。')
+    }
+    if (externalSignal?.aborted || controller.signal.aborted) {
+      throw new AiRequestError('aborted', '已取消 AI 请求。')
+    }
+    throw new AiRequestError('network', '无法连接模型渠道，请检查网络、接口地址是否正确，或该渠道是否允许浏览器直连。')
+  } finally {
+    clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
+  }
+
+  const text = extractContent(payload)
+  if (!text) {
+    throw new AiRequestError('bad_response', '模型返回了空内容，请更换模型或稍后重试。')
+  }
+
+  const rawUsage = (payload as { usage?: Record<string, unknown> })?.usage
+  const usage =
+    rawUsage && typeof rawUsage === 'object'
+      ? {
+          ...(typeof rawUsage.prompt_tokens === 'number' ? { promptTokens: rawUsage.prompt_tokens } : {}),
+          ...(typeof rawUsage.completion_tokens === 'number' ? { completionTokens: rawUsage.completion_tokens } : {}),
+          ...(typeof rawUsage.total_tokens === 'number' ? { totalTokens: rawUsage.total_tokens } : {}),
+        }
+      : undefined
+
+  return {
+    text,
+    model:
+      typeof (payload as { model?: unknown }).model === 'string' ? (payload as { model: string }).model : config.model,
+    ...(usage ? { usage } : {}),
+  }
+}
+
+/**
+ * Validates the current form values and performs a minimal chat request to verify
+ * the API key, base URL, and model name without exposing the key in errors.
+ */
+export async function testAiConnection(input: unknown): Promise<AiChatResult> {
+  const validation = validateAiConfig(input)
+  if (!validation.ok) {
+    throw new AiRequestError('invalid_config', validation.error)
+  }
+  return requestAiChat(validation.config, [{ role: 'user', content: '请只回复：OK' }], {
+    maxTokens: 8,
+    temperature: 0,
+    timeoutMs: 20_000,
+  })
+}

@@ -1,0 +1,275 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import {
+  AI_PROVIDER_PRESETS,
+  clearAiConfig,
+  createEmptyAiConfig,
+  getAiProviderPreset,
+  isAiConfigReady,
+  loadAiConfig,
+  saveAiConfig,
+  validateAiConfig,
+  type AiConfig,
+  type AiProviderId,
+} from '../../lib/aiConfig'
+import { testAiConnection } from '../../lib/aiClient'
+import { ActionDialog } from '../ActionDialog'
+import { AlertTriangleIcon, SparklesIcon } from '../Icons'
+
+interface Props {
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+/**
+ * Settings section for bring-your-own-key AI channels. API keys live only in
+ * IndexedDB (`ai-config-v1`) and are excluded from localStorage, backups, and cloud sync.
+ */
+export function AiAssistantSettingsCard({ onNotify }: Props) {
+  const [form, setForm] = useState<AiConfig>(() => createEmptyAiConfig())
+  const [savedConfig, setSavedConfig] = useState<AiConfig>(() => createEmptyAiConfig())
+  const [loaded, setLoaded] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    let cancelled = false
+    void loadAiConfig().then((cfg) => {
+      if (cancelled || !mountedRef.current) return
+      setForm(cfg)
+      setSavedConfig(cfg)
+      setLoaded(true)
+    })
+    return () => {
+      cancelled = true
+      mountedRef.current = false
+    }
+  }, [])
+
+  const preset = getAiProviderPreset(form.provider)
+  const configured = isAiConfigReady(savedConfig)
+  const hasSavedKey = savedConfig.apiKey.trim().length > 0
+
+  function updateForm(patch: Partial<AiConfig>) {
+    setForm((prev) => ({ ...prev, ...patch }))
+  }
+
+  function handleProviderChange(nextId: string) {
+    const nextPreset = getAiProviderPreset(nextId)
+    setForm((prev) => ({
+      ...prev,
+      provider: nextPreset.id as AiProviderId,
+      baseUrl: nextPreset.baseUrl,
+      model: nextPreset.defaultModel,
+    }))
+  }
+
+  async function handleSave() {
+    if (saving || testing) return
+    const validation = validateAiConfig(form)
+    if (!validation.ok) {
+      onNotify(validation.error, 'error')
+      return
+    }
+    setSaving(true)
+    try {
+      const saved = await saveAiConfig(validation.config)
+      if (!mountedRef.current) return
+      setForm(saved)
+      setSavedConfig(saved)
+      onNotify('AI 助手配置已保存到本机 IndexedDB（API Key 不会进入备份或云同步）', 'success')
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'AI 助手配置保存失败', 'error')
+    } finally {
+      if (mountedRef.current) setSaving(false)
+    }
+  }
+
+  async function handleTest() {
+    if (testing || saving) return
+    const validation = validateAiConfig(form)
+    if (!validation.ok) {
+      onNotify(validation.error, 'error')
+      return
+    }
+    setTesting(true)
+    try {
+      const result = await testAiConnection(validation.config)
+      if (!mountedRef.current) return
+      onNotify(`连接成功：${result.model} 已响应`, 'success')
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'AI 连接测试失败', 'error')
+    } finally {
+      if (mountedRef.current) setTesting(false)
+    }
+  }
+
+  async function confirmClear() {
+    setClearing(true)
+    try {
+      await clearAiConfig()
+      if (!mountedRef.current) return
+      const empty = createEmptyAiConfig()
+      setForm(empty)
+      setSavedConfig(empty)
+      setClearTrigger(null)
+      onNotify('已清除本机 AI 助手配置与 API Key', 'success')
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '清除 AI 配置失败', 'error')
+    } finally {
+      if (mountedRef.current) setClearing(false)
+    }
+  }
+
+  return (
+    <section id="settings-ai" className="sectionCard" tabIndex={-1} aria-labelledby="ai-assistant-title">
+      <div className="sectionHeadRow">
+        <div className="sectionTitleWithIcon">
+          <SparklesIcon size={18} />
+          <h2 id="ai-assistant-title" className="sectionTitle">
+            AI 助手（直连模型）
+          </h2>
+        </div>
+        <span className={`statusPill${configured ? ' connected' : ''}`}>{configured ? '已配置' : '未配置'}</span>
+      </div>
+      <p className="sectionSub">
+        配置你自己的 OpenAI 兼容模型渠道后，可在刷题结算页直接进行单题讲解、错因归纳与主观题自动批改。API Key
+        仅保存在本机 IndexedDB 的 <code>ai-config-v1</code>，不写入 <code>localStorage</code>、本地备份或云同步。
+      </p>
+
+      <div className="fieldGroup">
+        <label htmlFor="ai-provider">模型渠道</label>
+        <select
+          id="ai-provider"
+          className="textInput"
+          value={form.provider}
+          disabled={!loaded || saving || testing}
+          onChange={(e) => handleProviderChange((e.target as HTMLSelectElement).value)}
+        >
+          {AI_PROVIDER_PRESETS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+        <span className="aiFieldHint">{preset.hint}</span>
+      </div>
+
+      <div className="fieldGroup">
+        <label htmlFor="ai-base-url">接口地址（Base URL）</label>
+        <input
+          id="ai-base-url"
+          type="url"
+          className="textInput"
+          value={form.baseUrl}
+          placeholder={preset.baseUrl}
+          autoComplete="off"
+          spellcheck={false}
+          disabled={!loaded || saving || testing}
+          onInput={(e) => updateForm({ baseUrl: (e.target as HTMLInputElement).value })}
+        />
+        <span className="aiFieldHint">
+          仅支持 HTTPS，且域名需在受支持渠道列表内（与站点 CSP 白名单一致）；填写到 <code>/v1</code>{' '}
+          等版本路径即可，无需包含 <code>/chat/completions</code>。
+        </span>
+      </div>
+
+      <div className="fieldGrid2">
+        <div className="fieldGroup">
+          <label htmlFor="ai-model">模型名称</label>
+          <input
+            id="ai-model"
+            type="text"
+            className="textInput"
+            value={form.model}
+            placeholder={preset.defaultModel}
+            autoComplete="off"
+            spellcheck={false}
+            disabled={!loaded || saving || testing}
+            onInput={(e) => updateForm({ model: (e.target as HTMLInputElement).value })}
+          />
+        </div>
+        <div className="fieldGroup">
+          <label htmlFor="ai-api-key">API Key</label>
+          <input
+            id="ai-api-key"
+            type="password"
+            className="textInput"
+            value={form.apiKey}
+            placeholder="sk-..."
+            autoComplete="new-password"
+            spellcheck={false}
+            disabled={!loaded || saving || testing}
+            onInput={(e) => updateForm({ apiKey: (e.target as HTMLInputElement).value })}
+          />
+        </div>
+      </div>
+
+      <div className="securityCallout aiPrivacyCallout">
+        <strong>发送范围与隐私提示</strong>
+        <p>
+          调用 AI 时，当前题目（题干、选项/评分要点、参考答案与解析）、你的作答、笔记与错因标注会通过 HTTPS
+          直接发送到你选择的模型渠道，不经过 LearnLoop 服务器。请确认该渠道的隐私政策；AI
+          生成内容可能存在错误，请以现行规范与教材为准。
+        </p>
+      </div>
+
+      <div className="settingsActions">
+        <button
+          type="button"
+          className="btn primary"
+          disabled={!loaded || saving || testing}
+          onClick={() => void handleSave()}
+        >
+          {saving ? '保存中…' : '保存配置'}
+        </button>
+        <button
+          type="button"
+          className="btn soft"
+          disabled={!loaded || testing || saving}
+          onClick={() => void handleTest()}
+        >
+          {testing ? '测试中…' : '测试连接'}
+        </button>
+        {hasSavedKey && (
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={clearing || saving || testing}
+            aria-haspopup="dialog"
+            onClick={(event) => setClearTrigger(event.currentTarget)}
+          >
+            清除配置
+          </button>
+        )}
+      </div>
+
+      {clearTrigger && (
+        <ActionDialog
+          title="清除本机 AI 助手配置"
+          description="确认从本机清除已保存的 AI 渠道、模型与 API Key 吗？清除后直连讲解、错因归纳与自动批改将不可用，需重新填写。"
+          triggerEl={clearTrigger}
+          onClose={() => setClearTrigger(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setClearTrigger(null)}>
+              取消
+            </button>
+            <button type="button" className="btn danger" disabled={clearing} onClick={() => void confirmClear()}>
+              {clearing ? '清除中…' : '确认清除'}
+            </button>
+          </div>
+        </ActionDialog>
+      )}
+
+      {!configured && (
+        <div className="aiSetupHint" role="status">
+          <AlertTriangleIcon size={14} />
+          <span>保存有效的 API Key 与模型后，刷题页的「AI 讲解」与「AI 自动批改」即可使用。</span>
+        </div>
+      )}
+    </section>
+  )
+}

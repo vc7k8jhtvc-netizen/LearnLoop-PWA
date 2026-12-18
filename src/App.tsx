@@ -572,6 +572,7 @@ export function App() {
               onToggleStar={handleToggleStar}
               onStartRun={handleStartRun}
               onOpenLecture={setLectureReq}
+              onOpenSettings={() => navigateRoute({ view: 'settings' })}
               onExit={() => {
                 navigateRoute({ view: 'home' })
               }}

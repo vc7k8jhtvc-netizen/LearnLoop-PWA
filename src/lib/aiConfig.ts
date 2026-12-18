@@ -1,0 +1,211 @@
+import { hasIndexedDb, idbDeleteRaw, idbGetRaw, idbPutRaw, unwrapEnvelope } from './idbClient'
+
+export const AI_CONFIG_KEY = 'ai-config-v1'
+
+export type AiProviderId = 'deepseek' | 'qwen' | 'moonshot' | 'zhipu' | 'siliconflow' | 'openai' | 'openrouter'
+
+export interface AiProviderPreset {
+  id: AiProviderId
+  label: string
+  baseUrl: string
+  defaultModel: string
+  hint: string
+}
+
+export interface AiConfig {
+  provider: AiProviderId
+  baseUrl: string
+  model: string
+  apiKey: string
+}
+
+/**
+ * Curated OpenAI-compatible channels. Every origin here must stay in sync with the
+ * `connect-src` allowlist in index.html (guarded by tests).
+ */
+export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+    hint: 'OpenAI 兼容接口，国内可直接访问',
+  },
+  {
+    id: 'qwen',
+    label: '通义千问（兼容模式）',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-plus',
+    hint: '阿里云百炼 OpenAI 兼容接口',
+  },
+  {
+    id: 'moonshot',
+    label: 'Kimi（Moonshot）',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    defaultModel: 'moonshot-v1-8k',
+    hint: 'Moonshot OpenAI 兼容接口',
+  },
+  {
+    id: 'zhipu',
+    label: '智谱 GLM',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultModel: 'glm-4-flash',
+    hint: '智谱开放平台 OpenAI 兼容接口',
+  },
+  {
+    id: 'siliconflow',
+    label: '硅基流动',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    defaultModel: 'Qwen/Qwen2.5-7B-Instruct',
+    hint: 'SiliconFlow OpenAI 兼容接口',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    hint: '需网络环境可访问 OpenAI',
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4o-mini',
+    hint: 'OpenRouter 多模型聚合接口',
+  },
+] as const
+
+export const AI_ALLOWED_ORIGINS: readonly string[] = Array.from(
+  new Set(AI_PROVIDER_PRESETS.map((preset) => new URL(preset.baseUrl).origin)),
+)
+
+export const DEFAULT_AI_PROVIDER_ID: AiProviderId = 'deepseek'
+
+export function getAiProviderPreset(id: string | undefined): AiProviderPreset {
+  return (
+    AI_PROVIDER_PRESETS.find((preset) => preset.id === id) ??
+    AI_PROVIDER_PRESETS.find((preset) => preset.id === DEFAULT_AI_PROVIDER_ID)!
+  )
+}
+
+export function createEmptyAiConfig(providerId: AiProviderId = DEFAULT_AI_PROVIDER_ID): AiConfig {
+  const preset = getAiProviderPreset(providerId)
+  return {
+    provider: preset.id,
+    baseUrl: preset.baseUrl,
+    model: preset.defaultModel,
+    apiKey: '',
+  }
+}
+
+/**
+ * Normalizes an OpenAI-compatible base URL. Rejects non-HTTPS schemes, embedded
+ * credentials, query strings, fragments, and traversal-looking paths.
+ */
+export function normalizeAiBaseUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:') return null
+  if (parsed.username || parsed.password) return null
+  if (parsed.search || parsed.hash) return null
+  if (parsed.pathname.includes('..') || parsed.pathname.includes('//')) return null
+  const cleanPath = parsed.pathname.replace(/\/+$/, '')
+  return `${parsed.origin}${cleanPath}`
+}
+
+export function isAllowedAiBaseUrl(raw: unknown): boolean {
+  const normalized = normalizeAiBaseUrl(raw)
+  if (!normalized) return false
+  return AI_ALLOWED_ORIGINS.includes(new URL(normalized).origin)
+}
+
+export function sanitizeAiConfig(raw: unknown): AiConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
+  const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
+  const baseUrl = normalizedUrl && isAllowedAiBaseUrl(normalizedUrl) ? normalizedUrl : preset.baseUrl
+  const model = typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : preset.defaultModel
+  const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim().slice(0, 512) : ''
+  return {
+    provider: preset.id,
+    baseUrl,
+    model,
+    apiKey,
+  }
+}
+
+export type AiConfigValidation = { ok: true; config: AiConfig } | { ok: false; error: string }
+
+export function validateAiConfig(raw: unknown): AiConfigValidation {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
+  const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim() : ''
+  const model = typeof obj.model === 'string' ? obj.model.trim() : ''
+  const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
+
+  if (!apiKey) return { ok: false, error: '请填写 API Key' }
+  if (apiKey.length > 512) return { ok: false, error: 'API Key 过长，请检查是否粘贴了多余内容' }
+  if (!model) return { ok: false, error: '请填写模型名称' }
+  if (model.length > 120) return { ok: false, error: '模型名称过长' }
+  if (!normalizedUrl) {
+    return { ok: false, error: '接口地址必须是有效的 HTTPS 地址，且不能包含账号密码、查询参数或锚点' }
+  }
+  if (!isAllowedAiBaseUrl(normalizedUrl)) {
+    return { ok: false, error: '接口地址域名不在受支持渠道列表内，请选择内置渠道或使用其官方域名' }
+  }
+
+  return {
+    ok: true,
+    config: {
+      provider: preset.id,
+      baseUrl: normalizedUrl,
+      model,
+      apiKey,
+    },
+  }
+}
+
+export function isAiConfigReady(config: AiConfig): boolean {
+  return Boolean(config.apiKey.trim() && config.model.trim() && isAllowedAiBaseUrl(config.baseUrl))
+}
+
+export async function loadAiConfig(): Promise<AiConfig> {
+  try {
+    const raw = await idbGetRaw(AI_CONFIG_KEY)
+    const unwrapped = unwrapEnvelope<unknown>(raw)
+    if (unwrapped) return sanitizeAiConfig(unwrapped.data)
+  } catch {
+    // Fall back to an empty configuration when IndexedDB is unavailable.
+  }
+  return createEmptyAiConfig()
+}
+
+export async function saveAiConfig(input: AiConfig): Promise<AiConfig> {
+  const validation = validateAiConfig(input)
+  if (!validation.ok) {
+    throw new Error(validation.error)
+  }
+  if (!hasIndexedDb()) {
+    throw new Error('当前浏览器无法使用 IndexedDB，暂时无法安全保存 AI 配置')
+  }
+  const now = Date.now()
+  await idbPutRaw(AI_CONFIG_KEY, {
+    __v: 1,
+    revision: now,
+    savedAt: now,
+    data: validation.config,
+  })
+  return validation.config
+}
+
+export async function clearAiConfig(): Promise<void> {
+  if (!hasIndexedDb()) return
+  await idbDeleteRaw(AI_CONFIG_KEY)
+}

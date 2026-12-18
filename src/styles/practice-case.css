@@ -1171,3 +1171,90 @@
     display: block !important;
   }
 }
+
+/* ── AI Assistant Direct Modal ── */
+.aiAssistantSheet {
+  max-width: 720px;
+}
+
+.aiAssistantTabs {
+  margin-top: 2px;
+}
+
+.aiAssistantBody {
+  min-height: 160px;
+}
+
+.aiAssistantLoading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 4px;
+  color: var(--ink-secondary);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+
+.aiAssistantSpinner {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: spinAnim 0.9s linear infinite;
+}
+
+.aiAssistantErrorText {
+  margin: 4px 0 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.aiAssistantErrorActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aiAssistantResult {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.aiAssistantResultHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 8px;
+  color: var(--ai-ink);
+  font-size: var(--fs-xs);
+}
+
+.aiAssistantResultHead span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.aiAssistantResultText {
+  font-size: var(--fs-sm);
+  line-height: 1.75;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.aiAssistantFooter .btn {
+  flex: 1;
+}
+
+.aiImportModelHint {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  line-height: 1.5;
+}

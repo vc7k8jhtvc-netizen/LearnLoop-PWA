@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-11 16:25（UTC+8） · 全量审计收口：配图严格白名单、净化代码测试补强与小版本依赖升级
+
+- **配图路径统一严格白名单**：[dataContract.mjs](../src/lib/dataContract.mjs) 新增 `isSafeDataImagePath`，[packLoader.ts](../src/lib/packLoader.ts) 加载阶段与 [packValidator.mjs](../scripts/lib/packValidator.mjs) 构建校验统一调用，5 个配图组件复用并删除两份重复本地实现；现有 80 张配图全部通过。
+- **净化代码测试补强**：新增 [sanitizeHardening.test.ts](../src/__tests__/sanitizeHardening.test.ts)（72 用例），覆盖畸形/超限轮次、原型污染键、墓碑轮次复活与清空后时钟偏差；`validateRuns` / `restoreBackup` / `postClearPromote` 语句/分支覆盖率提升至 `80.7/76.8`、`89.3/82.7`、`95.7/84.8`。
+- **小版本依赖升级**：`@playwright/test` 1.66.0、`prettier` 3.10.2、`typescript-eslint` 8.75.0、`@types/node` 22.20.8，`npm audit` 0 漏洞。
+- **验证**：`format:check`、`lint`、`typecheck`、`test:coverage`（42 文件 / 446 用例，`86.07% / 75.81% / 90.08% / 89.66%`）、`npm test` 与 `build`（含性能预算）全部通过。
+
 ### 2026-12-11 13:20（UTC+8） · ISSUE #28 UI 审查 P0–P2 收口
 
 - **P0 可见缺陷**：修正首页「待修错题」统计行宽度与分隔线裁切，为移动答题卡当前题/焦点描边预留安全内边距；顶栏、底栏与刷题底栏改为高不透明度表面，并补齐降低透明度模式实色回退。
