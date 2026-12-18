@@ -1,0 +1,126 @@
+import type { ComponentChildren } from 'preact'
+import { memo } from 'preact/compat'
+import { useMemo } from 'preact/hooks'
+import { parseMarkdown, type MarkdownBlock, type MarkdownInline } from '../lib/markdown'
+
+const HEADING_TAGS = {
+  1: 'h1',
+  2: 'h2',
+  3: 'h3',
+  4: 'h4',
+  5: 'h5',
+  6: 'h6',
+} as const
+
+function renderInline(nodes: MarkdownInline[], keyPrefix: string): ComponentChildren[] {
+  return nodes.map((node, index) => {
+    const key = `${keyPrefix}-${index}`
+    switch (node.type) {
+      case 'text':
+        return node.text
+      case 'break':
+        return <br key={key} />
+      case 'code':
+        return (
+          <code key={key} className="aiMarkdownInlineCode">
+            {node.text}
+          </code>
+        )
+      case 'strong':
+        return <strong key={key}>{renderInline(node.children, key)}</strong>
+      case 'emphasis':
+        return <em key={key}>{renderInline(node.children, key)}</em>
+      case 'strike':
+        return <del key={key}>{renderInline(node.children, key)}</del>
+      case 'link':
+        return (
+          <a key={key} href={node.href} target="_blank" rel="noopener noreferrer nofollow">
+            {renderInline(node.children, key)}
+          </a>
+        )
+    }
+  })
+}
+
+function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string): ComponentChildren[] {
+  return blocks.map((block, index) => {
+    const key = `${keyPrefix}-${index}`
+    switch (block.type) {
+      case 'heading': {
+        const Tag = HEADING_TAGS[block.level]
+        return <Tag key={key}>{renderInline(block.children, key)}</Tag>
+      }
+      case 'paragraph':
+        return <p key={key}>{renderInline(block.children, key)}</p>
+      case 'list': {
+        const items = block.items.map((item, itemIndex) => (
+          <li key={`${key}-item-${itemIndex}`}>{renderBlocks(item.children, `${key}-item-${itemIndex}`)}</li>
+        ))
+        if (block.ordered) {
+          return (
+            <ol key={key} start={block.start === 1 ? undefined : block.start}>
+              {items}
+            </ol>
+          )
+        }
+        return <ul key={key}>{items}</ul>
+      }
+      case 'code':
+        return (
+          <pre key={key} className="aiMarkdownCodeBlock" data-lang={block.lang || undefined}>
+            <code>{block.text}</code>
+          </pre>
+        )
+      case 'blockquote':
+        return <blockquote key={key}>{renderBlocks(block.children, key)}</blockquote>
+      case 'hr':
+        return <hr key={key} />
+      case 'table':
+        return (
+          <div key={key} className="aiMarkdownTableWrap" role="region" aria-label="AI 回复表格" tabIndex={0}>
+            <table>
+              <thead>
+                <tr>
+                  {block.headers.map((cell, cellIndex) => (
+                    <th key={`${key}-h-${cellIndex}`} scope="col">
+                      {renderInline(cell, `${key}-h-${cellIndex}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              {block.rows.length > 0 && (
+                <tbody>
+                  {block.rows.map((row, rowIndex) => (
+                    <tr key={`${key}-r-${rowIndex}`}>
+                      {row.map((cell, cellIndex) => (
+                        <td key={`${key}-r-${rowIndex}-c-${cellIndex}`}>
+                          {renderInline(cell, `${key}-r-${rowIndex}-c-${cellIndex}`)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              )}
+            </table>
+          </div>
+        )
+    }
+  })
+}
+
+/**
+ * Safely renders the Markdown subset returned by AI providers as Preact nodes.
+ * Raw HTML is never interpreted and links are restricted to http(s)/mailto.
+ */
+export const MarkdownContent = memo(function MarkdownContent({
+  text,
+  className,
+}: {
+  text: string
+  className?: string
+}) {
+  const blocks = useMemo(() => parseMarkdown(text), [text])
+  return (
+    <div className={className ? `markdownContent ${className}` : 'markdownContent'}>{renderBlocks(blocks, 'md')}</div>
+  )
+})

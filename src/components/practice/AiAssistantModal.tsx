@@ -4,6 +4,7 @@ import { copyTextToClipboard } from '../../lib/clipboard'
 import { AiRequestError, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT } from '../../lib/aiPrompts'
+import { MarkdownContent } from '../MarkdownContent'
 import { AlertTriangleIcon, SparklesIcon, XIcon } from '../Icons'
 import '../../styles/practice-case.css'
 
@@ -235,7 +236,7 @@ export function AiAssistantModal({
                   <strong>{mode === 'mistake' ? '错因归纳' : '本题讲解'}</strong>
                   {modelLabel && <span>{modelLabel}</span>}
                 </div>
-                <div className="aiAssistantResultText">{result}</div>
+                <MarkdownContent text={result} className="aiAssistantResultText" />
               </div>
             )}
           </div>

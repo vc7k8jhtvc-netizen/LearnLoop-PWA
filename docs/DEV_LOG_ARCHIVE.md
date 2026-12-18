@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-11 17:02（UTC+8） · 440px 截图复核修正 7 处视觉与可访问性问题
+
+- **首页与讲义**：[home.css](../src/styles/home.css) 让讲义篇标题相对视口吸顶并解除列表卡片裁切；440px 下隐藏重复页面标题、四个页签横排，使讲义列表进入首屏，[responsive.css](../src/styles/responsive.css) 同时将表单控件字号提升到 16px，阻止 iOS 聚焦自动放大。
+- **答题与设置**：[shared-content.css](../src/styles/shared-content.css) 对齐笔记占位文字与横线格；[settings.css](../src/styles/settings.css) 移除主题选中项外光圈，[AppearancePreferencesCard.tsx](../src/components/settings/AppearancePreferencesCard.tsx) 将勾选项拆为标题与说明两行。
+- **记录与深色首页**：[HistoryView.tsx](../src/components/HistoryView.tsx) 在完全无交卷记录时只保留单一空状态；[tokens.css](../src/styles/tokens.css) 提亮深色 Hero 梯度，与画布拉开层次。
+- **验证**：新增 [uiReviewFixes.test.ts](../src/__tests__/uiReviewFixes.test.ts) 守护 7 处规则；`npm test`（43 文件 / 449 用例）与 `npm run build`（首屏 gzip 89.6 / 100 KiB）通过。
+
 ### 2026-12-11 16:25（UTC+8） · 全量审计收口：配图严格白名单、净化代码测试补强与小版本依赖升级
 
 - **配图路径统一严格白名单**：[dataContract.mjs](../src/lib/dataContract.mjs) 新增 `isSafeDataImagePath`，[packLoader.ts](../src/lib/packLoader.ts) 加载阶段与 [packValidator.mjs](../scripts/lib/packValidator.mjs) 构建校验统一调用，5 个配图组件复用并删除两份重复本地实现；现有 80 张配图全部通过。

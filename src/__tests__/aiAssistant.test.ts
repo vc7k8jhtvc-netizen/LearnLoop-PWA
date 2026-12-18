@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { h } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MarkdownContent } from '../components/MarkdownContent'
 import {
   AI_ALLOWED_ORIGINS,
   AI_CONFIG_KEY,
@@ -17,8 +19,10 @@ import {
 } from '../lib/aiConfig'
 import { AiRequestError, requestAiChat, testAiConnection } from '../lib/aiClient'
 import { AI_GRADING_SYSTEM_PROMPT, AI_TUTOR_SYSTEM_PROMPT, buildAiQuestionPrompt } from '../lib/aiPrompts'
+import { parseMarkdown, sanitizeMarkdownHref } from '../lib/markdown'
 import type { ReviewEntry } from '../lib/prompt'
 import type { KnowledgePoint, Question } from '../types'
+import { installMiniDom, renderComponent } from './helpers/miniDom'
 
 const { fakeIdb } = vi.hoisted(() => ({ fakeIdb: new Map<string, unknown>() }))
 
@@ -344,5 +348,107 @@ describe('AI assistant UI integration guards', () => {
     expect(practiceView).toContain('AiAssistantModal')
     expect(practiceView).toContain('buildGradingPrompt')
     expect(practiceView).toContain('buildSingleAiPrompt')
+  })
+})
+
+describe('AI Markdown rendering', () => {
+  const NL = String.fromCharCode(10)
+
+  it('parses headings, nested lists, emphasis, inline code, fenced code, and tables', () => {
+    const source = [
+      '## 1. 题眼与考点',
+      '',
+      '- **真正考的是**：燃烧三要素',
+      '  直接减少或消除这一要素。',
+      '  - A 看着“极端”',
+      '  - C 是常识',
+      '- **关键限制词**：不包括',
+      '',
+      '1. 第一项',
+      '2. 第二项',
+      '',
+      '```json',
+      '{"a":1}',
+      '```',
+      '',
+      '| 项目 | 数值 |',
+      '| --- | --- |',
+      '| **防火分区** | `3h` |',
+    ].join(NL)
+
+    const blocks = parseMarkdown(source)
+    expect(blocks[0]).toMatchObject({ type: 'heading', level: 2 })
+    const list = blocks[1]
+    expect(list.type).toBe('list')
+    if (list.type !== 'list') throw new Error('expected unordered list')
+    expect(list.ordered).toBe(false)
+    expect(list.items).toHaveLength(2)
+    expect(list.items[0].children[0]).toMatchObject({ type: 'paragraph' })
+    expect(list.items[0].children[1]).toMatchObject({ type: 'list', ordered: false })
+    const firstParagraph = list.items[0].children[0]
+    if (firstParagraph.type !== 'paragraph') throw new Error('expected item paragraph')
+    expect(firstParagraph.children.some((node) => node.type === 'break')).toBe(true)
+    const ordered = blocks[2]
+    expect(ordered).toMatchObject({ type: 'list', ordered: true, start: 1 })
+    if (ordered.type !== 'list') throw new Error('expected ordered list')
+    expect(ordered.items).toHaveLength(2)
+    expect(blocks[3]).toMatchObject({ type: 'code', lang: 'json', text: '{"a":1}' })
+    const table = blocks[4]
+    expect(table).toMatchObject({ type: 'table' })
+    if (table.type !== 'table') throw new Error('expected table')
+    expect(table.headers).toHaveLength(2)
+    expect(table.rows).toHaveLength(1)
+  })
+
+  it('renders inline emphasis, code spans, safe links, and keeps unsafe links as text', () => {
+    const blocks = parseMarkdown(
+      '**加粗** 与 *斜体*、`code`、[安全](https://example.com/a?b=1) 和 [危险](javascript:alert(1))',
+    )
+    const paragraph = blocks[0]
+    expect(paragraph.type).toBe('paragraph')
+    if (paragraph.type !== 'paragraph') throw new Error('expected paragraph')
+    expect(paragraph.children.some((node) => node.type === 'strong')).toBe(true)
+    expect(paragraph.children.some((node) => node.type === 'emphasis')).toBe(true)
+    expect(paragraph.children.some((node) => node.type === 'code')).toBe(true)
+    const links = paragraph.children.filter((node) => node.type === 'link')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toMatchObject({ type: 'link', href: 'https://example.com/a?b=1' })
+    expect(paragraph.children.some((node) => node.type === 'text' && node.text.includes('[危险]'))).toBe(true)
+
+    expect(sanitizeMarkdownHref('https://example.com/a')).toBe('https://example.com/a')
+    expect(sanitizeMarkdownHref('mailto:study@example.com')).toBe('mailto:study@example.com')
+    expect(sanitizeMarkdownHref('javascript:alert(1)')).toBeNull()
+    expect(sanitizeMarkdownHref('data:text/html,<script>alert(1)</script>')).toBeNull()
+  })
+
+  it('renders MarkdownContent as semantic DOM without interpreting raw HTML', () => {
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(MarkdownContent, {
+          text: ['## 标题', '', '- **重点**：内容', '', '<img src=x onerror=alert(1)>'].join(NL),
+        }),
+        dom.container,
+      )
+      expect(dom.container.querySelector('h2')?.textContent).toBe('标题')
+      expect(dom.container.querySelector('strong')?.textContent).toBe('重点')
+      expect(dom.container.querySelector('li')).not.toBeNull()
+      expect(dom.container.querySelector('img')).toBeNull()
+      expect(dom.container.textContent).toContain('<img src=x onerror=alert(1)>')
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('keeps the AI modal wired to safe Markdown rendering with typography styles', () => {
+    const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf-8')
+    const modal = read('src/components/practice/AiAssistantModal.tsx')
+    expect(modal).toContain('MarkdownContent')
+    expect(modal).toContain('className="aiAssistantResultText"')
+    expect(modal).not.toContain('dangerouslySetInnerHTML')
+    const css = read('src/styles/practice-case.css')
+    expect(css).toContain('.aiAssistantResultText h2')
+    expect(css).toContain('.aiAssistantResultText ul')
+    expect(css).toContain('white-space: normal')
   })
 })

@@ -1245,8 +1245,135 @@
   font-size: var(--fs-sm);
   line-height: 1.75;
   color: var(--ink);
-  white-space: pre-wrap;
+  white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.aiAssistantResultText > :first-child {
+  margin-top: 0;
+}
+
+.aiAssistantResultText > :last-child {
+  margin-bottom: 0;
+}
+
+.aiAssistantResultText p {
+  margin: 0.55em 0;
+}
+
+.aiAssistantResultText h1,
+.aiAssistantResultText h2,
+.aiAssistantResultText h3,
+.aiAssistantResultText h4,
+.aiAssistantResultText h5,
+.aiAssistantResultText h6 {
+  margin: 1em 0 0.45em;
+  color: var(--ink);
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.aiAssistantResultText h1 {
+  font-size: 1.16em;
+}
+
+.aiAssistantResultText h2 {
+  font-size: 1.1em;
+}
+
+.aiAssistantResultText h3 {
+  font-size: 1.04em;
+}
+
+.aiAssistantResultText h4,
+.aiAssistantResultText h5,
+.aiAssistantResultText h6 {
+  font-size: 1em;
+}
+
+.aiAssistantResultText ul,
+.aiAssistantResultText ol {
+  margin: 0.5em 0;
+  padding-left: 1.35em;
+}
+
+.aiAssistantResultText li {
+  margin: 0.28em 0;
+}
+
+.aiAssistantResultText li > p {
+  margin: 0.25em 0;
+}
+
+.aiAssistantResultText strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.aiAssistantResultText code {
+  padding: 0.12em 0.35em;
+  border-radius: 5px;
+  background: var(--surface-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.aiAssistantResultText pre {
+  margin: 0.75em 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  white-space: pre;
+}
+
+.aiAssistantResultText pre code {
+  padding: 0;
+  background: none;
+}
+
+.aiAssistantResultText blockquote {
+  margin: 0.65em 0;
+  padding: 0.1em 0 0.1em 0.85em;
+  border-left: 3px solid var(--brand-border);
+  color: var(--ink-secondary);
+}
+
+.aiAssistantResultText hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.aiAssistantResultText a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.aiAssistantResultText table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.aiAssistantResultText th,
+.aiAssistantResultText td {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.aiAssistantResultText th {
+  background: var(--surface-soft);
+  font-weight: 600;
+}
+
+.aiMarkdownTableWrap {
+  margin: 0.75em 0;
+  overflow-x: auto;
 }
 
 .aiAssistantFooter .btn {
