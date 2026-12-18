@@ -167,6 +167,7 @@ export function PracticeView({
     mode: AiAssistantMode
     triggerEl: HTMLElement | null
   }>({ open: false, mode: 'explain', triggerEl: null })
+  const [aiAssistantMounted, setAiAssistantMounted] = useState(false)
   const [sidePanePref, setSidePanePref] = useState<boolean | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [gridFilter, setGridFilter] = useState<GridFilter>('all')
@@ -341,6 +342,7 @@ export function PracticeView({
     setQuestionTransitionDir(null)
     setAiImportState({ open: false, triggerEl: null })
     setAiAssistantState({ open: false, mode: 'explain', triggerEl: null })
+    setAiAssistantMounted(false)
   }, [run.id, isSettled, cancelAutoAdvance])
 
   useEffect(() => {
@@ -537,6 +539,7 @@ export function PracticeView({
     cancelAutoAdvance()
     flushNote()
     flushTextAnswer()
+    setAiAssistantMounted(true)
     setAiAssistantState({ open: true, mode, triggerEl })
   }
 
@@ -1086,10 +1089,11 @@ export function PracticeView({
             </Suspense>
           )}
 
-          {aiAssistantState.open && (
+          {aiAssistantMounted && (
             <Suspense fallback={null}>
               <AiAssistantModal
-                open
+                key={`${run.id}:${currentQuestion.id}:${isSettled ? 'settled' : 'active'}`}
+                open={aiAssistantState.open}
                 initialMode={aiAssistantState.mode}
                 questionLabel={`第 ${currentIndex + 1} 题 · ${currentQuestion.sourceLabel}`}
                 triggerEl={aiAssistantState.triggerEl}

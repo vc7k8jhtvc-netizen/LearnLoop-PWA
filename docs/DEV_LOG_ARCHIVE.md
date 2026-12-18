@@ -6,6 +6,13 @@
 
 ## 迭代记录
 
+### 2026-12-14 21:22（UTC+8） · Wave 3 Service Worker 完整性加固、Node 24 CI 升级与端到端守护
+
+- **Service Worker 64 位完整性与自愈**：[vite.config.ts](../vite.config.ts) 与 [sw.js](../public/sw.js) 将 App Shell、数据包与媒体哈希全部升级为完整 64 位 SHA-256（保留 12 位桶戳与 `manifest.json` 摘要兼容），新增规范路径解码与 `.html`/`.css`/`.js`/`.json`/`.webmanifest`/图片全类型 MIME fail-closed 校验；跨版本数据戳失配返回 `409` + `X-LearnLoop-Stamp-Mismatch: 1`，由 [packCache.ts](../src/lib/packCache.ts) 自动单次无戳 `reload` 自愈；[theme-init.js](../public/theme-init.js) 与 [frame-blocker.css](../public/frame-blocker.css) 加固 iframe 异常检测、隐藏并 `inert` `#app` 且补齐深色模式样式。
+- **Node 24 CI、ESLint 收口与脚本校验**：[deploy.yml](../.github/workflows/deploy.yml) 与 [auto-version.yml](../.github/workflows/auto-version.yml) 将 7 项 GitHub Actions 全部升级并固定为 Node 24 兼容 40 位 SHA；[eslint.config.js](../eslint.config.js) 将 `no-undef: 'off'` 收窄至 TypeScript 文件并为 `theme-init.js`/`scripts/*.mjs` 补齐显式全局；[packValidator.mjs](../scripts/lib/packValidator.mjs)、[sync-manifest.mjs](../scripts/sync-manifest.mjs)、[check-performance-budget.mjs](../scripts/check-performance-budget.mjs) 与 [bump-version.mjs](../scripts/bump-version.mjs) 补齐简答要点分值和、正整数 ID、重复科目/讲义节号、外链过滤及 `--set` 缺参校验。
+- **文档同步与端到端守护**：更新 [README.md](../README.md) 与 [SECURITY.md](./SECURITY.md) 安全基线；补齐 [sw.test.ts](../src/__tests__/sw.test.ts)、[packLoader.test.ts](../src/__tests__/packLoader.test.ts)、[storage.test.ts](../src/__tests__/storage.test.ts) 单测，并在 [theme-a11y.spec.ts](../e2e/theme-a11y.spec.ts) 与 [practice-lecture.spec.ts](../e2e/practice-lecture.spec.ts) 新增 `440×800` 冷启、`820×1180` 平板吸顶、`prefers-contrast: more` 及「精练 15/30 题」+ 练习内讲义抽屉 2 条 E2E 回归。
+- **验证**：`format:check`、`lint`、`typecheck`、`data:check`、`version:check`、`test:coverage`（43 文件 / 488 用例，`85.80% / 75.85% / 89.85% / 89.31%`）与 `build`（首屏 gzip `86.2 KiB`、离线负载 `6.25 MiB`）全绿；首轮 CI 回归修正 [practice-lecture.spec.ts](../e2e/practice-lecture.spec.ts) 用例 24 按固定索引遍历单开手风琴章节以稳定触发「精练 15/30 题」。
+
 ### 2026-12-14 16:28（UTC+8） · Wave 2 离线体验、备考实操链路、云同步与存储加固
 
 - **离线体验与 iOS 适配**：[swRegister.ts](../src/lib/swRegister.ts) 刷题途中延迟 `controllerchange` 刷新并在手动更新/离线预缓存时保护状态；[SwMediaCacheSection.tsx](../src/components/settings/SwMediaCacheSection.tsx) 与 [LocalBackupCacheCard.tsx](../src/components/settings/LocalBackupCacheCard.tsx) 新增「一键准备全量离线」与非独立 iOS Safari 7 天缓存提醒；[OfflineSafeImage.tsx](../src/components/OfflineSafeImage.tsx) 为配图提供离线失败重试，[clipboard.ts](../src/lib/clipboard.ts) 兼容 iOS Safari `ClipboardItem` Promise 复制。

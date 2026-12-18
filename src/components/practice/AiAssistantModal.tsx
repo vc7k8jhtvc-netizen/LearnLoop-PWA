@@ -81,27 +81,25 @@ export function AiAssistantModal({
   })
 
   useEffect(() => {
-    if (!open) return
+    if (open) {
+      setMode(initialMode)
+      return
+    }
     seqRef.current += 1
     abortRef.current?.abort()
     abortRef.current = null
-    setMode(initialMode)
-    setInitialResults({})
-    setThreads({})
-    setErrors({})
     setLoadingMode(null)
     setLoadingStage(null)
     setPendingFollowUp(null)
-    setFollowUpDrafts({})
-    setModelLabel('')
-    messageIdRef.current = 0
-    initialPromptRef.current = {}
+  }, [open, initialMode])
+
+  useEffect(() => {
     return () => {
       seqRef.current += 1
       abortRef.current?.abort()
       abortRef.current = null
     }
-  }, [open, initialMode])
+  }, [])
 
   useEffect(() => {
     if (!open) return

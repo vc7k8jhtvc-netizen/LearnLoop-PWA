@@ -539,6 +539,8 @@ describe('AI assistant UI integration guards', () => {
     expect(assistantModal).toContain('MAX_FOLLOW_UP_CHARS')
     const practiceView = read('src/components/PracticeView.tsx')
     expect(practiceView).toContain('AiAssistantModal')
+    expect(practiceView).toContain('aiAssistantMounted')
+    expect(practiceView).toContain('open={aiAssistantState.open}')
     expect(practiceView).toContain('buildGradingPrompt')
     expect(practiceView).toContain('buildSingleAiPrompt')
 
@@ -580,15 +582,15 @@ describe('AI assistant follow-up chat', () => {
         messages: Array<{ role: string; content: string }>
       }
       requests.push(body)
-      const content = requests.length === 1 ? '初始讲解内容' : '追问回复内容'
+      const content = requests.length === 1 ? '初始讲解内容' : requests.length === 2 ? '追问回复内容' : '重新生成内容'
       return jsonResponse({ choices: [{ message: { content }, finish_reason: 'stop' }] })
     })
     vi.stubGlobal('fetch', fetchMock)
     const dom = installMiniDom()
-    try {
+    const renderModal = (open: boolean) =>
       renderComponent(
         h(AiAssistantModal, {
-          open: true,
+          open,
           initialMode: 'explain',
           questionLabel: '第 1 题 · 测试题',
           triggerEl: null,
@@ -598,6 +600,8 @@ describe('AI assistant follow-up chat', () => {
         }),
         dom.container,
       )
+    try {
+      renderModal(true)
       await flushMicrotasks()
       await flushMicrotasks()
       expect(dom.container.textContent).toContain('初始讲解内容')
@@ -622,6 +626,28 @@ describe('AI assistant follow-up chat', () => {
         { role: 'assistant', content: '初始讲解内容' },
         { role: 'user', content: '为什么 B 选项不对？' },
       ])
+
+      renderModal(false)
+      await flushMicrotasks()
+      expect(dom.container.querySelector('#ai-assistant-follow-up-input')).toBeNull()
+      renderModal(true)
+      await flushMicrotasks()
+      expect(dom.container.textContent).toContain('初始讲解内容')
+      expect(dom.container.textContent).toContain('为什么 B 选项不对？')
+      expect(dom.container.textContent).toContain('追问回复内容')
+      expect(requests).toHaveLength(2)
+
+      const regenerateBtn = dom.container
+        .querySelectorAll('button')
+        .find((button) => button.textContent.trim() === '重新生成')
+      expect(regenerateBtn).toBeTruthy()
+      regenerateBtn!.click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+      expect(requests).toHaveLength(3)
+      expect(dom.container.textContent).toContain('重新生成内容')
+      expect(dom.container.textContent).not.toContain('为什么 B 选项不对？')
+      expect(dom.container.textContent).not.toContain('追问回复内容')
     } finally {
       dom.teardown()
     }
