@@ -3,12 +3,19 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
+      vitest:
+        patterns:
+          - 'vitest'
+          - '@vitest/*'
       npm-minor-patch:
         patterns:
           - '*'
+        exclude-patterns:
+          - 'vitest'
+          - '@vitest/*'
         update-types:
           - minor
           - patch
@@ -16,7 +23,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
       actions-minor-patch:
@@ -29,5 +36,5 @@ updates:
   - package-ecosystem: pip
     directory: /scripts
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 3

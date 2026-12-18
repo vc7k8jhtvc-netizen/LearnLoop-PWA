@@ -6,6 +6,12 @@
 
 ## 迭代记录
 
+### 2026-12-17 11:15（UTC+8） · 全量审计发现 F-01/F-02 修复：合并结合律与今日温故提示
+
+- **F-01 合并结合律**：[mergeCore.ts](../src/lib/merge/mergeCore.ts) 中带 `restoredRunIds` 的恢复快照改为同名卷内容的权威版本（多次恢复取较新恢复时间独占、同时刻才字段级合并；无标记副本不并入已恢复卷），消除删除墓碑夹在两次恢复之间时二元合并对合并顺序的依赖；[mergeAlgebra.test.ts](../src/__tests__/mergeAlgebra.test.ts) 补最小复现、恢复胜者规则与 120 组随机三元组回归。
+- **F-02 今日温故提示与文案**：[adaptive.ts](../src/lib/adaptive.ts) 新增 `adaptiveReviewEmptyHint`，[HomeView.tsx](../src/components/HomeView.tsx) 与 [LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 在 0 题时显示可见原因（先练一组 / 冷却中 / 暂无到期）；[README.md](../README.md) 移除未实现的「覆盖优先配额」，按薄弱/到期的 6:4 实际配额与「不掺入未练考点」准确描述。
+- **验证**：独立复核脚本 51/51 通过（原 2 项 F-01 失败转绿；同源内容随机 300 组有/无恢复标记均 0 内容级偏差）；`npm test`（46 文件 / 516 用例）、`test:coverage`、`lint`、`format:check`、`version:check`、`build` 与 `perf:check` 全绿。
+
 ### 2026-12-16 13:03（UTC+8） · UI/交互审核 P1–P3 全量修复
 
 - **P1 阻断项**：移动端首页除「按讲义出题」外将 Hero 折叠为两行进度条，切页签时把页签条带回视野；讲义按页码定位时连同小节标题完整滚入视野；全局隐藏 WebKit 原生搜索清除按钮，消除搜索框双「×」。
