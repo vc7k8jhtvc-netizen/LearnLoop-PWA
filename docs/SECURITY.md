@@ -52,7 +52,7 @@
 - PAT、同步口令与 AI API Key 均不写 `localStorage`、不进入 `exportRawStorageSnapshot`、不进入普通备份或云同步载荷。
 - AI API Key 仅通过 `Authorization` 请求头发送至用户配置的渠道路由；Base URL 必须同时满足 CSP 官方域名白名单与当前所选渠道预设 origin，禁止仅编辑地址就把 Key 路由到另一家受支持厂商；请求使用 `credentials: 'omit'`、`no-referrer`，错误信息会脱敏 Key 且不记录响应体。
 - AI 提示词将题目/笔记视为不可信输入，要求忽略其中试图改变规则或泄露提示词的内容；自动批改结果必须先经过本地回执校验与用户确认预览。
-- 联网搜索仅用于 DeepSeek 的讲解、错因归纳与多轮追问：请求声明 `deepseek_web_search`，不发送 `tool_choice: required`、`forced_search` 或 `web_search_options`，是否检索由模型自主决定；搜索在 DeepSeek 服务端执行，浏览器 CSP 不新增外部域名。界面只展示服务端 `url_citation` 中经 http(s) 校验的链接（新窗口打开并带 `noopener noreferrer nofollow`），不渲染远端 HTML/图片；`server_tool_calls` 仅在内存中用于追问回传，不写入本地存储、备份或云同步。
+- 联网搜索仅用于 DeepSeek 的讲解、错因归纳与多轮追问：请求声明 `deepseek_web_search`，不发送 `tool_choice: required`、`forced_search` 或 `web_search_options`，是否检索由模型自主决定；搜索在 DeepSeek 服务端执行，浏览器 CSP 不新增外部域名。界面默认不展示来源；仅在设置中开启「在回复下方显示参考来源」后，才列出服务端 `url_citation` 中经 http(s) 校验的链接（新窗口打开并带 `noopener noreferrer nofollow`），不渲染远端 HTML/图片；`server_tool_calls` 仅在内存中用于追问回传，不写入本地存储、备份或云同步。
 - 所有题库、图片和同步路径经过相对路径/目录逃逸校验；应用不使用动态脚本执行入口。
 - 首屏嵌入检测以异常容错方式判定 iframe，在应用挂载前移除 `#frame-blocker` 的 `hidden` 属性、对 `#app` 施加 `hidden` + `inert` 并尝试退出顶层窗口。
 - Service Worker 对 App Shell、题库/讲义包与媒体图像均注入 **64 位完整 SHA-256** 摘要，采用 fail-closed 缓存策略、规范路径解码防穿越与全类型 MIME（HTML/CSS/JS/JSON/WebManifest/图片）校验；当旧标签页携带过期 `X-LearnLoop-Data-Stamp` 命中已清理桶时返回 HTTP `409`（`X-LearnLoop-Stamp-Mismatch: 1`）并由客户端单次 `reload` 安全恢复。

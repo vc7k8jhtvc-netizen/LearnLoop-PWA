@@ -13,17 +13,17 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 6 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + ESLint 10 + Vitest 4 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源经 http(s) 校验后展示，追问原样回传 `server_tool_calls`，其他渠道与自动批改不启用搜索 |
+| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问原样回传 `server_tool_calls`，其他渠道与自动批改不启用搜索 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 53 个测试文件、570 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 53 个测试文件、572 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
 
 ## 关键架构决策（后续改动请保持一致）
 
-1. **纯静态离线优先与单通道 AI 直连**：不引入独立后端服务或数据库，所有刷题、草稿、主观自评与笔记均在本地浏览器完成；AI 仅采用可选「BYOK 站内直连」（设置页配置 OpenAI 兼容渠道，调用单题讲解/错因归纳/多轮追问/主观题自动批改，用户主动触发才发送当前题目、笔记与所需对话上下文），其中 DeepSeek 的讲解、错因归纳与多轮追问向服务端声明 `deepseek_web_search`（不强制检索，由模型自主决定是否搜索；引用来源只展示经 http(s) 校验的链接，追问原样回传 `server_tool_calls`），其他渠道与自动批改不启用搜索；不再提供 AI 复盘复制文本入口；案例主观题仍支持判分 JSON 离线回填（[aiGradeImport.ts](../src/lib/aiGradeImport.ts)），回执必须绑定本轮 `runId` 与每题 `answerDigest`，拒绝旧轮次或改作答后的旧回执。
+1. **纯静态离线优先与单通道 AI 直连**：不引入独立后端服务或数据库，所有刷题、草稿、主观自评与笔记均在本地浏览器完成；AI 仅采用可选「BYOK 站内直连」（设置页配置 OpenAI 兼容渠道，调用单题讲解/错因归纳/多轮追问/主观题自动批改，用户主动触发才发送当前题目、笔记与所需对话上下文），其中 DeepSeek 的讲解、错因归纳与多轮追问向服务端声明 `deepseek_web_search`（不强制检索，由模型自主决定是否搜索；引用来源默认不展示，可在设置中开启，开启后只展示经 http(s) 校验的链接，追问原样回传 `server_tool_calls`），其他渠道与自动批改不启用搜索；不再提供 AI 复盘复制文本入口；案例主观题仍支持判分 JSON 离线回填（[aiGradeImport.ts](../src/lib/aiGradeImport.ts)），回执必须绑定本轮 `runId` 与每题 `answerDigest`，拒绝旧轮次或改作答后的旧回执。
 2. **数据预扁平化、LF 归一化、按科优先加载与独立讲义包懒加载**：题库（`public/data/*.json`）与配套 2026 讲义包（`*_lectures.json`）均由 `manifest.json` 索引并以 [.gitattributes](../.gitattributes) 强制 LF 行尾；[sync-manifest.mjs](../scripts/sync-manifest.mjs) 与 [packLoader.ts](../src/lib/packLoader.ts) 联合执行 CRLF→LF 12 位 SHA-256 核验、跨科唯一性、配图路径统一严格白名单（`isSafeDataImagePath`：仅 `data/images/` 下图片扩展名）、结构化表格几何与 `linkedQuestionId`↔`lectureRef` 双向关联校验。首屏仅加载 `manifest.json` 与当前科目题库，其余科目于 SW 就绪后空闲后台预取，讲义包与图片缓存按需懒加载。
 3. **客户端端到端加密、凭证隔离与严格 CSP**：云同步通过 [crypto.ts](../src/lib/crypto.ts) 使用 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM**（`v2` 自动启用 Gzip+AAD 绑定，缺失原生流解压的老版本 Safari 由 [gunzip.ts](../src/lib/gunzip.ts) 兜底），全入口统一口令 trim + ≥8 位校验并默认拒绝远端明文合并；GitHub PAT 与同步口令仅存 IndexedDB 专属键 `sync-creds-v1`，AI 渠道配置与 API Key 仅存 `ai-config-v1`，均严禁入 `localStorage`、备份与云同步，且 AI Base URL 的 origin 必须匹配当前所选渠道预设，不能仅靠改地址将 Key 路由到另一家白名单厂商；[SECURITY.md](./SECURITY.md) 明确同源脚本、恶意扩展、本机 Profile 与 GitHub Pages 无法配置 `frame-ancestors` 的残余风险；首屏脚本检测 iframe 并在应用挂载前阻断交互；重载的同步传输/调度/加密代码集中至 `src/features/cloudSync/`，仅在有效凭证或待清除操作时动态加载；[index.html](../index.html) 启用严格 CSP（外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src` 为 `'self'`、GitHub API 与内置模型渠道官方域名白名单）与 `no-referrer`。自动同步由 [useCloudSync.ts](../src/hooks/useCloudSync.ts) + [githubSync.ts](../src/lib/githubSync.ts) 协同 ETag/SHA 缓存、指数退避、24MB/16MB 载荷上限、[historyArchive.ts](../src/lib/historyArchive.ts) 归档及双端持久化 `PendingCloudClear` 驱动。清除请求保留确认时的记录 ID 与版本，旧请求按时间截止点兼容。
 4. **本地耐久存储、跨标签页同步与两步安全恢复**：[storage.ts](../src/lib/storage.ts) 读取时合并 IndexedDB 与同重置代次 `localStorage` 退出镜像（`LocalSettings` 白名单落盘至 `learnloop:prefs-v1`），设置/凭证变更经串行队列落盘，同步目标与凭证更新使用单个 IndexedDB 事务避免半成功回滚；[useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 处理跨标签页采纳与退出刷盘；刷题笔记 350ms 防抖、错因补充 600ms 防抖并在切题/交卷/切后台时显式刷盘；顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 强制先导出快照（失败即中止）并二次确认后方可清空恢复。
@@ -37,6 +37,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-18 20:24（UTC+8） · AI 参考来源默认隐藏并增加设置开关
+
+- **默认隐藏来源**：[aiConfig.ts](../src/lib/aiConfig.ts) 的 `AiConfig` 新增 `showCitations`（默认 `false`，旧配置迁移同样关闭）并随 `ai-config-v1` 落盘；[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 仅在 DeepSeek 且开关开启时渲染「参考来源」，复制回复也不附来源，关闭时仍按需联网并保留「已联网检索」标记。
+- **设置开关与提示同步**：[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 新增「在回复下方显示参考来源」复选框（仅 DeepSeek 显示，点击「保存 AI 配置」生效），同步调整弹窗提示、[aiPrompts.ts](../src/lib/aiPrompts.ts) 系统提示及 [README.md](../README.md)、[SECURITY.md](./SECURITY.md) 的来源展示边界说明。
+- **验证**：新增默认关闭、显式开启持久化与默认隐藏渲染回归；`npm test`（53 文件 / 572 用例）、`npm run typecheck`、`npm run lint`、`npm run format:check` 与 `npm run build` 通过。
 
 ### 2026-12-18 19:52（UTC+8） · 工程审计 1–5 项修复收口
 
@@ -123,10 +129,3 @@
 - **F-01 合并结合律**：[mergeCore.ts](../src/lib/merge/mergeCore.ts) 中带 `restoredRunIds` 的恢复快照改为同名卷内容的权威版本（多次恢复取较新恢复时间独占、同时刻才字段级合并；无标记副本不并入已恢复卷），消除删除墓碑夹在两次恢复之间时二元合并对合并顺序的依赖；[mergeAlgebra.test.ts](../src/__tests__/mergeAlgebra.test.ts) 补最小复现、恢复胜者规则与 120 组随机三元组回归。
 - **F-02 今日温故提示与文案**：[adaptive.ts](../src/lib/adaptive.ts) 新增 `adaptiveReviewEmptyHint`，[HomeView.tsx](../src/components/HomeView.tsx) 与 [LearningHeroCard.tsx](../src/components/home/LearningHeroCard.tsx) 在 0 题时显示可见原因（先练一组 / 冷却中 / 暂无到期）；[README.md](../README.md) 移除未实现的「覆盖优先配额」，按薄弱/到期的 6:4 实际配额与「不掺入未练考点」准确描述。
 - **验证**：独立复核脚本 51/51 通过（原 2 项 F-01 失败转绿；同源内容随机 300 组有/无恢复标记均 0 内容级偏差）；`npm test`（46 文件 / 516 用例）、`test:coverage`、`lint`、`format:check`、`version:check`、`build` 与 `perf:check` 全绿。
-
-### 2026-12-16 13:03（UTC+8） · UI/交互审核 P1–P3 全量修复
-
-- **P1 阻断项**：移动端首页除「按讲义出题」外将 Hero 折叠为两行进度条，切页签时把页签条带回视野；讲义按页码定位时连同小节标题完整滚入视野；全局隐藏 WebKit 原生搜索清除按钮，消除搜索框双「×」。
-- **P2 体验与一致性**：Hero 去掉重复覆盖率并统一「正确率」；案例顶栏提高不透明度并释放标题宽度；结算页窄屏保留「复盘」文字；记录页统一「正确率 / 60% 达标率」并去除重复统计；单次记录走势改为摘要条；规范表与小节导航增加渐隐/滑动提示、首列 ≥128px；小节胶囊粗指针 40px、计数徽标 ≥11px；桌面答题卡不再拉伸、快捷键收进「?」弹层；讲义多选补提示与浮条留白；设置页术语与导出分组；修复 axe 标题跳级、双 banner、重名 region 与空表头。
-- **P3 细节**：修正「一键重练错题」错字、空数据文案、展开学习数据后的摘要重复、弱化「放弃草稿」、收敛「规范表抽背」按钮宽度、失效记录页纳入应用外壳并补充原因与返回入口。
-- **验证**：`format:check`、`lint`、`typecheck`、`npm test`（46 文件 / 511 用例）、`build` 与 Chromium E2E 32/32 通过；axe 在明暗双主题 × 首页/记录/设置/讲义/抽背/结算/失效页/刷题复测 0 违规。

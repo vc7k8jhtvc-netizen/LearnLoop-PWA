@@ -134,8 +134,8 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       </div>
       <p className="sectionSub">
         默认使用 DeepSeek，可配置思考深度与模型温度，并在刷题结算页直接进行单题讲解、错因归纳与主观题自动批改；DeepSeek
-        会在需要时自主联网核实并附参考来源。API Key 仅保存在本机 IndexedDB 的 <code>ai-config-v1</code>，不写入{' '}
-        <code>localStorage</code>、本地备份或云同步。
+        会在需要时自主联网核实，参考来源默认不展示（可在下方开启）。API Key 仅保存在本机 IndexedDB 的{' '}
+        <code>ai-config-v1</code>，不写入 <code>localStorage</code>、本地备份或云同步。
       </p>
 
       <div className="fieldGroup">
@@ -255,13 +255,38 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       )}
 
       {form.provider === 'deepseek' && (
+        <div className="prefGroup">
+          <div className="prefLabel">联网搜索来源</div>
+          <div className="prefToggleStack">
+            <label className="checkboxRow" htmlFor="ai-show-citations">
+              <input
+                id="ai-show-citations"
+                type="checkbox"
+                checked={form.showCitations}
+                disabled={!loaded || saving || testing}
+                onChange={(e) => updateForm({ showCitations: (e.target as HTMLInputElement).checked })}
+              />
+              <span className="checkboxText">
+                <strong>在回复下方显示参考来源</strong>
+                <small>
+                  默认关闭：联网检索仍由模型按需执行，但回复下方不列出引用链接，复制回复时也不附来源；开启后仅列出服务端返回且通过
+                  http(s) 校验的链接。修改后点击下方「保存 AI 配置」生效。
+                </small>
+              </span>
+            </label>
+          </div>
+        </div>
+      )}
+
+      {form.provider === 'deepseek' && (
         <div className="securityCallout aiPrivacyCallout aiWebSearchCallout">
           <strong>DeepSeek 按需联网搜索已启用</strong>
           <p>
             AI 讲解与追问会把服务端搜索工具 <code>deepseek_web_search</code>{' '}
             交给模型，由模型根据题目自主判断是否需要联网检索，不会强制每次都搜索。遇到需要核实现行规范或最新信息的问题时，模型可自行搜索并读取公开网页；搜索由
             DeepSeek 服务端执行，不经过 LearnLoop
-            服务器。回复下方会列出服务端返回的可点击参考来源，联网检索到的网页内容会增加模型 token 消耗。
+            服务器。参考来源默认不在回复下方展示；打开上方「在回复下方显示参考来源」开关并保存后，才会列出服务端返回的可点击参考来源。联网检索到的网页内容会增加模型
+            token 消耗。
           </p>
         </div>
       )}
@@ -273,7 +298,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
           直接发送到你选择的模型渠道，不经过 LearnLoop 服务器。请确认该渠道的隐私政策；AI
           生成内容可能存在错误，请以现行规范与教材为准。使用 DeepSeek
           且模型触发联网搜索时，模型生成的检索词和必要上下文会由 DeepSeek 服务端用于检索公开网页，网页内容与来源由
-          DeepSeek 处理；LearnLoop 只展示服务端返回的引用链接，不会自行抓取或加载来源网页。
+          DeepSeek 处理；LearnLoop 仅在开启来源展示时列出服务端返回的引用链接，不会自行抓取或加载来源网页。
         </p>
       </div>
 

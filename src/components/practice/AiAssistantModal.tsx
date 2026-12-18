@@ -147,6 +147,7 @@ export function AiAssistantModal({
   const [pendingFollowUp, setPendingFollowUp] = useState<PendingFollowUp | null>(null)
   const [followUpDrafts, setFollowUpDrafts] = useState<Partial<Record<AiAssistantMode, string>>>({})
   const [modelLabel, setModelLabel] = useState('')
+  const [showCitations, setShowCitations] = useState(false)
   const dialogRef = useRef<HTMLElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -213,6 +214,7 @@ export function AiAssistantModal({
         }))
         return
       }
+      setShowCitations(config.provider === 'deepseek' && Boolean(config.showCitations))
       setModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
       const prompt = await buildPrompt(targetMode)
       if (seq !== seqRef.current || controller.signal.aborted) return
@@ -288,6 +290,7 @@ export function AiAssistantModal({
         }))
         return
       }
+      setShowCitations(config.provider === 'deepseek' && Boolean(config.showCitations))
       setModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
       let initialPrompt = initialPromptRef.current[targetMode]
       if (!initialPrompt) {
@@ -409,7 +412,7 @@ export function AiAssistantModal({
 
   async function handleCopyResult() {
     if (!latestReply) return
-    const ok = await copyTextToClipboard(formatReplyForCopy(latestReply, latestCitations))
+    const ok = await copyTextToClipboard(formatReplyForCopy(latestReply, showCitations ? latestCitations : undefined))
     onNotify(ok ? '已复制 AI 回复' : '复制失败，请检查剪贴板权限', ok ? 'success' : 'error')
   }
 
@@ -450,7 +453,10 @@ export function AiAssistantModal({
             <p id="ai-assistant-desc" className="summaryIntro">
               {questionLabel}
               。内容由你配置的模型渠道生成，仅供参考，请以现行规范与教材为准；题干、作答与笔记会直接发送至该渠道，回复后可继续追问。
-              {webSearchCapable && ' DeepSeek 会在需要时自主联网检索，引用来源会列在回复下方。'}
+              {webSearchCapable &&
+                (showCitations
+                  ? ' DeepSeek 会在需要时自主联网检索，参考来源会列在回复下方。'
+                  : ' DeepSeek 会在需要时自主联网检索，参考来源默认不展示（可在「设置 → AI 助手」开启）。')}
             </p>
             <div className="pillTabs aiAssistantTabs" role="group" aria-label="AI 任务类型">
               <button
@@ -518,7 +524,7 @@ export function AiAssistantModal({
                   {modelLabel && <span>{modelLabel}</span>}
                 </div>
                 <MarkdownContent text={initialResult} className="aiAssistantResultText" />
-                <AiCitationList citations={currentMeta?.citations} />
+                {showCitations && <AiCitationList citations={currentMeta?.citations} />}
               </div>
             )}
 
@@ -546,7 +552,7 @@ export function AiAssistantModal({
                     {modelLabel && <span>{modelLabel}</span>}
                   </div>
                   <MarkdownContent text={turn.content} className="aiAssistantResultText" />
-                  <AiCitationList citations={turn.citations} />
+                  {showCitations && <AiCitationList citations={turn.citations} />}
                 </div>
               ),
             )}

@@ -10,6 +10,7 @@ import {
   AI_PROVIDER_PRESETS,
   AI_REASONING_EFFORT_OPTIONS,
   DEFAULT_AI_REASONING_EFFORT,
+  DEFAULT_AI_SHOW_CITATIONS,
   DEFAULT_AI_TEMPERATURE,
   changeAiProvider,
   clearAiConfig,
@@ -68,6 +69,7 @@ const VALID_CONFIG: AiConfig = {
   apiKey: 'sk-test-secret-key',
   reasoningEffort: 'high',
   temperature: 0.3,
+  showCitations: false,
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -134,6 +136,7 @@ describe('AI config validation and persistence', () => {
       expect(ok.config.apiKey).toBe('sk-a')
       expect(ok.config.reasoningEffort).toBe('high')
       expect(ok.config.temperature).toBe(0.3)
+      expect(ok.config.showCitations).toBe(false)
     }
 
     const fallback = sanitizeAiConfig({ provider: 'unknown', baseUrl: 'http://bad', model: '  ', apiKey: 123 })
@@ -143,9 +146,12 @@ describe('AI config validation and persistence', () => {
     expect(fallback.apiKey).toBe('')
     expect(fallback.reasoningEffort).toBe(DEFAULT_AI_REASONING_EFFORT)
     expect(fallback.temperature).toBe(DEFAULT_AI_TEMPERATURE)
+    expect(fallback.showCitations).toBe(DEFAULT_AI_SHOW_CITATIONS)
     const clamped = sanitizeAiConfig({ ...VALID_CONFIG, reasoningEffort: 'turbo', temperature: 9 })
     expect(clamped.reasoningEffort).toBe(DEFAULT_AI_REASONING_EFFORT)
     expect(clamped.temperature).toBe(2)
+    expect(sanitizeAiConfig({ ...VALID_CONFIG, showCitations: true }).showCitations).toBe(true)
+    expect(sanitizeAiConfig({ ...VALID_CONFIG, showCitations: 'yes' }).showCitations).toBe(false)
     const crossProviderSanitized = sanitizeAiConfig({
       ...VALID_CONFIG,
       provider: 'openai',
@@ -175,6 +181,7 @@ describe('AI config validation and persistence', () => {
       provider: 'deepseek',
       reasoningEffort: 'high',
       temperature: 0.3,
+      showCitations: false,
     })
     expect(AI_REASONING_EFFORT_OPTIONS.map((option) => option.id)).toEqual(['none', 'low', 'high', 'max'])
     const deepseekPreset = AI_PROVIDER_PRESETS.find((item) => item.id === 'deepseek')
@@ -196,6 +203,7 @@ describe('AI config validation and persistence', () => {
       apiKey: 'sk-legacy-key',
       reasoningEffort: DEFAULT_AI_REASONING_EFFORT,
       temperature: DEFAULT_AI_TEMPERATURE,
+      showCitations: DEFAULT_AI_SHOW_CITATIONS,
     }
     expect(sanitizeAiConfig(legacy)).toEqual(migrated)
 
@@ -215,6 +223,17 @@ describe('AI config validation and persistence', () => {
     await clearAiConfig()
     expect(fakeIdb.has(AI_CONFIG_KEY)).toBe(false)
     expect(await loadAiConfig()).toEqual(createEmptyAiConfig())
+  })
+
+  it('keeps web citation display off by default and persists an explicit opt-in', async () => {
+    expect(DEFAULT_AI_SHOW_CITATIONS).toBe(false)
+    const validated = validateAiConfig({ ...VALID_CONFIG, showCitations: true })
+    expect(validated.ok).toBe(true)
+    if (validated.ok) expect(validated.config.showCitations).toBe(true)
+    expect(validateAiConfig({ ...VALID_CONFIG, showCitations: 'yes' }).ok).toBe(false)
+
+    await saveAiConfig({ ...VALID_CONFIG, showCitations: true })
+    expect((await loadAiConfig()).showCitations).toBe(true)
   })
 
   it('documents that AI credentials stay out of backups and cloud sync', () => {
@@ -726,6 +745,10 @@ describe('AI assistant UI integration guards', () => {
     expect(card).toContain("form.provider === 'deepseek'")
     expect(card).toContain('deepseek_web_search')
     expect(card).toContain('由模型根据题目自主判断是否需要联网检索')
+    expect(card).toContain('id="ai-show-citations"')
+    expect(card).toContain('form.showCitations')
+    expect(card).toContain('在回复下方显示参考来源')
+    expect(card).toContain('默认关闭')
     expect(card).not.toContain("'保存配置'")
     expect(card).not.toContain("'测试连接'")
     const panel = read('src/components/practice/ResultExplanationPanel.tsx')
@@ -752,6 +775,8 @@ describe('AI assistant UI integration guards', () => {
     expect(assistantModal).toContain('serverToolCalls')
     expect(assistantModal).toContain('AiCitationList')
     expect(assistantModal).toContain('已联网检索')
+    expect(assistantModal).toContain('showCitations')
+    expect(assistantModal).toContain('参考来源默认不展示')
     const practiceView = read('src/components/PracticeView.tsx')
     const practiceOverlays = read('src/components/practice/PracticeOverlays.tsx')
     const promptActions = read('src/components/practice/usePracticePromptActions.ts')
@@ -872,7 +897,7 @@ describe('AI assistant follow-up chat', () => {
   })
 
   it('renders DeepSeek search citations and carries server tool state through follow-ups', async () => {
-    await saveAiConfig(VALID_CONFIG)
+    await saveAiConfig({ ...VALID_CONFIG, showCitations: true })
     const initialTools = [
       {
         index: 0,
@@ -1042,6 +1067,94 @@ describe('AI assistant follow-up chat', () => {
       expect(requests[2].messages[4].server_tool_calls).toEqual(followUpTools)
       expect(dom.container.textContent).toContain('第二轮追问无需继续搜索')
       expect(dom.container.querySelectorAll('.aiAssistantSearchBadge')).toHaveLength(2)
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('hides DeepSeek web citations by default while still reporting that search was used', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const initialTools = [
+      {
+        index: 0,
+        calls: [{ index: 0, type: 'deepseek_web_search', kind: 'search', status: 'completed', sources: [] }],
+      },
+    ]
+    const followUpTools = [
+      {
+        index: 0,
+        calls: [{ index: 0, type: 'deepseek_web_search', kind: 'deep_search', status: 'completed', sources: [] }],
+      },
+    ]
+    const requests: Array<{ tools?: unknown; messages: unknown[] }> = []
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { tools?: unknown; messages: unknown[] }
+      requests.push(body)
+      const initial = requests.length === 1
+      return jsonResponse({
+        model: 'deepseek-flash',
+        choices: [
+          {
+            message: {
+              content: initial ? '默认隐藏来源时仍会按需联网。' : '追问检索了新的来源但同样隐藏。',
+              annotations: [
+                {
+                  type: 'url_citation',
+                  url_citation: {
+                    url: initial ? 'https://www.mohurd.gov.cn/gongkai/' : 'https://www.gov.cn/zhengce/',
+                    title: initial ? '住房和城乡建设部' : '中国政府网',
+                  },
+                },
+              ],
+              server_tool_calls: initial ? initialTools : followUpTools,
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiAssistantModal, {
+          open: true,
+          initialMode: 'explain',
+          questionLabel: '第 1 题 · 测试题',
+          triggerEl: null,
+          buildPrompt: async () => '原始题目上下文',
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(requests).toHaveLength(1)
+      expect(requests[0].tools).toEqual([{ type: 'deepseek_web_search' }])
+      expect(dom.container.textContent).toContain('默认隐藏来源时仍会按需联网')
+      expect(dom.container.textContent).toContain('已联网检索')
+      expect(dom.container.textContent).toContain('参考来源默认不展示')
+      expect(dom.container.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
+      expect(dom.container.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
+      expect(dom.container.querySelectorAll('a')).toHaveLength(0)
+
+      const input = dom.container.querySelector('#ai-assistant-follow-up-input')
+      expect(input).not.toBeNull()
+      input!.value = '还有别的依据吗？'
+      input!.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+      dom.container.querySelector('button.aiAssistantSendBtn')!.click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(requests).toHaveLength(2)
+      expect(requests[1].tools).toEqual([{ type: 'deepseek_web_search' }])
+      expect(dom.container.textContent).toContain('追问检索了新的来源但同样隐藏')
+      expect(dom.container.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
+      expect(dom.container.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
+      expect(dom.container.querySelectorAll('a')).toHaveLength(0)
     } finally {
       dom.teardown()
     }

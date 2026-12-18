@@ -21,6 +21,7 @@ export const AI_REASONING_EFFORT_OPTIONS: readonly AiReasoningEffortOption[] = [
 
 export const DEFAULT_AI_REASONING_EFFORT: AiReasoningEffort = 'high'
 export const DEFAULT_AI_TEMPERATURE = 0.3
+export const DEFAULT_AI_SHOW_CITATIONS = false
 const MIN_AI_TEMPERATURE = 0
 const MAX_AI_TEMPERATURE = 2
 
@@ -42,6 +43,8 @@ export interface AiConfig {
   apiKey: string
   reasoningEffort: AiReasoningEffort
   temperature: number
+  /** Whether replies list server-returned web citations; off by default. */
+  showCitations: boolean
 }
 
 /**
@@ -122,6 +125,7 @@ export function createEmptyAiConfig(providerId: AiProviderId = DEFAULT_AI_PROVID
     apiKey: '',
     reasoningEffort: DEFAULT_AI_REASONING_EFFORT,
     temperature: DEFAULT_AI_TEMPERATURE,
+    showCitations: DEFAULT_AI_SHOW_CITATIONS,
   }
 }
 
@@ -215,6 +219,7 @@ export function sanitizeAiConfig(raw: unknown): AiConfig {
   const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim().slice(0, 512) : ''
   const reasoningEffort = normalizeReasoningEffort(obj.reasoningEffort, DEFAULT_AI_REASONING_EFFORT)
   const temperature = sanitizeTemperature(obj.temperature)
+  const showCitations = typeof obj.showCitations === 'boolean' ? obj.showCitations : DEFAULT_AI_SHOW_CITATIONS
   return {
     provider: preset.id,
     baseUrl,
@@ -222,6 +227,7 @@ export function sanitizeAiConfig(raw: unknown): AiConfig {
     apiKey,
     reasoningEffort,
     temperature,
+    showCitations,
   }
 }
 
@@ -242,11 +248,18 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
         ? (rawReasoningEffort as AiReasoningEffort)
         : null
   const temperature = validateTemperature(obj.temperature)
+  const showCitations =
+    obj.showCitations === undefined || obj.showCitations === null
+      ? DEFAULT_AI_SHOW_CITATIONS
+      : typeof obj.showCitations === 'boolean'
+        ? obj.showCitations
+        : null
 
   if (!apiKey) return { ok: false, error: '请填写 API Key' }
   if (apiKey.length > 512) return { ok: false, error: 'API Key 过长，请检查是否粘贴了多余内容' }
   if (!reasoningEffort) return { ok: false, error: '思考深度档位无效，请重新选择' }
   if (!temperature.ok) return { ok: false, error: '模型温度必须在 0 到 2 之间' }
+  if (showCitations === null) return { ok: false, error: '参考来源显示设置无效，请重新切换开关' }
   if (!model) return { ok: false, error: '请填写模型名称' }
   if (model.length > 120) return { ok: false, error: '模型名称过长' }
   if (!normalizedUrl) {
@@ -271,6 +284,7 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
       apiKey,
       reasoningEffort,
       temperature: temperature.value,
+      showCitations,
     },
   }
 }
