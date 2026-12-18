@@ -610,6 +610,12 @@ describe('storage security and durability', () => {
     await expect(
       saveSyncCredentials({ githubToken: 'github_pat_blocked', syncPassphrase: 'Password#2026' }),
     ).rejects.toThrow(/IndexedDB/)
+    await expect(
+      saveSettingsWithCredentials(DEFAULT_LOCAL_SETTINGS, {
+        githubToken: 'github_pat_bundle_blocked',
+        syncPassphrase: 'Password#2026',
+      }),
+    ).rejects.toThrow(/当前浏览器 IndexedDB 不可用.*原有配置保持不变/)
   })
 
   it('persists non-secret LocalSettings to localStorage when IndexedDB is unavailable or throws SecurityError, never leaking secrets, and throws if both fail', async () => {

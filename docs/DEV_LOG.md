@@ -40,7 +40,7 @@
 
 ### 2026-12-18 19:52（UTC+8） · 工程审计 1–5 项修复收口
 
-- **设置与同步一致性**：[useSettingsSyncConfig.ts](../src/components/app/useSettingsSyncConfig.ts) 将设置/凭证变更串行化并让同步元数据写入基于最新目标，[storage.ts](../src/lib/storage.ts) 以单个 IndexedDB 事务保存同步配置与凭证，失败时完整回退并新增并发失败、回滚与元数据排队回归。
+- **设置与同步一致性**：[useSettingsSyncConfig.ts](../src/components/app/useSettingsSyncConfig.ts) 将设置/凭证变更串行化并让同步元数据写入基于最新目标，[storage.ts](../src/lib/storage.ts) 以单个 IndexedDB 事务保存同步配置与凭证，失败时完整回退；无 IndexedDB 环境保留明确的 `IndexedDB` 错误提示，并新增并发失败、回滚、元数据排队与无库回退回归。
 - **AI 隔离与数据/CI 治理**：[aiConfig.ts](../src/lib/aiConfig.ts) 强制 `Base URL` origin 匹配所选渠道；[sync-manifest.mjs](../scripts/sync-manifest.mjs) 将占位解析与全角截断改为硬门禁，新增 `pdfplumber` 锁版本、Python 脚本语法检查与 Dependabot 周更配置。
 - **架构与构建治理**：抽取共享 `activeRunBuilder`、练习 Context/Prompt 构建与 App 统计 Hook，并继续将 `PracticeView` 拆为 `PracticeWorkspace`、`PracticeOverlays`、`usePracticeUiState` 与 `usePracticePromptActions`，主视图由 1,111 行降至 810 行且无 Hook 依赖屏蔽；清理 ErrorBoundary 无效动态拆包和公共 CSS 构建警告，覆盖范围纳入拆出 Hook 并新增关键文件阈值。
 - **验证**：`npm test`（53 文件 / 570 用例）、`test:coverage`（86.62% / 78% / 90.54% / 90.11%）、`lint`、`format:check`、`typecheck`、`version:check`、`data:check`、`build`（首屏 gzip `87.8 KiB`）与 `perf:check` 通过；本机无可用 Python，`scripts:check` 本地按设计跳过，CI 使用 `python3` 执行语法门禁。

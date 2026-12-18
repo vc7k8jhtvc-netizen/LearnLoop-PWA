@@ -288,7 +288,9 @@ export async function saveSettingsWithCredentials(
       return
     }
     const detail = err instanceof Error && err.message ? `：${err.message}` : ''
-    throw new Error(`无法原子保存同步配置与本机密钥，原有配置保持不变${detail}`, { cause: err })
+    throw new Error(`当前浏览器 IndexedDB 不可用，无法原子保存同步配置与本机密钥，原有配置保持不变${detail}`, {
+      cause: err,
+    })
   }
 
   observeRevision(SETTINGS_KEY, settingsRevision)
