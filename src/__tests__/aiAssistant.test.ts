@@ -753,6 +753,11 @@ describe('AI Markdown rendering', () => {
     expect(css).toContain('.aiAssistantResultText h2')
     expect(css).toContain('.aiAssistantResultText ul')
     expect(css).toContain('.aiAssistantUserMessage')
+    const userMessageRule = css.match(/\.aiAssistantUserMessage\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(userMessageRule).toContain('background: var(--brand-solid)')
+    expect(userMessageRule).toContain('color: var(--brand-ink)')
+    expect(userMessageRule).toContain('font-weight: 600')
+    expect(userMessageRule).not.toMatch(/background:\s*var\(--brand\)/)
     expect(css).toContain('.aiAssistantChatInput')
     expect(css).toContain('.aiAssistantComposer')
     expect(css).toContain('white-space: normal')

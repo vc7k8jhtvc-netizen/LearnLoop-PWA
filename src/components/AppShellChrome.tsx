@@ -123,7 +123,6 @@ export function AppTopBar({
           </span>
           <span className="brandText">
             <span className="brandName">LearnLoop</span>
-            <span className="brandSub">一级注册消防工程师</span>
           </span>
         </button>
 

@@ -204,6 +204,27 @@
     margin-bottom: 12px;
   }
 
+  .examCountdown {
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-lg);
+  }
+
+  .examCountdownIcon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .examCountdownTitle {
+    font-size: var(--fs-sm);
+  }
+
+  .examCountdownValue {
+    font-size: 1.35rem;
+  }
+
   .learningHeroCard {
     gap: 10px;
     margin-bottom: 18px;

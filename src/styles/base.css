@@ -247,13 +247,6 @@ select,
   line-height: 1.05;
 }
 
-.brandSub {
-  display: none;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--muted);
-}
-
 .desktopNav,
 .shellToolLabel {
   display: none;
@@ -585,11 +578,6 @@ select,
     width: 44px;
     height: 44px;
     border-radius: var(--radius-md);
-  }
-
-  .appShell .brandSub {
-    display: block;
-    color: var(--muted);
   }
 
   .appShell .desktopNav {

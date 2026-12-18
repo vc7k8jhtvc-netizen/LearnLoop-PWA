@@ -1211,9 +1211,11 @@
   max-width: min(86%, 560px);
   padding: 9px 12px;
   border-radius: 14px 14px 4px 14px;
-  background: var(--brand);
+  background: var(--brand-solid);
   color: var(--brand-ink);
+  box-shadow: var(--brand-shadow);
   font-size: var(--fs-sm);
+  font-weight: 600;
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

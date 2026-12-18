@@ -48,6 +48,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
 
       await page.goto('/')
 
+      await expect(page.locator('.topbar')).not.toContainText('一级注册消防工程师')
       const scopePanel = page.locator('#home-scope-panel')
       await expect(scopePanel).toHaveCount(1)
       await expect(scopePanel).toContainText('正在加载本地离线题库')
@@ -61,6 +62,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       const bankTab = page.locator('#home-scope-tab-bank')
       await expect(kpTab).toHaveAttribute('aria-selected', 'true')
       await expectLectureTabReady(page)
+      const examCountdown = page.getByRole('complementary', { name: /考试倒计时/ })
+      await expect(examCountdown).toBeVisible()
+      await expect(examCountdown).toContainText('2027 年 11 月 7 日')
       await expectNoAxeViolations(page)
 
       // Keyboard navigation follows the visual tab order (kp -> annual -> bank).
@@ -410,8 +414,8 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
 
     const scopeTabs = page.getByRole('tablist', { name: '学习方式' })
-    const lectureTab = scopeTabs.getByRole('tab', { name: '按讲义出题', exact: true })
-    await expect(scopeTabs.getByRole('tab').first()).toHaveText('按讲义出题')
+    const lectureTab = scopeTabs.getByRole('tab', { name: '跟随讲义', exact: true })
+    await expect(scopeTabs.getByRole('tab').first()).toHaveText('跟随讲义')
     await scopeTabs.getByRole('tab', { name: '历年真题' }).focus()
     await page.keyboard.press('ArrowLeft')
     await expect(lectureTab).toBeFocused()
@@ -526,7 +530,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(page.locator('.bankHeaderCard')).toBeVisible()
 
     // Switch back to lecture KP tab and verify hash cleans back to #/home
-    await page.getByRole('tab', { name: '按讲义出题', exact: true }).click()
+    await page.getByRole('tab', { name: '跟随讲义', exact: true }).click()
     await expectLectureTabReady(page)
     await expect.poll(() => new URL(page.url()).hash).toBe('#/home')
 

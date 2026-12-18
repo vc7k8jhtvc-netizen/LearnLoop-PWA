@@ -90,7 +90,7 @@ export async function clickMainNavigation(page: Page, name: '学习' | '记录' 
 }
 
 export async function expectLectureTabReady(page: Page) {
-  const lecturePanel = page.getByRole('tabpanel', { name: '按讲义出题', exact: true })
+  const lecturePanel = page.getByRole('tabpanel', { name: '跟随讲义', exact: true })
   await expect(lecturePanel.getByRole('searchbox', { name: '搜索讲次或考点关键词' })).toBeVisible()
 }
 

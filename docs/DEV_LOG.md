@@ -16,7 +16,7 @@
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 47 个测试文件、537 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 48 个测试文件、541 项用例（覆盖 `src/lib/`、`src/hooks/` 与 `src/features/`，门禁 80/65/80/85）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -31,12 +31,30 @@
 6. **确定性可交换、可结合且幂等的 CRDT 合并（`schemaVersion: 1 | 2`）与深度校验**：[merge.ts](../src/lib/merge.ts) 对客观/主观题草稿及结算流水（含 `SubjectiveGradeBundle`、`noteUpdatedAt`、`textAnswerUpdatedAt`、`restoredRunIds`、`starredQuestions`、`starredTables`、`reviewNote`、`mistakeAnnotation` 与 `settledRuns` 墓碑）执行确定性、可交换、可结合且幂等的 LWW 合并与键序无关指纹计算；[progressSanitize.ts](../src/lib/progressSanitize.ts) 校验分值/要点/题型一致并拦截原型污染键；显式导入保留对应的归档恢复时间，遇放弃标记时为恢复草稿分配新 ID。主观评分只合并相同作答，结算冲突文本独立保留并按确定性胜者合并可变复盘字段。带 `restoredRunIds` 的恢复快照对同名卷内容具权威性：多次恢复取较新恢复时间独占、同时刻才字段级合并，无恢复标记的副本不并入已恢复卷，使「墓碑 + 恢复 + 批注」三元组合并仍满足结合律。
 7. **三桶版本化 Service Worker 与平滑升级**：[vite.config.ts](../vite.config.ts) 注入 12 位桶版本戳与完整 64 位 SHA-256 摘要表（App Shell、数据包与 80 张题图），[sw.js](../public/sw.js) 分桶执行规范路径解码、全类型 MIME 与 64 位哈希 fail-closed 校验；跨版本数据戳失配返回 `409` + `X-LearnLoop-Stamp-Mismatch: 1` 由 [packCache.ts](../src/lib/packCache.ts) 单次 `reload` 自愈；[swRegister.ts](../src/lib/swRegister.ts) 跟踪多标签激活并向设置页暴露非打扰升级与真实离线媒体计数。
 8. **判分规则、单调计时、知识点自适应与全科备考闭环**：[scoring.ts](../src/lib/scoring.ts) 覆盖单选、多选、案例不定项（少选 0.5 封顶 1.5）与主观简答三态要点自评；[usePracticeTimer.ts](../src/hooks/usePracticeTimer.ts) 基于单调时钟在切后台自动暂停；[adaptive.ts](../src/lib/adaptive.ts) 按主考点执行 1/3/7/14/30 天跨天变式验证（隔离题与待评分题不计入），[stats.ts](../src/lib/stats.ts) 与 [historyDiagnostics.ts](../src/lib/historyDiagnostics.ts) 保留单题巩固周期、走势图、分篇掌握度与 7 类错因画像；[tableDrill.ts](../src/lib/tableDrill.ts) 聚合讲义规范表支持数字挖空抽背与收藏。
-9. **纯 Hash 路由、首页 Tab 顺序与模块边界**：采用纯 Hash 路由（`#/home`、`#/history`、`#/settings`、`#/practice/<runId>`）保护 `./data/*` 相对路径与子路径部署；首页学习方式固定为「按讲义出题」「历年真题」「错题笔记」「全库检索」（默认「按讲义出题」），自适应与跨年仿真模考位于学习进度卡；交卷前统一进入可逐题修改核对摘要；搜索、讲义与练习视图下沉至 `search/`、`lecture/` 与 `PracticeContext.tsx` 子模块。
+9. **纯 Hash 路由、首页 Tab 顺序与模块边界**：采用纯 Hash 路由（`#/home`、`#/history`、`#/settings`、`#/practice/<runId>`）保护 `./data/*` 相对路径与子路径部署；首页学习方式固定为「跟随讲义」「历年真题」「错题笔记」「全库检索」（默认「跟随讲义」），自适应与跨年仿真模考位于学习进度卡；交卷前统一进入可逐题修改核对摘要；搜索、讲义与练习视图下沉至 `search/`、`lecture/` 与 `PracticeContext.tsx` 子模块。
 10. **自动语义版本发布与双端并行 CI 门禁**：[bump-version.mjs](../scripts/bump-version.mjs) 与 [auto-version.yml](../.github/workflows/auto-version.yml) 依据 Conventional Commits 自动同步 `package.json`、`package-lock.json` 与本日志基线版本号（不创建 Git 标签）；[deploy.yml](../.github/workflows/deploy.yml) 经 `workflow_run` 检出同一次 release SHA 执行全依赖 Moderate `npm audit`、类型/Lint/格式/题库/版本检查、Vitest 覆盖率（80/65/80/85）、Vite 构建、离线体积预算、Chromium + WebKit 并行 Playwright + axe-core WCAG 2.2 AA 回归并部署 GitHub Pages，全部 Actions 固定至 Node 24 兼容的 40 位 SHA。
 
 ---
 
 ## 迭代记录
+
+### 2026-12-18 19:01（UTC+8） · 修复夜间 AI 追问气泡文字对比度
+
+- **高对比度用户气泡**：[practice-case.css](../src/styles/practice-case.css) 将追问消息背景由亮青主题色 `--brand` 改为固定品牌蓝 `--brand-solid`，白字提升至 600 字重并增加品牌阴影；夜间对比度由约 1.69:1 提升到 6.03:1，浅色为 6.34:1。
+- **视觉与回归守护**：实际样式在 WebKit 深色/浅色场景渲染确认文字清晰；补充组件样式断言，禁止后续再使用低对比度 `--brand` 作为白字气泡背景。
+- **验证**：AI 助手定向单测 22 项、生产构建与性能预算通过，后续全量单测、Lint 与 Prettier 复验通过。
+
+### 2026-12-18 18:54（UTC+8） · 通用品牌与首页入口文案调整
+
+- **通用产品标识**：侧栏品牌区仅保留 `LearnLoop`，移除固定的“一级注册消防工程师”副标题及相关样式；浏览器标题、PWA 名称与描述同步改为通用离线学习工具，为后续扩充其他科目保留空间。
+- **入口文案统一**：首页学习方式「按讲义出题」更名为「跟随讲义」，同步更新 Tab 与可访问名称、回归断言及 README；具体考试倒计时继续保留“一级注册消防工程师考试”说明，不与产品品牌绑定。
+- **验证**：WebKit 440×956 与 1440 宽屏截图确认品牌区与 Tab 对齐正常、无截断；定向 WebKit 首页与 axe 用例、`npm test`（48 文件 / 541 用例）、`npm run build`、Lint、Prettier 全部通过。
+
+### 2026-12-18 18:48（UTC+8） · 首页增加 2027 年考试倒计时提醒
+
+- **北京时间日历倒计时**：[examCountdown.ts](../src/lib/examCountdown.ts) 按北京时间自然日计算距离 2027 年 11 月 7 日一消考试的天数，首页横幅显示考试日期与剩余天数，并在零点、窗口聚焦或切回前台后更新。
+- **状态与视觉校验**：[ExamCountdownBanner.tsx](../src/components/home/ExamCountdownBanner.tsx) 覆盖备考中、考试当天和开考后三种状态；WebKit 440×956 / 440×800 与 1440 宽屏截图确认横幅无溢出、无遮挡，定向 WebKit 首页 axe 用例通过。
+- **验证**：新增北京时间边界与组件渲染回归；`npm test`（48 文件 / 541 用例）与 `npm run build`（含性能预算）通过。
 
 ### 2026-12-18 18:15（UTC+8） · 保留 AI 解读会话直到显式重新生成
 
@@ -111,20 +129,3 @@
 - **E2E 门禁稳定**：自动同步用例先等待启动同步完成，再以解密后的远端 `currentIndex`/作答草稿断言，消除精确 PUT 次数竞争；axe 扫描前统一滚回顶部并等待过渡帧，消除 WebKit sticky 吸顶栏遮挡误报。
 - **AI 判分回执绑定与导出提示**：主观题判分 Prompt、JSON 模板、解析与回填四层强制校验本轮 `runId` 与每题 `answerDigest`，拦截旧轮次、重练同题或改作答后的旧回执；设置页明示本地 JSON/Markdown 导出为明文，澄清云同步加密仅保护上传数据。
 - **验证**：`format:check`、`lint`、`typecheck`、`data:check`、`version:check`、`test:coverage`（46 文件 / 510 用例，`86.39% / 77.39% / 89.95% / 89.79%`）、`build` 与 `npm audit` 全绿；Chromium + WebKit E2E 64/64 通过，自动同步 Chromium 3 连跑与首页 WebKit 2 连跑稳定。
-
-### 2026-12-15 14:02（UTC+8） · 重练防剧透与成绩口径统一
-
-- 核对或交卷后才显示历史笔记，错题列表隐藏自由文本，笔记题仍可查阅。首次答对进入巩固，间隔至少 24 小时再次答对才标为掌握。
-- 按原始分值判定达标，待评卷暂不纳入综合得分率与走势，单轮标出待评分值。主观题区分部分得分与零分。
-- 501 项单测和生产构建通过，新增 440px 重练刷新与笔记回显回归。
-
-### 2026-12-15 13:45（UTC+8） · 修复审计发现的四项 P1
-
-- 清除范围随确认版本持久化，重连和冲突重试时保留其他设备新增及更新的记录。
-- 修复放弃标记吞掉恢复草稿、普通备份丢失归档恢复时间的问题。主观题不同作答分开显示，避免串分。
-- 新增 9 项回归，497 项单测、生产构建与审计脚本回读通过，推送前复验首屏 gzip 86.7 KiB。
-
-### 2026-12-15 13:18（UTC+8） · v1.21.1 学习流程与数据可靠性审计
-
-- 新增阶段性审计报告与离线复现脚本（已于 2026-12-18 清理），记录跨端清除、草稿恢复、归档换机及主观评分错配等风险，未改业务逻辑。
-- 488 项单测及构建通过，复核 27,488 种选项组合与 3,000 份模拟卷，停服后验证跨科讲义和草稿恢复。

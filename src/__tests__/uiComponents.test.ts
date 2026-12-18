@@ -9,6 +9,7 @@ import {
 } from '../components/AppShellChrome'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { HistorySummaryDashboard } from '../components/history/HistorySummaryDashboard'
+import { ExamCountdownBanner } from '../components/home/ExamCountdownBanner'
 import { LearningHeroCard, type SubjectOverviewMetrics } from '../components/home/LearningHeroCard'
 import { MistakeAnnotationPanel } from '../components/practice/MistakeAnnotationPanel'
 import { getSyncVisualMeta } from '../lib/autoSync'
@@ -68,6 +69,8 @@ describe('UI components with MiniDOM', () => {
       dom.container,
     )
 
+    expect(dom.container.querySelector('.brandSub')).toBeNull()
+    expect(dom.container.querySelector('.topbar')?.textContent).not.toContain('一级注册消防工程师')
     const navButtons = dom.container.querySelectorAll('.desktopNavItem')
     expect(navButtons).toHaveLength(3)
     expect(navButtons[0].getAttribute('aria-current')).toBe('page')
@@ -142,6 +145,20 @@ describe('UI components with MiniDOM', () => {
     dom.container.querySelector('.btn.sm.ghost')?.click()
     expect(onApply).toHaveBeenCalledTimes(1)
     expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders the homepage exam countdown banner with Beijing calendar-day remaining time', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-18T04:00:00.000Z'))
+    renderComponent(h(ExamCountdownBanner, null), dom.container)
+
+    const banner = dom.container.querySelector('.examCountdown')
+    expect(banner).not.toBeNull()
+    expect(banner?.getAttribute('data-phase')).toBe('upcoming')
+    expect(banner?.getAttribute('aria-label')).toContain('距离 2027 年 11 月 7 日 考试还有 324 天')
+    expect(banner?.textContent).toContain('距离考试还有')
+    expect(banner?.textContent).toContain('324天')
+    expect(banner?.textContent).toContain('2027 年 11 月 7 日')
   })
 
   it('renders AppBottomTabBar press states and LearningHeroCard interactive actions', () => {

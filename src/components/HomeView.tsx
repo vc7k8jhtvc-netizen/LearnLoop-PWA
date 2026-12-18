@@ -6,6 +6,7 @@ import type { CanonicalQuestionStat, ManifestSubject, PracticeMode, SubjectPack,
 import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, PlayIcon, RefreshIcon, SearchIcon } from './Icons'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
+import { ExamCountdownBanner } from './home/ExamCountdownBanner'
 import { LearningHeroCard, ResumeRunCard, countActiveAnswered } from './home/LearningHeroCard'
 import type { BankFilterMode } from './home/WrongBankTab'
 import { useHomeDashboard, type HomeStartRunInput } from './home/useHomeDashboard'
@@ -15,7 +16,7 @@ const AnnualPapersTab = lazy(() => import('./home/AnnualPapersTab').then((m) => 
 const WrongBankTab = lazy(() => import('./home/WrongBankTab').then((m) => ({ default: m.WrongBankTab })))
 
 const SCOPE_TABS = [
-  { id: 'kp', label: '按讲义出题', Icon: LayersIcon },
+  { id: 'kp', label: '跟随讲义', Icon: LayersIcon },
   { id: 'annual', label: '历年真题', Icon: BookOpenIcon },
   { id: 'bank', label: '错题笔记', Icon: EditNoteIcon },
   { id: 'search', label: '全库检索', Icon: SearchIcon },
@@ -242,6 +243,8 @@ export function HomeView({
         )}
       </header>
 
+      <ExamCountdownBanner />
+
       <div
         id="subject-dashboard-panel"
         role={subjects.length > 0 ? 'tabpanel' : undefined}
@@ -272,7 +275,7 @@ export function HomeView({
           onAbandonRun={onAbandonRun}
         />
 
-        {/* 移动端非「按讲义出题」页签：Hero 收成一行进度条，把首屏让给页签内容 */}
+        {/* 移动端非「跟随讲义」页签：Hero 收成一行进度条，把首屏让给页签内容 */}
         {tab !== 'kp' && (
           <div className="heroCompactStrip">
             <div className="heroCompactMain">
