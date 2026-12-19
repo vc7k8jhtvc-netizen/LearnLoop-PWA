@@ -6,6 +6,12 @@
 
 ## 迭代记录
 
+### 2026-12-18 14:30（UTC+8） · 删除全部 AI 复盘复制文本入口
+
+- **入口清理**：移除练习页顶部栏、桌面侧栏、解析面板、结算报告与移动端 Dock 的 AI 复盘 / 判分 Prompt 复制按钮，移除首页错题本、全库检索、学习记录页的 AI 复盘复制与分批复制，以及设置页「复盘模板」卡片；保留站内直连「AI 讲解 / 错因归纳 / AI 自动批改」、判分 JSON 回填与 JSON 格式示例复制。
+- **代码收口**：删除 `homeReviewExport.ts`、`practiceReviewCopy.ts`、`PromptTemplateCard.tsx` 及异步剪贴板批处理辅助，[practiceReviewHelper.ts](../src/components/practice/practiceReviewHelper.ts) 仅保留站内 AI 单题与主观判分 Prompt 构建；[README.md](../README.md) 同步去除复制功能说明，历史 `promptTemplate` 同步字段仅作旧数据兼容保留。
+- **验证**：更新 [aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 等回归守护入口彻底删除；`npm test`（47 文件 / 530 用例）、`lint`、`format:check` 与 `npm run build`（首屏 gzip 87.2 KiB / 100 KiB、离线负载 6.25 MiB）全通过。
+
 ### 2026-12-18 13:50（UTC+8） · AI 回复 Markdown 渲染与 DeepSeek 默认配置更新
 
 - **安全 Markdown 渲染**：新增 [markdown.ts](../src/lib/markdown.ts) 与 [MarkdownContent.tsx](../src/components/MarkdownContent.tsx)，将 AI 回复中的标题、加粗/斜体、嵌套列表、引用、代码块与表格渲染为语义化 Preact 节点；不解析原始 HTML，链接仅放行 http(s)/mailto，复制回复仍保留原始 Markdown 文本。

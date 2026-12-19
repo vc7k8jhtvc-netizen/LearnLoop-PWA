@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme, SyncableProgress } from './types'
 import type { ClearProgressOptions } from './lib/merge/clearRecords'
 import { createEmptyProgress } from './lib/progressSanitize'
+import { clearProgressRecords, clearProgressRecordsUpTo } from './lib/merge/clearRecords'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
 import { useThemeMode } from './hooks/useThemeMode'
@@ -283,7 +284,6 @@ export function App() {
       const now = Date.now()
       // Capture and persist the destination before any local destructive change.
       const intent = syncConnected ? await registerPendingCloudClear(options, now) : null
-      const { clearProgressRecords, clearProgressRecordsUpTo } = await import('./lib/merge/clearRecords')
       let changed = false
       commitProgress((prev) => {
         const res = intent

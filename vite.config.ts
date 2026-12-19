@@ -220,7 +220,7 @@ export function computeAppShellBuildStamp(distDir: string, buildAssets: string[]
 }
 
 function stampServiceWorker(): Plugin {
-  let resolvedOutDir = path.resolve(__dirname, 'dist')
+  let resolvedOutDir = path.resolve(import.meta.dirname, 'dist')
 
   return {
     name: 'stamp-service-worker',
@@ -303,9 +303,11 @@ function stampServiceWorker(): Plugin {
   }
 }
 
-const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')) as { version?: string }
+const pkgJson = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')) as {
+  version?: string
+}
 const APP_VERSION = pkgJson.version ?? '0.0.0'
-const publicDir = path.resolve(__dirname, 'public')
+const publicDir = path.resolve(import.meta.dirname, 'public')
 const mediaPaths = collectMediaAssets(publicDir)
 const mediaCacheName = `learnloop-pwa-media-${computeMediaStamp(publicDir, mediaPaths)}`
 

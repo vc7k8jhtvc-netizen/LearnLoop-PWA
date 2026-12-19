@@ -288,6 +288,8 @@ describe('UI polish and CSS integrity guards', () => {
   it('keeps mobile KP browsing compact with overview disclosure and chapter accordions', () => {
     const heroTsx = read('src/components/home/LearningHeroCard.tsx')
     const kpTsx = read('src/components/home/KnowledgePointsTab.tsx')
+    const kpControlsTsx = read('src/components/home/KnowledgePointControls.tsx')
+    const kpChapterTsx = read('src/components/home/KnowledgePointChapterList.tsx')
     const homeCss = read('src/styles/home.css')
     const responsiveCss = read('src/styles/responsive.css')
 
@@ -296,9 +298,9 @@ describe('UI polish and CSS integrity guards', () => {
     expect(heroTsx).toContain('aria-controls="hero-overview-details"')
     expect(kpTsx).toContain('isBrowseMode')
     expect(kpTsx).toContain('chapterGroups')
-    expect(kpTsx).toContain('kpChapterToggle')
-    expect(kpTsx).toContain('kpMobileFilterToggle')
-    expect(kpTsx).toContain('kpAdvancedControls')
+    expect(kpChapterTsx).toContain('kpChapterToggle')
+    expect(kpControlsTsx).toContain('kpMobileFilterToggle')
+    expect(kpControlsTsx).toContain('kpAdvancedControls')
     expect(kpTsx).toContain('kpLoadMoreBtn')
     expect(kpTsx).toContain('filteredVisibleCount')
     expect(homeCss).toContain('.kpChapterToggle')
@@ -458,7 +460,7 @@ describe('UI polish and CSS integrity guards', () => {
     const responsiveCss = read('src/styles/responsive.css')
     const tableDrillCss = read('src/styles/table-drill.css')
     const heroTsx = read('src/components/home/LearningHeroCard.tsx')
-    const kpTsx = read('src/components/home/KnowledgePointsTab.tsx')
+    const kpControlsTsx = read('src/components/home/KnowledgePointControls.tsx')
     const mobileDockTsx = read('src/components/practice/PracticeMobileDockAndDrawer.tsx')
 
     // Tablet 768px-959px sticky offset + opaque scope bar
@@ -475,8 +477,8 @@ describe('UI polish and CSS integrity guards', () => {
     const betweenOverviewAndPrefs = heroTsx.slice(overviewBodyIdx, prefsTriggerIdx)
     expect(betweenOverviewAndPrefs).toContain('</div>\n        </div>')
 
-    const tableDrillIdx = kpTsx.indexOf('kpTableDrillBtn')
-    const advancedControlsIdx = kpTsx.indexOf('id="kp-advanced-controls"')
+    const tableDrillIdx = kpControlsTsx.indexOf('kpTableDrillBtn')
+    const advancedControlsIdx = kpControlsTsx.indexOf('id="kp-advanced-controls"')
     expect(tableDrillIdx).toBeGreaterThan(-1)
     expect(tableDrillIdx).toBeLessThan(advancedControlsIdx)
 
@@ -639,7 +641,8 @@ describe('UI polish and CSS integrity guards', () => {
     const headerTsx = read('src/components/practice/PracticeHeaderBar.tsx')
     const sidePaneTsx = read('src/components/practice/PracticeSidePane.tsx')
     const noteEditorTsx = read('src/components/practice/PracticeNoteEditor.tsx')
-    const kpTsx = read('src/components/home/KnowledgePointsTab.tsx')
+    const kpControlsTsx = read('src/components/home/KnowledgePointControls.tsx')
+    const kpChapterTsx = read('src/components/home/KnowledgePointChapterList.tsx')
     const historyTsx = read('src/components/history/HistorySummaryDashboard.tsx')
     const exitHook = read('src/hooks/useExitTransition.ts')
     const lectureTsx = read('src/components/LectureDrawer.tsx')
@@ -675,8 +678,8 @@ describe('UI polish and CSS integrity guards', () => {
     expect(sidePaneTsx).toContain("['all', '全部', 0]")
     expect(noteEditorTsx).toContain('className="noteCollapseBtn"')
 
-    expect(kpTsx).toContain('className="kpPartHeading"')
-    expect(kpTsx).toContain('placeholder="搜索讲次或考点"')
+    expect(kpChapterTsx).toContain('className="kpPartHeading"')
+    expect(kpControlsTsx).toContain('placeholder="搜索讲次或考点"')
     expect(homeCss).toMatch(/\.kpPartHeading\s*\{[^}]*position: sticky;/)
 
     expect(historyTsx).toContain('{hasValue && markerLine && (')

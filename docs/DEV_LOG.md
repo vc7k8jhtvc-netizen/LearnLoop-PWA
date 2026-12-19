@@ -16,7 +16,7 @@
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问在有限近期窗口内回传 `server_tool_calls`，所有请求受统一截断、输入与请求体裁剪预算约束，其他渠道与自动批改不启用搜索 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 54 个测试文件、580 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 55 个测试文件、582 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-19 12:30（UTC+8） · 清理构建告警并拆分大型 UI 组件
+
+- **构建与拆分边界**：清除记录改用静态导入，避免误以为会拆出代码块；Vite 配置统一使用 import.meta.dirname。知识点页拆分筛选控件、章节列表和考点行，AI 弹窗拆分对话内容、引用展示与会话类型。
+- **回归守护**：更新组件位置相关的静态 UI 断言；原有交互、对话与引用的集成测试继续覆盖新组件。
+- **验证**：npm test（55 文件 / 582 用例）、npm run build、npm run lint、npm run format:check 全部通过；未运行本地 E2E。
 
 ### 2026-12-19 10:16（UTC+8） · 修复跨标签页交卷竞态与连续版本缓存回退
 
@@ -120,9 +126,3 @@
 - **渠道凭证隔离**：切换模型渠道时立即清空编辑态 API Key，要求填写对应渠道的 Key 后才能测试或保存，避免将旧渠道 Key 发往新渠道。
 - **DeepSeek 批量批改**：按目标题数设置 2,048–32,768 token 输出预算，采用低推理强度与 JSON 输出模式；自动回填前校验本轮题目完整覆盖、回执绑定和正常结束状态，缺题或截断时阻止确认，编辑 JSON 后仍可手动回填。
 - **回归验证**：新增 Key 切换隔离、动态输出预算、缺题检测与 token 截断测试；`npm test`（47 文件 / 533 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
-
-### 2026-12-18 14:30（UTC+8） · 删除全部 AI 复盘复制文本入口
-
-- **入口清理**：移除练习页顶部栏、桌面侧栏、解析面板、结算报告与移动端 Dock 的 AI 复盘 / 判分 Prompt 复制按钮，移除首页错题本、全库检索、学习记录页的 AI 复盘复制与分批复制，以及设置页「复盘模板」卡片；保留站内直连「AI 讲解 / 错因归纳 / AI 自动批改」、判分 JSON 回填与 JSON 格式示例复制。
-- **代码收口**：删除 `homeReviewExport.ts`、`practiceReviewCopy.ts`、`PromptTemplateCard.tsx` 及异步剪贴板批处理辅助，[practiceReviewHelper.ts](../src/components/practice/practiceReviewHelper.ts) 仅保留站内 AI 单题与主观判分 Prompt 构建；[README.md](../README.md) 同步去除复制功能说明，历史 `promptTemplate` 同步字段仅作旧数据兼容保留。
-- **验证**：更新 [aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 等回归守护入口彻底删除；`npm test`（47 文件 / 530 用例）、`lint`、`format:check` 与 `npm run build`（首屏 gzip 87.2 KiB / 100 KiB、离线负载 6.25 MiB）全通过。

@@ -2,44 +2,15 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
-import {
-  AiRequestError,
-  getAiAssistantMaxTokens,
-  requestAiChat,
-  type AiCitation,
-  type AiRequestErrorCode,
-} from '../../lib/aiClient'
+import { AiRequestError, getAiAssistantMaxTokens, requestAiChat, type AiCitation } from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
-import { sanitizeMarkdownHref } from '../../lib/markdown'
-import { MarkdownContent } from '../MarkdownContent'
-import { AlertTriangleIcon, SearchIcon, SparklesIcon, XIcon } from '../Icons'
+import { uniqueCitations } from './AiAssistantCitations'
+import { AiAssistantConversation } from './AiAssistantConversation'
+import type { AiAssistantMode, AssistantResponseMeta, ChatTurn, ModeError, PendingFollowUp } from './aiAssistantTypes'
+export type { AiAssistantMode } from './aiAssistantTypes'
+import { XIcon } from '../Icons'
 import '../../styles/practice-case.css'
-
-export type AiAssistantMode = 'explain' | 'mistake'
-
-interface ModeError {
-  message: string
-  code?: AiRequestErrorCode
-  stage: 'initial' | 'follow-up'
-}
-
-interface AssistantResponseMeta {
-  citations?: AiCitation[]
-  serverToolCalls?: unknown[]
-  webSearchUsed?: boolean
-}
-
-interface ChatTurn extends AssistantResponseMeta {
-  id: number
-  role: 'user' | 'assistant'
-  content: string
-}
-
-interface PendingFollowUp {
-  mode: AiAssistantMode
-  text: string
-}
 
 interface Props {
   open: boolean
@@ -52,71 +23,11 @@ interface Props {
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
-function safeCitationHref(raw: string): string | null {
-  const href = sanitizeMarkdownHref(raw)
-  if (!href) return null
-  try {
-    const parsed = new URL(href)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? href : null
-  } catch {
-    return null
-  }
-}
-
-function uniqueCitations(citations: AiCitation[] | undefined): AiCitation[] {
-  const seen = new Set<string>()
-  const unique: AiCitation[] = []
-  for (const citation of citations ?? []) {
-    const href = safeCitationHref(citation.url)
-    if (!href || seen.has(href)) continue
-    seen.add(href)
-    unique.push({ ...citation, url: href })
-  }
-  return unique
-}
-
-function citationHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return url
-  }
-}
-
 function formatReplyForCopy(text: string, citations: AiCitation[] | undefined): string {
   const unique = uniqueCitations(citations)
   if (unique.length === 0) return text
   const sourceLines = unique.map((citation, index) => `${index + 1}. ${citation.title}：${citation.url}`)
   return `${text}\n\n参考来源：\n${sourceLines.join('\n')}`
-}
-
-function AiCitationList({ citations }: { citations?: AiCitation[] }) {
-  const unique = uniqueCitations(citations)
-  if (unique.length === 0) return null
-  return (
-    <div className="aiAssistantSources">
-      <div className="aiAssistantSourcesHead">
-        <SearchIcon size={12} />
-        <span>参考来源</span>
-      </div>
-      <ol className="aiAssistantSourcesList">
-        {unique.map((citation, index) => {
-          const href = safeCitationHref(citation.url)
-          if (!href) return null
-          const host = citationHost(href)
-          const title = citation.title.trim() || host
-          return (
-            <li key={`${href}-${index}`}>
-              <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-                {title}
-              </a>
-              {title !== host && <span className="aiAssistantSourceHost">{host}</span>}
-            </li>
-          )
-        })}
-      </ol>
-    </div>
-  )
 }
 
 /**
@@ -478,120 +389,23 @@ export function AiAssistantModal({
           </header>
 
           <div ref={bodyRef} className="summaryBody aiAssistantBody" role="log" aria-label="AI 对话" aria-live="polite">
-            {initialLoading && (
-              <div className="aiAssistantLoading" role="status">
-                <span className="aiAssistantSpinner" aria-hidden="true" />
-                <span>
-                  {webSearchCapable
-                    ? 'AI 正在分析本题，必要时会自动联网检索，通常需要几秒到数十秒…'
-                    : 'AI 正在分析本题，通常需要几秒到数十秒…'}
-                </span>
-              </div>
-            )}
-
-            {!loading && error?.stage === 'initial' && !initialResult && (
-              <div className="aiImportAlert error" role="alert">
-                <div className="aiImportAlertHead">
-                  <AlertTriangleIcon size={15} />
-                  <strong>AI 请求未完成</strong>
-                </div>
-                <p className="aiAssistantErrorText">{error.message}</p>
-                <div className="aiAssistantErrorActions">
-                  <button type="button" className="btn sm soft" onClick={() => void runInitialRequest(mode)}>
-                    重试
-                  </button>
-                  {error.code === 'not_configured' && onOpenSettings && (
-                    <button type="button" className="btn sm primary" onClick={onOpenSettings}>
-                      去设置配置
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {initialResult && (
-              <div className="aiAssistantResult" role="region" aria-label="AI 初始回复">
-                <div className="aiAssistantResultHead">
-                  <SparklesIcon size={14} />
-                  <strong>{mode === 'mistake' ? '错因归纳' : '本题讲解'}</strong>
-                  {currentMeta?.webSearchUsed && (
-                    <span className="aiAssistantSearchBadge">
-                      <SearchIcon size={11} />
-                      已联网检索
-                    </span>
-                  )}
-                  {modelLabel && <span>{modelLabel}</span>}
-                </div>
-                <MarkdownContent text={initialResult} className="aiAssistantResultText" />
-                {showCitations && <AiCitationList citations={currentMeta?.citations} />}
-              </div>
-            )}
-
-            {chatTurns.map((turn) =>
-              turn.role === 'user' ? (
-                <div key={turn.id} className="aiAssistantUserMessage">
-                  {turn.content}
-                </div>
-              ) : (
-                <div
-                  key={turn.id}
-                  className="aiAssistantResult aiAssistantFollowUpReply"
-                  role="region"
-                  aria-label="AI 追问回复"
-                >
-                  <div className="aiAssistantResultHead">
-                    <SparklesIcon size={14} />
-                    <strong>追问回复</strong>
-                    {turn.webSearchUsed && (
-                      <span className="aiAssistantSearchBadge">
-                        <SearchIcon size={11} />
-                        已联网检索
-                      </span>
-                    )}
-                    {modelLabel && <span>{modelLabel}</span>}
-                  </div>
-                  <MarkdownContent text={turn.content} className="aiAssistantResultText" />
-                  {showCitations && <AiCitationList citations={turn.citations} />}
-                </div>
-              ),
-            )}
-
-            {followUpLoading && pendingForMode && (
-              <>
-                <div className="aiAssistantUserMessage aiAssistantPendingMessage">{pendingForMode}</div>
-                <div className="aiAssistantLoading" role="status">
-                  <span className="aiAssistantSpinner" aria-hidden="true" />
-                  <span>
-                    {webSearchCapable ? 'AI 正在思考你的追问，必要时会自动联网检索…' : 'AI 正在思考你的追问…'}
-                  </span>
-                </div>
-              </>
-            )}
-
-            {error?.stage === 'follow-up' && initialResult && (
-              <div className="aiImportAlert error" role="alert">
-                <div className="aiImportAlertHead">
-                  <AlertTriangleIcon size={15} />
-                  <strong>追问未完成</strong>
-                </div>
-                <p className="aiAssistantErrorText">{error.message}</p>
-                <div className="aiAssistantErrorActions">
-                  {error.code === 'not_configured' && onOpenSettings && (
-                    <button type="button" className="btn sm primary" onClick={onOpenSettings}>
-                      去设置配置
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn sm soft"
-                    disabled={loading || !followUpDraft.trim()}
-                    onClick={() => void runFollowUpRequest(mode, followUpDraft)}
-                  >
-                    重试追问
-                  </button>
-                </div>
-              </div>
-            )}
+            <AiAssistantConversation
+              mode={mode}
+              loading={loading}
+              initialLoading={initialLoading}
+              followUpLoading={followUpLoading}
+              error={error}
+              initialResult={initialResult}
+              currentMeta={currentMeta}
+              modelLabel={modelLabel}
+              showCitations={showCitations}
+              chatTurns={chatTurns}
+              pendingFollowUpText={pendingForMode}
+              followUpDraft={followUpDraft}
+              onRetryInitial={() => void runInitialRequest(mode)}
+              onOpenSettings={onOpenSettings}
+              onRetryFollowUp={() => void runFollowUpRequest(mode, followUpDraft)}
+            />
           </div>
 
           <div className="aiAssistantComposer">
