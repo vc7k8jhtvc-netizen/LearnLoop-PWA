@@ -10,7 +10,7 @@ import { AiAssistantConversation } from './AiAssistantConversation'
 import type { AiAssistantMode, AssistantResponseMeta, ChatTurn, ModeError, PendingFollowUp } from './aiAssistantTypes'
 export type { AiAssistantMode } from './aiAssistantTypes'
 import { XIcon } from '../Icons'
-import '../../styles/practice-case.css'
+import '../../styles/practice-ai.css'
 
 interface Props {
   open: boolean

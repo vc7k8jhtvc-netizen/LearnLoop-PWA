@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readCssBundle } from './helpers/readCssBundle'
 import { parseExplanationBlocks } from '../components/ExplanationText'
 import { parseHashToRoute, routeToHash } from '../hooks/useHashRoute'
 import { buildSettledRunFromActive, filterEligibleQuestionIds } from '../hooks/useProgressActions'
@@ -437,7 +438,7 @@ describe('full audit regression suite', () => {
       .filter((f) => f.endsWith('.css'))
       .map((f) => ({ name: f, text: fs.readFileSync(path.join(stylesDir, f), 'utf-8') }))
 
-    const homeCss = cssFiles.find((f) => f.name === 'home.css')?.text ?? ''
+    const homeCss = readCssBundle('src/styles/home.css')
     expect(homeCss).not.toMatch(/\.kpSortSelect:focus\s*\{\s*outline:\s*none/)
     expect(homeCss).toMatch(/\.kpSortSelect:focus-visible/)
     expect(homeCss).toMatch(/\.kpSortSelectWrap:focus-within/)

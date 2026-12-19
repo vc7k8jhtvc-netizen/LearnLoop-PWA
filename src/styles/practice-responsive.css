@@ -1,0 +1,659 @@
+/* Desktop reading pane and answer card */
+@media (min-width: 960px) {
+  .practiceShell {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .practiceShell .practiceBar {
+    width: calc(100% - 24px);
+    max-width: 1200px;
+    margin-right: auto;
+    margin-left: auto;
+  }
+
+  .practiceWorkspace {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 20px;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    gap: 24px;
+    overflow: hidden;
+  }
+
+  .practiceWorkspace.withSidePane {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+
+  .readingPane {
+    width: 100%;
+    max-width: 800px;
+    min-width: 0;
+    margin: 0 auto;
+    overflow-y: auto;
+    padding: 20px 4px 56px;
+    scroll-padding: 24px 0 32px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .practiceWorkspace.withSidePane .readingPane {
+    max-width: none;
+    margin: 0;
+  }
+
+  .sidePane {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    padding: 20px 4px 20px;
+    overflow-y: auto;
+  }
+
+  .sideCard {
+    border: 1px solid var(--surface-card-border);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+  }
+
+  .sideCardHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .sideCardTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    color: var(--ink-secondary);
+  }
+
+  .sidePaneGridBox {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: min(52vh, 520px);
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .sidePaneGridScroll {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 2px 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .sidePaneNoteBox {
+    flex: 0 1 300px;
+    min-height: 0;
+    max-height: min(38vh, 320px);
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sidePaneNoteBox.noteCollapsed {
+    flex: 0 0 auto;
+    max-height: none;
+    padding-block: 10px;
+  }
+
+  .sidePaneNoteBox .noteTextarea {
+    flex: 1;
+    min-height: 120px;
+    resize: none;
+  }
+
+  .sidePaneNoteBox.noteCollapsed .noteHeader {
+    margin-bottom: 0;
+  }
+
+  .sidePaneFooter {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .desktopCardNav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .desktopNavHint {
+    font-size: var(--fs-xs);
+    color: var(--muted);
+  }
+
+  .desktopCardNav .btn {
+    min-width: 120px;
+  }
+
+  .desktopNextBtn {
+    min-width: 148px;
+  }
+
+  .shortcutHintRow {
+    position: relative;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .shortcutHelpBtn {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface-soft-subtle);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-weight: 700;
+  }
+
+  .shortcutHelpBtn.active {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+
+  .shortcutHelpPop {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 6;
+    width: min(300px, 100%);
+    padding: 12px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-float);
+    color: var(--ink);
+    font-size: var(--fs-md);
+    line-height: 1.5;
+  }
+
+  .shortcutHelpTitle {
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
+
+  .shortcutHelpList {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 0;
+  }
+
+  .shortcutHelpList > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .shortcutHelpList dt {
+    flex-shrink: 0;
+    color: var(--ink-secondary);
+  }
+
+  .shortcutHelpList dd {
+    margin: 0;
+    color: var(--muted);
+    text-align: right;
+  }
+
+  .shortcutHelpList kbd {
+    display: inline-block;
+    min-width: 18px;
+    padding: 1px 5px;
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
+    background: var(--surface-soft);
+    color: var(--ink-secondary);
+    font-family: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .mobileNoteSection,
+  .mobileDock {
+    display: none;
+  }
+}
+
+@media (max-width: 959px) {
+  .practiceWorkspace {
+    padding: 16px max(12px, var(--safe-right)) calc(90px + var(--safe-bottom)) max(12px, var(--safe-left));
+  }
+
+  .questionCard {
+    padding: 18px 16px;
+    border-radius: var(--radius-lg);
+  }
+
+  .qMetaRow {
+    margin-bottom: 18px;
+    padding-bottom: 8px;
+  }
+
+  .desktopCardNav {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .prevNoteHint button {
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .qGrid {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+
+  .qGridBtn {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .practiceTimerBtn,
+  .mistakeReasonBtn {
+    min-height: 44px;
+  }
+}
+
+@media (hover: hover) {
+  .settledCollapseToggle:hover {
+    background: var(--surface-soft);
+    color: var(--ink);
+  }
+
+  .practiceBackBtn:hover,
+  .practiceBarRight .sidePaneToggleBtn:not(.active):hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+
+  .practiceBarRight .sidePaneToggleBtn.active:hover {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+
+  .optBtn:not(:disabled):hover {
+    border-color: var(--line-strong);
+    background: var(--surface-soft);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px -18px rgba(23, 48, 86, 0.4);
+  }
+
+  .optBtn.selected:not(:disabled):hover {
+    border-color: var(--selected-border);
+    background: var(--selected-hover);
+  }
+
+  .qGridBtn:hover {
+    border-color: var(--brand);
+  }
+
+  .qGridBtn.answered:hover {
+    border-color: var(--brand-solid);
+    color: var(--solid-ink);
+    filter: brightness(1.08);
+  }
+
+  .mistakeReasonBtn:hover {
+    border-color: var(--brand);
+  }
+
+  .summaryItem:hover {
+    border-color: var(--brand-border);
+    background: var(--surface-hover);
+  }
+
+  .practiceTimerBtn:hover {
+    border-color: var(--brand-border);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+}
+
+@media (max-width: 767px) {
+  .practiceBar {
+    margin: max(8px, var(--safe-top)) 10px 0;
+    border-radius: var(--radius-xl);
+  }
+
+  .practiceBarInner {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'back title actions';
+    min-height: 56px;
+    padding: 4px max(10px, var(--safe-right)) 5px max(10px, var(--safe-left));
+    gap: 6px;
+  }
+
+  .practiceBackBtn {
+    justify-self: start;
+    min-width: var(--control-h);
+    padding: 0;
+  }
+
+  .practiceBackBtn span,
+  .practiceBarTitle span,
+  .practiceBarRight > .syncIconBtn,
+  .practiceBarRight > .practiceThemeBtn,
+  .practiceBarRight > .sidePaneToggleBtn {
+    display: none;
+  }
+
+  .practiceBarTitle h1 {
+    font-size: var(--fs-md);
+    line-height: 1.25;
+  }
+
+  .practiceBarRight {
+    gap: 6px;
+  }
+
+  .practiceTimerBtn {
+    min-height: var(--control-h);
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .practiceTimerTime {
+    font-size: var(--fs-sm);
+  }
+
+  .practiceTimerMeta {
+    display: inline-flex;
+    align-items: center;
+    min-height: 18px;
+    margin-left: 1px;
+    padding-left: 6px;
+    border-left: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+  }
+
+  .practiceWorkspace :focus-visible,
+  .questionCard {
+    scroll-margin-top: calc(78px + var(--safe-top));
+  }
+
+  .settledOverview {
+    padding: 16px;
+  }
+
+  .settledMobileHead {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .settledOverview.mobileCollapsed {
+    padding: 12px 14px;
+  }
+
+  .settledOverview.mobileCollapsed .settledMobileHead {
+    position: static;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+  }
+
+  .settledCompactSummary {
+    display: none;
+    min-width: 0;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 9px;
+  }
+
+  .settledOverview.mobileCollapsed .settledCompactSummary {
+    display: flex;
+  }
+
+  .settledCompactSummary strong {
+    color: var(--ink);
+    font-size: 1.45rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .settledCompactSummary span {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .settledCompactSummary em {
+    color: var(--omission);
+    font-size: var(--fs-xs);
+    font-style: normal;
+    font-weight: 600;
+  }
+
+  .settledCollapseToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .settledCollapseToggle svg {
+    flex-shrink: 0;
+    transition: transform var(--duration-quick) var(--ease-out);
+  }
+
+  .settledOverview.mobileCollapsed .settledOverviewBody {
+    display: none;
+  }
+
+  .questionCard {
+    border-radius: var(--radius-xl);
+  }
+
+  .mobileDock {
+    right: max(10px, var(--safe-right));
+    left: max(10px, var(--safe-left));
+    border-radius: var(--radius-xl);
+  }
+}
+
+@media (max-width: 440px) {
+  .settledTopRow {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .passStatusHeadline,
+  .settledScoreLine,
+  .settledMiniStats {
+    justify-content: center;
+  }
+
+  .showOnTiny {
+    display: inline;
+  }
+
+  .hideOnTiny {
+    display: none;
+  }
+
+  .mobileDock {
+    padding-left: max(10px, var(--safe-left));
+    padding-right: max(10px, var(--safe-right));
+  }
+
+  .mobileDockMain {
+    gap: 6px;
+  }
+
+  .dockGridBtn {
+    min-width: 82px;
+    padding: 0 10px;
+    font-size: var(--fs-sm);
+  }
+
+  .mobileDockMain .btn {
+    padding: 0 8px;
+    font-size: var(--fs-sm);
+  }
+
+  .practiceTimerBtn {
+    padding: 0 7px;
+    font-size: var(--fs-xs);
+  }
+
+  /* 窄屏进度已由底部题号与进度线承担，避免挤占标题宽度 */
+  .practiceTimerMeta {
+    display: none;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .practiceBar,
+  .mobileDock,
+  .summarySheet {
+    background: var(--surface);
+    border-color: var(--line-strong);
+  }
+
+  .practiceBar::before,
+  .practiceBar::after,
+  .mobileDock::before {
+    display: none;
+  }
+
+  .drawerBackdrop,
+  .summaryBackdrop {
+    background: rgba(11, 17, 29, 0.72);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .practiceBackBtn,
+  .practiceBar,
+  .mobileDock,
+  .summarySheet,
+  .questionCard {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .practiceBar::before,
+  .practiceBar::after,
+  .mobileDock::before {
+    display: none;
+  }
+
+  .drawerBackdrop,
+  .summaryBackdrop {
+    background: rgba(7, 13, 24, 0.72);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  @media (hover: hover) {
+    .practiceBackBtn:hover,
+    .practiceBarRight .sidePaneToggleBtn:not(.active):hover {
+      background: var(--surface-hover);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+@media (prefers-contrast: more) {
+  .practiceBar,
+  .mobileDock {
+    border-color: var(--glass-border);
+  }
+}
+
+@media print {
+  .practiceBar,
+  .sidePane,
+  .desktopCardNav,
+  .mobileDock,
+  .drawerBackdrop,
+  .summaryBackdrop {
+    display: none;
+  }
+
+  .practiceShell,
+  .practiceWorkspace,
+  .readingPane {
+    height: auto;
+    overflow: visible;
+    display: block;
+  }
+
+  .questionCard {
+    background: var(--print-bg);
+    color: var(--print-ink);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    break-inside: avoid;
+    border: 1px solid var(--print-line);
+  }
+}
+
+.gridFilterSegment {
+  flex-shrink: 0;
+}
+
+.gridFilterSegment button {
+  padding-inline: 6px;
+  font-size: var(--fs-xs);
+}
+
+.gridFilterCount {
+  font-style: normal;
+  font-size: max(11px, 0.8em);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}

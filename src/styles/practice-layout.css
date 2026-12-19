@@ -1,0 +1,354 @@
+/* Practice layout */
+.practiceShell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+
+.practiceBar::before,
+.mobileDock::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: var(--glass-optical-rim);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.practiceBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    180px circle at var(--glass-mx, 50%) var(--glass-my, 20%),
+    var(--glass-glint-color),
+    transparent 70%
+  );
+  opacity: var(--glass-glint, 0);
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.practiceBar {
+  position: sticky;
+  isolation: isolate;
+  top: max(8px, var(--safe-top));
+  z-index: var(--z-sticky);
+  flex-shrink: 0;
+  margin: max(8px, var(--safe-top)) 12px 0;
+  padding-top: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xl);
+  background-color: var(--glass-bar-fill);
+  background-image: var(--glass-optical-sheen);
+  box-shadow: var(--glass-optical-shadow);
+  -webkit-backdrop-filter: var(--glass-filter-strong);
+  backdrop-filter: var(--glass-filter-strong);
+  overflow: hidden;
+}
+
+.practiceBarInner {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'back title actions';
+  align-items: center;
+  gap: 8px 16px;
+  max-width: 1180px;
+  margin: 0 auto;
+  min-height: 64px;
+  padding: 8px max(16px, var(--safe-right)) 8px max(16px, var(--safe-left));
+}
+
+.practiceBackBtn {
+  grid-area: back;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+  color: var(--ink-secondary);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.practiceBarTitle {
+  grid-area: title;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.practiceBarTitle h1 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+
+.practiceBarTitle strong,
+.practiceBarTitle span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.practiceBarTitle span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.practiceBarRight {
+  grid-area: actions;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.practiceBarRight .btn {
+  min-height: var(--control-h);
+}
+
+/* 仅 ≤440px 显示的短标签（与 .hideOnTiny 配对） */
+.showOnTiny {
+  display: none;
+}
+
+.practiceBarRight .iconToolBtn.active,
+.practiceBarRight .sidePaneToggleBtn.active {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.practiceBarRight .sidePaneToggleBtn {
+  position: relative;
+  gap: 6px;
+}
+
+.sidePaneToggleDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--note-dot);
+  flex-shrink: 0;
+}
+
+.practiceProgressLine {
+  height: 4px;
+  background: rgba(78, 96, 123, 0.12);
+}
+
+.practiceProgressLine > i {
+  display: block;
+  height: 100%;
+  border-radius: 0 999px 999px 0;
+  background: var(--progress-grad);
+  box-shadow: 0 0 10px rgba(40, 145, 255, 0.28);
+  transition: width 0.24s var(--ease-out);
+}
+
+.practiceWorkspace {
+  flex: 1;
+  width: 100%;
+  max-width: 780px;
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.practiceShell[data-keyboard-open='true'] .practiceWorkspace {
+  padding-bottom: calc(28px + var(--safe-bottom));
+}
+
+.readingPane {
+  min-width: 0;
+}
+
+.sidePane {
+  display: none;
+}
+
+/* Settled Report Card */
+.settledOverview {
+  position: relative;
+  margin-bottom: 18px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.settledOverview.passed {
+  border-color: var(--correct-border);
+  background: linear-gradient(180deg, var(--correct-bg) 0%, var(--surface) 62%);
+}
+
+.settledOverview.needsWork {
+  border-color: var(--omission-border);
+  background: linear-gradient(180deg, var(--omission-bg) 0%, var(--surface) 62%);
+}
+
+.settledMobileHead,
+.settledCompactSummary,
+.settledCollapseToggle {
+  display: none;
+}
+
+.settledTopRow {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.settledRingWrap {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.progressRingSvg {
+  grid-area: 1 / 1;
+  width: 92px;
+  height: 92px;
+  overflow: visible;
+  fill: none;
+}
+
+.progressRingBg {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 8;
+}
+
+.settledRingFill {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 46px 46px;
+  transition: stroke-dashoffset 0.55s ease;
+}
+
+.progressRingCenter {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
+}
+
+.progressRingCenter strong {
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+
+.progressRingCenter span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.settledRingFill.pass {
+  stroke: var(--correct);
+}
+
+.settledRingFill.warn {
+  stroke: var(--omission);
+}
+
+.settledSummaryMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.passStatusHeadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-md);
+  font-weight: 700;
+}
+
+.passStatusHeadline.pass {
+  color: var(--correct);
+}
+
+.passStatusHeadline.warn {
+  color: var(--omission);
+}
+
+.settledScoreLine {
+  margin: 5px 0 10px;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settledScoreLine strong {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.settledScoreLine span {
+  font-size: var(--fs-md);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.settledMiniStats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settledActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}

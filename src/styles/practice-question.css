@@ -1,0 +1,768 @@
+/* Question and answer choices */
+.questionCard {
+  scroll-margin-top: calc(84px + var(--safe-top));
+  padding: clamp(18px, 3vw, 36px);
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.qMetaRow {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.qMetaPrimaryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.qMetaSecondaryRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.qMetaQuietSummary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.qMetaQuietSummary .qMetaType {
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.qSourceLabel {
+  overflow-wrap: anywhere;
+}
+
+.qMetaRow .qMetaWrong {
+  color: var(--wrong);
+}
+
+.qOrdinalBadge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qOrdinalBadge b {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  color: var(--brand);
+}
+
+.qOrdinalBadge small {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--dim);
+}
+
+/* Options */
+.optionsList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.optBtn {
+  width: 100%;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 58px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft-subtle);
+  color: var(--ink);
+  box-shadow: var(--shadow-xs);
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    box-shadow 0.16s,
+    transform 0.12s;
+}
+
+.optBtn:disabled {
+  opacity: 1;
+}
+
+.optLetter {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  transition:
+    background 0.16s,
+    color 0.16s,
+    border-color 0.16s;
+}
+
+.optRow {
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.optRow .optBtn {
+  flex: 1;
+}
+
+.optZoomBtn {
+  flex-shrink: 0;
+  align-self: center;
+  min-height: 44px;
+}
+
+.optContent {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.optText {
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: calc(var(--fs-lg) * var(--reading-scale, 1));
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.optEndMark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.optEndMark.correct {
+  color: var(--correct);
+  animation: optMarkPop 0.2s var(--ease-spring);
+}
+
+.optEndMark.wrong {
+  color: var(--wrong);
+}
+
+.optMissedPill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--correct-bg);
+  color: var(--correct);
+  border: 1px solid var(--correct-border);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.optExcludedPill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wrong-bg);
+  color: var(--wrong);
+  border: 1px solid var(--wrong-border);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.optBtn.selected {
+  border-color: var(--selected-border);
+  background: var(--selected-bg);
+  box-shadow:
+    inset 3px 0 0 var(--selected-border),
+    0 8px 20px -20px rgba(0, 122, 255, 0.38);
+}
+
+.optBtn.selected .optLetter {
+  border-color: transparent;
+  background: var(--brand-grad);
+  color: var(--solid-ink);
+}
+
+.optBtn.excluded {
+  border-color: var(--line);
+  background: var(--surface-soft);
+}
+
+.optBtn.excluded .optText {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  color: var(--muted);
+}
+
+.optBtn.excluded .optLetter {
+  border-color: var(--line-strong);
+  background: var(--surface-soft-subtle);
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.optBtn.correctChoice {
+  border-color: var(--correct-border);
+  background: var(--correct-bg);
+}
+
+.optBtn.correctChoice .optLetter {
+  border-color: var(--correct-solid);
+  background: var(--correct-solid);
+  color: var(--solid-ink);
+  animation: optLetterPop 0.2s var(--ease-spring);
+}
+
+.optBtn.wrongChoice {
+  border-color: var(--wrong-border);
+  background: var(--wrong-bg);
+  animation: optWrongShake 0.22s var(--ease-out);
+}
+
+@keyframes optLetterPop {
+  0% {
+    transform: scale(0.86);
+  }
+  58% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes optMarkPop {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes optWrongShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  58% {
+    transform: translateX(3px);
+  }
+  82% {
+    transform: translateX(-1.5px);
+  }
+}
+
+.questionCardSlide.next {
+  animation: questionSlideNext 0.15s var(--ease-out);
+}
+
+.questionCardSlide.prev {
+  animation: questionSlidePrev 0.15s var(--ease-out);
+}
+
+@keyframes questionSlideNext {
+  from {
+    transform: translateX(12px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes questionSlidePrev {
+  from {
+    transform: translateX(-12px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.optBtn.wrongChoice .optLetter {
+  border-color: var(--wrong-solid);
+  background: var(--wrong-solid);
+  color: var(--solid-ink);
+}
+
+.optBtn.missedCorrect {
+  border: 1px dashed var(--correct);
+  background: var(--correct-bg);
+}
+
+.optBtn.missedCorrect .optLetter {
+  background: var(--surface);
+  color: var(--correct);
+  border: 1.5px dashed var(--correct);
+}
+
+.studyCheckWrap {
+  margin-top: 18px;
+}
+
+.studyCheckWrap .btn.primary {
+  min-height: 52px;
+}
+
+.optOrigTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.origAnsHint {
+  margin-left: 5px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.studyAutoAdvanceBar {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.resultBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.autoAdvanceNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--correct-border);
+  color: var(--correct);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.desktopCardNav {
+  display: none;
+}
+
+/* Explanation & KP Panel */
+.resultPanel {
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  animation: panelReveal 0.2s var(--ease-out);
+}
+
+@keyframes panelReveal {
+  from {
+    opacity: 0.25;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.resultBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-soft);
+}
+
+.resultBanner.correct {
+  background: var(--correct-bg);
+  border-bottom-color: var(--correct-border);
+}
+
+.resultBanner.omission {
+  background: var(--omission-bg);
+  border-bottom-color: var(--omission-border);
+}
+
+.resultBanner.wrong {
+  background: var(--wrong-bg);
+  border-bottom-color: var(--wrong-border);
+}
+
+.resultVerdict {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.resultVerdictIcon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.resultBanner.correct .resultVerdictIcon,
+.resultBanner.correct .resultVerdict strong {
+  color: var(--correct);
+}
+
+.resultBanner.omission .resultVerdictIcon,
+.resultBanner.omission .resultVerdict strong {
+  color: var(--omission);
+}
+
+.resultBanner.wrong .resultVerdictIcon,
+.resultBanner.wrong .resultVerdict strong {
+  color: var(--wrong);
+}
+
+.resultVerdict strong {
+  display: block;
+  font-family: var(--font-serif);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.answerCompareRow {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.ansPill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 7px;
+  border-radius: var(--radius-xs);
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.ansPill.correct {
+  color: var(--correct);
+}
+
+.ansPill.wrong {
+  color: var(--wrong);
+}
+
+.ansPill.omission {
+  color: var(--omission);
+}
+
+.explanationBody {
+  min-width: 0;
+  padding: 18px 20px;
+}
+
+.explanationHeading {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--brand);
+  letter-spacing: 0.1em;
+  margin-bottom: 9px;
+}
+
+.kpChipsBlock {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+/* Reasoning / Note Editor */
+.mobileNoteSection {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.noteHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.noteHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.noteCollapseBtn {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--surface-soft-subtle);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.noteHeader label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.noteStatus {
+  font-size: var(--fs-xs);
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.prevNoteHint {
+  margin-top: 9px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--omission-bg);
+  border: 1px solid var(--omission-border);
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prevNoteHint button {
+  min-height: 32px;
+  color: var(--brand);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Immutable submitted note and post-settlement mistake annotation */
+.originalNoteReadonly {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.originalNoteReadonly > span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--dim);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.originalNoteReadonly > p {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--fs-md);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mistakeAnnotationPanel {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+
+.mistakeAnnotationHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.mistakeAnnotationHead > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 3px;
+}
+
+.mistakeAnnotationHead strong {
+  color: var(--ink);
+  font-size: var(--fs-sm);
+}
+
+.mistakeAnnotationHead span,
+.mistakeAnnotationFoot span {
+  color: var(--dim);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.mistakeAnnotationSaved {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+}
+
+.mistakeReasonGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.mistakeReasonBtn {
+  min-height: 40px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  transition:
+    border-color 0.16s,
+    background 0.16s,
+    color 0.16s;
+}
+
+.mistakeReasonBtn.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.mistakeAnnotationNoteLabel {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.mistakeAnnotationTextarea {
+  display: block;
+  width: 100%;
+  min-height: 74px;
+  padding: 11px 12px;
+  border: 1.5px solid var(--input-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.mistakeAnnotationTextarea:focus {
+  border-color: var(--brand);
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.mistakeAnnotationFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+}
+
+.mistakeAnnotationActions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 7px;
+}
+
+.mistakeAnnotationFoot button {
+  flex-shrink: 0;
+}
+
+@media (max-width: 440px) {
+  .mistakeAnnotationHead,
+  .mistakeAnnotationFoot {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .mistakeReasonBtn,
+  .mistakeAnnotationFoot button {
+    min-height: 44px;
+  }
+}

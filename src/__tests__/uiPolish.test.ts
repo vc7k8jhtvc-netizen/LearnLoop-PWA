@@ -3,10 +3,12 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeHeroTelemetry } from '../components/home/LearningHeroCard'
 import { computeQuestionGridCounts } from '../components/practice/QuestionGridPanel'
+import { readCssBundle } from './helpers/readCssBundle'
 
 const ROOT = path.resolve(__dirname, '../..')
 const STYLES_DIR = path.join(ROOT, 'src/styles')
-const read = (rel: string) => fsSync.readFileSync(path.join(ROOT, rel), 'utf8')
+const read = (rel: string) =>
+  rel.endsWith('.css') ? readCssBundle(rel) : fsSync.readFileSync(path.join(ROOT, rel), 'utf8')
 
 function cssRule(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -736,11 +738,21 @@ describe('UI polish and CSS integrity guards', () => {
     expect(historyCss.slice(historyCss.lastIndexOf('@media print'))).not.toContain('!important')
 
     // Self-contained modal styles & semantic empty-state landmark
-    expect(aiModalTsx).toContain("import '../../styles/practice-case.css'")
+    expect(aiModalTsx).toContain("import '../../styles/practice-ai.css'")
+    expect(aiModalTsx).not.toContain("import '../../styles/practice-case.css'")
+    expect(read('src/components/practice/AiGradeImportModal.tsx')).toContain("import '../../styles/practice-ai.css'")
     expect(practiceViewTsx).toContain('const handleNoteChange = useCallback')
     expect(practiceViewTsx.slice(practiceViewTsx.indexOf('const practiceNoteContextValue'))).not.toContain(
       'react-hooks/exhaustive-deps',
     )
     expect(practiceViewTsx).toMatch(/return \(\s*<main className="pageWrap">/)
+  })
+
+  it('keeps every stylesheet module within the 1,050-line maintainability ceiling', () => {
+    const files = fsSync.readdirSync(STYLES_DIR).filter((f) => f.endsWith('.css'))
+    for (const file of files) {
+      const lineCount = fsSync.readFileSync(path.join(STYLES_DIR, file), 'utf8').split(/\r?\n/).length
+      expect(lineCount, `${file} exceeds 1,050 lines (${lineCount})`).toBeLessThanOrEqual(1050)
+    }
   })
 })

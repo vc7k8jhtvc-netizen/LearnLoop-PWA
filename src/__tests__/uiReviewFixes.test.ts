@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { readCssBundle } from './helpers/readCssBundle'
 
-const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8').replace(/\r\n/g, '\n')
+const read = (path: string) =>
+  path.endsWith('.css')
+    ? readCssBundle(path)
+    : readFileSync(resolve(process.cwd(), path), 'utf8').replace(/\r\n/g, '\n')
 
 function rule(css: string, selector: string): string {
   for (const prefix of ['\n', '\n  ']) {

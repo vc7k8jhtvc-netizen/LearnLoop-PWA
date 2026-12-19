@@ -6,6 +6,12 @@
 
 ## 迭代记录
 
+### 2026-12-18 17:14（UTC+8） · DeepSeek 思考深度与模型温度设置
+
+- **默认与持久化**：确认 AI 默认渠道为 DeepSeek；[aiConfig.ts](../src/lib/aiConfig.ts) 新增思考深度（关闭 / 低 / 高 / 最高）与模型温度（0–2，默认 0.3）配置，旧 IndexedDB 配置读取时自动补齐默认值并校验范围。
+- **请求与界面**：[aiClient.ts](../src/lib/aiClient.ts) 按 DeepSeek 档位发送 `reasoning_effort`，思考模式自动省略无效温度、关闭思考时发送用户温度，并提高高/最高档输出预算与超时；[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 提供档位下拉与温度滑杆，讲解、错因归纳与自动批改统一读取配置。
+- **验证**：补充配置校验/迁移、请求体档位与温度规则、连接测试非思考模式及 UI 守护用例；`npm test`（47 文件 / 535 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
+
 ### 2026-12-18 16:38（UTC+8） · 修复 AI 渠道 Key 串用与 DeepSeek 批量批改截断
 
 - **渠道凭证隔离**：切换模型渠道时立即清空编辑态 API Key，要求填写对应渠道的 Key 后才能测试或保存，避免将旧渠道 Key 发往新渠道。

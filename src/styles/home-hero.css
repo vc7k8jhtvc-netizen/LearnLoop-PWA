@@ -1,0 +1,868 @@
+.homePageHeader {
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+
+.subjectSegment {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--subject-cols, 3), minmax(0, 1fr));
+  gap: 4px;
+  width: min(100%, 468px);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.subjectSegment::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  z-index: 0;
+  width: calc((100% - 10px - (var(--subject-cols, 3) - 1) * 4px) / var(--subject-cols, 3));
+  border-radius: var(--radius-lg);
+  background: var(--selected-bg);
+  box-shadow: inset 0 0 0 1px var(--brand-border);
+  transform: translateX(calc(var(--subject-active, 0) * (100% + 4px)));
+  transition: transform 0.44s var(--ease-spring);
+  pointer-events: none;
+}
+
+.subjectSegBtn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  text-align: center;
+  transition: transform 0.18s var(--ease-spring);
+}
+
+.subjectSegBtn:active {
+  transform: scale(0.97);
+}
+
+.subjectSegBtn.active {
+  border-color: transparent;
+  background: transparent;
+}
+
+.subjectSegTitle {
+  color: var(--ink-secondary);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subjectSegBtn.active .subjectSegTitle {
+  color: var(--brand);
+}
+
+.subjectSegMeta {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.examCountdown {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 11px 16px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(135deg, var(--brand-soft) 0%, transparent 72%), var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.examCountdownIcon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.examCountdownCopy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.examCountdownTitle {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.examCountdownDate {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.examCountdownReadout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.examCountdownValueLabel {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.examCountdownValue {
+  color: var(--brand);
+  font-size: clamp(1.45rem, 2.4vw, 1.8rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.examCountdownValue small {
+  margin-left: 3px;
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.examCountdown[data-phase='today'] {
+  border-color: var(--seal-underline);
+}
+
+.examCountdown[data-phase='today'] .examCountdownIcon,
+.examCountdown[data-phase='today'] .examCountdownValue {
+  color: var(--seal);
+}
+
+.learningHeroCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+/* 移动端非「跟随讲义」页签的折叠进度条，桌面端不显示 */
+.heroCompactStrip {
+  display: none;
+}
+
+.heroFocus {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(16px, 2.4vw, 24px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-hero);
+  background: var(--hero-gradient);
+  color: var(--solid-ink);
+  box-shadow:
+    0 18px 40px -24px rgba(15, 30, 56, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* Static layered specular glow (no infinite GPU blur animation) */
+.heroFocus::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -20% -10%;
+  background:
+    radial-gradient(circle at 74% 18%, var(--hero-glow-a), transparent 40%),
+    radial-gradient(circle at 22% 88%, var(--hero-glow-b), transparent 44%);
+  pointer-events: none;
+}
+
+.heroFocus::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.06), transparent 42%),
+    radial-gradient(65% 100% at 8% 0%, rgba(255, 255, 255, 0.06), transparent 50%);
+  pointer-events: none;
+}
+
+.heroFocus > * {
+  position: relative;
+  z-index: 1;
+}
+
+.heroFocusCopy {
+  min-width: 0;
+}
+
+.heroFocusEyebrow {
+  margin-bottom: 8px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.heroFocusHeadline {
+  margin: 0;
+  text-wrap: balance;
+  line-break: strict;
+  color: var(--solid-ink);
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 14px rgba(6, 20, 62, 0.24);
+}
+
+.heroFocusSub {
+  margin: 8px 0 0;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: var(--fs-md);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroDraftBox {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-md);
+  background: rgba(6, 20, 56, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.heroDraftMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.95);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroDraftTrack {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.heroDraftFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--solid-ink);
+  transition: width 0.3s var(--ease-out);
+}
+
+.heroRingCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.heroCoverage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: clamp(98px, 17vw, 124px);
+  height: clamp(98px, 17vw, 124px);
+  gap: 2px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: var(--fs-xs);
+  line-height: 1.15;
+}
+
+.heroDualRingSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  overflow: visible;
+}
+
+.heroRingTick {
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.heroCoverageTrack {
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 7.5;
+}
+
+.heroCoverageGlow {
+  stroke: rgba(186, 248, 255, 0.3);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+
+.heroCoverage .heroCoverageFill {
+  stroke: rgba(255, 255, 255, 0.98);
+  stroke-width: 7.5;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.36s var(--ease-out);
+}
+
+.heroCoverageTip {
+  fill: var(--hero-ring-fill);
+  stroke: var(--solid-ink);
+  stroke-width: 2;
+}
+
+.heroAccuracyTrack {
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 6;
+}
+
+.heroAccuracyGlow {
+  stroke-width: 10;
+  stroke-linecap: round;
+  opacity: 0.3;
+}
+
+.heroAccuracyGlow.pass {
+  stroke: var(--hero-ring-pass);
+}
+
+.heroAccuracyGlow.warn {
+  stroke: var(--hero-ring-warn);
+}
+
+.heroAccuracyFill {
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.36s var(--ease-out);
+}
+
+.heroAccuracyFill.pass {
+  stroke: var(--hero-ring-pass);
+}
+
+.heroAccuracyFill.warn {
+  stroke: var(--hero-ring-warn);
+}
+
+.heroAccuracyTip {
+  fill: var(--hero-ring-fill);
+  stroke-width: 1.8;
+}
+
+.heroAccuracyTip.pass {
+  stroke: var(--hero-ring-pass);
+}
+
+.heroAccuracyTip.warn {
+  stroke: var(--hero-ring-warn);
+}
+
+.heroCoverage strong {
+  position: relative;
+  z-index: 1;
+  color: var(--solid-ink);
+  font-size: clamp(1.25rem, 3.6vw, 1.65rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.heroCoverage span {
+  position: relative;
+  z-index: 1;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: var(--fs-xs);
+}
+
+.heroRingPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(6, 20, 56, 0.24);
+  color: rgba(255, 255, 255, 0.95);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroRingDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.heroRingDot.coverage {
+  background: var(--solid-ink);
+}
+
+.heroRingDot.pass {
+  background: var(--hero-ring-pass);
+}
+
+.heroRingDot.warn {
+  background: var(--hero-ring-warn);
+}
+
+.heroRingDot.muted {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.heroPracticeActions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.heroAdaptiveHint {
+  flex-basis: 100%;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.heroFocus .btn {
+  white-space: normal;
+  text-align: center;
+}
+
+.heroFocus .btn.primary {
+  border-color: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--hero-btn-ink);
+  box-shadow:
+    0 10px 24px -14px rgba(4, 24, 72, 0.56),
+    inset 0 1px 0 var(--solid-ink);
+}
+
+.heroFocus .btn.soft {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(6, 20, 56, 0.28);
+  color: var(--solid-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.heroFocus .btn.ghost {
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(6, 20, 56, 0.2);
+  color: var(--solid-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* 破坏性操作降级为文字链接，避免与「仿真模考」同权重并列 */
+.heroFocus .btn.ghost.heroAbandonBtn {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: 8px;
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.heroFocus :focus-visible {
+  outline-color: var(--solid-ink);
+  outline-offset: 3px;
+}
+
+.heroOverview {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--surface-card-border);
+  border-radius: var(--radius-hero);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.heroOverviewBody {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.heroOverviewToggle {
+  display: none;
+}
+
+.heroOverviewToggleLabel,
+.heroOverviewToggleSummary {
+  min-width: 0;
+}
+
+.heroOverviewToggleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  color: var(--ink-secondary);
+  font-weight: 700;
+}
+
+.heroOverviewToggleSummary {
+  flex: 1;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.heroOverviewChevron {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform var(--duration-quick);
+}
+
+.heroOverviewToggle.open .heroOverviewChevron {
+  transform: rotate(180deg);
+}
+.heroMetricsGrid {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 14px;
+}
+
+.heroStatBox {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  gap: 7px;
+  min-height: 54px;
+  padding: 10px 0;
+  text-align: left;
+}
+
+.heroStatBox + .heroStatBox {
+  border-top: 0;
+}
+
+.heroStatBox + .heroStatBox::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.heroStatBox.clickable {
+  width: calc(100% + 12px);
+  margin: 2px -6px;
+  padding: 10px 6px;
+  border-radius: var(--radius-md);
+  transition: background var(--duration-quick);
+}
+
+.heroStatTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heroStatMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.heroStatReadout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.heroStatIcon {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.heroStatBox.correct .heroStatIcon {
+  background: var(--correct-bg);
+  color: var(--correct);
+}
+
+.heroStatBox.wrong .heroStatIcon {
+  background: var(--wrong-bg);
+  color: var(--wrong);
+}
+
+.heroStatBox.wrong .heroStatIcon.cleared {
+  background: var(--correct-bg);
+  color: var(--correct);
+}
+
+.heroStatLabel {
+  color: var(--ink-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.heroStatValue {
+  color: var(--ink);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroStatValue small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.heroStatBox.correct .heroStatValue {
+  color: var(--correct);
+}
+
+.heroStatBox.wrong .heroStatValue {
+  color: var(--wrong);
+}
+
+.heroStatBox.wrong .heroStatValue.cleared {
+  color: var(--correct);
+}
+
+.heroStatBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.heroStatBadge.brand {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.heroStatBadge.pass {
+  background: var(--correct-bg);
+  color: var(--correct);
+}
+
+.heroStatBadge.warn {
+  background: var(--omission-bg);
+  color: var(--omission);
+}
+
+.heroStatBadge.wrong {
+  background: var(--wrong-bg);
+  color: var(--wrong);
+}
+
+.heroStatArrow {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.heroMeterTrack {
+  position: relative;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.heroMeterStack {
+  display: flex;
+  gap: 1.5px;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.heroMeterFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.32s var(--ease-out);
+}
+
+.heroMeterFill.correct,
+.heroMeterFill.pass {
+  background: var(--correct);
+}
+
+.heroMeterFill.warn {
+  background: var(--omission);
+}
+
+.heroMeterFill.wrong {
+  background: var(--wrong);
+}
+
+.heroMeterPassTick {
+  position: absolute;
+  left: 60%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ink-secondary);
+  opacity: 0.72;
+}
+
+.heroMeterPassTick.passed {
+  background: var(--correct);
+  opacity: 1;
+}
+
+.heroPrefsTrigger {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
+  color: var(--ink-secondary);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  transition: background var(--duration-quick);
+}
+
+.heroPrefsTrigger.open {
+  background: var(--surface-soft);
+}
+
+.heroPrefsSummary {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  text-align: right;
+}
+
+.heroPrefsChevron {
+  flex-shrink: 0;
+  transition: transform var(--duration-quick);
+}
+
+.heroPrefsTrigger.open .heroPrefsChevron {
+  transform: rotate(180deg);
+}
+
+.heroPrefsPanel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft-subtle);
+  box-shadow: var(--shadow-xs);
+}
+
+.heroPrefsPanel[hidden] {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .homePageHeader {
+    margin-bottom: 24px;
+  }
+
+  .learningHeroCard {
+    grid-template-columns: minmax(0, 2.05fr) minmax(260px, 1fr);
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+
+  .heroFocus {
+    min-height: 216px;
+  }
+}

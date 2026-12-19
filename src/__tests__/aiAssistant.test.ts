@@ -1478,7 +1478,7 @@ describe('AI Markdown rendering', () => {
     expect(conversation).toContain('MarkdownContent')
     expect(conversation).toContain('className="aiAssistantResultText"')
     expect(modal).not.toContain('dangerouslySetInnerHTML')
-    const css = read('src/styles/practice-case.css')
+    const css = read('src/styles/practice-ai.css')
     expect(css).toContain('.aiAssistantResultText h2')
     expect(css).toContain('.aiAssistantResultText ul')
     expect(css).toContain('.aiAssistantUserMessage')

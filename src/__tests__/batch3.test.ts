@@ -2,9 +2,11 @@ import fsSync from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { formatBeijingShortDate } from '../components/history/HistoryDiagnosticsPanel'
+import { readCssBundle } from './helpers/readCssBundle'
 
 const ROOT = path.resolve(__dirname, '../..')
-const read = (rel: string) => fsSync.readFileSync(path.join(ROOT, rel), 'utf8')
+const read = (rel: string) =>
+  rel.endsWith('.css') ? readCssBundle(rel) : fsSync.readFileSync(path.join(ROOT, rel), 'utf8')
 
 describe('Issue #15 Batch 3 accessibility and engineering guards', () => {
   it('formats chart dates in UTC+8 and applies extra top padding to labels', () => {

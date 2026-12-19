@@ -13,7 +13,7 @@ import { AI_DEEPSEEK_GRADING_SYSTEM_PROMPT, AI_GRADING_SYSTEM_PROMPT } from '../
 import { copyTextToClipboard } from '../../lib/clipboard'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
-import '../../styles/practice-case.css'
+import '../../styles/practice-ai.css'
 
 interface AiGradeImportModalProps {
   open: boolean

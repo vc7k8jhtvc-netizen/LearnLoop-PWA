@@ -16,7 +16,7 @@
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问在有限近期窗口内回传 `server_tool_calls`，所有请求受统一截断、输入与请求体裁剪预算约束，其他渠道与自动批改不启用搜索 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 56 个测试文件、590 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 56 个测试文件、591 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-19 15:23（UTC+8） · 模块化拆分大型 CSS 文件并独立懒加载 AI 弹窗样式
+
+- **独立拆包**：将 [practice-case.css](../src/styles/practice-case.css) 中的 AI 讲解与判分回填弹窗样式拆出为独立懒加载模块 [practice-ai.css](../src/styles/practice-ai.css)（`8.37 kB` / gzip `2.13 kB`），由 [AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 与 [AiGradeImportModal.tsx](../src/components/practice/AiGradeImportModal.tsx) 按需引入，[practice-case.css](../src/styles/practice-case.css) 产物由 `24.32 kB` 降至 `16.13 kB`。
+- **无损模块化**：将 [practice.css](../src/styles/practice.css)（2,516 行）、[home.css](../src/styles/home.css)（1,706 行）与 [base.css](../src/styles/base.css)（1,333 行）分别按原级联顺序拆分为 `@import` 入口与功能子模块（`practice-layout/question/overlays/responsive.css`、`home-hero/kp.css`、`base-shell/controls.css`），保持零 `@layer` 且首屏与练习页构建产物哈希字节级一致；全仓所有样式文件均控制在 `1,050` 行以内。
+- **测试适配与守卫**：新增 [readCssBundle.ts](../src/__tests__/helpers/readCssBundle.ts) 递归展开 `@import` 保持全部样式静态断言完整生效，在 [uiPolish.test.ts](../src/__tests__/uiPolish.test.ts) 新增单文件 `1,050` 行上限与 `practice-ai.css` 隔离守卫，并将 2026-12-18 旧记录滚动归档至 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)；`npm run format:check`、`npm run lint`、`npm test`（56 文件 / 591 用例）与 `npm run build` 全部通过。
 
 ### 2026-12-19 15:05（UTC+8） · 全量审计加固：AI 校验、存储串行队列与 SW 缓存上限
 
@@ -120,9 +126,3 @@
 
 - **多轮追问**：[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 按「本题讲解 / 错因归纳」分别保留对话，展示用户追问与 AI 回复，支持 Enter 发送、Shift+Enter 换行、2,000 字上限、失败重试与重新生成；[aiPrompts.ts](../src/lib/aiPrompts.ts) 将原始题目上下文、初始讲解和全部历史追问完整传入模型。
 - **文档清理与验证**：删除开发日志尾部不再维护的边界与待办清单并按 15 条上限滚动归档；新增多轮消息构建与组件交互回归，`npm test`（47 文件 / 537 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
-
-### 2026-12-18 17:14（UTC+8） · DeepSeek 思考深度与模型温度设置
-
-- **默认与持久化**：确认 AI 默认渠道为 DeepSeek；[aiConfig.ts](../src/lib/aiConfig.ts) 新增思考深度（关闭 / 低 / 高 / 最高）与模型温度（0–2，默认 0.3）配置，旧 IndexedDB 配置读取时自动补齐默认值并校验范围。
-- **请求与界面**：[aiClient.ts](../src/lib/aiClient.ts) 按 DeepSeek 档位发送 `reasoning_effort`，思考模式自动省略无效温度、关闭思考时发送用户温度，并提高高/最高档输出预算与超时；[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 提供档位下拉与温度滑杆，讲解、错因归纳与自动批改统一读取配置。
-- **验证**：补充配置校验/迁移、请求体档位与温度规则、连接测试非思考模式及 UI 守护用例；`npm test`（47 文件 / 535 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
