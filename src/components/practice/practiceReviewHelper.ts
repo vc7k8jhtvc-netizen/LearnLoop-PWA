@@ -2,6 +2,7 @@ import { buildReviewPrompt, buildSettledReviewEntry, PROMPT_PRESETS, type Review
 import { AI_DEEPSEEK_GRADING_USER_TEMPLATE } from '../../lib/aiPrompts'
 import { getQuestionMaxScore, scoreQuestion, scoreSubjectiveQuestion } from '../../lib/scoring'
 import type { DisplayedOption } from '../../lib/shuffle'
+import { selectPracticeAiGradingQuestions } from './practiceAiScope'
 import type {
   CanonicalQuestionStat,
   CaseMaterial,
@@ -103,13 +104,18 @@ export function collectPracticeReviewEntries({
     scopeLabel = `第 ${currentIndex + 1} 题单题复盘`
   } else if (scope === 'subjective_grading') {
     if (settledRun) {
-      const pendingFirst = settledRun.items
+      const targetIds = new Set(
+        selectPracticeAiGradingQuestions({
+          isSettled,
+          questions: questions ?? Array.from(qById.values()),
+          settledRun,
+        }).map((question) => question.id),
+      )
+      const chosen = settledRun.items
         .map((item, idx) => ({ item, idx, q: qById.get(item.questionId) }))
         .filter((x): x is { item: SettledItem; idx: number; q: Question } =>
-          Boolean(x.q && x.q.type === 'short_answer'),
+          Boolean(x.q && x.q.type === 'short_answer' && targetIds.has(x.item.questionId)),
         )
-      const pendingOnly = pendingFirst.filter((x) => x.item.gradingStatus === 'pending')
-      const chosen = pendingOnly.length > 0 ? pendingOnly : pendingFirst
       entries = chosen.map(({ item, idx, q }) =>
         buildSettledReviewEntry({
           index: idx,
@@ -119,7 +125,8 @@ export function collectPracticeReviewEntries({
           historyStat: stats.get(q.canonicalId),
         }),
       )
-      scopeLabel = pendingOnly.length > 0 ? '待自评主观题（JSON判分）' : '本轮全部主观题（JSON判分）'
+      const hasPendingTarget = chosen.some(({ item }) => item.gradingStatus === 'pending')
+      scopeLabel = hasPendingTarget ? '待自评主观题（JSON判分）' : '本轮全部主观题（JSON判分）'
     } else if (questions && activeDrafts) {
       entries = questions
         .map((q, idx): ReviewEntry | null => {

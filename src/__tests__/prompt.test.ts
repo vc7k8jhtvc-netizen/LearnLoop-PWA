@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { collectPracticeReviewEntries } from '../components/practice/practiceReviewHelper'
+import { AI_GRADING_PROMPT_BUDGET_CHARS } from '../lib/aiBudget'
 import { PROMPT_PRESETS, buildReviewPrompt, buildSettledReviewEntry } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem, SettledRun } from '../types'
@@ -447,5 +448,64 @@ describe('buildReviewPrompt', () => {
 
     expect(prompt.match(/吸水管应采用自灌式吸水。/g)).toHaveLength(1)
     expect(prompt).toContain('消水规 5.1.12 条')
+  })
+
+  it('bounds large multi-question grading prompts while retaining every receipt binding', () => {
+    const material = {
+      id: 'case-bound',
+      year: '2026',
+      caseNo: 1,
+      kind: 'subjective' as const,
+      title: '大型案例',
+      content: '背'.repeat(20_000),
+    }
+    const entries = Array.from({ length: 18 }, (_, index) => {
+      const id = 920_000 + index
+      const question: Question = {
+        id,
+        canonicalId: id,
+        sourceKey: `fire-case|2026|bound-${index}`,
+        year: '2026',
+        questionNo: index + 1,
+        sourceLabel: `2026年真题 案例第${index + 1}问`,
+        type: 'short_answer',
+        caseId: material.id,
+        stem: '简述消防设施设置要求。',
+        options: [],
+        correctOptionIds: [],
+        referenceAnswer: '按要求设置。',
+        maxScore: 4,
+        rubric: [{ id: 'r1', text: '设置要求', score: 4 }],
+        explanation: '依据相关规范。',
+        kpIds: [],
+      }
+      return {
+        index,
+        question,
+        selected: [],
+        outcome: 'wrong' as const,
+        earnedScore: 0,
+        maxScore: 4,
+        gradingStatus: 'pending' as const,
+        textAnswer: `作答${index}-${'答'.repeat(50_000)}`,
+        note: '笔'.repeat(12_000),
+        reviewNote: '复'.repeat(12_000),
+      }
+    })
+    const prompt = buildReviewPrompt({
+      subjectName: '消防安全案例分析',
+      runTitle: '2026年真题',
+      entries,
+      kpById: new Map(),
+      caseMaterials: [material],
+      gradingRunId: 'run-bounded',
+    })
+    expect(prompt.length).toBeLessThanOrEqual(AI_GRADING_PROMPT_BUDGET_CHARS)
+    expect(prompt).toContain('作答0-')
+    expect(prompt).toContain('作答17-')
+    expect(prompt.match(/判分回执绑定/g)).toHaveLength(18)
+    expect(prompt).toContain('run-bounded')
+    expect(prompt).not.toContain('背'.repeat(5_001))
+    expect(prompt).not.toContain(`作答0-${'答'.repeat(2_000)}`)
   })
 })

@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-18）
+## 当前基线（截至 2026-12-19）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -13,17 +13,17 @@
 | 分支结构 | `main`（前端源码 + 静态题库 + 自动部署）；`sync`（已重建干净孤儿分支 `0e9fc83`，仅存客户端加密后的 `progress.json`，写同步不触发 Pages 重建） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
-| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问原样回传 `server_tool_calls`，其他渠道与自动批改不启用搜索 |
+| AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问在有限近期窗口内回传 `server_tool_calls`，所有请求受统一截断、输入与请求体裁剪预算约束，其他渠道与自动批改不启用搜索 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 53 个测试文件、572 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 54 个测试文件、580 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
 
 ## 关键架构决策（后续改动请保持一致）
 
-1. **纯静态离线优先与单通道 AI 直连**：不引入独立后端服务或数据库，所有刷题、草稿、主观自评与笔记均在本地浏览器完成；AI 仅采用可选「BYOK 站内直连」（设置页配置 OpenAI 兼容渠道，调用单题讲解/错因归纳/多轮追问/主观题自动批改，用户主动触发才发送当前题目、笔记与所需对话上下文），其中 DeepSeek 的讲解、错因归纳与多轮追问向服务端声明 `deepseek_web_search`（不强制检索，由模型自主决定是否搜索；引用来源默认不展示，可在设置中开启，开启后只展示经 http(s) 校验的链接，追问原样回传 `server_tool_calls`），其他渠道与自动批改不启用搜索；不再提供 AI 复盘复制文本入口；案例主观题仍支持判分 JSON 离线回填（[aiGradeImport.ts](../src/lib/aiGradeImport.ts)），回执必须绑定本轮 `runId` 与每题 `answerDigest`，拒绝旧轮次或改作答后的旧回执。
+1. **纯静态离线优先与单通道 AI 直连**：不引入独立后端服务或数据库，所有刷题、草稿、主观自评与笔记均在本地浏览器完成；AI 仅采用可选「BYOK 站内直连」（设置页配置 OpenAI 兼容渠道，调用单题讲解/错因归纳/多轮追问/主观题自动批改，用户主动触发才发送当前题目、笔记与所需对话上下文），其中 DeepSeek 的讲解、错因归纳与多轮追问向服务端声明 `deepseek_web_search`（不强制检索，由模型自主决定是否搜索；引用来源默认不展示，可在设置中开启，开启后只展示经 http(s) 校验的链接，追问在有限近期窗口内回传 `server_tool_calls`），其他渠道与自动批改不启用搜索；不再提供 AI 复盘复制文本入口；案例主观题仍支持判分 JSON 离线回填（[aiGradeImport.ts](../src/lib/aiGradeImport.ts)），回执必须绑定本轮 `runId` 与每题 `answerDigest`，拒绝旧轮次或改作答后的旧回执；所有 AI 响应只要 `finish_reason` 为 `length`（即使正文非空）即视为失败，客户端统一约束输入/请求体、追问历史与工具状态体积，结算轮次存在待评题时自动批改、解析预览与回填统一限定为待评主观题。
 2. **数据预扁平化、LF 归一化、按科优先加载与独立讲义包懒加载**：题库（`public/data/*.json`）与配套 2026 讲义包（`*_lectures.json`）均由 `manifest.json` 索引并以 [.gitattributes](../.gitattributes) 强制 LF 行尾；[sync-manifest.mjs](../scripts/sync-manifest.mjs) 与 [packLoader.ts](../src/lib/packLoader.ts) 联合执行 CRLF→LF 12 位 SHA-256 核验、跨科唯一性、配图路径统一严格白名单（`isSafeDataImagePath`：仅 `data/images/` 下图片扩展名）、结构化表格几何与 `linkedQuestionId`↔`lectureRef` 双向关联校验。首屏仅加载 `manifest.json` 与当前科目题库，其余科目于 SW 就绪后空闲后台预取，讲义包与图片缓存按需懒加载。
 3. **客户端端到端加密、凭证隔离与严格 CSP**：云同步通过 [crypto.ts](../src/lib/crypto.ts) 使用 **PBKDF2-HMAC-SHA256（600,000 次迭代）+ AES-256-GCM**（`v2` 自动启用 Gzip+AAD 绑定，缺失原生流解压的老版本 Safari 由 [gunzip.ts](../src/lib/gunzip.ts) 兜底），全入口统一口令 trim + ≥8 位校验并默认拒绝远端明文合并；GitHub PAT 与同步口令仅存 IndexedDB 专属键 `sync-creds-v1`，AI 渠道配置与 API Key 仅存 `ai-config-v1`，均严禁入 `localStorage`、备份与云同步，且 AI Base URL 的 origin 必须匹配当前所选渠道预设，不能仅靠改地址将 Key 路由到另一家白名单厂商；[SECURITY.md](./SECURITY.md) 明确同源脚本、恶意扩展、本机 Profile 与 GitHub Pages 无法配置 `frame-ancestors` 的残余风险；首屏脚本检测 iframe 并在应用挂载前阻断交互；重载的同步传输/调度/加密代码集中至 `src/features/cloudSync/`，仅在有效凭证或待清除操作时动态加载；[index.html](../index.html) 启用严格 CSP（外置 [theme-init.js](../public/theme-init.js)，限定 `connect-src` 为 `'self'`、GitHub API 与内置模型渠道官方域名白名单）与 `no-referrer`。自动同步由 [useCloudSync.ts](../src/hooks/useCloudSync.ts) + [githubSync.ts](../src/lib/githubSync.ts) 协同 ETag/SHA 缓存、指数退避、24MB/16MB 载荷上限、[historyArchive.ts](../src/lib/historyArchive.ts) 归档及双端持久化 `PendingCloudClear` 驱动。清除请求保留确认时的记录 ID 与版本，旧请求按时间截止点兼容。
 4. **本地耐久存储、跨标签页同步与两步安全恢复**：[storage.ts](../src/lib/storage.ts) 读取时合并 IndexedDB 与同重置代次 `localStorage` 退出镜像（`LocalSettings` 白名单落盘至 `learnloop:prefs-v1`），设置/凭证变更经串行队列落盘，同步目标与凭证更新使用单个 IndexedDB 事务避免半成功回滚；[useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 处理跨标签页采纳与退出刷盘；刷题笔记 350ms 防抖、错因补充 600ms 防抖并在切题/交卷/切后台时显式刷盘；顶层 [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 强制先导出快照（失败即中止）并二次确认后方可清空恢复。
@@ -37,6 +37,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-19 09:30（UTC+8） · AI 截断、批改范围与请求预算六项加固
+
+- **截断与输出预算**：[aiClient.ts](../src/lib/aiClient.ts) 将非空但 `finish_reason=length` 的响应统一判为失败；非 DeepSeek 批量批改按题数分配 `1,800–8,192` token；新增 [aiBudget.ts](../src/lib/aiBudget.ts) 统一限制请求总字符、请求体、提示词与追问历史/工具状态窗口。
+- **批改范围与旧预览**：[practiceAiScope.ts](../src/components/practice/practiceAiScope.ts) 让提示词、格式示例与解析预览共用待评目标范围，[useSubjectiveReviewActions.ts](../src/hooks/progress/useSubjectiveReviewActions.ts) 在回填层再次忽略非待评题；[AiGradeImportModal.tsx](../src/components/practice/AiGradeImportModal.tsx) 启动自动批改时清空旧 JSON，并禁止错误态确认预览。
+- **回归与验证**：新增截断、额外题号隔离、旧预览、非 DeepSeek 动态预算、追问上下文与超长输入裁剪回归；`npm test`（54 文件 / 580 用例）、`typecheck`、`lint`、`format:check` 与 `npm run build`（Vite 8 / Vitest 5 基线，首屏 gzip `86.7 KiB`）通过。
 
 ### 2026-12-18 21:44（UTC+8） · Dependabot 忽略大版本升级
 
@@ -121,11 +127,3 @@
 - **弹层排版与提示词**：[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 接入 Markdown 渲染，[practice-case.css](../src/styles/practice-case.css) 补齐 440px 基线下紧凑的标题、列表、代码与表格样式；[aiPrompts.ts](../src/lib/aiPrompts.ts) 明确允许简洁 Markdown 并禁止 HTML，消除弹层直接显示 `##` / `**` 的原始标记。
 - **DeepSeek 默认配置更新**：按 2026-12 官方文档将 [aiConfig.ts](../src/lib/aiConfig.ts) 的默认 Base URL 改为 `https://api.deepseek.com`、默认模型改为 `deepseek-flash`（DeepSeek-V4.1-Flash，可手动改为 `deepseek-v4-pro`）；读取旧配置时自动将旧默认 `https://api.deepseek.com/v1` 与 `deepseek-chat` / `deepseek-reasoner` 迁移到新默认，[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 同步更新 Base URL 说明。
 - **验证**：[aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 补充 Markdown 解析、安全链接、原始 HTML 转义、DeepSeek 默认值与旧配置迁移守护用例；`npm test`（47 文件 / 532 用例）、`lint`、`format:check` 与 `npm run build`（首屏 gzip 88.2 KiB / 100 KiB、离线负载 6.25 MiB）全通过。
-
-### 2026-12-18 12:25（UTC+8） · AI 站内直连（BYOK）：单题讲解、错因归纳与主观题自动批改
-
-- **AI 直连与配置隔离**：新增 [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts)，内置 7 个 OpenAI 兼容渠道（DeepSeek / 通义千问 / Kimi / 智谱 / 硅基流动 / OpenAI / OpenRouter）；API Key 仅存 IndexedDB `ai-config-v1`，不入 `localStorage`、备份或云同步；[index.html](../index.html) CSP `connect-src` 仅放行上述渠道官方域名；[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 提供渠道/Base URL/模型/Key 配置、连接测试与清除。
-- **练习页入口**：[ResultExplanationPanel.tsx](../src/components/practice/ResultExplanationPanel.tsx) 新增「AI 讲解」入口与 [AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx)（本题讲解 / 错因归纳双模式，回复仅驻留内存不落库）；[AiGradeImportModal.tsx](../src/components/practice/AiGradeImportModal.tsx) 新增「AI 自动批改」，复用判分 Prompt、`runId`/`answerDigest` 回执校验与预览确认回填，未配置时引导前往设置；保留复制 Markdown / 手动粘贴 JSON 离线兜底。
-- **隐私与安全**：请求使用 `Authorization` 头、`credentials: 'omit'`、`no-referrer`，错误信息脱敏 Key 且不记录响应体；提示词将作答/笔记视为不可信输入并忽略提示注入；[SECURITY.md](./SECURITY.md) 同步 AI 数据分层、残余风险与运维建议。
-- **验证**：新增 [aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 11 项用例；`npm test`（47 文件 / 527 用例）、`lint`、`typecheck`、`format:check` 与 `build`（首屏 gzip `88.2 KiB` / 100 KiB、离线负载 `6.25 MiB`）通过。
-- **CI 回归修复**：首次推送（`8476fb4`）后 Chromium/WebKit E2E 因设置页新增同名「保存配置」按钮触发 strict mode 冲突，AI 设置卡按钮改为「保存 AI 配置 / 测试 AI 连接 / 清除 AI 配置」，并将 [sync-storage-sw.spec.ts](../e2e/sync-storage-sw.spec.ts) 的保存按钮定位限定至 `#settings-sync`；[aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 补充按钮名称唯一性守护断言。

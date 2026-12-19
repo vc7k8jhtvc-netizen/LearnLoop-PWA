@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import {
   AiRequestError,
@@ -50,8 +51,6 @@ interface Props {
   onOpenSettings?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
-
-const MAX_FOLLOW_UP_CHARS = 2000
 
 function safeCitationHref(raw: string): string | null {
   const href = sanitizeMarkdownHref(raw)

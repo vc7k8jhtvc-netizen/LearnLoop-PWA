@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProgressActions } from '../hooks/useProgressActions'
+import { computeAnswerDigest } from '../lib/aiGradeBinding'
 import { parseAiGradePayload } from '../lib/aiGradeImport'
 import { createEmptyProgress, mergeProgress, stableJson } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
@@ -349,6 +350,132 @@ describe('Progress action hooks with MiniDOM', () => {
       'concept_unclear',
     ])
 
+    unmount()
+  })
+
+  it('never overwrites reviewed settled items when a mixed run backfill receipt includes extra questions', () => {
+    const pack = makeSampleSubjectPack()
+    const first = pack.questions.find((question) => question.id === 3)!
+    const second = {
+      ...first,
+      id: 5,
+      canonicalId: 5,
+      sourceKey: '2025-5',
+      questionNo: 5,
+      sourceLabel: '2025年·第5题',
+      stem: '已自评简答题',
+    }
+    pack.questions = [...pack.questions, second]
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const notify = vi.fn()
+    const progress = createEmptyProgress()
+    progress.settledRuns.mixed = {
+      id: 'mixed',
+      subjectCode: pack.subject.code,
+      title: '混合评分',
+      subtitle: '共 2 题',
+      scopeKind: 'mock',
+      mode: 'exam',
+      questionIds: [3, 5],
+      items: [
+        {
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '待评作答',
+          gradingStatus: 'pending',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 1,
+        },
+        {
+          questionId: 5,
+          canonicalId: 5,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '已评作答',
+          gradingStatus: 'self',
+          rubricScores: { r1: 1, r2: 1 },
+          selfGradedAt: 123,
+          outcome: 'correct',
+          earnedScore: 4,
+          maxScore: 4,
+          note: '原笔记',
+          reviewNote: '手动复盘结论',
+          reviewNoteUpdatedAt: 124,
+          noteUpdatedAt: 2,
+        },
+      ],
+      totalScore: 4,
+      maxScore: 8,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 1,
+      pendingCount: 1,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 3,
+    }
+    const progressRef = { current: progress }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result, unmount } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify,
+      },
+      dom,
+    )
+
+    const answers = new Map([
+      [3, '待评作答'],
+      [5, '已评作答'],
+    ])
+    const binding = {
+      runId: 'mixed',
+      answerDigests: new Map(Array.from(answers, ([id, text]) => [id, computeAnswerDigest(text)])),
+    }
+    const grade = (id: number, r1: number, comment: string) => ({
+      questionId: id,
+      answerDigest: computeAnswerDigest(answers.get(id)),
+      rubricScores: { r1, r2: r1 },
+      comment,
+    })
+    const parsed = parseAiGradePayload(
+      JSON.stringify({ runId: 'mixed', grades: [grade(3, 1, '待评题新评语'), grade(5, 0, '不应覆盖')] }),
+      pack.questions,
+      binding,
+    )
+    expect(parsed.errors).toEqual([])
+    result.current.handleApplyAiGrades('mixed', parsed.items, true, { appendCommentToNote: true })
+
+    const run = progressRef.current.settledRuns.mixed
+    const pending = run.items.find((item) => item.questionId === 3)!
+    const reviewed = run.items.find((item) => item.questionId === 5)!
+    expect(pending.gradingStatus).toBe('ai_assisted')
+    expect(pending.earnedScore).toBe(4)
+    expect(pending.aiComment).toBe('待评题新评语')
+    expect(reviewed.gradingStatus).toBe('self')
+    expect(reviewed.earnedScore).toBe(4)
+    expect(reviewed.rubricScores).toEqual({ r1: 1, r2: 1 })
+    expect(reviewed.aiComment).toBeUndefined()
+    expect(reviewed.reviewNote).toBe('手动复盘结论')
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('已忽略 1 道非待评题'), 'success')
     unmount()
   })
 })

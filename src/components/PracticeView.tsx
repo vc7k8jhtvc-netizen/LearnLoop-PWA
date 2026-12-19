@@ -195,6 +195,7 @@ export function PracticeView({
     caseMaterialsById,
     activeCaseMaterial,
     questions,
+    aiGradingQuestions,
     hasSubjectiveQuestions,
     missingQuestionCount,
     currentIndex,
@@ -781,7 +782,7 @@ export function PracticeView({
           <PracticeOverlays
             runId={run.id}
             isSettled={isSettled}
-            questions={questions}
+            questions={aiGradingQuestions}
             answerTextByQid={answerTextByQid}
             currentScoreByQid={currentScoreByQid}
             currentQuestionId={currentQuestion.id}

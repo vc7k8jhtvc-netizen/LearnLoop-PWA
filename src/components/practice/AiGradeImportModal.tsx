@@ -110,6 +110,7 @@ export function AiGradeImportModal({
   const canConfirm = Boolean(
     !aiLoading &&
     !aiAutoGradeIncomplete &&
+    !aiError &&
     parseResult &&
     parseResult.errors.length === 0 &&
     parseResult.items.length > 0,
@@ -122,7 +123,9 @@ export function AiGradeImportModal({
     const controller = new AbortController()
     aiAbortRef.current = controller
     setAiLoading(true)
+    setAiAutoGradeIncomplete(false)
     setAiError(null)
+    setRawText('')
     try {
       const config = await loadAiConfig()
       if (seq !== aiSeqRef.current) return
@@ -227,7 +230,7 @@ export function AiGradeImportModal({
             </div>
             <p id="ai-grade-import-desc" className="summaryIntro">
               可在设置中配置 AI 助手后点击「AI 自动批改」直连模型，也可继续粘贴外部 AI（ChatGPT / Gemini / Claude /
-              DeepSeek 等）的完整回复；系统会自动提取其中的 <code>```json</code> 代码块并校验要点分值（当前练习含{' '}
+              DeepSeek 等）的完整回复；系统会自动提取其中的 <code>```json</code> 代码块并校验要点分值（本次批改范围含{' '}
               {subjectiveCount} 道主观题）。回执必须携带本轮 <code>runId</code> 与各题 <code>answerDigest</code>
               （复制 JSON 格式示例会自动带出）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
             </p>

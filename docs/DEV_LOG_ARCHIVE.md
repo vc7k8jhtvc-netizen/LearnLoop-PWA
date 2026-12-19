@@ -6,6 +6,14 @@
 
 ## 迭代记录
 
+### 2026-12-18 12:25（UTC+8） · AI 站内直连（BYOK）：单题讲解、错因归纳与主观题自动批改
+
+- **AI 直连与配置隔离**：新增 [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts)，内置 7 个 OpenAI 兼容渠道（DeepSeek / 通义千问 / Kimi / 智谱 / 硅基流动 / OpenAI / OpenRouter）；API Key 仅存 IndexedDB `ai-config-v1`，不入 `localStorage`、备份或云同步；[index.html](../index.html) CSP `connect-src` 仅放行上述渠道官方域名；[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 提供渠道/Base URL/模型/Key 配置、连接测试与清除。
+- **练习页入口**：[ResultExplanationPanel.tsx](../src/components/practice/ResultExplanationPanel.tsx) 新增「AI 讲解」入口与 [AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx)（本题讲解 / 错因归纳双模式，回复仅驻留内存不落库）；[AiGradeImportModal.tsx](../src/components/practice/AiGradeImportModal.tsx) 新增「AI 自动批改」，复用判分 Prompt、`runId`/`answerDigest` 回执校验与预览确认回填，未配置时引导前往设置；保留复制 Markdown / 手动粘贴 JSON 离线兜底。
+- **隐私与安全**：请求使用 `Authorization` 头、`credentials: 'omit'`、`no-referrer`，错误信息脱敏 Key 且不记录响应体；提示词将作答/笔记视为不可信输入并忽略提示注入；[SECURITY.md](./SECURITY.md) 同步 AI 数据分层、残余风险与运维建议。
+- **验证**：新增 [aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 11 项用例；`npm test`（47 文件 / 527 用例）、`lint`、`typecheck`、`format:check` 与 `build`（首屏 gzip `88.2 KiB` / 100 KiB、离线负载 `6.25 MiB`）通过。
+- **CI 回归修复**：首次推送（`8476fb4`）后 Chromium/WebKit E2E 因设置页新增同名「保存配置」按钮触发 strict mode 冲突，AI 设置卡按钮改为「保存 AI 配置 / 测试 AI 连接 / 清除 AI 配置」，并将 [sync-storage-sw.spec.ts](../e2e/sync-storage-sw.spec.ts) 的保存按钮定位限定至 `#settings-sync`；[aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 补充按钮名称唯一性守护断言。
+
 ### 2026-12-18 08:56（UTC+8） · 清理阶段性审计报告与离线复现脚本
 
 - **文档清理**：删除已完成整改收口的 `docs/AUDIT_2026-12-15.md` 及其配套一次性复现脚本 `docs/audit-2026-12-15.mjs`，保留全部正式回归单测（`src/__tests__/auditFixes*.test.ts`）与 [SECURITY.md](./SECURITY.md)。

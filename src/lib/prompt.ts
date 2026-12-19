@@ -9,6 +9,7 @@ import type {
   RubricHitState,
   SettledItem,
 } from '../types'
+import { AI_GRADING_PROMPT_BUDGET_CHARS, clipAiText } from './aiBudget'
 import { formatMistakeAnnotation } from './mistakeAnnotations'
 import { computeAnswerDigest } from './aiGradeBinding'
 import { formatCorrectAnswer, getQuestionTypeLabel, normalizeOptionIds, stripDuplicateReferenceAnswer } from './scoring'
@@ -173,6 +174,96 @@ function formatKpLine(kp: KnowledgePoint, lectureRef?: Question['lectureRef']): 
   const metaSuffix = metaParts.length > 0 ? `（${metaParts.join(' · ')}）` : ''
   const source = kp.sourceTitle?.trim() ? `[${kp.sourceTitle.trim()}] ` : ''
   return `${source}${kp.title}${metaSuffix}`
+}
+
+const AI_QUESTION_FIELD_LIMITS = {
+  stem: 4_000,
+  option: 600,
+  rubric: 800,
+  referenceAnswer: 5_000,
+  explanation: 6_000,
+  noticeDetail: 600,
+} as const
+
+const AI_USER_FIELD_LIMITS = {
+  answer: 20_000,
+  note: 8_000,
+  reviewNote: 8_000,
+  mistakeNote: 2_000,
+} as const
+
+function clipQuestionForAi(question: Question): Question {
+  return {
+    ...question,
+    stem: clipAiText(question.stem, AI_QUESTION_FIELD_LIMITS.stem),
+    options: question.options.map((option) => ({
+      ...option,
+      text: clipAiText(option.text, AI_QUESTION_FIELD_LIMITS.option),
+    })),
+    ...(question.referenceAnswer !== undefined
+      ? { referenceAnswer: clipAiText(question.referenceAnswer, AI_QUESTION_FIELD_LIMITS.referenceAnswer) }
+      : {}),
+    ...(question.rubric
+      ? {
+          rubric: question.rubric.map((item) => ({
+            ...item,
+            text: clipAiText(item.text, AI_QUESTION_FIELD_LIMITS.rubric),
+          })),
+        }
+      : {}),
+    explanation: clipAiText(question.explanation, AI_QUESTION_FIELD_LIMITS.explanation),
+    ...(question.notice
+      ? {
+          notice: {
+            ...question.notice,
+            detail: clipAiText(question.notice.detail, AI_QUESTION_FIELD_LIMITS.noticeDetail),
+          },
+        }
+      : {}),
+  }
+}
+
+export function clipCaseMaterialForAi(material: CaseMaterial): CaseMaterial {
+  return {
+    ...material,
+    content: clipAiText(material.content, 5_000),
+    ...(material.imageAltTexts
+      ? { imageAltTexts: material.imageAltTexts.slice(0, 8).map((text) => clipAiText(text, 300)) }
+      : {}),
+  }
+}
+
+/**
+ * Applies per-field safety caps, then proportionally shares a per-question user-content budget
+ * between the submitted answer, notes, review notes, and mistake annotation.
+ */
+export function fitReviewEntryForAi(entry: ReviewEntry, userBudget: number): ReviewEntry {
+  const question = clipQuestionForAi(entry.question)
+  const rawAnswer = entry.textAnswer ?? ''
+  const rawNote = entry.note
+  const rawReviewNote = entry.reviewNote ?? ''
+  const rawMistakeNote = entry.mistakeAnnotation?.note ?? ''
+  const desired = [
+    clipAiText(rawAnswer, AI_USER_FIELD_LIMITS.answer).length,
+    clipAiText(rawNote, AI_USER_FIELD_LIMITS.note).length,
+    clipAiText(rawReviewNote, AI_USER_FIELD_LIMITS.reviewNote).length,
+    clipAiText(rawMistakeNote, AI_USER_FIELD_LIMITS.mistakeNote).length,
+  ]
+  const desiredTotal = desired.reduce((sum, value) => sum + value, 0)
+  const budget = Math.max(0, Math.floor(userBudget))
+  const limits = desiredTotal <= budget ? desired : desired.map((value) => Math.floor((value * budget) / desiredTotal))
+
+  const fitted: ReviewEntry = { ...entry, question }
+  if (entry.textAnswer !== undefined) fitted.textAnswer = clipAiText(rawAnswer, limits[0])
+  fitted.note = clipAiText(rawNote, limits[1])
+  if (entry.reviewNote !== undefined) fitted.reviewNote = clipAiText(rawReviewNote, limits[2])
+  if (entry.mistakeAnnotation) {
+    fitted.mistakeAnnotation = {
+      ...entry.mistakeAnnotation,
+      note: clipAiText(rawMistakeNote, limits[3]),
+    }
+  }
+  return fitted
 }
 
 export function formatSingleQuestionBlock(
@@ -367,21 +458,41 @@ export function buildReviewPrompt(options: {
   }
   const gradingMeta = options.gradingRunId ? `｜判分回执 runId：\`${options.gradingRunId}\`` : ''
   const meta = `> 科目：${options.subjectName}｜来源：${options.runTitle}${scopeNote}${gradingMeta}`
-  const caseById = new Map<string, CaseMaterial>((options.caseMaterials ?? []).map((cm) => [cm.id, cm]))
-  const emittedCaseIds = new Set<string>()
-  const blocks: string[] = []
-  for (const entry of options.entries) {
-    const cid = entry.question.caseId
-    if (cid && !emittedCaseIds.has(cid)) {
-      const mat = caseById.get(cid)
-      if (mat) {
-        emittedCaseIds.add(cid)
-        blocks.push(formatCaseMaterialBlock(mat))
-      }
-    }
-    blocks.push(formatSingleQuestionBlock(entry, options.kpById, options.gradingRunId))
-  }
-  const body = blocks.join('\n\n---\n\n')
+  const caseMaterials = (options.caseMaterials ?? []).map(clipCaseMaterialForAi)
+  const caseById = new Map<string, CaseMaterial>(caseMaterials.map((cm) => [cm.id, cm]))
 
-  return `${header}\n\n${meta}\n\n${body}\n`
+  const render = (entries: ReviewEntry[]): string => {
+    const emittedCaseIds = new Set<string>()
+    const blocks: string[] = []
+    for (const entry of entries) {
+      const cid = entry.question.caseId
+      if (cid && !emittedCaseIds.has(cid)) {
+        const mat = caseById.get(cid)
+        if (mat) {
+          emittedCaseIds.add(cid)
+          blocks.push(formatCaseMaterialBlock(mat))
+        }
+      }
+      blocks.push(formatSingleQuestionBlock(entry, options.kpById, options.gradingRunId))
+    }
+    const body = blocks.join('\n\n---\n\n')
+    return `${header}\n\n${meta}\n\n${body}\n`
+  }
+
+  const basePrompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, 0)))
+  const entryCountForBudget = Math.max(1, options.entries.length)
+  const availableUserChars = Math.max(
+    0,
+    AI_GRADING_PROMPT_BUDGET_CHARS - basePrompt.length - options.entries.length * 120,
+  )
+  let perEntryBudget = Math.floor(availableUserChars / entryCountForBudget)
+  let prompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget)))
+
+  // Guard against formatting overhead (labels/indentation) when several large fields are filled.
+  while (prompt.length > AI_GRADING_PROMPT_BUDGET_CHARS && perEntryBudget > 0) {
+    const excess = prompt.length - AI_GRADING_PROMPT_BUDGET_CHARS
+    perEntryBudget = Math.max(0, perEntryBudget - Math.ceil(excess / entryCountForBudget) - 16)
+    prompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget)))
+  }
+  return prompt
 }

@@ -195,6 +195,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
       const now = Date.now()
       let appliedCount = 0
       let rejectedBindingCount = 0
+      let ignoredOutOfScopeCount = 0
       const byQid = new Map(parsedItems.map((it) => [it.questionId, it]))
       const appendComment = Boolean(opts?.appendCommentToNote)
 
@@ -205,12 +206,24 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             if (!existing) return prev
             const pack = packsRef.current[existing.subjectCode]
             const qById = new Map((pack?.questions ?? []).map((q) => [q.id, q]))
+            const pendingSubjectiveIds = new Set(
+              existing.items
+                .filter(
+                  (item) => item.gradingStatus === 'pending' && qById.get(item.questionId)?.type === 'short_answer',
+                )
+                .map((item) => item.questionId),
+            )
+            const restrictToPending = pendingSubjectiveIds.size > 0
             let latestTs = existing.updatedAt
             const nextNotes = { ...prev.questionNotes }
 
             const nextItems = existing.items.map((it) => {
               const parsed = byQid.get(it.questionId)
               if (!parsed) return it
+              if (restrictToPending && !pendingSubjectiveIds.has(it.questionId)) {
+                ignoredOutOfScopeCount += 1
+                return it
+              }
               if (!matchesAiGradeBinding(parsed, runId, it.textAnswer)) {
                 rejectedBindingCount += 1
                 return it
@@ -392,9 +405,12 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
       )
 
       if (appliedCount > 0) {
-        notify(`已成功回填 ${appliedCount} 道主观题 AI 评分`, 'success')
+        const ignoredHint = ignoredOutOfScopeCount > 0 ? `，已忽略 ${ignoredOutOfScopeCount} 道非待评题` : ''
+        notify(`已成功回填 ${appliedCount} 道主观题 AI 评分${ignoredHint}`, 'success')
       } else if (rejectedBindingCount > 0) {
         notify('AI 评分回执与当前练习轮次或作答摘要不匹配，未回填任何评分', 'error')
+      } else if (ignoredOutOfScopeCount > 0) {
+        notify('该回执仅包含本轮已评分题；待评题存在时仅允许回填待评主观题', 'info')
       } else {
         notify('未匹配到可更新的主观题', 'info')
       }

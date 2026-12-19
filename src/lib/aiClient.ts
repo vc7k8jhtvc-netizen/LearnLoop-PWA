@@ -1,4 +1,5 @@
 import { isAiConfigReady, validateAiConfig, type AiConfig, type AiProviderId, type AiReasoningEffort } from './aiConfig'
+import { AI_MAX_INPUT_CHARS, AI_MAX_REQUEST_BODY_CHARS } from './aiBudget'
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -43,6 +44,7 @@ export type AiRequestErrorCode =
   | 'network'
   | 'http'
   | 'bad_response'
+  | 'input_too_large'
 
 export class AiRequestError extends Error {
   readonly code: AiRequestErrorCode
@@ -92,8 +94,12 @@ export function getAiGradingMaxTokens(
   questionCount: number,
   reasoningEffort?: AiReasoningEffort,
 ): number {
-  if (provider !== 'deepseek') return 1800
   const count = Number.isFinite(questionCount) ? Math.max(1, Math.floor(questionCount)) : 1
+  if (provider !== 'deepseek') {
+    // Other OpenAI-compatible providers receive a per-question budget, capped conservatively
+    // because their model context/output limits vary and are user-configurable.
+    return Math.min(8_192, Math.max(1_800, 800 + count * 400))
+  }
   const multiplier = reasoningEffort === 'max' ? 2 : reasoningEffort === 'high' ? 1.5 : 1
   const cap = reasoningEffort === 'max' ? 131_072 : reasoningEffort === 'high' ? 65_536 : 32_768
   const floor = reasoningEffort === 'max' ? 4_096 : reasoningEffort === 'high' ? 3_072 : 2_048
@@ -317,6 +323,27 @@ export async function requestAiChat(
       ...(webSearchEnabled && Array.isArray(toolState) && toolState.length > 0 ? { server_tool_calls: toolState } : {}),
     }
   })
+  const requestBody = {
+    model: config.model,
+    messages: requestMessages,
+    ...(opts?.temperature !== undefined || !thinkingEnabled ? { temperature } : {}),
+    max_tokens: opts?.maxTokens ?? 1200,
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+    ...(opts?.responseFormat && !webSearchEnabled ? { response_format: opts.responseFormat } : {}),
+    ...(webSearchEnabled
+      ? {
+          tools: [{ type: 'deepseek_web_search' }],
+          thinking: { type: thinkingEnabled ? 'enabled' : 'disabled' },
+          safety_check: { level: 'high' },
+        }
+      : {}),
+    stream: false,
+  }
+  const serializedBody = JSON.stringify(requestBody)
+  const inputChars = requestMessages.reduce((total, message) => total + message.content.length, 0)
+  if (inputChars > AI_MAX_INPUT_CHARS || serializedBody.length > AI_MAX_REQUEST_BODY_CHARS) {
+    throw new AiRequestError('input_too_large', '本次 AI 请求内容过长，请精简作答、笔记或减少一次批改的题目后重试。')
+  }
   const controller = new AbortController()
   let timedOut = false
   const externalSignal = opts?.signal
@@ -339,22 +366,7 @@ export async function requestAiChat(
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({
-        model: config.model,
-        messages: requestMessages,
-        ...(opts?.temperature !== undefined || !thinkingEnabled ? { temperature } : {}),
-        max_tokens: opts?.maxTokens ?? 1200,
-        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-        ...(opts?.responseFormat && !webSearchEnabled ? { response_format: opts.responseFormat } : {}),
-        ...(webSearchEnabled
-          ? {
-              tools: [{ type: 'deepseek_web_search' }],
-              thinking: { type: thinkingEnabled ? 'enabled' : 'disabled' },
-              safety_check: { level: 'high' },
-            }
-          : {}),
-        stream: false,
-      }),
+      body: serializedBody,
       signal: controller.signal,
       credentials: 'omit',
       cache: 'no-store',
@@ -387,13 +399,13 @@ export async function requestAiChat(
   }
 
   const extracted = extractContent(payload)
+  if (extracted.finishReason === 'length') {
+    throw new AiRequestError(
+      'bad_response',
+      '模型输出达到 token 上限，返回内容不完整，请重试；如果是批量批改，请减少本次批改题目或降低思考深度。',
+    )
+  }
   if (!extracted.text) {
-    if (extracted.finishReason === 'length') {
-      throw new AiRequestError(
-        'bad_response',
-        '模型输出达到 token 上限且未返回完整内容，请减少批改题目、降低思考深度或提高输出上限后重试。',
-      )
-    }
     throw new AiRequestError('bad_response', '模型返回了空内容，请更换模型或稍后重试。')
   }
 

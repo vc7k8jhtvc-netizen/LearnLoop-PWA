@@ -4,6 +4,15 @@ import { h } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownContent } from '../components/MarkdownContent'
 import { AiAssistantModal } from '../components/practice/AiAssistantModal'
+import { AiGradeImportModal } from '../components/practice/AiGradeImportModal'
+import {
+  AI_MAX_FOLLOW_UP_HISTORY_CHARS,
+  AI_MAX_FOLLOW_UP_HISTORY_MESSAGES,
+  AI_MAX_INPUT_CHARS,
+  AI_MAX_REQUEST_BODY_CHARS,
+  AI_MAX_TOOL_STATE_CHARS,
+  AI_TUTOR_PROMPT_BUDGET_CHARS,
+} from '../lib/aiBudget'
 import {
   AI_ALLOWED_ORIGINS,
   AI_CONFIG_KEY,
@@ -24,6 +33,7 @@ import {
   validateAiConfig,
   type AiConfig,
 } from '../lib/aiConfig'
+import { computeAnswerDigest } from '../lib/aiGradeBinding'
 import {
   AiRequestError,
   getAiAssistantMaxTokens,
@@ -479,7 +489,11 @@ describe('AI client request handling', () => {
     expect(getAiGradingMaxTokens('deepseek', 18, 'high')).toBe(28_672)
     expect(getAiGradingMaxTokens('deepseek', 18, 'max')).toBe(37_888)
     expect(getAiGradingMaxTokens('deepseek', 100, 'max')).toBe(131_072)
-    expect(getAiGradingMaxTokens('openai', 18)).toBe(1800)
+    expect(getAiGradingMaxTokens('openai', 1)).toBe(1800)
+    expect(getAiGradingMaxTokens('openai', 4)).toBe(2400)
+    expect(getAiGradingMaxTokens('openai', 18)).toBe(8000)
+    expect(getAiGradingMaxTokens('moonshot', 100)).toBe(8192)
+    expect(getAiGradingMaxTokens('qwen', Number.NaN)).toBe(1800)
   })
 
   it('maps authentication, rate limit, and network failures to safe errors without leaking the key', async () => {
@@ -524,7 +538,7 @@ describe('AI client request handling', () => {
     ).rejects.toMatchObject({ code: 'network' })
   })
 
-  it('rejects unconfigured, empty, malformed, and empty-content responses', async () => {
+  it('rejects unconfigured, empty, malformed, and truncated responses even when text is present', async () => {
     await expect(
       requestAiChat({ ...VALID_CONFIG, apiKey: '' }, [{ role: 'user', content: 'hi' }]),
     ).rejects.toMatchObject({ code: 'not_configured' })
@@ -548,6 +562,31 @@ describe('AI client request handling', () => {
           })) as unknown as typeof fetch,
       }),
     ).rejects.toThrow('token 上限')
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            choices: [{ message: { content: '已经输出一半的讲解正文' }, finish_reason: 'length' }],
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'bad_response', message: expect.stringContaining('token 上限') })
+  })
+
+  it('rejects oversized input and serialized tool state before issuing a request', async () => {
+    const fetchMock = vi.fn()
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'x'.repeat(AI_MAX_INPUT_CHARS + 1) }], {
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'input_too_large' })
+    const hugeToolState = [{ index: 0, payload: 't'.repeat(AI_MAX_REQUEST_BODY_CHARS) }]
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'assistant', content: 'ok', server_tool_calls: hugeToolState }], {
+        webSearch: true,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'input_too_large' })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('validates form values before testing a connection', async () => {
@@ -663,6 +702,43 @@ describe('AI prompt construction', () => {
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('合法 JSON 对象')
   })
 
+  it('bounds oversized tutor prompts while preserving the question, answer excerpt, and instructions', () => {
+    const hugeQuestion: Question = {
+      ...question,
+      id: 900099,
+      canonicalId: 900099,
+      type: 'short_answer',
+      stem: '题'.repeat(10_000),
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参'.repeat(20_000),
+      rubric: [{ id: 'r1', text: '要'.repeat(5_000), score: 4 }],
+      explanation: '解'.repeat(30_000),
+    }
+    const hugeEntry: ReviewEntry = {
+      ...entry,
+      question: hugeQuestion,
+      selected: [],
+      maxScore: 4,
+      textAnswer: '答'.repeat(50_000),
+      note: '笔'.repeat(12_000),
+      reviewNote: '复'.repeat(12_000),
+      mistakeAnnotation: { reasons: ['concept_unclear'], note: '注'.repeat(5_000), updatedAt: 1 },
+    }
+    const prompt = buildAiQuestionPrompt({
+      mode: 'explain',
+      subjectName: '消防安全案例分析',
+      runTitle: '超长输入测试',
+      entry: hugeEntry,
+      kpById: new Map([[kp.id, kp]]),
+    })
+    expect(prompt.length).toBeLessThanOrEqual(AI_TUTOR_PROMPT_BUDGET_CHARS)
+    expect(prompt).toContain('答'.repeat(1_000))
+    expect(prompt).not.toContain('答'.repeat(20_001))
+    expect(prompt).toContain('题眼与考点')
+    expect(prompt).toContain('…')
+  })
+
   it('builds multi-turn follow-up messages with the original question context and history', () => {
     const history = [
       { role: 'user' as const, content: '第一轮追问' },
@@ -721,6 +797,41 @@ describe('AI prompt construction', () => {
       { role: 'assistant', content: '第一轮回复', serverToolCalls: followUpTools },
       { role: 'user', content: '第二轮追问' },
     ])
+  })
+
+  it('bounds long follow-up histories and tool state while retaining the newest turns', () => {
+    const history = Array.from({ length: 40 }, (_, index) => [
+      { role: 'user' as const, content: `问题${index}-${'u'.repeat(1_000)}` },
+      {
+        role: 'assistant' as const,
+        content: `回复${index}-${'a'.repeat(1_000)}`,
+        serverToolCalls: [{ index, payload: 't'.repeat(1_000) }],
+      },
+    ]).flat()
+    const messages = buildAiFollowUpMessages({
+      systemPrompt: '系'.repeat(5_000),
+      initialPrompt: '题'.repeat(40_000),
+      initialAnswer: '答'.repeat(30_000),
+      initialServerToolCalls: [{ index: 'initial', payload: 'i'.repeat(2_000) }],
+      history,
+      question: '问'.repeat(5_000),
+    })
+    expect(messages.length).toBeLessThanOrEqual(3 + AI_MAX_FOLLOW_UP_HISTORY_MESSAGES + 1)
+    expect(messages.reduce((sum, message) => sum + message.content.length, 0)).toBeLessThanOrEqual(AI_MAX_INPUT_CHARS)
+    const historyMessages = messages.slice(3, -1)
+    expect(historyMessages.length).toBeGreaterThan(0)
+    expect(historyMessages.length).toBeLessThanOrEqual(AI_MAX_FOLLOW_UP_HISTORY_MESSAGES)
+    expect(historyMessages.reduce((sum, message) => sum + message.content.length, 0)).toBeLessThanOrEqual(
+      AI_MAX_FOLLOW_UP_HISTORY_CHARS,
+    )
+    expect(messages.map((message) => message.content).join('\n')).toContain('回复39-')
+    expect(messages.map((message) => message.content).join('\n')).not.toContain('问题0-')
+    const toolChars = messages.reduce((sum, message) => {
+      const tools = message.serverToolCalls ?? message.server_tool_calls
+      return sum + (tools ? JSON.stringify(tools).length + 24 : 0)
+    }, 0)
+    expect(toolChars).toBeGreaterThan(0)
+    expect(toolChars).toBeLessThanOrEqual(AI_MAX_TOOL_STATE_CHARS)
   })
 })
 
@@ -1155,6 +1266,89 @@ describe('AI assistant follow-up chat', () => {
       expect(dom.container.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
       expect(dom.container.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
       expect(dom.container.querySelectorAll('a')).toHaveLength(0)
+    } finally {
+      dom.teardown()
+    }
+  })
+})
+
+describe('AI grade import stale preview handling', () => {
+  afterEach(() => {
+    fakeIdb.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('clears the previous preview and keeps confirmation disabled when auto-grading fails', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const question: Question = {
+      id: 424242,
+      canonicalId: 424242,
+      sourceKey: 'fire-case|2026|grade-1',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '简述防火分区要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参考答案',
+      rubric: [{ id: 'r1', text: '要点', score: 2 }],
+      explanation: '解析',
+      kpIds: [],
+    }
+    const answer = '我的作答'
+    const payload = JSON.stringify({
+      runId: 'run-preview',
+      grades: [
+        {
+          questionId: question.id,
+          answerDigest: computeAnswerDigest(answer),
+          rubricScores: { r1: 1 },
+          comment: '旧预览',
+        },
+      ],
+    })
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiGradeImportModal, {
+          open: true,
+          runId: 'run-preview',
+          questions: [question],
+          answerTextByQid: new Map([[question.id, answer]]),
+          currentScoreByQid: new Map([[question.id, { gradingStatus: 'pending' }]]),
+          triggerEl: null,
+          onClose: vi.fn(),
+          onApply: vi.fn(),
+          onBuildGradingPrompt: async () => ({ prompt: '批改提示', expectedQuestionIds: [question.id] }),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushMicrotasks()
+
+      const textarea = dom.container.querySelector('#ai-grade-json-input')!
+      textarea.value = payload
+      textarea.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+      expect(dom.container.querySelector('button.summarySubmit')!.disabled).toBe(false)
+
+      const autoButton = dom.container.querySelector('button.ai')!
+      autoButton.click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(fetchMock).toHaveBeenCalledOnce()
+      expect(dom.container.textContent).toContain('AI 自动批改未完成')
+      expect(dom.container.querySelector('#ai-grade-json-input')!.value).toBe('')
+      expect(dom.container.querySelector('button.summarySubmit')!.disabled).toBe(true)
+      expect(dom.container.textContent).not.toContain('旧预览')
     } finally {
       dom.teardown()
     }

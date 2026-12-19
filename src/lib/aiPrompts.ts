@@ -1,6 +1,24 @@
 import type { CaseMaterial, KnowledgePoint } from '../types'
+import {
+  AI_MAX_FOLLOW_UP_HISTORY_CHARS,
+  AI_MAX_FOLLOW_UP_HISTORY_MESSAGES,
+  AI_MAX_FOLLOW_UP_QUESTION_CHARS,
+  AI_MAX_INITIAL_ANSWER_CHARS,
+  AI_MAX_INPUT_CHARS,
+  AI_MAX_SYSTEM_PROMPT_CHARS,
+  AI_MAX_TOOL_STATE_CHARS,
+  AI_TUTOR_PROMPT_BUDGET_CHARS,
+  clipAiText,
+  serializedCharLength,
+} from './aiBudget'
 import type { AiChatMessage } from './aiClient'
-import { formatCaseMaterialBlock, formatSingleQuestionBlock, type ReviewEntry } from './prompt'
+import {
+  clipCaseMaterialForAi,
+  fitReviewEntryForAi,
+  formatCaseMaterialBlock,
+  formatSingleQuestionBlock,
+  type ReviewEntry,
+} from './prompt'
 
 export type AiQuestionPromptMode = 'explain' | 'mistake'
 
@@ -19,6 +37,82 @@ export interface BuildAiFollowUpMessagesParams {
   question: string
 }
 
+/** Keeps the newest complete user/assistant pairs within message and character limits. */
+function selectRecentHistory(
+  history: readonly AiConversationTurn[],
+  maxMessages: number,
+  maxChars: number,
+): AiConversationTurn[] {
+  if (history.length === 0 || maxMessages <= 0 || maxChars <= 0) return []
+  const units: AiConversationTurn[][] = []
+  for (let i = 0; i < history.length;) {
+    const turn = history[i]
+    if (turn.role === 'user' && history[i + 1]?.role === 'assistant') {
+      units.push([turn, history[i + 1]])
+      i += 2
+    } else {
+      units.push([turn])
+      i += 1
+    }
+  }
+
+  const selectedReversed: AiConversationTurn[][] = []
+  let usedChars = 0
+  let usedMessages = 0
+  for (let i = units.length - 1; i >= 0; i--) {
+    const unit = units[i]
+    if (usedMessages + unit.length > maxMessages) break
+    const remaining = maxChars - usedChars
+    if (remaining <= 0) break
+    const totalChars = unit.reduce((sum, turn) => sum + turn.content.length, 0)
+    if (totalChars <= remaining) {
+      selectedReversed.push(unit)
+      usedChars += totalChars
+      usedMessages += unit.length
+      continue
+    }
+    if (unit.length === 2) {
+      const [userTurn, assistantTurn] = unit
+      const userContent = clipAiText(userTurn.content, Math.min(userTurn.content.length, Math.floor(remaining * 0.4)))
+      const assistantContent = clipAiText(assistantTurn.content, remaining - userContent.length)
+      selectedReversed.push([
+        { ...userTurn, content: userContent },
+        { ...assistantTurn, content: assistantContent },
+      ])
+    } else {
+      const content = clipAiText(unit[0].content, remaining)
+      selectedReversed.push([{ ...unit[0], content }])
+    }
+    break
+  }
+  return selectedReversed.reverse().flat()
+}
+
+function retainToolStateWithinBudget(
+  initialTools: unknown[] | undefined,
+  turns: readonly AiConversationTurn[],
+): { initial?: unknown[]; perTurn: Array<unknown[] | undefined> } {
+  let remaining = AI_MAX_TOOL_STATE_CHARS
+  const perTurn = new Array<unknown[] | undefined>(turns.length)
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const tools = turns[i].role === 'assistant' ? turns[i].serverToolCalls : undefined
+    if (!Array.isArray(tools) || tools.length === 0) continue
+    const cost = serializedCharLength(tools) + 24
+    if (cost <= remaining) {
+      perTurn[i] = tools
+      remaining -= cost
+    }
+  }
+  let retainedInitial: unknown[] | undefined
+  if (Array.isArray(initialTools) && initialTools.length > 0) {
+    const cost = serializedCharLength(initialTools) + 24
+    if (cost <= remaining) {
+      retainedInitial = initialTools
+    }
+  }
+  return { ...(retainedInitial ? { initial: retainedInitial } : {}), perTurn }
+}
+
 export function buildAiFollowUpMessages({
   systemPrompt,
   initialPrompt,
@@ -27,24 +121,36 @@ export function buildAiFollowUpMessages({
   history,
   question,
 }: BuildAiFollowUpMessagesParams): AiChatMessage[] {
+  const systemContent = clipAiText(systemPrompt, AI_MAX_SYSTEM_PROMPT_CHARS)
+  const questionContent = clipAiText(question, AI_MAX_FOLLOW_UP_QUESTION_CHARS)
+  const initialPromptContent = clipAiText(initialPrompt, AI_TUTOR_PROMPT_BUDGET_CHARS)
+  const remainingBeforeAnswer = Math.max(
+    0,
+    AI_MAX_INPUT_CHARS - systemContent.length - questionContent.length - initialPromptContent.length,
+  )
+  const initialAnswerContent = clipAiText(initialAnswer, Math.min(AI_MAX_INITIAL_ANSWER_CHARS, remainingBeforeAnswer))
+  const remainingBeforeHistory = Math.max(0, remainingBeforeAnswer - initialAnswerContent.length)
+  const turns = selectRecentHistory(
+    history,
+    AI_MAX_FOLLOW_UP_HISTORY_MESSAGES,
+    Math.min(AI_MAX_FOLLOW_UP_HISTORY_CHARS, remainingBeforeHistory),
+  )
+  const toolState = retainToolStateWithinBudget(initialServerToolCalls, turns)
+
   return [
-    { role: 'system', content: systemPrompt },
-    { role: 'user', content: initialPrompt },
+    { role: 'system', content: systemContent },
+    { role: 'user', content: initialPromptContent },
     {
       role: 'assistant',
-      content: initialAnswer,
-      ...(Array.isArray(initialServerToolCalls) && initialServerToolCalls.length > 0
-        ? { serverToolCalls: initialServerToolCalls }
-        : {}),
+      content: initialAnswerContent,
+      ...(toolState.initial ? { serverToolCalls: toolState.initial } : {}),
     },
-    ...history.map((turn) => ({
+    ...turns.map((turn, index) => ({
       role: turn.role,
       content: turn.content,
-      ...(turn.role === 'assistant' && Array.isArray(turn.serverToolCalls) && turn.serverToolCalls.length > 0
-        ? { serverToolCalls: turn.serverToolCalls }
-        : {}),
+      ...(toolState.perTurn[index] ? { serverToolCalls: toolState.perTurn[index] } : {}),
     })),
-    { role: 'user', content: question },
+    { role: 'user', content: questionContent },
   ]
 }
 
@@ -118,18 +224,28 @@ export function buildAiQuestionPrompt({
   kpById,
   caseMaterial,
 }: AiQuestionPromptParams): string {
-  const questionBlock = formatSingleQuestionBlock(entry, kpById)
-  const caseBlock =
+  const clippedCaseMaterial =
     caseMaterial && entry.question.caseId && entry.question.caseId === caseMaterial.id
-      ? `${formatCaseMaterialBlock(caseMaterial)}\n\n`
-      : ''
+      ? clipCaseMaterialForAi(caseMaterial)
+      : undefined
   const instruction = mode === 'mistake' ? MISTAKE_INSTRUCTIONS : EXPLAIN_INSTRUCTIONS
   const modeLabel = mode === 'mistake' ? '错因归纳' : '本题讲解'
-  return [
-    `> 科目：${subjectName}｜来源：${runTitle}｜任务：${modeLabel}｜第 ${entry.index + 1} 题`,
-    '',
-    caseBlock + questionBlock,
-    '',
-    instruction,
-  ].join(String.fromCharCode(10))
+  const render = (boundedEntry: ReviewEntry): string => {
+    const caseBlock = clippedCaseMaterial ? `${formatCaseMaterialBlock(clippedCaseMaterial)}\n\n` : ''
+    return [
+      `> 科目：${subjectName}｜来源：${runTitle}｜任务：${modeLabel}｜第 ${boundedEntry.index + 1} 题`,
+      '',
+      caseBlock + formatSingleQuestionBlock(boundedEntry, kpById),
+      '',
+      instruction,
+    ].join(String.fromCharCode(10))
+  }
+  const basePrompt = render(fitReviewEntryForAi(entry, 0))
+  let userBudget = Math.max(0, AI_TUTOR_PROMPT_BUDGET_CHARS - basePrompt.length - 180)
+  let prompt = render(fitReviewEntryForAi(entry, userBudget))
+  while (prompt.length > AI_TUTOR_PROMPT_BUDGET_CHARS && userBudget > 0) {
+    userBudget = Math.max(0, userBudget - (prompt.length - AI_TUTOR_PROMPT_BUDGET_CHARS) - 16)
+    prompt = render(fitReviewEntryForAi(entry, userBudget))
+  }
+  return prompt
 }
