@@ -172,7 +172,12 @@ export async function fetchWithTimeout(
   })
   try {
     const readResponse = async () => {
-      const response = await fetch(url, { ...init, signal: controller?.signal })
+      const response = await fetch(url, {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        ...init,
+        signal: controller?.signal,
+      })
       const body = await readResponseTextWithinLimit(response, maxResponseBytes)
       return {
         status: response.status,

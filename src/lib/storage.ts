@@ -64,6 +64,7 @@ import {
   acknowledgeProgressRevision,
   bumpRevision,
   cancelPendingProgressWrites,
+  enqueueSerializedWrite,
   enqueueWrite,
   getActiveResetPromise,
   getAppliedProgressState,
@@ -250,58 +251,66 @@ export async function saveSettingsWithCredentials(
     return
   }
 
-  const savedAt = Date.now()
-  const settingsRevision = bumpRevision(SETTINGS_KEY)
-  const credsRevision = bumpRevision(SYNC_CREDS_KEY)
-  try {
-    await withDbRetry(
-      (db) =>
-        new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readwrite')
-          const store = tx.objectStore(STORE_NAME)
-          const settingsEnvelope: StorageEnvelope<LocalSettings> = {
-            __v: 1,
-            revision: settingsRevision,
-            savedAt,
-            data: cleanSettings,
-          }
-          store.put(settingsEnvelope, SETTINGS_KEY)
-          if (hasCreds) {
-            const credsEnvelope: StorageEnvelope<SyncCredentials> = {
+  await enqueueSerializedWrite(async () => {
+    const savedAt = Date.now()
+    const settingsRevision = bumpRevision(SETTINGS_KEY)
+    const credsRevision = bumpRevision(SYNC_CREDS_KEY)
+    try {
+      await withDbRetry(
+        (db) =>
+          new Promise<void>((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite')
+            const store = tx.objectStore(STORE_NAME)
+            const settingsEnvelope: StorageEnvelope<LocalSettings> = {
               __v: 1,
-              revision: credsRevision,
+              revision: settingsRevision,
               savedAt,
-              data: cleanCreds,
+              data: cleanSettings,
             }
-            store.put(credsEnvelope, SYNC_CREDS_KEY)
-          } else {
-            store.delete(SYNC_CREDS_KEY)
-          }
-          tx.oncomplete = () => resolve()
-          tx.onerror = () => reject(tx.error ?? new Error('IndexedDB bundle write failed'))
-          tx.onabort = () => reject(tx.error ?? new Error('IndexedDB bundle write aborted'))
-        }),
-    )
-  } catch (err) {
-    if (!hasCreds && isIdbUnavailableError(err)) {
-      await saveSettings(cleanSettings)
-      return
+            store.put(settingsEnvelope, SETTINGS_KEY)
+            if (hasCreds) {
+              const credsEnvelope: StorageEnvelope<SyncCredentials> = {
+                __v: 1,
+                revision: credsRevision,
+                savedAt,
+                data: cleanCreds,
+              }
+              store.put(credsEnvelope, SYNC_CREDS_KEY)
+            } else {
+              store.delete(SYNC_CREDS_KEY)
+            }
+            tx.oncomplete = () => resolve()
+            tx.onerror = () => reject(tx.error ?? new Error('IndexedDB bundle write failed'))
+            tx.onabort = () => reject(tx.error ?? new Error('IndexedDB bundle write aborted'))
+          }),
+      )
+    } catch (err) {
+      if (!hasCreds && isIdbUnavailableError(err)) {
+        persistThemePreference(normalizeThemeMode(cleanSettings.theme))
+        const localSaved = writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
+          __v: 1,
+          revision: settingsRevision,
+          savedAt,
+          data: cleanSettings,
+        } satisfies StorageEnvelope<LocalSettings>)
+        if (localSaved) return
+      }
+      const detail = err instanceof Error && err.message ? `：${err.message}` : ''
+      throw new Error(`当前浏览器 IndexedDB 不可用，无法原子保存同步配置与本机密钥，原有配置保持不变${detail}`, {
+        cause: err,
+      })
     }
-    const detail = err instanceof Error && err.message ? `：${err.message}` : ''
-    throw new Error(`当前浏览器 IndexedDB 不可用，无法原子保存同步配置与本机密钥，原有配置保持不变${detail}`, {
-      cause: err,
-    })
-  }
 
-  observeRevision(SETTINGS_KEY, settingsRevision)
-  observeRevision(SYNC_CREDS_KEY, credsRevision)
-  persistThemePreference(normalizeThemeMode(cleanSettings.theme))
-  writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
-    __v: 1,
-    revision: settingsRevision,
-    savedAt,
-    data: cleanSettings,
-  } satisfies StorageEnvelope<LocalSettings>)
+    observeRevision(SETTINGS_KEY, settingsRevision)
+    observeRevision(SYNC_CREDS_KEY, credsRevision)
+    persistThemePreference(normalizeThemeMode(cleanSettings.theme))
+    writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, {
+      __v: 1,
+      revision: settingsRevision,
+      savedAt,
+      data: cleanSettings,
+    } satisfies StorageEnvelope<LocalSettings>)
+  })
 }
 
 export async function clearSyncCredentials(): Promise<void> {

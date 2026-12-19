@@ -16,7 +16,7 @@
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问在有限近期窗口内回传 `server_tool_calls`，所有请求受统一截断、输入与请求体裁剪预算约束，其他渠道与自动批改不启用搜索 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: 995d84401bd0`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: ce45896a5e19`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 9225017848e3`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 55 个测试文件、582 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 56 个测试文件、590 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,12 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-19 15:05（UTC+8） · 全量审计加固：AI 校验、存储串行队列与 SW 缓存上限
+
+- **AI 与网络加固**：[aiConfig.ts](../src/lib/aiConfig.ts) 增加 API Key 可见 ASCII 校验避免非法请求头；[aiClient.ts](../src/lib/aiClient.ts) 统一归一化 `baseUrl`/修剪 `apiKey`，并为 `testAiConnection` 放宽至 `32` token 与允许 `length` 结束；[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 重开弹窗时重新同步 `showCitations` 并在未配置时清理待重试追问；[transport.ts](../src/lib/githubSync/transport.ts) 显式补齐 `credentials: 'omit'` 与 `referrerPolicy: 'no-referrer'`。
+- **存储、容错与 SW 边界**：[storageWriteQueue.ts](../src/lib/storageWriteQueue.ts) 新增 `enqueueSerializedWrite` 供 [storage.ts](../src/lib/storage.ts) 将 `saveSettingsWithCredentials` 纳入统一写队列，消除与 `saveSettings` 的并发覆盖；[ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx) 为降级样式懒加载补充 `.catch(() => {})`；[sw.js](../public/sw.js) 为 `previousDataByClient` 设置 64 条上限防止长期驻留增长。
+- **回归与验证**：新增 [auditHardening.test.ts](../src/__tests__/auditHardening.test.ts) 与 [aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 回归用例（覆盖剪贴板回退、传输安全默认值、设置/凭证队列串行与错题重练分支），并将 2026-12-18 旧记录滚动归档至 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)；`npm test`（56 文件 / 590 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
 
 ### 2026-12-19 12:30（UTC+8） · 清理构建告警并拆分大型 UI 组件
 
@@ -120,9 +126,3 @@
 - **默认与持久化**：确认 AI 默认渠道为 DeepSeek；[aiConfig.ts](../src/lib/aiConfig.ts) 新增思考深度（关闭 / 低 / 高 / 最高）与模型温度（0–2，默认 0.3）配置，旧 IndexedDB 配置读取时自动补齐默认值并校验范围。
 - **请求与界面**：[aiClient.ts](../src/lib/aiClient.ts) 按 DeepSeek 档位发送 `reasoning_effort`，思考模式自动省略无效温度、关闭思考时发送用户温度，并提高高/最高档输出预算与超时；[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 提供档位下拉与温度滑杆，讲解、错因归纳与自动批改统一读取配置。
 - **验证**：补充配置校验/迁移、请求体档位与温度规则、连接测试非思考模式及 UI 守护用例；`npm test`（47 文件 / 535 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
-
-### 2026-12-18 16:38（UTC+8） · 修复 AI 渠道 Key 串用与 DeepSeek 批量批改截断
-
-- **渠道凭证隔离**：切换模型渠道时立即清空编辑态 API Key，要求填写对应渠道的 Key 后才能测试或保存，避免将旧渠道 Key 发往新渠道。
-- **DeepSeek 批量批改**：按目标题数设置 2,048–32,768 token 输出预算，采用低推理强度与 JSON 输出模式；自动回填前校验本轮题目完整覆盖、回执绑定和正常结束状态，缺题或截断时阻止确认，编辑 JSON 后仍可手动回填。
-- **回归验证**：新增 Key 切换隔离、动态输出预算、缺题检测与 token 截断测试；`npm test`（47 文件 / 533 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。

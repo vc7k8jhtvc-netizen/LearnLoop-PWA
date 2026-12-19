@@ -34,8 +34,20 @@ let pendingMediaTrimRepair = false
 const downloadedBuffers = new WeakMap()
 let dataPrecacheInFlight = null
 let mediaPrecacheInFlight = null
+const MAX_PREVIOUS_DATA_CLIENTS = 64
 const dataDownloads = new Map()
 const previousDataByClient = new Map()
+
+function rememberPreviousDataClient(clientId, dataCacheName) {
+  if (!clientId) return
+  previousDataByClient.delete(clientId)
+  while (previousDataByClient.size >= MAX_PREVIOUS_DATA_CLIENTS) {
+    const oldestKey = previousDataByClient.keys().next().value
+    if (oldestKey === undefined) break
+    previousDataByClient.delete(oldestKey)
+  }
+  previousDataByClient.set(clientId, dataCacheName)
+}
 
 function offlineResponse(isNavigate = false) {
   if (isNavigate) {
@@ -147,7 +159,7 @@ async function matchPreviousBuildAsset(url, request, clientId) {
     const cache = await caches.open(shellName)
     const asset = await cache.match(request, { ignoreVary: true })
     if (asset) {
-      if (clientId) previousDataByClient.set(clientId, dataCacheForShell(shellName))
+      rememberPreviousDataClient(clientId, dataCacheForShell(shellName))
       return asset
     }
   }

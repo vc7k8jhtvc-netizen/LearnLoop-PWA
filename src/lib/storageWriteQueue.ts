@@ -64,7 +64,14 @@ let appliedProgressRevision = 0
 let hasAppliedProgressRevision = false
 let progressResetEpoch = 0
 let progressGeneration: string | undefined
+interface PendingCustomWrite {
+  run: () => Promise<unknown>
+  resolve: (value: unknown) => void
+  reject: (err: unknown) => void
+}
+
 const pendingWrites = new Map<string, PendingWrite[]>()
+const pendingCustomWrites: PendingCustomWrite[] = []
 let writeLoopRunning = false
 let progressWriteInFlight = false
 let activeResetPromise: Promise<void> | null = null
@@ -287,7 +294,7 @@ async function flushWriteQueue(): Promise<void> {
   if (writeLoopRunning) return
   writeLoopRunning = true
   const loopPromise = (async () => {
-    while (pendingWrites.size > 0) {
+    while (pendingWrites.size > 0 || pendingCustomWrites.length > 0) {
       // A reset can start after an earlier batch completes. Reconcile before every
       // progress-bearing batch so queued writes never race the reset transaction.
       while (activeResetPromise) {
@@ -523,6 +530,14 @@ async function flushWriteQueue(): Promise<void> {
           progressWriteInFlight = false
         }
       }
+      while (pendingWrites.size === 0 && pendingCustomWrites.length > 0) {
+        const custom = pendingCustomWrites.shift()!
+        try {
+          custom.resolve(await custom.run())
+        } catch (err) {
+          custom.reject(err)
+        }
+      }
     }
   })()
   try {
@@ -530,7 +545,7 @@ async function flushWriteQueue(): Promise<void> {
   } finally {
     writeLoopRunning = false
     progressWriteInFlight = false
-    if (pendingWrites.size > 0) {
+    if (pendingWrites.size > 0 || pendingCustomWrites.length > 0) {
       void flushWriteQueue()
     }
   }
@@ -546,6 +561,17 @@ export function enqueueWrite(key: string, value: unknown): Promise<SaveProgressR
   })
 }
 
+export function enqueueSerializedWrite<T>(run: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    pendingCustomWrites.push({
+      run,
+      resolve: (value) => resolve(value as T),
+      reject,
+    })
+    void flushWriteQueue()
+  })
+}
+
 export function resetWriteQueueStateForTests(): void {
   revisionsByKey.clear()
   appliedProgressRevision = 0
@@ -553,6 +579,7 @@ export function resetWriteQueueStateForTests(): void {
   progressResetEpoch = 0
   progressGeneration = undefined
   pendingWrites.clear()
+  pendingCustomWrites.length = 0
   writeLoopRunning = false
   progressWriteInFlight = false
   activeResetPromise = null

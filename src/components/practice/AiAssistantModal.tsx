@@ -77,7 +77,14 @@ export function AiAssistantModal({
   useEffect(() => {
     if (open) {
       setMode(initialMode)
-      return
+      let cancelled = false
+      void loadAiConfig().then((config) => {
+        if (cancelled) return
+        setShowCitations(config.provider === 'deepseek' && Boolean(config.showCitations))
+      })
+      return () => {
+        cancelled = true
+      }
     }
     seqRef.current += 1
     abortRef.current?.abort()
@@ -190,6 +197,7 @@ export function AiAssistantModal({
       const config = await loadAiConfig()
       if (seq !== seqRef.current) return
       if (!isAiConfigReady(config)) {
+        setPendingFollowUp(null)
         setErrors((prev) => ({
           ...prev,
           [targetMode]: {

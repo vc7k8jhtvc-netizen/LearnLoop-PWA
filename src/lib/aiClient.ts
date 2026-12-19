@@ -1,4 +1,11 @@
-import { isAiConfigReady, validateAiConfig, type AiConfig, type AiProviderId, type AiReasoningEffort } from './aiConfig'
+import {
+  isAiConfigReady,
+  normalizeAiBaseUrl,
+  validateAiConfig,
+  type AiConfig,
+  type AiProviderId,
+  type AiReasoningEffort,
+} from './aiConfig'
 import { AI_MAX_INPUT_CHARS, AI_MAX_REQUEST_BODY_CHARS } from './aiBudget'
 
 export interface AiChatMessage {
@@ -65,6 +72,8 @@ export interface AiChatOptions {
   responseFormat?: { type: 'json_object' }
   /** Declares DeepSeek's server-side web tool; the model decides whether to search. */
   webSearch?: boolean
+  /** Allows non-empty truncated replies (used only for minimal connection probes). */
+  allowTruncated?: boolean
   timeoutMs?: number
   signal?: AbortSignal
   fetchImpl?: typeof fetch
@@ -301,6 +310,11 @@ export async function requestAiChat(
   if (!isAiConfigReady(config)) {
     throw new AiRequestError('not_configured', '尚未配置 AI 助手，请先在「设置 → AI 助手」填写 API Key 与模型。')
   }
+  const baseUrl = normalizeAiBaseUrl(config.baseUrl)
+  if (!baseUrl) {
+    throw new AiRequestError('invalid_config', '接口地址无效，请检查 Base URL 设置。')
+  }
+  const apiKey = config.apiKey.trim()
   if (messages.length === 0) {
     throw new AiRequestError('invalid_config', '缺少要发送给 AI 的内容')
   }
@@ -359,10 +373,10 @@ export async function requestAiChat(
 
   let payload: unknown
   try {
-    const response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
+    const response = await fetchImpl(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${config.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
@@ -374,7 +388,7 @@ export async function requestAiChat(
     })
 
     if (!response.ok) {
-      const detail = await readErrorDetail(response, config.apiKey)
+      const detail = await readErrorDetail(response, apiKey)
       throw mapHttpError(response.status, detail)
     }
 
@@ -399,7 +413,7 @@ export async function requestAiChat(
   }
 
   const extracted = extractContent(payload)
-  if (extracted.finishReason === 'length') {
+  if (extracted.finishReason === 'length' && !opts?.allowTruncated) {
     throw new AiRequestError(
       'bad_response',
       '模型输出达到 token 上限，返回内容不完整，请重试；如果是批量批改，请减少本次批改题目或降低思考深度。',
@@ -441,8 +455,9 @@ export async function testAiConnection(input: unknown): Promise<AiChatResult> {
     throw new AiRequestError('invalid_config', validation.error)
   }
   return requestAiChat(validation.config, [{ role: 'user', content: '请只回复：OK' }], {
-    maxTokens: 8,
+    maxTokens: 32,
     temperature: 0,
+    allowTruncated: true,
     ...(validation.config.provider === 'deepseek' ? { reasoningEffort: 'none' as const } : {}),
     timeoutMs: 20_000,
   })

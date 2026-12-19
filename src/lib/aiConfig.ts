@@ -257,6 +257,9 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
 
   if (!apiKey) return { ok: false, error: '请填写 API Key' }
   if (apiKey.length > 512) return { ok: false, error: 'API Key 过长，请检查是否粘贴了多余内容' }
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) {
+    return { ok: false, error: 'API Key 包含空格、换行或非 ASCII 字符，请重新粘贴' }
+  }
   if (!reasoningEffort) return { ok: false, error: '思考深度档位无效，请重新选择' }
   if (!temperature.ok) return { ok: false, error: '模型温度必须在 0 到 2 之间' }
   if (showCitations === null) return { ok: false, error: '参考来源显示设置无效，请重新切换开关' }
@@ -290,8 +293,10 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
 }
 
 export function isAiConfigReady(config: AiConfig): boolean {
+  const apiKey = config.apiKey.trim()
   return Boolean(
-    config.apiKey.trim() &&
+    apiKey &&
+    /^[\x21-\x7e]+$/.test(apiKey) &&
     config.model.trim() &&
     isAllowedAiBaseUrl(config.baseUrl) &&
     isAiBaseUrlAllowedForProvider(config.provider, config.baseUrl),

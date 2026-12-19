@@ -595,17 +595,42 @@ describe('AI client request handling', () => {
     })
   })
 
-  it('uses non-thinking mode for the DeepSeek connection test', async () => {
+  it('rejects API keys containing whitespace, newlines, or non-ASCII characters', () => {
+    for (const badKey of ['sk-key with space', 'sk-key\nline2', 'sk-密钥123', 'sk-key\u200b']) {
+      expect(validateAiConfig({ ...VALID_CONFIG, apiKey: badKey })).toEqual({
+        ok: false,
+        error: 'API Key 包含空格、换行或非 ASCII 字符，请重新粘贴',
+      })
+      expect(isAiConfigReady({ ...VALID_CONFIG, apiKey: badKey })).toBe(false)
+    }
+  })
+
+  it('normalizes trailing slash on baseUrl before calling chat/completions', async () => {
+    let requestedUrl = ''
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      requestedUrl = String(url)
+      return jsonResponse({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] })
+    })
+    const result = await requestAiChat(
+      { ...VALID_CONFIG, baseUrl: 'https://api.deepseek.com/' },
+      [{ role: 'user', content: 'hi' }],
+      { fetchImpl: fetchMock as typeof fetch },
+    )
+    expect(requestedUrl).toBe('https://api.deepseek.com/chat/completions')
+    expect(result.text).toBe('OK')
+  })
+
+  it('uses non-thinking mode for the DeepSeek connection test and allows truncated non-empty probes', async () => {
     const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as {
         max_tokens: number
         temperature: number
         reasoning_effort: string
       }
-      expect(body.max_tokens).toBe(8)
+      expect(body.max_tokens).toBe(32)
       expect(body.temperature).toBe(0)
       expect(body.reasoning_effort).toBe('none')
-      return jsonResponse({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] })
+      return jsonResponse({ choices: [{ message: { content: 'OK' }, finish_reason: 'length' }] })
     })
     vi.stubGlobal('fetch', fetchMock)
 
