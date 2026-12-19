@@ -1,5 +1,5 @@
 import { MAX_TEXT_ANSWER_LEN } from '../../lib/sanitize/validateRuns'
-import { isMultiSelectQuestionType, normalizeOptionIds } from '../../lib/scoring'
+import { isMultiSelectQuestionType, isSubjectiveSettledItem, normalizeOptionIds } from '../../lib/scoring'
 import type { DraftItem, QuestionType, SubjectPack, SyncableProgress } from '../../types'
 import { type OptionTap, getOwnRecord, resolveSchemaVersion } from './shared'
 
@@ -353,7 +353,34 @@ export function applyChangeTextAnswer(
   now: number,
 ): SyncableProgress {
   const existingRun = getOwnRecord(prev.activeRuns, runId)
-  if (!existingRun) return prev
+  if (!existingRun) {
+    const settledTarget = getOwnRecord(prev.settledRuns, runId)
+    const settledItem = settledTarget?.items.find((item) => item.questionId === questionId)
+    if (!settledTarget || !settledItem || !isSubjectiveSettledItem(settledItem)) return prev
+
+    const clamped = clampTextAnswer(textAnswer)
+    const submittedAnswer = settledItem.textAnswer ?? ''
+    if (clamped === submittedAnswer || settledItem.otherAnswers?.includes(clamped)) return prev
+
+    const otherAnswers = [...new Set([...(settledItem.otherAnswers ?? []), clamped])]
+      .filter((answer) => answer !== submittedAnswer)
+      .sort()
+    const editedAt = Math.max(now, settledTarget.updatedAt + 1)
+    const nextSettledRuns = {
+      ...prev.settledRuns,
+      [runId]: {
+        ...settledTarget,
+        updatedAt: editedAt,
+        items: settledTarget.items.map((item) => (item.questionId === questionId ? { ...item, otherAnswers } : item)),
+      },
+    }
+    return {
+      ...prev,
+      schemaVersion: resolveSchemaVersion(prev.schemaVersion, prev.activeRuns, nextSettledRuns),
+      updatedAt: Math.max(prev.updatedAt, editedAt),
+      settledRuns: nextSettledRuns,
+    }
+  }
   const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
   if (existingRun.mode === 'study' && oldDraft.revealed) return prev
   const clamped = clampTextAnswer(textAnswer)

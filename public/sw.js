@@ -128,16 +128,11 @@ function isAppShellCache(name) {
   )
 }
 
-function getPreviousShellCache(keys) {
-  const previous = keys
+function getPreviousShellCaches(keys) {
+  return keys
     .slice()
     .reverse()
-    .find((key) => key !== CACHE_NAME && isAppShellCache(key))
-  // Data-only releases share the executable shell and don't need its old data for boot.
-  if (previous?.slice(0, previous.lastIndexOf('-')) === CACHE_NAME.slice(0, CACHE_NAME.lastIndexOf('-'))) {
-    return undefined
-  }
-  return previous
+    .filter((key) => key !== CACHE_NAME && isAppShellCache(key))
 }
 
 function dataCacheForShell(name) {
@@ -147,12 +142,16 @@ function dataCacheForShell(name) {
 async function matchPreviousBuildAsset(url, request, clientId) {
   const assetPrefix = new URL('./assets/', self.location.href).pathname
   if (!url.pathname.startsWith(assetPrefix) || !/-[\w-]{8}\.[\w.]+$/.test(url.pathname)) return undefined
-  const shellName = getPreviousShellCache(await caches.keys())
-  if (!shellName) return undefined
-  const cache = await caches.open(shellName)
-  const asset = await cache.match(request, { ignoreVary: true })
-  if (asset && clientId) previousDataByClient.set(clientId, dataCacheForShell(shellName))
-  return asset
+  const previousShells = getPreviousShellCaches(await caches.keys())
+  for (const shellName of previousShells.slice(0, 2)) {
+    const cache = await caches.open(shellName)
+    const asset = await cache.match(request, { ignoreVary: true })
+    if (asset) {
+      if (clientId) previousDataByClient.set(clientId, dataCacheForShell(shellName))
+      return asset
+    }
+  }
+  return undefined
 }
 
 async function fetchForPrecache(asset) {
@@ -545,8 +544,11 @@ self.addEventListener('activate', (event) => {
       .keys()
       .then((keys) => {
         // A tab may have received the old HTML immediately before this activation.
-        const previousShell = getPreviousShellCache(keys)
-        const previousData = previousShell && dataCacheForShell(previousShell)
+        // Keep two releases for old tabs whose update reload is deferred while practicing.
+        // This also retains the old data bucket for data-only releases with identical JS.
+        const previousShells = getPreviousShellCaches(keys).slice(0, 2)
+        const previousShellSet = new Set(previousShells)
+        const previousDataSet = new Set(previousShells.map(dataCacheForShell))
         return Promise.all(
           keys
             .filter(
@@ -555,8 +557,8 @@ self.addEventListener('activate', (event) => {
                 k !== CACHE_NAME &&
                 k !== DATA_CACHE_NAME &&
                 k !== MEDIA_CACHE_NAME &&
-                k !== previousShell &&
-                k !== previousData,
+                !previousShellSet.has(k) &&
+                !previousDataSet.has(k),
             )
             .map((k) => caches.delete(k)),
         )

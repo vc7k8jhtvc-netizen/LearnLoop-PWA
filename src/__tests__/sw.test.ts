@@ -736,7 +736,7 @@ describe('service worker and CSP security configuration', () => {
     expect(await res2?.text()).toBe('webp-v1')
     expect(fetchCount).toBe(1)
 
-    // Data-only upgrade cleans old DATA_CACHE_NAME but preserves MEDIA_CACHE_NAME
+    // Data-only upgrade retains the previous data bucket for already-open pages.
     const v2 = createMockSwHarness(fetcher, {
       buildStamp: 'b1',
       dataStamp: 'd2',
@@ -747,8 +747,14 @@ describe('service worker and CSP security configuration', () => {
     })
     await v2.dispatchLifecycle('install')
     await v2.dispatchLifecycle('activate')
-    expect(sharedStore.has('learnloop-pwa-data-d1')).toBe(false)
+    expect(sharedStore.has('learnloop-pwa-data-d1')).toBe(true)
     expect(sharedStore.get('learnloop-pwa-media-m1')?.has(imgUrl)).toBe(true)
+    const oldPageData = await v2.dispatchFetch({
+      url: `${v2.baseHref}data/fire_technical.json`,
+      clientId: 'old-page',
+      headers: { 'X-LearnLoop-Data-Stamp': 'd1' },
+    })
+    expect(oldPageData?.status).toBe(200)
 
     // A reload with changed bytes is rejected and cannot replace the pinned image.
     imageBody = 'webp-v2'
@@ -890,6 +896,66 @@ describe('service worker and CSP security configuration', () => {
     const offlineV2Data = await v2.dispatchFetch({ url: `${v2.baseHref}data/fire_technical.json` })
     expect(await offlineV2Nav?.text()).toContain('v2')
     expect(await offlineV2Data?.text()).toContain('v2')
+  })
+
+  it('retains two prior releases so a deferred old page can finish loading after consecutive updates', async () => {
+    let release = 'v1'
+    const sharedStore = new Map<string, Map<string, Response>>()
+    const fetcher = async (req: Request) => {
+      const pathname = new URL(req.url).pathname
+      if (pathname.endsWith('.json')) {
+        return new Response(JSON.stringify({ release }), { status: 200 })
+      }
+      if (pathname.endsWith('.js')) {
+        return new Response(`// ${release}`, { status: 200, headers: { 'Content-Type': 'application/javascript' } })
+      }
+      if (pathname.endsWith('.css')) {
+        return new Response(`/* ${release} */`, { status: 200, headers: { 'Content-Type': 'text/css' } })
+      }
+      if (pathname.endsWith('.webmanifest')) {
+        return new Response(JSON.stringify({ name: 'LearnLoop' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/manifest+json' },
+        })
+      }
+      if (/\.(svg|png)$/.test(pathname)) {
+        return new Response(release, {
+          status: 200,
+          headers: { 'Content-Type': pathname.endsWith('.svg') ? 'image/svg+xml' : 'image/png' },
+        })
+      }
+      return new Response(`<html>${release}</html>`, { status: 200, headers: { 'Content-Type': 'text/html' } })
+    }
+    const makeWorker = (buildStamp: string, dataStamp: string, asset: string) =>
+      createMockSwHarness(fetcher, { buildStamp, dataStamp, buildAssets: [asset], sharedCacheStore: sharedStore })
+
+    const v1 = makeWorker('build_v1', 'data_v1', './assets/index-v1ABC123.js')
+    await v1.dispatchLifecycle('install')
+    await v1.dispatchLifecycle('activate')
+
+    release = 'v2'
+    const v2 = makeWorker('build_v2', 'data_v2', './assets/index-v2DEF456.js')
+    await v2.dispatchLifecycle('install')
+    await v2.dispatchLifecycle('activate')
+
+    release = 'v3'
+    const v3 = makeWorker('build_v3', 'data_v3', './assets/index-v3GHI789.js')
+    await v3.dispatchLifecycle('install')
+    await v3.dispatchLifecycle('activate')
+
+    expect(sharedStore.has('learnloop-pwa-build_v1-data_v1')).toBe(true)
+    expect(sharedStore.has('learnloop-pwa-data-data_v1')).toBe(true)
+    const oldChunk = await v3.dispatchFetch({
+      url: `${v3.baseHref}assets/index-v1ABC123.js`,
+      clientId: 'deferred-v1-page',
+    })
+    expect(await oldChunk?.text()).toContain('v1')
+    const oldPack = await v3.dispatchFetch({
+      url: `${v3.baseHref}data/fire_technical.json`,
+      clientId: 'deferred-v1-page',
+      headers: { 'X-LearnLoop-Data-Stamp': 'data_v1' },
+    })
+    expect(await oldPack?.json()).toEqual({ release: 'v1' })
   })
 
   it('defers media precache until an idle message and limits network concurrency', async () => {

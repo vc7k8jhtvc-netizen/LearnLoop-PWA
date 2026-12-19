@@ -38,6 +38,12 @@
 
 ## 迭代记录
 
+### 2026-12-19 10:16（UTC+8） · 修复跨标签页交卷竞态与连续版本缓存回退
+
+- **简答作答保全**：[activeRunMutations.ts](../src/hooks/progress/activeRunMutations.ts) 在本标签页防抖写入晚于其他标签页交卷时，将新文本并入结算题目的「其他设备作答」，保留原提交内容与评分；新增跨标签合并、延迟写入和再次同步回归。
+- **旧版本离线兼容**：[sw.js](../public/sw.js) 在数据单独更新时保留旧题库缓存，升级时保留最近两个旧版外壳与数据桶，并在其中查找旧页面懒加载资源；新增数据单独更新及连续两次升级后旧页面加载回归。
+- **验证**：`npm test`（55 文件 / 582 用例）、`npm run build`（含题库校验、类型检查与离线性能预算）、`npm run lint` 与 `npm run format:check` 通过。
+
 ### 2026-12-19 09:30（UTC+8） · AI 截断、批改范围与请求预算六项加固
 
 - **截断与输出预算**：[aiClient.ts](../src/lib/aiClient.ts) 将非空但 `finish_reason=length` 的响应统一判为失败；非 DeepSeek 批量批改按题数分配 `1,800–8,192` token；新增 [aiBudget.ts](../src/lib/aiBudget.ts) 统一限制请求总字符、请求体、提示词与追问历史/工具状态窗口。
@@ -120,10 +126,3 @@
 - **入口清理**：移除练习页顶部栏、桌面侧栏、解析面板、结算报告与移动端 Dock 的 AI 复盘 / 判分 Prompt 复制按钮，移除首页错题本、全库检索、学习记录页的 AI 复盘复制与分批复制，以及设置页「复盘模板」卡片；保留站内直连「AI 讲解 / 错因归纳 / AI 自动批改」、判分 JSON 回填与 JSON 格式示例复制。
 - **代码收口**：删除 `homeReviewExport.ts`、`practiceReviewCopy.ts`、`PromptTemplateCard.tsx` 及异步剪贴板批处理辅助，[practiceReviewHelper.ts](../src/components/practice/practiceReviewHelper.ts) 仅保留站内 AI 单题与主观判分 Prompt 构建；[README.md](../README.md) 同步去除复制功能说明，历史 `promptTemplate` 同步字段仅作旧数据兼容保留。
 - **验证**：更新 [aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 等回归守护入口彻底删除；`npm test`（47 文件 / 530 用例）、`lint`、`format:check` 与 `npm run build`（首屏 gzip 87.2 KiB / 100 KiB、离线负载 6.25 MiB）全通过。
-
-### 2026-12-18 13:50（UTC+8） · AI 回复 Markdown 渲染与 DeepSeek 默认配置更新
-
-- **安全 Markdown 渲染**：新增 [markdown.ts](../src/lib/markdown.ts) 与 [MarkdownContent.tsx](../src/components/MarkdownContent.tsx)，将 AI 回复中的标题、加粗/斜体、嵌套列表、引用、代码块与表格渲染为语义化 Preact 节点；不解析原始 HTML，链接仅放行 http(s)/mailto，复制回复仍保留原始 Markdown 文本。
-- **弹层排版与提示词**：[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 接入 Markdown 渲染，[practice-case.css](../src/styles/practice-case.css) 补齐 440px 基线下紧凑的标题、列表、代码与表格样式；[aiPrompts.ts](../src/lib/aiPrompts.ts) 明确允许简洁 Markdown 并禁止 HTML，消除弹层直接显示 `##` / `**` 的原始标记。
-- **DeepSeek 默认配置更新**：按 2026-12 官方文档将 [aiConfig.ts](../src/lib/aiConfig.ts) 的默认 Base URL 改为 `https://api.deepseek.com`、默认模型改为 `deepseek-flash`（DeepSeek-V4.1-Flash，可手动改为 `deepseek-v4-pro`）；读取旧配置时自动将旧默认 `https://api.deepseek.com/v1` 与 `deepseek-chat` / `deepseek-reasoner` 迁移到新默认，[AiAssistantSettingsCard.tsx](../src/components/settings/AiAssistantSettingsCard.tsx) 同步更新 Base URL 说明。
-- **验证**：[aiAssistant.test.ts](../src/__tests__/aiAssistant.test.ts) 补充 Markdown 解析、安全链接、原始 HTML 转义、DeepSeek 默认值与旧配置迁移守护用例；`npm test`（47 文件 / 532 用例）、`lint`、`format:check` 与 `npm run build`（首屏 gzip 88.2 KiB / 100 KiB、离线负载 6.25 MiB）全通过。
