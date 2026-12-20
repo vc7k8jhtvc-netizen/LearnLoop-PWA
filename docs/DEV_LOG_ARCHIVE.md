@@ -6,6 +6,11 @@
 
 ## 迭代记录
 
+### 2026-12-18 17:49（UTC+8） · AI 解读支持多轮追问与精简开发日志
+
+- **多轮追问**：[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 按「本题讲解 / 错因归纳」分别保留对话，展示用户追问与 AI 回复，支持 Enter 发送、Shift+Enter 换行、2,000 字上限、失败重试与重新生成；[aiPrompts.ts](../src/lib/aiPrompts.ts) 将原始题目上下文、初始讲解和全部历史追问完整传入模型。
+- **文档清理与验证**：删除开发日志尾部不再维护的边界与待办清单并按 15 条上限滚动归档；新增多轮消息构建与组件交互回归，`npm test`（47 文件 / 537 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
+
 ### 2026-12-18 17:14（UTC+8） · DeepSeek 思考深度与模型温度设置
 
 - **默认与持久化**：确认 AI 默认渠道为 DeepSeek；[aiConfig.ts](../src/lib/aiConfig.ts) 新增思考深度（关闭 / 低 / 高 / 最高）与模型温度（0–2，默认 0.3）配置，旧 IndexedDB 配置读取时自动补齐默认值并校验范围。
