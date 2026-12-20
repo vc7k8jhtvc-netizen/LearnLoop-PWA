@@ -250,7 +250,7 @@ export function AiGradeImportModal({
             <div className="summaryHeadTop">
               <div>
                 <span className="summaryEyebrow">离线一键回填</span>
-                <h2 id="ai-grade-import-title">AI 自动批改 / 导入评分 JSON</h2>
+                <h2 id="ai-grade-import-title">{autoStart ? 'AI 主观题自动批改' : '导入 AI 主观题评分 JSON'}</h2>
               </div>
               <button type="button" className="iconToolBtn sm" aria-label="关闭 AI 评分导入弹窗" onClick={onClose}>
                 <XIcon size={16} />

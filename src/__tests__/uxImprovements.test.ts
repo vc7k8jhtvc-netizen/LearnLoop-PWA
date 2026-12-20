@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { h } from 'preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -14,6 +16,7 @@ import {
 import { WrongBankTab } from '../components/home/WrongBankTab'
 import { HistoryView } from '../components/HistoryView'
 import { AiAssistantModal } from '../components/practice/AiAssistantModal'
+import { AiGradeImportModal } from '../components/practice/AiGradeImportModal'
 import {
   computeExtendedGridCounts,
   computeFilteredQuestionIndices,
@@ -611,5 +614,33 @@ describe('UX improvements — component behaviors', () => {
     const showKeyBtn = dom.container.querySelector('button[aria-label="显示 API Key"]')!
     showKeyBtn.click()
     expect(dom.container.querySelector('#ai-api-key')!.getAttribute('type')).toBe('text')
+  })
+
+  it('guards .gridFilterCount against opacity dimming that breaks WCAG AA contrast', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/styles/practice-responsive.css')
+    const css = fs.readFileSync(cssPath, 'utf8')
+    const blockMatch = css.match(/\.gridFilterCount\s*\{([^}]*)\}/)
+    expect(blockMatch).toBeTruthy()
+    expect(blockMatch![1]).not.toMatch(/\bopacity\s*:/)
+  })
+
+  it('keeps accessible dialog titles distinct between manual JSON backfill and AI auto-grading', () => {
+    const baseProps = {
+      open: true,
+      runId: 'run-title-guard',
+      questions: [],
+      answerTextByQid: new Map<number, string>(),
+      currentScoreByQid: new Map<number, { earnedScore?: number; gradingStatus?: string }>(),
+      triggerEl: null,
+      onClose: vi.fn(),
+      onApply: vi.fn(),
+      onNotify: vi.fn(),
+    }
+
+    renderComponent(h(AiGradeImportModal, baseProps), dom.container)
+    expect(dom.document.body.querySelector('#ai-grade-import-title')?.textContent).toBe('导入 AI 主观题评分 JSON')
+
+    renderComponent(h(AiGradeImportModal, { ...baseProps, autoStart: true }), dom.container)
+    expect(dom.document.body.querySelector('#ai-grade-import-title')?.textContent).toBe('AI 主观题自动批改')
   })
 })
