@@ -2,9 +2,10 @@ import { createPortal } from 'preact/compat'
 import { useRef } from 'preact/hooks'
 import { useExitTransition } from '../../hooks/useExitTransition'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { isSubjectiveQuestion } from '../../lib/scoring'
 import { ChevronLeftIcon, ChevronRightIcon, GridIcon, XIcon } from '../Icons'
 import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
-import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
+import { computeExtendedGridCounts, type GridFilter, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
  * Mobile bottom dock (< 960px) paired with the accessible question grid drawer
@@ -18,6 +19,16 @@ export function PracticeMobileDockAndDrawer() {
     currentQuestion,
     answeredCount,
     isSettled,
+    isRevealed,
+    selected,
+    autoAdvancePending,
+    filteredIndices,
+    filteredPosition,
+    hasPrevQuestion,
+    hasNextQuestion,
+    canQuickSubmit,
+    canSwitchRunMode,
+    otherPendingCount,
     drawerOpen,
     gridFilter,
     activeRun,
@@ -26,11 +37,19 @@ export function PracticeMobileDockAndDrawer() {
     onCloseDrawer,
     onChangeGridFilter,
     onGoToIndex,
+    onGoPrev,
+    onGoNext,
+    onCheckCurrentInStudyMode,
+    onCancelAutoAdvance,
     onSubmitClick,
+    onQuickSubmit,
+    onSwitchRunMode,
+    onJumpNextPending,
+    onScrollToSettledReport,
   } = usePracticeContext()
   const { noteDraft } = usePracticeNoteContext()
   const currentQuestionId = currentQuestion.id
-  const gridCounts = computeQuestionGridCounts({
+  const gridCounts = computeExtendedGridCounts({
     questions,
     currentQuestionId,
     noteDraft,
@@ -51,16 +70,32 @@ export function PracticeMobileDockAndDrawer() {
     onEscape: requestCloseDrawer,
   })
 
+  const filterOptions: ReadonlyArray<[GridFilter, string, number]> = [
+    ['all', '全部', 0],
+    ...((!isSettled || gridCounts.unanswered > 0 ? [['unanswered', '未答', gridCounts.unanswered]] : []) as Array<
+      [GridFilter, string, number]
+    >),
+    ...((gridCounts.pending > 0 ? [['pending', '待评', gridCounts.pending]] : []) as Array<
+      [GridFilter, string, number]
+    >),
+    ['wrong', '错题', gridCounts.wrong],
+    ['flagged', '存疑', gridCounts.flagged],
+    ['notes', '笔记', gridCounts.notes],
+  ]
+
+  const isStudyReadyToCheck =
+    !isSettled &&
+    activeRun?.mode === 'study' &&
+    !isRevealed &&
+    (selected.length > 0 || isSubjectiveQuestion(currentQuestion))
+
+  const filteredLabel = `${filteredPosition >= 0 ? filteredPosition + 1 : '-'}/${filteredIndices.length} · 筛`
+
   return (
     <>
       <footer className="mobileDock">
         <div className="mobileDockMain">
-          <button
-            type="button"
-            className="btn soft"
-            disabled={currentIndex === 0}
-            onClick={() => onGoToIndex(currentIndex - 1)}
-          >
+          <button type="button" className="btn soft" disabled={!hasPrevQuestion} onClick={onGoPrev}>
             <ChevronLeftIcon size={17} />
             <span>上一题</span>
           </button>
@@ -70,25 +105,49 @@ export function PracticeMobileDockAndDrawer() {
             type="button"
             className="btn dockGridBtn"
             onClick={onOpenDrawer}
-            aria-label={`打开答题卡 ${currentIndex + 1} / ${questions.length}`}
+            aria-label={
+              gridFilter === 'all'
+                ? `打开答题卡 ${currentIndex + 1} / ${questions.length}`
+                : `打开答题卡（已筛选 ${filteredPosition >= 0 ? filteredPosition + 1 : '-'} / ${filteredIndices.length}）`
+            }
             aria-expanded={drawerOpen}
           >
             <GridIcon size={15} />
-            <span>
-              {currentIndex + 1} / {questions.length}
-            </span>
+            <span>{gridFilter === 'all' ? `${currentIndex + 1} / ${questions.length}` : filteredLabel}</span>
           </button>
 
-          {currentIndex < questions.length - 1 ? (
-            <button type="button" className="btn primary" onClick={() => onGoToIndex(currentIndex + 1)}>
+          {autoAdvancePending ? (
+            <button type="button" className="btn soft" onClick={onCancelAutoAdvance}>
+              留在本题
+            </button>
+          ) : isStudyReadyToCheck ? (
+            <button type="button" className="btn primary" onClick={onCheckCurrentInStudyMode}>
+              核对答案
+            </button>
+          ) : hasNextQuestion ? (
+            <button type="button" className="btn primary" onClick={onGoNext}>
               <span>下一题</span>
               <ChevronRightIcon size={17} />
             </button>
           ) : !isSettled ? (
-            <button type="button" className="btn primary" onClick={onSubmitClick}>
-              查看摘要
+            canQuickSubmit ? (
+              <button type="button" className="btn primary" onClick={onQuickSubmit}>
+                完成交卷
+              </button>
+            ) : (
+              <button type="button" className="btn primary" onClick={onSubmitClick}>
+                查看摘要
+              </button>
+            )
+          ) : otherPendingCount > 0 ? (
+            <button type="button" className="btn primary" onClick={onJumpNextPending}>
+              去待评题
             </button>
-          ) : null}
+          ) : (
+            <button type="button" className="btn soft" onClick={onScrollToSettledReport}>
+              成绩报告
+            </button>
+          )}
         </div>
       </footer>
 
@@ -118,15 +177,31 @@ export function PracticeMobileDockAndDrawer() {
                   <XIcon size={16} />
                 </button>
               </div>
+              {canSwitchRunMode && activeRun && (
+                <div className="drawerModeSwitch">
+                  <span>练习模式</span>
+                  <div className="modeSegment compact" role="group" aria-label="切换本轮练习模式">
+                    <button
+                      type="button"
+                      aria-pressed={activeRun.mode === 'exam'}
+                      className={activeRun.mode === 'exam' ? 'active' : ''}
+                      onClick={() => onSwitchRunMode('exam')}
+                    >
+                      模考
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={activeRun.mode === 'study'}
+                      className={activeRun.mode === 'study' ? 'active' : ''}
+                      onClick={() => onSwitchRunMode('study')}
+                    >
+                      逐题看
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="pillTabs" style={{ marginBottom: 14 }} role="group" aria-label="筛选题号">
-                {(
-                  [
-                    ['all', '全部', 0],
-                    ['wrong', '错题', gridCounts.wrong],
-                    ['flagged', '存疑', gridCounts.flagged],
-                    ['notes', '笔记', gridCounts.notes],
-                  ] as const
-                ).map(([k, lbl, count]) => {
+                {filterOptions.map(([k, lbl, count]) => {
                   const disabled = k === 'wrong' && wrongFilterUnavailable
                   return (
                     <button
@@ -148,6 +223,14 @@ export function PracticeMobileDockAndDrawer() {
                   )
                 })}
               </div>
+              {gridFilter !== 'all' && (
+                <div className="gridFilterActiveBar" role="status">
+                  <span>当前按筛选切题（共 {filteredIndices.length} 题）</span>
+                  <button type="button" className="btn sm ghost" onClick={() => onChangeGridFilter('all')}>
+                    恢复全部
+                  </button>
+                </div>
+              )}
               <div className="drawerBody">
                 <QuestionGridPanel
                   questions={questions}

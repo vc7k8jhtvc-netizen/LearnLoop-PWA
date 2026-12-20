@@ -51,6 +51,16 @@ export function AiAssistantConversation({
         </div>
       )}
 
+      {!loading && !error && !initialResult && (
+        <div className="aiAssistantIdleState" role="status">
+          <SparklesIcon size={18} />
+          <p>切换到「{mode === 'mistake' ? '错因归纳' : '本题讲解'}」不会自动消耗 API 额度。</p>
+          <button type="button" className="btn sm primary" onClick={onRetryInitial}>
+            开始生成{mode === 'mistake' ? '错因归纳' : '本题讲解'}
+          </button>
+        </div>
+      )}
+
       {!loading && error?.stage === 'initial' && !initialResult && (
         <div className="aiImportAlert error" role="alert">
           <div className="aiImportAlertHead">

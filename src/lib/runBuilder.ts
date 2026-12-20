@@ -112,6 +112,16 @@ export function buildSettledRunFromActive(
         maxScore: subRes.maxScore,
         note: draft?.note ?? '',
         noteUpdatedAt,
+        ...(draft?.mistakeAnnotation &&
+        (draft.mistakeAnnotation.reasons.length > 0 || draft.mistakeAnnotation.note.trim())
+          ? {
+              mistakeAnnotation: {
+                reasons: [...draft.mistakeAnnotation.reasons],
+                note: draft.mistakeAnnotation.note,
+                updatedAt: draft.mistakeAnnotation.updatedAt,
+              },
+            }
+          : {}),
         ...(draft?.flagged ? { flagged: true } : {}),
       })
       continue
@@ -131,6 +141,16 @@ export function buildSettledRunFromActive(
       maxScore: res.maxScore,
       note: draft?.note ?? '',
       noteUpdatedAt,
+      ...(draft?.mistakeAnnotation &&
+      (draft.mistakeAnnotation.reasons.length > 0 || draft.mistakeAnnotation.note.trim())
+        ? {
+            mistakeAnnotation: {
+              reasons: [...draft.mistakeAnnotation.reasons],
+              note: draft.mistakeAnnotation.note,
+              updatedAt: draft.mistakeAnnotation.updatedAt,
+            },
+          }
+        : {}),
       ...(draft?.flagged ? { flagged: true } : {}),
     })
   }

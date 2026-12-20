@@ -866,3 +866,74 @@
     min-height: 216px;
   }
 }
+
+.pendingReviewBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 12px 0 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--omission-border);
+  background: var(--omission-bg);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pendingReviewBannerText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pendingReviewBannerText strong {
+  font-size: var(--fs-sm);
+  color: var(--omission);
+}
+
+.pendingReviewBannerText span {
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pendingReviewBannerAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--omission);
+}
+
+.extraResumeBatchBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 2px 10px;
+}
+
+.extraResumeBatchHint {
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+}
+
+.dangerText {
+  color: var(--wrong);
+}
+
+.heroPrefsTrigger.compact {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: var(--fs-xs);
+  border-radius: 999px;
+}

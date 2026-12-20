@@ -26,12 +26,15 @@ interface Props {
   progress: SyncableProgress
   statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>
   commitProgress: (updater: (prev: SyncableProgress) => SyncableProgress) => void
-  onOpenSettledRun: (runId: string) => void
+  onOpenSettledRun: (runId: string, jumpToPending?: boolean) => void
   onStartRun?: (opts: StartRunOptions) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
   onGoStudy: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
 }
+
+type HistoryFilterKind = 'all' | 'pending' | 'exam_paper' | 'kp' | 'wrong'
+const HISTORY_PAGE_SIZE = 20
 
 export function HistoryView({
   subjects,
@@ -92,6 +95,9 @@ export function HistoryView({
     [onNotify, onStartRun, packs],
   )
   const [filterSubject, setFilterSubject] = useState<string>('all')
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilterKind>('all')
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE)
   const [pendingDelete, setPendingDelete] = useState<{ run: SettledRun; trigger: HTMLButtonElement } | null>(null)
   const pageHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
@@ -100,6 +106,32 @@ export function HistoryView({
       .filter((r) => filterSubject === 'all' || r.subjectCode === filterSubject)
       .sort((a, b) => b.settledAt - a.settledAt)
   }, [progress.settledRuns, filterSubject])
+
+  const pendingRunsCount = useMemo(() => runs.filter((r) => (r.pendingCount ?? 0) > 0).length, [runs])
+
+  const filteredRuns = useMemo(() => {
+    const kw = historyQuery.trim().toLowerCase()
+    return runs.filter((r) => {
+      if (historyFilter === 'pending' && (r.pendingCount ?? 0) === 0) return false
+      if (historyFilter === 'exam_paper' && r.scopeKind !== 'annual' && r.scopeKind !== 'mock') return false
+      if (historyFilter === 'kp' && r.scopeKind !== 'kp') return false
+      if (
+        historyFilter === 'wrong' &&
+        r.scopeKind !== 'wrong' &&
+        r.scopeKind !== 'retest' &&
+        r.scopeKind !== 'adaptive'
+      ) {
+        return false
+      }
+      if (kw) {
+        const hay = `${r.title} ${r.subtitle}`.toLowerCase()
+        if (!hay.includes(kw)) return false
+      }
+      return true
+    })
+  }, [runs, historyFilter, historyQuery])
+
+  const visibleRuns = filteredRuns.slice(0, visibleCount)
 
   const summary = useMemo(() => buildHistorySummary(runs), [runs])
 
@@ -149,7 +181,10 @@ export function HistoryView({
               type="button"
               aria-pressed={filterSubject === 'all'}
               className={`pillTab${filterSubject === 'all' ? ' active' : ''}`}
-              onClick={() => setFilterSubject('all')}
+              onClick={() => {
+                setFilterSubject('all')
+                setVisibleCount(HISTORY_PAGE_SIZE)
+              }}
             >
               全部科目 ({Object.keys(progress.settledRuns).length})
             </button>
@@ -159,7 +194,10 @@ export function HistoryView({
                 type="button"
                 aria-pressed={filterSubject === sub.code}
                 className={`pillTab${filterSubject === sub.code ? ' active' : ''}`}
-                onClick={() => setFilterSubject(sub.code)}
+                onClick={() => {
+                  setFilterSubject(sub.code)
+                  setVisibleCount(HISTORY_PAGE_SIZE)
+                }}
               >
                 {sub.shortName}
               </button>
@@ -198,19 +236,70 @@ export function HistoryView({
         }
       />
 
-      {runs.length === 0 ? (
+      {hasSettledRuns && (
+        <div className="historyFilterRow">
+          <input
+            type="search"
+            className="textInput historySearchInput"
+            aria-label="搜索学习记录标题"
+            placeholder="搜索练习标题或副标题…"
+            value={historyQuery}
+            onInput={(e) => {
+              setHistoryQuery((e.target as HTMLInputElement).value)
+              setVisibleCount(HISTORY_PAGE_SIZE)
+            }}
+          />
+          <div className="pillTabs" role="group" aria-label="按类型筛选记录">
+            {(
+              [
+                ['all', '全部'],
+                ...(pendingRunsCount > 0 ? [['pending', `待自评 (${pendingRunsCount})`]] : []),
+                ['exam_paper', '真题/模考'],
+                ['kp', '讲义专项'],
+                ['wrong', '错题/温故'],
+              ] as Array<[HistoryFilterKind, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={historyFilter === key}
+                className={`pillTab${historyFilter === key ? ' active' : ''}`}
+                onClick={() => {
+                  setHistoryFilter(key)
+                  setVisibleCount(HISTORY_PAGE_SIZE)
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {filteredRuns.length === 0 ? (
         <div className="emptyState historyEmpty">
           <span className="historyEmptyIcon">
             <FileTextIcon size={24} />
           </span>
-          <h2>暂无已交卷的练习</h2>
-          <p>交卷后可在这里查看成绩、答题详情和复盘记录。</p>
-          {filterSubject === 'all' ? (
+          <h2>{runs.length === 0 ? '暂无已交卷的练习' : '没有符合条件的练习记录'}</h2>
+          <p>
+            {runs.length === 0 ? '交卷后可在这里查看成绩、答题详情和复盘记录。' : '换个关键词或重置筛选条件试试吧。'}
+          </p>
+          {runs.length === 0 && filterSubject === 'all' ? (
             <button type="button" className="btn primary" onClick={onGoStudy}>
               前往学习
             </button>
           ) : (
-            <button type="button" className="btn soft" onClick={() => setFilterSubject('all')}>
+            <button
+              type="button"
+              className="btn soft"
+              onClick={() => {
+                setFilterSubject('all')
+                setHistoryFilter('all')
+                setHistoryQuery('')
+                setVisibleCount(HISTORY_PAGE_SIZE)
+              }}
+            >
               查看全部记录
             </button>
           )}
@@ -218,9 +307,9 @@ export function HistoryView({
       ) : (
         <section className="historyList" aria-labelledby="history-list-title">
           <h2 className="sectionTitle" id="history-list-title">
-            已交卷练习
+            已交卷练习（{filteredRuns.length}）
           </h2>
-          {runs.map((run) => {
+          {visibleRuns.map((run) => {
             const wrongOrSkip = run.wrongCount + run.omissionCount + run.skippedCount
             const flaggedCount = run.items.filter((it) => it.flagged).length
             const ratio = run.maxScore > 0 ? run.totalScore / run.maxScore : 0
@@ -228,6 +317,7 @@ export function HistoryView({
             const pending = pendingScore(run.items)
             const passed = !pending && ratio >= 0.6
             const hasSubjective = run.items.some(isSubjectiveSettledItem)
+            const hasPending = (run.pendingCount ?? 0) > 0
             return (
               <article key={run.id} className="historyCard">
                 <div className="historyTop">
@@ -267,7 +357,7 @@ export function HistoryView({
                       {hasSubjective ? '零分' : '错选'} {run.wrongCount}
                     </span>
                   )}
-                  {(run.pendingCount ?? 0) > 0 && <span className="chip warn">待自评 {run.pendingCount}</span>}
+                  {hasPending && <span className="chip warn">待自评 {run.pendingCount}</span>}
                   {Math.max(0, run.skippedCount - (run.pendingCount ?? 0)) > 0 && (
                     <span className="chip">跳过 {Math.max(0, run.skippedCount - (run.pendingCount ?? 0))}</span>
                   )}
@@ -280,9 +370,13 @@ export function HistoryView({
 
                 <div className="historyFooterRow">
                   <div className="paperActions">
-                    <button type="button" className="btn sm primary" onClick={() => onOpenSettledRun(run.id)}>
+                    <button
+                      type="button"
+                      className="btn sm primary"
+                      onClick={() => onOpenSettledRun(run.id, hasPending)}
+                    >
                       <BookOpenIcon size={14} />
-                      <span>{(run.pendingCount ?? 0) > 0 ? '去自评 / 解析' : '查看解析'}</span>
+                      <span>{hasPending ? '去自评 / 解析' : '查看解析'}</span>
                     </button>
                     {wrongOrSkip > (run.pendingCount ?? 0) && (
                       <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(run)}>
@@ -306,6 +400,20 @@ export function HistoryView({
               </article>
             )
           })}
+          {visibleRuns.length < filteredRuns.length && (
+            <div className="historyLoadMoreRow">
+              <button
+                type="button"
+                className="btn sm soft"
+                onClick={() => setVisibleCount((c) => c + HISTORY_PAGE_SIZE)}
+              >
+                加载更多（剩余 {filteredRuns.length - visibleRuns.length} 条）
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => setVisibleCount(filteredRuns.length)}>
+                显示全部
+              </button>
+            </div>
+          )}
         </section>
       )}
 

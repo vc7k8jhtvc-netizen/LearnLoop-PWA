@@ -44,9 +44,15 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
     effectiveAcceptedAnswerSets,
     resetTapToken,
     autoAdvanceOnCorrect,
+    instantCheckSingleChoice,
+    hasPrevQuestion,
+    hasNextQuestion,
+    canQuickSubmit,
+    otherPendingCount,
     hasToggleFlag,
     hasToggleStar,
     hasToggleAutoAdvance,
+    hasToggleInstantCheck,
     onToggleFlag,
     onToggleStar,
     onToggleOption,
@@ -55,8 +61,13 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
     onBlurTextAnswer,
     onCheckCurrentInStudyMode,
     onToggleAutoAdvance,
-    onGoToIndex,
+    onToggleInstantCheckSingleChoice,
+    onGoPrev,
+    onGoNext,
+    onJumpNextPending,
+    onScrollToSettledReport,
     onSubmitClick,
+    onQuickSubmit,
     onCancelAutoAdvance,
     onLightboxOpenChange,
   } = usePracticeContext()
@@ -194,6 +205,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
             excluded={excluded}
             isRevealed={isRevealed}
             shuffleOptions={shuffleOptions}
+            instantCheckSingleChoice={Boolean(!isSettled && activeRun?.mode === 'study' && instantCheckSingleChoice)}
             effectiveCorrectOptionIds={effectiveCorrectOptionIds}
             effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
             resetTapToken={resetTapToken}
@@ -203,28 +215,43 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
             onLightboxOpenChange={onLightboxOpenChange}
           />
 
-          {!isSettled && activeRun?.mode === 'study' && !isRevealed && (
+          {!isSettled && activeRun?.mode === 'study' && (
             <div className="studyCheckWrap">
-              <button
-                type="button"
-                className="btn lg primary full"
-                disabled={selected.length === 0}
-                onClick={onCheckCurrentInStudyMode}
-              >
-                <CheckCircleIcon size={17} />
-                <span>核对本题答案</span>
-              </button>
-              {hasToggleAutoAdvance && onToggleAutoAdvance && (
+              {!isRevealed && (
+                <button
+                  type="button"
+                  className="btn lg primary full"
+                  disabled={selected.length === 0}
+                  onClick={onCheckCurrentInStudyMode}
+                >
+                  <CheckCircleIcon size={17} />
+                  <span>核对本题答案</span>
+                </button>
+              )}
+              {(hasToggleInstantCheck || hasToggleAutoAdvance) && (
                 <div className="studyAutoAdvanceBar">
-                  <button
-                    type="button"
-                    className={`shuffleToggleChip${autoAdvanceOnCorrect ? ' active' : ''}`}
-                    aria-pressed={autoAdvanceOnCorrect}
-                    onClick={onToggleAutoAdvance}
-                  >
-                    <FastForwardIcon size={13} />
-                    <span>答对自动跳题</span>
-                  </button>
+                  {hasToggleInstantCheck && onToggleInstantCheckSingleChoice && (
+                    <button
+                      type="button"
+                      className={`shuffleToggleChip${instantCheckSingleChoice ? ' active' : ''}`}
+                      aria-pressed={instantCheckSingleChoice}
+                      onClick={onToggleInstantCheckSingleChoice}
+                    >
+                      <CheckCircleIcon size={13} />
+                      <span>单选即核</span>
+                    </button>
+                  )}
+                  {hasToggleAutoAdvance && onToggleAutoAdvance && (
+                    <button
+                      type="button"
+                      className={`shuffleToggleChip${autoAdvanceOnCorrect ? ' active' : ''}`}
+                      aria-pressed={autoAdvanceOnCorrect}
+                      onClick={onToggleAutoAdvance}
+                    >
+                      <FastForwardIcon size={13} />
+                      <span>答对自动跳题</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -233,12 +260,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
       )}
 
       <div className="desktopCardNav">
-        <button
-          type="button"
-          className="btn soft"
-          disabled={currentIndex === 0}
-          onClick={() => onGoToIndex(currentIndex - 1)}
-        >
+        <button type="button" className="btn soft" disabled={!hasPrevQuestion} onClick={onGoPrev}>
           <ChevronLeftIcon size={16} />
           <span>上一题</span>
         </button>
@@ -247,16 +269,30 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
           {isSubjective ? '← / → 切题 · Ctrl/Cmd+Enter 查看答案' : '← / → 切题 · Enter 核对/下题'}
         </span>
 
-        {currentIndex < questionsLength - 1 ? (
-          <button type="button" className="btn primary desktopNextBtn" onClick={() => onGoToIndex(currentIndex + 1)}>
+        {hasNextQuestion ? (
+          <button type="button" className="btn primary desktopNextBtn" onClick={onGoNext}>
             <span>下一题</span>
             <ChevronRightIcon size={16} />
           </button>
         ) : !isSettled ? (
-          <button type="button" className="btn primary desktopNextBtn" onClick={onSubmitClick}>
-            查看交卷摘要
+          canQuickSubmit ? (
+            <button type="button" className="btn primary desktopNextBtn" onClick={onQuickSubmit}>
+              完成交卷
+            </button>
+          ) : (
+            <button type="button" className="btn primary desktopNextBtn" onClick={onSubmitClick}>
+              查看交卷摘要
+            </button>
+          )
+        ) : otherPendingCount > 0 ? (
+          <button type="button" className="btn primary desktopNextBtn" onClick={onJumpNextPending}>
+            下一道待评题（剩 {otherPendingCount} 题）
           </button>
-        ) : null}
+        ) : (
+          <button type="button" className="btn soft desktopNextBtn" onClick={onScrollToSettledReport}>
+            回到成绩报告
+          </button>
+        )}
       </div>
     </article>
   )

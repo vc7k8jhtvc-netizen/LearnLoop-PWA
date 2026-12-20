@@ -5,6 +5,7 @@ import type { GridFilter } from './QuestionGridPanel'
 export interface AiImportUiState {
   open: boolean
   triggerEl: HTMLElement | null
+  autoStart?: boolean
 }
 
 export interface AiAssistantUiState {

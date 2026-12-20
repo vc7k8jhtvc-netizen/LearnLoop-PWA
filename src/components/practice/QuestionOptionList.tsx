@@ -15,6 +15,7 @@ interface Props {
   excluded: string[]
   isRevealed: boolean
   shuffleOptions: boolean
+  instantCheckSingleChoice?: boolean
   effectiveCorrectOptionIds: string[]
   effectiveAcceptedAnswerSets?: string[][]
   resetTapToken: number
@@ -36,6 +37,7 @@ export function QuestionOptionList({
   excluded,
   isRevealed,
   shuffleOptions,
+  instantCheckSingleChoice = false,
   effectiveCorrectOptionIds,
   effectiveAcceptedAnswerSets,
   resetTapToken,
@@ -124,6 +126,11 @@ export function QuestionOptionList({
 
   function handleOptionButtonClick(optionId: string) {
     if (isRevealed) return
+    if (instantCheckSingleChoice && questionType === 'single_choice') {
+      lastTapRef.current = null
+      onToggleOption(optionId)
+      return
+    }
     const now = Date.now()
     const prevTap = lastTapRef.current
     if (prevTap && prevTap.questionId === questionId && prevTap.optionId === optionId && now - prevTap.time <= 300) {
@@ -149,6 +156,7 @@ export function QuestionOptionList({
           const opt = item.option
           const stateCls = getOptionStateClass(item.originalId)
           const isSelected = selected.includes(item.originalId)
+          const isExcluded = excluded.includes(item.originalId)
           const showOriginalTag = Boolean(isRevealed && shuffleOptions)
           const hasSafeImage = Boolean(opt.imagePath && isSafeDataImagePath(opt.imagePath))
           const imgFailed = hasSafeImage && Boolean(failedOptionImages[item.originalId])
@@ -193,42 +201,55 @@ export function QuestionOptionList({
             </button>
           )
 
-          if (!hasSafeImage) return buttonEl
+          if (!hasSafeImage && isRevealed) return buttonEl
 
           return (
             <div key={item.originalId} className="optRow">
               {buttonEl}
-              {imgFailed ? (
+              {!isRevealed && (
                 <button
                   type="button"
-                  className="btn sm soft optZoomBtn"
-                  aria-label={`重试加载选项 ${item.displayLetter} 配图`}
-                  onClick={() => {
-                    onCancelAutoAdvance()
-                    setFailedOptionImages((prev) => ({ ...prev, [item.originalId]: false }))
-                    setRetryCounters((prev) => ({ ...prev, [item.originalId]: (prev[item.originalId] ?? 0) + 1 }))
-                  }}
+                  className={`btn sm ghost optExcludeBtn${isExcluded ? ' active' : ''}`}
+                  aria-pressed={isExcluded}
+                  aria-label={isExcluded ? `取消排除选项 ${item.displayLetter}` : `排除选项 ${item.displayLetter}`}
+                  title={isExcluded ? '取消排除' : '排除该选项'}
+                  onClick={() => handleContextExclude(item.originalId)}
                 >
-                  重试
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn sm soft optZoomBtn"
-                  aria-label={`查看选项 ${item.displayLetter} 配图大图`}
-                  onClick={(e) => {
-                    onCancelAutoAdvance()
-                    setZoomOptImage({
-                      src: opt.imagePath!,
-                      alt: `选项 ${item.displayLetter} 配图`,
-                      triggerEl: e.currentTarget,
-                    })
-                    onLightboxOpenChange(true)
-                  }}
-                >
-                  大图
+                  <XIcon size={14} />
                 </button>
               )}
+              {hasSafeImage &&
+                (imgFailed ? (
+                  <button
+                    type="button"
+                    className="btn sm soft optZoomBtn"
+                    aria-label={`重试加载选项 ${item.displayLetter} 配图`}
+                    onClick={() => {
+                      onCancelAutoAdvance()
+                      setFailedOptionImages((prev) => ({ ...prev, [item.originalId]: false }))
+                      setRetryCounters((prev) => ({ ...prev, [item.originalId]: (prev[item.originalId] ?? 0) + 1 }))
+                    }}
+                  >
+                    重试
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn sm soft optZoomBtn"
+                    aria-label={`查看选项 ${item.displayLetter} 配图大图`}
+                    onClick={(e) => {
+                      onCancelAutoAdvance()
+                      setZoomOptImage({
+                        src: opt.imagePath!,
+                        alt: `选项 ${item.displayLetter} 配图`,
+                        triggerEl: e.currentTarget,
+                      })
+                      onLightboxOpenChange(true)
+                    }}
+                  >
+                    大图
+                  </button>
+                ))}
             </div>
           )
         })}

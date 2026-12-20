@@ -58,6 +58,8 @@ interface Props {
   pack?: SubjectPack | null
   stats?: Map<number, CanonicalQuestionStat>
   inPractice?: boolean
+  returnLabel?: string
+  onReturnToPrevious?: () => void
   onClose: () => void
   onStartKpPractice?: (subjectCode: string, kp: KnowledgePoint) => void
   onStartQuestionPractice?: (subjectCode: string, questionId: number) => void
@@ -69,6 +71,8 @@ export function LectureDrawer({
   pack,
   stats,
   inPractice = false,
+  returnLabel,
+  onReturnToPrevious,
   onClose,
   onStartKpPractice,
   onStartQuestionPractice,
@@ -173,6 +177,18 @@ export function LectureDrawer({
     lecturePack && lectureIndex >= 0 && lectureIndex < lecturePack.lectures.length - 1
       ? lecturePack.lectures[lectureIndex + 1]
       : null
+
+  const lectureJumpGroups = useMemo(() => {
+    if (!lecturePack || lecturePack.lectures.length <= 1) return []
+    const groups = new Map<string, LectureEntry[]>()
+    for (const entry of lecturePack.lectures) {
+      const key = entry.chapter?.trim() || '全部讲次'
+      const arr = groups.get(key)
+      if (arr) arr.push(entry)
+      else groups.set(key, [entry])
+    }
+    return Array.from(groups, ([chapter, items]) => ({ chapter, items }))
+  }, [lecturePack])
 
   const currentKp = useMemo(() => pack?.knowledgePoints.find((kp) => kp.id === activeKpId) ?? null, [pack, activeKpId])
 
@@ -421,6 +437,12 @@ export function LectureDrawer({
             </h2>
             {displayChapter && <div className="lectureChapterSub">{displayChapter}</div>}
           </div>
+          {returnLabel && onReturnToPrevious && (
+            <button type="button" className="btn sm ghost lectureReturnBtn" onClick={onReturnToPrevious}>
+              <ChevronLeftIcon size={14} />
+              <span>{returnLabel}</span>
+            </button>
+          )}
           <button
             ref={closeBtnRef}
             type="button"
@@ -592,6 +614,25 @@ export function LectureDrawer({
               <ChevronLeftIcon size={14} />
               <span>上一讲</span>
             </button>
+            {lectureJumpGroups.length > 0 && (
+              <select
+                className="lectureJumpSelect"
+                aria-label="快速跳转讲次"
+                value={String(activeKpId)}
+                onChange={(e) => handleSwitchLecture(Number((e.target as HTMLSelectElement).value))}
+              >
+                {lectureJumpGroups.map((group) => (
+                  <optgroup key={group.chapter} label={group.chapter}>
+                    {group.items.map((entry) => (
+                      <option key={entry.kpId} value={String(entry.kpId)}>
+                        {entry.lessonNo ? `第${entry.lessonNo}讲 · ` : ''}
+                        {entry.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               className="btn sm ghost"

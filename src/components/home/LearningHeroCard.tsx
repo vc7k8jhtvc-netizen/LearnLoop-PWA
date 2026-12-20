@@ -87,6 +87,92 @@ function polarRingPoint(r: number, deg: number): { x: number; y: number } {
   }
 }
 
+export interface PracticePrefsPanelProps {
+  id?: string
+  practiceMode: PracticeMode
+  shuffleQuestions: boolean
+  shuffleOptions: boolean
+  instantCheckSingleChoice?: boolean
+  onChangePracticeMode: (mode: PracticeMode) => void
+  onToggleShuffleQuestions: () => void
+  onToggleShuffleOptions: () => void
+  onToggleInstantCheckSingleChoice?: () => void
+}
+
+export function PracticePrefsPanel({
+  id = 'hero-practice-prefs',
+  practiceMode,
+  shuffleQuestions,
+  shuffleOptions,
+  instantCheckSingleChoice = false,
+  onChangePracticeMode,
+  onToggleShuffleQuestions,
+  onToggleShuffleOptions,
+  onToggleInstantCheckSingleChoice,
+}: PracticePrefsPanelProps) {
+  return (
+    <div id={id} className="heroPrefsPanel">
+      <div className="modeSegment compact" role="group" aria-label="刷题反馈模式">
+        <button
+          type="button"
+          aria-pressed={practiceMode === 'exam'}
+          className={practiceMode === 'exam' ? 'active' : ''}
+          onClick={() => onChangePracticeMode('exam')}
+          title="整组做完后统一交卷判分，模拟考场节奏"
+        >
+          <FileTextIcon size={13} />
+          <span>模考</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={practiceMode === 'study'}
+          className={practiceMode === 'study' ? 'active' : ''}
+          onClick={() => onChangePracticeMode('study')}
+          title="每做完一题立刻核对答案并看解析"
+        >
+          <EyeIcon size={13} />
+          <span>逐题看</span>
+        </button>
+      </div>
+
+      <div className="heroShuffleRow" role="group" aria-label="防记忆洗牌选项">
+        <button
+          type="button"
+          className={`shuffleToggleChip${shuffleQuestions ? ' active' : ''}`}
+          aria-pressed={shuffleQuestions}
+          onClick={onToggleShuffleQuestions}
+          title="开练时随机打乱题目顺序，避免记住原卷题号"
+        >
+          <ShuffleIcon size={13} />
+          <span>乱序出题</span>
+        </button>
+        <button
+          type="button"
+          className={`shuffleToggleChip${shuffleOptions ? ' active' : ''}`}
+          aria-pressed={shuffleOptions}
+          onClick={onToggleShuffleOptions}
+          title="每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母"
+        >
+          <ShuffleIcon size={13} />
+          <span>选项洗牌</span>
+        </button>
+        {practiceMode === 'study' && onToggleInstantCheckSingleChoice && (
+          <button
+            type="button"
+            className={`shuffleToggleChip${instantCheckSingleChoice ? ' active' : ''}`}
+            aria-pressed={instantCheckSingleChoice}
+            onClick={onToggleInstantCheckSingleChoice}
+            title="逐题看模式下点击单选题选项立即核对答案"
+          >
+            <CheckCircleIcon size={13} />
+            <span>单选即核</span>
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 interface LearningHeroCardProps {
   currentSubject?: ManifestSubject
   subjectOverview: SubjectOverviewMetrics
@@ -95,10 +181,15 @@ interface LearningHeroCardProps {
   practiceMode: PracticeMode
   shuffleQuestions: boolean
   shuffleOptions: boolean
+  instantCheckSingleChoice?: boolean
+  prefsOpen?: boolean
+  onTogglePrefs?: () => void
+  hidePrefs?: boolean
   primaryActiveRun?: ActiveRun
   onChangePracticeMode: (mode: PracticeMode) => void
   onToggleShuffleQuestions: () => void
   onToggleShuffleOptions: () => void
+  onToggleInstantCheckSingleChoice?: () => void
   onOpenWrongBank: () => void
   onOpenCatalog: () => void
   onStartAdaptiveReview?: () => void
@@ -115,10 +206,15 @@ export function LearningHeroCard({
   practiceMode,
   shuffleQuestions,
   shuffleOptions,
+  instantCheckSingleChoice = false,
+  prefsOpen: controlledPrefsOpen,
+  onTogglePrefs,
+  hidePrefs = false,
   primaryActiveRun,
   onChangePracticeMode,
   onToggleShuffleQuestions,
   onToggleShuffleOptions,
+  onToggleInstantCheckSingleChoice,
   onOpenWrongBank,
   onOpenCatalog,
   onStartAdaptiveReview,
@@ -126,13 +222,22 @@ export function LearningHeroCard({
   onResumeRun,
   onAbandonRun,
 }: LearningHeroCardProps) {
-  const [prefsOpen, setPrefsOpen] = useState(false)
+  const [internalPrefsOpen, setInternalPrefsOpen] = useState(false)
+  const prefsOpen = controlledPrefsOpen ?? internalPrefsOpen
+  const togglePrefs = onTogglePrefs ?? (() => setInternalPrefsOpen((v) => !v))
   const [mobileOverviewOpen, setMobileOverviewOpen] = useState(false)
   const [mockTrigger, setMockTrigger] = useState<HTMLButtonElement | null>(null)
   const [abandonPrimaryTrigger, setAbandonPrimaryTrigger] = useState<HTMLButtonElement | null>(null)
 
   const modeLabel = practiceMode === 'study' ? '逐题看' : '模考'
-  const prefsSummary = [modeLabel, shuffleQuestions && '乱序', shuffleOptions && '洗牌'].filter(Boolean).join(' · ')
+  const prefsSummary = [
+    modeLabel,
+    practiceMode === 'study' && instantCheckSingleChoice && '即核',
+    shuffleQuestions && '乱序',
+    shuffleOptions && '洗牌',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   const activeAnswered = countActiveAnswered(primaryActiveRun)
 
@@ -413,68 +518,33 @@ export function LearningHeroCard({
             </button>
           </div>
         </div>
-        <button
-          type="button"
-          className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
-          aria-expanded={prefsOpen}
-          aria-controls="hero-practice-prefs"
-          onClick={() => setPrefsOpen((v) => !v)}
-        >
-          <SettingsIcon size={16} />
-          <span>出题设置</span>
-          <span className="heroPrefsSummary">{prefsSummary}</span>
-          <ChevronDownIcon size={14} className="heroPrefsChevron" />
-        </button>
+        {!hidePrefs && (
+          <button
+            type="button"
+            className={`heroPrefsTrigger${prefsOpen ? ' open' : ''}`}
+            aria-expanded={prefsOpen}
+            aria-controls="hero-practice-prefs"
+            onClick={togglePrefs}
+          >
+            <SettingsIcon size={16} />
+            <span>出题设置</span>
+            <span className="heroPrefsSummary">{prefsSummary}</span>
+            <ChevronDownIcon size={14} className="heroPrefsChevron" />
+          </button>
+        )}
       </div>
 
-      {prefsOpen && (
-        <div id="hero-practice-prefs" className="heroPrefsPanel">
-          <div className="modeSegment compact" role="group" aria-label="刷题反馈模式">
-            <button
-              type="button"
-              aria-pressed={practiceMode === 'exam'}
-              className={practiceMode === 'exam' ? 'active' : ''}
-              onClick={() => onChangePracticeMode('exam')}
-              title="整组做完后统一交卷判分，模拟考场节奏"
-            >
-              <FileTextIcon size={13} />
-              <span>模考</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={practiceMode === 'study'}
-              className={practiceMode === 'study' ? 'active' : ''}
-              onClick={() => onChangePracticeMode('study')}
-              title="每做完一题立刻核对答案并看解析"
-            >
-              <EyeIcon size={13} />
-              <span>逐题看</span>
-            </button>
-          </div>
-
-          <div className="heroShuffleRow" role="group" aria-label="防记忆洗牌选项">
-            <button
-              type="button"
-              className={`shuffleToggleChip${shuffleQuestions ? ' active' : ''}`}
-              aria-pressed={shuffleQuestions}
-              onClick={onToggleShuffleQuestions}
-              title="开练时随机打乱题目顺序，避免记住原卷题号"
-            >
-              <ShuffleIcon size={13} />
-              <span>乱序出题</span>
-            </button>
-            <button
-              type="button"
-              className={`shuffleToggleChip${shuffleOptions ? ' active' : ''}`}
-              aria-pressed={shuffleOptions}
-              onClick={onToggleShuffleOptions}
-              title="每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母"
-            >
-              <ShuffleIcon size={13} />
-              <span>选项洗牌</span>
-            </button>
-          </div>
-        </div>
+      {!hidePrefs && prefsOpen && (
+        <PracticePrefsPanel
+          practiceMode={practiceMode}
+          shuffleQuestions={shuffleQuestions}
+          shuffleOptions={shuffleOptions}
+          instantCheckSingleChoice={instantCheckSingleChoice}
+          onChangePracticeMode={onChangePracticeMode}
+          onToggleShuffleQuestions={onToggleShuffleQuestions}
+          onToggleShuffleOptions={onToggleShuffleOptions}
+          onToggleInstantCheckSingleChoice={onToggleInstantCheckSingleChoice}
+        />
       )}
 
       {abandonPrimaryTrigger && primaryActiveRun && (

@@ -10,6 +10,7 @@ import type {
   CaseMaterial,
   DraftItem,
   Question,
+  QuestionOutcome,
   ResolvedTheme,
   SettledItem,
   SettledRun,
@@ -35,6 +36,7 @@ export interface UsePracticeContextValueParams {
   currentDraft?: DraftItem
   qStat?: CanonicalQuestionStat
   currentSettledItem?: SettledItem
+  currentOutcome?: QuestionOutcome
   settledByQid: Map<number, SettledItem>
   displayedOptions: DisplayedOption[]
   currentSelected: string[]
@@ -72,10 +74,20 @@ export interface UsePracticeContextValueParams {
   isSidePaneOverlay: boolean
   hasSidePaneIndicator: boolean
   autoAdvanceOnCorrect: boolean
+  instantCheckSingleChoice?: boolean
+  autoAdvancePending?: boolean
   disableCharacterShortcuts: boolean
+  filteredIndices?: number[]
+  filteredPosition?: number
+  hasPrevQuestion?: boolean
+  hasNextQuestion?: boolean
+  canSwitchRunMode?: boolean
+  canQuickSubmit?: boolean
+  otherPendingCount?: number
   onToggleFlag?: (runId: string, questionId: number) => void
   onToggleStar?: (canonicalId: number) => void
   onToggleAutoAdvance?: () => void
+  onToggleInstantCheckSingleChoice?: () => void
   cancelAutoAdvance: () => void
   flushTextAnswer: () => void
   onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
@@ -103,10 +115,16 @@ export interface UsePracticeContextValueParams {
   setGridFilter: (filter: GridFilter) => void
   setOptionLightboxOpen: (open: boolean) => void
   onExit: () => void
-  onOpenAiImport: (triggerEl: HTMLElement | null) => void
+  onOpenAiImport: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
   onCheckCurrentInStudyMode: () => void
   onGoToIndex: (index: number) => void
+  onGoPrev?: () => void
+  onGoNext?: () => void
+  onJumpNextPending?: () => void
+  onScrollToSettledReport?: () => void
   onSubmitClick: (event?: Event) => void
+  onQuickSubmit?: () => void
+  onSwitchRunMode?: (mode: 'exam' | 'study') => void
   onConfirmSubmit: () => void
   onEditQuestionFromSummary: (index: number) => void
   onCloseSidePane: () => void
@@ -132,6 +150,7 @@ export function usePracticeContextValue({
   currentDraft,
   qStat,
   currentSettledItem,
+  currentOutcome,
   settledByQid,
   displayedOptions,
   currentSelected,
@@ -169,10 +188,20 @@ export function usePracticeContextValue({
   isSidePaneOverlay,
   hasSidePaneIndicator,
   autoAdvanceOnCorrect,
+  instantCheckSingleChoice = false,
+  autoAdvancePending = false,
   disableCharacterShortcuts,
+  filteredIndices,
+  filteredPosition,
+  hasPrevQuestion,
+  hasNextQuestion,
+  canSwitchRunMode = false,
+  canQuickSubmit = false,
+  otherPendingCount = 0,
   onToggleFlag,
   onToggleStar,
   onToggleAutoAdvance,
+  onToggleInstantCheckSingleChoice,
   cancelAutoAdvance,
   flushTextAnswer,
   onUpdateRunTimer,
@@ -193,13 +222,23 @@ export function usePracticeContextValue({
   onOpenAiImport,
   onCheckCurrentInStudyMode,
   onGoToIndex,
+  onGoPrev,
+  onGoNext,
+  onJumpNextPending,
+  onScrollToSettledReport,
   onSubmitClick,
+  onQuickSubmit,
+  onSwitchRunMode,
   onConfirmSubmit,
   onEditQuestionFromSummary,
   onCloseSidePane,
 }: UsePracticeContextValueParams): PracticeContextValue {
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const fallbackFiltered = filteredIndices ?? questions.map((_, idx) => idx)
+    const fallbackPos = filteredPosition ?? fallbackFiltered.indexOf(currentIndex)
+    const resolvedHasPrev = hasPrevQuestion ?? currentIndex > 0
+    const resolvedHasNext = hasNextQuestion ?? currentIndex < questions.length - 1
+    return {
       run,
       activeRun,
       settledRun,
@@ -215,6 +254,7 @@ export function usePracticeContextValue({
       currentDraft,
       qStat,
       currentSettledItem,
+      currentOutcome,
       settledByQid,
       displayedOptions,
       selected: currentSelected,
@@ -251,10 +291,20 @@ export function usePracticeContextValue({
       isSidePaneOverlay,
       hasSidePaneIndicator,
       autoAdvanceOnCorrect,
+      instantCheckSingleChoice,
+      autoAdvancePending,
       disableCharacterShortcuts,
+      filteredIndices: fallbackFiltered,
+      filteredPosition: fallbackPos,
+      hasPrevQuestion: resolvedHasPrev,
+      hasNextQuestion: resolvedHasNext,
+      canSwitchRunMode,
+      canQuickSubmit,
+      otherPendingCount,
       hasToggleFlag: Boolean(onToggleFlag),
       hasToggleStar: Boolean(onToggleStar),
       hasToggleAutoAdvance: Boolean(onToggleAutoAdvance),
+      hasToggleInstantCheck: Boolean(onToggleInstantCheckSingleChoice),
       onExit,
       onUpdateRunTimer,
       onSyncNow,
@@ -263,6 +313,8 @@ export function usePracticeContextValue({
       onToggleSidePane: () => setSidePanePref(!sidePaneOpen),
       onCloseSidePane,
       onSubmitClick,
+      onQuickSubmit: onQuickSubmit ?? (() => onSubmitClick()),
+      onSwitchRunMode: onSwitchRunMode ?? (() => {}),
       onNotify,
       onToggleFlag: () => {
         if (activeRun && currentQuestion) onToggleFlag?.(activeRun.id, currentQuestion.id)
@@ -290,7 +342,12 @@ export function usePracticeContextValue({
       onOpenAiImport,
       onCheckCurrentInStudyMode,
       onToggleAutoAdvance,
+      onToggleInstantCheckSingleChoice,
       onGoToIndex,
+      onGoPrev: onGoPrev ?? (() => onGoToIndex(Math.max(0, currentIndex - 1))),
+      onGoNext: onGoNext ?? (() => onGoToIndex(Math.min(questions.length - 1, currentIndex + 1))),
+      onJumpNextPending: onJumpNextPending ?? (() => {}),
+      onScrollToSettledReport: onScrollToSettledReport ?? (() => {}),
       onCancelAutoAdvance: cancelAutoAdvance,
       onLightboxOpenChange: setOptionLightboxOpen,
       onChangeGridFilter: setGridFilter,
@@ -302,88 +359,104 @@ export function usePracticeContextValue({
       onCloseSummary: () => setSummaryOpen(false),
       onEditQuestionFromSummary,
       onConfirmSubmit,
-    }),
-    [
-      run,
-      activeRun,
-      settledRun,
-      isSettled,
-      isRevealed,
-      questions,
-      caseMaterialsById,
-      activeCaseMaterial,
-      missingQuestionCount,
-      currentIndex,
-      questionTransitionDir,
-      currentQuestion,
-      currentDraft,
-      qStat,
-      currentSettledItem,
-      settledByQid,
-      displayedOptions,
-      currentSelected,
-      currentExcluded,
-      currentTextAnswer,
-      textAnswerDraft,
-      currentFlagged,
-      currentStarred,
-      effectiveCorrectOptionIds,
-      effectiveAcceptedAnswerSets,
-      resetTapToken,
-      effectiveAnsweredCount,
-      effectiveUnansweredCount,
-      pendingCount,
-      flaggedCount,
-      noteCount,
-      wrongOrSkipCount,
-      hasSubjectiveQuestions,
-      effectiveProgressAnswered,
-      effectiveProgressPct,
-      gridFilter,
-      drawerOpen,
-      summaryOpen,
-      summaryTriggerRef,
-      summaryFallbackRestoreRef,
-      theme,
-      syncConnected,
-      syncing,
-      resolvedSyncState,
-      syncMeta,
-      isOnline,
-      timerRef,
-      isDesktop,
-      sidePaneOpen,
-      isSidePaneOverlay,
-      hasSidePaneIndicator,
-      autoAdvanceOnCorrect,
-      disableCharacterShortcuts,
-      onToggleFlag,
-      onToggleStar,
-      onToggleAutoAdvance,
-      cancelAutoAdvance,
-      flushTextAnswer,
-      onUpdateRunTimer,
-      onSyncNow,
-      onFlushPracticeEdits,
-      onToggleTheme,
-      onNotify,
-      onToggleOption,
-      onToggleExclude,
-      onUpdateSubjectiveGrade,
-      commitDebouncedTextInput,
-      setSummaryOpen,
-      setDrawerOpen,
-      setSidePanePref,
-      setGridFilter,
-      setOptionLightboxOpen,
-      onExit,
-      onOpenAiImport,
-      onCheckCurrentInStudyMode,
-      onGoToIndex,
-      onSubmitClick,
-      onConfirmSubmit,
-      onEditQuestionFromSummary,
-      onCloseSidePane,
-    ],
-  )
+    }
+  }, [
+    run,
+    activeRun,
+    settledRun,
+    isSettled,
+    isRevealed,
+    questions,
+    caseMaterialsById,
+    activeCaseMaterial,
+    missingQuestionCount,
+    currentIndex,
+    questionTransitionDir,
+    currentQuestion,
+    currentDraft,
+    qStat,
+    currentSettledItem,
+    currentOutcome,
+    settledByQid,
+    displayedOptions,
+    currentSelected,
+    currentExcluded,
+    currentTextAnswer,
+    textAnswerDraft,
+    currentFlagged,
+    currentStarred,
+    effectiveCorrectOptionIds,
+    effectiveAcceptedAnswerSets,
+    resetTapToken,
+    effectiveAnsweredCount,
+    effectiveUnansweredCount,
+    pendingCount,
+    flaggedCount,
+    noteCount,
+    wrongOrSkipCount,
+    hasSubjectiveQuestions,
+    effectiveProgressAnswered,
+    effectiveProgressPct,
+    gridFilter,
+    drawerOpen,
+    summaryOpen,
+    summaryTriggerRef,
+    summaryFallbackRestoreRef,
+    theme,
+    syncConnected,
+    syncing,
+    resolvedSyncState,
+    syncMeta,
+    isOnline,
+    timerRef,
+    isDesktop,
+    sidePaneOpen,
+    isSidePaneOverlay,
+    hasSidePaneIndicator,
+    autoAdvanceOnCorrect,
+    instantCheckSingleChoice,
+    autoAdvancePending,
+    disableCharacterShortcuts,
+    filteredIndices,
+    filteredPosition,
+    hasPrevQuestion,
+    hasNextQuestion,
+    canSwitchRunMode,
+    canQuickSubmit,
+    otherPendingCount,
+    onToggleFlag,
+    onToggleStar,
+    onToggleAutoAdvance,
+    onToggleInstantCheckSingleChoice,
+    cancelAutoAdvance,
+    flushTextAnswer,
+    onUpdateRunTimer,
+    onSyncNow,
+    onFlushPracticeEdits,
+    onToggleTheme,
+    onNotify,
+    onToggleOption,
+    onToggleExclude,
+    onUpdateSubjectiveGrade,
+    commitDebouncedTextInput,
+    setSummaryOpen,
+    setDrawerOpen,
+    setSidePanePref,
+    setGridFilter,
+    setOptionLightboxOpen,
+    onExit,
+    onOpenAiImport,
+    onCheckCurrentInStudyMode,
+    onGoToIndex,
+    onGoPrev,
+    onGoNext,
+    onJumpNextPending,
+    onScrollToSettledReport,
+    onSubmitClick,
+    onQuickSubmit,
+    onSwitchRunMode,
+    onConfirmSubmit,
+    onEditQuestionFromSummary,
+    onCloseSidePane,
+  ])
 }

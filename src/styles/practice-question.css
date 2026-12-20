@@ -371,7 +371,9 @@
 .studyAutoAdvanceBar {
   margin-top: 10px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 8px;
 }
 
 .resultBannerActions {
@@ -765,4 +767,66 @@
   .mistakeAnnotationFoot button {
     min-height: 44px;
   }
+}
+
+.optExcludeBtn {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.optExcludeBtn.active {
+  color: var(--wrong);
+  background: var(--wrong-bg);
+}
+
+.gridFilterActiveBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+}
+
+.drawerModeSwitch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+}
+
+.sideModeSwitch {
+  flex-shrink: 0;
+}
+
+.mistakeNoteDetails {
+  margin-top: 10px;
+}
+
+.mistakeNoteDetails > summary {
+  cursor: pointer;
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+  padding: 4px 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.rubricNextPendingBtn {
+  min-height: 44px;
 }

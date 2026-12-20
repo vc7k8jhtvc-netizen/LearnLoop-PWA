@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 export type HomeTabId = 'kp' | 'annual' | 'bank' | 'search'
 
+export type SettingsSectionId = 'appearance' | 'sync' | 'ai' | 'backup'
+
 export type AppRoute =
   | { view: 'home'; tab?: HomeTabId }
   | { view: 'history' }
-  | { view: 'settings' }
+  | { view: 'settings'; section?: SettingsSectionId }
   | { view: 'practice'; runId: string; settled: boolean }
 
 function parseHomeTab(query: string): HomeTabId | undefined {
@@ -18,9 +20,21 @@ function parseHomeTab(query: string): HomeTabId | undefined {
   return undefined
 }
 
+function parseSettingsSection(query: string): SettingsSectionId | undefined {
+  if (!query) return undefined
+  const params = new URLSearchParams(query)
+  const raw = params.get('section')
+  if (raw === 'appearance' || raw === 'sync' || raw === 'ai' || raw === 'backup') {
+    return raw
+  }
+  return undefined
+}
+
 export function routeToHash(route: AppRoute): string {
   if (route.view === 'history') return '#/history'
-  if (route.view === 'settings') return '#/settings'
+  if (route.view === 'settings') {
+    return route.section ? `#/settings?section=${route.section}` : '#/settings'
+  }
   if (route.view === 'practice') {
     const idPart = encodeURIComponent(route.runId)
     return route.settled ? `#/practice/${idPart}/settled` : `#/practice/${idPart}`
@@ -39,7 +53,10 @@ export function parseHashToRoute(hash: string): AppRoute {
     return tab ? { view: 'home', tab } : { view: 'home' }
   }
   if (pathPart === 'history') return { view: 'history' }
-  if (pathPart === 'settings') return { view: 'settings' }
+  if (pathPart === 'settings') {
+    const section = parseSettingsSection(queryPart)
+    return section ? { view: 'settings', section } : { view: 'settings' }
+  }
   if (pathPart.startsWith('practice/')) {
     const parts = pathPart.slice('practice/'.length).split('/').filter(Boolean)
     const rawRunId = parts[0]

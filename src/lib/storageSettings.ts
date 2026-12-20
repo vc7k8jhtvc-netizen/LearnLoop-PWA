@@ -88,6 +88,7 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
     ...(obj.shuffleQuestions === true ? { shuffleQuestions: true } : {}),
     ...(obj.shuffleOptions === true ? { shuffleOptions: true } : {}),
     ...(obj.autoAdvanceOnCorrect === true ? { autoAdvanceOnCorrect: true } : {}),
+    ...(obj.instantCheckSingleChoice === true ? { instantCheckSingleChoice: true } : {}),
     ...(obj.disableCharacterShortcuts === true ? { disableCharacterShortcuts: true } : {}),
     ...(starredTableIds.length > 0 ? { starredTableIds } : {}),
   }

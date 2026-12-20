@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
@@ -10,6 +10,7 @@ import type {
 import { getKnowledgePointCategory } from '../../lib/lectureLink'
 import { buildKpSummaries } from '../../lib/stats'
 import { ChevronRightIcon } from '../Icons'
+import { getKpTabState, setKpTabState } from './homeTabStateCache'
 import { KnowledgePointChapterList } from './KnowledgePointChapterList'
 import { KnowledgePointControls, type KpFilterMode, type KpSortMode } from './KnowledgePointControls'
 import { KnowledgePointRow } from './KnowledgePointRow'
@@ -39,15 +40,17 @@ export function KnowledgePointsTab({
   starredTableCount = 0,
   onNotify,
 }: Props) {
-  const [kpSearch, setKpSearch] = useState('')
-  const [debouncedKpSearch, setDebouncedKpSearch] = useState('')
-  const [kpGroup, setKpGroup] = useState<string>('全部')
-  const [kpFilter, setKpFilter] = useState<KpFilterMode>('all')
-  const [kpSort, setKpSort] = useState<KpSortMode>('order')
+  const initialCache = getKpTabState(pack.subject.code)
+  const [kpSearch, setKpSearch] = useState(initialCache?.search ?? '')
+  const [debouncedKpSearch, setDebouncedKpSearch] = useState(initialCache?.search ?? '')
+  const [kpGroup, setKpGroup] = useState<string>(initialCache?.group ?? '全部')
+  const [kpFilter, setKpFilter] = useState<KpFilterMode>(initialCache?.filter ?? 'all')
+  const [kpSort, setKpSort] = useState<KpSortMode>(initialCache?.sort ?? 'order')
   const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
-  const [openChapterKey, setOpenChapterKey] = useState<string | null | undefined>(undefined)
+  const [openChapterKeys, setOpenChapterKeys] = useState<string[] | undefined>(initialCache?.openChapterKeys)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
-  const [filteredVisibleCount, setFilteredVisibleCount] = useState(20)
+  const [filteredVisibleCount, setFilteredVisibleCount] = useState(initialCache?.filteredVisibleCount ?? 20)
+  const skipInitialResetRef = useRef(true)
 
   useEffect(() => {
     onSelectionCountChange(selectedKpIds.length)
@@ -67,9 +70,24 @@ export function KnowledgePointsTab({
   }, [kpSearch])
 
   useEffect(() => {
-    setOpenChapterKey(undefined)
+    if (skipInitialResetRef.current) {
+      skipInitialResetRef.current = false
+      return
+    }
+    setOpenChapterKeys(undefined)
     setFilteredVisibleCount(20)
   }, [debouncedKpSearch, kpFilter, kpGroup, kpSort])
+
+  useEffect(() => {
+    setKpTabState(pack.subject.code, {
+      search: kpSearch,
+      group: kpGroup,
+      filter: kpFilter,
+      sort: kpSort,
+      openChapterKeys,
+      filteredVisibleCount,
+    })
+  }, [pack.subject.code, kpSearch, kpGroup, kpFilter, kpSort, openChapterKeys, filteredVisibleCount])
 
   const kpSummaries = useMemo(() => buildKpSummaries(pack, stats), [pack, stats])
 
@@ -164,6 +182,7 @@ export function KnowledgePointsTab({
   }, [pack, kpSummaries, adaptiveStats, kpGroup, kpFilter, debouncedKpSearch, kpSort])
 
   const isBrowseMode = !debouncedKpSearch.trim() && kpGroup === '全部' && kpFilter === 'all' && kpSort === 'order'
+  const useChapterView = !debouncedKpSearch.trim() && kpSort === 'order'
 
   const chapterGroups = useMemo(() => {
     const groups = new Map<string, KnowledgePoint[]>()
@@ -199,9 +218,16 @@ export function KnowledgePointsTab({
   }, [chapterGroups])
 
   const chapterSummaries = useMemo(() => {
-    const map = new Map<string, { totalCount: number; unseenCount: number; wrongCount: number }>()
+    const map = new Map<
+      string,
+      { totalCount: number; unseenCount: number; wrongCount: number; selectableCount: number }
+    >()
     for (const group of chapterGroups) {
       const groupKpIds = new Set(group.items.map((kp) => kp.id))
+      const selectableCount = group.items.reduce(
+        (sum, kp) => sum + ((kpSummaries.get(kp.id)?.totalCount ?? 0) > 0 ? 1 : 0),
+        0,
+      )
       const seenCanonicals = new Set<number>()
       let totalCount = 0
       let unseenCount = 0
@@ -217,12 +243,18 @@ export function KnowledgePointsTab({
           wrongCount += 1
         }
       }
-      map.set(group.key, { totalCount, unseenCount, wrongCount })
+      map.set(group.key, { totalCount, unseenCount, wrongCount, selectableCount })
     }
     return map
-  }, [chapterGroups, eligibleQuestions, stats])
+  }, [chapterGroups, eligibleQuestions, kpSummaries, stats])
 
-  const effectiveOpenChapterKey = openChapterKey === undefined ? (chapterGroups[0]?.key ?? null) : openChapterKey
+  const allChapterKeys = useMemo(() => chapterGroups.map((g) => g.key), [chapterGroups])
+  const effectiveOpenChapterKeys = useMemo(() => {
+    if (openChapterKeys !== undefined) return openChapterKeys
+    if (!isBrowseMode) return allChapterKeys
+    return chapterGroups[0] ? [chapterGroups[0].key] : []
+  }, [openChapterKeys, isBrowseMode, allChapterKeys, chapterGroups])
+  const allChaptersOpen = allChapterKeys.length > 0 && effectiveOpenChapterKeys.length >= allChapterKeys.length
   const visibleFilteredKps = filteredKps.slice(0, filteredVisibleCount)
 
   const selectedKpQuestions = useMemo(() => {
@@ -237,14 +269,15 @@ export function KnowledgePointsTab({
     })
   }, [eligibleQuestions, selectedKpIds, kpFilter, stats])
 
+  function matchesKpFilter(q: Question): boolean {
+    const st = stats.get(q.canonicalId)
+    if (kpFilter === 'unseen') return !st || st.attemptCount === 0
+    if (kpFilter === 'wrong') return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
+    return true
+  }
+
   function startSingleKp(kpId: number, kpTitle: string) {
-    const qs = eligibleQuestions.filter((q) => {
-      if (!q.kpIds.includes(kpId)) return false
-      const st = stats.get(q.canonicalId)
-      if (kpFilter === 'unseen') return !st || st.attemptCount === 0
-      if (kpFilter === 'wrong') return Boolean(st && (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission'))
-      return true
-    })
+    const qs = eligibleQuestions.filter((q) => q.kpIds.includes(kpId) && matchesKpFilter(q))
     if (qs.length === 0) {
       onNotify('当前筛选条件下该知识点没有题目', 'error')
       return
@@ -253,6 +286,22 @@ export function KnowledgePointsTab({
     onStartRun({
       title: `${kpTitle}${filterSuffix}`,
       subtitle: `${pack.subject.shortName} · 讲义专项 · ${qs.length} 题`,
+      scopeKind: 'kp',
+      questionIds: qs.map((q) => q.id),
+    })
+  }
+
+  function startChapterPractice(chapterLabel: string, kpIds: number[]) {
+    const set = new Set(kpIds)
+    const qs = eligibleQuestions.filter((q) => q.kpIds.some((id) => set.has(id)) && matchesKpFilter(q))
+    if (qs.length === 0) {
+      onNotify('当前筛选条件下该章节没有题目', 'error')
+      return
+    }
+    const filterSuffix = kpFilter === 'unseen' ? '（未做）' : kpFilter === 'wrong' ? '（错题）' : ''
+    onStartRun({
+      title: `${chapterLabel}${filterSuffix}`,
+      subtitle: `${pack.subject.shortName} · 章节专项 · ${qs.length} 题`,
       scopeKind: 'kp',
       questionIds: qs.map((q) => q.id),
     })
@@ -287,6 +336,35 @@ export function KnowledgePointsTab({
 
   function toggleKpSelection(kpId: number) {
     setSelectedKpIds((prev) => (prev.includes(kpId) ? prev.filter((id) => id !== kpId) : [...prev, kpId]))
+  }
+
+  function toggleChapterSelection(kpIds: number[]) {
+    const selectable = kpIds.filter((id) => (kpSummaries.get(id)?.totalCount ?? 0) > 0)
+    if (selectable.length === 0) return
+    setSelectedKpIds((prev) => {
+      const prevSet = new Set(prev)
+      const allIn = selectable.every((id) => prevSet.has(id))
+      if (allIn) {
+        const dropSet = new Set(selectable)
+        return prev.filter((id) => !dropSet.has(id))
+      }
+      const next = [...prev]
+      for (const id of selectable) {
+        if (!prevSet.has(id)) next.push(id)
+      }
+      return next
+    })
+  }
+
+  function toggleChapterKey(key: string) {
+    setOpenChapterKeys((prev) => {
+      const base = prev ?? (isBrowseMode ? (chapterGroups[0] ? [chapterGroups[0].key] : []) : allChapterKeys)
+      return base.includes(key) ? base.filter((k) => k !== key) : [...base, key]
+    })
+  }
+
+  function toggleAllChapters() {
+    setOpenChapterKeys(allChaptersOpen ? [] : allChapterKeys)
   }
 
   const renderKpRow = (kp: KnowledgePoint) => (
@@ -329,28 +407,51 @@ export function KnowledgePointsTab({
 
       {filteredKps.length === 0 ? (
         <div className="emptyState">当前筛选条件下暂无匹配的讲义考点，换个关键词试试吧。</div>
-      ) : isBrowseMode ? (
-        <KnowledgePointChapterList
-          parts={partGroups}
-          summaries={chapterSummaries}
-          selectedIds={selectedKpIds}
-          openChapterKey={effectiveOpenChapterKey}
-          onToggleChapter={setOpenChapterKey}
-          renderRow={renderKpRow}
-        />
+      ) : useChapterView ? (
+        <>
+          {chapterGroups.length > 1 && (
+            <div className="kpChapterToolbar">
+              <span className="kpChapterToolbarMeta">
+                共 {chapterGroups.length} 章 · {filteredKps.length} 讲
+              </span>
+              <button type="button" className="btn sm ghost" onClick={toggleAllChapters}>
+                {allChaptersOpen ? '收起全部' : '展开全部'}
+              </button>
+            </div>
+          )}
+          <KnowledgePointChapterList
+            parts={partGroups}
+            summaries={chapterSummaries}
+            selectedIds={selectedKpIds}
+            openChapterKeys={effectiveOpenChapterKeys}
+            onToggleChapter={toggleChapterKey}
+            onToggleChapterSelect={toggleChapterSelection}
+            onStartChapter={startChapterPractice}
+            renderRow={renderKpRow}
+          />
+        </>
       ) : (
         <div className="kpList">
           {visibleFilteredKps.map(renderKpRow)}
           {visibleFilteredKps.length < filteredKps.length && (
             <div className="kpLoadMoreRow">
               <span>剩余 {filteredKps.length - visibleFilteredKps.length} 讲</span>
-              <button
-                type="button"
-                className="btn sm soft kpLoadMoreBtn"
-                onClick={() => setFilteredVisibleCount((count) => count + 20)}
-              >
-                再显示 20 讲
-              </button>
+              <div className="kpLoadMoreActions">
+                <button
+                  type="button"
+                  className="btn sm soft kpLoadMoreBtn"
+                  onClick={() => setFilteredVisibleCount((count) => count + 20)}
+                >
+                  再显示 20 讲
+                </button>
+                <button
+                  type="button"
+                  className="btn sm ghost"
+                  onClick={() => setFilteredVisibleCount(filteredKps.length)}
+                >
+                  显示全部
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -3,7 +3,7 @@ import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { GridIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
 import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
-import { computeQuestionGridCounts, QuestionGridPanel } from './QuestionGridPanel'
+import { computeExtendedGridCounts, type GridFilter, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
  * Desktop split-screen sidebar (>= 960px) housing the question grid, note &
@@ -16,12 +16,16 @@ export function PracticeSidePane() {
     currentIndex,
     currentQuestion,
     answeredCount,
+    isSettled,
     gridFilter,
+    filteredIndices,
+    canSwitchRunMode,
     activeRun,
     settledByQid,
     isSidePaneOverlay,
     onCloseSidePane,
     onChangeGridFilter,
+    onSwitchRunMode,
     onGoToIndex: onSelectIndex,
     disableCharacterShortcuts,
   } = usePracticeContext()
@@ -39,7 +43,7 @@ export function PracticeSidePane() {
   })
 
   const currentQuestionId = currentQuestion.id
-  const gridCounts = computeQuestionGridCounts({
+  const gridCounts = computeExtendedGridCounts({
     questions,
     currentQuestionId,
     noteDraft,
@@ -47,6 +51,19 @@ export function PracticeSidePane() {
     settledByQid,
   })
   const wrongFilterUnavailable = Boolean(activeRun && activeRun.mode === 'exam' && gridCounts.wrong === 0)
+  const baseFilterOptions: ReadonlyArray<[GridFilter, string, number]> = [
+    ['all', '全部', 0],
+    ...((!isSettled || gridCounts.unanswered > 0 ? [['unanswered', '未答', gridCounts.unanswered]] : []) as Array<
+      [GridFilter, string, number]
+    >),
+    ...((gridCounts.pending > 0 ? [['pending', '待评', gridCounts.pending]] : []) as Array<
+      [GridFilter, string, number]
+    >),
+    ['wrong', '错题', gridCounts.wrong],
+    ['flagged', '存疑', gridCounts.flagged],
+    ['notes', '笔记', gridCounts.notes],
+  ]
+
   return (
     <aside
       ref={paneRef}
@@ -78,37 +95,58 @@ export function PracticeSidePane() {
               答题卡（{answeredCount}/{questions.length}）
             </span>
           </span>
-          <div className="modeSegment compact gridFilterSegment" role="group" aria-label="筛选答题卡题号">
-            {(
-              [
-                ['all', '全部', 0],
-                ['wrong', '错题', gridCounts.wrong],
-                ['flagged', '存疑', gridCounts.flagged],
-                ['notes', '笔记', gridCounts.notes],
-              ] as const
-            ).map(([k, lbl, count]) => {
-              const disabled = k === 'wrong' && wrongFilterUnavailable
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  disabled={disabled}
-                  title={disabled ? '交卷后可筛选错题' : count > 0 ? `${lbl}（${count} 题）` : undefined}
-                  aria-pressed={gridFilter === k}
-                  className={gridFilter === k ? 'active' : ''}
-                  onClick={() => onChangeGridFilter(k)}
-                >
-                  <span>{lbl}</span>
-                  {count > 0 && (
-                    <em className="gridFilterCount" aria-hidden="true">
-                      {count}
-                    </em>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+          {canSwitchRunMode && activeRun && (
+            <div className="modeSegment compact sideModeSwitch" role="group" aria-label="切换本轮练习模式">
+              <button
+                type="button"
+                aria-pressed={activeRun.mode === 'exam'}
+                className={activeRun.mode === 'exam' ? 'active' : ''}
+                onClick={() => onSwitchRunMode('exam')}
+              >
+                模考
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeRun.mode === 'study'}
+                className={activeRun.mode === 'study' ? 'active' : ''}
+                onClick={() => onSwitchRunMode('study')}
+              >
+                逐题看
+              </button>
+            </div>
+          )}
         </div>
+        <div className="modeSegment compact gridFilterSegment" role="group" aria-label="筛选答题卡题号">
+          {baseFilterOptions.map(([k, lbl, count]) => {
+            const disabled = k === 'wrong' && wrongFilterUnavailable
+            return (
+              <button
+                key={k}
+                type="button"
+                disabled={disabled}
+                title={disabled ? '交卷后可筛选错题' : count > 0 ? `${lbl}（${count} 题）` : undefined}
+                aria-pressed={gridFilter === k}
+                className={gridFilter === k ? 'active' : ''}
+                onClick={() => onChangeGridFilter(k)}
+              >
+                <span>{lbl}</span>
+                {count > 0 && (
+                  <em className="gridFilterCount" aria-hidden="true">
+                    {count}
+                  </em>
+                )}
+              </button>
+            )
+          })}
+        </div>
+        {gridFilter !== 'all' && (
+          <div className="gridFilterActiveBar" role="status">
+            <span>按筛选切题 · {filteredIndices.length} 题</span>
+            <button type="button" className="btn sm ghost" onClick={() => onChangeGridFilter('all')}>
+              恢复全部
+            </button>
+          </div>
+        )}
         <div className="sidePaneGridScroll">
           <QuestionGridPanel
             questions={questions}

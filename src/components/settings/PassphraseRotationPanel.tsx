@@ -1,4 +1,6 @@
+import { useState } from 'preact/hooks'
 import { assessSyncPassphraseStrength, isValidSyncPassphrase, normalizeSyncPassphrase } from '../../lib/crypto'
+import { EyeIcon, EyeOffIcon } from '../Icons'
 
 interface PassphraseRotationPanelProps {
   rotationNext: string
@@ -24,6 +26,8 @@ export function PassphraseRotationPanel({
   onCancel,
   onConfirm,
 }: PassphraseRotationPanelProps) {
+  const [showNext, setShowNext] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const rotationStrength = assessSyncPassphraseStrength(rotationNext)
   const canConfirm =
     !rotating &&
@@ -39,25 +43,69 @@ export function PassphraseRotationPanel({
       <div className="fieldGrid2 rotationFieldGrid">
         <div className="fieldGroup">
           <label htmlFor="rotation-passphrase">新加密口令</label>
-          <input
-            id="rotation-passphrase"
-            type="password"
-            className="textInput"
-            autoComplete="new-password"
-            value={rotationNext}
-            onInput={(e) => onChangeNext((e.target as HTMLInputElement).value)}
-          />
+          <div className="secretInputWrap">
+            {showNext ? (
+              <input
+                id="rotation-passphrase"
+                type="text"
+                className="textInput"
+                autoComplete="new-password"
+                value={rotationNext}
+                onInput={(e) => onChangeNext((e.target as HTMLInputElement).value)}
+              />
+            ) : (
+              <input
+                id="rotation-passphrase"
+                type="password"
+                className="textInput"
+                autoComplete="new-password"
+                value={rotationNext}
+                onInput={(e) => onChangeNext((e.target as HTMLInputElement).value)}
+              />
+            )}
+            <button
+              type="button"
+              className="secretToggleBtn"
+              aria-pressed={showNext}
+              aria-label={showNext ? '隐藏新加密口令' : '显示新加密口令'}
+              onClick={() => setShowNext((v) => !v)}
+            >
+              {showNext ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+            </button>
+          </div>
         </div>
         <div className="fieldGroup">
           <label htmlFor="rotation-confirm">再次输入新口令</label>
-          <input
-            id="rotation-confirm"
-            type="password"
-            className="textInput"
-            autoComplete="new-password"
-            value={rotationConfirm}
-            onInput={(e) => onChangeConfirm((e.target as HTMLInputElement).value)}
-          />
+          <div className="secretInputWrap">
+            {showConfirm ? (
+              <input
+                id="rotation-confirm"
+                type="text"
+                className="textInput"
+                autoComplete="new-password"
+                value={rotationConfirm}
+                onInput={(e) => onChangeConfirm((e.target as HTMLInputElement).value)}
+              />
+            ) : (
+              <input
+                id="rotation-confirm"
+                type="password"
+                className="textInput"
+                autoComplete="new-password"
+                value={rotationConfirm}
+                onInput={(e) => onChangeConfirm((e.target as HTMLInputElement).value)}
+              />
+            )}
+            <button
+              type="button"
+              className="secretToggleBtn"
+              aria-pressed={showConfirm}
+              aria-label={showConfirm ? '隐藏确认新口令' : '显示确认新口令'}
+              onClick={() => setShowConfirm((v) => !v)}
+            >
+              {showConfirm ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+            </button>
+          </div>
         </div>
       </div>
       {rotationNext.length > 0 && (

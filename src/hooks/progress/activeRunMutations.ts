@@ -413,3 +413,48 @@ export function applyChangeTextAnswer(
     activeRuns: nextActiveRuns,
   }
 }
+
+export function applyChangeRunMode(
+  prev: SyncableProgress,
+  runId: string,
+  mode: import('../../types').PracticeMode,
+  now: number,
+): SyncableProgress {
+  const existingRun = getOwnRecord(prev.activeRuns, runId)
+  if (!existingRun || existingRun.scopeKind === 'mock' || existingRun.mode === mode) {
+    return prev
+  }
+  const updatedAt = Math.max(now, existingRun.updatedAt + 1)
+  return {
+    ...prev,
+    updatedAt: Math.max(prev.updatedAt, updatedAt),
+    activeRuns: {
+      ...prev.activeRuns,
+      [runId]: {
+        ...existingRun,
+        mode,
+        updatedAt,
+      },
+    },
+  }
+}
+
+export function isPristineActiveRun(run: import('../../types').ActiveRun): boolean {
+  for (const draft of Object.values(run.drafts)) {
+    if (!draft) continue
+    if (draft.selected.length > 0) return false
+    if (draft.excluded.length > 0) return false
+    if (draft.textAnswer && draft.textAnswer.trim().length > 0) return false
+    if (draft.note.trim().length > 0) return false
+    if (draft.flagged) return false
+    if (draft.revealed) return false
+    if (draft.gradingStatus === 'self' || draft.gradingStatus === 'ai_assisted') return false
+    if (
+      draft.mistakeAnnotation &&
+      (draft.mistakeAnnotation.reasons.length > 0 || draft.mistakeAnnotation.note.trim().length > 0)
+    ) {
+      return false
+    }
+  }
+  return true
+}

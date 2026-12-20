@@ -16,6 +16,8 @@ import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useDebouncedTextAnswer } from '../hooks/useDebouncedTextAnswer'
 import { useHorizontalSwipe } from '../hooks/useHorizontalSwipe'
 import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
+import type { SettingsSectionId } from '../hooks/useHashRoute'
+import { isPristineActiveRun } from '../hooks/progress/activeRunMutations'
 import { usePracticeSessionActions } from '../hooks/progress/usePracticeSessionActions'
 import type { ProgressSaveState } from '../hooks/useProgressPersistence'
 import type { StartRunOptions } from '../hooks/useProgressActions'
@@ -25,7 +27,8 @@ import { PracticeOverlays } from './practice/PracticeOverlays'
 import { PracticeWorkspace } from './practice/PracticeWorkspace'
 import { flushAllMistakeAnnotations } from './practice/MistakeAnnotationPanel'
 import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
-import type { AiAssistantMode } from './practice/AiAssistantModal'
+import type { AiAssistantMode, AiAssistantSessionSnapshot } from './practice/AiAssistantModal'
+import { computeFilteredQuestionIndices, resolveSteppedQuestionIndex } from './practice/QuestionGridPanel'
 import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
 import { usePracticeContextValue } from './practice/usePracticeContextValue'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
@@ -39,6 +42,8 @@ import {
 } from './practice/usePracticeOverlays'
 import '../styles/shared-content.css'
 import '../styles/practice.css'
+
+const AI_SESSION_CACHE_MAX = 20
 
 interface Props {
   saveState?: ProgressSaveState
@@ -56,8 +61,11 @@ interface Props {
   syncVisualState?: SyncVisualState
   isOnline?: boolean
   autoAdvanceOnCorrect?: boolean
+  instantCheckSingleChoice?: boolean
   disableCharacterShortcuts?: boolean
   lectureOpen?: boolean
+  initialJumpToPending?: boolean
+  onConsumeInitialJumpToPending?: () => void
   commitProgress: (
     updater: (prev: SyncableProgress) => SyncableProgress,
     opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' },
@@ -65,12 +73,14 @@ interface Props {
   setCurrentSubjectCode: (code: string) => void
   onNavigateToPractice: (runId: string, settled: boolean) => void
   onToggleAutoAdvance?: () => void
+  onToggleInstantCheckSingleChoice?: () => void
   onSyncNow?: () => void
   onToggleTheme: () => void
   onToggleStar?: (canonicalId: number) => void
   onStartRun?: (opts: StartRunOptions) => void
+  onAbandonPristineRun?: (runId: string) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
-  onOpenSettings?: () => void
+  onOpenSettings?: (section?: SettingsSectionId) => void
   onExit: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -91,16 +101,21 @@ export function PracticeView({
   syncVisualState,
   isOnline = true,
   autoAdvanceOnCorrect = false,
+  instantCheckSingleChoice = false,
   disableCharacterShortcuts = false,
   lectureOpen = false,
+  initialJumpToPending = false,
+  onConsumeInitialJumpToPending,
   commitProgress,
   setCurrentSubjectCode,
   onNavigateToPractice,
   onToggleAutoAdvance,
+  onToggleInstantCheckSingleChoice,
   onSyncNow,
   onToggleTheme,
   onToggleStar,
   onStartRun,
+  onAbandonPristineRun,
   onOpenLecture,
   onOpenSettings,
   onExit,
@@ -112,6 +127,7 @@ export function PracticeView({
     handleToggleOption: onToggleOption,
     handleToggleExclude: onToggleExclude,
     handleToggleFlag: onToggleFlag,
+    handleChangeRunMode: onChangeRunMode,
     handleUpdateRunTimer: onUpdateRunTimer,
     handleChangeIndex: onChangeIndex,
     handleSubmitRun: onSubmitRun,
@@ -178,6 +194,7 @@ export function PracticeView({
   const summaryTriggerRef = useRef<HTMLElement | null>(null)
   const summaryEditTimerRef = useRef<number | null>(null)
   const timerRef = useRef<PracticeTimerHandle | null>(null)
+  const aiSessionCacheRef = useRef(new Map<string, AiAssistantSessionSnapshot>())
 
   const derived = usePracticeDerivedState({
     pack,
@@ -290,6 +307,40 @@ export function PracticeView({
     return map
   }, [questions, isSettled, settledByQid, activeRun, currentQuestion, textAnswerDraft])
 
+  const filteredIndices = useMemo(
+    () =>
+      computeFilteredQuestionIndices({
+        questions,
+        currentQuestionId: currentQuestion?.id,
+        noteDraft,
+        gridFilter,
+        activeRun,
+        settledByQid,
+      }),
+    [questions, currentQuestion?.id, noteDraft, gridFilter, activeRun, settledByQid],
+  )
+  const filteredPosition = filteredIndices.indexOf(currentIndex)
+  const prevSteppedIndex = resolveSteppedQuestionIndex(filteredIndices, currentIndex, 'prev')
+  const nextSteppedIndex = resolveSteppedQuestionIndex(filteredIndices, currentIndex, 'next')
+  const hasPrevQuestion = prevSteppedIndex !== null
+  const hasNextQuestion = nextSteppedIndex !== null
+
+  const otherPendingCount = useMemo(() => {
+    let count = 0
+    for (const q of questions) {
+      if (q.id === currentQuestion?.id) continue
+      if (isSettled) {
+        if (settledByQid.get(q.id)?.gradingStatus === 'pending') count += 1
+      } else if (isSubjectiveQuestion(q)) {
+        const draft = activeRun?.drafts[q.id]
+        if (draft?.revealed && draft.gradingStatus !== 'self' && draft.gradingStatus !== 'ai_assisted') {
+          count += 1
+        }
+      }
+    }
+    return count
+  }, [questions, currentQuestion?.id, isSettled, settledByQid, activeRun])
+
   const hasSidePaneIndicator = Boolean(
     noteDraft.trim() ||
     originalSettledNote.trim() ||
@@ -380,11 +431,25 @@ export function PracticeView({
     }
   }
 
+  function handleGoPrev() {
+    if (prevSteppedIndex !== null) {
+      goToIndex(prevSteppedIndex)
+    }
+  }
+
+  function handleGoNext() {
+    if (nextSteppedIndex !== null) {
+      goToIndex(nextSteppedIndex)
+    }
+  }
+
   goToIndexRef.current = goToIndex
   const currentIndexRef = useRef(currentIndex)
   currentIndexRef.current = currentIndex
-  const questionsLengthRef = useRef(questions.length)
-  questionsLengthRef.current = questions.length
+  const goPrevRef = useRef(handleGoPrev)
+  goPrevRef.current = handleGoPrev
+  const goNextRef = useRef(handleGoNext)
+  goNextRef.current = handleGoNext
 
   useHorizontalSwipe({
     targetRef: readingPaneRef,
@@ -392,14 +457,10 @@ export function PracticeView({
     blocked: hasHigherModalOpen,
     contextKey: navigationContext,
     onSwipeNext: () => {
-      if (currentIndexRef.current < questionsLengthRef.current - 1) {
-        goToIndexRef.current(currentIndexRef.current + 1)
-      }
+      goNextRef.current()
     },
     onSwipePrev: () => {
-      if (currentIndexRef.current > 0) {
-        goToIndexRef.current(currentIndexRef.current - 1)
-      }
+      goPrevRef.current()
     },
   })
 
@@ -418,6 +479,10 @@ export function PracticeView({
   function handleExitView() {
     cancelAutoAdvance()
     flushPracticeEdits()
+    const latestRun = !isSettled && activeRun ? progressRef.current.activeRuns[activeRun.id] : undefined
+    if (latestRun && isPristineActiveRun(latestRun) && !noteDraft.trim() && !textAnswerDraft.trim()) {
+      onAbandonPristineRun?.(latestRun.id)
+    }
     onExit()
   }
 
@@ -429,6 +494,46 @@ export function PracticeView({
       commitDebouncedNoteInput(value, immediate)
     },
     [hasCurrentQuestion, cancelAutoAdvance, commitDebouncedNoteInput],
+  )
+
+  function revealStudyObjectiveQuestion(selectedIds: string[]) {
+    if (!activeRun || !currentQuestion) return
+    flushNote()
+    flushTextAnswer()
+    const checkRes = scoreQuestion(currentQuestion, selectedIds)
+    onUpdateDraft(activeRun.id, currentQuestion.id, { revealed: true })
+    cancelAutoAdvance()
+    if (autoAdvanceOnCorrect && checkRes.outcome === 'correct' && nextSteppedIndex !== null) {
+      scheduleAutoAdvance(nextSteppedIndex, navigationContext)
+    }
+  }
+
+  const handleToggleOption = useCallback(
+    (rId: string, qId: number, qType: typeof currentQuestion.type, optionId: string) => {
+      const tap = onToggleOption(rId, qId, qType, optionId)
+      if (
+        activeRun?.mode === 'study' &&
+        instantCheckSingleChoice &&
+        qType === 'single_choice' &&
+        !isRevealed &&
+        !currentSelected.includes(optionId)
+      ) {
+        revealStudyObjectiveQuestion([optionId])
+      }
+      return tap
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      onToggleOption,
+      activeRun?.mode,
+      instantCheckSingleChoice,
+      isRevealed,
+      currentSelected,
+      currentQuestion,
+      nextSteppedIndex,
+      autoAdvanceOnCorrect,
+      navigationContext,
+    ],
   )
 
   function handleCheckCurrentInStudyMode() {
@@ -444,14 +549,7 @@ export function PracticeView({
       onNotify('请先选择一个答案再核对', 'info')
       return
     }
-    flushNote()
-    flushTextAnswer()
-    const checkRes = scoreQuestion(currentQuestion, currentSelected)
-    onUpdateDraft(activeRun.id, currentQuestion.id, { revealed: true })
-    cancelAutoAdvance()
-    if (autoAdvanceOnCorrect && checkRes.outcome === 'correct' && currentIndex < questions.length - 1) {
-      scheduleAutoAdvance(currentIndex + 1, navigationContext)
-    }
+    revealStudyObjectiveQuestion(currentSelected)
   }
 
   function handleSubmitClick(e?: Event) {
@@ -480,6 +578,18 @@ export function PracticeView({
     setSettledIdx(0)
   }
 
+  function handleQuickSubmit() {
+    handleFinalSubmit()
+  }
+
+  const canSwitchRunMode = Boolean(!isSettled && activeRun && activeRun.scopeKind !== 'mock')
+  function handleSwitchRunMode(mode: 'exam' | 'study') {
+    if (!canSwitchRunMode || !activeRun || activeRun.mode === mode) return
+    cancelAutoAdvance()
+    onChangeRunMode(activeRun.id, mode)
+    onNotify(mode === 'study' ? '已切换为「逐题看」模式' : '已切换为「模考」模式', 'info')
+  }
+
   function handleSummaryEdit(index: number) {
     setSummaryOpen(false)
     if (summaryEditTimerRef.current !== null) {
@@ -500,11 +610,45 @@ export function PracticeView({
     }
   }
 
-  function handleOpenAiImport(triggerEl: HTMLElement | null) {
+  function handleJumpNextPending() {
+    const isPendingAt = (qIdx: number): boolean => {
+      const q = questions[qIdx]
+      if (!q) return false
+      if (isSettled) return settledByQid.get(q.id)?.gradingStatus === 'pending'
+      if (!isSubjectiveQuestion(q)) return false
+      const draft = activeRun?.drafts[q.id]
+      return Boolean(draft?.revealed && draft.gradingStatus !== 'self' && draft.gradingStatus !== 'ai_assisted')
+    }
+    for (let offset = 1; offset < questions.length; offset += 1) {
+      const idx = (currentIndex + offset) % questions.length
+      if (isPendingAt(idx)) {
+        goToIndex(idx)
+        return
+      }
+    }
+  }
+
+  function handleScrollToSettledReport() {
+    setSettledOverviewCollapsed(false)
+    requestAnimationFrame(() => {
+      scrollPracticePaneToTop(readingPaneRef.current)
+      reportTitleRef.current?.focus({ preventScroll: true })
+    })
+  }
+
+  const jumpToFirstPendingRef = useRef(handleJumpToFirstPending)
+  jumpToFirstPendingRef.current = handleJumpToFirstPending
+  useEffect(() => {
+    if (!initialJumpToPending || !settledRun) return
+    jumpToFirstPendingRef.current()
+    onConsumeInitialJumpToPending?.()
+  }, [initialJumpToPending, settledRun, onConsumeInitialJumpToPending])
+
+  function handleOpenAiImport(triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) {
     cancelAutoAdvance()
     flushNote()
     flushTextAnswer()
-    setAiImportState({ open: true, triggerEl })
+    setAiImportState({ open: true, triggerEl, autoStart: Boolean(opts?.autoStart) })
   }
 
   function handleOpenAiAssistant(mode: AiAssistantMode, triggerEl: HTMLElement | null) {
@@ -519,12 +663,35 @@ export function PracticeView({
     setAiAssistantState({ open: false, mode: 'explain', triggerEl: null })
   }
 
+  const handleAiSessionChange = useCallback((key: string, snapshot: AiAssistantSessionSnapshot) => {
+    const cache = aiSessionCacheRef.current
+    cache.delete(key)
+    cache.set(key, snapshot)
+    while (cache.size > AI_SESSION_CACHE_MAX) {
+      const oldestKey = cache.keys().next().value
+      if (oldestKey === undefined) break
+      cache.delete(oldestKey)
+    }
+  }, [])
+
+  const handleAppendAiReplyToNote = useCallback(
+    (text: string) => {
+      const trimmed = text.trim()
+      if (!trimmed) return
+      const block = `【AI 笔记】\n${trimmed}`
+      const combined = noteDraft.trim() ? `${noteDraft}\n\n${block}` : block
+      handleNoteChange(combined.slice(0, 12000), true)
+      onNotify('已追加到本题笔记', 'success')
+    },
+    [noteDraft, handleNoteChange, onNotify],
+  )
+
   function handleOpenSettingsFromModal() {
     cancelAutoAdvance()
     flushPracticeEdits()
     setAiImportState({ open: false, triggerEl: null })
     setAiAssistantState({ open: false, mode: 'explain', triggerEl: null })
-    onOpenSettings?.()
+    onOpenSettings?.('ai')
   }
 
   function handleStartKpPractice(kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') {
@@ -573,6 +740,10 @@ export function PracticeView({
     displayedOptions,
     hasSelected: currentSelected.length > 0,
     isTimedRun: Boolean(run.timerLimitSec && run.timerLimitSec > 0),
+    hasPrevQuestion,
+    hasNextQuestion,
+    onGoPrev: handleGoPrev,
+    onGoNext: handleGoNext,
     onGoToIndex: goToIndex,
     onToggleFlag:
       !isSettled && activeRun && currentQuestion && onToggleFlag
@@ -587,7 +758,7 @@ export function PracticeView({
     onSelectOption: (originalId) => {
       if (!activeRun || !currentQuestion || isRevealed || isSubjectiveQuestion(currentQuestion)) return
       setResetTapToken((n) => n + 1)
-      onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, originalId)
+      handleToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, originalId)
     },
   })
 
@@ -631,6 +802,16 @@ export function PracticeView({
   const effectiveProgressAnswered = isSettled ? questions.length : effectiveAnsweredCount
   const effectiveProgressPct =
     questions.length > 0 ? Math.round((effectiveProgressAnswered / questions.length) * 100) : 0
+  const canQuickSubmit = Boolean(
+    !isSettled &&
+    activeRun &&
+    flaggedCount === 0 &&
+    ((questions.length === 1 && effectiveAnsweredCount === 1) ||
+      (activeRun.mode === 'study' &&
+        questions.length > 0 &&
+        questions.every((q) => Boolean(activeRun.drafts[q.id]?.revealed)))),
+  )
+  const aiSessionKey = currentQuestion ? `${run.id}:${currentQuestion.id}:${isSettled ? 'settled' : 'active'}` : ''
 
   const practiceContextValue = usePracticeContextValue({
     run,
@@ -648,6 +829,7 @@ export function PracticeView({
     currentDraft,
     qStat,
     currentSettledItem,
+    currentOutcome: currentScore?.outcome,
     settledByQid,
     displayedOptions,
     currentSelected,
@@ -685,10 +867,20 @@ export function PracticeView({
     isSidePaneOverlay,
     hasSidePaneIndicator,
     autoAdvanceOnCorrect,
+    instantCheckSingleChoice,
+    autoAdvancePending,
     disableCharacterShortcuts,
+    filteredIndices,
+    filteredPosition,
+    hasPrevQuestion,
+    hasNextQuestion,
+    canSwitchRunMode,
+    canQuickSubmit,
+    otherPendingCount,
     onToggleFlag,
     onToggleStar,
     onToggleAutoAdvance,
+    onToggleInstantCheckSingleChoice,
     cancelAutoAdvance,
     flushTextAnswer,
     onUpdateRunTimer,
@@ -696,7 +888,7 @@ export function PracticeView({
     onFlushPracticeEdits: flushPracticeEdits,
     onToggleTheme,
     onNotify,
-    onToggleOption,
+    onToggleOption: handleToggleOption,
     onToggleExclude,
     onUpdateSubjectiveGrade,
     commitDebouncedTextInput,
@@ -709,7 +901,13 @@ export function PracticeView({
     onOpenAiImport: handleOpenAiImport,
     onCheckCurrentInStudyMode: handleCheckCurrentInStudyMode,
     onGoToIndex: goToIndex,
+    onGoPrev: handleGoPrev,
+    onGoNext: handleGoNext,
+    onJumpNextPending: handleJumpNextPending,
+    onScrollToSettledReport: handleScrollToSettledReport,
     onSubmitClick: handleSubmitClick,
+    onQuickSubmit: handleQuickSubmit,
+    onSwitchRunMode: handleSwitchRunMode,
     onConfirmSubmit: handleFinalSubmit,
     onEditQuestionFromSummary: handleSummaryEdit,
     onCloseSidePane: handleCloseSidePane,
@@ -793,6 +991,10 @@ export function PracticeView({
             aiImportState={aiImportState}
             aiAssistantMounted={aiAssistantMounted}
             aiAssistantState={aiAssistantState}
+            aiSessionKey={aiSessionKey}
+            aiInitialSession={aiSessionCacheRef.current.get(aiSessionKey)}
+            onAiSessionChange={handleAiSessionChange}
+            onAppendAiReplyToNote={handleAppendAiReplyToNote}
             onCloseAiImport={() => setAiImportState({ open: false, triggerEl: null })}
             onApplyAiGrades={(items, opts) => {
               flushNote()

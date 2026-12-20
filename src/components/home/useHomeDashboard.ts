@@ -69,6 +69,17 @@ export function useHomeDashboard({
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }, [progress.activeRuns, currentSubjectCode])
 
+  const pendingSettledRuns = useMemo(() => {
+    return Object.values(progress.settledRuns)
+      .filter((r) => r.subjectCode === currentSubjectCode && (r.pendingCount ?? 0) > 0)
+      .sort((a, b) => b.settledAt - a.settledAt)
+  }, [progress.settledRuns, currentSubjectCode])
+
+  const pendingSubjectiveTotal = useMemo(
+    () => pendingSettledRuns.reduce((sum, run) => sum + (run.pendingCount ?? 0), 0),
+    [pendingSettledRuns],
+  )
+
   const eligibleQuestions = useMemo(() => (pack ? pack.questions.filter((q) => !q.isolated) : []), [pack])
 
   const subjectOverview = useMemo(() => {
@@ -274,6 +285,8 @@ export function useHomeDashboard({
 
   return {
     activeRuns,
+    pendingSettledRuns,
+    pendingSubjectiveTotal,
     eligibleQuestions,
     subjectOverview,
     adaptiveStats,

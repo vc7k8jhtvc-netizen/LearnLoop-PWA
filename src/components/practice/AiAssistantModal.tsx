@@ -13,11 +13,22 @@ export type { AiAssistantMode } from './aiAssistantTypes'
 import { XIcon } from '../Icons'
 import '../../styles/practice-ai.css'
 
+export interface AiAssistantSessionSnapshot {
+  initialResults: Partial<Record<AiAssistantMode, string>>
+  initialMeta: Partial<Record<AiAssistantMode, AssistantResponseMeta>>
+  threads: Partial<Record<AiAssistantMode, ChatTurn[]>>
+  modelLabel: string
+}
+
 interface Props {
   open: boolean
   initialMode: AiAssistantMode
   questionLabel: string
   triggerEl: HTMLElement | null
+  sessionKey?: string
+  initialSession?: AiAssistantSessionSnapshot
+  onSessionChange?: (sessionKey: string, snapshot: AiAssistantSessionSnapshot) => void
+  onAppendToNote?: (text: string) => void
   buildPrompt: (mode: AiAssistantMode) => Promise<string>
   onClose: () => void
   onOpenSettings?: () => void
@@ -43,30 +54,45 @@ export function AiAssistantModal({
   initialMode,
   questionLabel,
   triggerEl,
+  sessionKey,
+  initialSession,
+  onSessionChange,
+  onAppendToNote,
   buildPrompt,
   onClose,
   onOpenSettings,
   onNotify,
 }: Props) {
   const [mode, setMode] = useState<AiAssistantMode>(initialMode)
-  const [initialResults, setInitialResults] = useState<Partial<Record<AiAssistantMode, string>>>({})
-  const [initialMeta, setInitialMeta] = useState<Partial<Record<AiAssistantMode, AssistantResponseMeta>>>({})
-  const [threads, setThreads] = useState<Partial<Record<AiAssistantMode, ChatTurn[]>>>({})
+  const [initialResults, setInitialResults] = useState<Partial<Record<AiAssistantMode, string>>>(
+    () => initialSession?.initialResults ?? {},
+  )
+  const [initialMeta, setInitialMeta] = useState<Partial<Record<AiAssistantMode, AssistantResponseMeta>>>(
+    () => initialSession?.initialMeta ?? {},
+  )
+  const [threads, setThreads] = useState<Partial<Record<AiAssistantMode, ChatTurn[]>>>(
+    () => initialSession?.threads ?? {},
+  )
   const [errors, setErrors] = useState<Partial<Record<AiAssistantMode, ModeError>>>({})
   const [loadingMode, setLoadingMode] = useState<AiAssistantMode | null>(null)
   const [loadingStage, setLoadingStage] = useState<'initial' | 'follow-up' | null>(null)
   const [pendingFollowUp, setPendingFollowUp] = useState<PendingFollowUp | null>(null)
   const [followUpDrafts, setFollowUpDrafts] = useState<Partial<Record<AiAssistantMode, string>>>({})
-  const [modelLabel, setModelLabel] = useState('')
+  const [modelLabel, setModelLabel] = useState(() => initialSession?.modelLabel ?? '')
   const [showCitations, setShowCitations] = useState(false)
   const dialogRef = useRef<HTMLElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const seqRef = useRef(0)
-  const messageIdRef = useRef(0)
+  const messageIdRef = useRef(
+    Object.values(initialSession?.threads ?? {})
+      .flat()
+      .reduce((max, turn) => Math.max(max, turn?.id ?? 0), 0),
+  )
   const initialPromptRef = useRef<Partial<Record<AiAssistantMode, string>>>({})
   const openModeReadyRef = useRef(false)
+  const autoRequestModeRef = useRef<AiAssistantMode | null>(null)
 
   useFocusTrap({
     active: open,
@@ -77,6 +103,12 @@ export function AiAssistantModal({
   })
 
   useEffect(() => {
+    if (!sessionKey || !onSessionChange) return
+    if (Object.keys(initialResults).length === 0 && Object.keys(threads).length === 0) return
+    onSessionChange(sessionKey, { initialResults, initialMeta, threads, modelLabel })
+  }, [sessionKey, onSessionChange, initialResults, initialMeta, threads, modelLabel])
+
+  useEffect(() => {
     if (open) {
       if (!openModeReadyRef.current) {
         if (mode !== initialMode) {
@@ -84,6 +116,7 @@ export function AiAssistantModal({
           return
         }
         openModeReadyRef.current = true
+        autoRequestModeRef.current = initialMode
       }
       let cancelled = false
       void loadAiConfig().then((config) => {
@@ -95,6 +128,7 @@ export function AiAssistantModal({
       }
     }
     openModeReadyRef.current = false
+    autoRequestModeRef.current = null
     seqRef.current += 1
     abortRef.current?.abort()
     abortRef.current = null
@@ -292,7 +326,12 @@ export function AiAssistantModal({
 
   useEffect(() => {
     if (!open || !openModeReadyRef.current) return
-    if (initialResults[mode] !== undefined || errors[mode] || loadingMode === mode) return
+    if (autoRequestModeRef.current !== mode) return
+    if (initialResults[mode] !== undefined || errors[mode] || loadingMode === mode) {
+      autoRequestModeRef.current = null
+      return
+    }
+    autoRequestModeRef.current = null
     void runInitialRequestRef.current(mode)
   }, [open, mode, initialResults, errors, loadingMode])
 
@@ -397,7 +436,10 @@ export function AiAssistantModal({
                 type="button"
                 aria-pressed={mode === 'explain'}
                 className={`pillTab${mode === 'explain' ? ' active' : ''}`}
-                onClick={() => setMode('explain')}
+                onClick={() => {
+                  autoRequestModeRef.current = null
+                  setMode('explain')
+                }}
               >
                 本题讲解
               </button>
@@ -405,7 +447,10 @@ export function AiAssistantModal({
                 type="button"
                 aria-pressed={mode === 'mistake'}
                 className={`pillTab${mode === 'mistake' ? ' active' : ''}`}
-                onClick={() => setMode('mistake')}
+                onClick={() => {
+                  autoRequestModeRef.current = null
+                  setMode('mistake')
+                }}
               >
                 错因归纳
               </button>
@@ -473,6 +518,11 @@ export function AiAssistantModal({
           <button type="button" className="btn soft" onClick={onClose}>
             关闭
           </button>
+          {latestReply && onAppendToNote && (
+            <button type="button" className="btn soft" onClick={() => onAppendToNote(latestReply)}>
+              加入本题笔记
+            </button>
+          )}
           {latestReply && (
             <button type="button" className="btn soft" onClick={() => void handleCopyResult()}>
               复制回复

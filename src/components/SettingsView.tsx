@@ -10,11 +10,12 @@ import type {
   SyncVisualState,
   SyncableProgress,
 } from '../types'
+import type { SettingsSectionId } from '../hooks/useHashRoute'
 import { AiAssistantSettingsCard } from './settings/AiAssistantSettingsCard'
 import { AppearancePreferencesCard } from './settings/AppearancePreferencesCard'
 import { CloudSyncSettingsCard } from './settings/CloudSyncSettingsCard'
 import { LocalBackupCacheCard } from './settings/LocalBackupCacheCard'
-import { ChevronRightIcon, CloudIcon, DownloadIcon, SettingsIcon, SparklesIcon } from './Icons'
+import { ChevronLeftIcon, ChevronRightIcon, CloudIcon, DownloadIcon, SettingsIcon, SparklesIcon } from './Icons'
 import '../styles/shared-content.css'
 import '../styles/settings.css'
 
@@ -26,6 +27,9 @@ const SETTINGS_SECTIONS = [
 ] as const
 
 interface Props {
+  initialSection?: SettingsSectionId
+  returnToPracticeLabel?: string
+  onReturnToPractice?: () => void
   settings: LocalSettings
   syncCredentials: SyncCredentials
   progress: SyncableProgress
@@ -53,6 +57,9 @@ interface Props {
 }
 
 export function SettingsView({
+  initialSection,
+  returnToPracticeLabel,
+  onReturnToPractice,
   settings,
   syncCredentials,
   progress,
@@ -75,7 +82,21 @@ export function SettingsView({
   onClearProgress,
   onNotify,
 }: Props) {
-  const [activeSectionId, setActiveSectionId] = useState<string>(SETTINGS_SECTIONS[0].id)
+  const [activeSectionId, setActiveSectionId] = useState<string>(
+    initialSection ? `settings-${initialSection}` : SETTINGS_SECTIONS[0].id,
+  )
+
+  useEffect(() => {
+    if (!initialSection) return
+    const targetId = `settings-${initialSection}`
+    setActiveSectionId(targetId)
+    const frame = requestAnimationFrame(() => {
+      const el = document.getElementById(targetId)
+      el?.scrollIntoView?.({ block: 'start' })
+      el?.focus?.({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [initialSection])
 
   const onImportProgress = useCallback(
     (imported: SyncableProgress): RestoreProgressReport => {
@@ -159,6 +180,15 @@ export function SettingsView({
 
   return (
     <main className="pageWrap settingsPage">
+      {returnToPracticeLabel && onReturnToPractice && (
+        <div className="settingsReturnBanner" role="region" aria-label="返回来源练习">
+          <button type="button" className="btn sm soft" onClick={onReturnToPractice}>
+            <ChevronLeftIcon size={15} />
+            <span>{returnToPracticeLabel}</span>
+          </button>
+          <span>配置完成后可一键回到刚才的位置继续</span>
+        </div>
+      )}
       <header className="pageHeader">
         <h1 className="pageTitle">学习偏好与设置</h1>
         <span className="settingsVersion">v{typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'}</span>

@@ -27,6 +27,10 @@ export interface UsePracticeShortcutsOptions {
   displayedOptions: DisplayedOption[]
   hasSelected: boolean
   isTimedRun: boolean
+  hasPrevQuestion?: boolean
+  hasNextQuestion?: boolean
+  onGoPrev?: () => void
+  onGoNext?: () => void
   onGoToIndex: (index: number) => void
   onToggleFlag?: () => void
   onCheckStudyAnswer: () => void
@@ -81,17 +85,19 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
 
       if (e.key === 'ArrowLeft') {
         if (e.shiftKey || hasHorizontallyScrollableAncestor(targetHtml)) return
-        if (opts.currentIndex > 0) {
+        if (opts.hasPrevQuestion ?? opts.currentIndex > 0) {
           e.preventDefault()
-          opts.onGoToIndex(opts.currentIndex - 1)
+          if (opts.onGoPrev) opts.onGoPrev()
+          else opts.onGoToIndex(opts.currentIndex - 1)
         }
         return
       }
       if (e.key === 'ArrowRight') {
         if (e.shiftKey || hasHorizontallyScrollableAncestor(targetHtml)) return
-        if (opts.currentIndex < opts.questionsLength - 1) {
+        if (opts.hasNextQuestion ?? opts.currentIndex < opts.questionsLength - 1) {
           e.preventDefault()
-          opts.onGoToIndex(opts.currentIndex + 1)
+          if (opts.onGoNext) opts.onGoNext()
+          else opts.onGoToIndex(opts.currentIndex + 1)
         }
         return
       }
@@ -104,8 +110,9 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
         e.preventDefault()
         if (opts.isStudyMode && !opts.isRevealed && (opts.hasSelected || opts.isSubjective)) {
           opts.onCheckStudyAnswer()
-        } else if (opts.currentIndex < opts.questionsLength - 1) {
-          opts.onGoToIndex(opts.currentIndex + 1)
+        } else if (opts.hasNextQuestion ?? opts.currentIndex < opts.questionsLength - 1) {
+          if (opts.onGoNext) opts.onGoNext()
+          else opts.onGoToIndex(opts.currentIndex + 1)
         }
         return
       }

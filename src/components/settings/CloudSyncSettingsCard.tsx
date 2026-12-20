@@ -7,7 +7,7 @@ import {
 } from '../../lib/syncCredentials'
 import type { LocalSettings, SyncCredentials, SyncVisualState } from '../../types'
 import { ActionDialog } from '../ActionDialog'
-import { CloudIcon, RefreshIcon } from '../Icons'
+import { CloudIcon, EyeIcon, EyeOffIcon, RefreshIcon } from '../Icons'
 import { PassphraseRotationPanel } from './PassphraseRotationPanel'
 import { SyncRepoAdvancedSection, type SyncConfigForm } from './SyncRepoAdvancedSection'
 
@@ -70,6 +70,8 @@ export function CloudSyncSettingsCard({
   }, [])
 
   const [showRotation, setShowRotation] = useState(false)
+  const [showToken, setShowToken] = useState(false)
+  const [showPassphrase, setShowPassphrase] = useState(false)
   const [rotationNext, setRotationNext] = useState('')
   const [rotationConfirm, setRotationConfirm] = useState('')
   const [rotating, setRotating] = useState(false)
@@ -101,6 +103,7 @@ export function CloudSyncSettingsCard({
     syncCredentials.githubToken.trim().length > 0 && isValidSyncPassphrase(syncCredentials.syncPassphrase)
   const draftPassphraseValid = isValidSyncPassphrase(credForm.syncPassphrase)
   const draftPassphraseStrength = assessSyncPassphraseStrength(credForm.syncPassphrase)
+  const hasUnsavedChanges = syncDirty || credDirty
 
   function buildNormalizedSyncPatch(): SyncConfigForm {
     return {
@@ -112,11 +115,11 @@ export function CloudSyncSettingsCard({
     }
   }
 
-  async function handleSaveSyncSettings() {
+  async function handleSaveSyncSettings(): Promise<boolean> {
     const patch = buildNormalizedSyncPatch()
     if (credForm.syncPassphrase.length > 0 && !draftPassphraseValid) {
       onNotify(`同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, 'error')
-      return
+      return false
     }
 
     const cleanCreds: SyncCredentials = {
@@ -125,7 +128,7 @@ export function CloudSyncSettingsCard({
     }
 
     const ok = await onUpdateSyncConfig({ ...settings, ...patch }, cleanCreds)
-    if (!ok) return
+    if (!ok) return false
     setSyncForm(patch)
     setCredForm(cleanCreds)
     markSyncDirty(false)
@@ -138,14 +141,34 @@ export function CloudSyncSettingsCard({
     } else {
       onNotify('仓库配置已保存到本机', 'success')
     }
+    return true
   }
 
-  function handleSyncNowClick() {
+  async function handleSyncNowClick() {
     if (syncDirty || credDirty) {
-      onNotify('你有未保存的同步配置或密钥改动，请先点击「保存配置」后再立即同步', 'info')
-      return
+      const ok = await handleSaveSyncSettings()
+      if (!ok) return
+      const cleanToken = credForm.githubToken.trim()
+      if (!cleanToken || !isValidSyncPassphrase(credForm.syncPassphrase)) return
     }
     onSyncNow()
+  }
+
+  async function handleAutoSyncToggle(checked: boolean) {
+    setSyncForm((prev) => ({
+      ...prev,
+      autoSyncOnSubmit: checked,
+    }))
+    if (!syncDirtyRef.current && !credDirtyRef.current) {
+      const ok = await onUpdateSyncConfig({ ...settings, autoSyncOnSubmit: checked }, syncCredentials)
+      if (!ok) {
+        setSyncForm((prev) => ({ ...prev, autoSyncOnSubmit: !checked }))
+        return
+      }
+      onNotify(checked ? '已开启自动静默加密同步' : '已关闭自动静默加密同步', 'info')
+      return
+    }
+    markSyncDirty(true)
   }
 
   async function handleRotatePassphrase() {
@@ -222,7 +245,7 @@ export function CloudSyncSettingsCard({
       const { testGitHubConnection } = await import('../../lib/githubSync')
       const msg = await testGitHubConnection(candidateSettings, candidateCreds)
       if (!testMountedRef.current) return
-      onNotify(`${msg}（如需生效请点击「保存配置」）`, 'success')
+      onNotify(hasUnsavedChanges ? `${msg}（别忘了点击「保存配置」生效）` : msg, 'success')
     } catch (err) {
       if (!testMountedRef.current) return
       onNotify(err instanceof Error ? err.message : '连接测试失败', 'error')
@@ -261,38 +284,92 @@ export function CloudSyncSettingsCard({
       <div className="fieldGrid2">
         <div className="fieldGroup">
           <label htmlFor="gh-token">GitHub Fine-grained PAT（仅存本机数据库）</label>
-          <input
-            id="gh-token"
-            type="password"
-            className="textInput"
-            autoComplete="off"
-            value={credForm.githubToken}
-            onInput={(e) => {
-              const value = (e.target as HTMLInputElement).value
-              markCredDirty(true)
-              setCredForm((prev) => ({ ...prev, githubToken: value }))
-            }}
-            placeholder="粘贴 github_pat_... 后保存即可长期使用"
-          />
+          <div className="secretInputWrap">
+            {showToken ? (
+              <input
+                id="gh-token"
+                type="text"
+                className="textInput"
+                autoComplete="off"
+                value={credForm.githubToken}
+                onInput={(e) => {
+                  const value = (e.target as HTMLInputElement).value
+                  markCredDirty(true)
+                  setCredForm((prev) => ({ ...prev, githubToken: value }))
+                }}
+                placeholder="粘贴 github_pat_... 后保存即可长期使用"
+              />
+            ) : (
+              <input
+                id="gh-token"
+                type="password"
+                className="textInput"
+                autoComplete="off"
+                value={credForm.githubToken}
+                onInput={(e) => {
+                  const value = (e.target as HTMLInputElement).value
+                  markCredDirty(true)
+                  setCredForm((prev) => ({ ...prev, githubToken: value }))
+                }}
+                placeholder="粘贴 github_pat_... 后保存即可长期使用"
+              />
+            )}
+            <button
+              type="button"
+              className="secretToggleBtn"
+              aria-pressed={showToken}
+              aria-label={showToken ? '隐藏 GitHub Token' : '显示 GitHub Token'}
+              onClick={() => setShowToken((v) => !v)}
+            >
+              {showToken ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+            </button>
+          </div>
         </div>
 
         <div className="fieldGroup">
           <label htmlFor="sync-passphrase">
             客户端加密口令（至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位，自动忽略首尾空白）
           </label>
-          <input
-            id="sync-passphrase"
-            type="password"
-            className="textInput"
-            autoComplete="off"
-            value={credForm.syncPassphrase}
-            onInput={(e) => {
-              const value = (e.target as HTMLInputElement).value
-              markCredDirty(true)
-              setCredForm((prev) => ({ ...prev, syncPassphrase: value }))
-            }}
-            placeholder="双端需一致（首尾空格自动忽略），丢失将无法解密"
-          />
+          <div className="secretInputWrap">
+            {showPassphrase ? (
+              <input
+                id="sync-passphrase"
+                type="text"
+                className="textInput"
+                autoComplete="off"
+                value={credForm.syncPassphrase}
+                onInput={(e) => {
+                  const value = (e.target as HTMLInputElement).value
+                  markCredDirty(true)
+                  setCredForm((prev) => ({ ...prev, syncPassphrase: value }))
+                }}
+                placeholder="双端需一致（首尾空格自动忽略），丢失将无法解密"
+              />
+            ) : (
+              <input
+                id="sync-passphrase"
+                type="password"
+                className="textInput"
+                autoComplete="off"
+                value={credForm.syncPassphrase}
+                onInput={(e) => {
+                  const value = (e.target as HTMLInputElement).value
+                  markCredDirty(true)
+                  setCredForm((prev) => ({ ...prev, syncPassphrase: value }))
+                }}
+                placeholder="双端需一致（首尾空格自动忽略），丢失将无法解密"
+              />
+            )}
+            <button
+              type="button"
+              className="secretToggleBtn"
+              aria-pressed={showPassphrase}
+              aria-label={showPassphrase ? '隐藏同步加密口令' : '显示同步加密口令'}
+              onClick={() => setShowPassphrase((v) => !v)}
+            >
+              {showPassphrase ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -314,21 +391,26 @@ export function CloudSyncSettingsCard({
           type="checkbox"
           checked={syncForm.autoSyncOnSubmit}
           onChange={(e) => {
-            const checked = (e.target as HTMLInputElement).checked
-            markSyncDirty(true)
-            setSyncForm((prev) => ({
-              ...prev,
-              autoSyncOnSubmit: checked,
-            }))
+            void handleAutoSyncToggle((e.target as HTMLInputElement).checked)
           }}
         />
         <span>开启全自动静默加密同步（答题草稿、笔记、交卷、启动与切回前台自动同步，断网不影响本地记录）</span>
       </label>
 
       <div className="settingsActions">
-        <button ref={saveConfigBtnRef} type="button" className="btn primary" onClick={handleSaveSyncSettings}>
+        <button
+          ref={saveConfigBtnRef}
+          type="button"
+          className="btn primary"
+          onClick={() => void handleSaveSyncSettings()}
+        >
           保存配置
         </button>
+        {hasUnsavedChanges && (
+          <span className="settingsDirtyPill" role="status">
+            有未保存更改
+          </span>
+        )}
         <button
           type="button"
           className="btn soft"
@@ -337,16 +419,21 @@ export function CloudSyncSettingsCard({
         >
           {testing ? '测试中…' : '测试连接'}
         </button>
-        <button type="button" className="btn soft" disabled={syncing || !syncUnlocked} onClick={handleSyncNowClick}>
+        <button
+          type="button"
+          className="btn soft"
+          disabled={syncing || (!syncUnlocked && !hasUnsavedChanges)}
+          onClick={() => void handleSyncNowClick()}
+        >
           <RefreshIcon size={14} className={syncing ? 'spin' : undefined} />
           <span>{syncing ? '加密同步中…' : '立即同步'}</span>
         </button>
         <button
           type="button"
           className="btn ghost"
-          disabled={syncing || rotating || !syncUnlocked || syncDirty || credDirty}
+          disabled={syncing || rotating || !syncUnlocked || hasUnsavedChanges}
           onClick={() => setShowRotation((v) => !v)}
-          title={syncDirty || credDirty ? '请先保存当前配置再轮换口令' : undefined}
+          title={hasUnsavedChanges ? '请先保存当前配置再轮换口令' : undefined}
         >
           轮换加密口令…
         </button>

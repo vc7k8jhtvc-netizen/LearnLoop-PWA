@@ -56,7 +56,9 @@ interface Props {
   onCancelAutoAdvance: () => void
   onOpenAiAssistant?: (mode: 'explain' | 'mistake', triggerEl: HTMLElement | null) => void
   onUpdateSubjectiveGrade?: (update: SubjectiveGradeUpdate) => void
-  onOpenAiImport?: (triggerEl: HTMLElement | null) => void
+  onOpenAiImport?: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
+  otherPendingCount?: number
+  onJumpNextPending?: () => void
   onStartKpPractice?: (kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') => void
   onOpenLecture?: (kp: KnowledgePoint, triggerEl?: HTMLElement | null) => void
 }
@@ -80,6 +82,8 @@ export function ResultExplanationPanel({
   onOpenAiAssistant,
   onUpdateSubjectiveGrade,
   onOpenAiImport,
+  otherPendingCount = 0,
+  onJumpNextPending,
   onStartKpPractice,
   onOpenLecture,
 }: Props) {
@@ -242,6 +246,8 @@ export function ResultExplanationPanel({
               aiComment={subjAiComment}
               onUpdateGrade={onUpdateSubjectiveGrade}
               onOpenAiImport={onOpenAiImport}
+              otherPendingCount={otherPendingCount}
+              onJumpNextPending={onJumpNextPending}
             />
           </Suspense>
         </div>

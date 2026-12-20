@@ -15,6 +15,7 @@ import { useSubjectPacks } from './hooks/useSubjectPacks'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
 import type { LectureOpenRequest } from './components/LectureDrawer'
+import type { TableDrillSessionState } from './components/TableDrillDrawer'
 import { AppToast, PlaintextMigrationDialog, usePlaintextMigrationDialog, useToast } from './components/app/AppOverlays'
 import { useAppHydration } from './components/app/useAppHydration'
 import { useAppSubjectStats } from './components/app/useAppSubjectStats'
@@ -35,7 +36,9 @@ const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
   const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
+  const [lectureReturnToDrill, setLectureReturnToDrill] = useState(false)
   const [tableDrillTrigger, setTableDrillTrigger] = useState<HTMLElement | null | undefined>(undefined)
+  const [jumpToPendingRunId, setJumpToPendingRunId] = useState<string | null>(null)
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
   const [hydrated, setHydrated] = useState(false)
 
@@ -50,6 +53,9 @@ export function App() {
   const hydratedRef = useRef(hydrated)
   hydratedRef.current = hydrated
   const prevRouteRef = useRef(route)
+  const practiceReturnRouteRef = useRef<AppRoute>({ view: 'home' })
+  const settingsReturnRouteRef = useRef<AppRoute | null>(null)
+  const tableDrillSessionRef = useRef<TableDrillSessionState | null>(null)
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
@@ -165,6 +171,7 @@ export function App() {
   const routeSettled = route.view === 'practice' ? route.settled : null
   useEffect(() => {
     setLectureReq(null)
+    setLectureReturnToDrill(false)
   }, [route.view, routeRunId, routeSettled])
 
   // Trigger exit-practice sync AFTER PracticeView unmounts and flushes debounced note & timer
@@ -258,16 +265,22 @@ export function App() {
   )
 
   const handleNavigateToPractice = useCallback(
-    (runId: string, settled: boolean) => {
-      const isSettlingSameRun = routeRef.current.view === 'practice' && routeRef.current.runId === runId && settled
+    (runId: string, settled: boolean, opts?: { jumpToPending?: boolean; returnTo?: AppRoute }) => {
+      const current = routeRef.current
+      if (current.view !== 'practice') {
+        practiceReturnRouteRef.current = opts?.returnTo ?? current
+      }
+      setJumpToPendingRunId(opts?.jumpToPending ? runId : null)
+      const isSettlingSameRun = current.view === 'practice' && current.runId === runId && settled
       navigateRoute({ view: 'practice', runId, settled }, { replace: isSettlingSameRun })
     },
     [navigateRoute, routeRef],
   )
 
-  const { handleStartRun, handleAbandonRun } = useHomeRunActions({
+  const { handleStartRun, handleAbandonRun, handleAbandonRuns } = useHomeRunActions({
     currentSubjectCode,
     packsRef,
+    progressRef,
     settingsRef,
     commitProgress,
     setCurrentSubjectCode,
@@ -384,6 +397,10 @@ export function App() {
     void commitSettings((prev) => ({ ...prev, autoAdvanceOnCorrect: !prev.autoAdvanceOnCorrect }))
   }
 
+  function handleToggleInstantCheckSingleChoice() {
+    void commitSettings((prev) => ({ ...prev, instantCheckSingleChoice: !prev.instantCheckSingleChoice }))
+  }
+
   useEffect(() => {
     setTableDrillTrigger(undefined)
   }, [route.view, currentSubjectCode])
@@ -444,7 +461,20 @@ export function App() {
         pack={packs[lectureReq.subjectCode] ?? null}
         stats={statsBySubject[lectureReq.subjectCode]}
         inPractice={route.view === 'practice'}
-        onClose={() => setLectureReq(null)}
+        returnLabel={lectureReturnToDrill ? '返回规范表抽查' : undefined}
+        onReturnToPrevious={
+          lectureReturnToDrill
+            ? () => {
+                setLectureReq(null)
+                setLectureReturnToDrill(false)
+                setTableDrillTrigger(null)
+              }
+            : undefined
+        }
+        onClose={() => {
+          setLectureReq(null)
+          setLectureReturnToDrill(false)
+        }}
         onStartKpPractice={handleStartLectureKpPractice}
         onStartQuestionPractice={handleStartLectureQuestionPractice}
       />
@@ -459,8 +489,15 @@ export function App() {
           pack={currentPack}
           starredTableIds={starredTableIds}
           triggerEl={tableDrillTrigger}
+          initialState={tableDrillSessionRef.current}
+          onStateChange={(state) => {
+            tableDrillSessionRef.current = state
+          }}
           onToggleStarTable={handleToggleStarTable}
-          onOpenLecture={setLectureReq}
+          onOpenLecture={(req) => {
+            setLectureReturnToDrill(true)
+            setLectureReq(req)
+          }}
           onClose={() => setTableDrillTrigger(undefined)}
         />
       </Suspense>
@@ -505,20 +542,31 @@ export function App() {
               syncVisualState={syncVisualState}
               isOnline={isOnline}
               autoAdvanceOnCorrect={Boolean(settings.autoAdvanceOnCorrect)}
+              instantCheckSingleChoice={Boolean(settings.instantCheckSingleChoice)}
               disableCharacterShortcuts={Boolean(settings.disableCharacterShortcuts)}
               lectureOpen={Boolean(lectureReq)}
+              initialJumpToPending={Boolean(practiceSettledRun && jumpToPendingRunId === practiceSettledRun.id)}
+              onConsumeInitialJumpToPending={() => setJumpToPendingRunId(null)}
               commitProgress={commitProgress}
               setCurrentSubjectCode={setCurrentSubjectCode}
               onNavigateToPractice={handleNavigateToPractice}
               onToggleAutoAdvance={handleToggleAutoAdvanceOnCorrect}
+              onToggleInstantCheckSingleChoice={handleToggleInstantCheckSingleChoice}
               onSyncNow={() => void runSync(false)}
               onToggleTheme={handleToggleTheme}
               onToggleStar={handleToggleStar}
               onStartRun={handleStartRun}
-              onOpenLecture={setLectureReq}
-              onOpenSettings={() => navigateRoute({ view: 'settings' })}
+              onAbandonPristineRun={(runId) => handleAbandonRuns([runId], { silent: true })}
+              onOpenLecture={(req) => {
+                setLectureReturnToDrill(false)
+                setLectureReq(req)
+              }}
+              onOpenSettings={(section) => {
+                settingsReturnRouteRef.current = routeRef.current
+                navigateRoute({ view: 'settings', section: section ?? 'ai' })
+              }}
               onExit={() => {
-                navigateRoute({ view: 'home' })
+                navigateRoute(practiceReturnRouteRef.current)
               }}
               onNotify={notify}
             />
@@ -620,18 +668,25 @@ export function App() {
             practiceMode={settings.defaultMode}
             shuffleQuestions={Boolean(settings.shuffleQuestions)}
             shuffleOptions={Boolean(settings.shuffleOptions)}
+            instantCheckSingleChoice={Boolean(settings.instantCheckSingleChoice)}
             onChangePracticeMode={handleChangePracticeMode}
             onToggleShuffleQuestions={handleToggleShuffleQuestions}
             onToggleShuffleOptions={handleToggleShuffleOptions}
+            onToggleInstantCheckSingleChoice={handleToggleInstantCheckSingleChoice}
             onToggleStar={handleToggleStar}
             onStartRun={handleStartRun}
+            onOpenSettledRun={(runId, jumpToPending) => handleNavigateToPractice(runId, true, { jumpToPending })}
             initialTab={route.tab}
             onTabChange={handleHomeTabChange}
-            onOpenLecture={setLectureReq}
+            onOpenLecture={(req) => {
+              setLectureReturnToDrill(false)
+              setLectureReq(req)
+            }}
             onOpenTableDrill={(el) => setTableDrillTrigger(el ?? null)}
             starredTableCount={currentSubjectStarredTableCount}
-            onResumeRun={(runId) => navigateRoute({ view: 'practice', runId, settled: false })}
+            onResumeRun={(runId) => handleNavigateToPractice(runId, false)}
             onAbandonRun={handleAbandonRun}
+            onAbandonRuns={(runIds) => handleAbandonRuns(runIds)}
             onNotify={notify}
           />
         ) : route.view === 'history' ? (
@@ -648,9 +703,12 @@ export function App() {
               progress={progress}
               statsBySubject={statsBySubject}
               commitProgress={commitProgress}
-              onOpenSettledRun={(runId) => navigateRoute({ view: 'practice', runId, settled: true })}
+              onOpenSettledRun={(runId, jumpToPending) => handleNavigateToPractice(runId, true, { jumpToPending })}
               onStartRun={handleStartRun}
-              onOpenLecture={setLectureReq}
+              onOpenLecture={(req) => {
+                setLectureReturnToDrill(false)
+                setLectureReq(req)
+              }}
               onGoStudy={() => navigateRoute({ view: 'home' })}
               onNotify={notify}
             />
@@ -664,6 +722,23 @@ export function App() {
             }
           >
             <SettingsView
+              initialSection={route.section}
+              returnToPracticeLabel={
+                settingsReturnRouteRef.current?.view === 'practice'
+                  ? settingsReturnRouteRef.current.settled
+                    ? '返回成绩报告'
+                    : '返回刚才的练习'
+                  : undefined
+              }
+              onReturnToPractice={
+                settingsReturnRouteRef.current?.view === 'practice'
+                  ? () => {
+                      const target = settingsReturnRouteRef.current
+                      settingsReturnRouteRef.current = null
+                      if (target) navigateRoute(target)
+                    }
+                  : undefined
+              }
               settings={settings}
               syncCredentials={syncCreds}
               progress={progress}

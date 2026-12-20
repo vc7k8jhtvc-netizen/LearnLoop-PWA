@@ -24,7 +24,7 @@ interface Props {
   pendingCount?: number
   hasSubjectiveQuestions?: boolean
   onJumpToFirstPending?: () => void
-  onOpenAiImport?: (triggerEl: HTMLElement | null) => void
+  onOpenAiImport?: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
   onRetestWrongFromRun: (run: SettledRun) => void
   titleRef?: RefObject<HTMLHeadingElement>
   collapsed?: boolean
@@ -186,15 +186,25 @@ export function SettledOverviewCard({
             </button>
           )}
           {hasSubjectiveQuestions && onOpenAiImport && (
-            <button
-              type="button"
-              className="btn sm ai"
-              aria-haspopup="dialog"
-              onClick={(e) => onOpenAiImport(e.currentTarget)}
-            >
-              <SparklesIcon size={13} />
-              <span>AI 评分 JSON 回填</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn sm ai"
+                aria-haspopup="dialog"
+                onClick={(e) => onOpenAiImport(e.currentTarget, { autoStart: true })}
+              >
+                <SparklesIcon size={13} />
+                <span>AI 自动批改</span>
+              </button>
+              <button
+                type="button"
+                className="btn sm soft"
+                aria-haspopup="dialog"
+                onClick={(e) => onOpenAiImport(e.currentTarget, { autoStart: false })}
+              >
+                <span>AI 评分 JSON 回填</span>
+              </button>
+            </>
           )}
           {wrongOrSkipCount > pendingCount && (
             <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(settledRun)}>

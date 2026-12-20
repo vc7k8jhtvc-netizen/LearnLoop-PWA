@@ -9,6 +9,7 @@ import { generateRunId } from './shared'
 interface UseHomeRunActionsOptions {
   currentSubjectCode: string
   packsRef: MutableRef<Record<string, SubjectPack>>
+  progressRef?: MutableRef<SyncableProgress>
   settingsRef: MutableRef<LocalSettings>
   commitProgress: (
     updater: (prev: SyncableProgress) => SyncableProgress,
@@ -19,12 +20,20 @@ interface UseHomeRunActionsOptions {
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
 }
 
+function hasSameQuestionSet(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false
+  const setA = new Set(a)
+  if (setA.size !== b.length) return false
+  return b.every((id) => setA.has(id))
+}
+
 /**
  * Lightweight run-creation and draft-abandonment handlers for Home and Lecture/History entrypoints.
  */
 export function useHomeRunActions({
   currentSubjectCode,
   packsRef,
+  progressRef,
   settingsRef,
   commitProgress,
   setCurrentSubjectCode,
@@ -54,6 +63,24 @@ export function useHomeRunActions({
       }
       const run = built.run
       if (!run) return
+      if (progressRef && run.scopeKind !== 'mock' && !settingsRef.current.shuffleQuestions) {
+        const existing = Object.values(progressRef.current.activeRuns)
+          .filter(
+            (candidate) =>
+              candidate.subjectCode === run.subjectCode &&
+              candidate.scopeKind === run.scopeKind &&
+              candidate.title === run.title &&
+              candidate.mode === run.mode &&
+              hasSameQuestionSet(candidate.questionIds, run.questionIds),
+          )
+          .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+        if (existing) {
+          setCurrentSubjectCode(subjectCode)
+          onNavigateToPractice(existing.id, false)
+          notify(`已为你续接未完成的「${existing.title}」`, 'info')
+          return
+        }
+      }
       commitProgress((prev) => ({
         ...prev,
         updatedAt: Math.max(prev.updatedAt, now),
@@ -62,7 +89,16 @@ export function useHomeRunActions({
       setCurrentSubjectCode(subjectCode)
       onNavigateToPractice(runId, false)
     },
-    [commitProgress, currentSubjectCode, notify, onNavigateToPractice, packsRef, setCurrentSubjectCode, settingsRef],
+    [
+      commitProgress,
+      currentSubjectCode,
+      notify,
+      onNavigateToPractice,
+      packsRef,
+      progressRef,
+      setCurrentSubjectCode,
+      settingsRef,
+    ],
   )
 
   const handleAbandonRun = useCallback(
@@ -73,8 +109,28 @@ export function useHomeRunActions({
     [commitProgress, notify],
   )
 
+  const handleAbandonRuns = useCallback(
+    (runIds: readonly string[], opts?: { silent?: boolean }) => {
+      const uniqueIds = Array.from(new Set(runIds)).filter(Boolean)
+      if (uniqueIds.length === 0) return
+      const now = Date.now()
+      commitProgress((prev) => {
+        let next = prev
+        for (const id of uniqueIds) {
+          next = abandonActiveRun(next, id, now)
+        }
+        return next
+      })
+      if (!opts?.silent) {
+        notify(`已清除 ${uniqueIds.length} 份未完成练习`, 'info')
+      }
+    },
+    [commitProgress, notify],
+  )
+
   return {
     handleStartRun,
     handleAbandonRun,
+    handleAbandonRuns,
   }
 }

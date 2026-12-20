@@ -100,6 +100,10 @@ export async function openAnnualPapers(page: Page) {
 }
 
 export async function triggerHomeRenderError(page: Page, message: string) {
+  const kpTab = page.getByRole('tab', { name: '跟随讲义', exact: true })
+  if ((await kpTab.getAttribute('aria-selected')) !== 'true') {
+    await kpTab.click()
+  }
   await expectLectureTabReady(page)
   const annualTab = page.getByRole('tab', { name: '历年真题', exact: true })
   await annualTab.evaluate(async (tab, crashMessage) => {

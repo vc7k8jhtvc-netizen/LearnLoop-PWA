@@ -17,7 +17,9 @@ interface SubjectiveRubricPanelProps {
   gradingStatus?: GradingStatus
   aiComment?: string
   onUpdateGrade: (payload: SubjectiveGradePayload) => void
-  onOpenAiImport?: (triggerEl: HTMLElement | null) => void
+  onOpenAiImport?: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
+  otherPendingCount?: number
+  onJumpNextPending?: () => void
 }
 
 const HIT_OPTIONS: ReadonlyArray<{ value: RubricHitState; label: string; shortLabel: string; tone: string }> = [
@@ -42,6 +44,8 @@ export function SubjectiveRubricPanel({
   aiComment,
   onUpdateGrade,
   onOpenAiImport,
+  otherPendingCount = 0,
+  onJumpNextPending,
 }: SubjectiveRubricPanelProps) {
   const maxScore = getQuestionMaxScore(question)
   const rubric = question.rubric ?? []
@@ -228,16 +232,31 @@ export function SubjectiveRubricPanel({
         </div>
 
         <div className="rubricAiActions">
-          {onOpenAiImport && (
-            <button
-              type="button"
-              className="btn sm ai"
-              aria-haspopup="dialog"
-              onClick={(e) => onOpenAiImport(e.currentTarget)}
-            >
-              <SparklesIcon size={13} />
-              <span>AI 评分 JSON 回填</span>
+          {otherPendingCount > 0 && onJumpNextPending && (
+            <button type="button" className="btn sm primary rubricNextPendingBtn" onClick={onJumpNextPending}>
+              下一道待评题（剩 {otherPendingCount} 题）
             </button>
+          )}
+          {onOpenAiImport && (
+            <>
+              <button
+                type="button"
+                className="btn sm ai"
+                aria-haspopup="dialog"
+                onClick={(e) => onOpenAiImport(e.currentTarget, { autoStart: true })}
+              >
+                <SparklesIcon size={13} />
+                <span>AI 自动批改</span>
+              </button>
+              <button
+                type="button"
+                className="btn sm soft"
+                aria-haspopup="dialog"
+                onClick={(e) => onOpenAiImport(e.currentTarget, { autoStart: false })}
+              >
+                <span>AI 评分 JSON 回填</span>
+              </button>
+            </>
           )}
         </div>
       </div>

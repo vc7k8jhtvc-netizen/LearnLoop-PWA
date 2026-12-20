@@ -66,6 +66,8 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
   const registrationKey = flushKey ? `${flushKey}:${idSuffix}` : idSuffix
   const [reasons, setReasons] = useState<MistakeReason[]>(() => normalizeReasons(annotation?.reasons ?? []))
   const [note, setNote] = useState(annotation?.note ?? '')
+  const [noteOpen, setNoteOpen] = useState<boolean>(() => Boolean(annotation?.note?.trim()))
+  const [isSaving, setIsSaving] = useState(false)
   const reasonsRef = useRef(reasons)
   const noteRef = useRef(note)
   const onSaveRef = useRef(onSave)
@@ -83,6 +85,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
   const flush = useCallback(
     (opts?: { syncInput?: boolean }): MistakeAnnotation | null => {
       clearTimer()
+      setIsSaving(false)
       const nextReasons = normalizeReasons(reasonsRef.current)
       const nextNote = noteRef.current.trim()
       if (hasSameDraft(lastSavedRef.current, nextReasons, nextNote)) {
@@ -116,6 +119,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
       reasonsRef.current = normalizeReasons(nextReasons)
       noteRef.current = nextNote
       clearTimer()
+      setIsSaving(true)
       timerRef.current = setTimeout(() => {
         timerRef.current = null
         flush()
@@ -152,7 +156,11 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
     if (!isSelfAutosaveEcho) {
       noteRef.current = next?.note ?? ''
       setNote(next?.note ?? '')
+      if (!sameQuestion) {
+        setNoteOpen(Boolean(next?.note?.trim()))
+      }
     }
+    setIsSaving(false)
     clearTimer()
   }, [annUpdatedAt, annNote, annReasons, clearTimer, registrationKey])
 
@@ -208,26 +216,34 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
         ))}
       </div>
 
-      <label className="mistakeAnnotationNoteLabel" htmlFor={`mistake-note-${idSuffix}`}>
-        补充说明
-      </label>
-      <textarea
-        id={`mistake-note-${idSuffix}`}
-        className="mistakeAnnotationTextarea"
-        maxLength={2000}
-        value={note}
-        onInput={(e) => {
-          const nextNote = (e.target as HTMLTextAreaElement).value
-          setNote(nextNote)
-          queueSave(reasonsRef.current, nextNote)
-        }}
-        onBlur={() => flush({ syncInput: true })}
-        placeholder="例如：把防火分区和防火分隔混淆了；下次先抓住题干中的主体和条件…"
-      />
+      <details
+        className="mistakeNoteDetails"
+        open={noteOpen}
+        onToggle={(e) => setNoteOpen((e.currentTarget as HTMLDetailsElement).open)}
+      >
+        <summary>补充错因说明{note.trim() ? '（已填写）' : '（可选）'}</summary>
+        <label className="mistakeAnnotationNoteLabel" htmlFor={`mistake-note-${idSuffix}`}>
+          补充说明
+        </label>
+        <textarea
+          id={`mistake-note-${idSuffix}`}
+          className="mistakeAnnotationTextarea"
+          maxLength={2000}
+          value={note}
+          onInput={(e) => {
+            const nextNote = (e.target as HTMLTextAreaElement).value
+            setNote(nextNote)
+            queueSave(reasonsRef.current, nextNote)
+          }}
+          onBlur={() => flush({ syncInput: true })}
+          placeholder="例如：把防火分区和防火分隔混淆了；下次先抓住题干中的主体和条件…"
+        />
+      </details>
+
       <div className="mistakeAnnotationFoot">
-        <span>首次提交笔记与原始作答会持续保留</span>
+        <span role="status">{isSaving ? '正在自动保存…' : '已自动保存在本地'}</span>
         <div className="mistakeAnnotationActions">
-          {annotation && hasMistakeAnnotationContent(annotation) && (
+          {((annotation && hasMistakeAnnotationContent(annotation)) || reasons.length > 0 || note.trim()) && (
             <button
               type="button"
               className="btn sm ghost"
@@ -242,9 +258,6 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
               清除
             </button>
           )}
-          <button type="button" className="btn sm soft" onClick={() => flush({ syncInput: true })}>
-            保存错因
-          </button>
         </div>
       </div>
     </section>

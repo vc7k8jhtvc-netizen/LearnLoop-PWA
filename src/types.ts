@@ -216,6 +216,7 @@ export interface DraftItem {
   aiComment?: string
   note: string
   noteUpdatedAt?: number
+  mistakeAnnotation?: MistakeAnnotation
   revealed?: boolean
   flagged?: boolean
   updatedAt: number
@@ -346,6 +347,7 @@ export interface LocalSettings {
   shuffleQuestions?: boolean
   shuffleOptions?: boolean
   autoAdvanceOnCorrect?: boolean
+  instantCheckSingleChoice?: boolean
   disableCharacterShortcuts?: boolean
   lastSubjectCode?: string
   /** @deprecated Legacy local-only starred table list migrated into SyncableProgress.starredTables. */

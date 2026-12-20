@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
-const AUTO_ADVANCE_DELAY_MS = 900
+const AUTO_ADVANCE_DELAY_MS = 1500
 
 interface UsePracticeAutoAdvanceParams {
   autoAdvanceOnCorrect: boolean

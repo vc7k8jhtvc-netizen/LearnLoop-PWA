@@ -869,3 +869,59 @@
   margin-top: 2px;
   color: var(--omission);
 }
+
+.settingsReturnBanner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--surface-soft-subtle);
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+}
+
+.secretInputWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.secretInputWrap .textInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 48px;
+}
+
+.secretToggleBtn {
+  position: absolute;
+  right: 2px;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.secretToggleBtn:hover {
+  color: var(--ink);
+}
+
+.settingsDirtyPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--omission-bg);
+  color: var(--omission);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}

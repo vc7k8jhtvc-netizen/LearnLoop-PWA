@@ -11,6 +11,7 @@ import type {
   DraftItem,
   MistakeReason,
   Question,
+  QuestionOutcome,
   SettledItem,
   SettledRun,
   SyncVisualState,
@@ -35,6 +36,7 @@ export interface PracticeContextValue {
   currentDraft?: DraftItem
   qStat?: CanonicalQuestionStat
   currentSettledItem?: SettledItem
+  currentOutcome?: QuestionOutcome
   settledByQid: Map<number, SettledItem>
   displayedOptions: DisplayedOption[]
   selected: string[]
@@ -71,10 +73,20 @@ export interface PracticeContextValue {
   isSidePaneOverlay: boolean
   hasSidePaneIndicator: boolean
   autoAdvanceOnCorrect: boolean
+  instantCheckSingleChoice: boolean
+  autoAdvancePending: boolean
   disableCharacterShortcuts: boolean
+  filteredIndices: number[]
+  filteredPosition: number
+  hasPrevQuestion: boolean
+  hasNextQuestion: boolean
+  canSwitchRunMode: boolean
+  canQuickSubmit: boolean
+  otherPendingCount: number
   hasToggleFlag: boolean
   hasToggleStar: boolean
   hasToggleAutoAdvance: boolean
+  hasToggleInstantCheck: boolean
   onExit: () => void
   onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
   onSyncNow?: () => void
@@ -83,6 +95,8 @@ export interface PracticeContextValue {
   onToggleSidePane: () => void
   onCloseSidePane: () => void
   onSubmitClick: (e?: Event) => void
+  onQuickSubmit: () => void
+  onSwitchRunMode: (mode: 'exam' | 'study') => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
   onToggleFlag: () => void
   onToggleStar: () => void
@@ -91,10 +105,15 @@ export interface PracticeContextValue {
   onChangeTextAnswer: (value: string) => void
   onBlurTextAnswer: () => void
   onUpdateSubjectiveGrade: (update: SubjectiveGradeUpdate) => void
-  onOpenAiImport: (triggerEl: HTMLElement | null) => void
+  onOpenAiImport: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
   onCheckCurrentInStudyMode: () => void
   onToggleAutoAdvance?: () => void
+  onToggleInstantCheckSingleChoice?: () => void
   onGoToIndex: (index: number) => void
+  onGoPrev: () => void
+  onGoNext: () => void
+  onJumpNextPending: () => void
+  onScrollToSettledReport: () => void
   onCancelAutoAdvance: () => void
   onLightboxOpenChange: (open: boolean) => void
   onChangeGridFilter: (filter: GridFilter) => void
@@ -113,7 +132,13 @@ export interface PracticeNoteContextValue {
   prevSavedNote: string
   onNoteChange: (value: string, immediate?: boolean) => void
   onFlushNote: () => void
-  onUpdateMistakeAnnotation: (runId: string, questionId: number, reasons: MistakeReason[], note: string) => void
+  onUpdateMistakeAnnotation: (
+    runId: string,
+    questionId: number,
+    reasons: MistakeReason[],
+    note: string,
+    isSettled?: boolean,
+  ) => void
 }
 
 const PracticeContext = createContext<PracticeContextValue | null>(null)

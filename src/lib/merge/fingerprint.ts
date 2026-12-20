@@ -58,6 +58,7 @@ export function cloneDraftItem(item: DraftItem): DraftItem {
     ...item,
     selected: [...item.selected],
     excluded: [...item.excluded],
+    ...(item.mistakeAnnotation ? { mistakeAnnotation: cloneMistakeAnnotation(item.mistakeAnnotation) } : {}),
   }
   if (rubricScores) {
     copy.rubricScores = rubricScores

@@ -14,7 +14,17 @@ interface Props {
  * along with previous note insertion and settled mistake annotation controls.
  */
 export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = false, onToggleCollapsed }: Props) {
-  const { run, currentQuestion, isSettled, currentSettledItem, onCancelAutoAdvance } = usePracticeContext()
+  const {
+    run,
+    activeRun,
+    currentQuestion,
+    isSettled,
+    isRevealed,
+    currentDraft,
+    currentSettledItem,
+    currentOutcome,
+    onCancelAutoAdvance,
+  } = usePracticeContext()
   const {
     originalSettledNote,
     noteDraft,
@@ -28,6 +38,14 @@ export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = 
   const runId = run.id
   const questionId = currentQuestion.id
   const isSettledEditor = isSettled && Boolean(currentSettledItem)
+  const showSettledMistake = Boolean(isSettledEditor && currentSettledItem && currentSettledItem.outcome !== 'correct')
+  const showStudyMistake = Boolean(
+    !isSettled &&
+    activeRun?.mode === 'study' &&
+    isRevealed &&
+    currentOutcome !== undefined &&
+    currentOutcome !== 'correct',
+  )
   const statusText =
     noteDirty || saveState === 'saving'
       ? '正在保存…'
@@ -91,14 +109,14 @@ export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = 
               </button>
             </div>
           )}
-          {isSettledEditor && currentSettledItem && currentSettledItem.outcome !== 'correct' && (
+          {(showSettledMistake || showStudyMistake) && (
             <MistakeAnnotationPanel
-              key={`${runId}:${questionId}`}
-              annotation={currentSettledItem.mistakeAnnotation}
+              key={`${runId}:${questionId}:${isSettledEditor ? 'settled' : 'active'}`}
+              annotation={isSettledEditor ? currentSettledItem?.mistakeAnnotation : currentDraft?.mistakeAnnotation}
               idSuffix={idSuffix}
               flushKey={`${runId}:${questionId}`}
               onSave={(reasons, annotationNote) =>
-                onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote)
+                onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote, isSettledEditor)
               }
             />
           )}

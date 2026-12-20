@@ -2,9 +2,11 @@ import { useMemo, useState } from 'preact/hooks'
 import type { Question } from '../../types'
 import type { YearSummary } from '../../lib/stats'
 import { ChevronDownIcon, PlayIcon } from '../Icons'
+import { getAnnualTabState, setAnnualTabState } from './homeTabStateCache'
 import '../../styles/home-annual.css'
 
 interface Props {
+  subjectCode?: string
   yearSummaries: YearSummary[]
   eligibleQuestions: Question[]
   onStartAnnualPaper: (
@@ -13,8 +15,23 @@ interface Props {
   ) => void
 }
 
-export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnualPaper }: Props) {
-  const [expandedYear, setExpandedYear] = useState<string | null>(null)
+export function AnnualPapersTab({
+  subjectCode = 'default',
+  yearSummaries,
+  eligibleQuestions,
+  onStartAnnualPaper,
+}: Props) {
+  const [expandedYear, setExpandedYear] = useState<string | null>(
+    () => getAnnualTabState(subjectCode)?.expandedYear ?? null,
+  )
+
+  function toggleYear(year: string) {
+    setExpandedYear((prev) => {
+      const next = prev === year ? null : year
+      setAnnualTabState(subjectCode, { expandedYear: next })
+      return next
+    })
+  }
 
   const countsByYear = useMemo(() => {
     const map = new Map<string, { multi: number; objCase: number; subjCase: number }>()
@@ -103,7 +120,7 @@ export function AnnualPapersTab({ yearSummaries, eligibleQuestions, onStartAnnua
                       className={`btn sm ghost paperMoreBtn${isExpanded ? ' open' : ''}`}
                       aria-expanded={isExpanded}
                       aria-label={`展开 ${ys.year} 年专项入口`}
-                      onClick={() => setExpandedYear((prev) => (prev === ys.year ? null : ys.year))}
+                      onClick={() => toggleYear(ys.year)}
                     >
                       <span>专项</span>
                       <ChevronDownIcon size={13} />

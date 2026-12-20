@@ -25,6 +25,7 @@ import { LectureSearchResults } from './search/LectureSearchResults'
 import { QuestionSearchResults } from './search/QuestionSearchResults'
 import { SearchControlsPanel } from './search/SearchControlsPanel'
 import type { CrossSubjectLectureHit, CrossSubjectSearchHit, SearchTargetMode } from './search/searchShared'
+import { getSearchTabState, setSearchTabState } from './homeTabStateCache'
 import '../../styles/shared-content.css'
 import '../../styles/home-bank.css'
 import '../../styles/home-search.css'
@@ -62,16 +63,18 @@ export function FullTextSearchTab({
   onStartRun,
   onOpenLecture,
 }: Props) {
-  const [searchQuery, setSearchQuery] = useState('')
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
-  const [searchTarget, setSearchTarget] = useState<SearchTargetMode>('questions')
-  const [searchScope, setSearchScope] = useState<SearchFieldScope>('all')
-  const [lectureScope, setLectureScope] = useState<LectureSearchScope>('all')
-  const [searchType, setSearchType] = useState<SearchTypeFilter>('all')
-  const [searchYear, setSearchYear] = useState<string>('all')
-  const [crossSubject, setCrossSubject] = useState(false)
-  const [visibleLimit, setVisibleLimit] = useState(60)
-  const [searchExpandedIds, setSearchExpandedIds] = useState<Record<string, boolean>>({})
+  const initialCache = getSearchTabState(pack.subject.code)
+  const [searchQuery, setSearchQuery] = useState(initialCache?.query ?? '')
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(initialCache?.query ?? '')
+  const [searchTarget, setSearchTarget] = useState<SearchTargetMode>(initialCache?.target ?? 'questions')
+  const [searchScope, setSearchScope] = useState<SearchFieldScope>(initialCache?.scope ?? 'all')
+  const [lectureScope, setLectureScope] = useState<LectureSearchScope>(initialCache?.lectureScope ?? 'all')
+  const [searchType, setSearchType] = useState<SearchTypeFilter>(initialCache?.type ?? 'all')
+  const [searchYear, setSearchYear] = useState<string>(initialCache?.year ?? 'all')
+  const [crossSubject, setCrossSubject] = useState(initialCache?.crossSubject ?? false)
+  const [visibleLimit, setVisibleLimit] = useState(initialCache?.visibleLimit ?? 60)
+  const [searchExpandedIds, setSearchExpandedIds] = useState<Record<string, boolean>>(initialCache?.expandedIds ?? {})
+  const skipNextLimitResetRef = useRef(true)
 
   const [lecturePacks, setLecturePacks] = useState<Record<string, SubjectLecturePack>>({})
   const lecturePacksRef = useRef(lecturePacks)
@@ -204,8 +207,37 @@ export function FullTextSearchTab({
   }, [searchQuery])
 
   useEffect(() => {
+    if (skipNextLimitResetRef.current) {
+      skipNextLimitResetRef.current = false
+      return
+    }
     setVisibleLimit(60)
   }, [debouncedSearchQuery, searchTarget, searchScope, lectureScope, searchType, searchYear, crossSubject])
+
+  useEffect(() => {
+    setSearchTabState(pack.subject.code, {
+      query: searchQuery,
+      target: searchTarget,
+      scope: searchScope,
+      lectureScope,
+      type: searchType,
+      year: searchYear,
+      crossSubject,
+      visibleLimit,
+      expandedIds: searchExpandedIds,
+    })
+  }, [
+    pack.subject.code,
+    searchQuery,
+    searchTarget,
+    searchScope,
+    lectureScope,
+    searchType,
+    searchYear,
+    crossSubject,
+    visibleLimit,
+    searchExpandedIds,
+  ])
 
   const availableYears = useMemo(() => {
     if (!crossSubject || !canCrossSearch) return pack.years

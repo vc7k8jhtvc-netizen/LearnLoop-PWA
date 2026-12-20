@@ -101,6 +101,8 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     if (raw.aiComment.trim()) aiComment = raw.aiComment.replace(/\r\n?/g, '\n')
   }
 
+  const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
+
   return {
     selected: sanitizeOptionIds(raw.selected),
     excluded: sanitizeOptionIds(raw.excluded),
@@ -113,6 +115,7 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     ...(aiComment !== undefined ? { aiComment } : {}),
     note: raw.note,
     ...(noteUpdatedAt !== undefined ? { noteUpdatedAt } : {}),
+    ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
     ...(raw.revealed === true ? { revealed: true } : {}),
     ...(raw.flagged === true ? { flagged: true } : {}),
     updatedAt: raw.updatedAt,

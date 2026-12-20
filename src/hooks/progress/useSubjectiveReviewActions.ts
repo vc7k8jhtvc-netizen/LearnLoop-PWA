@@ -470,16 +470,63 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
   )
 
   const handleUpdateMistakeAnnotation = useCallback(
-    (runId: string, questionId: number, reasons: MistakeReason[], note: string) => {
+    (runId: string, questionId: number, reasons: MistakeReason[], note: string, isSettled = true) => {
       const now = Date.now()
       commitProgress((prev) => {
-        const existing = getOwnRecord(prev.settledRuns, runId)
-        if (!existing) return prev
         const selectedReasons = new Set(reasons)
         const uniqueReasons = MISTAKE_REASON_OPTIONS.filter((option) => selectedReasons.has(option.value))
           .map((option) => option.value)
           .sort(compareStrings)
         const trimmedNote = note.trim()
+
+        if (!isSettled) {
+          const existingRun = getOwnRecord(prev.activeRuns, runId)
+          if (!existingRun) return prev
+          const oldDraft = existingRun.drafts[questionId] ?? {
+            selected: [],
+            excluded: [],
+            note: '',
+            updatedAt: 0,
+          }
+          const previousAnnotation = oldDraft.mistakeAnnotation
+          if (!previousAnnotation && uniqueReasons.length === 0 && !trimmedNote) return prev
+          const previousSortedReasons = previousAnnotation
+            ? Array.from(new Set(previousAnnotation.reasons)).sort(compareStrings)
+            : []
+          if (
+            previousAnnotation &&
+            previousAnnotation.note === trimmedNote &&
+            previousSortedReasons.length === uniqueReasons.length &&
+            previousSortedReasons.every((reason, index) => reason === uniqueReasons[index])
+          ) {
+            return prev
+          }
+          const editedAt = Math.max(now, (previousAnnotation?.updatedAt ?? 0) + 1, oldDraft.updatedAt + 1)
+          const mistakeAnnotation = { reasons: uniqueReasons, note: trimmedNote, updatedAt: editedAt }
+          return {
+            ...prev,
+            updatedAt: Math.max(prev.updatedAt, editedAt),
+            activeRuns: {
+              ...prev.activeRuns,
+              [runId]: {
+                ...existingRun,
+                currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+                updatedAt: Math.max(existingRun.updatedAt, editedAt),
+                drafts: {
+                  ...existingRun.drafts,
+                  [questionId]: {
+                    ...oldDraft,
+                    mistakeAnnotation,
+                    updatedAt: editedAt,
+                  },
+                },
+              },
+            },
+          }
+        }
+
+        const existing = getOwnRecord(prev.settledRuns, runId)
+        if (!existing) return prev
         const previousAnnotation = existing.items.find((item) => item.questionId === questionId)?.mistakeAnnotation
         if (!previousAnnotation && uniqueReasons.length === 0 && !trimmedNote) return prev
         const previousSortedReasons = previousAnnotation

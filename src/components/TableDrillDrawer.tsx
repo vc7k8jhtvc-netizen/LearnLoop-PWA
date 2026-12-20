@@ -30,11 +30,23 @@ import '../styles/shared-content.css'
 import '../styles/lecture.css'
 import '../styles/table-drill.css'
 
+export interface TableDrillSessionState {
+  subjectCode: string
+  category: string
+  query: string
+  starredOnly: boolean
+  viewMode: 'drill' | 'list'
+  activeId: string | null
+  maskEnabled: boolean
+}
+
 interface Props {
   subject: ManifestSubject
   pack: SubjectPack
   starredTableIds: readonly string[]
   triggerEl?: HTMLElement | null
+  initialState?: TableDrillSessionState | null
+  onStateChange?: (state: TableDrillSessionState) => void
   onToggleStarTable: (tableId: string) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
   onClose: () => void
@@ -51,10 +63,13 @@ export function TableDrillDrawer({
   pack,
   starredTableIds,
   triggerEl,
+  initialState,
+  onStateChange,
   onToggleStarTable,
   onOpenLecture,
   onClose,
 }: Props) {
+  const matchedInit = initialState && initialState.subjectCode === subject.code ? initialState : null
   const sheetRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [lecturePack, setLecturePack] = useState<SubjectLecturePack | null>(null)
@@ -62,15 +77,27 @@ export function TableDrillDrawer({
   const [error, setError] = useState<string | null>(null)
   const [reloadNonce, setReloadNonce] = useState(0)
 
-  const [category, setCategory] = useState('全部')
-  const [query, setQuery] = useState('')
-  const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [starredOnly, setStarredOnly] = useState(false)
-  const [viewMode, setViewMode] = useState<'drill' | 'list'>('drill')
-  const [activeId, setActiveId] = useState<string | null>(null)
-  const [maskEnabled, setMaskEnabled] = useState(true)
+  const [category, setCategory] = useState(matchedInit?.category ?? '全部')
+  const [query, setQuery] = useState(matchedInit?.query ?? '')
+  const [debouncedQuery, setDebouncedQuery] = useState(matchedInit?.query ?? '')
+  const [starredOnly, setStarredOnly] = useState(matchedInit?.starredOnly ?? false)
+  const [viewMode, setViewMode] = useState<'drill' | 'list'>(matchedInit?.viewMode ?? 'drill')
+  const [activeId, setActiveId] = useState<string | null>(matchedInit?.activeId ?? null)
+  const [maskEnabled, setMaskEnabled] = useState(matchedInit?.maskEnabled ?? true)
   const [maskResetKey, setMaskResetKey] = useState(0)
   const [visibleListLimit, setVisibleListLimit] = useState(LIST_PAGE_LIMIT)
+
+  useEffect(() => {
+    onStateChange?.({
+      subjectCode: subject.code,
+      category,
+      query,
+      starredOnly,
+      viewMode,
+      activeId,
+      maskEnabled,
+    })
+  }, [subject.code, category, query, starredOnly, viewMode, activeId, maskEnabled, onStateChange])
 
   const { closing, requestClose } = useExitTransition(onClose)
 
@@ -485,6 +512,15 @@ export function TableDrillDrawer({
                   targetSectionId: activeEntry.sectionId,
                   triggerEl: triggerEl ?? null,
                 }
+                onStateChange?.({
+                  subjectCode: subject.code,
+                  category,
+                  query,
+                  starredOnly,
+                  viewMode,
+                  activeId: activeEntry.id,
+                  maskEnabled,
+                })
                 onClose()
                 onOpenLecture(req)
               }}

@@ -4,7 +4,7 @@
 
 ---
 
-## 当前基线（截至 2026-12-20）
+## 当前基线（截至 2026-12-21）
 
 | 项目 | 当前状态 |
 | --- | --- |
@@ -16,7 +16,7 @@
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问在有限近期窗口内回传 `server_tool_calls`，所有请求受统一截断、输入与请求体裁剪预算约束，其他渠道与自动批改不启用搜索 |
 | 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: fa09288d11e2`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 55af20f9e55b`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 376f15550337`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 56 个测试文件、614 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 57 个测试文件、623 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-21 00:17（UTC+8） · 全量修复 13 项高频交互缺陷
+
+- **首页与工作台效率**：按科目内存缓存各 Tab 筛选/展开状态，练习退出返回原来源页签；讲义支持多章展开、展开/收起全部、全选本章与「刷本章」；错题本对齐当前错题角标、快捷露出「到期二刷」并支持原地展开答案解析；新增待自评提醒横幅、同条件未乱序草稿自动续接与批量清理草稿。
+- **刷题工作台与导航**：逐题看新增「单选即核」与常驻「答对自动跳题」（延迟放宽至 `1.5s`），未揭晓选项平级提供 44px 排除按钮，单题/全核对无标疑支持一键完成交卷，空草稿退出自动清理；答题卡新增未答/待评筛选并联动上下题、滑动与快捷键，支持非模考轮次中途切模式，移动端底栏按语境切换「留在本题 / 核对答案 / 去待评题 / 成绩报告」。
+- **AI、错因、抽屉、设置与历史**：AI 弹窗支持 LRU 会话缓存、切标签不自动发请求与「加入本题笔记」，批改弹窗直露「AI 自动批改」并折叠技术说明；逐题看错题可即刻标注错因并纳入 CRDT 合并与结算继承，补充说明折叠保留挂载；规范表与讲义支持返回原抽屉及分章快速跳讲；设置支持 `#/settings?section=ai` 定位返回、密码显隐、脏状态提示与开关自动保存/同步前自动保存；历史记录新增搜索、类型筛选与 20 条分页。
+- **验证与归档**：新增 [uxImprovements.test.ts](../src/__tests__/uxImprovements.test.ts) 并将 2026-12-18 最早 1 条记录归档至 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)；`format:check`、`lint`、`typecheck`、`test:coverage`（57 文件 / 623 用例，全局 `86.92% / 78.26% / 91.04% / 90.59%`）与 `build`（首屏 gzip `91.8 KiB` / 100 KiB、离线负载 `6.25 MiB` / 11 MiB）全部通过。
 
 ### 2026-12-20 23:22（UTC+8） · 全量深度审计与分层加固
 
@@ -122,9 +129,3 @@
 - **通用产品标识**：侧栏品牌区仅保留 `LearnLoop`，移除固定的“一级注册消防工程师”副标题及相关样式；浏览器标题、PWA 名称与描述同步改为通用离线学习工具，为后续扩充其他科目保留空间。
 - **入口文案统一**：首页学习方式「按讲义出题」更名为「跟随讲义」，同步更新 Tab 与可访问名称、回归断言及 README；具体考试倒计时继续保留“一级注册消防工程师考试”说明，不与产品品牌绑定。
 - **验证**：WebKit 440×956 与 1440 宽屏截图确认品牌区与 Tab 对齐正常、无截断；定向 WebKit 首页与 axe 用例、`npm test`（48 文件 / 541 用例）、`npm run build`、Lint、Prettier 全部通过。
-
-### 2026-12-18 18:48（UTC+8） · 首页增加 2027 年考试倒计时提醒
-
-- **北京时间日历倒计时**：[examCountdown.ts](../src/lib/examCountdown.ts) 按北京时间自然日计算距离 2027 年 11 月 7 日一消考试的天数，首页横幅显示考试日期与剩余天数，并在零点、窗口聚焦或切回前台后更新。
-- **状态与视觉校验**：[ExamCountdownBanner.tsx](../src/components/home/ExamCountdownBanner.tsx) 覆盖备考中、考试当天和开考后三种状态；WebKit 440×956 / 440×800 与 1440 宽屏截图确认横幅无溢出、无遮挡，定向 WebKit 首页 axe 用例通过。
-- **验证**：新增北京时间边界与组件渲染回归；`npm test`（48 文件 / 541 用例）与 `npm run build`（含性能预算）通过。

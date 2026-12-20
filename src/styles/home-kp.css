@@ -835,3 +835,47 @@
     border-top: 1px dashed var(--line);
   }
 }
+
+.kpChapterToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.kpChapterToolbarMeta {
+  font-size: var(--fs-xs);
+  color: var(--ink-secondary);
+}
+
+.kpChapterHeadRow {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.kpChapterHeadRow .kpChapterToggle {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kpChapterQuickActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding-right: 8px;
+}
+
+.kpChapterActionBtn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.kpLoadMoreActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

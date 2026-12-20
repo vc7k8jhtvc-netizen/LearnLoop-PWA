@@ -1,9 +1,10 @@
 import { useCallback } from 'preact/hooks'
 import { type StartRunOptions, buildSettledRunFromActive } from '../../lib/runBuilder'
-import type { DraftItem, QuestionType } from '../../types'
+import type { DraftItem, PracticeMode, QuestionType } from '../../types'
 import { buildActiveRun } from './activeRunBuilder'
 import {
   applyChangeIndex,
+  applyChangeRunMode,
   applyChangeTextAnswer,
   applyDraftPatch,
   applyToggleExclude,
@@ -182,6 +183,14 @@ export function usePracticeRunActions({
     [commitProgress],
   )
 
+  const handleChangeRunMode = useCallback(
+    (runId: string, mode: PracticeMode) => {
+      const now = Date.now()
+      commitProgress((prev) => applyChangeRunMode(prev, runId, mode, now))
+    },
+    [commitProgress],
+  )
+
   return {
     handleStartRun,
     handleUpdateDraft,
@@ -192,5 +201,6 @@ export function usePracticeRunActions({
     handleUpdateRunTimer,
     handleSubmitRun,
     handleChangeTextAnswer,
+    handleChangeRunMode,
   }
 }

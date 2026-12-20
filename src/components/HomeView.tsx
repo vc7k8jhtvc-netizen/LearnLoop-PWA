@@ -3,13 +3,25 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { HomeTabId } from '../hooks/useHashRoute'
 import { adaptiveReviewEmptyHint } from '../lib/adaptive'
 import type { CanonicalQuestionStat, ManifestSubject, PracticeMode, SubjectPack, SyncableProgress } from '../types'
-import { BookOpenIcon, ChevronDownIcon, EditNoteIcon, LayersIcon, PlayIcon, RefreshIcon, SearchIcon } from './Icons'
+import { ActionDialog } from './ActionDialog'
+import {
+  BookOpenIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EditNoteIcon,
+  LayersIcon,
+  PlayIcon,
+  RefreshIcon,
+  SearchIcon,
+  SettingsIcon,
+} from './Icons'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
 import { ExamCountdownBanner } from './home/ExamCountdownBanner'
-import { LearningHeroCard, ResumeRunCard, countActiveAnswered } from './home/LearningHeroCard'
+import { LearningHeroCard, PracticePrefsPanel, ResumeRunCard, countActiveAnswered } from './home/LearningHeroCard'
 import type { BankFilterMode } from './home/WrongBankTab'
 import { useHomeDashboard, type HomeStartRunInput } from './home/useHomeDashboard'
+import { useIsDesktop } from './practice/usePracticeOverlays'
 
 const FullTextSearchTab = lazy(() => import('./home/FullTextSearchTab').then((m) => ({ default: m.FullTextSearchTab })))
 const AnnualPapersTab = lazy(() => import('./home/AnnualPapersTab').then((m) => ({ default: m.AnnualPapersTab })))
@@ -39,11 +51,14 @@ interface Props {
   practiceMode: PracticeMode
   shuffleQuestions: boolean
   shuffleOptions: boolean
+  instantCheckSingleChoice?: boolean
   onChangePracticeMode: (mode: PracticeMode) => void
   onToggleShuffleQuestions: () => void
   onToggleShuffleOptions: () => void
+  onToggleInstantCheckSingleChoice?: () => void
   onToggleStar?: (canonicalId: number) => void
   onStartRun: (opts: HomeStartRunInput) => void
+  onOpenSettledRun?: (runId: string, jumpToPending?: boolean) => void
   initialTab?: HomeTabId
   onTabChange?: (tab: HomeTabId) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
@@ -51,6 +66,7 @@ interface Props {
   starredTableCount?: number
   onResumeRun: (runId: string) => void
   onAbandonRun: (runId: string) => void
+  onAbandonRuns?: (runIds: string[]) => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -70,11 +86,14 @@ export function HomeView({
   practiceMode,
   shuffleQuestions,
   shuffleOptions,
+  instantCheckSingleChoice = false,
   onChangePracticeMode,
   onToggleShuffleQuestions,
   onToggleShuffleOptions,
+  onToggleInstantCheckSingleChoice,
   onToggleStar,
   onStartRun,
+  onOpenSettledRun,
   initialTab,
   onTabChange,
   onOpenLecture,
@@ -82,6 +101,7 @@ export function HomeView({
   starredTableCount = 0,
   onResumeRun,
   onAbandonRun,
+  onAbandonRuns,
   onNotify,
 }: Props) {
   const [tab, setTab] = useState<HomeTab>(initialTab ?? 'kp')
@@ -98,6 +118,10 @@ export function HomeView({
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
   const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
   const [extraRunsOpen, setExtraRunsOpen] = useState(false)
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  const [batchAbandonTrigger, setBatchAbandonTrigger] = useState<HTMLButtonElement | null>(null)
+  const isTabletOrDesktop = useIsDesktop('(min-width: 768px)')
+  const isCompactMobileHero = !isTabletOrDesktop && tab !== 'kp'
   const subjectTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const scopeTabRefs = useRef<Partial<Record<HomeTab, HTMLButtonElement | null>>>({})
   const pageMainRef = useRef<HTMLElement | null>(null)
@@ -105,6 +129,8 @@ export function HomeView({
 
   const {
     activeRuns,
+    pendingSettledRuns,
+    pendingSubjectiveTotal,
     eligibleQuestions,
     subjectOverview,
     adaptiveStats,
@@ -123,6 +149,15 @@ export function HomeView({
     onStartRun,
     onNotify,
   })
+
+  const prefsSummary = [
+    practiceMode === 'study' ? '逐题看' : '模考',
+    practiceMode === 'study' && instantCheckSingleChoice && '即核',
+    shuffleQuestions && '乱序',
+    shuffleOptions && '洗牌',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   const adaptiveReviewHint = !loadingPack && pack ? adaptiveReviewEmptyHint(adaptiveReview) : undefined
 
@@ -258,10 +293,15 @@ export function HomeView({
           practiceMode={practiceMode}
           shuffleQuestions={shuffleQuestions}
           shuffleOptions={shuffleOptions}
+          instantCheckSingleChoice={instantCheckSingleChoice}
+          prefsOpen={prefsOpen}
+          onTogglePrefs={() => setPrefsOpen((v) => !v)}
+          hidePrefs={isCompactMobileHero}
           primaryActiveRun={primaryActiveRun}
           onChangePracticeMode={onChangePracticeMode}
           onToggleShuffleQuestions={onToggleShuffleQuestions}
           onToggleShuffleOptions={onToggleShuffleOptions}
+          onToggleInstantCheckSingleChoice={onToggleInstantCheckSingleChoice}
           onOpenWrongBank={() => {
             setBankFilter('current_wrong')
             openLearningTab('bank')
@@ -277,33 +317,60 @@ export function HomeView({
 
         {/* 移动端非「跟随讲义」页签：Hero 收成一行进度条，把首屏让给页签内容 */}
         {tab !== 'kp' && (
-          <div className="heroCompactStrip">
-            <div className="heroCompactMain">
-              <span className="heroCompactTitle">
-                {primaryActiveRun ? primaryActiveRun.title : (currentSubject?.name ?? '学习进度')}
-              </span>
-              <span className="heroCompactMeta">
-                {primaryActiveRun
-                  ? `未完成练习 · 已答 ${activeAnswered} / ${primaryActiveRun.questionIds.length} 题`
-                  : `科目进度 · 已刷 ${subjectOverview.answered} / ${heroTotalPool} 题 · ${
-                      subjectOverview.answered > 0 ? `正确率 ${Math.round(subjectOverview.accuracy)}%` : '尚未作答'
-                    }`}
-              </span>
+          <>
+            <div className="heroCompactStrip">
+              <div className="heroCompactMain">
+                <span className="heroCompactTitle">
+                  {primaryActiveRun ? primaryActiveRun.title : (currentSubject?.name ?? '学习进度')}
+                </span>
+                <span className="heroCompactMeta">
+                  {primaryActiveRun
+                    ? `未完成练习 · 已答 ${activeAnswered} / ${primaryActiveRun.questionIds.length} 题`
+                    : `科目进度 · 已刷 ${subjectOverview.answered} / ${heroTotalPool} 题 · ${
+                        subjectOverview.answered > 0 ? `正确率 ${Math.round(subjectOverview.accuracy)}%` : '尚未作答'
+                      }`}
+                </span>
+              </div>
+              <div className="heroCompactActions">
+                {isCompactMobileHero && (
+                  <button
+                    type="button"
+                    className={`heroPrefsTrigger compact${prefsOpen ? ' open' : ''}`}
+                    aria-expanded={prefsOpen}
+                    aria-controls="hero-practice-prefs"
+                    onClick={() => setPrefsOpen((v) => !v)}
+                  >
+                    <SettingsIcon size={15} />
+                    <span>{prefsSummary}</span>
+                    <ChevronDownIcon size={13} className="heroPrefsChevron" />
+                  </button>
+                )}
+                {primaryActiveRun ? (
+                  <button type="button" className="btn primary sm" onClick={() => onResumeRun(primaryActiveRun.id)}>
+                    <PlayIcon size={14} />
+                    <span>继续刷题</span>
+                  </button>
+                ) : !loadingPack && adaptiveReview.questions.length > 0 ? (
+                  <button type="button" className="btn primary sm" onClick={startAdaptiveReview}>
+                    <PlayIcon size={14} />
+                    <span>今日温故 {adaptiveReview.questions.length}</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
-            <div className="heroCompactActions">
-              {primaryActiveRun ? (
-                <button type="button" className="btn primary sm" onClick={() => onResumeRun(primaryActiveRun.id)}>
-                  <PlayIcon size={14} />
-                  <span>继续刷题</span>
-                </button>
-              ) : !loadingPack && adaptiveReview.questions.length > 0 ? (
-                <button type="button" className="btn primary sm" onClick={startAdaptiveReview}>
-                  <PlayIcon size={14} />
-                  <span>今日温故 {adaptiveReview.questions.length}</span>
-                </button>
-              ) : null}
-            </div>
-          </div>
+            {isCompactMobileHero && prefsOpen && (
+              <PracticePrefsPanel
+                practiceMode={practiceMode}
+                shuffleQuestions={shuffleQuestions}
+                shuffleOptions={shuffleOptions}
+                instantCheckSingleChoice={instantCheckSingleChoice}
+                onChangePracticeMode={onChangePracticeMode}
+                onToggleShuffleQuestions={onToggleShuffleQuestions}
+                onToggleShuffleOptions={onToggleShuffleOptions}
+                onToggleInstantCheckSingleChoice={onToggleInstantCheckSingleChoice}
+              />
+            )}
+          </>
         )}
 
         {/* Additional Unfinished Runs (collapsed by default) */}
@@ -323,6 +390,16 @@ export function HomeView({
             </button>
             {extraRunsOpen && (
               <section className="resumeList" aria-label="其他未完成练习">
+                <div className="extraResumeBatchBar">
+                  <span className="extraResumeBatchHint">保留当前首选草稿，可一键清理以下其余草稿</span>
+                  <button
+                    type="button"
+                    className="btn sm ghost dangerText"
+                    onClick={(e) => setBatchAbandonTrigger(e.currentTarget)}
+                  >
+                    清空这 {extraActiveRuns.length} 份草稿
+                  </button>
+                </div>
                 {extraActiveRuns.map((run) => (
                   <ResumeRunCard
                     key={run.id}
@@ -335,6 +412,26 @@ export function HomeView({
               </section>
             )}
           </div>
+        )}
+
+        {pendingSettledRuns.length > 0 && onOpenSettledRun && (
+          <button
+            type="button"
+            className="pendingReviewBanner"
+            onClick={() => onOpenSettledRun(pendingSettledRuns[0].id, true)}
+          >
+            <span className="pendingReviewBannerText">
+              <strong>有 {pendingSubjectiveTotal} 道主观题待自评</strong>
+              <span>
+                最近：「{pendingSettledRuns[0].title}」
+                {pendingSettledRuns.length > 1 ? ` 等 ${pendingSettledRuns.length} 份答卷` : ''}
+              </span>
+            </span>
+            <span className="pendingReviewBannerAction">
+              <span>去批改</span>
+              <ChevronRightIcon size={15} />
+            </span>
+          </button>
         )}
 
         {/* Study Scope Tabs */}
@@ -403,6 +500,7 @@ export function HomeView({
               </div>
             ) : tab === 'annual' ? (
               <AnnualPapersTab
+                subjectCode={currentSubjectCode}
                 yearSummaries={yearSummaries}
                 eligibleQuestions={eligibleQuestions}
                 onStartAnnualPaper={startAnnualPaper}
@@ -475,6 +573,38 @@ export function HomeView({
           </Suspense>
         </div>
       </div>
+
+      {batchAbandonTrigger && extraActiveRuns.length > 0 && (
+        <ActionDialog
+          title="清空其余未完成草稿"
+          description={`确定清空这 ${extraActiveRuns.length} 份未完成练习草稿吗？当前首选草稿会保留，已清空草稿无法恢复。`}
+          triggerEl={batchAbandonTrigger}
+          fallbackRestoreRef={pageMainRef}
+          onClose={() => setBatchAbandonTrigger(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setBatchAbandonTrigger(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                const ids = extraActiveRuns.map((r) => r.id)
+                setBatchAbandonTrigger(null)
+                setExtraRunsOpen(false)
+                if (onAbandonRuns) {
+                  onAbandonRuns(ids)
+                } else {
+                  for (const id of ids) onAbandonRun(id)
+                }
+              }}
+            >
+              确认清空
+            </button>
+          </div>
+        </ActionDialog>
+      )}
     </main>
   )
 }

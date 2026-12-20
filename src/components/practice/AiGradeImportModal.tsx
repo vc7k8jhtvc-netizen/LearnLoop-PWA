@@ -18,6 +18,7 @@ import '../../styles/practice-ai.css'
 
 interface AiGradeImportModalProps {
   open: boolean
+  autoStart?: boolean
   runId: string
   questions: readonly Question[]
   allRunQuestions?: readonly Question[]
@@ -42,6 +43,7 @@ function formatNum(n: number): string {
  */
 export function AiGradeImportModal({
   open,
+  autoStart = false,
   runId,
   questions,
   allRunQuestions,
@@ -65,6 +67,7 @@ export function AiGradeImportModal({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const aiAbortRef = useRef<AbortController | null>(null)
   const aiSeqRef = useRef(0)
+  const autoStartedRef = useRef(false)
   const runIdRef = useRef(runId)
   const questionsRef = useRef(validationQuestions)
   runIdRef.current = runId
@@ -78,6 +81,7 @@ export function AiGradeImportModal({
       setAiAutoGradeIncomplete(false)
       setAiError(null)
       setAiModelLabel('')
+      autoStartedRef.current = false
       aiSeqRef.current += 1
       aiAbortRef.current?.abort()
       aiAbortRef.current = null
@@ -206,6 +210,15 @@ export function AiGradeImportModal({
     }
   }
 
+  const handleAiAutoGradeRef = useRef(handleAiAutoGrade)
+  handleAiAutoGradeRef.current = handleAiAutoGrade
+
+  useEffect(() => {
+    if (!open || !autoStart || !onBuildGradingPrompt || autoStartedRef.current) return
+    autoStartedRef.current = true
+    void handleAiAutoGradeRef.current()
+  }, [open, autoStart, onBuildGradingPrompt])
+
   async function handleCopySchema() {
     const snippet = buildAiGradingSchemaSnippet(questions, binding)
     const ok = await copyTextToClipboard(snippet)
@@ -237,18 +250,24 @@ export function AiGradeImportModal({
             <div className="summaryHeadTop">
               <div>
                 <span className="summaryEyebrow">离线一键回填</span>
-                <h2 id="ai-grade-import-title">导入 AI 主观题评分 JSON</h2>
+                <h2 id="ai-grade-import-title">AI 自动批改 / 导入评分 JSON</h2>
               </div>
               <button type="button" className="iconToolBtn sm" aria-label="关闭 AI 评分导入弹窗" onClick={onClose}>
                 <XIcon size={16} />
               </button>
             </div>
             <p id="ai-grade-import-desc" className="summaryIntro">
-              可在设置中配置 AI 助手后点击「AI 自动批改」直连模型，也可继续粘贴外部 AI（ChatGPT / Gemini / Claude /
-              DeepSeek 等）的完整回复；系统会自动提取其中的 <code>```json</code> 代码块并校验要点分值（本次批改范围含{' '}
-              {subjectiveCount} 道主观题）。回执必须携带本轮 <code>runId</code> 与各题 <code>answerDigest</code>
-              （复制 JSON 格式示例会自动带出）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
+              可直接点击「AI 自动批改」直连模型评分，也可粘贴外部 AI（ChatGPT / Gemini / Claude / DeepSeek
+              等）的完整回复自动提取评分（本次含 {subjectiveCount} 道主观题）。
             </p>
+            <details className="aiImportTechDetails">
+              <summary>手动 JSON 回填格式与校验规则</summary>
+              <p>
+                系统会自动提取回复中的 <code>```json</code> 代码块并校验要点分值。回执必须携带本轮 <code>runId</code>{' '}
+                与各题 <code>answerDigest</code>（复制 JSON
+                格式示例会自动带出）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
+              </p>
+            </details>
             <div className="aiImportHelperRow">
               {onBuildGradingPrompt && (
                 <button

@@ -88,10 +88,12 @@ export function PracticeWorkspace({
     flaggedCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,
+    otherPendingCount,
     sidePaneOpen,
     isSidePaneOverlay,
     onUpdateSubjectiveGrade,
     onOpenAiImport,
+    onJumpNextPending,
     onCancelAutoAdvance,
     onCloseSidePane,
   } = usePracticeContext()
@@ -171,6 +173,8 @@ export function PracticeWorkspace({
               onOpenAiAssistant={onOpenAiAssistant}
               onUpdateSubjectiveGrade={onUpdateSubjectiveGrade}
               onOpenAiImport={currentQuestion.type === 'short_answer' ? onOpenAiImport : undefined}
+              otherPendingCount={otherPendingCount}
+              onJumpNextPending={onJumpNextPending}
               onStartKpPractice={onStartKpPractice}
               onOpenLecture={
                 onOpenLecture

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { resolveQuestionLectureLink } from '../../lib/lectureLink'
 import { formatMistakeReasons, getMistakeReasonLabel, MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import { getQuestionTypeLabel } from '../../lib/scoring'
 import type {
   CanonicalQuestionStat,
+  CaseMaterial,
   MistakeAnnotation,
   MistakeReason,
   Question,
@@ -12,8 +13,11 @@ import type {
   StarredQuestionRecord,
   SubjectPack,
 } from '../../types'
+import { ImageLightbox } from '../ImageLightbox'
 import type { LectureOpenRequest } from '../LectureDrawer'
 import { AlertTriangleIcon, BookOpenIcon, ChevronDownIcon, EditNoteIcon, PlayIcon, StarIcon } from '../Icons'
+import { getBankTabState, setBankTabState } from './homeTabStateCache'
+import { QuestionInlineDetail } from './QuestionInlineDetail'
 import '../../styles/shared-content.css'
 import '../../styles/home-bank.css'
 
@@ -79,27 +83,59 @@ export function WrongBankTab({
   onStartRun,
   onOpenLecture,
 }: Props) {
-  const [visibleLimit, setVisibleLimit] = useState(60)
-  const [reasonFilter, setReasonFilter] = useState<MistakeReason | 'all'>('all')
-  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false)
+  const cached = getBankTabState(pack.subject.code)
+  const [visibleLimit, setVisibleLimit] = useState(cached?.visibleLimit ?? 60)
+  const [reasonFilter, setReasonFilter] = useState<MistakeReason | 'all'>(cached?.reasonFilter ?? 'all')
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(cached?.advancedFiltersOpen ?? false)
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(cached?.expandedIds ?? {})
+  const [zoomImage, setZoomImage] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(null)
   const [lastWrongFilter, setLastWrongFilter] = useState<WrongSubFilterMode>(() =>
     isWrongSubFilter(bankFilter) ? bankFilter : 'current_wrong',
   )
+  const hydratedRef = useRef(true)
+  const prevFilterRef = useRef(bankFilter)
+  const prevSubjectRef = useRef(pack.subject.code)
 
   const kpById = useMemo(() => new Map(pack.knowledgePoints.map((kp) => [kp.id, kp])), [pack])
+  const caseById = useMemo(
+    () => new Map<string, CaseMaterial>((pack.caseMaterials ?? []).map((cm) => [cm.id, cm])),
+    [pack.caseMaterials],
+  )
 
   useEffect(() => {
-    setVisibleLimit(60)
-    setReasonFilter('all')
-  }, [bankFilter, pack.subject.code])
+    if (prevSubjectRef.current !== pack.subject.code) {
+      prevSubjectRef.current = pack.subject.code
+      prevFilterRef.current = bankFilter
+      const nextCache = getBankTabState(pack.subject.code)
+      setVisibleLimit(nextCache?.visibleLimit ?? 60)
+      setReasonFilter(nextCache?.reasonFilter ?? 'all')
+      setAdvancedFiltersOpen(nextCache?.advancedFiltersOpen ?? false)
+      setExpandedIds(nextCache?.expandedIds ?? {})
+      setZoomImage(null)
+      if (nextCache?.filter && nextCache.filter !== bankFilter) {
+        onChangeBankFilter(nextCache.filter)
+      }
+      return
+    }
+    if (prevFilterRef.current !== bankFilter) {
+      prevFilterRef.current = bankFilter
+      if (hydratedRef.current) {
+        setVisibleLimit(60)
+        setReasonFilter('all')
+        setZoomImage(null)
+      }
+    }
+  }, [bankFilter, onChangeBankFilter, pack.subject.code])
 
   useEffect(() => {
-    setAdvancedFiltersOpen(false)
-  }, [pack.subject.code])
-
-  useEffect(() => {
-    setVisibleLimit(60)
-  }, [reasonFilter])
+    setBankTabState(pack.subject.code, {
+      filter: bankFilter,
+      reasonFilter,
+      advancedFiltersOpen,
+      visibleLimit,
+      expandedIds,
+    })
+  }, [pack.subject.code, bankFilter, reasonFilter, advancedFiltersOpen, visibleLimit, expandedIds])
 
   useEffect(() => {
     if (isWrongSubFilter(bankFilter)) {
@@ -201,7 +237,7 @@ export function WrongBankTab({
             className={`pillTab${isWrongCategory ? ' active' : ''}`}
             onClick={() => onChangeBankFilter(lastWrongFilter)}
           >
-            错题本 ({bankCounts.allWrong})
+            错题本 ({bankCounts.currentWrong})
           </button>
           <button
             type="button"
@@ -222,16 +258,28 @@ export function WrongBankTab({
         </div>
 
         {isWrongCategory && (
-          <button
-            type="button"
-            className={`bankAdvancedToggle${advancedFiltersOpen ? ' open' : ''}${hasAdvancedFilter ? ' active' : ''}`}
-            aria-expanded={advancedFiltersOpen}
-            aria-controls="bank-advanced-filters"
-            onClick={() => setAdvancedFiltersOpen((open) => !open)}
-          >
-            <span>{advancedToggleLabel}</span>
-            <ChevronDownIcon size={14} className={advancedFiltersOpen ? 'rotated' : undefined} />
-          </button>
+          <div className="bankQuickFilterBar">
+            {bankCounts.dueReview > 0 && (
+              <button
+                type="button"
+                aria-pressed={bankFilter === 'due_review'}
+                className={`bankSubChip${bankFilter === 'due_review' ? ' active' : ''}`}
+                onClick={() => onChangeBankFilter(bankFilter === 'due_review' ? 'current_wrong' : 'due_review')}
+              >
+                到期二刷 ({bankCounts.dueReview})
+              </button>
+            )}
+            <button
+              type="button"
+              className={`bankAdvancedToggle${advancedFiltersOpen ? ' open' : ''}${hasAdvancedFilter ? ' active' : ''}`}
+              aria-expanded={advancedFiltersOpen}
+              aria-controls="bank-advanced-filters"
+              onClick={() => setAdvancedFiltersOpen((open) => !open)}
+            >
+              <span>{advancedToggleLabel}</span>
+              <ChevronDownIcon size={14} className={advancedFiltersOpen ? 'rotated' : undefined} />
+            </button>
+          </div>
         )}
 
         {isWrongCategory && (
@@ -265,7 +313,10 @@ export function WrongBankTab({
                   type="button"
                   aria-pressed={activeReasonFilter === 'all'}
                   className={`bankSubChip${activeReasonFilter === 'all' ? ' active' : ''}`}
-                  onClick={() => setReasonFilter('all')}
+                  onClick={() => {
+                    setReasonFilter('all')
+                    setVisibleLimit(60)
+                  }}
                 >
                   全部
                 </button>
@@ -275,7 +326,10 @@ export function WrongBankTab({
                     type="button"
                     aria-pressed={activeReasonFilter === item.value}
                     className={`bankSubChip reason${activeReasonFilter === item.value ? ' active' : ''}`}
-                    onClick={() => setReasonFilter(item.value)}
+                    onClick={() => {
+                      setReasonFilter(item.value)
+                      setVisibleLimit(60)
+                    }}
                   >
                     {item.label} ({item.count})
                   </button>
@@ -310,7 +364,9 @@ export function WrongBankTab({
 
       {bankQuestions.length === 0 ? (
         <div className="emptyState" style={{ marginTop: 14 }}>
-          目前还没有符合条件的题目。去刷一组真题，你的错题、收藏与思考笔记会自动沉淀在这里！
+          {bankFilter === 'current_wrong' && bankCounts.allWrong > 0
+            ? `当前待修错题已清零！如需回顾，可展开「更多细分筛选」查看历史曾错（${bankCounts.allWrong} 题）。`
+            : '目前还没有符合条件的题目。去刷一组真题，你的错题、收藏与思考笔记会自动沉淀在这里！'}
         </div>
       ) : (
         <>
@@ -322,6 +378,9 @@ export function WrongBankTab({
               const annotationReasonsLabel = annotation ? formatMistakeReasons(annotation.reasons) : ''
               const isStarred = Boolean(starredQuestions?.[String(q.canonicalId)]?.starred)
               const lectureLink = onOpenLecture ? resolveQuestionLectureLink(q, kpById) : null
+              const expandKey = String(q.id)
+              const expanded = Boolean(expandedIds[expandKey])
+              const caseMaterial = q.caseId ? caseById.get(q.caseId) : undefined
               return (
                 <article key={q.id} className="bankItem">
                   <div className="bankItemHead">
@@ -359,27 +418,34 @@ export function WrongBankTab({
                     )}
                   </div>
                   <div className="bankStem">{q.stem}</div>
-                  {annotation && (annotationReasonsLabel || (bankFilter === 'with_notes' && annotation.note)) && (
+                  {annotation && (annotationReasonsLabel || annotation.note) && (
                     <div className="bankMistakePreview">
                       <AlertTriangleIcon size={13} className="bankMistakeIcon" />
                       <div className="bankMistakeBody">
                         {annotationReasonsLabel && (
                           <strong className="bankMistakeReasons">{annotationReasonsLabel}</strong>
                         )}
-                        {bankFilter === 'with_notes' && annotation.note && (
-                          <span className="bankMistakeNote">{annotation.note}</span>
-                        )}
+                        {annotation.note && <span className="bankMistakeNote">{annotation.note}</span>}
                       </div>
                     </div>
                   )}
-                  {note && bankFilter === 'with_notes' && (
+                  {note && !expanded && (
                     <div className="bankNotePreview">
                       <EditNoteIcon size={13} className="bankNoteIcon" />
                       <span>{note}</span>
                     </div>
                   )}
                   <div className="bankCardFooter">
-                    <div>
+                    <div className="bankCardFooterLeft">
+                      <button
+                        type="button"
+                        className="btn sm soft"
+                        aria-expanded={expanded}
+                        onClick={() => setExpandedIds((prev) => ({ ...prev, [expandKey]: !prev[expandKey] }))}
+                      >
+                        <span>{expanded ? '收起解析' : '查看答案与解析'}</span>
+                        <ChevronDownIcon size={14} className={expanded ? 'rotated' : undefined} />
+                      </button>
                       {onToggleStar && (
                         <button
                           type="button"
@@ -432,6 +498,17 @@ export function WrongBankTab({
                       </button>
                     </div>
                   </div>
+                  {expanded && (
+                    <QuestionInlineDetail
+                      question={q}
+                      subjectCode={pack.subject.code}
+                      caseMaterial={caseMaterial}
+                      lectureLink={lectureLink}
+                      noteText={note}
+                      onZoomImage={(imgSrc, alt, triggerEl) => setZoomImage({ src: imgSrc, alt, triggerEl })}
+                      onOpenLecture={onOpenLecture}
+                    />
+                  )}
                 </article>
               )
             })}
@@ -442,6 +519,14 @@ export function WrongBankTab({
                 加载更多（还有 {bankQuestions.length - visibleLimit} 题）
               </button>
             </div>
+          )}
+          {zoomImage && (
+            <ImageLightbox
+              src={zoomImage.src}
+              alt={zoomImage.alt}
+              triggerEl={zoomImage.triggerEl}
+              onClose={() => setZoomImage(null)}
+            />
           )}
         </>
       )}

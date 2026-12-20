@@ -2,7 +2,7 @@ import { Suspense, lazy } from 'preact/compat'
 import type { AiProviderId } from '../../lib/aiConfig'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
 import type { Question } from '../../types'
-import type { AiAssistantMode } from './AiAssistantModal'
+import type { AiAssistantMode, AiAssistantSessionSnapshot } from './AiAssistantModal'
 import type { AiAssistantUiState, AiImportUiState } from './usePracticeUiState'
 
 const AiGradeImportModal = lazy(() => import('./AiGradeImportModal').then((m) => ({ default: m.AiGradeImportModal })))
@@ -22,6 +22,10 @@ interface PracticeOverlaysProps {
   aiImportState: AiImportUiState
   aiAssistantMounted: boolean
   aiAssistantState: AiAssistantUiState
+  aiSessionKey?: string
+  aiInitialSession?: AiAssistantSessionSnapshot
+  onAiSessionChange?: (sessionKey: string, snapshot: AiAssistantSessionSnapshot) => void
+  onAppendAiReplyToNote?: (text: string) => void
   onCloseAiImport: () => void
   onApplyAiGrades: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
   onBuildGradingPrompt: (provider: AiProviderId) => Promise<{ prompt: string; expectedQuestionIds: number[] }>
@@ -46,6 +50,10 @@ export function PracticeOverlays({
   aiImportState,
   aiAssistantMounted,
   aiAssistantState,
+  aiSessionKey,
+  aiInitialSession,
+  onAiSessionChange,
+  onAppendAiReplyToNote,
   onCloseAiImport,
   onApplyAiGrades,
   onBuildGradingPrompt,
@@ -54,12 +62,14 @@ export function PracticeOverlays({
   onOpenSettingsFromModal,
   onNotify,
 }: PracticeOverlaysProps) {
+  const resolvedSessionKey = aiSessionKey ?? `${runId}:${currentQuestionId}:${isSettled ? 'settled' : 'active'}`
   return (
     <>
       {hasSubjectiveQuestions && aiImportState.open && (
         <Suspense fallback={null}>
           <AiGradeImportModal
             open
+            autoStart={Boolean(aiImportState.autoStart)}
             runId={runId}
             questions={questions}
             allRunQuestions={allRunQuestions}
@@ -78,11 +88,15 @@ export function PracticeOverlays({
       {aiAssistantMounted && (
         <Suspense fallback={null}>
           <AiAssistantModal
-            key={`${runId}:${currentQuestionId}:${isSettled ? 'settled' : 'active'}`}
+            key={resolvedSessionKey}
             open={aiAssistantState.open}
             initialMode={aiAssistantState.mode}
             questionLabel={`第 ${currentIndex + 1} 题 · ${currentQuestionSourceLabel}`}
             triggerEl={aiAssistantState.triggerEl}
+            sessionKey={resolvedSessionKey}
+            initialSession={aiInitialSession}
+            onSessionChange={onAiSessionChange}
+            onAppendToNote={onAppendAiReplyToNote}
             buildPrompt={buildSingleAiPrompt}
             onClose={onCloseAiAssistant}
             onOpenSettings={onOpenSettingsFromModal}

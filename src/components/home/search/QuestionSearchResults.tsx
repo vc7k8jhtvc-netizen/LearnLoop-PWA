@@ -1,22 +1,12 @@
 import { useEffect, useState } from 'preact/hooks'
-import { isSafeDataImagePath } from '../../../lib/dataContract.mjs'
 import { resolveQuestionLectureLink } from '../../../lib/lectureLink'
-import { formatCorrectAnswer, getQuestionTypeLabel } from '../../../lib/scoring'
+import { getQuestionTypeLabel } from '../../../lib/scoring'
 import { getQuestionSearchSnippet } from '../../../lib/search'
 import type { CanonicalQuestionStat, KnowledgePoint, RunScopeKind, StarredQuestionRecord } from '../../../types'
-import { ExplanationText } from '../../ExplanationText'
-import {
-  AlertTriangleIcon,
-  BookOpenIcon,
-  BookmarkIcon,
-  ChevronDownIcon,
-  EditNoteIcon,
-  PlayIcon,
-  StarIcon,
-} from '../../Icons'
+import { ChevronDownIcon, PlayIcon, StarIcon } from '../../Icons'
 import { ImageLightbox } from '../../ImageLightbox'
 import type { LectureOpenRequest } from '../../LectureDrawer'
-import { OfflineSafeImage } from '../../OfflineSafeImage'
+import { QuestionInlineDetail } from '../QuestionInlineDetail'
 import { MATCH_FIELD_LABELS, renderSearchHighlighted, type CrossSubjectSearchHit } from './searchShared'
 
 interface Props {
@@ -183,118 +173,16 @@ export function QuestionSearchResults({
               </div>
 
               {expanded && (
-                <div className="searchExpandPanel">
-                  {q.notice && (
-                    <div className="noticePanel searchNoticePanel">
-                      <AlertTriangleIcon size={13} />
-                      <span>
-                        <strong>{q.notice.label}：</strong>
-                        {q.notice.detail}
-                      </span>
-                    </div>
-                  )}
-                  {q.imagePaths && q.imagePaths.length > 0 && (
-                    <div className="stemImages">
-                      {q.imagePaths
-                        .map((src, idx) => ({ src, idx }))
-                        .filter((item) => isSafeDataImagePath(item.src))
-                        .map(({ src, idx }) => (
-                          <OfflineSafeImage
-                            key={idx}
-                            src={src}
-                            alt={q.imageAltTexts?.[idx] || `题图 ${idx + 1}`}
-                            buttonClassName="stemImageBtn"
-                            imgClassName="stemImage"
-                            onZoom={(imgSrc, alt, triggerEl) => setZoomImage({ src: imgSrc, alt, triggerEl })}
-                          />
-                        ))}
-                    </div>
-                  )}
-                  {match.caseMaterial && (
-                    <div className="searchCaseMaterialTag">
-                      <strong>所属案例：</strong>
-                      <span>
-                        {match.caseMaterial.year}年 · {match.caseMaterial.title}
-                      </span>
-                    </div>
-                  )}
-                  {q.type === 'short_answer' ? (
-                    q.referenceAnswer?.trim() && (
-                      <div className="searchExpandExp searchExpandRefAns">
-                        <div className="searchExpandAns">参考答案（{q.maxScore ?? 4} 分）：</div>
-                        <ExplanationText text={q.referenceAnswer.trim()} highlightTokens={searchTokens} />
-                      </div>
-                    )
-                  ) : (
-                    <>
-                      <div className="searchExpandOptions">
-                        {q.options.map((opt) => (
-                          <div key={opt.id} className="searchExpandOpt">
-                            <div>
-                              <b>{opt.id}.</b> {renderSearchHighlighted(opt.text, searchTokens)}
-                            </div>
-                            {opt.imagePath && isSafeDataImagePath(opt.imagePath) && (
-                              <OfflineSafeImage
-                                src={opt.imagePath}
-                                alt={`选项 ${opt.id} 配图`}
-                                buttonClassName="stemImageBtn"
-                                imgClassName="optImage"
-                                onZoom={(imgSrc, alt, triggerEl) => setZoomImage({ src: imgSrc, alt, triggerEl })}
-                              />
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      <div className="searchExpandAns">
-                        参考答案：
-                        <b>{formatCorrectAnswer(q.correctOptionIds, q.acceptedAnswerSets)}</b>
-                      </div>
-                    </>
-                  )}
-                  {(q.explanation.trim() || (q.explanationImagePaths && q.explanationImagePaths.length > 0)) && (
-                    <div className="searchExpandExp">
-                      <ExplanationText
-                        text={q.explanation.trim()}
-                        highlightTokens={searchTokens}
-                        imagePaths={q.explanationImagePaths}
-                        imageAltTexts={q.explanationImageAltTexts}
-                      />
-                    </div>
-                  )}
-                  {lectureLink && onOpenLecture && (
-                    <div className="searchExpandLectureRow">
-                      <span className="kpTagChip">
-                        <BookmarkIcon size={12} />
-                        <span>{lectureLink.kp.title}</span>
-                        <em>{lectureLink.pageLabel}</em>
-                      </span>
-                      <button
-                        type="button"
-                        className="kpLectureQuickBtn"
-                        onClick={(e) =>
-                          onOpenLecture({
-                            subjectCode: match.subjectCode,
-                            kpId: lectureLink.kp.id,
-                            targetPage: lectureLink.page,
-                            targetSectionId: lectureLink.sectionId,
-                            highlightQuestionId: lectureLink.highlightQuestionId,
-                            matchType: lectureLink.matchType,
-                            triggerEl: e.currentTarget,
-                          })
-                        }
-                      >
-                        <BookOpenIcon size={12} />
-                        <span>翻看讲义 {lectureLink.pageLabel}</span>
-                      </button>
-                    </div>
-                  )}
-                  {match.noteText && (
-                    <div className="bankNotePreview">
-                      <EditNoteIcon size={13} className="bankNoteIcon" />
-                      <span>{renderSearchHighlighted(match.noteText, searchTokens)}</span>
-                    </div>
-                  )}
-                </div>
+                <QuestionInlineDetail
+                  question={q}
+                  subjectCode={match.subjectCode}
+                  caseMaterial={match.caseMaterial}
+                  lectureLink={lectureLink}
+                  noteText={match.noteText}
+                  highlightTokens={searchTokens}
+                  onZoomImage={(imgSrc, alt, triggerEl) => setZoomImage({ src: imgSrc, alt, triggerEl })}
+                  onOpenLecture={onOpenLecture}
+                />
               )}
             </article>
           )

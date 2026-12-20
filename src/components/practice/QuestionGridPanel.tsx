@@ -10,7 +10,7 @@ import {
 } from '../../lib/scoring'
 import type { ActiveRun, CaseMaterial, DraftItem, Question, SettledItem } from '../../types'
 
-export type GridFilter = 'all' | 'wrong' | 'flagged' | 'notes'
+export type GridFilter = 'all' | 'unanswered' | 'pending' | 'wrong' | 'flagged' | 'notes'
 
 export function hasQuestionGridNote(
   settledItem: SettledItem | undefined,
@@ -40,15 +40,16 @@ function resolveGridItemState(
   settledItem: SettledItem | undefined,
   draft: DraftItem | undefined,
   activeRun: ActiveRun | undefined,
-): { stateClass: string; outcome?: string; pending: boolean } {
+): { stateClass: string; outcome?: string; pending: boolean; answered: boolean } {
   if (settledItem) {
     if (isSettledItemPending(settledItem)) {
-      return { stateClass: 'pending', outcome: 'skipped', pending: true }
+      return { stateClass: 'pending', outcome: 'skipped', pending: true, answered: true }
     }
     return {
       stateClass: settledItem.outcome === 'skipped' ? '' : settledItem.outcome,
       outcome: settledItem.outcome,
       pending: false,
+      answered: settledItem.outcome !== 'skipped',
     }
   }
   if (draft?.revealed && activeRun?.mode === 'study') {
@@ -61,21 +62,22 @@ function resolveGridItemState(
           manualScoreOverride: draft.manualScoreOverride,
           gradingStatus: draft.gradingStatus,
         })
-        return { stateClass: res.outcome, outcome: res.outcome, pending: false }
+        return { stateClass: res.outcome, outcome: res.outcome, pending: false, answered: true }
       }
-      return { stateClass: 'pending', outcome: 'skipped', pending: true }
+      return { stateClass: 'pending', outcome: 'skipped', pending: true, answered: isDraftAnswered(q, draft) }
     }
     const res = scoreQuestion(q, draft.selected)
     return {
       stateClass: res.outcome === 'skipped' ? '' : res.outcome,
       outcome: res.outcome,
       pending: false,
+      answered: isDraftAnswered(q, draft),
     }
   }
   if (isDraftAnswered(q, draft)) {
-    return { stateClass: 'answered', pending: false }
+    return { stateClass: 'answered', pending: false, answered: true }
   }
-  return { stateClass: '', pending: false }
+  return { stateClass: '', pending: false, answered: false }
 }
 
 export interface QuestionGridCounts {
@@ -83,6 +85,11 @@ export interface QuestionGridCounts {
   wrong: number
   flagged: number
   notes: number
+}
+
+export interface ExtendedGridCounts extends QuestionGridCounts {
+  unanswered: number
+  pending: number
 }
 
 export function computeQuestionGridCounts({
@@ -112,6 +119,81 @@ export function computeQuestionGridCounts({
   return { all: questions.length, wrong, flagged, notes }
 }
 
+export function computeExtendedGridCounts(args: {
+  questions: readonly Question[]
+  currentQuestionId?: number
+  noteDraft: string
+  activeRun?: ActiveRun
+  settledByQid: ReadonlyMap<number, SettledItem>
+}): ExtendedGridCounts {
+  let unanswered = 0
+  let pending = 0
+  let wrong = 0
+  let flagged = 0
+  let notes = 0
+  for (const q of args.questions) {
+    const settledItem = args.settledByQid.get(q.id)
+    const draft = args.activeRun?.drafts[q.id]
+    if (hasQuestionGridNote(settledItem, draft, args.noteDraft, q.id === args.currentQuestionId)) notes += 1
+    if (settledItem?.flagged || draft?.flagged) flagged += 1
+    const state = resolveGridItemState(q, settledItem, draft, args.activeRun)
+    if (!state.answered) unanswered += 1
+    if (state.pending) pending += 1
+    if (state.outcome && state.outcome !== 'correct') wrong += 1
+  }
+  return { all: args.questions.length, unanswered, pending, wrong, flagged, notes }
+}
+
+export function computeFilteredQuestionIndices(args: {
+  questions: readonly Question[]
+  currentQuestionId?: number
+  noteDraft: string
+  gridFilter: GridFilter
+  activeRun?: ActiveRun
+  settledByQid: ReadonlyMap<number, SettledItem>
+}): number[] {
+  const result: number[] = []
+  for (let idx = 0; idx < args.questions.length; idx += 1) {
+    const q = args.questions[idx]
+    if (args.gridFilter === 'all') {
+      result.push(idx)
+      continue
+    }
+    const settledItem = args.settledByQid.get(q.id)
+    const draft = args.activeRun?.drafts[q.id]
+    const hasNote = hasQuestionGridNote(settledItem, draft, args.noteDraft, q.id === args.currentQuestionId)
+    const isFlagged = Boolean(settledItem?.flagged || draft?.flagged)
+    const state = resolveGridItemState(q, settledItem, draft, args.activeRun)
+    if (args.gridFilter === 'unanswered' && !state.answered) result.push(idx)
+    else if (args.gridFilter === 'pending' && state.pending) result.push(idx)
+    else if (args.gridFilter === 'wrong' && state.outcome && state.outcome !== 'correct') result.push(idx)
+    else if (args.gridFilter === 'flagged' && isFlagged) result.push(idx)
+    else if (args.gridFilter === 'notes' && hasNote) result.push(idx)
+  }
+  return result
+}
+
+export function resolveSteppedQuestionIndex(
+  filteredIndices: readonly number[],
+  currentIndex: number,
+  direction: 'prev' | 'next',
+): number | null {
+  if (filteredIndices.length === 0) return null
+  const pos = filteredIndices.indexOf(currentIndex)
+  if (pos >= 0) {
+    const nextPos = direction === 'next' ? pos + 1 : pos - 1
+    return nextPos >= 0 && nextPos < filteredIndices.length ? filteredIndices[nextPos] : null
+  }
+  if (direction === 'next') {
+    const found = filteredIndices.find((idx) => idx > currentIndex)
+    return found ?? null
+  }
+  for (let i = filteredIndices.length - 1; i >= 0; i -= 1) {
+    if (filteredIndices[i] < currentIndex) return filteredIndices[i]
+  }
+  return null
+}
+
 export const QuestionGridPanel = memo(function QuestionGridPanel({
   questions,
   caseMaterialsById,
@@ -133,8 +215,10 @@ export const QuestionGridPanel = memo(function QuestionGridPanel({
       const draft = activeRun?.drafts[q.id]
       const hasNote = hasQuestionGridNote(settledItem, draft, noteDraft, q.id === currentQuestionId)
       const isFlagged = Boolean(settledItem?.flagged || draft?.flagged)
-      const { stateClass, outcome, pending } = resolveGridItemState(q, settledItem, draft, activeRun)
+      const { stateClass, outcome, pending, answered } = resolveGridItemState(q, settledItem, draft, activeRun)
 
+      if (gridFilter === 'unanswered' && answered) return null
+      if (gridFilter === 'pending' && !pending) return null
       if (gridFilter === 'wrong') {
         if (!outcome || outcome === 'correct') return null
       }

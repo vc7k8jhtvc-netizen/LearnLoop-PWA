@@ -15,7 +15,7 @@ import {
 } from '../../lib/aiConfig'
 import { testAiConnection } from '../../lib/aiClient'
 import { ActionDialog } from '../ActionDialog'
-import { AlertTriangleIcon, SparklesIcon } from '../Icons'
+import { AlertTriangleIcon, EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
 
 interface Props {
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -28,6 +28,7 @@ interface Props {
 export function AiAssistantSettingsCard({ onNotify }: Props) {
   const [form, setForm] = useState<AiConfig>(() => createEmptyAiConfig())
   const [savedConfig, setSavedConfig] = useState<AiConfig>(() => createEmptyAiConfig())
+  const [showApiKey, setShowApiKey] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -58,6 +59,14 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
     AI_REASONING_EFFORT_OPTIONS.find((option) => option.id === form.reasoningEffort)?.hint ?? ''
   const configured = isAiConfigReady(savedConfig)
   const hasSavedKey = savedConfig.apiKey.trim().length > 0
+  const otherFieldsDirty =
+    form.provider !== savedConfig.provider ||
+    form.baseUrl.trim() !== savedConfig.baseUrl.trim() ||
+    form.model.trim() !== savedConfig.model.trim() ||
+    form.apiKey !== savedConfig.apiKey ||
+    form.reasoningEffort !== savedConfig.reasoningEffort ||
+    form.temperature !== savedConfig.temperature
+  const isDirty = otherFieldsDirty || Boolean(form.showCitations) !== Boolean(savedConfig.showCitations)
 
   function updateForm(patch: Partial<AiConfig>) {
     setForm((prev) => ({ ...prev, ...patch }))
@@ -65,6 +74,23 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
 
   function handleProviderChange(nextId: string) {
     setForm((prev) => changeAiProvider(prev, nextId))
+  }
+
+  async function handleToggleShowCitations(checked: boolean) {
+    updateForm({ showCitations: checked })
+    if (configured && !otherFieldsDirty) {
+      try {
+        const saved = await saveAiConfig({ ...savedConfig, showCitations: checked })
+        if (!mountedRef.current) return
+        setForm(saved)
+        setSavedConfig(saved)
+        onNotify('已更新参考来源展示偏好', 'info')
+      } catch (err) {
+        if (!mountedRef.current) return
+        setForm((prev) => ({ ...prev, showCitations: savedConfig.showCitations }))
+        onNotify(err instanceof Error ? err.message : '保存参考来源偏好失败', 'error')
+      }
+    }
   }
 
   async function handleSave() {
@@ -103,7 +129,12 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
     try {
       const result = await testAiConnection(validation.config, { signal: abortController.signal })
       if (!mountedRef.current) return
-      onNotify(`连接成功：${result.model} 已响应`, 'success')
+      onNotify(
+        isDirty
+          ? `连接成功：${result.model} 已响应（别忘了点击「保存 AI 配置」生效）`
+          : `连接成功：${result.model} 已响应`,
+        'success',
+      )
     } catch (err) {
       if (!mountedRef.current || abortController.signal.aborted) return
       onNotify(err instanceof Error ? err.message : 'AI 连接测试失败', 'error')
@@ -203,17 +234,42 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         </div>
         <div className="fieldGroup">
           <label htmlFor="ai-api-key">API Key</label>
-          <input
-            id="ai-api-key"
-            type="password"
-            className="textInput"
-            value={form.apiKey}
-            placeholder="sk-..."
-            autoComplete="new-password"
-            spellcheck={false}
-            disabled={!loaded || saving || testing}
-            onInput={(e) => updateForm({ apiKey: (e.target as HTMLInputElement).value })}
-          />
+          <div className="secretInputWrap">
+            {showApiKey ? (
+              <input
+                id="ai-api-key"
+                type="text"
+                className="textInput"
+                value={form.apiKey}
+                placeholder="sk-..."
+                autoComplete="new-password"
+                spellcheck={false}
+                disabled={!loaded || saving || testing}
+                onInput={(e) => updateForm({ apiKey: (e.target as HTMLInputElement).value })}
+              />
+            ) : (
+              <input
+                id="ai-api-key"
+                type="password"
+                className="textInput"
+                value={form.apiKey}
+                placeholder="sk-..."
+                autoComplete="new-password"
+                spellcheck={false}
+                disabled={!loaded || saving || testing}
+                onInput={(e) => updateForm({ apiKey: (e.target as HTMLInputElement).value })}
+              />
+            )}
+            <button
+              type="button"
+              className="secretToggleBtn"
+              aria-pressed={showApiKey}
+              aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'}
+              onClick={() => setShowApiKey((v) => !v)}
+            >
+              {showApiKey ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -274,13 +330,13 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
                 type="checkbox"
                 checked={form.showCitations}
                 disabled={!loaded || saving || testing}
-                onChange={(e) => updateForm({ showCitations: (e.target as HTMLInputElement).checked })}
+                onChange={(e) => void handleToggleShowCitations((e.target as HTMLInputElement).checked)}
               />
               <span className="checkboxText">
                 <strong>在回复下方显示参考来源</strong>
                 <small>
                   默认关闭：联网检索仍由模型按需执行，但回复下方不列出引用链接，复制回复时也不附来源；开启后仅列出服务端返回且通过
-                  http(s) 校验的链接。修改后点击下方「保存 AI 配置」生效。
+                  http(s) 校验的链接。已保存有效配置时自动保存生效。
                 </small>
               </span>
             </label>
@@ -321,6 +377,11 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         >
           {saving ? '保存中…' : '保存 AI 配置'}
         </button>
+        {loaded && isDirty && (
+          <span className="settingsDirtyPill" role="status">
+            有未保存更改
+          </span>
+        )}
         <button
           type="button"
           className="btn soft"

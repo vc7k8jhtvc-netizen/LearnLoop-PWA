@@ -174,7 +174,21 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             />
             <span className="checkboxText">
               <strong>答对自动跳题</strong>
-              <small>逐题即看模式下答对后停留 0.9 秒跳转下一题，随时可点「留在本题」取消</small>
+              <small>逐题即看模式下答对后停留 1.5 秒跳转下一题，随时可点「留在本题」取消</small>
+            </span>
+          </label>
+          <label className="checkboxRow">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.instantCheckSingleChoice)}
+              onChange={(e) => {
+                const checked = (e.target as HTMLInputElement).checked
+                void onUpdateSettings((prev) => ({ ...prev, instantCheckSingleChoice: checked }))
+              }}
+            />
+            <span className="checkboxText">
+              <strong>逐题看单选即刻核对</strong>
+              <small>逐题即看模式下，点击单选题选项后立即核对答案与解析（多选/不定项仍需手动核对）</small>
             </span>
           </label>
           <label className="checkboxRow">

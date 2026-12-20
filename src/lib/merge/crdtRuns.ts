@@ -181,6 +181,16 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     a.noteUpdatedAt !== undefined ||
     b.noteUpdatedAt !== undefined ||
     (winningNote.trim().length > 0 ? winningNoteTs !== mergedUpdatedAt : false)
+  const mergedMistakeAnnotation = (() => {
+    const annA = a.mistakeAnnotation ? cloneMistakeAnnotation(a.mistakeAnnotation) : undefined
+    const annB = b.mistakeAnnotation ? cloneMistakeAnnotation(b.mistakeAnnotation) : undefined
+    if (!annA) return annB
+    if (!annB) return annA
+    if (annB.updatedAt !== annA.updatedAt) {
+      return annB.updatedAt > annA.updatedAt ? annB : annA
+    }
+    return compareStrings(stableJson(annB), stableJson(annA)) >= 0 ? annB : annA
+  })()
   return {
     selected: [...primary.selected],
     excluded: [...primary.excluded],
@@ -193,6 +203,7 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     ...(gradeWinner?.aiComment !== undefined ? { aiComment: gradeWinner.aiComment } : {}),
     note: winningNote,
     ...(shouldPersistNoteTs ? { noteUpdatedAt: winningNoteTs } : {}),
+    ...(mergedMistakeAnnotation ? { mistakeAnnotation: mergedMistakeAnnotation } : {}),
     ...(revealed ? { revealed: true } : {}),
     ...(flagged ? { flagged: true } : {}),
     updatedAt: mergedUpdatedAt,
