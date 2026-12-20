@@ -6,7 +6,7 @@ import type {
   StarredTableRecord,
   SyncableProgress,
 } from '../../types'
-import { abandonActiveRunMarker, getOwn, isSafeObjectKey } from '../progressSanitize'
+import { getAbandonedActiveAt, getOwn, isSafeObjectKey } from '../progressSanitize'
 import { mergeSettledRun, settledRunImmutableKey } from './crdtRuns'
 import { cloneActiveRun, cloneSettledRun, stableJson } from './fingerprint'
 import { mergeProgress } from './mergeCore'
@@ -38,7 +38,7 @@ export function restoreProgressFromBackup(
   imported: SyncableProgress,
   now = Date.now(),
 ): RestoreProgressReport {
-  const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
+  const effectiveNow = Math.max(2, Math.floor(Number.isFinite(now) ? now : Date.now()))
   const occupiedRunIds = new Set<string>([
     ...Object.keys(current.activeRuns),
     ...Object.keys(current.settledRuns),
@@ -51,7 +51,7 @@ export function restoreProgressFromBackup(
     while (
       !isSafeObjectKey(candidate) ||
       occupiedRunIds.has(candidate) ||
-      getOwn(current.appliedCloudClears, abandonActiveRunMarker(candidate))
+      getAbandonedActiveAt(current.appliedCloudClears, candidate) > 0
     ) {
       restoreSequence += 1
       candidate = `${baseId}-restored-${effectiveNow}-${restoreSequence}`
@@ -91,6 +91,11 @@ export function restoreProgressFromBackup(
       } else {
         settledRuns[existing.id] = merged
         settledContent.set(contentKey, merged)
+        const effectiveRestoreAt = Math.max(
+          getOwn(current.restoredRunIds, existing.id) ?? 0,
+          existing.id === runId ? (revival ?? 0) : 0,
+        )
+        if (effectiveRestoreAt > 0) restoredRunIds[existing.id] = effectiveRestoreAt
         restoredSettledCount += 1
       }
       continue
@@ -124,7 +129,7 @@ export function restoreProgressFromBackup(
     activeContent.add(contentKey)
     const cloned = cloneActiveRun(source)
     delete cloned.backupRestoreAt
-    if (occupiedRunIds.has(runId) || getOwn(current.appliedCloudClears, abandonActiveRunMarker(runId))) {
+    if (occupiedRunIds.has(runId) || getAbandonedActiveAt(current.appliedCloudClears, runId) > 0) {
       cloned.id = newRestoredId(runId)
       restoredActiveCount += 1
     } else {

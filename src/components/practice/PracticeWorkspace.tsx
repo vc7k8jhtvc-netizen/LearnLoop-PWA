@@ -1,5 +1,5 @@
 import type { RefObject } from 'preact'
-import { Suspense, lazy } from 'preact/compat'
+import { Suspense, createPortal, lazy } from 'preact/compat'
 import type {
   CanonicalQuestionStat,
   GradingStatus,
@@ -201,9 +201,19 @@ export function PracticeWorkspace({
           )}
         </main>
 
-        {isSidePaneOverlay && <div className="sidePaneOverlayBackdrop" aria-hidden="true" onClick={onCloseSidePane} />}
-        {isDesktop && sidePaneOpen && <PracticeSidePane />}
+        {isDesktop && sidePaneOpen && !isSidePaneOverlay && <PracticeSidePane />}
       </div>
+
+      {isDesktop &&
+        sidePaneOpen &&
+        isSidePaneOverlay &&
+        createPortal(
+          <div className="sidePaneOverlayRoot">
+            <div className="sidePaneOverlayBackdrop" aria-hidden="true" onClick={onCloseSidePane} />
+            <PracticeSidePane />
+          </div>,
+          document.body,
+        )}
 
       <PracticeMobileDockAndDrawer />
       <SubmitSummaryModal />

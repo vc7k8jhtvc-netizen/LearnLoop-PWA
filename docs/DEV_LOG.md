@@ -14,9 +14,9 @@
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto API + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
 | 本地进度持久化 | [useProgressPersistence.ts](../src/hooks/useProgressPersistence.ts) 统一处理本地写入、跨标签页采纳和退出镜像，由 [storage.ts](../src/lib/storage.ts) 合并 IndexedDB 和退出镜像 |
 | AI 助手（BYOK） | [aiConfig.ts](../src/lib/aiConfig.ts)、[aiClient.ts](../src/lib/aiClient.ts)、[aiPrompts.ts](../src/lib/aiPrompts.ts) 提供 7 个 OpenAI 兼容渠道直连（默认 DeepSeek，支持思考深度与模型温度配置）；配置与 API Key 仅存 IndexedDB `ai-config-v1`（不入 `localStorage` / 备份 / 云端），支持单题讲解、错因归纳、多轮追问聊天（关闭弹窗保留会话，重新生成时清空）与主观题自动批改，回复以安全 Markdown 排版展示，并支持主观题评分 JSON 回填；DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`，由模型自主决定是否联网检索，引用来源默认不展示（可在设置中开启），开启后仅列出经 http(s) 校验的链接，追问在有限近期窗口内回传 `server_tool_calls`，所有请求受统一截断、输入与请求体裁剪预算约束，其他渠道与自动批改不启用搜索 |
-| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: fa09288d11e2`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: a019de5e3299`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 376f15550337`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
+| 题库基线 | 一级注册消防工程师 **2021–2026 真题**（共 1,447 题，全部 0 题隔离、80 张全量 WebP 配图共 `1.91 MB`、190 条题库复核提示）与 **2026 教材精讲班全三科离线讲义包**（269 讲、890 张结构化表格、732 道随堂例题）：<br>• `fire_technical`：600 题（**600 可出题，0 题隔离**；含 3 张题干图与 27 张解析配图（`.webp`）存放在 `public/data/images/fire_technical/`；`sha: fa09288d11e2`；58 条规范复核提示），135 个讲义考点（119 讲 2026 教材精讲班 + 16 个真题补充考点，含 5 个纯讲义考点；配套 `fire_technical_lectures.json` `lectureSha: 09457c8f0039`，含 390 张表格与 295 道例题）<br>• `fire_comprehensive`：600 题（**600 可出题，0 题隔离**；含 38 张解析配图（`.webp`）覆盖 35 题存放在 `public/data/images/fire_comprehensive/`；`sha: 55af20f9e55b`；85 条规范复核提示），97 个讲义考点（88 讲 2026 教材精讲班 + 9 个真题补充考点，含 4 个纯讲义考点；配套 `fire_comprehensive_lectures.json` `lectureSha: 95e3f41c53e4`，含 221 张表格与 341 道例题）<br>• `fire_case`：247 题（**247 可出题，0 题隔离**；36 个案例背景、139 不定项 + 108 主观简答，每年满分 120 分，12 张核验案例附图（`.webp`）存放在 `public/data/images/fire_case/`；47 条已对照 2027 年考试口径复核的 `verification_pending` 提示；`sha: 376f15550337`），62 个讲义考点（62 讲 2026 教材精讲班，含 12 个纯讲义考点；配套 `fire_case_lectures.json` `lectureSha: 467bf5c38634`，含 279 张表格与 96 道例题、63 处原题双向关联） |
 | 核心源码与配置 | `src/`：组件、Hooks、`features/` 功能模块、业务逻辑与样式；`public/`：静态题库、离线讲义/题图、主题初始化与 Service Worker；`scripts/`：题库、讲义、原子写入、版本与离线性能预算脚本；`.github/workflows/`：自动版本与 Pages 发布 |
-| 自动化测试 | Vitest：`src/__tests__/` 下 56 个测试文件、591 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
+| 自动化测试 | Vitest：`src/__tests__/` 下 56 个测试文件、614 项用例（覆盖 `src/lib/`、`src/hooks/`、`src/features/`、`src/components/app/` 与练习页拆出的关键状态 Hook，门禁 80/65/80/85 并叠加关键文件阈值）；Playwright + axe-core：`e2e/` 5 个领域 spec 共 32 条端到端回归，由 GitHub Actions 双端并行矩阵覆盖 Chromium 与 WebKit（64 项） |
 | 协作规则 | [AGENTS.md](../AGENTS.md)：自动维护轻量开发日志与滚动归档；本地提交前运行 `npm test` 后执行 `npm run build`；全量 Chromium、WebKit 与 axe-core 门禁交由 GitHub Actions CI |
 
 ---
@@ -37,6 +37,13 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-20 23:22（UTC+8） · 全量深度审计与分层加固
+
+- **CRDT、存储与同步安全**：修复归档重导误铸 `restoredRunIds`（C1）、单调放弃时间戳与主观评分/页码合并边界（H4/H5）、严格 FIFO 写队列屏障（M5）与 IDB 补写（L5）；加固流式 Gzip 解压上限（H1）、原子口令轮换锁（H2）、重定向/40 位 SHA 校验与明文迁移剥离 `restoredRunIds`（M1）。
+- **AI、Markdown 与离线缓存**：批改预算裁剪前冻结 `answerDigest` 并拒绝严重塌缩（C2），收敛 Base URL 原始路径校验（M4）、防嵌套链接与凭据 URL 校验（H3）、导出笔记实体解码消毒（M2）与重开防双发（M3）；SW 补齐 409 映射清理（H6）、按需升级预热/媒体迁移/导航 `SKIP_WAITING`（M9–M12）与 BOM 校验（L7），并修正 `swRegister` 失败后 `updateError` 透传。
+- **UI 传送门、无障碍与 CI/脚本/题库**：8 个弹层统一 Portal 至 `document.body` 并改为栈式 `inert` 管理（H9），修复 `useExitTransition` 禁关态（H8）、安全区 `dvh` `@supports` 回退（M16）、选项图非嵌套重试按钮（M16）、错误边界隐藏重置步骤（M14）、搜索页图片灯箱与表格无障碍标签（L2）；加固 CI 产物输出/掩码认证、同步脚本 BOM/`examConfig`/讲义校验并修正 `fire_comprehensive.json` `#903181` 笔误（变基合并后 `sha: 55af20f9e55b`）。
+- **验证与归档**：补充各域回归断言并将 2026-12-18 最早 2 条记录归档至 [DEV_LOG_ARCHIVE.md](./DEV_LOG_ARCHIVE.md)；`data:sync`、`data:check`、`format:check`、`lint`、`typecheck`、`scripts:check`、`version:check`、`test:coverage`（56 文件 / 614 用例，全局 `87.03% / 78.28% / 91.13% / 90.62%`）与 `build`（首屏 gzip `88.9 KiB` / 100 KiB、离线负载 `6.25 MiB`）全部通过。
 
 ### 2026-12-20 13:37（UTC+8） · 更新 GB 40248-2026 题库复核提示
 
@@ -121,8 +128,3 @@
 - **北京时间日历倒计时**：[examCountdown.ts](../src/lib/examCountdown.ts) 按北京时间自然日计算距离 2027 年 11 月 7 日一消考试的天数，首页横幅显示考试日期与剩余天数，并在零点、窗口聚焦或切回前台后更新。
 - **状态与视觉校验**：[ExamCountdownBanner.tsx](../src/components/home/ExamCountdownBanner.tsx) 覆盖备考中、考试当天和开考后三种状态；WebKit 440×956 / 440×800 与 1440 宽屏截图确认横幅无溢出、无遮挡，定向 WebKit 首页 axe 用例通过。
 - **验证**：新增北京时间边界与组件渲染回归；`npm test`（48 文件 / 541 用例）与 `npm run build`（含性能预算）通过。
-
-### 2026-12-18 18:15（UTC+8） · 保留 AI 解读会话直到显式重新生成
-
-- **关闭不丢失**：[PracticeView.tsx](../src/components/PracticeView.tsx) 首次打开后保持弹窗实例常驻，并按 run、当前题和结算态隔离；关闭只中止进行中的请求并隐藏界面，已生成讲解、追问记录、草稿与错误状态均保留，同一题重新打开不会重复请求。
-- **显式重置与验证**：仅点击「重新生成」清空当前模式会话并重新请求；新增关闭/重开保留历史与重新生成清空的组件回归，`npm test`（47 文件 / 537 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。

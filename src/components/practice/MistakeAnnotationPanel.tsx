@@ -124,10 +124,16 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
     [clearTimer, flush],
   )
 
+  const prevRegistrationKeyRef = useRef(registrationKey)
   const annUpdatedAt = annotation?.updatedAt
   const annNote = annotation?.note
   const annReasons = annotation?.reasons
   useEffect(() => {
+    const sameQuestion = prevRegistrationKeyRef.current === registrationKey
+    prevRegistrationKeyRef.current = registrationKey
+    if (sameQuestion && timerRef.current !== null) {
+      return
+    }
     const next =
       annReasons || annNote !== undefined
         ? normalizeAnnotation({
@@ -137,7 +143,9 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
           })
         : undefined
     const isSelfAutosaveEcho =
-      Boolean(next) && lastSavedRef.current?.note === next?.note && noteRef.current.trim() === (next?.note ?? '')
+      Boolean(next) &&
+      hasSameDraft(lastSavedRef.current, next!.reasons, next!.note) &&
+      noteRef.current.trim() === next!.note
     reasonsRef.current = next?.reasons ?? []
     lastSavedRef.current = next
     setReasons(next?.reasons ?? [])
@@ -146,7 +154,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
       setNote(next?.note ?? '')
     }
     clearTimer()
-  }, [annUpdatedAt, annNote, annReasons, clearTimer])
+  }, [annUpdatedAt, annNote, annReasons, clearTimer, registrationKey])
 
   useEffect(() => {
     flushHandlers.set(registrationKey, flush)

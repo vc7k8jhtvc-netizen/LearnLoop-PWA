@@ -1243,4 +1243,16 @@ describe('service worker and CSP security configuration', () => {
     expect(staleStampRes?.status).toBe(409)
     expect(staleStampRes?.headers.get('X-LearnLoop-Stamp-Mismatch')).toBe('1')
   })
+
+  it('clears previousDataByClient on 409 and guards upgrade data/media migration and installing navigation (H6, M10, M11, M12, L7)', () => {
+    const swSource = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
+    expect(swSource).toContain('ignoreBOM: false')
+    expect(swSource).toContain('precacheUpgradedDataPacks')
+    expect(swSource).toContain('migrateMatchingMediaAssets')
+    expect(swSource).toContain('previousDataByClient.delete(event.clientId)')
+    expect(swSource).toContain('event.resultingClientId')
+    expect(swSource).toContain('self.registration.installing')
+    expect(swSource).toContain("worker.postMessage({ type: 'SKIP_WAITING' })")
+    expect(swSource).toContain('offlineResponse(true, true)')
+  })
 })

@@ -84,7 +84,7 @@ export function AiAssistantConversation({
             )}
             {modelLabel && <span>{modelLabel}</span>}
           </div>
-          <MarkdownContent text={initialResult} className="aiAssistantResultText" />
+          <MarkdownContent text={initialResult} className="aiAssistantResultText" headingOffset={2} />
           {showCitations && <AiCitationList citations={currentMeta?.citations} />}
         </div>
       )}
@@ -112,7 +112,7 @@ export function AiAssistantConversation({
               )}
               {modelLabel && <span>{modelLabel}</span>}
             </div>
-            <MarkdownContent text={turn.content} className="aiAssistantResultText" />
+            <MarkdownContent text={turn.content} className="aiAssistantResultText" headingOffset={2} />
             {showCitations && <AiCitationList citations={turn.citations} />}
           </div>
         ),

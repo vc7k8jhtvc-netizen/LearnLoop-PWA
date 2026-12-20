@@ -250,6 +250,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding-top: max(16px, var(--safe-top));
   background: var(--scrim);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
@@ -260,6 +261,7 @@
   max-width: 720px;
   height: 84vh;
   height: 84dvh;
+  max-height: calc(100vh - max(16px, var(--safe-top)));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--glass-border);
@@ -269,6 +271,12 @@
   box-shadow: var(--shadow-float);
   overflow: hidden;
   animation: sheetSlideUp 0.2s var(--ease-out);
+}
+
+@supports (height: 100dvh) {
+  .caseDrawerSheet {
+    max-height: calc(100dvh - max(16px, var(--safe-top)));
+  }
 }
 
 .caseDrawerHead {
@@ -802,8 +810,14 @@
     max-width: 1320px;
   }
 
+  .sidePaneOverlayRoot {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-pane-overlay);
+  }
+
   .sidePaneOverlayBackdrop {
-    position: absolute;
+    position: fixed;
     inset: 0;
     z-index: var(--z-pane-backdrop);
     background: var(--scrim);
@@ -824,15 +838,20 @@
     color: var(--ink);
   }
 
-  .practiceWorkspace.withCasePane.withSidePane .sidePane {
-    position: absolute;
-    top: 12px;
-    right: 20px;
-    bottom: 12px;
+  .practiceWorkspace.withCasePane.withSidePane .sidePane,
+  .sidePane.sidePaneOverlay {
+    position: fixed;
+    top: calc(58px + 12px + var(--safe-top));
+    right: max(20px, var(--safe-right));
+    bottom: max(12px, var(--safe-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
     width: 312px;
     max-width: calc(100% - 40px);
     z-index: var(--z-pane-overlay);
     padding: 14px;
+    overflow-y: auto;
     border: 1px solid var(--surface-card-border);
     border-radius: var(--radius-xl);
     background: var(--surface);
@@ -895,8 +914,6 @@
     border-radius: 0;
     background: transparent;
     box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 
@@ -962,7 +979,8 @@
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media (min-width: 960px) and (max-width: 1199px) {
-    .practiceWorkspace.withCasePane.withSidePane .sidePane {
+    .practiceWorkspace.withCasePane.withSidePane .sidePane,
+    .sidePane.sidePaneOverlay {
       background: var(--surface);
     }
   }
@@ -983,7 +1001,8 @@
 }
 
 @media (prefers-reduced-transparency: reduce) and (min-width: 960px) and (max-width: 1199px) {
-  .practiceWorkspace.withCasePane.withSidePane .sidePane {
+  .practiceWorkspace.withCasePane.withSidePane .sidePane,
+  .sidePane.sidePaneOverlay {
     background: var(--surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -991,7 +1010,8 @@
 }
 
 @media print {
-  .caseDrawerBackdrop {
+  .caseDrawerBackdrop,
+  .sidePaneOverlayRoot {
     display: none !important;
   }
 

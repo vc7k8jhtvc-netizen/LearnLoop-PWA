@@ -9,7 +9,7 @@ import type {
   StarredTableRecord,
   SyncableProgress,
 } from '../../types'
-import { getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
+import { compactAppliedCloudClears, getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
 
 export function compareStrings(a: string, b: string): number {
   if (a === b) return 0
@@ -40,16 +40,16 @@ export function cloneRubricScores(scores?: Record<string, RubricHitState>): Reco
 }
 
 export function cloneAppliedCloudClears(...sources: Array<Record<string, true> | undefined>): Record<string, true> {
-  const keys = Array.from(new Set(sources.flatMap((src) => (src ? Object.keys(src) : []))))
-    .filter(isSafeObjectKey)
-    .sort(compareStrings)
-  const out: Record<string, true> = {}
-  for (const key of keys) {
-    if (sources.some((src) => getOwn(src, key) === true)) {
-      out[key] = true
+  const merged: Record<string, true> = {}
+  for (const src of sources) {
+    if (!src) continue
+    for (const key of Object.keys(src)) {
+      if (isSafeObjectKey(key) && getOwn(src, key) === true) {
+        merged[key] = true
+      }
     }
   }
-  return out
+  return compactAppliedCloudClears(merged)
 }
 
 export function cloneDraftItem(item: DraftItem): DraftItem {

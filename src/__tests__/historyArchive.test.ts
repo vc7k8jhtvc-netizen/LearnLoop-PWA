@@ -300,4 +300,44 @@ describe('historyArchive retention & size health', () => {
     expect(restored.skippedNoteCount).toBe(1)
     expect(restored.progress.questionNotes['903662']?.text).toBe('本地更新的笔记')
   })
+
+  it('merges overlapping live settled runs without minting higher restoredRunIds (C1)', () => {
+    const local = createEmptyProgress()
+    local.updatedAt = 2000
+    local.settledRuns.r_live = makeSettledRun('r_live', 1500, '本地笔记')
+    local.restoredRunIds = { r_live: 1500 }
+
+    const archived = createEmptyProgress()
+    archived.updatedAt = 2500
+    const archRun = makeSettledRun('r_live', 1500, '本地笔记')
+    archRun.updatedAt = 2500
+    archRun.items[0].reviewNote = '归档补充复盘'
+    archRun.items[0].reviewNoteUpdatedAt = 2500
+    archived.settledRuns.r_live = archRun
+
+    const restored = restoreHistoryArchive(local, archived, 5000)
+    expect(restored.progress.settledRuns.r_live?.items[0].reviewNote).toBe('归档补充复盘')
+    // Must not mint a new restoredRunIds timestamp (5000) on a live run merge
+    expect(restored.progress.restoredRunIds?.r_live).toBe(1500)
+
+    // Subsequent deletion tombstone after original restore time (e.g., 3000) must succeed
+    const cleared = structuredClone(restored.progress)
+    delete cleared.settledRuns.r_live
+    cleared.deletedRunIds.r_live = 3000
+    const merged = mergeProgress(cleared, restored.progress)
+    expect(merged.settledRuns.r_live).toBeUndefined()
+  })
+
+  it('removes restoredRunIds entries when pruning settled runs (M7)', () => {
+    const progress = createEmptyProgress()
+    progress.settledRuns.r_prune = makeSettledRun('r_prune', 1000)
+    progress.restoredRunIds = { r_prune: 2000, r_other: 2000 }
+    const exported = buildSettledRunArchive(progress, { kind: 'keep_latest', keepCount: 0 }, 1500)
+
+    const pruned = pruneSettledRuns(progress, exported.archivedRunIds, 3000, exported.runFingerprints)
+    expect(pruned.prunedCount).toBe(1)
+    expect(pruned.progress.settledRuns.r_prune).toBeUndefined()
+    expect(pruned.progress.restoredRunIds?.r_prune).toBeUndefined()
+    expect(pruned.progress.restoredRunIds?.r_other).toBe(2000)
+  })
 })

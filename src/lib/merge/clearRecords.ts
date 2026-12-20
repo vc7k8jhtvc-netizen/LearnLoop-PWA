@@ -108,6 +108,7 @@ function clearProgressRecordsInternal(
       effectiveNow,
       (Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
     )
+    delete restoredRunIds[runId]
   }
 
   const activeRuns: Record<string, ActiveRun> = {}
@@ -127,6 +128,12 @@ function clearProgressRecordsInternal(
       effectiveNow,
       (Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
     )
+    delete restoredRunIds[runId]
+  }
+  for (const runId of Object.keys(restoredRunIds)) {
+    if (!Object.prototype.hasOwnProperty.call(settledRuns, runId)) {
+      delete restoredRunIds[runId]
+    }
   }
 
   const questionNotes: Record<string, QuestionNoteRecord> = {}

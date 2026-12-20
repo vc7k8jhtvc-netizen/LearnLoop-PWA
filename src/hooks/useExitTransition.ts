@@ -18,12 +18,27 @@ export interface ExitTransitionState {
  * Falls back to immediate close when `prefers-reduced-motion: reduce` is active
  * or when running in non-browser test environments.
  */
-export function useExitTransition(onClose: () => void, durationMs = 150, active = true): ExitTransitionState {
+export function useExitTransition(
+  onClose: () => void,
+  durationMs = 150,
+  active = true,
+  canClose = true,
+): ExitTransitionState {
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
+  const mountedRef = useRef(true)
   const timerRef = useRef<number | null>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  const canCloseRef = useRef(canClose)
+  canCloseRef.current = canClose
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!active) {
@@ -55,7 +70,7 @@ export function useExitTransition(onClose: () => void, durationMs = 150, active 
   }, [])
 
   const requestClose = useCallback(() => {
-    if (closingRef.current) return
+    if (!canCloseRef.current || closingRef.current) return
     if (durationMs <= 0 || prefersReducedMotion()) {
       onCloseRef.current()
       return
@@ -66,6 +81,9 @@ export function useExitTransition(onClose: () => void, durationMs = 150, active 
       timerRef.current = null
       closingRef.current = false
       onCloseRef.current()
+      if (mountedRef.current) {
+        setClosing(false)
+      }
     }, durationMs)
   }, [durationMs])
 

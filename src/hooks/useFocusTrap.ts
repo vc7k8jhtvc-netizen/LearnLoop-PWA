@@ -4,41 +4,88 @@ import type { RefObject } from 'preact'
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-const activeTrapStack: Array<() => void> = []
+interface TrapEntry {
+  handleEscape: () => void
+  portalRoot: HTMLElement | null
+}
+
+type InertElement = HTMLElement & { inert?: boolean }
+
+const activeTrapStack: TrapEntry[] = []
+const savedInertState = new WeakMap<HTMLElement, { hadInert: boolean; ariaHidden: string | null }>()
+const managedInertElements = new Set<HTMLElement>()
 let savedBodyOverflow: string | null = null
 let savedHtmlOverflow: string | null = null
-let portalInertCount = 0
-let savedAppAriaHidden: string | null = null
-let savedAppHadInert = false
 
-function setAppRootInert(inert: boolean): void {
+function findPortalRoot(container: HTMLElement | null, appRoot: HTMLElement | null): HTMLElement | null {
+  if (typeof document === 'undefined' || !container || !appRoot || appRoot.contains(container)) {
+    return null
+  }
+  let node: HTMLElement | null = container
+  while (node && node.parentElement && node.parentElement !== document.body) {
+    node = node.parentElement
+  }
+  return node && node.parentElement === document.body ? node : null
+}
+
+function applyInert(el: HTMLElement): void {
+  if (!savedInertState.has(el)) {
+    const target = el as InertElement
+    savedInertState.set(el, {
+      hadInert: Boolean(target.inert) || el.hasAttribute('inert'),
+      ariaHidden: el.getAttribute('aria-hidden'),
+    })
+  }
+  const target = el as InertElement
+  if ('inert' in target) target.inert = true
+  el.setAttribute('inert', '')
+  el.setAttribute('aria-hidden', 'true')
+  managedInertElements.add(el)
+}
+
+function restoreInert(el: HTMLElement): void {
+  const saved = savedInertState.get(el)
+  if (!saved) {
+    managedInertElements.delete(el)
+    return
+  }
+  const target = el as InertElement
+  if (!saved.hadInert) {
+    if ('inert' in target) target.inert = false
+    el.removeAttribute('inert')
+  }
+  if (saved.ariaHidden === null) {
+    el.removeAttribute('aria-hidden')
+  } else {
+    el.setAttribute('aria-hidden', saved.ariaHidden)
+  }
+  savedInertState.delete(el)
+  managedInertElements.delete(el)
+}
+
+function syncPortalInertState(): void {
   if (typeof document === 'undefined') return
-  const appRoot = document.getElementById('app') as (HTMLElement & { inert?: boolean }) | null
-  if (!appRoot) return
-  if (inert) {
-    if (portalInertCount === 0) {
-      savedAppHadInert = Boolean(appRoot.inert) || appRoot.hasAttribute('inert')
-      savedAppAriaHidden = appRoot.getAttribute('aria-hidden')
-      if ('inert' in appRoot) appRoot.inert = true
-      appRoot.setAttribute('inert', '')
-      appRoot.setAttribute('aria-hidden', 'true')
-    }
-    portalInertCount += 1
-  } else if (portalInertCount > 0) {
-    portalInertCount -= 1
-    if (portalInertCount === 0) {
-      if (!savedAppHadInert) {
-        if ('inert' in appRoot) appRoot.inert = false
-        appRoot.removeAttribute('inert')
+  const appRoot = document.getElementById('app')
+  const hasPortalTrap = activeTrapStack.some((entry) => entry.portalRoot !== null)
+  const topPortalRoot = activeTrapStack.length > 0 ? activeTrapStack[activeTrapStack.length - 1].portalRoot : null
+  const shouldBeInert = new Set<HTMLElement>()
+
+  if (hasPortalTrap) {
+    if (appRoot) shouldBeInert.add(appRoot)
+    for (const entry of activeTrapStack) {
+      if (entry.portalRoot && entry.portalRoot !== topPortalRoot) {
+        shouldBeInert.add(entry.portalRoot)
       }
-      if (savedAppAriaHidden === null) {
-        appRoot.removeAttribute('aria-hidden')
-      } else {
-        appRoot.setAttribute('aria-hidden', savedAppAriaHidden)
-      }
-      savedAppAriaHidden = null
-      savedAppHadInert = false
     }
+  }
+
+  for (const el of Array.from(managedInertElements)) {
+    if (!shouldBeInert.has(el)) {
+      restoreInert(el)
+    }
+  }
+  for (const el of shouldBeInert) {
+    applyInert(el)
   }
 }
 
@@ -71,8 +118,8 @@ export interface UseFocusTrapOptions {
 
 /**
  * Accessible modal focus trap: locks body scroll, moves focus inside the container,
- * applies inert to `#app` while an out-of-root portal modal is active, cycles Tab/Shift+Tab,
- * handles Escape, and restores focus safely on close.
+ * applies inert to `#app` and underlying portals while an out-of-root portal modal is active,
+ * cycles Tab/Shift+Tab, handles Escape, and restores focus safely on close.
  */
 export function useFocusTrap({
   active,
@@ -96,19 +143,18 @@ export function useFocusTrap({
         ? activeEl
         : null
     const appRoot = document.getElementById('app')
-    const isOutOfAppPortal = Boolean(appRoot && containerRef.current && !appRoot.contains(containerRef.current))
-    if (isOutOfAppPortal) {
-      setAppRootInert(true)
-    }
+    const portalRoot = findPortalRoot(containerRef.current, appRoot)
 
     const handleEscape = () => onEscapeRef.current()
+    const entry: TrapEntry = { handleEscape, portalRoot }
     if (activeTrapStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
       savedHtmlOverflow = document.documentElement.style.overflow
       document.body.style.overflow = 'hidden'
       document.documentElement.style.overflow = 'hidden'
     }
-    activeTrapStack.push(handleEscape)
+    activeTrapStack.push(entry)
+    syncPortalInertState()
 
     const initialTarget = initialFocusRef?.current
     if (isRestorableFocusTarget(initialTarget)) {
@@ -128,14 +174,14 @@ export function useFocusTrap({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return
       if (e.key === 'Escape') {
-        if (activeTrapStack[activeTrapStack.length - 1] !== handleEscape) return
+        if (activeTrapStack[activeTrapStack.length - 1] !== entry) return
         e.preventDefault()
         handleEscape()
         return
       }
       const root = containerRef.current
       if (e.key === 'Tab' && root) {
-        if (activeTrapStack[activeTrapStack.length - 1] !== handleEscape) return
+        if (activeTrapStack[activeTrapStack.length - 1] !== entry) return
         const focusable = getVisibleFocusableElements(root)
         if (focusable.length === 0) {
           e.preventDefault()
@@ -158,7 +204,7 @@ export function useFocusTrap({
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
-      const stackIdx = activeTrapStack.lastIndexOf(handleEscape)
+      const stackIdx = activeTrapStack.lastIndexOf(entry)
       if (stackIdx !== -1) {
         activeTrapStack.splice(stackIdx, 1)
       }
@@ -168,9 +214,7 @@ export function useFocusTrap({
         savedBodyOverflow = null
         savedHtmlOverflow = null
       }
-      if (isOutOfAppPortal) {
-        setAppRootInert(false)
-      }
+      syncPortalInertState()
       // Read lazily on unmount so callers can swap or mount fallback targets while dialog is open
       // eslint-disable-next-line react-hooks/exhaustive-deps
       const fallbackRestoreTarget = fallbackRestoreRef?.current ?? null

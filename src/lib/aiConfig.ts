@@ -173,6 +173,13 @@ export function normalizeAiBaseUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const trimmed = raw.trim()
   if (!trimmed) return null
+  if (/[\u0000-\u001f\u007f]/.test(trimmed) || trimmed.includes('%') || trimmed.includes('\\')) return null
+  const schemeMatch = /^https:\/\/([^/?#]+)(\/[^?#]*)?/i.exec(trimmed)
+  if (!schemeMatch) return null
+  const rawPath = schemeMatch[2] ?? ''
+  if (rawPath.includes('..') || rawPath.includes('//')) return null
+  if (!/^[A-Za-z0-9/_.-]*$/.test(rawPath)) return null
+  if (rawPath.split('/').some((seg) => seg === '.' || seg === '..')) return null
   let parsed: URL
   try {
     parsed = new URL(trimmed)
@@ -182,7 +189,6 @@ export function normalizeAiBaseUrl(raw: unknown): string | null {
   if (parsed.protocol !== 'https:') return null
   if (parsed.username || parsed.password) return null
   if (parsed.search || parsed.hash) return null
-  if (parsed.pathname.includes('..') || parsed.pathname.includes('//')) return null
   const cleanPath = parsed.pathname.replace(/\/+$/, '')
   return `${parsed.origin}${cleanPath}`
 }

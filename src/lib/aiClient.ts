@@ -6,7 +6,12 @@ import {
   type AiProviderId,
   type AiReasoningEffort,
 } from './aiConfig'
-import { AI_MAX_INPUT_CHARS, AI_MAX_REQUEST_BODY_CHARS } from './aiBudget'
+import {
+  AI_MAX_INPUT_CHARS,
+  AI_MAX_REQUEST_BODY_CHARS,
+  AI_MAX_TOOL_STATE_CHARS,
+  serializedCharLength,
+} from './aiBudget'
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
@@ -81,6 +86,10 @@ export interface AiChatOptions {
 
 const DEFAULT_TIMEOUT_MS = 45_000
 const SERVER_MESSAGE_LIMIT = 180
+const MAX_AI_RESPONSE_BYTES = 4 * 1024 * 1024
+const MAX_AI_ERROR_BYTES = 64 * 1024
+const MAX_AI_TEXT_CHARS = 200_000
+const MAX_AI_CITATIONS = 50
 
 export function getAiRequestTimeoutMs(reasoningEffort?: AiReasoningEffort, webSearch = false): number {
   let timeoutMs = DEFAULT_TIMEOUT_MS
@@ -130,11 +139,47 @@ function cleanServerMessage(raw: unknown, apiKey: string): string {
   return collapsed.length > SERVER_MESSAGE_LIMIT ? `${collapsed.slice(0, SERVER_MESSAGE_LIMIT)}…` : collapsed
 }
 
+async function readResponseTextWithinLimit(response: Response, maxBytes: number): Promise<string> {
+  const contentLength = Number(response.headers?.get?.('content-length'))
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body?.cancel?.().catch(() => {})
+    throw new AiRequestError('bad_response', '模型渠道返回内容超过安全上限，已拒绝读取以保护设备内存。')
+  }
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    const text = await response.text()
+    if (text.length > maxBytes) {
+      throw new AiRequestError('bad_response', '模型渠道返回内容超过安全上限，已拒绝读取以保护设备内存。')
+    }
+    return text
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  const chunks: string[] = []
+  let totalBytes = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      totalBytes += value.byteLength
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new AiRequestError('bad_response', '模型渠道返回内容超过安全上限，已拒绝读取以保护设备内存。')
+      }
+      chunks.push(decoder.decode(value, { stream: true }))
+    }
+    chunks.push(decoder.decode())
+    return chunks.join('')
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 async function readErrorDetail(response: Response, apiKey: string): Promise<string> {
   try {
-    const contentType = response.headers.get('content-type') ?? ''
+    const contentType = response.headers?.get?.('content-type') ?? ''
+    const text = await readResponseTextWithinLimit(response, MAX_AI_ERROR_BYTES)
     if (contentType.includes('application/json')) {
-      const data = (await response.json()) as { error?: { message?: unknown } | string; message?: unknown }
+      const data = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown }
       const err = data?.error
       const detail =
         typeof err === 'string'
@@ -146,7 +191,6 @@ async function readErrorDetail(response: Response, apiKey: string): Promise<stri
               : ''
       return cleanServerMessage(detail, apiKey)
     }
-    const text = await response.text()
     return cleanServerMessage(text, apiKey)
   } catch {
     return ''
@@ -194,6 +238,7 @@ function sanitizeCitationUrl(raw: unknown): string | null {
   try {
     const parsed = new URL(trimmed)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    if (parsed.username || parsed.password) return null
     return parsed.href
   } catch {
     return null
@@ -214,6 +259,7 @@ function parseCitations(raw: unknown): AiCitation[] {
   if (!Array.isArray(raw)) return []
   const citations: AiCitation[] = []
   for (const entry of raw) {
+    if (citations.length >= MAX_AI_CITATIONS) break
     if (!entry || typeof entry !== 'object') continue
     const annotation = entry as Record<string, unknown>
     if (annotation.type !== 'url_citation') continue
@@ -284,15 +330,22 @@ function extractContent(payload: unknown): ExtractedChatResponse {
       .join('')
       .trim()
   }
+  if (text.length > MAX_AI_TEXT_CHARS) {
+    text = text.slice(0, MAX_AI_TEXT_CHARS)
+  }
   const rawServerToolCalls = first?.message?.server_tool_calls
-  const serverToolCalls = Array.isArray(rawServerToolCalls) ? rawServerToolCalls : undefined
+  const candidateTools = Array.isArray(rawServerToolCalls) ? rawServerToolCalls : undefined
+  const webSearchUsed = detectWebSearchUsed(candidateTools)
+  const serverToolCalls =
+    candidateTools && candidateTools.length > 0 && serializedCharLength(candidateTools) <= AI_MAX_TOOL_STATE_CHARS
+      ? candidateTools
+      : undefined
   const citations = parseCitations(first?.message?.annotations)
-  const webSearchUsed = detectWebSearchUsed(serverToolCalls)
   return {
     text,
     ...(finishReason ? { finishReason } : {}),
     ...(citations.length > 0 ? { citations } : {}),
-    ...(serverToolCalls && serverToolCalls.length > 0 ? { serverToolCalls } : {}),
+    ...(serverToolCalls ? { serverToolCalls } : {}),
     ...(webSearchUsed ? { webSearchUsed: true } : {}),
   }
 }
@@ -315,6 +368,7 @@ export async function requestAiChat(
     throw new AiRequestError('invalid_config', '接口地址无效，请检查 Base URL 设置。')
   }
   const apiKey = config.apiKey.trim()
+  const modelName = config.model.trim()
   if (messages.length === 0) {
     throw new AiRequestError('invalid_config', '缺少要发送给 AI 的内容')
   }
@@ -338,7 +392,7 @@ export async function requestAiChat(
     }
   })
   const requestBody = {
-    model: config.model,
+    model: modelName,
     messages: requestMessages,
     ...(opts?.temperature !== undefined || !thinkingEnabled ? { temperature } : {}),
     max_tokens: opts?.maxTokens ?? 1200,
@@ -384,17 +438,26 @@ export async function requestAiChat(
       signal: controller.signal,
       credentials: 'omit',
       cache: 'no-store',
+      redirect: 'error',
       referrerPolicy: 'no-referrer',
     })
+    if (response.redirected) {
+      throw new AiRequestError('network', '模型渠道返回了重定向，已中止请求以保护 API Key。')
+    }
 
     if (!response.ok) {
       const detail = await readErrorDetail(response, apiKey)
+      if (timedOut || controller.signal.aborted) {
+        throw new Error('AI request aborted while reading error response')
+      }
       throw mapHttpError(response.status, detail)
     }
 
     try {
-      payload = await response.json()
+      const bodyText = await readResponseTextWithinLimit(response, MAX_AI_RESPONSE_BYTES)
+      payload = JSON.parse(bodyText) as unknown
     } catch (err) {
+      if (err instanceof AiRequestError) throw err
       if (timedOut || controller.signal.aborted) throw err
       throw new AiRequestError('bad_response', '模型渠道返回了无法解析的响应，请检查接口地址是否为 OpenAI 兼容接口。')
     }
@@ -436,7 +499,7 @@ export async function requestAiChat(
   return {
     text: extracted.text,
     model:
-      typeof (payload as { model?: unknown }).model === 'string' ? (payload as { model: string }).model : config.model,
+      typeof (payload as { model?: unknown }).model === 'string' ? (payload as { model: string }).model : modelName,
     ...(extracted.finishReason ? { finishReason: extracted.finishReason } : {}),
     ...(extracted.citations ? { citations: extracted.citations } : {}),
     ...(extracted.serverToolCalls ? { serverToolCalls: extracted.serverToolCalls } : {}),
@@ -449,7 +512,7 @@ export async function requestAiChat(
  * Validates the current form values and performs a minimal chat request to verify
  * the API key, base URL, and model name without exposing the key in errors.
  */
-export async function testAiConnection(input: unknown): Promise<AiChatResult> {
+export async function testAiConnection(input: unknown, opts?: { signal?: AbortSignal }): Promise<AiChatResult> {
   const validation = validateAiConfig(input)
   if (!validation.ok) {
     throw new AiRequestError('invalid_config', validation.error)
@@ -460,5 +523,6 @@ export async function testAiConnection(input: unknown): Promise<AiChatResult> {
     allowTruncated: true,
     ...(validation.config.provider === 'deepseek' ? { reasoningEffort: 'none' as const } : {}),
     timeoutMs: 20_000,
+    signal: opts?.signal,
   })
 }

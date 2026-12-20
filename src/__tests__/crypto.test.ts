@@ -358,4 +358,38 @@ describe('client-side progress encryption', () => {
     const progressOnly = await decryptProgress(envelope, 'MySecretPass#2026')
     expect(progressOnly).toEqual(report.progress)
   })
+
+  it('rejects invalid gzip magic bytes immediately and aborts chunked DecompressionStream bombs (H1)', async () => {
+    expect(() => gunzipWithLimit(new Uint8Array([0x00, 0x01, 0x02, 0x03]), 1024)).toThrow(/损坏|格式|gzip/)
+
+    // Encrypt a valid v2 gzip envelope, then stub DecompressionStream to emit > MAX_DECOMPRESSED_BYTES
+    const progress = createEmptyProgress()
+    progress.updatedAt = 1000
+    const envelope = await encryptProgress(progress, 'BombPass#2026', 10_000, { compression: 'gzip' })
+
+    class FakeBombDecompressionStream {
+      readable: ReadableStream<Uint8Array>
+      writable: WritableStream<Uint8Array>
+      constructor() {
+        const chunk = new Uint8Array(1024 * 1024)
+        let emitted = 0
+        this.writable = new WritableStream({
+          write() {},
+          close() {},
+        })
+        this.readable = new ReadableStream({
+          pull(controller) {
+            if (emitted > MAX_DECOMPRESSED_BYTES + chunk.byteLength) {
+              controller.close()
+              return
+            }
+            emitted += chunk.byteLength
+            controller.enqueue(chunk)
+          },
+        })
+      }
+    }
+    vi.stubGlobal('DecompressionStream', FakeBombDecompressionStream)
+    await expect(decryptProgress(envelope, 'BombPass#2026')).rejects.toThrow(/安全限制/)
+  })
 })

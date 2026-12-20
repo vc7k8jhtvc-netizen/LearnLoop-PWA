@@ -13,7 +13,7 @@ import {
   type SyncResult,
 } from '../../lib/githubSync'
 import { type ClearProgressOptions, canonicalProgressFingerprint, mergeProgress } from '../../lib/merge'
-import { hasValidSyncCredentials } from '../../lib/syncCredentials'
+import { hasValidSyncCredentials, normalizeSyncPassphrase } from '../../lib/syncCredentials'
 import {
   acknowledgeProgressRevision,
   buildSyncTargetBinding,
@@ -60,7 +60,7 @@ export interface CloudSyncControllerDeps {
   saveProgressFn?: (progress: SyncableProgress) => Promise<SaveProgressResult | void>
   acknowledgeRevisionFn?: (revision: number) => void
   clearRemoteCacheFn?: () => void
-  confirmPlaintextMigrationFn?: () => boolean | Promise<boolean>
+  confirmPlaintextMigrationFn?: (detail?: { summary?: string; sha?: string }) => boolean | Promise<boolean>
   loadPendingCloudClearFn?: () => Promise<PendingCloudClear | PendingCloudClear[] | null>
   savePendingCloudClearFn?: (intent: PendingCloudClear) => Promise<void>
   clearPendingCloudClearFn?: (intent: PendingCloudClear) => Promise<void>
@@ -456,7 +456,9 @@ export class CloudSyncController {
         }
         if (err instanceof RemotePlaintextError && !silent && !allowPlaintextMigration) {
           const confirmFn = this.deps.confirmPlaintextMigrationFn
-          shouldRetryWithPlaintext = confirmFn ? Boolean(await confirmFn()) : false
+          shouldRetryWithPlaintext = confirmFn
+            ? Boolean(await confirmFn({ summary: err.summary, sha: err.sha }))
+            : false
           if (shouldRetryWithPlaintext) plaintextRetrySha = err.sha
           if (this.progressResetEpoch !== resetEpoch) {
             this.cancelAfterProgressReset()
@@ -528,32 +530,57 @@ export class CloudSyncController {
     }
   }
 
-  async rotatePassphrase(nextPassphrase: string): Promise<{ rotatedAt: number; sha?: string }> {
+  async rotatePassphrase(
+    nextPassphrase: string,
+    persistCredentials?: (next: SyncCredentials) => Promise<boolean>,
+  ): Promise<{ rotatedAt: number; sha?: string; credentialsSaved?: boolean }> {
     if (this.syncingInFlight) {
       throw new Error('当前正在同步中，请等待本次同步完成后再轮换口令')
     }
     const settingsAtStart = this.deps.getSettings()
     const credsAtStart = this.deps.getCredentials()
+    const normalizedNext = normalizeSyncPassphrase(nextPassphrase)
+    const wasDirty = Boolean(this.scheduler?.isDirty() || this.syncPending)
     this.scheduler?.onSyncStarted()
     this.syncingInFlight = true
     this.setSyncState({ syncing: true, syncError: false })
+    let rotated = false
+    let credentialsSaved: boolean | undefined
+    let returnValue: { rotatedAt: number; sha?: string; credentialsSaved?: boolean }
     try {
-      const result = await rotateSyncPassphrase(settingsAtStart, credsAtStart, nextPassphrase)
+      const result = await rotateSyncPassphrase(settingsAtStart, credsAtStart, normalizedNext)
+      rotated = true
+      if (persistCredentials) {
+        credentialsSaved = await persistCredentials({
+          ...credsAtStart,
+          syncPassphrase: normalizedNext,
+        })
+      }
+      const keepDirty = wasDirty || this.hasActivePendingCloudClear() || Boolean(this.pendingResync)
       this.scheduler?.onSyncCancelled({
-        keepDirty: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
-        reschedule: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
+        keepDirty,
+        reschedule: credentialsSaved === false ? false : keepDirty,
       })
-      return result
+      if (keepDirty) this.setSyncState({ syncPending: true })
+      returnValue = credentialsSaved === undefined ? result : { ...result, credentialsSaved }
     } catch (err) {
+      const keepDirty = wasDirty || this.hasActivePendingCloudClear() || Boolean(this.pendingResync)
       this.scheduler?.onSyncCancelled({
-        keepDirty: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
-        reschedule: this.hasActivePendingCloudClear() || Boolean(this.pendingResync),
+        keepDirty,
+        reschedule: rotated && credentialsSaved === false ? false : keepDirty,
       })
+      if (keepDirty) this.setSyncState({ syncPending: true })
       throw err
     } finally {
       this.syncingInFlight = false
       this.setSyncState({ syncing: false })
     }
+    const queued = this.pendingResync
+    if (rotated && credentialsSaved !== false && queued) {
+      this.pendingResync = null
+      await this.runSync(queued.silent, false, 0)
+    }
+    return returnValue
   }
 
   onLocalProgressMutated(

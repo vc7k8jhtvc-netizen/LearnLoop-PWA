@@ -169,6 +169,13 @@
   width: min(720px, 100%);
   height: min(86vh, 820px);
   height: min(86dvh, 820px);
+  max-height: calc(100vh - 32px - var(--safe-top) - var(--safe-bottom));
+}
+
+@supports (height: 100dvh) {
+  .aiAssistantSheet {
+    max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
+  }
 }
 
 .aiAssistantSheet .summaryContent {

@@ -175,9 +175,13 @@ export async function fetchWithTimeout(
       const response = await fetch(url, {
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
+        redirect: 'error',
         ...init,
         signal: controller?.signal,
       })
+      if (response.redirected) {
+        throw new GitHubSyncError('GitHub API 请求被重定向，已中止同步以保护凭据', { retryable: false })
+      }
       const body = await readResponseTextWithinLimit(response, maxResponseBytes)
       return {
         status: response.status,
@@ -367,12 +371,12 @@ export async function fetchRemoteProgress(
       retryable: false,
     })
   }
-  if (data.sha !== undefined && (typeof data.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(data.sha))) {
-    throw new GitHubSyncError('远端文件 SHA 格式无效，已拒绝继续同步', { retryable: false })
+  if (typeof data.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(data.sha)) {
+    throw new GitHubSyncError('远端文件 SHA 格式无效（缺失或非 40 位十六进制），已拒绝继续同步', { retryable: false })
   }
 
   // Fast path: if GitHub reports identical git blob SHA and passphrase matches cache, skip PBKDF2 decrypt
-  if (cached && typeof data.sha === 'string' && data.sha === cached.sha) {
+  if (cached && data.sha === cached.sha) {
     remoteCache = {
       ...cached,
       etag: responseEtag ?? cached.etag,
@@ -391,7 +395,7 @@ export async function fetchRemoteProgress(
   if (typeof data.content === 'string' && data.encoding === 'base64') {
     assertRemoteBase64WithinLimit(data.content)
     rawText = decodeUtf8Base64(data.content)
-  } else if (data.sha) {
+  } else {
     const blobRes = await fetchWithTimeout(`${GITHUB_API_BASE}/repos/${owner}/${repo}/git/blobs/${data.sha}`, {
       method: 'GET',
       headers: authHeaders(credentials.githubToken),
@@ -414,10 +418,6 @@ export async function fetchRemoteProgress(
     }
     assertRemoteBase64WithinLimit(blob.content)
     rawText = decodeUtf8Base64(blob.content)
-  } else {
-    throw new GitHubSyncError('远端同步响应缺少文件内容与版本摘要，已中止同步以保护本地进度', {
-      retryable: false,
-    })
   }
 
   assertRemotePayloadSizeWithinLimit(new TextEncoder().encode(rawText).byteLength, '解码内容')
@@ -452,14 +452,12 @@ export async function fetchRemoteProgress(
     }
     const decrypted = report.progress
     const rawCanonical = canonicalProgressFingerprint(decrypted)
-    if (typeof data.sha === 'string' && data.sha) {
-      remoteCache = {
-        ...cacheKey,
-        sha: data.sha,
-        etag: responseEtag,
-        progress: cloneProgress(decrypted),
-        rawCanonical,
-      }
+    remoteCache = {
+      ...cacheKey,
+      sha: data.sha,
+      etag: responseEtag,
+      progress: cloneProgress(decrypted),
+      rawCanonical,
     }
     return {
       progress: decrypted,
@@ -506,13 +504,13 @@ export async function fetchRemoteProgress(
   }
 
   const rawLegacyPlain = sanitizeImportedProgress(parsedJson)
-  // Strip deletion tombstones & cloud clear markers from untrusted legacy plaintext
+  // Strip deletion/restoration tombstones & cloud clear markers from untrusted legacy plaintext
   const legacyPlain: SyncableProgress = {
     ...rawLegacyPlain,
     deletedRunIds: {},
-    ...(rawLegacyPlain.appliedCloudClears ? { appliedCloudClears: undefined } : {}),
   }
   delete legacyPlain.appliedCloudClears
+  delete legacyPlain.restoredRunIds
   return {
     progress: legacyPlain,
     sha: data.sha,

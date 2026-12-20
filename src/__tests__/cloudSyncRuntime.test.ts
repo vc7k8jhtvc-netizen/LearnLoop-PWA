@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CloudSyncRuntime } from '../features/cloudSync/runtime'
+import { encryptProgress } from '../lib/crypto'
+import { clearGitHubSyncCache } from '../lib/githubSync'
 import { createEmptyProgress } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { LocalSettings, SyncCredentials, SyncableProgress } from '../types'
@@ -59,7 +61,9 @@ describe('CloudSyncRuntime', () => {
   })
 
   afterEach(() => {
+    clearGitHubSyncCache()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
     dom.teardown()
   })
@@ -102,5 +106,79 @@ describe('CloudSyncRuntime', () => {
       dom.document.windowTarget.dispatchEvent(new MiniEvent('pagehide'))
       dom.document.windowTarget.dispatchEvent(new MiniEvent('online'))
     }).not.toThrow()
+  })
+
+  it('rotates passphrase atomically while holding lock, preserving dirty state, and draining pending resync (H2)', async () => {
+    let releasePersist!: () => void
+    let persistStarted = false
+    let syncCallCount = 0
+    let latestSyncing = false
+    const syncWithGitHubFn = vi.fn(async (local: SyncableProgress) => {
+      syncCallCount += 1
+      return {
+        progress: local,
+        pulled: false,
+        pushed: true,
+        syncedAt: 1000 + syncCallCount,
+        summary: 'ok',
+      }
+    })
+    const fixture = makeControllerDeps({
+      syncWithGitHubFn,
+      onStateChange: (state) => {
+        latestSyncing = state.syncing
+      },
+    })
+    const env = await encryptProgress(fixture.progress, 'Password#2026', 10_000)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          return new Response(JSON.stringify({ content: { sha: 'b'.repeat(40) } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(
+          JSON.stringify({
+            type: 'file',
+            sha: 'a'.repeat(40),
+            encoding: 'base64',
+            content: btoa(JSON.stringify(env)),
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )
+      }),
+    )
+
+    const runtime = new CloudSyncRuntime({ controllerDeps: fixture.controllerDeps })
+    runtime.onLocalProgressMutated(fixture.progress)
+
+    const persistCredentials = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          persistStarted = true
+          releasePersist = () => resolve(true)
+        }),
+    )
+
+    const rotatePromise = runtime.rotatePassphrase('RotatedPass#2026', persistCredentials)
+    await vi.waitFor(() => expect(persistStarted).toBe(true))
+    expect(latestSyncing).toBe(true)
+
+    // Queue a sync while rotatePassphrase holds the lock across persistCredentials
+    const queuedSyncPromise = runtime.runSync(true)
+    expect(syncWithGitHubFn).toHaveBeenCalledTimes(0)
+
+    releasePersist()
+    const rotateResult = await rotatePromise
+    expect(rotateResult.credentialsSaved).toBe(true)
+
+    await queuedSyncPromise
+    expect(syncWithGitHubFn).toHaveBeenCalledTimes(1)
+    runtime.dispose()
   })
 })

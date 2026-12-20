@@ -75,6 +75,7 @@ export function ClearRecordsDialog({
       triggerEl={triggerEl}
       initialFocusRef={cancelClearRef}
       fallbackRestoreRef={fallbackRestoreRef}
+      canClose={!clearing}
       onClose={() => {
         if (!clearing) onClose()
       }}

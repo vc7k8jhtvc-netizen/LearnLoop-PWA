@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { ActionDialog } from '../ActionDialog'
 
+export interface PlaintextMigrationDetail {
+  summary?: string
+  sha?: string
+}
+
 export interface PlaintextMigrationDialogState {
   triggerEl: HTMLElement | null
+  detail?: PlaintextMigrationDetail
   resolve: (ok: boolean) => void
 }
 
@@ -36,12 +42,13 @@ export function usePlaintextMigrationDialog() {
   const [dialog, setDialog] = useState<PlaintextMigrationDialogState | null>(null)
   const resolverRef = useRef<((ok: boolean) => void) | null>(null)
 
-  const confirmPlaintextMigration = useCallback(() => {
+  const confirmPlaintextMigration = useCallback((detail?: PlaintextMigrationDetail) => {
     return new Promise<boolean>((resolve) => {
       resolverRef.current?.(false)
       resolverRef.current = resolve
       setDialog({
         triggerEl: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+        detail,
         resolve,
       })
     })
@@ -71,10 +78,18 @@ interface PlaintextMigrationDialogProps {
 
 export function PlaintextMigrationDialog({ dialog, onResolve }: PlaintextMigrationDialogProps) {
   if (!dialog) return null
+  const summaryText = dialog.detail?.summary?.trim()
+  const shaShort = dialog.detail?.sha ? dialog.detail.sha.slice(0, 8) : ''
+  const detailSuffix = [summaryText ? `远端内容摘要：${summaryText}` : '', shaShort ? `SHA：${shaShort}` : '']
+    .filter(Boolean)
+    .join(' · ')
+  const description = detailSuffix
+    ? `检测到远端进度文件为未加密明文（${detailSuffix}）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。`
+    : '检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。'
   return (
     <ActionDialog
       title="确认加密迁移远端明文"
-      description="检测到远端进度文件为未加密明文（可能为历史旧版或外部写入）。是否确认将其合并到本地并立即加密覆写远端？如不确定请取消并检查同步仓库。"
+      description={description}
       triggerEl={dialog.triggerEl}
       onClose={() => onResolve(false)}
     >

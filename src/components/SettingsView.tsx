@@ -44,7 +44,10 @@ interface Props {
   onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
   onUpdateSyncConfig: (settings: LocalSettings, credentials: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
-  onRotatePassphrase?: (nextPassphrase: string) => Promise<{ rotatedAt: number; sha?: string }>
+  onRotatePassphrase?: (
+    nextPassphrase: string,
+    persistCredentials?: (next: SyncCredentials) => Promise<boolean>,
+  ) => Promise<{ rotatedAt: number; sha?: string; credentialsSaved?: boolean }>
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }

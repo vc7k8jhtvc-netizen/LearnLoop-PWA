@@ -42,19 +42,22 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ComponentChil
   })
 }
 
-function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string): ComponentChildren[] {
+function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, headingOffset = 0): ComponentChildren[] {
   return blocks.map((block, index) => {
     const key = `${keyPrefix}-${index}`
     switch (block.type) {
       case 'heading': {
-        const Tag = HEADING_TAGS[block.level]
+        const effectiveLevel = Math.min(6, Math.max(1, block.level + headingOffset)) as 1 | 2 | 3 | 4 | 5 | 6
+        const Tag = HEADING_TAGS[effectiveLevel]
         return <Tag key={key}>{renderInline(block.children, key)}</Tag>
       }
       case 'paragraph':
         return <p key={key}>{renderInline(block.children, key)}</p>
       case 'list': {
         const items = block.items.map((item, itemIndex) => (
-          <li key={`${key}-item-${itemIndex}`}>{renderBlocks(item.children, `${key}-item-${itemIndex}`)}</li>
+          <li key={`${key}-item-${itemIndex}`}>
+            {renderBlocks(item.children, `${key}-item-${itemIndex}`, headingOffset)}
+          </li>
         ))
         if (block.ordered) {
           return (
@@ -72,7 +75,7 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string): ComponentChil
           </pre>
         )
       case 'blockquote':
-        return <blockquote key={key}>{renderBlocks(block.children, key)}</blockquote>
+        return <blockquote key={key}>{renderBlocks(block.children, key, headingOffset)}</blockquote>
       case 'hr':
         return <hr key={key} />
       case 'table':
@@ -115,12 +118,16 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string): ComponentChil
 export const MarkdownContent = memo(function MarkdownContent({
   text,
   className,
+  headingOffset = 0,
 }: {
   text: string
   className?: string
+  headingOffset?: number
 }) {
   const blocks = useMemo(() => parseMarkdown(text), [text])
   return (
-    <div className={className ? `markdownContent ${className}` : 'markdownContent'}>{renderBlocks(blocks, 'md')}</div>
+    <div className={className ? `markdownContent ${className}` : 'markdownContent'}>
+      {renderBlocks(blocks, 'md', headingOffset)}
+    </div>
   )
 })

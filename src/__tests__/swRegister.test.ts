@@ -617,4 +617,28 @@ describe('mediaCacheStatus offline fallback and MessageChannel handling', () => 
     for (const fn of Array.from(controllerListeners)) fn()
     expect(manualReload).toHaveBeenCalledTimes(1)
   })
+
+  it('calls reg.update() on force: true and surfaces updateError when update() fails (M9)', async () => {
+    const updateMock = vi.fn(async () => {
+      throw new Error('Server unreachable')
+    })
+    const reg = {
+      active: {},
+      update: updateMock,
+      addEventListener: vi.fn(),
+    }
+    const container = {
+      controller: {},
+      register: vi.fn(async () => reg),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }
+
+    const status = await registerAppServiceWorker({ container, force: true })
+    expect(updateMock).toHaveBeenCalledTimes(1)
+    expect(status.state).toBe('registered')
+    if (status.state === 'registered') {
+      expect(status.updateError).toContain('Server unreachable')
+    }
+  })
 })

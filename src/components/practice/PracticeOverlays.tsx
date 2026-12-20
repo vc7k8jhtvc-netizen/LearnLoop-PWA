@@ -12,6 +12,7 @@ interface PracticeOverlaysProps {
   runId: string
   isSettled: boolean
   questions: Question[]
+  allRunQuestions?: Question[]
   answerTextByQid: ReadonlyMap<number, string>
   currentScoreByQid: ReadonlyMap<number, { earnedScore?: number; gradingStatus?: string }>
   currentQuestionId: number
@@ -35,6 +36,7 @@ export function PracticeOverlays({
   runId,
   isSettled,
   questions,
+  allRunQuestions,
   answerTextByQid,
   currentScoreByQid,
   currentQuestionId,
@@ -60,6 +62,7 @@ export function PracticeOverlays({
             open
             runId={runId}
             questions={questions}
+            allRunQuestions={allRunQuestions}
             answerTextByQid={answerTextByQid}
             currentScoreByQid={currentScoreByQid}
             triggerEl={aiImportState.triggerEl}

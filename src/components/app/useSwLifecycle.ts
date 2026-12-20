@@ -54,8 +54,12 @@ export function useSwLifecycle({ notify }: UseSwLifecycleParams) {
     }
     const status = await registerAppServiceWorker({ force: true })
     setSwStatus(status)
-    if (status.state === 'registered') {
-      notify('离线缓存已重新启用', 'success')
+    if (status.state === 'registered' && status.updateError) {
+      notify(`离线缓存已启用，但检查更新失败：${status.updateError}`, 'error', 5000)
+    } else if (status.state === 'update_available') {
+      notify('发现新版本，请点击「立即更新」切换至最新版本', 'info')
+    } else if (status.state === 'registered') {
+      notify('离线缓存已就绪，当前已是最新版本', 'success')
     }
   }, [notify])
 

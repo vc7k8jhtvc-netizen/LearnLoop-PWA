@@ -233,4 +233,28 @@ describe('useProgressPersistence hook', () => {
 
     ctx.unmount()
   })
+
+  it('retains pending snapshot when only localStorage succeeds and retries IDB on foreground return (L5)', async () => {
+    const firstSave = deferred<SaveProgressResult>()
+    storageMocks.saveProgress.mockReturnValueOnce(firstSave.promise)
+
+    const ctx = mountPersistence()
+    ctx.result.current.commitProgress((prev) => withNote(prev, 7))
+    firstSave.resolve({ revision: 1, idbSaved: false, localSaved: true })
+    await flushMicrotasks()
+
+    expect(ctx.result.current.saveState).toBe('saved')
+
+    const retrySave = deferred<SaveProgressResult>()
+    storageMocks.saveProgress.mockReturnValueOnce(retrySave.promise)
+    dom.document.visibilityState = 'visible'
+    dom.document.dispatchEvent(new MiniEvent('visibilitychange', { bubbles: true }))
+    expect(storageMocks.saveProgress).toHaveBeenCalledTimes(2)
+
+    retrySave.resolve({ revision: 2, idbSaved: true, localSaved: true })
+    await flushMicrotasks()
+    expect(ctx.result.current.saveState).toBe('saved')
+
+    ctx.unmount()
+  })
 })

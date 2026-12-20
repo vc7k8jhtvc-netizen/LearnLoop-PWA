@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ENCRYPTED_ENVELOPE_BYTES, decryptProgress, encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
-import { fetchWithTimeout } from '../lib/githubSync/transport'
+import { GITHUB_API_BASE, fetchWithTimeout } from '../lib/githubSync/transport'
 import {
   GitHubSyncError,
   RemoteDroppedRecordsError,
@@ -1302,5 +1302,55 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
     expect((caught as RemoteDroppedRecordsError).report.droppedNotes).toBe(1)
     expect(getCount).toBe(1)
     expect(putCount).toBe(0)
+  })
+
+  it('rejects redirected responses and missing 40-hex SHAs, and strips restoredRunIds on plaintext migration (M1)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const res = jsonResponse({ type: 'file', sha: fakeSha(40), encoding: 'base64', content: '' }, 200)
+        Object.defineProperty(res, 'redirected', { value: true })
+        return res
+      }),
+    )
+    await expect(fetchWithTimeout(`${GITHUB_API_BASE}/repos/u/r/contents/progress.json`, {})).rejects.toThrow(/重定向/)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ type: 'file', encoding: 'base64', content: '' }, 200)),
+    )
+    await expect(syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toThrow(
+      /SHA 格式无效/,
+    )
+
+    const plainWithRestored = {
+      ...createEmptyProgress(),
+      updatedAt: 5000,
+      restoredRunIds: { forged_run: 99999 },
+      questionNotes: { '1': { canonicalId: 1, text: '旧明文笔记', updatedAt: 4000 } },
+    }
+    const sha = fakeSha(40)
+    let seenPutBody = ''
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          seenPutBody = String(init?.body ?? '')
+          return jsonResponse({ content: { sha: fakeSha(40) } }, 200)
+        }
+        return jsonResponse({
+          type: 'file',
+          sha,
+          encoding: 'base64',
+          content: encodeUtf8Base64(JSON.stringify(plainWithRestored)),
+        })
+      }),
+    )
+    const synced = await syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS, {
+      allowPlaintextMigration: true,
+    })
+    expect(synced.progress.restoredRunIds?.forged_run).toBeUndefined()
+    expect(synced.progress.questionNotes['1']?.text).toBe('旧明文笔记')
+    expect(seenPutBody.length).toBeGreaterThan(0)
   })
 })

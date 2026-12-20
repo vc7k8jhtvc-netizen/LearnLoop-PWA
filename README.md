@@ -59,5 +59,5 @@ npm run scripts:check
 
 ## 文档
 
-- [开发日志](docs/DEV_LOG.md)：当前基线、关键架构决策、迭代记录与后续待办。
+- [开发日志](docs/DEV_LOG.md)：当前基线、关键架构决策与迭代记录。
 - [安全模型与已知边界](docs/SECURITY.md)：本地凭证、IndexedDB、CSP、备份和 GitHub 同步的威胁模型与残余风险。

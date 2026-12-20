@@ -35,6 +35,10 @@ export function pruneSettledRuns(
     delete next.settledRuns[runId]
     const existingTombstone = getOwn(next.deletedRunIds, runId) ?? 0
     const existingRestore = getOwn(next.restoredRunIds, runId) ?? 0
+    if (next.restoredRunIds) {
+      delete next.restoredRunIds[runId]
+      if (Object.keys(next.restoredRunIds).length === 0) delete next.restoredRunIds
+    }
     next.deletedRunIds[runId] = Math.max(
       existingTombstone,
       existingRestore + 1,
@@ -54,9 +58,9 @@ export function pruneSettledRuns(
 
 /**
  * Explicitly restores an exported history archive without weakening deletion tombstones.
- * Each restored run gets a fresh restoration timestamp so stale cloud tombstones cannot
- * suppress it, while later deletions can still win through the same LWW comparison.
- * Already-present, non-tombstoned runs with identical settled item content are skipped.
+ * Tombstoned or missing runs receive a fresh restoration timestamp so stale cloud
+ * tombstones cannot suppress them, while already-live runs are merged field-wise
+ * without overwriting local edits or minting a higher restoration marker.
  */
 export function restoreHistoryArchive(
   current: SyncableProgress,
@@ -66,18 +70,29 @@ export function restoreHistoryArchive(
   const candidateIds = Object.keys(archived.settledRuns || {})
     .filter(isSafeObjectKey)
     .sort()
-  const restoredRunIds = candidateIds.filter((runId) => {
+  const revivedIds: string[] = []
+  const liveMergeIds: string[] = []
+  for (const runId of candidateIds) {
     const archivedRun = getOwn(archived.settledRuns, runId)
-    if (!archivedRun) return false
+    if (!archivedRun) continue
     const existing = getOwn(current.settledRuns, runId)
-    if (!existing) return true
+    if (!existing) {
+      revivedIds.push(runId)
+      continue
+    }
     const currentDeletedAt = getOwn(current.deletedRunIds, runId) ?? 0
     const currentRestoredAt = getOwn(current.restoredRunIds, runId) ?? 0
-    if (currentDeletedAt > currentRestoredAt) return true
+    if (currentDeletedAt > currentRestoredAt) {
+      revivedIds.push(runId)
+      continue
+    }
     const mergedRun = mergeSettledRun(existing, archivedRun)
-    return stableJson(mergedRun.items) !== stableJson(existing.items)
-  })
+    if (stableJson(mergedRun.items) !== stableJson(existing.items)) {
+      liveMergeIds.push(runId)
+    }
+  }
 
+  const restoredRunIds = [...revivedIds, ...liveMergeIds].sort()
   if (restoredRunIds.length === 0) {
     return {
       progress: current,
@@ -88,14 +103,16 @@ export function restoreHistoryArchive(
   }
 
   let restoredAt = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
-  for (const runId of restoredRunIds) {
+  for (const runId of revivedIds) {
     const run = getOwn(archived.settledRuns, runId)
     const currentDeletedAt = getOwn(current.deletedRunIds, runId) ?? 0
+    const currentRestoredAt = getOwn(current.restoredRunIds, runId) ?? 0
     const archivedDeletedAt = getOwn(archived.deletedRunIds, runId) ?? 0
     const archivedRestoredAt = getOwn(archived.restoredRunIds, runId) ?? 0
     restoredAt = Math.max(
       restoredAt,
       currentDeletedAt + 1,
+      currentRestoredAt + 1,
       archivedDeletedAt + 1,
       archivedRestoredAt + 1,
       (run && Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
@@ -105,10 +122,18 @@ export function restoreHistoryArchive(
   const clonedArchived = cloneProgress(archived)
   const restorationMarkers: Record<string, number> = {}
   const settledToRestore: Record<string, SettledRun> = {}
-  for (const runId of restoredRunIds) {
+  for (const runId of revivedIds) {
     restorationMarkers[runId] = restoredAt
     const run = getOwn(clonedArchived.settledRuns, runId)
     if (run) settledToRestore[runId] = run
+  }
+  for (const runId of liveMergeIds) {
+    const existing = getOwn(current.settledRuns, runId)
+    const archivedRun = getOwn(clonedArchived.settledRuns, runId)
+    if (!existing || !archivedRun) continue
+    settledToRestore[runId] = mergeSettledRun(existing, archivedRun)
+    const currentRestoredAt = getOwn(current.restoredRunIds, runId) ?? 0
+    if (currentRestoredAt > 0) restorationMarkers[runId] = currentRestoredAt
   }
   const restorationSnapshot: SyncableProgress = {
     schemaVersion: hasSubjectiveProgressData({}, settledToRestore) ? 2 : 1,
@@ -116,7 +141,7 @@ export function restoreHistoryArchive(
     activeRuns: {},
     settledRuns: settledToRestore,
     deletedRunIds: {},
-    restoredRunIds: restorationMarkers,
+    ...(Object.keys(restorationMarkers).length > 0 ? { restoredRunIds: restorationMarkers } : {}),
     questionNotes: clonedArchived.questionNotes,
   }
 

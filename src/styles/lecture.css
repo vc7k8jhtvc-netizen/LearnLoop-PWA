@@ -681,7 +681,7 @@
 
 @media (pointer: coarse) {
   .lectureSecPill {
-    min-height: 40px;
+    min-height: var(--control-h);
     padding: 6px 12px;
   }
   .lectureSearchInput {

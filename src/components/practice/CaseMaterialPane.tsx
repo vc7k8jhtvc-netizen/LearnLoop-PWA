@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
@@ -226,47 +227,49 @@ export function CaseMaterialPane({
         )}
       </section>
 
-      {drawerOpen && (
-        <div
-          className="caseDrawerBackdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerOpen(false)
-          }}
-        >
-          <section
-            ref={drawerRef}
-            className="caseDrawerSheet"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="case-drawer-title"
+      {drawerOpen &&
+        createPortal(
+          <div
+            className="caseDrawerBackdrop"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDrawerOpen(false)
+            }}
           >
-            <header className="caseDrawerHead">
-              <div className="caseDrawerHeadCopy">
-                <div className="casePaneBadges">
-                  <span className="caseKindPill">{kindLabel}</span>
-                  <span className="caseYearTag">{material.year}年</span>
-                  {imgCount > 0 && <span className="caseImgCountTag">含 {imgCount} 张附图</span>}
+            <section
+              ref={drawerRef}
+              className="caseDrawerSheet"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="case-drawer-title"
+            >
+              <header className="caseDrawerHead">
+                <div className="caseDrawerHeadCopy">
+                  <div className="casePaneBadges">
+                    <span className="caseKindPill">{kindLabel}</span>
+                    <span className="caseYearTag">{material.year}年</span>
+                    {imgCount > 0 && <span className="caseImgCountTag">含 {imgCount} 张附图</span>}
+                  </div>
+                  <h2 id="case-drawer-title" className="casePaneTitle">
+                    {material.title}
+                  </h2>
                 </div>
-                <h2 id="case-drawer-title" className="casePaneTitle">
-                  {material.title}
-                </h2>
+                <button
+                  ref={drawerCloseBtnRef}
+                  type="button"
+                  className="iconToolBtn sm"
+                  aria-label="关闭案例背景材料"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <XIcon size={16} />
+                </button>
+              </header>
+              <div ref={drawerBodyRef} className="caseDrawerBody" tabIndex={0} role="region" aria-label="案例背景正文">
+                <CaseMaterialContent material={material} onZoomImage={handleOpenZoom} />
               </div>
-              <button
-                ref={drawerCloseBtnRef}
-                type="button"
-                className="iconToolBtn sm"
-                aria-label="关闭案例背景材料"
-                onClick={() => setDrawerOpen(false)}
-              >
-                <XIcon size={16} />
-              </button>
-            </header>
-            <div ref={drawerBodyRef} className="caseDrawerBody" tabIndex={0} role="region" aria-label="案例背景正文">
-              <CaseMaterialContent material={material} onZoomImage={handleOpenZoom} />
-            </div>
-          </section>
-        </div>
-      )}
+            </section>
+          </div>,
+          document.body,
+        )}
 
       {zoomImage && (
         <ImageLightbox

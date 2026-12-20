@@ -10,6 +10,7 @@ interface Props {
   triggerEl: HTMLElement | null
   initialFocusRef?: RefObject<HTMLElement>
   fallbackRestoreRef?: RefObject<HTMLElement>
+  canClose?: boolean
   onClose: () => void
   children: ComponentChildren
 }
@@ -20,13 +21,14 @@ export function ActionDialog({
   triggerEl,
   initialFocusRef,
   fallbackRestoreRef,
+  canClose = true,
   onClose,
   children,
 }: Props) {
   const dialogRef = useRef<HTMLElement | null>(null)
   const titleId = useId()
   const descriptionId = `${titleId}-description`
-  const { closing, requestClose } = useExitTransition(onClose)
+  const { closing, requestClose } = useExitTransition(onClose, 150, true, canClose)
 
   useFocusTrap({
     active: true,
@@ -34,14 +36,16 @@ export function ActionDialog({
     triggerEl,
     initialFocusRef,
     fallbackRestoreRef,
-    onEscape: requestClose,
+    onEscape: () => {
+      if (canClose) requestClose()
+    },
   })
 
   return createPortal(
     <div
       className={`actionDialogBackdrop${closing ? ' closing' : ''}`}
       onClick={(event) => {
-        if (event.target === event.currentTarget) requestClose()
+        if (canClose && event.target === event.currentTarget) requestClose()
       }}
     >
       <section

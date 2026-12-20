@@ -783,6 +783,7 @@ export function PracticeView({
             runId={run.id}
             isSettled={isSettled}
             questions={aiGradingQuestions}
+            allRunQuestions={questions}
             answerTextByQid={answerTextByQid}
             currentScoreByQid={currentScoreByQid}
             currentQuestionId={currentQuestion.id}

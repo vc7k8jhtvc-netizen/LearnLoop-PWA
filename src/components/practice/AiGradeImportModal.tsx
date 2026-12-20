@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { computeAnswerDigest, type AiGradeBinding } from '../../lib/aiGradeBinding'
@@ -19,6 +20,7 @@ interface AiGradeImportModalProps {
   open: boolean
   runId: string
   questions: readonly Question[]
+  allRunQuestions?: readonly Question[]
   answerTextByQid: ReadonlyMap<number, string>
   currentScoreByQid: ReadonlyMap<number, { earnedScore?: number; gradingStatus?: string }>
   triggerEl: HTMLElement | null
@@ -42,6 +44,7 @@ export function AiGradeImportModal({
   open,
   runId,
   questions,
+  allRunQuestions,
   answerTextByQid,
   currentScoreByQid,
   triggerEl,
@@ -51,6 +54,7 @@ export function AiGradeImportModal({
   onOpenSettings,
   onNotify,
 }: AiGradeImportModalProps) {
+  const validationQuestions = allRunQuestions ?? questions
   const [rawText, setRawText] = useState('')
   const [appendCommentToNote, setAppendCommentToNote] = useState(false)
   const [aiLoading, setAiLoading] = useState(false)
@@ -61,6 +65,10 @@ export function AiGradeImportModal({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const aiAbortRef = useRef<AbortController | null>(null)
   const aiSeqRef = useRef(0)
+  const runIdRef = useRef(runId)
+  const questionsRef = useRef(validationQuestions)
+  runIdRef.current = runId
+  questionsRef.current = validationQuestions
 
   useEffect(() => {
     if (!open) {
@@ -99,11 +107,13 @@ export function AiGradeImportModal({
     }
     return { runId, answerDigests }
   }, [runId, answerTextByQid])
+  const bindingRef = useRef(binding)
+  bindingRef.current = binding
 
   const parseResult = useMemo(() => {
     if (!open || !rawText.trim()) return null
-    return parseAiGradePayload(rawText, questions, binding)
-  }, [open, rawText, questions, binding])
+    return parseAiGradePayload(rawText, validationQuestions, binding)
+  }, [open, rawText, validationQuestions, binding])
 
   const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
 
@@ -118,6 +128,7 @@ export function AiGradeImportModal({
 
   async function handleAiAutoGrade() {
     if (aiLoading || !onBuildGradingPrompt) return
+    const startedRunId = runIdRef.current
     const seq = ++aiSeqRef.current
     aiAbortRef.current?.abort()
     const controller = new AbortController()
@@ -128,7 +139,7 @@ export function AiGradeImportModal({
     setRawText('')
     try {
       const config = await loadAiConfig()
-      if (seq !== aiSeqRef.current) return
+      if (seq !== aiSeqRef.current || runIdRef.current !== startedRunId) return
       if (!isAiConfigReady(config)) {
         setAiError({
           message: '尚未配置 AI 助手。请先在「设置 → AI 助手」选择渠道、填写模型名称与 API Key。',
@@ -138,7 +149,7 @@ export function AiGradeImportModal({
       }
       setAiModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
       const { prompt, expectedQuestionIds } = await onBuildGradingPrompt(config.provider)
-      if (seq !== aiSeqRef.current || controller.signal.aborted) return
+      if (seq !== aiSeqRef.current || controller.signal.aborted || runIdRef.current !== startedRunId) return
       const isDeepSeek = config.provider === 'deepseek'
       const res = await requestAiChat(
         config,
@@ -156,10 +167,14 @@ export function AiGradeImportModal({
         },
       )
       if (seq !== aiSeqRef.current) return
+      if (runIdRef.current !== startedRunId) {
+        aiSeqRef.current += 1
+        return
+      }
       setRawText(res.text)
-      const result = parseAiGradePayload(res.text, questions, binding)
+      const result = parseAiGradePayload(res.text, questionsRef.current, bindingRef.current)
       const missingQuestionIds = findMissingAiGradeQuestionIds(expectedQuestionIds, result.items)
-      const incompleteFinish = isDeepSeek && Boolean(res.finishReason && res.finishReason !== 'stop')
+      const incompleteFinish = Boolean(res.finishReason && res.finishReason !== 'stop')
       const incomplete = result.errors.length > 0 || missingQuestionIds.length > 0 || incompleteFinish
       setAiAutoGradeIncomplete(incomplete)
       if (incomplete) {
@@ -202,7 +217,7 @@ export function AiGradeImportModal({
 
   if (!open) return null
 
-  return (
+  return createPortal(
     <div
       className="summaryBackdrop aiImportBackdrop"
       onClick={(e) => {
@@ -413,6 +428,7 @@ export function AiGradeImportModal({
           </button>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   )
 }

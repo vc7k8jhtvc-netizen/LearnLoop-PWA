@@ -2,7 +2,7 @@ import { AutoSyncScheduler, type AutoSyncTrigger } from '../../lib/autoSync'
 import type { ClearProgressOptions } from '../../lib/merge'
 import { hasValidSyncCredentials } from '../../lib/syncCredentials'
 import { acknowledgeCloudClearOperation, loadCloudClearOperations, saveCloudClearOperation } from '../../lib/storage'
-import type { PendingCloudClear, SyncableProgress } from '../../types'
+import type { PendingCloudClear, SyncCredentials, SyncableProgress } from '../../types'
 import { CloudSyncController, type CloudSyncControllerDeps } from './controller'
 
 export interface CloudSyncRuntimeOptions {
@@ -63,8 +63,11 @@ export class CloudSyncRuntime {
     return this.controller.runSync(silent, allowPlaintextMigration, chainDepth, trigger)
   }
 
-  rotatePassphrase(nextPassphrase: string): Promise<{ rotatedAt: number; sha?: string }> {
-    return this.controller.rotatePassphrase(nextPassphrase)
+  rotatePassphrase(
+    nextPassphrase: string,
+    persistCredentials?: (next: SyncCredentials) => Promise<boolean>,
+  ): Promise<{ rotatedAt: number; sha?: string; credentialsSaved?: boolean }> {
+    return this.controller.rotatePassphrase(nextPassphrase, persistCredentials)
   }
 
   hydratePendingCloudClear(intent: PendingCloudClear | PendingCloudClear[] | null): void {

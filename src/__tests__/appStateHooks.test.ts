@@ -232,6 +232,12 @@ describe('App state hooks', () => {
     expect(swMocks.apply).toHaveBeenCalledTimes(1)
     hook.result.current.dismissSwUpdate()
     expect(hook.result.current.swUpdateDismissed).toBe(true)
+
+    statusListeners[0]?.({ state: 'update_available' })
+    expect(hook.result.current.swUpdateDismissed).toBe(false)
+    statusListeners[0]?.({ state: 'registered' })
+    expect(hook.result.current.swStatus).toEqual({ state: 'registered' })
+
     hook.unmount()
     expect(unsubscribe).toHaveBeenCalledTimes(1)
   })

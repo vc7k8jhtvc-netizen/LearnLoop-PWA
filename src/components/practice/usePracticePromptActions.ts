@@ -138,6 +138,21 @@ export function usePracticePromptActions({
 
   const buildSingleAiPrompt = useCallback(
     async (mode: AiAssistantMode): Promise<string> => {
+      flushNote()
+      const flushedAnnotation = flushMistakeAnnotation(`${run.id}:${currentQuestion.id}`)
+      const currentSettledItemForReview =
+        flushedAnnotation && currentSettledItem
+          ? { ...currentSettledItem, mistakeAnnotation: flushedAnnotation }
+          : currentSettledItem
+      const settledRunForReview =
+        flushedAnnotation && settledRun
+          ? {
+              ...settledRun,
+              items: settledRun.items.map((item) =>
+                item.questionId === currentQuestion.id ? { ...item, mistakeAnnotation: flushedAnnotation } : item,
+              ),
+            }
+          : settledRun
       const { buildPracticeSingleAiPrompt } = await import('./practicePromptBuilders')
       const draftForPrompt =
         !isSettled && currentQuestion.type === 'short_answer'
@@ -163,8 +178,8 @@ export function usePracticePromptActions({
           currentIndex,
           isSettled,
           currentDraft: draftForPrompt,
-          currentSettledItem,
-          settledRun,
+          currentSettledItem: currentSettledItemForReview,
+          settledRun: settledRunForReview,
           activeDrafts: activeRun?.drafts,
           questions,
           shuffleOptions: Boolean(run.shuffleOptions),
@@ -190,12 +205,14 @@ export function usePracticePromptActions({
       currentSelected,
       currentSettledItem,
       displayedOptions,
+      flushNote,
       isSettled,
       kpById,
       noteDraft,
       pack.subject.name,
       qById,
       questions,
+      run.id,
       run.shuffleOptions,
       run.title,
       settledRun,

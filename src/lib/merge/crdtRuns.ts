@@ -11,7 +11,7 @@ import type {
   StarredTableRecord,
   SyncableProgress,
 } from '../../types'
-import { getOwn, isSafeObjectKey } from '../progressSanitize'
+import { MAX_OTHER_ANSWERS, getOwn, isSafeObjectKey } from '../progressSanitize'
 import { recomputeSettledRunTotals } from '../runBuilder'
 import { isSubjectiveSettledItem } from '../scoring'
 import {
@@ -120,24 +120,6 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     winningNoteTs = noteTsA
   }
 
-  let gradeWinner: DraftItem | null = null
-  if (hasDraftGradeBundle(a) || hasDraftGradeBundle(b)) {
-    const bundleA: SubjectiveGradeBundle = {
-      gradingStatus: a.gradingStatus,
-      rubricScores: cloneRubricScores(a.rubricScores),
-      manualScoreOverride: a.manualScoreOverride,
-      selfGradedAt: a.selfGradedAt,
-      aiComment: a.aiComment,
-    }
-    const bundleB: SubjectiveGradeBundle = {
-      gradingStatus: b.gradingStatus,
-      rubricScores: cloneRubricScores(b.rubricScores),
-      manualScoreOverride: b.manualScoreOverride,
-      selfGradedAt: b.selfGradedAt,
-      aiComment: b.aiComment,
-    }
-    gradeWinner = compareGradeBundles(bundleB, bundleA) >= 0 ? b : a
-  }
   const hasTextA = a.textAnswer !== undefined
   const hasTextB = b.textAnswer !== undefined
   const hasTextAnswer = hasTextA || hasTextB
@@ -161,10 +143,28 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     winningTextTs = resolveTextAnswerTimestamp(b)
   }
 
-  // Grades belong to the exact response, even when the other device graded later.
-  if (gradeWinner && (gradeWinner.textAnswer ?? '') !== (winningTextAnswer ?? '')) {
-    const other = gradeWinner === a ? b : a
-    gradeWinner = hasDraftGradeBundle(other) ? other : null
+  // Grades belong to the exact text version tuple (presence, content, timestamp) so
+  // lexicographic (textVersion, gradeBundle) merging remains commutative and associative.
+  const matchesWinningText = (item: DraftItem): boolean =>
+    (item.textAnswer !== undefined) === hasTextAnswer &&
+    (item.textAnswer ?? '') === (winningTextAnswer ?? '') &&
+    (!hasTextAnswer || resolveTextAnswerTimestamp(item) === winningTextTs)
+  const buildDraftBundle = (item: DraftItem): SubjectiveGradeBundle => ({
+    gradingStatus: item.gradingStatus,
+    rubricScores: cloneRubricScores(item.rubricScores),
+    manualScoreOverride: item.manualScoreOverride,
+    selfGradedAt: item.selfGradedAt,
+    aiComment: item.aiComment,
+  })
+  const canGradeA = hasDraftGradeBundle(a) && matchesWinningText(a)
+  const canGradeB = hasDraftGradeBundle(b) && matchesWinningText(b)
+  let gradeWinner: DraftItem | null = null
+  if (canGradeA && canGradeB) {
+    gradeWinner = compareGradeBundles(buildDraftBundle(b), buildDraftBundle(a)) >= 0 ? b : a
+  } else if (canGradeA) {
+    gradeWinner = a
+  } else if (canGradeB) {
+    gradeWinner = b
   }
   const winningRubric = gradeWinner ? cloneRubricScores(gradeWinner.rubricScores) : undefined
   const revealed = Boolean(primary.revealed || secondary.revealed)
@@ -216,7 +216,6 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       shuffleOptions: a.shuffleOptions ?? null,
       timerLimitSec: a.timerLimitSec ?? null,
       mode: a.mode,
-      currentIndex: a.currentIndex,
       questionIds: a.questionIds,
     })
     const metaB = stableJson({
@@ -231,7 +230,6 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       shuffleOptions: b.shuffleOptions ?? null,
       timerLimitSec: b.timerLimitSec ?? null,
       mode: b.mode,
-      currentIndex: b.currentIndex,
       questionIds: b.questionIds,
     })
     newer = compareStrings(metaB, metaA) >= 0 ? b : a
@@ -262,7 +260,6 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   }
   if (
-    (a.currentIndexUpdatedAt !== undefined || b.currentIndexUpdatedAt !== undefined) &&
     a.questionIds.length === b.questionIds.length &&
     a.questionIds.every((id, index) => id === b.questionIds[index])
   ) {
@@ -270,7 +267,9 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     const bTime = b.currentIndexUpdatedAt ?? b.updatedAt
     mergedRun.currentIndex =
       aTime === bTime ? Math.max(a.currentIndex, b.currentIndex) : aTime > bTime ? a.currentIndex : b.currentIndex
-    mergedRun.currentIndexUpdatedAt = Math.max(aTime, bTime)
+    if (a.currentIndexUpdatedAt !== undefined || b.currentIndexUpdatedAt !== undefined) {
+      mergedRun.currentIndexUpdatedAt = Math.max(aTime, bTime)
+    }
   }
   if (mergedElapsed > 0) {
     mergedRun.elapsedMs = mergedElapsed
@@ -357,7 +356,7 @@ function mergeSettledItemMutableFields(
     const peerAnswer = peer.textAnswer ?? ''
     const alternatives = new Set([...(item.otherAnswers ?? []), ...(peer.otherAnswers ?? []), peerAnswer])
     alternatives.delete(answer)
-    if (alternatives.size) clonedItem.otherAnswers = [...alternatives].sort()
+    if (alternatives.size) clonedItem.otherAnswers = [...alternatives].sort().slice(0, MAX_OTHER_ANSWERS)
     else delete clonedItem.otherAnswers
     // Never attribute a different submission's grade or AI feedback to this one.
     const sameSubmission =

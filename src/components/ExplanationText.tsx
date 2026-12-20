@@ -183,7 +183,18 @@ export const ExplanationText = memo(function ExplanationText({
     <div className="explanationRich">
       {resolvedTable ? (
         <TableScrollArea
-          label={resolvedTable.caption || `讲义表格：${text.replace(/\s+/g, ' ').trim().slice(0, 18) || '未命名'}`}
+          label={(() => {
+            if (resolvedTable.caption) return resolvedTable.caption
+            const textLabel = text.replace(/\s+/g, ' ').trim().slice(0, 18)
+            if (textLabel) return `讲义表格：${textLabel}`
+            const sampleRow = resolvedTable.headRows[0] ?? resolvedTable.bodyRows[0]
+            const cellSummary = sampleRow?.cells
+              .map((cell) => cell.cell.text.replace(/\s+/g, ' ').trim())
+              .filter(Boolean)
+              .join(' / ')
+              .slice(0, 24)
+            return `讲义表格：${cellSummary || '未命名'}`
+          })()}
         >
           <table
             className={`explanationTable${resolvedTable.keyValue ? ' explanationTableKeyValue' : ''}`}

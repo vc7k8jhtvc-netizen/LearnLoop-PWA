@@ -495,4 +495,29 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(exported.markdown).toContain('- **错因标注**：概念未掌握；单行标注内容')
     expect(exported.markdown.match(/每个防火分区不少于2个安全出口。/g)).toHaveLength(1)
   })
+
+  it('neutralizes entity-obfuscated javascript links, reference definitions, and images (M2)', () => {
+    const p = createEmptyProgress()
+    p.questionNotes['101'] = {
+      canonicalId: 101,
+      text: [
+        '[点击](&#106;avascript:alert(1))',
+        '[ref]: javascript:alert(2)',
+        '![图](https://evil.example/track.png)',
+      ].join('\n'),
+      updatedAt: 5000,
+    }
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress: p,
+      scope: 'notes',
+      nowMs: 6000,
+    })
+    expect(exported.markdown).not.toContain('&#106;avascript:')
+    expect(exported.markdown).not.toMatch(/^\s*\[ref\]:/m)
+    expect(exported.markdown).toContain('(#blocked-link)')
+    expect(exported.markdown).toContain('\\![图](https://evil.example/track.png)')
+    expect(exported.markdown).toContain('\\[ref]:')
+  })
 })

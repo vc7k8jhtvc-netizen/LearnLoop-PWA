@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { collectPracticeReviewEntries } from '../components/practice/practiceReviewHelper'
 import { AI_GRADING_PROMPT_BUDGET_CHARS } from '../lib/aiBudget'
+import { computeAnswerDigest } from '../lib/aiGradeBinding'
 import { PROMPT_PRESETS, buildReviewPrompt, buildSettledReviewEntry } from '../lib/prompt'
 import { buildDisplayedOptions } from '../lib/shuffle'
 import type { CanonicalQuestionStat, KnowledgePoint, Question, SettledItem, SettledRun } from '../types'
@@ -507,5 +508,74 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('run-bounded')
     expect(prompt).not.toContain('背'.repeat(5_001))
     expect(prompt).not.toContain(`作答0-${'答'.repeat(2_000)}`)
+  })
+
+  it('preserves pre-clip answerDigest under grading budget and throws if textAnswer collapses below floor (C2)', () => {
+    const longAnswer = `开头要点-${'详'.repeat(12_000)}-结尾`
+    const expectedDigest = computeAnswerDigest(longAnswer)
+    const question: Question = {
+      id: 921_001,
+      canonicalId: 921_001,
+      sourceKey: 'fire-case|2026|clip-digest',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '简述耐火极限要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '按规范执行。',
+      maxScore: 4,
+      rubric: [{ id: 'r1', text: '耐火极限', score: 4 }],
+      explanation: '依据规范。',
+      kpIds: [],
+    }
+    const prompt = buildReviewPrompt({
+      subjectName: '消防安全案例分析',
+      runTitle: '2026年真题',
+      entries: [
+        {
+          index: 0,
+          question,
+          selected: [],
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 4,
+          gradingStatus: 'pending',
+          textAnswer: longAnswer,
+          note: '笔'.repeat(40_000),
+        },
+      ],
+      kpById: new Map(),
+      gradingRunId: 'run-digest',
+    })
+    expect(prompt).toContain(`answerDigest：\`${expectedDigest}\``)
+
+    const crowdedEntries = Array.from({ length: 120 }, (_, index) => ({
+      index,
+      question: {
+        ...question,
+        id: 930_000 + index,
+        canonicalId: 930_000 + index,
+        sourceKey: `fire-case|2026|crowd-${index}`,
+        stem: '题'.repeat(400),
+      },
+      selected: [] as string[],
+      outcome: 'wrong' as const,
+      earnedScore: 0,
+      maxScore: 4,
+      gradingStatus: 'pending' as const,
+      textAnswer: '答'.repeat(200),
+      note: '',
+    }))
+    expect(() =>
+      buildReviewPrompt({
+        subjectName: '消防安全案例分析',
+        runTitle: '超载批量批改',
+        entries: crowdedEntries,
+        kpById: new Map(),
+        gradingRunId: 'run-crowd',
+      }),
+    ).toThrow()
   })
 })

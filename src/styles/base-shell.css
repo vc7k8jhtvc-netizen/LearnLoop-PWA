@@ -18,6 +18,7 @@ body {
 html {
   scroll-padding-top: calc(64px + var(--safe-top));
   scroll-padding-bottom: calc(var(--bottom-nav-h) + 16px + var(--safe-bottom));
+  overflow-x: hidden;
   overflow-x: clip;
 }
 
@@ -26,6 +27,7 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   background-color: transparent;
+  overflow-x: hidden;
   overflow-x: clip;
   transition:
     background-color 0.35s var(--ease-out),

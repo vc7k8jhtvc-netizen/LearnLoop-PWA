@@ -221,10 +221,21 @@ async function gunzipBytesWithLimit(
   const stream = new DecompressionStream('gzip')
   const writer = stream.writable.getWriter()
   const reader = stream.readable.getReader()
+  let aborted = false
+  let sizeLimitError: Error | null = null
 
   const writePromise = (async () => {
-    await writer.write(input)
-    await writer.close()
+    const sliceSize = 4096
+    for (let offset = 0; offset < input.byteLength; offset += sliceSize) {
+      if (aborted) return
+      await writer.ready
+      if (aborted) return
+      const end = Math.min(offset + sliceSize, input.byteLength)
+      await writer.write(input.subarray(offset, end))
+    }
+    if (!aborted) {
+      await writer.close()
+    }
   })()
 
   const chunks: Uint8Array[] = []
@@ -236,9 +247,13 @@ async function gunzipBytesWithLimit(
       if (value) {
         totalBytes += value.byteLength
         if (totalBytes > maxBytes) {
-          await reader.cancel('Decompressed payload exceeds size limit').catch(() => {})
-          await writer.abort('Decompressed payload exceeds size limit').catch(() => {})
-          throw new Error('远端同步数据解压后体积超出安全限制')
+          aborted = true
+          sizeLimitError = new Error('远端同步数据解压后体积超出安全限制')
+          await Promise.allSettled([
+            reader.cancel('Decompressed payload exceeds size limit'),
+            writer.abort('Decompressed payload exceeds size limit'),
+          ])
+          throw sizeLimitError
         }
         chunks.push(value)
       }
@@ -246,6 +261,7 @@ async function gunzipBytesWithLimit(
   })()
 
   const results = await Promise.allSettled([readPromise, writePromise])
+  if (sizeLimitError) throw sizeLimitError
   if (results[0].status === 'rejected') {
     throw results[0].reason instanceof Error ? results[0].reason : new Error('远端压缩数据损坏，无法解压')
   }

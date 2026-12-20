@@ -444,7 +444,7 @@ describe('packLoader validation and integrity recovery', () => {
     expect(new TextDecoder().decode(crlfResult)).toBe('{"ok":true}\n')
   })
 
-  it('recovers from SW HTTP 409 X-LearnLoop-Stamp-Mismatch by retrying once with reload and no stale stamp header', async () => {
+  it('recovers from SW HTTP 409 X-LearnLoop-Stamp-Mismatch by retrying once with default cache and no stale stamp header', async () => {
     const { fetchPackBuffer } = await import('../lib/packCache')
     const seenRequests: Array<{ cache?: RequestCache; stamp: string | null }> = []
 
@@ -476,7 +476,7 @@ describe('packLoader validation and integrity recovery', () => {
     expect(new TextDecoder().decode(buf)).toBe('{"recovered":true}')
     expect(seenRequests).toEqual([
       { cache: undefined, stamp: 'oldstamp1234' },
-      { cache: 'reload', stamp: null },
+      { cache: 'default', stamp: null },
     ])
   })
 })

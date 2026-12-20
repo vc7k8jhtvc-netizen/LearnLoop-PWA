@@ -30,7 +30,10 @@ interface Props {
   onUpdateCredentials: (next: SyncCredentials) => Promise<boolean>
   onUpdateSyncConfig: (settings: LocalSettings, credentials: SyncCredentials) => Promise<boolean>
   onSyncNow: () => void
-  onRotatePassphrase?: (nextPassphrase: string) => Promise<{ rotatedAt: number; sha?: string }>
+  onRotatePassphrase?: (
+    nextPassphrase: string,
+    persistCredentials?: (next: SyncCredentials) => Promise<boolean>,
+  ) => Promise<{ rotatedAt: number; sha?: string; credentialsSaved?: boolean }>
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
@@ -158,16 +161,24 @@ export function CloudSyncSettingsCard({
 
     setRotating(true)
     try {
+      let saved: boolean
       if (onRotatePassphrase) {
-        await onRotatePassphrase(next)
+        const res = await onRotatePassphrase(next, onUpdateCredentials)
+        saved =
+          res.credentialsSaved !== undefined
+            ? res.credentialsSaved
+            : await onUpdateCredentials({
+                ...syncCredentials,
+                syncPassphrase: next,
+              })
       } else {
         const { rotateSyncPassphrase } = await import('../../lib/githubSync')
         await rotateSyncPassphrase(settings, syncCredentials, next)
+        saved = await onUpdateCredentials({
+          ...syncCredentials,
+          syncPassphrase: next,
+        })
       }
-      const saved = await onUpdateCredentials({
-        ...syncCredentials,
-        syncPassphrase: next,
-      })
       if (!saved) {
         setCredForm((prev) => ({ ...prev, syncPassphrase: next }))
         markCredDirty(true)

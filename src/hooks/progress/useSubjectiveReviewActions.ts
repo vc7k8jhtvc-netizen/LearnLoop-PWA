@@ -5,7 +5,7 @@ import { compareStrings } from '../../lib/merge/fingerprint'
 import { MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import { sanitizeRubricScores } from '../../lib/progressSanitize'
 import { recomputeSettledRunTotals } from '../../lib/runBuilder'
-import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from '../../lib/scoring'
+import { getQuestionMaxScore, isSubjectiveSettledItem, roundToHalf, scoreSubjectiveQuestion } from '../../lib/scoring'
 import type { DraftItem, MistakeReason, RubricHitState } from '../../types'
 import {
   type SubjectiveGradeUpdate,
@@ -68,7 +68,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           const existing = getOwnRecord(prev.settledRuns, runId)
           if (!existing) return prev
           const targetItem = existing.items.find((it) => it.questionId === questionId)
-          if (!targetItem) return prev
+          if (!targetItem || !isSubjectiveSettledItem(targetItem)) return prev
           const pack = packsRef.current[existing.subjectCode]
           const question = pack?.questions.find((q) => q.id === questionId)
           const maxScore = question ? getQuestionMaxScore(question) : targetItem.maxScore
@@ -219,7 +219,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
 
             const nextItems = existing.items.map((it) => {
               const parsed = byQid.get(it.questionId)
-              if (!parsed) return it
+              if (!parsed || !isSubjectiveSettledItem(it)) return it
               if (restrictToPending && !pendingSubjectiveIds.has(it.questionId)) {
                 ignoredOutOfScopeCount += 1
                 return it
@@ -330,6 +330,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             const parsed = byQid.get(qid)
             if (!parsed) continue
             const question = qById.get(qid)
+            if (question && question.type !== 'short_answer') continue
             const oldDraft = nextDrafts[qid] ?? {
               selected: [],
               excluded: [],

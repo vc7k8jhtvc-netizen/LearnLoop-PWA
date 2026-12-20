@@ -1,4 +1,11 @@
+import { h } from 'preact'
+import { useRef } from 'preact/hooks'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { ExplanationText } from '../components/ExplanationText'
+import { QuestionOptionList } from '../components/practice/QuestionOptionList'
+import { useExitTransition } from '../hooks/useExitTransition'
+import { useFocusTrap } from '../hooks/useFocusTrap'
 import { usePracticeSessionActions } from '../hooks/progress/usePracticeSessionActions'
 import { copyTextToClipboard } from '../lib/clipboard'
 import { GITHUB_API_BASE, fetchWithTimeout } from '../lib/githubSync/transport'
@@ -12,7 +19,14 @@ import {
   saveSettingsWithCredentials,
 } from '../lib/storage'
 import type { LocalSettings, SettledRun, SubjectPack } from '../types'
-import { type MiniDomHandle, installMiniDom, renderHook } from './helpers/miniDom'
+import {
+  type MiniDomHandle,
+  MiniEvent,
+  flushMicrotasks,
+  installMiniDom,
+  renderComponent,
+  renderHook,
+} from './helpers/miniDom'
 
 describe('copyTextToClipboard', () => {
   afterEach(() => {
@@ -401,5 +415,148 @@ describe('usePracticeSessionActions handleRetestWrongFromRun', () => {
     } finally {
       missing.unmount()
     }
+  })
+})
+
+describe('UI and accessibility audit hardening (H8, H9, M14, M16, L2)', () => {
+  let dom: MiniDomHandle
+
+  beforeEach(() => {
+    dom = installMiniDom()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    dom.teardown()
+  })
+
+  it('blocks close when canClose is false and resets closing state after exit timer (H8)', async () => {
+    vi.useFakeTimers()
+    const onExited = vi.fn()
+    const hook = renderHook(
+      ({ open, canClose }: { open: boolean; canClose: boolean }) => useExitTransition(onExited, 120, open, canClose),
+      { open: true, canClose: false },
+      dom,
+    )
+    hook.result.current.requestClose()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(hook.result.current.closing).toBe(false)
+    expect(onExited).not.toHaveBeenCalled()
+
+    hook.rerender({ open: true, canClose: true })
+    hook.result.current.requestClose()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(hook.result.current.closing).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(120)
+    expect(onExited).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.closing).toBe(false)
+    hook.unmount()
+  })
+
+  it('manages stacked portal inert state so only the topmost portal stays interactive (H9)', async () => {
+    const appRoot = dom.document.createElement('div')
+    appRoot.setAttribute('id', 'app')
+    dom.document.body.appendChild(appRoot)
+
+    const portal1 = dom.document.createElement('div')
+    const portal2 = dom.document.createElement('div')
+    dom.document.body.appendChild(portal1)
+    dom.document.body.appendChild(portal2)
+
+    function TrapBox({ label }: { label: string }) {
+      const ref = useRef<HTMLDivElement | null>(null)
+      useFocusTrap({ active: true, containerRef: ref, onEscape: () => {} })
+      return h('div', { ref, className: 'trapBox' }, h('button', { type: 'button' }, label))
+    }
+
+    renderComponent(h(TrapBox, { label: 'first' }), portal1)
+    await flushMicrotasks()
+    expect(appRoot.hasAttribute('inert')).toBe(true)
+    expect(portal1.hasAttribute('inert')).toBe(false)
+
+    renderComponent(h(TrapBox, { label: 'second' }), portal2)
+    await flushMicrotasks()
+    expect(appRoot.hasAttribute('inert')).toBe(true)
+    expect(portal1.hasAttribute('inert')).toBe(true)
+    expect(portal1.getAttribute('aria-hidden')).toBe('true')
+    expect(portal2.hasAttribute('inert')).toBe(false)
+
+    renderComponent(null, portal2)
+    await flushMicrotasks()
+    expect(appRoot.hasAttribute('inert')).toBe(true)
+    expect(portal1.hasAttribute('inert')).toBe(false)
+
+    renderComponent(null, portal1)
+    await flushMicrotasks()
+    expect(appRoot.hasAttribute('inert')).toBe(false)
+  })
+
+  it('hides backup/reset steps in ErrorBoundary for chunk load failures (M14)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    function ThrowChunk(): never {
+      throw new Error('Failed to fetch dynamically imported module: ./assets/practice.js')
+    }
+    renderComponent(h(ErrorBoundary, { children: h(ThrowChunk, {}) }), dom.container)
+    await flushMicrotasks()
+    expect(dom.container.textContent).toContain('刷新页面恢复')
+    expect(dom.container.querySelector('.errorBoundarySteps')).toBeNull()
+  })
+
+  it('renders non-interactive failure placeholder inside option button and switches sibling zoom button to retry (M16)', async () => {
+    renderComponent(
+      h(QuestionOptionList, {
+        questionId: 101,
+        questionType: 'single_choice',
+        displayedOptions: [
+          {
+            originalId: 'A',
+            displayLetter: 'A',
+            option: { id: 'A', text: '带图选项', imagePath: './data/images/fire_technical/opt_a.webp' },
+          },
+        ],
+        selected: [],
+        excluded: [],
+        isRevealed: false,
+        shuffleOptions: false,
+        effectiveCorrectOptionIds: ['A'],
+        resetTapToken: 0,
+        onToggleOption: () => undefined,
+        onToggleExclude: () => {},
+        onCancelAutoAdvance: () => {},
+        onLightboxOpenChange: () => {},
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+    const img = dom.container.querySelector('img')
+    expect(img).not.toBeNull()
+    img!.dispatchEvent(new MiniEvent('error'))
+    await flushMicrotasks()
+
+    const optBtn = dom.container.querySelector('button.optBtn')
+    expect(optBtn).not.toBeNull()
+    expect(optBtn!.querySelector('button')).toBeNull()
+    expect(optBtn!.querySelector('.optImageFailed')).not.toBeNull()
+    expect(dom.container.querySelector('button.optZoomBtn')?.textContent).toContain('重试')
+  })
+
+  it('derives fallback aria-label for structured table blocks without caption or surrounding text (L2)', async () => {
+    renderComponent(
+      h(ExplanationText, {
+        text: '',
+        structuredTable: {
+          rows: [
+            { isHeader: true, cells: [{ text: '耐火等级' }, { text: '燃烧性能' }] },
+            { cells: [{ text: '一级' }, { text: '不燃性' }] },
+          ],
+        },
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+    const region = dom.container.querySelector('[role="region"]')
+    expect(region?.getAttribute('aria-label')).toContain('耐火等级')
   })
 })

@@ -14,12 +14,103 @@ export interface HandbookExportResult {
   subjectCount: number
 }
 
+function decodeHtmlEntitiesOnce(input: string): string {
+  return input
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16)
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&#(\d+);?/g, (_, dec) => {
+      const code = Number.parseInt(dec, 10)
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&colon;/gi, ':')
+    .replace(/&tab;/gi, '\t')
+    .replace(/&newline;/gi, '\n')
+}
+
+function isSafeExportLinkTarget(rawTarget: string): boolean {
+  let target = rawTarget.trim()
+  if (target.startsWith('<')) {
+    const closeIdx = target.indexOf('>')
+    target = closeIdx > 0 ? target.slice(1, closeIdx).trim() : target.slice(1).trim()
+  } else {
+    const wsIdx = target.search(/\s/)
+    if (wsIdx >= 0) target = target.slice(0, wsIdx)
+  }
+  const normalized = decodeHtmlEntitiesOnce(target)
+    .replace(/\\([()\\])/g, '$1')
+    .replace(/[\u0000-\u0020\u007f]+/g, '')
+    .trim()
+  if (!normalized || normalized.startsWith('#')) return true
+  return /^(?:https?:\/\/|mailto:)/i.test(normalized)
+}
+
+function sanitizeInlineLinks(input: string): string {
+  let out = ''
+  let i = 0
+  while (i < input.length) {
+    if (input[i] === '\\' && i + 1 < input.length) {
+      out += input.slice(i, i + 2)
+      i += 2
+      continue
+    }
+    if (input[i] === '[') {
+      let depth = 0
+      let labelEnd = -1
+      for (let j = i; j < input.length; j += 1) {
+        if (input[j] === '\\') {
+          j += 1
+          continue
+        }
+        if (input[j] === '[') depth += 1
+        else if (input[j] === ']') {
+          depth -= 1
+          if (depth === 0) {
+            labelEnd = j
+            break
+          }
+        }
+      }
+      if (labelEnd >= 0 && input[labelEnd + 1] === '(') {
+        let parenDepth = 0
+        let targetEnd = -1
+        for (let j = labelEnd + 2; j < input.length; j += 1) {
+          if (input[j] === '\\') {
+            j += 1
+            continue
+          }
+          if (input[j] === '(') parenDepth += 1
+          else if (input[j] === ')') {
+            if (parenDepth === 0) {
+              targetEnd = j
+              break
+            }
+            parenDepth -= 1
+          }
+        }
+        if (targetEnd >= 0) {
+          const label = input.slice(i + 1, labelEnd)
+          const rawTarget = input.slice(labelEnd + 2, targetEnd)
+          out += isSafeExportLinkTarget(rawTarget) ? input.slice(i, targetEnd + 1) : `[${label}](#blocked-link)`
+          i = targetEnd + 1
+          continue
+        }
+      }
+    }
+    out += input[i]
+    i += 1
+  }
+  return out
+}
+
 function sanitizeUserMarkdown(raw: string): string {
-  return raw
+  const escaped = raw
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/!\[([^\]]*)\]\(([^)\s]*)\)/g, '\\![$1]($2)')
-    .replace(/\[([^\]]+)\]\(\s*(?:javascript|data|vbscript):[^)]*\)/gi, '[$1](#blocked-link)')
+    .replace(/!\[/g, '\\![')
+    .replace(/^([ \t]{0,3})(\[[^\]]+\]:)/gm, '$1\\$2')
+  return sanitizeInlineLinks(escaped)
 }
 
 function formatKpHeading(kp: KnowledgePoint | null): string {

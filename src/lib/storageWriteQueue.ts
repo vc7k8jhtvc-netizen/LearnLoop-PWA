@@ -70,12 +70,17 @@ interface PendingCustomWrite {
   reject: (err: unknown) => void
 }
 
-const pendingWrites = new Map<string, PendingWrite[]>()
-const pendingCustomWrites: PendingCustomWrite[] = []
+type QueuedOp = { kind: 'write'; key: string; batch: PendingWrite[] } | { kind: 'custom'; item: PendingCustomWrite }
+
+const queuedOps: QueuedOp[] = []
 let writeLoopRunning = false
 let progressWriteInFlight = false
 let activeResetPromise: Promise<void> | null = null
 let lastKnownMirror: { raw: string; envelope: ReturnType<typeof unwrapEnvelope<unknown>> } | null = null
+
+function hasQueuedWriteForKey(key: string): boolean {
+  return queuedOps.some((op) => op.kind === 'write' && op.key === key)
+}
 
 export function bumpRevision(key: string): number {
   const next = (revisionsByKey.get(key) ?? 0) + 1
@@ -101,7 +106,7 @@ export function getAppliedProgressState(): { revision: number; hasApplied: boole
 
 /** Returns true when a progress write is queued or currently flushing to IndexedDB/localStorage. */
 export function hasPendingProgressWrite(): boolean {
-  return progressWriteInFlight || pendingWrites.has(PROGRESS_KEY)
+  return progressWriteInFlight || hasQueuedWriteForKey(PROGRESS_KEY)
 }
 
 export function getProgressResetGeneration(): string | undefined {
@@ -131,11 +136,13 @@ export function cancelPendingProgressWrites(): void {
   hasAppliedProgressRevision = false
   progressWriteInFlight = false
   lastKnownMirror = null
-  const queuedProgress = pendingWrites.get(PROGRESS_KEY)
-  if (queuedProgress) {
-    pendingWrites.delete(PROGRESS_KEY)
-    const cancelErr = new Error('本地进度已重置，已取消待写入任务')
-    for (const item of queuedProgress) item.reject(cancelErr)
+  const cancelErr = new Error('本地进度已重置，已取消待写入任务')
+  for (let i = queuedOps.length - 1; i >= 0; i -= 1) {
+    const op = queuedOps[i]
+    if (op.kind === 'write' && op.key === PROGRESS_KEY) {
+      queuedOps.splice(i, 1)
+      for (const item of op.batch) item.reject(cancelErr)
+    }
   }
 }
 
@@ -294,7 +301,7 @@ async function flushWriteQueue(): Promise<void> {
   if (writeLoopRunning) return
   writeLoopRunning = true
   const loopPromise = (async () => {
-    while (pendingWrites.size > 0 || pendingCustomWrites.length > 0) {
+    while (queuedOps.length > 0) {
       // A reset can start after an earlier batch completes. Reconcile before every
       // progress-bearing batch so queued writes never race the reset transaction.
       while (activeResetPromise) {
@@ -306,237 +313,236 @@ async function flushWriteQueue(): Promise<void> {
         }
         if (activeResetPromise === resetPromise) break
       }
-      const entries = Array.from(pendingWrites.entries())
-      pendingWrites.clear()
-      if (entries.some(([k, b]) => k === PROGRESS_KEY && b[b.length - 1]?.value !== DELETE_SENTINEL)) {
+      const nextOp = queuedOps.shift()
+      if (!nextOp) continue
+      if (nextOp.kind === 'custom') {
+        try {
+          nextOp.item.resolve(await nextOp.item.run())
+        } catch (err) {
+          nextOp.item.reject(err)
+        }
+        continue
+      }
+      const { key, batch } = nextOp
+      if (key === PROGRESS_KEY && batch[batch.length - 1]?.value !== DELETE_SENTINEL) {
         progressWriteInFlight = true
       }
-      for (const [key, batch] of entries) {
-        const latest = batch[batch.length - 1]
-        const isDelete = latest.value === DELETE_SENTINEL
-        if (key === PROGRESS_KEY && !isDelete && latest.epoch !== progressResetEpoch) {
-          progressWriteInFlight = false
-          const err = new Error('本地进度已重置，已取消旧的待写入任务')
-          for (const item of batch) item.reject(err)
-          continue
+      const latest = batch[batch.length - 1]
+      const isDelete = latest.value === DELETE_SENTINEL
+      if (key === PROGRESS_KEY && !isDelete && latest.epoch !== progressResetEpoch) {
+        progressWriteInFlight = false
+        const err = new Error('本地进度已重置，已取消旧的待写入任务')
+        for (const item of batch) item.reject(err)
+        continue
+      }
+      let revision = isDelete && key === PROGRESS_KEY ? 0 : bumpRevision(key)
+      let effectiveValue = latest.value
+      let effectiveSavedAt = Date.now()
+      let mergedExternal = false
+      let mergedMirrorRaw: string | null = null
+      let mergedMirrorRevision: number | undefined
+      let mergedMirrorWriteId: string | undefined
+      const baseAppliedRev = appliedProgressRevision
+      const hasApplied = hasAppliedProgressRevision
+
+      let idbSaved = false
+      let localSaved = false
+      let attemptedLocalMirrorWrite = false
+      let idbError: unknown = null
+
+      try {
+        if (isDelete) {
+          await idbDeleteRaw(key)
+        } else if (key === PROGRESS_KEY) {
+          const merged = await idbPutProgressMerged(
+            latest.value as SyncableProgress,
+            baseAppliedRev,
+            hasApplied,
+            revision,
+            latest.generation,
+          )
+          effectiveValue = merged.data
+          revision = merged.revision
+          effectiveSavedAt = merged.savedAt
+          mergedExternal = merged.mergedExternal
+          mergedMirrorRaw = merged.mirrorRaw
+          mergedMirrorRevision = merged.mirrorRevision
+          mergedMirrorWriteId = merged.mirrorWriteId
+          observeRevision(PROGRESS_KEY, revision)
+        } else {
+          const envelope: StorageEnvelope<unknown> = {
+            __v: 1,
+            revision,
+            savedAt: effectiveSavedAt,
+            data: latest.value,
+          }
+          await idbPutRaw(key, envelope)
         }
-        let revision = isDelete && key === PROGRESS_KEY ? 0 : bumpRevision(key)
-        let effectiveValue = latest.value
-        let effectiveSavedAt = Date.now()
-        let mergedExternal = false
-        let mergedMirrorRaw: string | null = null
-        let mergedMirrorRevision: number | undefined
-        let mergedMirrorWriteId: string | undefined
-        const baseAppliedRev = appliedProgressRevision
-        const hasApplied = hasAppliedProgressRevision
+        idbSaved = true
+      } catch (err) {
+        idbError = err
+      }
 
-        let idbSaved = false
-        let localSaved = false
-        let attemptedLocalMirrorWrite = false
-        let idbError: unknown = null
+      // Re-check reset epoch after awaiting IDB so an in-flight write cannot resurrect cleared progress
+      if (
+        key === PROGRESS_KEY &&
+        !isDelete &&
+        (latest.epoch !== progressResetEpoch ||
+          idbError instanceof ProgressResetError ||
+          newestResetGeneration(latest.generation, readLocalResetGeneration()) !== latest.generation)
+      ) {
+        progressWriteInFlight = false
+        const err = new ProgressResetError()
+        for (const item of batch) item.reject(err)
+        continue
+      }
 
-        try {
-          if (isDelete) {
-            await idbDeleteRaw(key)
-          } else if (key === PROGRESS_KEY) {
-            const merged = await idbPutProgressMerged(
-              latest.value as SyncableProgress,
-              baseAppliedRev,
-              hasApplied,
-              revision,
-              latest.generation,
-            )
-            effectiveValue = merged.data
-            revision = merged.revision
-            effectiveSavedAt = merged.savedAt
-            mergedExternal = merged.mergedExternal
-            mergedMirrorRaw = merged.mirrorRaw
-            mergedMirrorRevision = merged.mirrorRevision
-            mergedMirrorWriteId = merged.mirrorWriteId
-            observeRevision(PROGRESS_KEY, revision)
-          } else {
+      const idbUnavailable = isIdbUnavailableError(idbError)
+
+      if (key === PROGRESS_KEY) {
+        if (isDelete) {
+          localSaved = removeLocalStorageItem(PROGRESS_LOCAL_KEY)
+          lastKnownMirror = null
+        } else {
+          if (!idbSaved) {
+            const existingLocal = parseEnvelopeFromString(readLocalStorageString(PROGRESS_LOCAL_KEY))
+            if (
+              existingLocal &&
+              getResetGeneration(existingLocal.resetGeneration) === latest.generation &&
+              (existingLocal.mirrorWriteId || !hasApplied || existingLocal.revision > baseAppliedRev)
+            ) {
+              const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
+              if (existingLocalProgress) {
+                effectiveValue = mergeProgress(existingLocalProgress, effectiveValue as SyncableProgress)
+                mergedExternal = true
+              }
+              revision = Math.max(existingLocal.revision + 1, revision)
+              observeRevision(PROGRESS_KEY, revision)
+            }
+          }
+          let shouldWriteLocalMirror = !idbSaved
+          if (idbSaved && !hasQueuedWriteForKey(PROGRESS_KEY)) {
+            const currentMirrorRaw = readLocalStorageString(PROGRESS_LOCAL_KEY)
+            if (currentMirrorRaw === mergedMirrorRaw) {
+              shouldWriteLocalMirror = mergedMirrorRevision === undefined || mergedMirrorRevision < revision
+            } else {
+              const rawExistingLocal = parseEnvelopeFromString(currentMirrorRaw)
+              const existingLocal =
+                rawExistingLocal && getResetGeneration(rawExistingLocal.resetGeneration) === latest.generation
+                  ? rawExistingLocal
+                  : null
+              shouldWriteLocalMirror =
+                !existingLocal ||
+                (existingLocal.revision < revision && existingLocal.mirrorWriteId === mergedMirrorWriteId)
+            }
+          }
+          if (shouldWriteLocalMirror) {
+            attemptedLocalMirrorWrite = true
             const envelope: StorageEnvelope<unknown> = {
               __v: 1,
               revision,
               savedAt: effectiveSavedAt,
-              data: latest.value,
+              data: effectiveValue,
+              ...(latest.generation ? { resetGeneration: latest.generation } : {}),
+              ...(!idbSaved ? { mirrorWriteId: `${TAB_INSTANCE_ID}:${revision}` } : {}),
             }
-            await idbPutRaw(key, envelope)
+            const serialized = JSON.stringify(envelope)
+            localSaved = writeLocalStorageString(PROGRESS_LOCAL_KEY, serialized)
+            if (localSaved) {
+              try {
+                lastKnownMirror = { raw: serialized, envelope: unwrapEnvelope<unknown>(JSON.parse(serialized)) }
+              } catch {
+                lastKnownMirror = null
+              }
+            }
           }
-          idbSaved = true
-        } catch (err) {
-          idbError = err
-        }
-
-        // Re-check reset epoch after awaiting IDB so an in-flight write cannot resurrect cleared progress
-        if (
-          key === PROGRESS_KEY &&
-          !isDelete &&
-          (latest.epoch !== progressResetEpoch ||
-            idbError instanceof ProgressResetError ||
-            newestResetGeneration(latest.generation, readLocalResetGeneration()) !== latest.generation)
-        ) {
-          progressWriteInFlight = false
-          const err = new ProgressResetError()
-          for (const item of batch) item.reject(err)
-          continue
-        }
-
-        const idbUnavailable = isIdbUnavailableError(idbError)
-
-        if (key === PROGRESS_KEY) {
-          if (isDelete) {
-            localSaved = removeLocalStorageItem(PROGRESS_LOCAL_KEY)
+          // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
+          if (idbSaved && attemptedLocalMirrorWrite && !localSaved) {
+            removeLocalStorageItem(PROGRESS_LOCAL_KEY)
             lastKnownMirror = null
-          } else {
-            if (!idbSaved) {
-              const existingLocal = parseEnvelopeFromString(readLocalStorageString(PROGRESS_LOCAL_KEY))
-              if (
-                existingLocal &&
-                getResetGeneration(existingLocal.resetGeneration) === latest.generation &&
-                (existingLocal.mirrorWriteId || !hasApplied || existingLocal.revision > baseAppliedRev)
-              ) {
-                const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
-                if (existingLocalProgress) {
-                  effectiveValue = mergeProgress(existingLocalProgress, effectiveValue as SyncableProgress)
-                  mergedExternal = true
-                }
-                revision = Math.max(existingLocal.revision + 1, revision)
-                observeRevision(PROGRESS_KEY, revision)
-              }
-            }
-            let shouldWriteLocalMirror = !idbSaved
-            if (idbSaved && !pendingWrites.has(PROGRESS_KEY)) {
-              const currentMirrorRaw = readLocalStorageString(PROGRESS_LOCAL_KEY)
-              if (currentMirrorRaw === mergedMirrorRaw) {
-                shouldWriteLocalMirror = mergedMirrorRevision === undefined || mergedMirrorRevision < revision
-              } else {
-                const rawExistingLocal = parseEnvelopeFromString(currentMirrorRaw)
-                const existingLocal =
-                  rawExistingLocal && getResetGeneration(rawExistingLocal.resetGeneration) === latest.generation
-                    ? rawExistingLocal
-                    : null
-                shouldWriteLocalMirror =
-                  !existingLocal ||
-                  (existingLocal.revision < revision && existingLocal.mirrorWriteId === mergedMirrorWriteId)
-              }
-            }
-            if (shouldWriteLocalMirror) {
-              attemptedLocalMirrorWrite = true
-              const envelope: StorageEnvelope<unknown> = {
-                __v: 1,
-                revision,
-                savedAt: effectiveSavedAt,
-                data: effectiveValue,
-                ...(latest.generation ? { resetGeneration: latest.generation } : {}),
-                ...(!idbSaved ? { mirrorWriteId: `${TAB_INSTANCE_ID}:${revision}` } : {}),
-              }
-              const serialized = JSON.stringify(envelope)
-              localSaved = writeLocalStorageString(PROGRESS_LOCAL_KEY, serialized)
-              if (localSaved) {
-                try {
-                  lastKnownMirror = { raw: serialized, envelope: unwrapEnvelope<unknown>(JSON.parse(serialized)) }
-                } catch {
-                  lastKnownMirror = null
-                }
-              }
-            }
-            // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
-            if (idbSaved && attemptedLocalMirrorWrite && !localSaved) {
-              removeLocalStorageItem(PROGRESS_LOCAL_KEY)
-              lastKnownMirror = null
-            }
-          }
-        } else if (key === SETTINGS_KEY && !isDelete) {
-          // Strict allowlist: sanitizeSettingsForStorage strips any token/passphrase before writing prefs
-          const settings = sanitizeSettingsForStorage(latest.value)
-          persistThemePreference(normalizeThemeMode(settings.theme))
-          const envelope: StorageEnvelope<LocalSettings> = {
-            __v: 1,
-            revision,
-            savedAt: Date.now(),
-            data: settings,
-          }
-          localSaved = writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, envelope)
-        } else if (key === PENDING_CLOUD_CLEAR_KEY) {
-          if (isDelete) {
-            localSaved = removeLocalStorageItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
-          } else {
-            const intent = sanitizePendingCloudClear(latest.value)
-            if (intent) {
-              const envelope: StorageEnvelope<PendingCloudClear> = {
-                __v: 1,
-                revision,
-                savedAt: effectiveSavedAt,
-                data: intent,
-              }
-              localSaved = writeLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY, envelope)
-            }
           }
         }
-        // SYNC_CREDS_KEY is strictly IndexedDB-only and NEVER written to localStorage
-
-        const succeeded =
-          key === PROGRESS_KEY
-            ? isDelete
-              ? true
-              : idbSaved || localSaved
-            : key === SETTINGS_KEY
-              ? idbSaved || localSaved
-              : key === PENDING_CLOUD_CLEAR_KEY
-                ? isDelete
-                  ? (idbSaved || idbUnavailable) && localSaved
-                  : idbSaved || localSaved
-                : key === SYNC_CREDS_KEY
-                  ? isDelete
-                    ? idbSaved || idbUnavailable
-                    : idbSaved
-                  : idbSaved
-
-        if (!succeeded) {
-          const detail =
-            idbError instanceof Error && idbError.message !== 'IndexedDB unavailable' ? `：${idbError.message}` : ''
-          const err = new Error(
-            key === SYNC_CREDS_KEY
-              ? `当前浏览器环境不支持或禁止访问 IndexedDB，无法在本机持久化同步密钥${detail}`
-              : `无法将学习数据保存到本地浏览器存储，请检查浏览器存储空间与权限${detail}`,
-          )
-          for (const item of batch) item.reject(err)
+      } else if (key === SETTINGS_KEY && !isDelete) {
+        // Strict allowlist: sanitizeSettingsForStorage strips any token/passphrase before writing prefs
+        const settings = sanitizeSettingsForStorage(latest.value)
+        persistThemePreference(normalizeThemeMode(settings.theme))
+        const envelope: StorageEnvelope<LocalSettings> = {
+          __v: 1,
+          revision,
+          savedAt: Date.now(),
+          data: settings,
+        }
+        localSaved = writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, envelope)
+      } else if (key === PENDING_CLOUD_CLEAR_KEY) {
+        if (isDelete) {
+          localSaved = removeLocalStorageItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
         } else {
-          if (key === PROGRESS_KEY) {
-            if (isDelete) {
-              broadcastProgressReset(progressGeneration)
-            } else {
-              if (idbSaved && !mergedExternal) {
-                appliedProgressRevision = revision
-                hasAppliedProgressRevision = true
-              }
-              broadcastProgressUpdated(revision)
+          const intent = sanitizePendingCloudClear(latest.value)
+          if (intent) {
+            const envelope: StorageEnvelope<PendingCloudClear> = {
+              __v: 1,
+              revision,
+              savedAt: effectiveSavedAt,
+              data: intent,
             }
+            localSaved = writeLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY, envelope)
           }
-          const result: SaveProgressResult =
-            key === PROGRESS_KEY && !isDelete
-              ? {
-                  idbSaved,
-                  localSaved,
-                  revision,
-                  data: effectiveValue as SyncableProgress,
-                  mergedExternal,
-                }
-              : { idbSaved, localSaved, revision }
-          for (const item of batch) item.resolve(result)
-        }
-        if (key === PROGRESS_KEY) {
-          progressWriteInFlight = false
         }
       }
-      while (pendingWrites.size === 0 && pendingCustomWrites.length > 0) {
-        const custom = pendingCustomWrites.shift()!
-        try {
-          custom.resolve(await custom.run())
-        } catch (err) {
-          custom.reject(err)
+      // SYNC_CREDS_KEY is strictly IndexedDB-only and NEVER written to localStorage
+
+      const succeeded =
+        key === PROGRESS_KEY
+          ? isDelete
+            ? true
+            : idbSaved || localSaved
+          : key === SETTINGS_KEY
+            ? idbSaved || localSaved
+            : key === PENDING_CLOUD_CLEAR_KEY
+              ? isDelete
+                ? (idbSaved || idbUnavailable) && localSaved
+                : idbSaved || localSaved
+              : key === SYNC_CREDS_KEY
+                ? isDelete
+                  ? idbSaved || idbUnavailable
+                  : idbSaved
+                : idbSaved
+
+      if (!succeeded) {
+        const detail =
+          idbError instanceof Error && idbError.message !== 'IndexedDB unavailable' ? `：${idbError.message}` : ''
+        const err = new Error(
+          key === SYNC_CREDS_KEY
+            ? `当前浏览器环境不支持或禁止访问 IndexedDB，无法在本机持久化同步密钥${detail}`
+            : `无法将学习数据保存到本地浏览器存储，请检查浏览器存储空间与权限${detail}`,
+        )
+        for (const item of batch) item.reject(err)
+      } else {
+        if (key === PROGRESS_KEY) {
+          if (isDelete) {
+            broadcastProgressReset(progressGeneration)
+          } else {
+            if (idbSaved && !mergedExternal) {
+              appliedProgressRevision = revision
+              hasAppliedProgressRevision = true
+            }
+            broadcastProgressUpdated(revision)
+          }
         }
+        const result: SaveProgressResult =
+          key === PROGRESS_KEY && !isDelete
+            ? {
+                idbSaved,
+                localSaved,
+                revision,
+                data: effectiveValue as SyncableProgress,
+                mergedExternal,
+              }
+            : { idbSaved, localSaved, revision }
+        for (const item of batch) item.resolve(result)
+      }
+      if (key === PROGRESS_KEY) {
+        progressWriteInFlight = false
       }
     }
   })()
@@ -545,7 +551,7 @@ async function flushWriteQueue(): Promise<void> {
   } finally {
     writeLoopRunning = false
     progressWriteInFlight = false
-    if (pendingWrites.size > 0 || pendingCustomWrites.length > 0) {
+    if (queuedOps.length > 0) {
       void flushWriteQueue()
     }
   }
@@ -553,20 +559,40 @@ async function flushWriteQueue(): Promise<void> {
 
 export function enqueueWrite(key: string, value: unknown): Promise<SaveProgressResult> {
   const epoch = progressResetEpoch
+  const entry: PendingWrite = {
+    value,
+    epoch,
+    generation: progressGeneration,
+    resolve: () => {},
+    reject: () => {},
+  }
   return new Promise<SaveProgressResult>((resolve, reject) => {
-    const queue = pendingWrites.get(key) ?? []
-    queue.push({ value, epoch, generation: progressGeneration, resolve, reject })
-    pendingWrites.set(key, queue)
+    entry.resolve = resolve
+    entry.reject = reject
+    // Coalesce only into a matching write after the last custom barrier
+    for (let i = queuedOps.length - 1; i >= 0; i -= 1) {
+      const op = queuedOps[i]
+      if (op.kind === 'custom') break
+      if (op.key === key) {
+        op.batch.push(entry)
+        void flushWriteQueue()
+        return
+      }
+    }
+    queuedOps.push({ kind: 'write', key, batch: [entry] })
     void flushWriteQueue()
   })
 }
 
 export function enqueueSerializedWrite<T>(run: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    pendingCustomWrites.push({
-      run,
-      resolve: (value) => resolve(value as T),
-      reject,
+    queuedOps.push({
+      kind: 'custom',
+      item: {
+        run,
+        resolve: (value) => resolve(value as T),
+        reject,
+      },
     })
     void flushWriteQueue()
   })
@@ -578,8 +604,7 @@ export function resetWriteQueueStateForTests(): void {
   hasAppliedProgressRevision = false
   progressResetEpoch = 0
   progressGeneration = undefined
-  pendingWrites.clear()
-  pendingCustomWrites.length = 0
+  queuedOps.length = 0
   writeLoopRunning = false
   progressWriteInFlight = false
   activeResetPromise = null

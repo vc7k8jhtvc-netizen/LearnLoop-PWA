@@ -84,14 +84,24 @@ export function usePracticeTimer({
     }
   }, [runId, isSettled])
 
+  const readLiveElapsedMs = useCallback((): number => {
+    if (activeStartRef.current === null) return baseElapsedRef.current
+    const now = monotonicNow()
+    if (now - lastTickAtRef.current > MAX_TICK_DELTA_MS) {
+      // A suspend/clock jump between ticks must not be charged as study time.
+      baseElapsedRef.current += Math.max(0, lastTickAtRef.current - activeStartRef.current)
+      activeStartRef.current = now
+      lastTickAtRef.current = now
+      return baseElapsedRef.current
+    }
+    return baseElapsedRef.current + Math.max(0, now - activeStartRef.current)
+  }, [])
+
   // Sync upward if a remote merge advances stored elapsedMs
   useEffect(() => {
     if (isSettled) return
     const now = monotonicNow()
-    const current =
-      activeStartRef.current !== null
-        ? baseElapsedRef.current + Math.min(MAX_TICK_DELTA_MS, Math.max(0, now - activeStartRef.current))
-        : baseElapsedRef.current
+    const current = readLiveElapsedMs()
     if (initialElapsedMs > current + 2000) {
       baseElapsedRef.current = initialElapsedMs
       lastPersistedValueRef.current = Math.max(lastPersistedValueRef.current, initialElapsedMs)
@@ -108,20 +118,7 @@ export function usePracticeTimer({
       }
       setElapsedMs(initialElapsedMs)
     }
-  }, [initialElapsedMs, isSettled, hasLimit, limitMs])
-
-  const readLiveElapsedMs = useCallback((): number => {
-    if (activeStartRef.current === null) return baseElapsedRef.current
-    const now = monotonicNow()
-    if (now - lastTickAtRef.current > MAX_TICK_DELTA_MS) {
-      // A suspend/clock jump between ticks must not be charged as study time.
-      baseElapsedRef.current += Math.max(0, lastTickAtRef.current - activeStartRef.current)
-      activeStartRef.current = now
-      lastTickAtRef.current = now
-      return baseElapsedRef.current
-    }
-    return baseElapsedRef.current + Math.max(0, now - activeStartRef.current)
-  }, [])
+  }, [initialElapsedMs, isSettled, hasLimit, limitMs, readLiveElapsedMs])
 
   useEffect(() => {
     const latest = readLiveElapsedMs()

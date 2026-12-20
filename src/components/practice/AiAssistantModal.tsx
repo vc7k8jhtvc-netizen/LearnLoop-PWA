@@ -1,6 +1,7 @@
+import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS } from '../../lib/aiBudget'
+import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS, clipAiText } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import { AiRequestError, getAiAssistantMaxTokens, requestAiChat, type AiCitation } from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
@@ -65,6 +66,7 @@ export function AiAssistantModal({
   const seqRef = useRef(0)
   const messageIdRef = useRef(0)
   const initialPromptRef = useRef<Partial<Record<AiAssistantMode, string>>>({})
+  const openModeReadyRef = useRef(false)
 
   useFocusTrap({
     active: open,
@@ -76,7 +78,13 @@ export function AiAssistantModal({
 
   useEffect(() => {
     if (open) {
-      setMode(initialMode)
+      if (!openModeReadyRef.current) {
+        if (mode !== initialMode) {
+          setMode(initialMode)
+          return
+        }
+        openModeReadyRef.current = true
+      }
       let cancelled = false
       void loadAiConfig().then((config) => {
         if (cancelled) return
@@ -86,13 +94,14 @@ export function AiAssistantModal({
         cancelled = true
       }
     }
+    openModeReadyRef.current = false
     seqRef.current += 1
     abortRef.current?.abort()
     abortRef.current = null
     setLoadingMode(null)
     setLoadingStage(null)
     setPendingFollowUp(null)
-  }, [open, initialMode])
+  }, [open, initialMode, mode])
 
   useEffect(() => {
     return () => {
@@ -105,7 +114,14 @@ export function AiAssistantModal({
   useEffect(() => {
     if (!open) return
     const el = bodyRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (!el) return
+    const hasFollowUps = (threads[mode]?.length ?? 0) > 0
+    const isFollowUpActive = (loadingMode === mode && loadingStage === 'follow-up') || pendingFollowUp?.mode === mode
+    if (hasFollowUps || isFollowUpActive) {
+      el.scrollTop = el.scrollHeight
+    } else if (initialResults[mode]) {
+      el.scrollTop = 0
+    }
   }, [open, mode, initialResults, threads, errors, loadingMode, loadingStage, pendingFollowUp])
 
   async function runInitialRequest(targetMode: AiAssistantMode) {
@@ -180,7 +196,7 @@ export function AiAssistantModal({
   }
 
   async function runFollowUpRequest(targetMode: AiAssistantMode, rawQuestion: string) {
-    const question = rawQuestion.trim().slice(0, MAX_FOLLOW_UP_CHARS)
+    const question = clipAiText(rawQuestion.trim(), MAX_FOLLOW_UP_CHARS)
     const initialAnswer = initialResults[targetMode]
     if (!question || !initialAnswer) return
 
@@ -247,7 +263,7 @@ export function AiAssistantModal({
       ]
       setThreads((prev) => ({ ...prev, [targetMode]: [...(prev[targetMode] ?? []), ...pair] }))
       setFollowUpDrafts((prev) => {
-        const current = (prev[targetMode] ?? '').trim().slice(0, MAX_FOLLOW_UP_CHARS)
+        const current = clipAiText((prev[targetMode] ?? '').trim(), MAX_FOLLOW_UP_CHARS)
         return current === question ? { ...prev, [targetMode]: '' } : prev
       })
       setPendingFollowUp(null)
@@ -275,7 +291,7 @@ export function AiAssistantModal({
   runInitialRequestRef.current = runInitialRequest
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !openModeReadyRef.current) return
     if (initialResults[mode] !== undefined || errors[mode] || loadingMode === mode) return
     void runInitialRequestRef.current(mode)
   }, [open, mode, initialResults, errors, loadingMode])
@@ -336,7 +352,7 @@ export function AiAssistantModal({
 
   if (!open) return null
 
-  return (
+  return createPortal(
     <div
       className="summaryBackdrop aiImportBackdrop"
       onClick={(e) => {
@@ -475,6 +491,7 @@ export function AiAssistantModal({
           </button>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   )
 }

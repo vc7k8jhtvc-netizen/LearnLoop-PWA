@@ -76,8 +76,9 @@
   margin-top: 8px;
 }
 
-.errorBoundaryPage {
-  padding-top: 48px;
+.pageWrap.errorBoundaryPage {
+  padding-top: calc(24px + var(--safe-top));
+  padding-bottom: calc(32px + var(--safe-bottom));
 }
 
 .errorBoundaryTrace {

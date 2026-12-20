@@ -367,9 +367,13 @@ export function gunzipWithLimit(input: Uint8Array, maxBytes: number): Uint8Array
   if (input.byteLength < 18) {
     throw new Error(CORRUPT_GZIP_ERR)
   }
+  if (input[0] !== 0x1f || input[1] !== 0x8b || input[2] !== 8 || (input[3] & 0xe0) !== 0) {
+    throw new Error(CORRUPT_GZIP_ERR)
+  }
 
   const reader = new BitReader(input, 0)
-  const out = new OutputBuffer(maxBytes, Math.min(Math.max(input.byteLength * 3, 4096), maxBytes))
+  const initialCapacity = Math.min(maxBytes, 1024 * 1024, Math.max(input.byteLength * 3, 4096))
+  const out = new OutputBuffer(maxBytes, initialCapacity)
 
   while (reader.bytePos < input.byteLength) {
     const headerStart = reader.bytePos

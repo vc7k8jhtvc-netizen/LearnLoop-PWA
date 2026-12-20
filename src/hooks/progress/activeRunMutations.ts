@@ -1,3 +1,4 @@
+import { MAX_OTHER_ANSWERS } from '../../lib/progressSanitize'
 import { MAX_TEXT_ANSWER_LEN } from '../../lib/sanitize/validateRuns'
 import { isMultiSelectQuestionType, isSubjectiveSettledItem, normalizeOptionIds } from '../../lib/scoring'
 import type { DraftItem, QuestionType, SubjectPack, SyncableProgress } from '../../types'
@@ -365,6 +366,7 @@ export function applyChangeTextAnswer(
     const otherAnswers = [...new Set([...(settledItem.otherAnswers ?? []), clamped])]
       .filter((answer) => answer !== submittedAnswer)
       .sort()
+      .slice(0, MAX_OTHER_ANSWERS)
     const editedAt = Math.max(now, settledTarget.updatedAt + 1)
     const nextSettledRuns = {
       ...prev.settledRuns,

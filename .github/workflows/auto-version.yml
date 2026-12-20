@@ -56,9 +56,13 @@ jobs:
         run: |
           set -euo pipefail
           case "$BUMP_MODE" in auto|patch|minor|major) ;; *) exit 1 ;; esac
-          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          BASIC_AUTH=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$BASIC_AUTH"
           git_auth() {
-            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" "$@"
+            GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${BASIC_AUTH}" \
+              git "$@"
           }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

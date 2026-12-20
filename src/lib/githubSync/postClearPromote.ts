@@ -25,7 +25,8 @@ export function promotePostClearLocalRecords(
   for (const [id, deletedAt] of Object.entries(remote.deletedRunIds)) {
     const confirmedAt = versions ? (getOwn(versions, 'active:' + id) ?? getOwn(versions, 'settled:' + id)) : undefined
     if (versions && confirmedAt === undefined) continue
-    if (deletedAt !== Math.max(clearRequestedAt, (confirmedAt ?? 0) + 1)) continue
+    const maxClearDeletedAt = Math.max(clearRequestedAt, (confirmedAt ?? 0) + 1)
+    if (deletedAt < clearRequestedAt || deletedAt > maxClearDeletedAt) continue
     const settled = getOwn(local.settledRuns, id)
     if (settled && after('settled:' + id, settled.updatedAt) && (getOwn(restoredRunIds, id) ?? 0) <= deletedAt) {
       restoredRunIds[id] = deletedAt + 1
@@ -33,7 +34,18 @@ export function promotePostClearLocalRecords(
     }
     const draft = getOwn(local.activeRuns, id)
     if (draft && after('active:' + id, draft.updatedAt)) {
-      const freshId = restoredDraftId(id, deletedAt)
+      let freshId = restoredDraftId(id, deletedAt)
+      let suffix = 1
+      while (
+        getOwn(activeRuns, freshId) !== undefined ||
+        getOwn(local.settledRuns, freshId) !== undefined ||
+        getOwn(remote.settledRuns, freshId) !== undefined ||
+        getOwn(local.deletedRunIds, freshId) !== undefined ||
+        getOwn(remote.deletedRunIds, freshId) !== undefined
+      ) {
+        suffix += 1
+        freshId = `${restoredDraftId(id, deletedAt)}-${suffix}`
+      }
       activeRuns[freshId] = { ...draft, id: freshId }
       delete activeRuns[id]
       changed = true

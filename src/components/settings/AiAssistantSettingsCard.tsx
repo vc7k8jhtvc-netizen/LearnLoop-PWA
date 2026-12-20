@@ -34,6 +34,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   const [clearing, setClearing] = useState(false)
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
   const mountedRef = useRef(true)
+  const testAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -47,6 +48,8 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
     return () => {
       cancelled = true
       mountedRef.current = false
+      testAbortRef.current?.abort()
+      testAbortRef.current = null
     }
   }, [])
 
@@ -79,6 +82,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       setSavedConfig(saved)
       onNotify('AI 助手配置已保存到本机 IndexedDB（API Key 不会进入备份或云同步）', 'success')
     } catch (err) {
+      if (!mountedRef.current) return
       onNotify(err instanceof Error ? err.message : 'AI 助手配置保存失败', 'error')
     } finally {
       if (mountedRef.current) setSaving(false)
@@ -92,14 +96,19 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       onNotify(validation.error, 'error')
       return
     }
+    testAbortRef.current?.abort()
+    const abortController = new AbortController()
+    testAbortRef.current = abortController
     setTesting(true)
     try {
-      const result = await testAiConnection(validation.config)
+      const result = await testAiConnection(validation.config, { signal: abortController.signal })
       if (!mountedRef.current) return
       onNotify(`连接成功：${result.model} 已响应`, 'success')
     } catch (err) {
+      if (!mountedRef.current || abortController.signal.aborted) return
       onNotify(err instanceof Error ? err.message : 'AI 连接测试失败', 'error')
     } finally {
+      if (testAbortRef.current === abortController) testAbortRef.current = null
       if (mountedRef.current) setTesting(false)
     }
   }
@@ -115,6 +124,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       setClearTrigger(null)
       onNotify('已清除本机 AI 助手配置与 API Key', 'success')
     } catch (err) {
+      if (!mountedRef.current) return
       onNotify(err instanceof Error ? err.message : '清除 AI 配置失败', 'error')
     } finally {
       if (mountedRef.current) setClearing(false)

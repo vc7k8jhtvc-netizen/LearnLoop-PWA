@@ -348,9 +348,14 @@ function bindGlobalControllerChange(
   container.addEventListener('controllerchange', boundControllerChangeHandler)
 }
 
-function reportActiveWorker(reg: SwRegistrationLike, worker: unknown, container: SwContainerLike): SwStatus {
+function reportActiveWorker(
+  reg: SwRegistrationLike,
+  worker: unknown,
+  container: SwContainerLike,
+  updateError?: string,
+): SwStatus {
   if (typeof ServiceWorker !== 'function' || !(worker instanceof ServiceWorker)) {
-    return updateStatus({ state: 'registered' })
+    return updateStatus({ state: 'registered', ...(updateError ? { updateError } : {}) })
   }
   if (worker.state !== 'activated') {
     if (worker.state === 'activating') attachWorkerStatusListener(worker, reg, container)
@@ -368,7 +373,11 @@ function reportActiveWorker(reg: SwRegistrationLike, worker: unknown, container:
     if (probe !== offlineStatusProbe || activeRegistration !== reg || reg.waiting) return
     updateStatus(
       ready
-        ? { state: 'registered', ...(dataDeferred ? { dataDeferred: true } : {}) }
+        ? {
+            state: 'registered',
+            ...(dataDeferred ? { dataDeferred: true } : {}),
+            ...(updateError ? { updateError } : {}),
+          }
         : { state: 'failed', reason: '离线题库缓存未完成，请联网重试' },
     )
   }
@@ -475,6 +484,14 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
     try {
       const reg = await container.register(swUrl, { updateViaCache: 'none' })
       activeRegistration = reg
+      let updateError: string | undefined
+      if (options?.force && typeof reg?.update === 'function') {
+        try {
+          await reg.update()
+        } catch (err) {
+          updateError = err instanceof Error && err.message ? err.message : '检查离线缓存更新失败，请稍后重试'
+        }
+      }
       requestIdleMediaPrecache(container)
       if (reg && typeof reg.addEventListener === 'function' && !observedRegistrations.has(reg)) {
         observedRegistrations.add(reg)
@@ -505,9 +522,12 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
         return updateStatus({ state: 'update_available' })
       }
       if (ready) {
-        return updateStatus({ state: 'registered' })
+        return updateStatus({
+          state: 'registered',
+          ...(updateError ? { updateError } : {}),
+        })
       }
-      if (active || !installing) return reportActiveWorker(reg, active, container)
+      if (active || !installing) return reportActiveWorker(reg, active, container, updateError)
       return updateStatus({ state: 'preparing' })
     } catch (err) {
       const reason = err instanceof Error && err.message ? err.message : 'Service Worker 注册失败或被浏览器策略阻止'

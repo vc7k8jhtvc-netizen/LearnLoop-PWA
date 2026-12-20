@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat'
 import { useRef } from 'preact/hooks'
 import { useExitTransition } from '../../hooks/useExitTransition'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
@@ -91,80 +92,82 @@ export function PracticeMobileDockAndDrawer() {
         </div>
       </footer>
 
-      {drawerOpen && (
-        <div className={`drawerBackdrop${drawerClosing ? ' closing' : ''}`} onClick={requestCloseDrawer}>
-          <div
-            ref={drawerSheetRef}
-            className={`drawerSheet${drawerClosing ? ' closing' : ''}`}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="practice-drawer-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="drawerHandle" aria-hidden="true" />
-            <div className="drawerHead">
-              <strong id="practice-drawer-title">
-                答题卡（已答 {answeredCount} / {questions.length}）
-              </strong>
-              <button
-                ref={drawerCloseBtnRef}
-                type="button"
-                className="iconToolBtn sm"
-                aria-label="关闭答题卡"
-                onClick={requestCloseDrawer}
-              >
-                <XIcon size={16} />
-              </button>
+      {drawerOpen &&
+        createPortal(
+          <div className={`drawerBackdrop${drawerClosing ? ' closing' : ''}`} onClick={requestCloseDrawer}>
+            <div
+              ref={drawerSheetRef}
+              className={`drawerSheet${drawerClosing ? ' closing' : ''}`}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="practice-drawer-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="drawerHandle" aria-hidden="true" />
+              <div className="drawerHead">
+                <strong id="practice-drawer-title">
+                  答题卡（已答 {answeredCount} / {questions.length}）
+                </strong>
+                <button
+                  ref={drawerCloseBtnRef}
+                  type="button"
+                  className="iconToolBtn sm"
+                  aria-label="关闭答题卡"
+                  onClick={requestCloseDrawer}
+                >
+                  <XIcon size={16} />
+                </button>
+              </div>
+              <div className="pillTabs" style={{ marginBottom: 14 }} role="group" aria-label="筛选题号">
+                {(
+                  [
+                    ['all', '全部', 0],
+                    ['wrong', '错题', gridCounts.wrong],
+                    ['flagged', '存疑', gridCounts.flagged],
+                    ['notes', '笔记', gridCounts.notes],
+                  ] as const
+                ).map(([k, lbl, count]) => {
+                  const disabled = k === 'wrong' && wrongFilterUnavailable
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={disabled}
+                      title={disabled ? '交卷后可筛选错题' : count > 0 ? `${lbl}（${count} 题）` : undefined}
+                      aria-pressed={gridFilter === k}
+                      className={`pillTab${gridFilter === k ? ' active' : ''}`}
+                      onClick={() => onChangeGridFilter(k)}
+                    >
+                      <span>{lbl}</span>
+                      {count > 0 && (
+                        <em className="gridFilterCount" aria-hidden="true">
+                          {count}
+                        </em>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="drawerBody">
+                <QuestionGridPanel
+                  questions={questions}
+                  caseMaterialsById={caseMaterialsById}
+                  currentIndex={currentIndex}
+                  currentQuestionId={currentQuestionId}
+                  noteDraft={noteDraft}
+                  gridFilter={gridFilter}
+                  activeRun={activeRun}
+                  settledByQid={settledByQid}
+                  onSelectIndex={(idx) => {
+                    onGoToIndex(idx)
+                    onCloseDrawer()
+                  }}
+                />
+              </div>
             </div>
-            <div className="pillTabs" style={{ marginBottom: 14 }} role="group" aria-label="筛选题号">
-              {(
-                [
-                  ['all', '全部', 0],
-                  ['wrong', '错题', gridCounts.wrong],
-                  ['flagged', '存疑', gridCounts.flagged],
-                  ['notes', '笔记', gridCounts.notes],
-                ] as const
-              ).map(([k, lbl, count]) => {
-                const disabled = k === 'wrong' && wrongFilterUnavailable
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    disabled={disabled}
-                    title={disabled ? '交卷后可筛选错题' : count > 0 ? `${lbl}（${count} 题）` : undefined}
-                    aria-pressed={gridFilter === k}
-                    className={`pillTab${gridFilter === k ? ' active' : ''}`}
-                    onClick={() => onChangeGridFilter(k)}
-                  >
-                    <span>{lbl}</span>
-                    {count > 0 && (
-                      <em className="gridFilterCount" aria-hidden="true">
-                        {count}
-                      </em>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-            <div className="drawerBody">
-              <QuestionGridPanel
-                questions={questions}
-                caseMaterialsById={caseMaterialsById}
-                currentIndex={currentIndex}
-                currentQuestionId={currentQuestionId}
-                noteDraft={noteDraft}
-                gridFilter={gridFilter}
-                activeRun={activeRun}
-                settledByQid={settledByQid}
-                onSelectIndex={(idx) => {
-                  onGoToIndex(idx)
-                  onCloseDrawer()
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   )
 }

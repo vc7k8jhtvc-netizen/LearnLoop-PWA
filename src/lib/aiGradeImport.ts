@@ -210,7 +210,7 @@ export function extractJsonCandidates(input: string): string[] {
   const stack: Array<{ close: '}' | ']'; start: number }> = []
   let inString = false
   let escaped = false
-  for (let i = 0; i < trimmed.length && balanced.length < MAX_BALANCED_CANDIDATES; i++) {
+  for (let i = 0; i < trimmed.length; i++) {
     const c = trimmed[i]
     if (inString) {
       if (escaped) escaped = false
@@ -227,10 +227,17 @@ export function extractJsonCandidates(input: string): string[] {
       if (top.close === c) {
         stack.pop()
         if (stack.length === 0) {
-          balanced.push(trimmed.slice(top.start, i + 1))
+          const slice = trimmed.slice(top.start, i + 1)
+          if (c === '}' || slice.includes('{')) {
+            balanced.push(slice)
+            if (balanced.length > MAX_BALANCED_CANDIDATES) balanced.shift()
+          }
         } else if (c === '}' && stack.length <= 2) {
           const slice = trimmed.slice(top.start, i + 1)
-          if (slice.includes('"grades"') || slice.includes('“grades”')) balanced.push(slice)
+          if (slice.includes('"grades"') || slice.includes('“grades”')) {
+            balanced.push(slice)
+            if (balanced.length > MAX_BALANCED_CANDIDATES) balanced.shift()
+          }
         }
       } else {
         stack.length = 0

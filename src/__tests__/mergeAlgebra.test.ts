@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest'
 import type { ActiveRun, DraftItem, RubricHitState, SettledItem, SettledRun, SyncableProgress } from '../types'
 import { mergeProgress } from '../lib/merge/mergeCore'
 import { canonicalProgressFingerprint } from '../lib/merge/fingerprint'
-import { sanitizeProgressWithReport } from '../lib/progressSanitize'
+import {
+  sanitizeProgressWithReport,
+  MAX_OTHER_ANSWERS,
+  getAbandonedActiveAt,
+  isValidBeijingTimestamp,
+} from '../lib/progressSanitize'
 import { clearProgressRecordsUpTo } from '../lib/merge/clearRecords'
 import { restoreProgressFromBackup } from '../lib/merge/restoreBackup'
+import { abandonActiveRun } from '../lib/merge/abandonRun'
 
 function mulberry32(seed: number) {
   let a = seed >>> 0
@@ -436,5 +442,178 @@ describe('merge algebra regression', () => {
       if (failures.length > 5) break
     }
     expect(failures).toEqual([])
+  })
+
+  it('uses timestamped abandon-active markers across clean backup restore and newer abandon (H4-1)', () => {
+    const empty = {
+      schemaVersion: 2 as const,
+      updatedAt: 1000,
+      activeRuns: {},
+      settledRuns: {},
+      deletedRunIds: {},
+      questionNotes: {},
+    }
+    const backup = {
+      ...empty,
+      activeRuns: {
+        r1: {
+          id: 'r1',
+          subjectCode: 'sub',
+          title: 't',
+          subtitle: 's',
+          scopeKind: 'all' as const,
+          mode: 'study' as const,
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 100,
+          updatedAt: 150,
+        },
+      },
+    }
+    const withActive = {
+      ...empty,
+      activeRuns: { r1: backup.activeRuns.r1 },
+    }
+    const abandonedOld = abandonActiveRun(withActive, 'r1', 200)
+    expect(getAbandonedActiveAt(abandonedOld.appliedCloudClears, 'r1')).toBe(200)
+
+    // Clean device restores backup with backupRestoreAt = 500; merging older abandon keeps single 'r1'
+    const cleanRestored = restoreProgressFromBackup(empty, backup, 500)
+    expect(cleanRestored.progress.activeRuns.r1?.backupRestoreAt).toBe(500)
+    const mergedWithOldAbandon = mergeProgress(cleanRestored.progress, abandonedOld)
+    expect(mergedWithOldAbandon.activeRuns.r1).toBeDefined()
+    expect(Object.keys(mergedWithOldAbandon.activeRuns)).toEqual(['r1'])
+
+    const abandonedNew = abandonActiveRun(mergedWithOldAbandon, 'r1', 900)
+    expect(abandonedNew.activeRuns.r1).toBeUndefined()
+  })
+
+  it('drops stale subjective grade when winning textAnswer changes and resolves currentIndex independently (H4-2, H4-3)', () => {
+    const baseRun: ActiveRun = {
+      id: 'subj-1',
+      subjectCode: 'sub',
+      title: 't',
+      subtitle: 's',
+      scopeKind: 'all',
+      mode: 'study',
+      questionIds: [1, 2],
+      currentIndex: 0,
+      drafts: {
+        1: {
+          selected: [],
+          excluded: [],
+          note: '',
+          textAnswer: '旧答案',
+          textAnswerUpdatedAt: 100,
+          gradingStatus: 'self',
+          rubricScores: { r1: 1 },
+          selfGradedAt: 150,
+          updatedAt: 200,
+        },
+      },
+      createdAt: 100,
+      updatedAt: 200,
+    }
+    const newerTextRun: ActiveRun = {
+      ...baseRun,
+      mode: 'exam',
+      currentIndex: 1,
+      drafts: {
+        1: {
+          selected: [],
+          excluded: [],
+          note: '',
+          textAnswer: '新答案',
+          textAnswerUpdatedAt: 300,
+          updatedAt: 200,
+        },
+      },
+    }
+    const pA: SyncableProgress = {
+      schemaVersion: 2,
+      updatedAt: 200,
+      activeRuns: { 'subj-1': baseRun },
+      settledRuns: {},
+      deletedRunIds: {},
+      questionNotes: {},
+    }
+    const pB: SyncableProgress = {
+      ...pA,
+      activeRuns: { 'subj-1': newerTextRun },
+    }
+    const mergedAB = mergeProgress(pA, pB)
+    const mergedBA = mergeProgress(pB, pA)
+    expect(mergedAB.activeRuns['subj-1']?.drafts[1]?.textAnswer).toBe('新答案')
+    expect(mergedAB.activeRuns['subj-1']?.drafts[1]?.rubricScores).toBeUndefined()
+    expect(mergedAB.activeRuns['subj-1']?.drafts[1]?.gradingStatus).toBeUndefined()
+    expect(mergedAB.activeRuns['subj-1']?.currentIndex).toBe(mergedBA.activeRuns['subj-1']?.currentIndex)
+  })
+
+  it('preserves effectiveRestoreAt on live settled restore (H5), rejects future timestamps (M6), and caps otherAnswers (L5)', () => {
+    const existing = makeSettled(makeRng(7), 'live-r', true)
+    existing.updatedAt = 2000
+    const local: SyncableProgress = {
+      schemaVersion: 2,
+      updatedAt: 2000,
+      activeRuns: {},
+      settledRuns: { 'live-r': existing },
+      deletedRunIds: {},
+      restoredRunIds: { 'live-r': 2000 },
+      questionNotes: {},
+    }
+    const backupRun: SettledRun = {
+      ...existing,
+      updatedAt: 3000,
+      items: [
+        {
+          ...existing.items[0],
+          reviewNote: '备份补充复盘',
+          reviewNoteUpdatedAt: 3000,
+        },
+        ...existing.items.slice(1),
+      ],
+    }
+    const backup: SyncableProgress = {
+      ...local,
+      restoredRunIds: undefined,
+      settledRuns: { 'live-r': backupRun },
+    }
+    const restored = restoreProgressFromBackup(local, backup, 5000)
+    expect(restored.progress.settledRuns['live-r']?.items[0].reviewNote).toBe('备份补充复盘')
+    expect(restored.progress.restoredRunIds?.['live-r']).toBe(2000)
+
+    const overflowTs = 8_640_000_000_000_000
+    expect(isValidBeijingTimestamp(overflowTs)).toBe(false)
+
+    const manyOthers = Array.from({ length: MAX_OTHER_ANSWERS + 10 }, (_, i) => ({
+      text: `ans-${i}`,
+      updatedAt: i + 1,
+    }))
+    const sanitized = sanitizeProgressWithReport({
+      schemaVersion: 2,
+      updatedAt: 5000,
+      activeRuns: {},
+      settledRuns: {
+        'live-r': {
+          ...existing,
+          items: [
+            {
+              ...existing.items[0],
+              questionType: 'short_answer',
+              otherAnswers: manyOthers,
+            },
+          ],
+        },
+      },
+      deletedRunIds: {},
+      questionNotes: {
+        '101': { canonicalId: 101, text: 'overflow', updatedAt: overflowTs },
+      },
+    })
+    expect(sanitized.progress.questionNotes['101']).toBeUndefined()
+    expect((sanitized.progress.settledRuns['live-r']?.items[0].otherAnswers ?? []).length).toBeLessThanOrEqual(
+      MAX_OTHER_ANSWERS,
+    )
   })
 })

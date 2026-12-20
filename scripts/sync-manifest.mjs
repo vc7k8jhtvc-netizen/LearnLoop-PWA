@@ -16,11 +16,12 @@ function getBeijingDateString(nowMs = Date.now()) {
 function normalizeCrLfBytes(bytes, label) {
   let text
   try {
-    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
   } catch (error) {
     throw new Error(label + ' 含有非法 UTF-8 字节', { cause: error })
   }
-  if (!text.includes('\r')) {
+  const hasBom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+  if (!hasBom && !text.includes('\r')) {
     return bytes
   }
   return Buffer.from(text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n'), 'utf-8')
@@ -50,6 +51,8 @@ function isValidLectureTableData(raw) {
   return true
 }
 
+const VALID_LECTURE_BLOCK_KINDS = new Set(['heading', 'text', 'table', 'example', 'note'])
+
 function arraysEqual(a, b) {
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i])
 }
@@ -60,6 +63,7 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
     typeof lecturePack !== 'object' ||
     lecturePack.schemaVersion !== 1 ||
     lecturePack.subjectCode !== sub.code ||
+    typeof lecturePack.sourceTitle !== 'string' ||
     !Array.isArray(lecturePack.lectures) ||
     lecturePack.lectures.length === 0
   ) {
@@ -72,7 +76,17 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
       !lec ||
       typeof lec.kpId !== 'number' ||
       !kpIdSet.has(lec.kpId) ||
+      typeof lec.code !== 'string' ||
+      typeof lec.lessonNo !== 'number' ||
       typeof lec.title !== 'string' ||
+      typeof lec.chapter !== 'string' ||
+      typeof lec.pageStart !== 'number' ||
+      !Number.isFinite(lec.pageStart) ||
+      typeof lec.pageEnd !== 'number' ||
+      !Number.isFinite(lec.pageEnd) ||
+      lec.pageStart > lec.pageEnd ||
+      !Array.isArray(lec.outline) ||
+      !lec.outline.every((item) => typeof item === 'string') ||
       !Array.isArray(lec.sections) ||
       lec.sections.length === 0
     ) {
@@ -83,7 +97,18 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
     }
     const secIdSet = new Set()
     for (const sec of lec.sections) {
-      if (!sec || typeof sec.id !== 'string' || !sec.id.trim() || !Array.isArray(sec.blocks)) {
+      if (
+        !sec ||
+        typeof sec.id !== 'string' ||
+        !sec.id.trim() ||
+        typeof sec.title !== 'string' ||
+        typeof sec.pageStart !== 'number' ||
+        !Number.isFinite(sec.pageStart) ||
+        typeof sec.pageEnd !== 'number' ||
+        !Number.isFinite(sec.pageEnd) ||
+        sec.pageStart > sec.pageEnd ||
+        !Array.isArray(sec.blocks)
+      ) {
         throw new Error(`${sub.code}: 讲义 ${lec.kpId} 存在无效小节定义`)
       }
       if (secIdSet.has(sec.id)) {
@@ -98,6 +123,15 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
   for (const lecture of lecturePack.lectures) {
     for (const section of lecture.sections) {
       for (const block of section.blocks) {
+        if (
+          !block ||
+          !VALID_LECTURE_BLOCK_KINDS.has(block.kind) ||
+          typeof block.page !== 'number' ||
+          !Number.isFinite(block.page) ||
+          typeof block.text !== 'string'
+        ) {
+          throw new Error(`${sub.code}: 讲义 ${lecture.kpId} 小节 ${section.id} 存在格式无效的内容块`)
+        }
         if (block.table !== undefined && !isValidLectureTableData(block.table)) {
           throw new Error(`${sub.code}: 讲义 ${lecture.kpId} 小节 ${section.id} 存在格式无效的结构化表格 table 字段`)
         }
@@ -198,6 +232,18 @@ export function runSyncManifest(options = {}) {
       throw new Error(`manifest.json 存在重复科目代码: ${sub.code}`)
     }
     seenSubjectCodes.add(sub.code)
+    if (
+      sub.examConfig !== undefined &&
+      (!sub.examConfig ||
+        typeof sub.examConfig !== 'object' ||
+        typeof sub.examConfig.fullScore !== 'number' ||
+        sub.examConfig.fullScore <= 0 ||
+        typeof sub.examConfig.durationSec !== 'number' ||
+        sub.examConfig.durationSec <= 0 ||
+        typeof sub.examConfig.paperSummary !== 'string')
+    ) {
+      throw new Error(`manifest.json 科目 ${sub.code} 的 examConfig 无效`)
+    }
 
     const packPath = resolveInsidePublicDir(publicDir, sub.file, `${sub.code} file`)
     if (seenDataFiles.has(packPath)) {

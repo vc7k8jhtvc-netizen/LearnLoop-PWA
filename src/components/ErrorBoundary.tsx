@@ -1,4 +1,6 @@
 import { Component, type ComponentChildren } from 'preact'
+import { assertBackupBundleSize } from '../lib/backupFile'
+import { downloadJsonFile } from '../lib/download'
 import { resetProgressStorage } from '../lib/storage'
 import { exportRawStorageSnapshot } from '../lib/storageRecovery'
 
@@ -59,13 +61,7 @@ export class ErrorBoundary extends Component<Props, State> {
     this.setState({ busy: true, statusMessage: null, statusTone: 'info' })
     try {
       const exportFn = this.props.exportSnapshot ?? exportRawStorageSnapshot
-      const downloadFn =
-        this.props.downloadFile ??
-        (async (filename: string, content: string) => {
-          const { downloadJsonFile } = await import('../lib/download')
-          downloadJsonFile(filename, content)
-        })
-      const { assertBackupBundleSize } = await import('../lib/backupFile')
+      const downloadFn = this.props.downloadFile ?? downloadJsonFile
       const rawJson = await exportFn()
       const filename = `learnloop-recovery-backup-${Date.now()}.json`
       assertBackupBundleSize(new Blob([rawJson]).size)
@@ -206,74 +202,78 @@ export class ErrorBoundary extends Component<Props, State> {
             </p>
           )}
 
-          <div className="errorBoundarySteps">
-            <label className={`checkboxRow errorBoundaryConfirm${!backupExported ? ' isLocked' : ''}`}>
-              <input
-                id="recovery-backup-confirmed"
-                type="checkbox"
-                checked={backupConfirmed}
-                disabled={!backupExported || busy}
-                onChange={(e) => {
-                  const checked = (e.target as HTMLInputElement).checked
-                  this.setState({
-                    backupConfirmed: checked,
-                    confirmingReset: checked ? this.state.confirmingReset : false,
-                  })
-                }}
-              />
-              <span>我已确认原始备份文件已成功下载并保存</span>
-            </label>
-            {exportFailed && !backupExported && (
-              <label className="checkboxRow errorBoundaryConfirm">
-                <input
-                  id="recovery-skip-backup-confirmed"
-                  type="checkbox"
-                  checked={skipBackupConfirmed}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const checked = (e.target as HTMLInputElement).checked
-                    this.setState({
-                      skipBackupConfirmed: checked,
-                      confirmingForceReset: checked ? this.state.confirmingForceReset : false,
-                    })
-                  }}
-                />
-                <span>我已知晓备份导出失败，确认跳过备份并永久清空本机学习进度</span>
-              </label>
-            )}
-          </div>
-
-          {confirmingForceReset && exportFailed && skipBackupConfirmed && (
-            <div className="securityCallout errorBoundaryWarn" role="region" aria-label="跳过备份强制重置确认">
-              <strong>高风险操作二次确认（未保存备份）：</strong>
-              本次备份导出未成功，确认后将永久清空本机已结算轮次、进行中草稿、错题统计与题目笔记且无法从本地找回；外观主题、同步仓库配置与
-              IndexedDB 中的同步密钥将被保留。
-              <div className="errorStateActions">
-                <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
-                  取消重置
-                </button>
-                <button type="button" className="btn danger" disabled={busy} onClick={this.handleConfirmForceReset}>
-                  确认跳过备份并强制清空
-                </button>
+          {!chunkFailure && (
+            <>
+              <div className="errorBoundarySteps">
+                <label className={`checkboxRow errorBoundaryConfirm${!backupExported ? ' isLocked' : ''}`}>
+                  <input
+                    id="recovery-backup-confirmed"
+                    type="checkbox"
+                    checked={backupConfirmed}
+                    disabled={!backupExported || busy}
+                    onChange={(e) => {
+                      const checked = (e.target as HTMLInputElement).checked
+                      this.setState({
+                        backupConfirmed: checked,
+                        confirmingReset: checked ? this.state.confirmingReset : false,
+                      })
+                    }}
+                  />
+                  <span>我已确认原始备份文件已成功下载并保存</span>
+                </label>
+                {exportFailed && !backupExported && (
+                  <label className="checkboxRow errorBoundaryConfirm">
+                    <input
+                      id="recovery-skip-backup-confirmed"
+                      type="checkbox"
+                      checked={skipBackupConfirmed}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const checked = (e.target as HTMLInputElement).checked
+                        this.setState({
+                          skipBackupConfirmed: checked,
+                          confirmingForceReset: checked ? this.state.confirmingForceReset : false,
+                        })
+                      }}
+                    />
+                    <span>我已知晓备份导出失败，确认跳过备份并永久清空本机学习进度</span>
+                  </label>
+                )}
               </div>
-            </div>
-          )}
 
-          {confirmingReset && backupExported && backupConfirmed && (
-            <div className="securityCallout errorBoundaryWarn" role="region" aria-label="重置影响范围确认">
-              <strong>重置影响范围确认：</strong>
-              确认后将永久清空本机已结算轮次、进行中草稿、错题统计与题目笔记，并刷新页面；外观主题、同步仓库配置与
-              IndexedDB 中的同步密钥将被保留。请再次确认已保存备份文件 {backupFilename && <code>{backupFilename}</code>}
-              。
-              <div className="errorStateActions">
-                <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
-                  取消重置
-                </button>
-                <button type="button" className="btn danger" disabled={busy} onClick={this.handleConfirmReset}>
-                  确认清空进度并刷新
-                </button>
-              </div>
-            </div>
+              {confirmingForceReset && exportFailed && skipBackupConfirmed && (
+                <div className="securityCallout errorBoundaryWarn" role="region" aria-label="跳过备份强制重置确认">
+                  <strong>高风险操作二次确认（未保存备份）：</strong>
+                  本次备份导出未成功，确认后将永久清空本机已结算轮次、进行中草稿、错题统计与题目笔记且无法从本地找回；外观主题、同步仓库配置与
+                  IndexedDB 中的同步密钥将被保留。
+                  <div className="errorStateActions">
+                    <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
+                      取消重置
+                    </button>
+                    <button type="button" className="btn danger" disabled={busy} onClick={this.handleConfirmForceReset}>
+                      确认跳过备份并强制清空
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {confirmingReset && backupExported && backupConfirmed && (
+                <div className="securityCallout errorBoundaryWarn" role="region" aria-label="重置影响范围确认">
+                  <strong>重置影响范围确认：</strong>
+                  确认后将永久清空本机已结算轮次、进行中草稿、错题统计与题目笔记，并刷新页面；外观主题、同步仓库配置与
+                  IndexedDB 中的同步密钥将被保留。请再次确认已保存备份文件{' '}
+                  {backupFilename && <code>{backupFilename}</code>}。
+                  <div className="errorStateActions">
+                    <button type="button" className="btn ghost" disabled={busy} onClick={this.handleCancelReset}>
+                      取消重置
+                    </button>
+                    <button type="button" className="btn danger" disabled={busy} onClick={this.handleConfirmReset}>
+                      确认清空进度并刷新
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           {!chunkFailure && (

@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { getQuestionTypeLabel, isDraftAnswered, isSubjectiveQuestion } from '../../lib/scoring'
@@ -91,7 +92,7 @@ export function SubmitSummaryModal() {
 
   if (!isModalActive) return null
 
-  return (
+  return createPortal(
     <div
       className="summaryBackdrop"
       onClick={(event) => {
@@ -246,6 +247,7 @@ export function SubmitSummaryModal() {
           </button>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   )
 }

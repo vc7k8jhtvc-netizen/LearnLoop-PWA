@@ -18,7 +18,7 @@ export interface UseCloudSyncOptions {
   setProgress: (next: SyncableProgress) => void
   reconcileActiveRouteAfterMerge: (mergedLatest: SyncableProgress, sourceLabel: string) => void
   onMissingCredentials?: () => void
-  confirmPlaintextMigration?: () => boolean | Promise<boolean>
+  confirmPlaintextMigration?: (detail?: { summary?: string; sha?: string }) => boolean | Promise<boolean>
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
 }
 
@@ -98,7 +98,8 @@ export function useCloudSync({
             reconcileActiveRouteAfterMerge: (mergedLatest, sourceLabel) =>
               latestCallbacksRef.current.reconcileActiveRouteAfterMerge(mergedLatest, sourceLabel),
             onMissingCredentials: () => latestCallbacksRef.current.onMissingCredentials?.(),
-            confirmPlaintextMigrationFn: () => latestCallbacksRef.current.confirmPlaintextMigration?.() ?? false,
+            confirmPlaintextMigrationFn: (detail) =>
+              latestCallbacksRef.current.confirmPlaintextMigration?.(detail) ?? false,
             notify: (msg, tone, durationMs) => latestCallbacksRef.current.notify(msg, tone, durationMs),
             onPendingClearChange: setHasPendingCloudClear,
             onStateChange: (next) => setSyncState(next),
@@ -249,9 +250,11 @@ export function useCloudSync({
   )
 
   const rotatePassphrase = useCallback(
-    async (nextPassphrase: string) => {
+    async (nextPassphrase: string, persistCredentials?: (next: SyncCredentials) => Promise<boolean>) => {
       const runtime = await ensureRuntime()
-      return runtime.rotatePassphrase(nextPassphrase)
+      return persistCredentials
+        ? runtime.rotatePassphrase(nextPassphrase, persistCredentials)
+        : runtime.rotatePassphrase(nextPassphrase)
     },
     [ensureRuntime],
   )

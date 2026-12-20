@@ -676,7 +676,8 @@ describe('UI polish and CSS integrity guards', () => {
     expect(cssRule(practiceCss, '.summarySheet')).toContain('backdrop-filter: none')
     expect(cssRule(practiceCss, '.sidePaneGridBox')).toContain('flex: 0 1 auto')
     expect(cssRule(practiceCss, '.sidePaneGridBox')).toContain('max-height: min(52vh, 520px)')
-    expect(cssRule(practiceCss, '.sidePaneNoteBox')).toContain('max-height: min(38vh, 320px)')
+    expect(cssRule(practiceCss, '.sidePaneNoteBox')).toContain('max-height: min(46vh, 420px)')
+    expect(cssRule(practiceCss, '.sidePaneNoteBox')).toContain('overflow-y: auto')
     expect(sidePaneTsx).toContain("['all', '全部', 0]")
     expect(noteEditorTsx).toContain('className="noteCollapseBtn"')
 

@@ -984,21 +984,21 @@ describe('AI assistant follow-up chat', () => {
       renderModal(true)
       await flushMicrotasks()
       await flushMicrotasks()
-      expect(dom.container.textContent).toContain('初始讲解内容')
+      expect(dom.document.body.textContent).toContain('初始讲解内容')
 
-      const input = dom.container.querySelector('#ai-assistant-follow-up-input')
+      const input = dom.document.body.querySelector('#ai-assistant-follow-up-input')
       expect(input).not.toBeNull()
       input!.value = '为什么 B 选项不对？'
       input!.dispatchEvent(new MiniEvent('input', { bubbles: true }))
       await flushMicrotasks()
-      const sendBtn = dom.container.querySelector('button.aiAssistantSendBtn')
+      const sendBtn = dom.document.body.querySelector('button.aiAssistantSendBtn')
       expect(sendBtn).not.toBeNull()
       sendBtn!.click()
       await flushMicrotasks()
       await flushMicrotasks()
 
-      expect(dom.container.textContent).toContain('为什么 B 选项不对？')
-      expect(dom.container.textContent).toContain('追问回复内容')
+      expect(dom.document.body.textContent).toContain('为什么 B 选项不对？')
+      expect(dom.document.body.textContent).toContain('追问回复内容')
       expect(requests).toHaveLength(2)
       expect(requests[1].messages).toEqual([
         { role: 'system', content: expect.stringContaining('一级注册消防工程师') },
@@ -1009,15 +1009,15 @@ describe('AI assistant follow-up chat', () => {
 
       renderModal(false)
       await flushMicrotasks()
-      expect(dom.container.querySelector('#ai-assistant-follow-up-input')).toBeNull()
+      expect(dom.document.body.querySelector('#ai-assistant-follow-up-input')).toBeNull()
       renderModal(true)
       await flushMicrotasks()
-      expect(dom.container.textContent).toContain('初始讲解内容')
-      expect(dom.container.textContent).toContain('为什么 B 选项不对？')
-      expect(dom.container.textContent).toContain('追问回复内容')
+      expect(dom.document.body.textContent).toContain('初始讲解内容')
+      expect(dom.document.body.textContent).toContain('为什么 B 选项不对？')
+      expect(dom.document.body.textContent).toContain('追问回复内容')
       expect(requests).toHaveLength(2)
 
-      const regenerateBtn = dom.container
+      const regenerateBtn = dom.document.body
         .querySelectorAll('button')
         .find((button) => button.textContent.trim() === '重新生成')
       expect(regenerateBtn).toBeTruthy()
@@ -1025,9 +1025,9 @@ describe('AI assistant follow-up chat', () => {
       await flushMicrotasks()
       await flushMicrotasks()
       expect(requests).toHaveLength(3)
-      expect(dom.container.textContent).toContain('重新生成内容')
-      expect(dom.container.textContent).not.toContain('为什么 B 选项不对？')
-      expect(dom.container.textContent).not.toContain('追问回复内容')
+      expect(dom.document.body.textContent).toContain('重新生成内容')
+      expect(dom.document.body.textContent).not.toContain('为什么 B 选项不对？')
+      expect(dom.document.body.textContent).not.toContain('追问回复内容')
     } finally {
       dom.teardown()
     }
@@ -1149,12 +1149,12 @@ describe('AI assistant follow-up chat', () => {
         dom.container,
       )
     const sendFollowUp = async (text: string) => {
-      const input = dom.container.querySelector('#ai-assistant-follow-up-input')
+      const input = dom.document.body.querySelector('#ai-assistant-follow-up-input')
       expect(input).not.toBeNull()
       input!.value = text
       input!.dispatchEvent(new MiniEvent('input', { bubbles: true }))
       await flushMicrotasks()
-      const sendBtn = dom.container.querySelector('button.aiAssistantSendBtn')
+      const sendBtn = dom.document.body.querySelector('button.aiAssistantSendBtn')
       expect(sendBtn).not.toBeNull()
       sendBtn!.click()
       await flushMicrotasks()
@@ -1169,16 +1169,18 @@ describe('AI assistant follow-up chat', () => {
       expect(requests[0].tools).toEqual([{ type: 'deepseek_web_search' }])
       expect(requests[0]).not.toHaveProperty('tool_choice')
       expect(requests[0]).not.toHaveProperty('web_search_options')
-      expect(dom.container.textContent).toContain('根据联网核实的现行规范')
-      expect(dom.container.textContent).toContain('已联网检索')
-      expect(dom.container.textContent).toContain('参考来源')
-      const initialLinks = dom.container.querySelectorAll('.aiAssistantSources a')
+      expect(dom.document.body.textContent).toContain('根据联网核实的现行规范')
+      expect(dom.document.body.textContent).toContain('已联网检索')
+      expect(dom.document.body.textContent).toContain('参考来源')
+      const initialLinks = dom.document.body.querySelectorAll('.aiAssistantSources a')
       expect(initialLinks).toHaveLength(1)
       expect(initialLinks[0].getAttribute('href')).toBe('https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/')
       expect(initialLinks[0].getAttribute('target')).toBe('_blank')
       expect(initialLinks[0].getAttribute('rel')).toContain('noopener')
       expect(
-        dom.container.querySelectorAll('a').some((link) => (link.getAttribute('href') ?? '').startsWith('javascript:')),
+        dom.document.body
+          .querySelectorAll('a')
+          .some((link) => (link.getAttribute('href') ?? '').startsWith('javascript:')),
       ).toBe(false)
 
       await sendFollowUp('还有哪些现行依据？')
@@ -1190,20 +1192,19 @@ describe('AI assistant follow-up chat', () => {
         content: '根据联网核实的现行规范，防火分区面积应按规范核定。',
       })
       expect(requests[1].messages[2].server_tool_calls).toEqual(initialTools)
-      expect(dom.container.textContent).toContain('追问也核对了另一份官方来源')
-      expect(dom.container.querySelectorAll('.aiAssistantSources')).toHaveLength(2)
-      expect(dom.container.querySelectorAll('.aiAssistantSources a').map((link) => link.getAttribute('href'))).toEqual([
-        'https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/',
-        'https://www.gov.cn/zhengce/',
-      ])
+      expect(dom.document.body.textContent).toContain('追问也核对了另一份官方来源')
+      expect(dom.document.body.querySelectorAll('.aiAssistantSources')).toHaveLength(2)
+      expect(
+        dom.document.body.querySelectorAll('.aiAssistantSources a').map((link) => link.getAttribute('href')),
+      ).toEqual(['https://www.mohurd.gov.cn/gongkai/fdzdgknr/zqyj/', 'https://www.gov.cn/zhengce/'])
 
       await sendFollowUp('再进一步说明。')
       expect(requests).toHaveLength(3)
       expect(requests[2].messages).toHaveLength(6)
       expect(requests[2].messages[2].server_tool_calls).toEqual(initialTools)
       expect(requests[2].messages[4].server_tool_calls).toEqual(followUpTools)
-      expect(dom.container.textContent).toContain('第二轮追问无需继续搜索')
-      expect(dom.container.querySelectorAll('.aiAssistantSearchBadge')).toHaveLength(2)
+      expect(dom.document.body.textContent).toContain('第二轮追问无需继续搜索')
+      expect(dom.document.body.querySelectorAll('.aiAssistantSearchBadge')).toHaveLength(2)
     } finally {
       dom.teardown()
     }
@@ -1270,28 +1271,28 @@ describe('AI assistant follow-up chat', () => {
 
       expect(requests).toHaveLength(1)
       expect(requests[0].tools).toEqual([{ type: 'deepseek_web_search' }])
-      expect(dom.container.textContent).toContain('默认隐藏来源时仍会按需联网')
-      expect(dom.container.textContent).toContain('已联网检索')
-      expect(dom.container.textContent).toContain('参考来源默认不展示')
-      expect(dom.container.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
-      expect(dom.container.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
-      expect(dom.container.querySelectorAll('a')).toHaveLength(0)
+      expect(dom.document.body.textContent).toContain('默认隐藏来源时仍会按需联网')
+      expect(dom.document.body.textContent).toContain('已联网检索')
+      expect(dom.document.body.textContent).toContain('参考来源默认不展示')
+      expect(dom.document.body.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
+      expect(dom.document.body.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
+      expect(dom.document.body.querySelectorAll('a')).toHaveLength(0)
 
-      const input = dom.container.querySelector('#ai-assistant-follow-up-input')
+      const input = dom.document.body.querySelector('#ai-assistant-follow-up-input')
       expect(input).not.toBeNull()
       input!.value = '还有别的依据吗？'
       input!.dispatchEvent(new MiniEvent('input', { bubbles: true }))
       await flushMicrotasks()
-      dom.container.querySelector('button.aiAssistantSendBtn')!.click()
+      dom.document.body.querySelector('button.aiAssistantSendBtn')!.click()
       await flushMicrotasks()
       await flushMicrotasks()
 
       expect(requests).toHaveLength(2)
       expect(requests[1].tools).toEqual([{ type: 'deepseek_web_search' }])
-      expect(dom.container.textContent).toContain('追问检索了新的来源但同样隐藏')
-      expect(dom.container.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
-      expect(dom.container.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
-      expect(dom.container.querySelectorAll('a')).toHaveLength(0)
+      expect(dom.document.body.textContent).toContain('追问检索了新的来源但同样隐藏')
+      expect(dom.document.body.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
+      expect(dom.document.body.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
+      expect(dom.document.body.querySelectorAll('a')).toHaveLength(0)
     } finally {
       dom.teardown()
     }
@@ -1358,23 +1359,23 @@ describe('AI grade import stale preview handling', () => {
       )
       await flushMicrotasks()
 
-      const textarea = dom.container.querySelector('#ai-grade-json-input')!
+      const textarea = dom.document.body.querySelector('#ai-grade-json-input')!
       textarea.value = payload
       textarea.dispatchEvent(new MiniEvent('input', { bubbles: true }))
       await flushMicrotasks()
-      expect(dom.container.querySelector('button.summarySubmit')!.disabled).toBe(false)
+      expect(dom.document.body.querySelector('button.summarySubmit')!.disabled).toBe(false)
 
-      const autoButton = dom.container.querySelector('button.ai')!
+      const autoButton = dom.document.body.querySelector('button.ai')!
       autoButton.click()
       await flushMicrotasks()
       await flushMicrotasks()
       await flushMicrotasks()
 
       expect(fetchMock).toHaveBeenCalledOnce()
-      expect(dom.container.textContent).toContain('AI 自动批改未完成')
-      expect(dom.container.querySelector('#ai-grade-json-input')!.value).toBe('')
-      expect(dom.container.querySelector('button.summarySubmit')!.disabled).toBe(true)
-      expect(dom.container.textContent).not.toContain('旧预览')
+      expect(dom.document.body.textContent).toContain('AI 自动批改未完成')
+      expect(dom.document.body.querySelector('#ai-grade-json-input')!.value).toBe('')
+      expect(dom.document.body.querySelector('button.summarySubmit')!.disabled).toBe(true)
+      expect(dom.document.body.textContent).not.toContain('旧预览')
     } finally {
       dom.teardown()
     }
@@ -1493,5 +1494,134 @@ describe('AI Markdown rendering', () => {
     expect(css).toContain('.aiAssistantSources')
     expect(css).toContain('.aiAssistantSourcesList a')
     expect(css).toContain('white-space: normal')
+  })
+
+  it('prevents nested links, rejects credentialed URLs, parses trailing hashes linearly, and supports headingOffset (H3)', () => {
+    expect(sanitizeMarkdownHref('https://user:pass@example.com/path')).toBeNull()
+    const nested = parseMarkdown('[外层 [内层](https://example.com/inner)](https://example.com/outer)')
+    const nestedPara = nested[0]
+    expect(nestedPara?.type).toBe('paragraph')
+    if (nestedPara?.type === 'paragraph') {
+      const hasNestedLink = nestedPara.children.some(
+        (node) => node.type === 'link' && node.children.some((child) => child.type === 'link'),
+      )
+      expect(hasNestedLink).toBe(false)
+    }
+
+    const hashes = parseMarkdown(`## 标题 ${'#'.repeat(5000)}`)
+    expect(hashes[0]).toMatchObject({ type: 'heading', level: 2 })
+
+    const brackets = parseMarkdown(`${'['.repeat(500)}plain`)
+    expect(brackets[0]?.type).toBe('paragraph')
+
+    const dom = installMiniDom()
+    try {
+      renderComponent(h(MarkdownContent, { text: '# 章节标题', headingOffset: 2 }), dom.container)
+      expect(dom.container.querySelector('h3')?.textContent).toBe('章节标题')
+      expect(dom.container.querySelector('h1')).toBeNull()
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('sends only one request when reopening AiAssistantModal with a switched initialMode (M3)', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const requestedModes: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> }
+        requestedModes.push(body.messages.at(-1)?.content ?? '')
+        return jsonResponse({
+          model: 'deepseek-flash',
+          choices: [{ message: { content: '回复' }, finish_reason: 'stop' }],
+        })
+      }),
+    )
+    const dom = installMiniDom()
+    const render = (open: boolean, initialMode: 'explain' | 'mistake') =>
+      renderComponent(
+        h(AiAssistantModal, {
+          open,
+          initialMode,
+          questionLabel: '第 1 题',
+          triggerEl: null,
+          buildPrompt: async (mode) => `mode:${mode}`,
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+    try {
+      render(true, 'explain')
+      await flushMicrotasks()
+      await flushMicrotasks()
+      expect(requestedModes).toEqual(['mode:explain'])
+
+      render(false, 'explain')
+      await flushMicrotasks()
+      render(true, 'mistake')
+      await flushMicrotasks()
+      await flushMicrotasks()
+      expect(requestedModes).toEqual(['mode:explain', 'mode:mistake'])
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('blocks bad baseUrls, filters noisy JSON candidates, and rejects objective IDs in grade payloads (M4)', async () => {
+    expect(normalizeAiBaseUrl('https://api.deepseek.com/%2e%2e')).toBeNull()
+    expect(normalizeAiBaseUrl('https://api.deepseek.com/v1\\evil')).toBeNull()
+    expect(normalizeAiBaseUrl('https://api.deepseek.com/../v1')).toBeNull()
+    expect(normalizeAiBaseUrl('https://api.deepseek.com/v1\nevil')).toBeNull()
+
+    const { extractJsonCandidates, parseAiGradePayload } = await import('../lib/aiGradeImport')
+    const noisy = `${'参考[1] '.repeat(70)}{"runId":"r1","grades":[]}`
+    const candidates = extractJsonCandidates(noisy)
+    expect(candidates).toEqual(['{"runId":"r1","grades":[]}'])
+
+    const subjective: Question = {
+      id: 1001,
+      canonicalId: 1001,
+      sourceKey: 's|2026|1',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '主观1',
+      type: 'short_answer',
+      stem: '简述',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参考',
+      rubric: [{ id: 'r1', text: '要点', score: 2 }],
+      explanation: '解析',
+      kpIds: [],
+    }
+    const objective: Question = {
+      id: 1002,
+      canonicalId: 1002,
+      sourceKey: 's|2026|2',
+      year: '2026',
+      questionNo: 2,
+      sourceLabel: '客观2',
+      type: 'single_choice',
+      stem: '单选',
+      options: [{ id: 'A', text: 'A' }],
+      correctOptionIds: ['A'],
+      explanation: '解析',
+      kpIds: [],
+    }
+    const parsed = parseAiGradePayload(
+      JSON.stringify({
+        runId: 'r1',
+        grades: [{ questionId: 1002, rubricScores: { r1: 1 } }],
+      }),
+      [subjective, objective],
+      {
+        runId: 'r1',
+        answerDigests: new Map([[1001, computeAnswerDigest('答')]]),
+      },
+    )
+    expect(parsed.items).toHaveLength(0)
+    expect(parsed.errors.some((err) => err.includes('1002'))).toBe(true)
   })
 })

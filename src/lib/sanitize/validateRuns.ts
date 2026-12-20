@@ -15,8 +15,8 @@ import type {
 import { isValidHalfStepScore, isValidQuestionType } from '../dataContract.mjs'
 import { isMistakeReason } from '../mistakeAnnotations'
 import {
+  MAX_OTHER_ANSWERS,
   isFiniteNum,
-  isNonNegativeNum,
   isPlainObject,
   isPositiveIntArray,
   isStringArray,
@@ -47,8 +47,8 @@ const MAX_AI_COMMENT_LEN = 4_000
 function validateDraftItem(raw: unknown): DraftItem | null {
   if (!isPlainObject(raw)) return null
   if (!isStringArray(raw.selected) || !isStringArray(raw.excluded)) return null
-  if (typeof raw.note !== 'string' || !isNonNegativeNum(raw.updatedAt)) return null
-  if (raw.noteUpdatedAt !== undefined && !isNonNegativeNum(raw.noteUpdatedAt)) return null
+  if (typeof raw.note !== 'string' || !isValidBeijingTimestamp(raw.updatedAt)) return null
+  if (raw.noteUpdatedAt !== undefined && !isValidBeijingTimestamp(raw.noteUpdatedAt)) return null
   if (raw.revealed !== undefined && typeof raw.revealed !== 'boolean') return null
   if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
@@ -57,7 +57,7 @@ function validateDraftItem(raw: unknown): DraftItem | null {
     if (typeof raw.textAnswer !== 'string' || raw.textAnswer.length > MAX_TEXT_ANSWER_LEN) return null
     textAnswer = raw.textAnswer.replace(/\r\n?/g, '\n')
   }
-  if (raw.textAnswerUpdatedAt !== undefined && !isNonNegativeNum(raw.textAnswerUpdatedAt)) return null
+  if (raw.textAnswerUpdatedAt !== undefined && !isValidBeijingTimestamp(raw.textAnswerUpdatedAt)) return null
   // One-time normalization for legacy drafts that predate dedicated timestamps: freeze
   // the legacy fallback (updatedAt) now, before later option edits advance updatedAt.
   // New edits always write explicit timestamps, so subsequent merges stay associative.
@@ -137,7 +137,7 @@ export function validateActiveRun(runKey: string, raw: unknown): ActiveRun | nul
   ) {
     return null
   }
-  if (!isNonNegativeNum(raw.createdAt) || !isNonNegativeNum(raw.updatedAt)) return null
+  if (!isValidBeijingTimestamp(raw.createdAt) || !isValidBeijingTimestamp(raw.updatedAt)) return null
   if (raw.elapsedMs !== undefined && (!isFiniteNum(raw.elapsedMs) || raw.elapsedMs < 0)) return null
   if (raw.timerLimitSec !== undefined && (!isFiniteNum(raw.timerLimitSec) || raw.timerLimitSec < 0)) return null
   if (!isPlainObject(raw.drafts)) return null
@@ -171,7 +171,7 @@ export function validateActiveRun(runKey: string, raw: unknown): ActiveRun | nul
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
     currentIndex: raw.currentIndex,
-    ...(isNonNegativeNum(raw.currentIndexUpdatedAt) ? { currentIndexUpdatedAt: raw.currentIndexUpdatedAt } : {}),
+    ...(isValidBeijingTimestamp(raw.currentIndexUpdatedAt) ? { currentIndexUpdatedAt: raw.currentIndexUpdatedAt } : {}),
     drafts,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
@@ -220,7 +220,7 @@ function isSubjectiveOutcomeConsistent(
 function validateMistakeAnnotation(raw: unknown): MistakeAnnotation | undefined {
   if (!isPlainObject(raw)) return undefined
   if (!Array.isArray(raw.reasons) || !raw.reasons.every(isMistakeReason)) return undefined
-  if (typeof raw.note !== 'string' || !isFiniteNum(raw.updatedAt) || raw.updatedAt < 0) return undefined
+  if (typeof raw.note !== 'string' || !isValidBeijingTimestamp(raw.updatedAt)) return undefined
   const reasons = Array.from(new Set(raw.reasons as MistakeReason[])).sort()
   return {
     reasons,
@@ -258,7 +258,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     !isFiniteNum(raw.maxScore) ||
     raw.maxScore <= 0 ||
     raw.earnedScore > raw.maxScore + SCORE_EPSILON ||
-    !isNonNegativeNum(raw.noteUpdatedAt)
+    !isValidBeijingTimestamp(raw.noteUpdatedAt)
   ) {
     return null
   }
@@ -287,7 +287,9 @@ function validateSettledItem(raw: unknown): SettledItem | null {
               .map((v) => v.replace(/\r\n?/g, '\n'))
               .filter((v) => v !== textAnswer),
           ),
-        ].sort()
+        ]
+          .sort()
+          .slice(0, MAX_OTHER_ANSWERS)
       : []
     let rubricScores: Record<string, RubricHitState> | undefined
     if (raw.rubricScores !== undefined) {
@@ -318,7 +320,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
 
     const rawReviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
     const reviewNoteUpdatedAt =
-      rawReviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
+      rawReviewNote !== undefined && isValidBeijingTimestamp(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
         ? raw.reviewNoteUpdatedAt
         : undefined
     const reviewNote =
@@ -371,7 +373,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
 
   const rawReviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
   const reviewNoteUpdatedAt =
-    rawReviewNote !== undefined && isNonNegativeNum(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
+    rawReviewNote !== undefined && isValidBeijingTimestamp(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
       ? (raw.reviewNoteUpdatedAt as number)
       : undefined
   const reviewNote =

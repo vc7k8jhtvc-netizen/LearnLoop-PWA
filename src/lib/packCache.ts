@@ -80,12 +80,12 @@ export function notifyPackCacheCleared(file?: string): void {
   }
 }
 
-export async function fetchPackBuffer(
+async function fetchPackBufferDetailed(
   url: string,
   file: string,
   cacheMode?: RequestCache,
   stamp?: string | null,
-): Promise<ArrayBuffer> {
+): Promise<{ buffer: ArrayBuffer; recoveredFromStampMismatch: boolean }> {
   const controller = typeof AbortController === 'function' ? new AbortController() : null
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
@@ -94,7 +94,7 @@ export async function fetchPackBuffer(
       controller?.abort()
     }, 20_000)
   })
-  const download = async () => {
+  const download = async (): Promise<{ buffer: ArrayBuffer; recoveredFromStampMismatch: boolean }> => {
     const useStamp = Boolean(stamp && globalThis.navigator?.serviceWorker?.controller)
     const res = await fetch(url, {
       signal: controller?.signal,
@@ -104,19 +104,29 @@ export async function fetchPackBuffer(
     if (res.status === 409 && res.headers.get('X-LearnLoop-Stamp-Mismatch') === '1' && useStamp) {
       const retryRes = await fetch(url, {
         signal: controller?.signal,
-        cache: 'reload',
+        cache: 'default',
       })
       if (!retryRes.ok) throw new Error(`无法加载 ${file}（HTTP ${retryRes.status}）`)
-      return await retryRes.arrayBuffer()
+      return { buffer: await retryRes.arrayBuffer(), recoveredFromStampMismatch: true }
     }
     if (!res.ok) throw new Error(`无法加载 ${file}（HTTP ${res.status}）`)
-    return await res.arrayBuffer()
+    return { buffer: await res.arrayBuffer(), recoveredFromStampMismatch: false }
   }
   try {
     return await Promise.race([download(), deadline])
   } finally {
     if (timer !== undefined) clearTimeout(timer)
   }
+}
+
+export async function fetchPackBuffer(
+  url: string,
+  file: string,
+  cacheMode?: RequestCache,
+  stamp?: string | null,
+): Promise<ArrayBuffer> {
+  const { buffer } = await fetchPackBufferDetailed(url, file, cacheMode, stamp)
+  return buffer
 }
 
 export async function readFromDataCache(url: string, stamp: string | null): Promise<ArrayBuffer | null> {
@@ -225,16 +235,32 @@ export async function loadVerifiedJsonPack<T>(opts: LoadVerifiedJsonPackOptions<
   const promise = (async () => {
     const url = file.startsWith('./') ? file : `./${file}`
     const cachedBuf = await readFromDataCache(url, capturedStamp)
-    let buffer = cachedBuf ?? (await fetchPackBuffer(url, file, undefined, capturedStamp))
+    let buffer: ArrayBuffer
+    let recoveredFromStampMismatch = false
+    if (cachedBuf) {
+      buffer = cachedBuf
+    } else {
+      const fetched = await fetchPackBufferDetailed(url, file, undefined, capturedStamp)
+      buffer = fetched.buffer
+      recoveredFromStampMismatch = fetched.recoveredFromStampMismatch
+    }
     let reloadedFromNetwork = false
     if (expectedSha) {
       let actualSha = await computeShortSha256(buffer)
       if (actualSha && actualSha !== expectedSha) {
+        if (recoveredFromStampMismatch) {
+          throw new Error(
+            `${packLabel}完整性校验失败（${integrityLabel}）：检测到版本已更新，请刷新页面以同步最新题库（期望 SHA ${expectedSha}，实际 ${actualSha}）`,
+          )
+        }
         try {
-          const freshBuffer = await fetchPackBuffer(url, file, 'reload', capturedStamp)
-          const freshSha = await computeShortSha256(freshBuffer)
+          const fresh = await fetchPackBufferDetailed(url, file, 'reload', capturedStamp)
+          const freshSha = await computeShortSha256(fresh.buffer)
+          if (fresh.recoveredFromStampMismatch) {
+            recoveredFromStampMismatch = true
+          }
           if (!freshSha || freshSha === expectedSha) {
-            buffer = freshBuffer
+            buffer = fresh.buffer
             actualSha = freshSha
             reloadedFromNetwork = true
           } else {
@@ -260,7 +286,9 @@ export async function loadVerifiedJsonPack<T>(opts: LoadVerifiedJsonPackOptions<
       throw err
     }
     if (startEpoch === getPackCacheEpoch()) {
-      await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
+      if (!recoveredFromStampMismatch && !globalThis.navigator?.serviceWorker?.controller) {
+        await seedDataCache(url, buffer, reloadedFromNetwork, capturedStamp)
+      }
       cache.set(file, validated)
     }
     return validated

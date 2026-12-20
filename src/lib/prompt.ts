@@ -97,6 +97,7 @@ export interface ReviewEntry {
   earnedScore: number
   maxScore: number
   textAnswer?: string
+  answerDigest?: string
   gradingStatus?: GradingStatus
   rubricScores?: Record<string, RubricHitState>
   manualScoreOverride?: number
@@ -237,7 +238,7 @@ export function clipCaseMaterialForAi(material: CaseMaterial): CaseMaterial {
  * Applies per-field safety caps, then proportionally shares a per-question user-content budget
  * between the submitted answer, notes, review notes, and mistake annotation.
  */
-export function fitReviewEntryForAi(entry: ReviewEntry, userBudget: number): ReviewEntry {
+export function fitReviewEntryForAi(entry: ReviewEntry, userBudget: number, prioritizeAnswer = false): ReviewEntry {
   const question = clipQuestionForAi(entry.question)
   const rawAnswer = entry.textAnswer ?? ''
   const rawNote = entry.note
@@ -251,9 +252,24 @@ export function fitReviewEntryForAi(entry: ReviewEntry, userBudget: number): Rev
   ]
   const desiredTotal = desired.reduce((sum, value) => sum + value, 0)
   const budget = Math.max(0, Math.floor(userBudget))
-  const limits = desiredTotal <= budget ? desired : desired.map((value) => Math.floor((value * budget) / desiredTotal))
+  let limits: number[]
+  if (desiredTotal <= budget) {
+    limits = desired
+  } else if (prioritizeAnswer) {
+    const answerLimit = Math.min(desired[0], budget)
+    const remaining = Math.max(0, budget - answerLimit)
+    const noteDesired = desired.slice(1)
+    const noteTotal = noteDesired.reduce((sum, value) => sum + value, 0)
+    const noteLimits =
+      noteTotal <= remaining ? noteDesired : noteDesired.map((value) => Math.floor((value * remaining) / noteTotal))
+    limits = [answerLimit, ...noteLimits]
+  } else {
+    limits = desired.map((value) => Math.floor((value * budget) / desiredTotal))
+  }
 
-  const fitted: ReviewEntry = { ...entry, question }
+  const answerDigest =
+    entry.answerDigest ?? (entry.question.type === 'short_answer' ? computeAnswerDigest(entry.textAnswer) : undefined)
+  const fitted: ReviewEntry = { ...entry, question, ...(answerDigest ? { answerDigest } : {}) }
   if (entry.textAnswer !== undefined) fitted.textAnswer = clipAiText(rawAnswer, limits[0])
   fitted.note = clipAiText(rawNote, limits[1])
   if (entry.reviewNote !== undefined) fitted.reviewNote = clipAiText(rawReviewNote, limits[2])
@@ -312,7 +328,7 @@ export function formatSingleQuestionBlock(
     )
     if (gradingRunId) {
       lines.push(
-        `- **判分回执绑定**：runId：\`${gradingRunId}\`；answerDigest：\`${computeAnswerDigest(entry.textAnswer)}\``,
+        `- **判分回执绑定**：runId：\`${gradingRunId}\`；answerDigest：\`${entry.answerDigest ?? computeAnswerDigest(entry.textAnswer)}\``,
       )
     }
     if (question.rubric && question.rubric.length > 0) {
@@ -479,20 +495,38 @@ export function buildReviewPrompt(options: {
     return `${header}\n\n${meta}\n\n${body}\n`
   }
 
-  const basePrompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, 0)))
+  const prioritizeAnswer = Boolean(options.gradingRunId)
+  const basePrompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, 0, prioritizeAnswer)))
   const entryCountForBudget = Math.max(1, options.entries.length)
   const availableUserChars = Math.max(
     0,
     AI_GRADING_PROMPT_BUDGET_CHARS - basePrompt.length - options.entries.length * 120,
   )
   let perEntryBudget = Math.floor(availableUserChars / entryCountForBudget)
-  let prompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget)))
+  let lastFitted = options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget, prioritizeAnswer))
+  let prompt = render(lastFitted)
 
   // Guard against formatting overhead (labels/indentation) when several large fields are filled.
   while (prompt.length > AI_GRADING_PROMPT_BUDGET_CHARS && perEntryBudget > 0) {
     const excess = prompt.length - AI_GRADING_PROMPT_BUDGET_CHARS
     perEntryBudget = Math.max(0, perEntryBudget - Math.ceil(excess / entryCountForBudget) - 16)
-    prompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget)))
+    lastFitted = options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget, prioritizeAnswer))
+    prompt = render(lastFitted)
+  }
+
+  if (options.gradingRunId) {
+    for (let i = 0; i < options.entries.length; i += 1) {
+      const original = options.entries[i]
+      if (original.question.type !== 'short_answer') continue
+      const origTrimmed = original.textAnswer?.trim() ?? ''
+      if (!origTrimmed) continue
+      const clippedTrimmed = lastFitted[i]?.textAnswer?.trim() ?? ''
+      if (!clippedTrimmed || clippedTrimmed.length < Math.min(origTrimmed.length, 40)) {
+        throw new Error(
+          `第 ${original.index + 1} 题的作答因批改提示词总长度超限被截断过多（原 ${origTrimmed.length} 字，保留 ${clippedTrimmed.length} 字），为避免误判请减少本次批改题目或精简笔记后再试。`,
+        )
+      }
+    }
   }
   return prompt
 }

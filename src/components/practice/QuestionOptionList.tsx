@@ -49,6 +49,8 @@ export function QuestionOptionList({
     alt: string
     triggerEl: HTMLElement | null
   } | null>(null)
+  const [failedOptionImages, setFailedOptionImages] = useState<Record<string, boolean>>({})
+  const [retryCounters, setRetryCounters] = useState<Record<string, number>>({})
 
   const lastTapRef = useRef<{
     questionId: number
@@ -60,6 +62,8 @@ export function QuestionOptionList({
   useEffect(() => {
     lastTapRef.current = null
     setZoomOptImage(null)
+    setFailedOptionImages({})
+    setRetryCounters({})
     onLightboxOpenChange(false)
   }, [questionId, onLightboxOpenChange])
 
@@ -146,6 +150,9 @@ export function QuestionOptionList({
           const stateCls = getOptionStateClass(item.originalId)
           const isSelected = selected.includes(item.originalId)
           const showOriginalTag = Boolean(isRevealed && shuffleOptions)
+          const hasSafeImage = Boolean(opt.imagePath && isSafeDataImagePath(opt.imagePath))
+          const imgFailed = hasSafeImage && Boolean(failedOptionImages[item.originalId])
+          const imgRetry = retryCounters[item.originalId] ?? 0
 
           const buttonEl = (
             <button
@@ -165,41 +172,63 @@ export function QuestionOptionList({
               <span className="optLetter">{item.displayLetter}</span>
               <span className="optContent">
                 <span className="optText">{opt.text}</span>
-                {opt.imagePath && isSafeDataImagePath(opt.imagePath) && (
-                  <img
-                    src={opt.imagePath}
-                    alt={`选项 ${item.displayLetter} 配图`}
-                    className="optImage"
-                    loading="lazy"
-                  />
-                )}
+                {hasSafeImage &&
+                  (imgFailed ? (
+                    <span className="optImageFailed" role="status">
+                      选项 {item.displayLetter} 配图加载失败（可能尚未离线缓存或当前断网）
+                    </span>
+                  ) : (
+                    <img
+                      key={`${opt.imagePath}:${imgRetry}`}
+                      src={opt.imagePath}
+                      alt={`选项 ${item.displayLetter} 配图`}
+                      className="optImage"
+                      loading="lazy"
+                      onError={() => setFailedOptionImages((prev) => ({ ...prev, [item.originalId]: true }))}
+                    />
+                  ))}
               </span>
               {showOriginalTag && <span className="optOrigTag">原{item.originalId}</span>}
               {renderOptionStatusMark(stateCls)}
             </button>
           )
 
-          if (!opt.imagePath || !isSafeDataImagePath(opt.imagePath)) return buttonEl
+          if (!hasSafeImage) return buttonEl
 
           return (
             <div key={item.originalId} className="optRow">
               {buttonEl}
-              <button
-                type="button"
-                className="btn sm soft optZoomBtn"
-                aria-label={`查看选项 ${item.displayLetter} 配图大图`}
-                onClick={(e) => {
-                  onCancelAutoAdvance()
-                  setZoomOptImage({
-                    src: opt.imagePath!,
-                    alt: `选项 ${item.displayLetter} 配图`,
-                    triggerEl: e.currentTarget,
-                  })
-                  onLightboxOpenChange(true)
-                }}
-              >
-                大图
-              </button>
+              {imgFailed ? (
+                <button
+                  type="button"
+                  className="btn sm soft optZoomBtn"
+                  aria-label={`重试加载选项 ${item.displayLetter} 配图`}
+                  onClick={() => {
+                    onCancelAutoAdvance()
+                    setFailedOptionImages((prev) => ({ ...prev, [item.originalId]: false }))
+                    setRetryCounters((prev) => ({ ...prev, [item.originalId]: (prev[item.originalId] ?? 0) + 1 }))
+                  }}
+                >
+                  重试
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn sm soft optZoomBtn"
+                  aria-label={`查看选项 ${item.displayLetter} 配图大图`}
+                  onClick={(e) => {
+                    onCancelAutoAdvance()
+                    setZoomOptImage({
+                      src: opt.imagePath!,
+                      alt: `选项 ${item.displayLetter} 配图`,
+                      triggerEl: e.currentTarget,
+                    })
+                    onLightboxOpenChange(true)
+                  }}
+                >
+                  大图
+                </button>
+              )}
             </div>
           )
         })}

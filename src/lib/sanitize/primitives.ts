@@ -5,9 +5,69 @@ export function abandonActiveRunMarker(runId: string): string {
   return `abandon-active:${runId}`
 }
 
+const ABANDON_ACTIVE_AT_PREFIX = 'abandon-active-at:'
+
+export function abandonActiveRunAtMarker(runId: string, at: number): string {
+  return `${ABANDON_ACTIVE_AT_PREFIX}${runId}:${at}`
+}
+
+export function parseAbandonedActiveAtMarker(key: string): { runId: string; at: number } | null {
+  if (!key.startsWith(ABANDON_ACTIVE_AT_PREFIX)) return null
+  const rest = key.slice(ABANDON_ACTIVE_AT_PREFIX.length)
+  const sep = rest.lastIndexOf(':')
+  if (sep <= 0) return null
+  const runId = rest.slice(0, sep)
+  const tsStr = rest.slice(sep + 1)
+  if (!isSafeObjectKey(runId) || !/^[1-9]\d*$/.test(tsStr)) return null
+  const at = Number(tsStr)
+  if (!Number.isSafeInteger(at) || !isValidBeijingTimestamp(at)) return null
+  return { runId, at }
+}
+
+export function getAbandonedActiveAt(
+  appliedCloudClears: Record<string, true> | undefined | null,
+  runId: string,
+): number {
+  if (!appliedCloudClears || !isSafeObjectKey(runId)) return 0
+  let maxAt = getOwn(appliedCloudClears, abandonActiveRunMarker(runId)) === true ? 1 : 0
+  for (const [key, val] of Object.entries(appliedCloudClears)) {
+    if (val !== true) continue
+    const parsed = parseAbandonedActiveAtMarker(key)
+    if (parsed && parsed.runId === runId && parsed.at > maxAt) {
+      maxAt = parsed.at
+    }
+  }
+  return maxAt
+}
+
+export function compactAppliedCloudClears(raw: Record<string, true> | undefined | null): Record<string, true> {
+  if (!raw) return {}
+  const staticKeys: string[] = []
+  const maxAtByRun = new Map<string, number>()
+  for (const [key, val] of Object.entries(raw)) {
+    if (val !== true || !isSafeObjectKey(key)) continue
+    if (key.startsWith(ABANDON_ACTIVE_AT_PREFIX)) {
+      const parsed = parseAbandonedActiveAtMarker(key)
+      if (!parsed) continue
+      const prev = maxAtByRun.get(parsed.runId) ?? 0
+      if (parsed.at > prev) maxAtByRun.set(parsed.runId, parsed.at)
+    } else {
+      staticKeys.push(key)
+    }
+  }
+  const allKeys = [
+    ...staticKeys,
+    ...Array.from(maxAtByRun.entries(), ([runId, at]) => abandonActiveRunAtMarker(runId, at)),
+  ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const out: Record<string, true> = {}
+  for (const key of allKeys) out[key] = true
+  return out
+}
+
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 const MAX_RUBRIC_KEYS = 64
+export const MAX_OTHER_ANSWERS = 32
 
 export function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val)

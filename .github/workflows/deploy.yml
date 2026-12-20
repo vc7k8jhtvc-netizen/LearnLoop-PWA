@@ -58,6 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_sha: ${{ steps.identity.outputs.sha }}
+      dist_artifact: ${{ steps.identity.outputs.dist_artifact }}
     timeout-minutes: 15
     steps:
       - name: Resolve release commit from upstream workflow
@@ -92,7 +93,9 @@ jobs:
 
       - name: Record built commit
         id: identity
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "dist_artifact=dist-e2e-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -103,8 +106,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit dependencies (full & production)
-        run: npm audit --audit-level=moderate && npm audit --omit=dev --audit-level=moderate
+      - name: Audit dependencies
+        run: npm audit --audit-level=moderate
 
       - name: Typecheck
         run: npm run typecheck
@@ -175,14 +178,18 @@ jobs:
       - name: Download dist artifact from build job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: dist-e2e-${{ github.run_attempt }}
+          name: ${{ needs.build.outputs.dist_artifact }}
           path: dist
+
+      - name: Resolve Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browser (${{ matrix.browser }})
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ steps.pw-version.outputs.version }}
           restore-keys: |
             playwright-${{ runner.os }}-${{ matrix.browser }}-
 

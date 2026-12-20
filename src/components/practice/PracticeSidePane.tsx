@@ -50,7 +50,7 @@ export function PracticeSidePane() {
   return (
     <aside
       ref={paneRef}
-      className="sidePane"
+      className={isSidePaneOverlay ? 'sidePane sidePaneOverlay' : 'sidePane'}
       role={isSidePaneOverlay ? 'dialog' : undefined}
       aria-modal={isSidePaneOverlay ? 'true' : undefined}
       aria-label="题卡与笔记栏"

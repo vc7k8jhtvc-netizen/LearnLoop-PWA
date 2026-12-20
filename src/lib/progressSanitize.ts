@@ -7,8 +7,12 @@ import type {
   SyncableProgress,
 } from '../types'
 import {
+  MAX_OTHER_ANSWERS,
+  abandonActiveRunAtMarker,
   abandonActiveRunMarker,
+  compactAppliedCloudClears,
   createEmptyProgress,
+  getAbandonedActiveAt,
   getOwn,
   hasSubjectiveProgressData,
   isFiniteNum,
@@ -18,14 +22,19 @@ import {
   isSafeObjectKey,
   isStringArray,
   isValidBeijingTimestamp,
+  parseAbandonedActiveAtMarker,
   sanitizeOptionIds,
   sanitizeRubricScores,
 } from './sanitize/primitives'
 import { validateActiveRun, validateSettledRun } from './sanitize/validateRuns'
 
 export {
+  MAX_OTHER_ANSWERS,
+  abandonActiveRunAtMarker,
   abandonActiveRunMarker,
+  compactAppliedCloudClears,
   createEmptyProgress,
+  getAbandonedActiveAt,
   getOwn,
   hasSubjectiveProgressData,
   isFiniteNum,
@@ -35,6 +44,7 @@ export {
   isSafeObjectKey,
   isStringArray,
   isValidBeijingTimestamp,
+  parseAbandonedActiveAtMarker,
   sanitizeOptionIds,
   sanitizeRubricScores,
 }
@@ -98,7 +108,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const deletedRunIds: Record<string, number> = {}
   if (isPlainObject(raw.deletedRunIds)) {
     for (const [key, val] of Object.entries(raw.deletedRunIds)) {
-      if (isSafeObjectKey(key) && isFiniteNum(val) && val > 0) {
+      if (isSafeObjectKey(key) && isValidBeijingTimestamp(val) && val > 0) {
         deletedRunIds[key] = val
       } else {
         droppedDeletedIds += 1
@@ -111,7 +121,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const restoredRunIds: Record<string, number> = {}
   if (isPlainObject(raw.restoredRunIds)) {
     for (const [key, val] of Object.entries(raw.restoredRunIds)) {
-      if (isSafeObjectKey(key) && isFiniteNum(val) && val > 0) {
+      if (isSafeObjectKey(key) && isValidBeijingTimestamp(val) && val > 0) {
         restoredRunIds[key] = val
       } else {
         droppedRestoredIds += 1
@@ -121,17 +131,27 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedRestoredIds += 1
   }
 
-  const appliedCloudClears: Record<string, true> = {}
+  const rawAppliedCloudClears: Record<string, true> = {}
   if (isPlainObject(raw.appliedCloudClears)) {
     for (const [id, applied] of Object.entries(raw.appliedCloudClears)) {
-      if (isSafeObjectKey(id) && applied === true) appliedCloudClears[id] = true
-      else droppedMeta += 1
+      if (
+        isSafeObjectKey(id) &&
+        applied === true &&
+        (!id.startsWith('abandon-active-at:') || parseAbandonedActiveAtMarker(id) !== null)
+      ) {
+        rawAppliedCloudClears[id] = true
+      } else {
+        droppedMeta += 1
+      }
     }
   } else if (raw.appliedCloudClears !== undefined) {
     droppedMeta += 1
   }
+  const appliedCloudClears = compactAppliedCloudClears(rawAppliedCloudClears)
   for (const runId of Object.keys(activeRuns)) {
-    if (getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) delete activeRuns[runId]
+    const abandonedAt = getAbandonedActiveAt(appliedCloudClears, runId)
+    const activeRestoredAt = activeRuns[runId]?.backupRestoreAt ?? 0
+    if (abandonedAt > 0 && abandonedAt >= activeRestoredAt) delete activeRuns[runId]
   }
 
   // Normalize runId conflicts by timestamp: a newer restoration can outrank an older
@@ -172,7 +192,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         (val.canonicalId as number) > 0 &&
         key === String(val.canonicalId) &&
         typeof val.text === 'string' &&
-        isNonNegativeNum(val.updatedAt)
+        isValidBeijingTimestamp(val.updatedAt)
       ) {
         questionNotes[key] = {
           canonicalId: val.canonicalId as number,
@@ -197,7 +217,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         (val.canonicalId as number) > 0 &&
         key === String(val.canonicalId) &&
         typeof val.starred === 'boolean' &&
-        isNonNegativeNum(val.updatedAt)
+        isValidBeijingTimestamp(val.updatedAt)
       ) {
         starredQuestions[key] = {
           canonicalId: val.canonicalId as number,
@@ -225,7 +245,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         key.length > 0 &&
         key.length <= MAX_STARRED_TABLE_ID_LEN &&
         typeof val.starred === 'boolean' &&
-        isNonNegativeNum(val.updatedAt)
+        isValidBeijingTimestamp(val.updatedAt)
       ) {
         validTableEntries.push({
           key,
@@ -257,7 +277,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   if (isPlainObject(raw.promptTemplate) && typeof raw.promptTemplate.text === 'string') {
     promptTemplate = {
       text: raw.promptTemplate.text,
-      updatedAt: isNonNegativeNum(raw.promptTemplate.updatedAt) ? raw.promptTemplate.updatedAt : 0,
+      updatedAt: isValidBeijingTimestamp(raw.promptTemplate.updatedAt) ? raw.promptTemplate.updatedAt : 0,
     }
   } else if (raw.promptTemplate !== undefined) {
     droppedMeta += 1
@@ -268,7 +288,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   return {
     progress: {
       schemaVersion,
-      updatedAt: isNonNegativeNum(raw.updatedAt) ? raw.updatedAt : Date.now(),
+      updatedAt: isValidBeijingTimestamp(raw.updatedAt) ? raw.updatedAt : Date.now(),
       activeRuns,
       settledRuns,
       deletedRunIds,

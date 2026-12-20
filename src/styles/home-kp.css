@@ -411,8 +411,8 @@
   border-radius: var(--radius-2xl);
   background: var(--surface);
   box-shadow: var(--shadow-card);
-  overflow: hidden;
   /* clip 不会形成滚动容器：.kpPartHeading 相对视口吸顶，不再在卡片内整体下移 */
+  overflow: hidden;
   overflow: clip;
 }
 

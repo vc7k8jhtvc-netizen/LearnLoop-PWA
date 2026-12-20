@@ -23,7 +23,7 @@ export interface MarkdownListItem {
 const MAX_BLOCK_DEPTH = 8
 const MAX_INLINE_DEPTH = 8
 const ESCAPABLE_RE = /[\\`*_{}[\]()#+\-.!>~|]/
-const SAFE_LINK_PROTOCOL_RE = /^(?:https?:|mailto:)/i
+const SAFE_LINK_PROTOCOL_RE = /^(?:https?:\/\/|mailto:)/i
 
 interface ListMarker {
   indent: number
@@ -32,14 +32,15 @@ interface ListMarker {
   content: string
 }
 
-/** Allows only explicit http(s)/mailto links; everything else renders as plain text. */
+/** Allows only explicit http(s)/mailto links without credentials; everything else renders as plain text. */
 export function sanitizeMarkdownHref(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed) || !SAFE_LINK_PROTOCOL_RE.test(trimmed)) return null
   try {
     const parsed = new URL(trimmed)
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
-      return trimmed
+      if (parsed.username || parsed.password) return null
+      return parsed.href
     }
   } catch {
     return null
@@ -68,11 +69,23 @@ function isClosingFence(line: string, char: '`' | '~', minLength: number): boole
   return Boolean(match && match[1][0] === char && match[1].length >= minLength)
 }
 
+function stripClosingHashes(raw: string): string {
+  let end = raw.length
+  while (end > 0 && (raw[end - 1] === ' ' || raw[end - 1] === '\t')) end -= 1
+  let hashStart = end
+  while (hashStart > 0 && raw[hashStart - 1] === '#') hashStart -= 1
+  if (hashStart < end && hashStart > 0 && (raw[hashStart - 1] === ' ' || raw[hashStart - 1] === '\t')) {
+    end = hashStart - 1
+    while (end > 0 && (raw[end - 1] === ' ' || raw[end - 1] === '\t')) end -= 1
+  }
+  return raw.slice(0, end).trim()
+}
+
 function matchHeading(line: string): { level: 1 | 2 | 3 | 4 | 5 | 6; text: string } | null {
   const match = /^\s{0,3}(#{1,6})(?:[ \t]+|$)(.*)$/.exec(line)
   if (!match) return null
   const level = match[1].length as 1 | 2 | 3 | 4 | 5 | 6
-  const text = (match[2] ?? '').replace(/[ \t]+#+[ \t]*$/, '').trim()
+  const text = stripClosingHashes(match[2] ?? '')
   return { level, text }
 }
 
@@ -151,9 +164,20 @@ function isBlockStarter(lines: string[], index: number): boolean {
   return isTableStart(lines, index)
 }
 
-function parseLinkAt(input: string, start: number): { label: string; href: string; end: number } | null {
+interface LinkScanBounds {
+  noCloseBracketAfter: number
+  noCloseParenAfter: number
+}
+
+function parseLinkAt(
+  input: string,
+  start: number,
+  bounds: LinkScanBounds,
+): { label: string; href: string; end: number } | null {
+  if (start >= bounds.noCloseBracketAfter) return null
   let depth = 0
   let labelEnd = -1
+  let seenCloseBracket = false
   for (let i = start; i < input.length; i += 1) {
     if (input[i] === '\\') {
       i += 1
@@ -161,6 +185,7 @@ function parseLinkAt(input: string, start: number): { label: string; href: strin
     }
     if (input[i] === '[') depth += 1
     else if (input[i] === ']') {
+      seenCloseBracket = true
       depth -= 1
       if (depth === 0) {
         labelEnd = i
@@ -168,10 +193,16 @@ function parseLinkAt(input: string, start: number): { label: string; href: strin
       }
     }
   }
-  if (labelEnd < 0 || input[labelEnd + 1] !== '(') return null
+  if (labelEnd < 0) {
+    if (!seenCloseBracket) bounds.noCloseBracketAfter = Math.min(bounds.noCloseBracketAfter, start)
+    return null
+  }
+  if (input[labelEnd + 1] !== '(') return null
+  if (labelEnd + 1 >= bounds.noCloseParenAfter) return null
 
   let parenDepth = 0
   let targetEnd = -1
+  let seenCloseParen = false
   for (let i = labelEnd + 2; i < input.length; i += 1) {
     if (input[i] === '\\') {
       i += 1
@@ -179,6 +210,7 @@ function parseLinkAt(input: string, start: number): { label: string; href: strin
     }
     if (input[i] === '(') parenDepth += 1
     else if (input[i] === ')') {
+      seenCloseParen = true
       if (parenDepth === 0) {
         targetEnd = i
         break
@@ -186,7 +218,10 @@ function parseLinkAt(input: string, start: number): { label: string; href: strin
       parenDepth -= 1
     }
   }
-  if (targetEnd < 0) return null
+  if (targetEnd < 0) {
+    if (!seenCloseParen) bounds.noCloseParenAfter = Math.min(bounds.noCloseParenAfter, labelEnd + 1)
+    return null
+  }
 
   let target = input.slice(labelEnd + 2, targetEnd).trim()
   if (target.startsWith('<')) {
@@ -228,11 +263,15 @@ function findClosingDelimiter(input: string, from: number, delimiter: string, ch
   return -1
 }
 
-function parseInline(input: string, depth = 0): MarkdownInline[] {
+function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[] {
   if (!input) return []
   if (depth > MAX_INLINE_DEPTH) return [{ type: 'text', text: input }]
 
   const out: MarkdownInline[] = []
+  const linkBounds: LinkScanBounds = {
+    noCloseBracketAfter: input.length,
+    noCloseParenAfter: input.length,
+  }
   let buffer = ''
   const flushText = () => {
     if (!buffer) return
@@ -297,7 +336,7 @@ function parseInline(input: string, depth = 0): MarkdownInline[] {
             const inner = input.slice(i + delimiterLength, close)
             const canWrap = inner.trim().length > 0 && (delimiterLength > 1 || !/\s/.test(beforeClose))
             if (canWrap) {
-              const children = parseInline(inner, depth + 1)
+              const children = parseInline(inner, depth + 1, inLink)
               if (delimiterLength === 1) pushNode({ type: 'emphasis', children })
               else if (delimiterLength === 2) {
                 pushNode({ type: ch === '~' ? 'strike' : 'strong', children })
@@ -315,16 +354,16 @@ function parseInline(input: string, depth = 0): MarkdownInline[] {
       continue
     }
 
-    if (ch === '[') {
-      const link = parseLinkAt(input, i)
+    if (!inLink && ch === '[') {
+      const link = parseLinkAt(input, i, linkBounds)
       if (link) {
-        pushNode({ type: 'link', href: link.href, children: parseInline(link.label, depth + 1) })
+        pushNode({ type: 'link', href: link.href, children: parseInline(link.label, depth + 1, true) })
         i = link.end
         continue
       }
     }
 
-    if (ch === '<') {
+    if (!inLink && ch === '<') {
       const autoLink = /^<((?:https?:\/\/|mailto:)[^<>\s]+)>/i.exec(input.slice(i))
       if (autoLink) {
         const href = sanitizeMarkdownHref(autoLink[1])

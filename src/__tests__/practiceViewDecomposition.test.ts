@@ -3,9 +3,17 @@ import { usePracticeContextValue } from '../components/practice/usePracticeConte
 import { usePracticePromptActions } from '../components/practice/usePracticePromptActions'
 import { usePracticeUiState } from '../components/practice/usePracticeUiState'
 import { getSyncVisualMeta } from '../lib/syncVisual'
-import type { ActiveRun, DraftItem } from '../types'
+import type { ActiveRun, DraftItem, MistakeAnnotation, SettledRun } from '../types'
 import { type MiniDomHandle, flushMicrotasks, installMiniDom, renderHook } from './helpers/miniDom'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
+
+const { mockFlushMistakeAnnotation } = vi.hoisted(() => ({
+  mockFlushMistakeAnnotation: vi.fn<(key: string) => MistakeAnnotation | null>(() => null),
+}))
+
+vi.mock('../components/practice/MistakeAnnotationPanel', () => ({
+  flushMistakeAnnotation: mockFlushMistakeAnnotation,
+}))
 
 describe('PracticeView decomposed state hooks', () => {
   let dom: MiniDomHandle
@@ -140,6 +148,80 @@ describe('PracticeView decomposed state hooks', () => {
     expect(grading.expectedQuestionIds).toEqual([question.id])
     expect(grading.prompt).toContain('run-prompt')
     expect(grading.prompt).toContain('answerDigest')
+
+    const flushNoteSpy = vi.fn()
+    mockFlushMistakeAnnotation.mockReturnValue({
+      reasons: ['careless_reading'],
+      note: '刚刚补录的错因',
+      updatedAt: 500,
+    })
+    const settledItem = {
+      questionId: question.id,
+      canonicalId: question.canonicalId,
+      questionType: 'short_answer' as const,
+      selected: [],
+      correctOptionIds: [],
+      textAnswer: '我的作答',
+      outcome: 'wrong' as const,
+      earnedScore: 0,
+      maxScore: 4,
+      gradingStatus: 'pending' as const,
+      note: draft.note,
+      noteUpdatedAt: 1,
+    }
+    const settledRun: SettledRun = {
+      id: 'run-settled-prompt',
+      subjectCode: pack.subject.code,
+      title: '结算提示测试',
+      subtitle: '1 题',
+      scopeKind: 'kp',
+      mode: 'study',
+      questionIds: [question.id],
+      items: [settledItem],
+      totalScore: 0,
+      maxScore: 4,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 1,
+      skippedCount: 0,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const settledHook = renderHook(
+      () =>
+        usePracticePromptActions({
+          pack,
+          run: settledRun,
+          settledRun,
+          kpById,
+          caseMaterialsById: new Map(),
+          questions: [question],
+          qById,
+          stats: new Map(),
+          currentQuestion: question,
+          currentIndex: 0,
+          isSettled: true,
+          currentSettledItem: settledItem,
+          currentSelected: [],
+          currentExcluded: [],
+          currentScore: { outcome: 'wrong', earnedScore: 0, maxScore: 4 },
+          currentFlagged: false,
+          displayedOptions: [],
+          noteDraft: draft.note,
+          textAnswerDraft: '我的作答',
+          flushNote: flushNoteSpy,
+        }),
+      {},
+      dom,
+    )
+    const flushedSingle = await settledHook.result.current.buildSingleAiPrompt('mistake')
+    const flushedGrading = await settledHook.result.current.buildGradingPrompt('deepseek')
+    expect(flushNoteSpy).toHaveBeenCalledTimes(2)
+    expect(flushedSingle).toContain('刚刚补录的错因')
+    expect(flushedGrading.prompt).toContain('刚刚补录的错因')
+    mockFlushMistakeAnnotation.mockReset()
+    mockFlushMistakeAnnotation.mockReturnValue(null)
   })
 
   it('wires decomposed context callbacks to the active run, question, and UI setters', () => {

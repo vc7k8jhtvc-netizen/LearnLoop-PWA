@@ -72,8 +72,10 @@ function selectRecentHistory(
       continue
     }
     if (unit.length === 2) {
+      if (remaining < 2) break
       const [userTurn, assistantTurn] = unit
-      const userContent = clipAiText(userTurn.content, Math.min(userTurn.content.length, Math.floor(remaining * 0.4)))
+      const userBudget = Math.max(1, Math.min(userTurn.content.length, Math.floor(remaining * 0.4)))
+      const userContent = clipAiText(userTurn.content, userBudget)
       const assistantContent = clipAiText(assistantTurn.content, remaining - userContent.length)
       selectedReversed.push([
         { ...userTurn, content: userContent },

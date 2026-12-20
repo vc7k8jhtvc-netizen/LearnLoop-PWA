@@ -24,7 +24,11 @@ if (typeof window !== 'undefined') {
 }
 
 async function bootstrap() {
-  if (window.self !== window.top) return
+  try {
+    if (window.self !== window.top) return
+  } catch {
+    return
+  }
 
   const reloading = await cleanupDevServiceWorker({
     enabled: import.meta.env.DEV,

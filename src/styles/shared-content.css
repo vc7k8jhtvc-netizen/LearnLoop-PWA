@@ -442,14 +442,19 @@ textarea.noteTextarea:focus {
 
 .lightbox img {
   max-width: 96vw;
-  max-height: calc(100vh - 96px);
-  max-height: calc(100dvh - 96px);
+  max-height: calc(100vh - 96px - var(--safe-top) - var(--safe-bottom));
   object-fit: contain;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-float);
   cursor: default;
+}
+
+@supports (height: 100dvh) {
+  .lightbox img {
+    max-height: calc(100dvh - 96px - var(--safe-top) - var(--safe-bottom));
+  }
 }
 
 .offlineImageFallback {

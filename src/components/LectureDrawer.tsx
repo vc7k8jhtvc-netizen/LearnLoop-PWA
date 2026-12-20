@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useExitTransition } from '../hooks/useExitTransition'
 import { useFocusTrap } from '../hooks/useFocusTrap'
@@ -380,7 +381,7 @@ export function LectureDrawer({
         : `P${currentKp.pageStart}`
       : ''
 
-  return (
+  return createPortal(
     <div
       className={`lectureOverlay${closing ? ' closing' : ''}`}
       onClick={(e) => {
@@ -616,6 +617,7 @@ export function LectureDrawer({
           )}
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

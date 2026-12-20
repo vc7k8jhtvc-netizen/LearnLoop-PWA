@@ -421,4 +421,81 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(res.stderr).toContain('占位解析 1 题')
     expect(res.stderr).not.toContain('孤立考点 1 个')
   })
+
+  it('strips UTF-8 BOM on --write and rejects invalid examConfig or lecture pack fields', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+    const pack = makeSamplePack()
+    const packText = JSON.stringify(pack, null, 2) + '\n'
+    const bomBytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(packText, 'utf-8')])
+    const packPath = path.join(dataDir, 'fire_technical.json')
+    fs.writeFileSync(packPath, bomBytes)
+
+    const manifestBase = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-20',
+      subjects: [
+        {
+          code: 'fire_technical',
+          name: '消防安全技术实务',
+          shortName: '技术实务',
+          exam: '一级注册消防工程师',
+          file: 'data/fire_technical.json',
+          sha: '000000000000',
+          questionCount: 2,
+          eligibleCount: 2,
+          kpCount: 1,
+          years: ['2026', '2025'],
+        },
+      ],
+    }
+    fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(manifestBase, null, 2) + '\n')
+
+    const writeRes = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(writeRes.ok, writeRes.stderr).toBe(true)
+    const stripped = fs.readFileSync(packPath)
+    expect(stripped.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false)
+
+    // Invalid examConfig rejected
+    const badExamConfig = {
+      ...manifestBase,
+      subjects: [{ ...manifestBase.subjects[0], examConfig: { fullScore: 0, durationSec: 100, paperSummary: 'bad' } }],
+    }
+    fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(badExamConfig, null, 2) + '\n')
+    const examRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(examRes.ok).toBe(false)
+    expect(examRes.stderr).toContain('examConfig')
+
+    // Invalid lecture pack missing sourceTitle rejected
+    const withLecture = {
+      ...manifestBase,
+      subjects: [
+        {
+          ...manifestBase.subjects[0],
+          sha: crypto.createHash('sha256').update(stripped).digest('hex').slice(0, 12),
+          lectureFile: 'data/fire_technical_lectures.json',
+          lectureSha: '000000000000',
+        },
+      ],
+    }
+    fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(withLecture, null, 2) + '\n')
+    fs.writeFileSync(
+      path.join(dataDir, 'fire_technical_lectures.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        subjectCode: 'fire_technical',
+        lectures: [
+          {
+            kpId: 1,
+            title: '第一讲',
+            sections: [{ id: 's1', blocks: [] }],
+          },
+        ],
+      }),
+    )
+    const lectureRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(lectureRes.ok).toBe(false)
+    expect(lectureRes.stderr).toContain('讲义包格式无效')
+  })
 })

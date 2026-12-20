@@ -49,10 +49,15 @@ function rememberPreviousDataClient(clientId, dataCacheName) {
   previousDataByClient.set(clientId, dataCacheName)
 }
 
-function offlineResponse(isNavigate = false) {
+function offlineResponse(isNavigate = false, updating = false) {
   if (isNavigate) {
+    const title = updating ? 'LearnLoop 正在更新' : 'LearnLoop 离线提示'
+    const heading = updating ? '正在更新至最新版本' : '当前处于离线状态'
+    const body = updating
+      ? '检测到新版本已发布，正在同步更新离线缓存，请稍候片刻后刷新页面。'
+      : '离线缓存尚未就绪，请在恢复网络连接后刷新页面。'
     return new Response(
-      '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LearnLoop 离线提示</title></head><body><h1>当前处于离线状态</h1><p>离线缓存尚未就绪，请在恢复网络连接后刷新页面。</p></body></html>',
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body><h1>${heading}</h1><p>${body}</p></body></html>`,
       {
         status: 503,
         statusText: 'Service Unavailable',
@@ -336,7 +341,7 @@ async function matchesDataHash(asset, response) {
   if (!hasUtf8Bom && view.indexOf(0x0d) === -1) {
     return (await sha256Hex(buf)) === expected
   }
-  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf)
+  const text = new TextDecoder('utf-8', { ignoreBOM: false }).decode(buf)
   const normalized = text.replace(/\r+\n/g, '\n').replace(/\r/g, '\n')
   return (await sha256Hex(new TextEncoder().encode(normalized))) === expected
 }
@@ -524,6 +529,70 @@ async function hasExistingAppCaches() {
   }
 }
 
+async function precacheUpgradedDataPacks(existingKeys) {
+  if (shouldAutoPrecacheBulkAssets()) {
+    return precacheDataPacks()
+  }
+  const previousShells = getPreviousShellCaches(existingKeys)
+  const latestPrevDataName = previousShells.length > 0 ? dataCacheForShell(previousShells[0]) : null
+  const targets = new Set(['./data/manifest.json'])
+  if (latestPrevDataName && existingKeys.includes(latestPrevDataName)) {
+    const prevCache = await caches.open(latestPrevDataName)
+    const prevKeys = await prevCache.keys()
+    for (const req of prevKeys) {
+      const asset = resolveRelativeAsset(new URL(req.url).pathname)
+      if (asset && DATA_ASSETS.includes(asset)) targets.add(asset)
+    }
+  }
+  const dataCache = await caches.open(DATA_CACHE_NAME)
+  const results = await Promise.allSettled(
+    Array.from(targets).map(async (asset) => {
+      const existing = await dataCache.match(asset, { ignoreVary: true })
+      if (existing && (await matchesDataHash(asset, existing))) return
+      if (asset === './data/manifest.json') {
+        const res = await fetchForPrecache(asset)
+        if (!(await matchesDataHash(asset, res))) throw new Error(`Precache integrity mismatch for ${asset}`)
+        await dataCache.put(asset, res)
+        return
+      }
+      const request = new Request(resolveAssetUrl(asset), { cache: 'reload' })
+      const { cacheable, stored } = await fetchDataAsset(dataCache, request, asset)
+      if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
+      if (!(await stored)) throw new Error(`Precache storage failed for ${asset}`)
+    }),
+  )
+  const failed = results.find((result) => result.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
+async function migrateMatchingMediaAssets(oldMediaKeys) {
+  if (!oldMediaKeys.length || !Array.isArray(MEDIA_ASSETS) || MEDIA_ASSETS.length === 0) return
+  try {
+    const destCache = await caches.open(MEDIA_CACHE_NAME)
+    const validAssets = new Set(MEDIA_ASSETS.filter((asset) => Boolean(MEDIA_HASHES[asset])))
+    for (const oldKey of oldMediaKeys) {
+      try {
+        const oldCache = await caches.open(oldKey)
+        const requests = await oldCache.keys()
+        for (const req of requests) {
+          const asset = resolveRelativeAsset(new URL(req.url).pathname)
+          if (!asset || !validAssets.has(asset)) continue
+          const existing = await destCache.match(asset, { ignoreVary: true })
+          if (existing && (await matchesMediaHash(asset, existing))) continue
+          const candidate = await oldCache.match(req, { ignoreVary: true })
+          if (candidate && (await matchesMediaHash(asset, candidate))) {
+            await destCache.put(req, candidate.clone())
+          }
+        }
+      } catch {
+        // Best-effort migration per old media bucket
+      }
+    }
+  } catch {
+    // Best-effort media migration; runtime fetch repopulates misses
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
@@ -532,7 +601,7 @@ self.addEventListener('install', (event) => {
       const existingKeys = await caches.keys()
       const install = await Promise.allSettled([
         precacheAppShell(),
-        isReleaseUpgrade ? precacheDataPacks() : precacheDataManifest(),
+        isReleaseUpgrade ? precacheUpgradedDataPacks(existingKeys) : precacheDataManifest(),
       ])
       const failure = install.find((result) => result.status === 'rejected')
       if (failure) {
@@ -554,13 +623,15 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => {
+      .then(async (keys) => {
         // A tab may have received the old HTML immediately before this activation.
         // Keep two releases for old tabs whose update reload is deferred while practicing.
         // This also retains the old data bucket for data-only releases with identical JS.
         const previousShells = getPreviousShellCaches(keys).slice(0, 2)
         const previousShellSet = new Set(previousShells)
         const previousDataSet = new Set(previousShells.map(dataCacheForShell))
+        const oldMediaKeys = keys.filter((k) => k.startsWith(`${CACHE_PREFIX}media-`) && k !== MEDIA_CACHE_NAME)
+        await migrateMatchingMediaAssets(oldMediaKeys)
         return Promise.all(
           keys
             .filter(
@@ -591,7 +662,8 @@ self.addEventListener('fetch', (event) => {
   // Navigation requests: release-atomic cache-first within CACHE_NAME so an active older SW
   // never writes a newer release's HTML into its own cache alongside old DATA_CACHE_NAME.
   if (request.mode === 'navigate') {
-    previousDataByClient.delete(event.resultingClientId || event.clientId)
+    if (event.clientId) previousDataByClient.delete(event.clientId)
+    if (event.resultingClientId) previousDataByClient.delete(event.resultingClientId)
     event.respondWith(
       (async () => {
         let cache
@@ -610,16 +682,30 @@ self.addEventListener('fetch', (event) => {
             if (!(await matchesShellHash('./index.html', response))) {
               if (self.registration) {
                 const recoverUpdate = (async () => {
+                  const postSkipWaiting = (worker) => {
+                    if (worker && typeof worker.postMessage === 'function') {
+                      worker.postMessage({ type: 'SKIP_WAITING' })
+                    }
+                  }
                   if (typeof self.registration.update === 'function') {
                     await self.registration.update()
                   }
-                  if (self.registration.waiting && typeof self.registration.waiting.postMessage === 'function') {
-                    self.registration.waiting.postMessage({ type: 'SKIP_WAITING' })
+                  if (self.registration.waiting) {
+                    postSkipWaiting(self.registration.waiting)
+                  } else if (self.registration.installing) {
+                    const installing = self.registration.installing
+                    if (typeof installing.addEventListener === 'function') {
+                      installing.addEventListener('statechange', () => {
+                        if (installing.state === 'installed') {
+                          postSkipWaiting(self.registration.waiting || installing)
+                        }
+                      })
+                    }
                   }
                 })().catch(() => {})
                 if (typeof event.waitUntil === 'function') event.waitUntil(recoverUpdate)
               }
-              return offlineResponse(true)
+              return offlineResponse(true, true)
             }
             if (cache) {
               const copy = response.clone()
@@ -682,8 +768,9 @@ self.addEventListener('fetch', (event) => {
       ? `${CACHE_PREFIX}data-${requestedStamp}`
       : previousDataByClient.get(event.clientId)
     if (previousData && previousData !== DATA_CACHE_NAME) {
-      const stampMismatchResponse = () =>
-        new Response('Data stamp mismatch', {
+      const stampMismatchResponse = () => {
+        if (event.clientId) previousDataByClient.delete(event.clientId)
+        return new Response('Data stamp mismatch', {
           status: 409,
           statusText: 'Conflict',
           headers: {
@@ -691,6 +778,7 @@ self.addEventListener('fetch', (event) => {
             'X-LearnLoop-Stamp-Mismatch': '1',
           },
         })
+      }
       event.respondWith(
         caches.keys().then(async (keys) => {
           if (!keys.includes(previousData)) {

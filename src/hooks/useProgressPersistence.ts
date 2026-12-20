@@ -27,6 +27,7 @@ interface PersistenceCallbacks {
   onError: (error: unknown) => void
   save?: (progress: SyncableProgress) => Promise<SaveProgressResult>
   acknowledge?: (revision: number) => void
+  onResult?: (res: { saved: boolean; idbSaved: boolean }) => void
 }
 
 export async function persistProgressSnapshot(
@@ -39,19 +40,25 @@ export async function persistProgressSnapshot(
     onError,
     save = saveProgress,
     acknowledge = acknowledgeProgressRevision,
+    onResult,
   }: PersistenceCallbacks,
 ): Promise<boolean> {
   try {
     while (isCurrent()) {
       const result = await save(snapshot)
       if (!isCurrent()) return false
-      if (!result.mergedExternal || !result.data) return result.idbSaved || result.localSaved
+      const saved = result.idbSaved || result.localSaved
+      if (!result.mergedExternal || !result.data) {
+        onResult?.({ saved, idbSaved: result.idbSaved })
+        return saved
+      }
 
       const merged = mergeProgress(getProgress(), result.data)
       adoptProgress(merged)
       if (canonicalProgressFingerprint(merged) === canonicalProgressFingerprint(result.data)) {
         if (result.idbSaved) acknowledge(result.revision)
-        return result.idbSaved || result.localSaved
+        onResult?.({ saved, idbSaved: result.idbSaved })
+        return saved
       }
 
       // Another edit arrived during the write. Keep it alongside the recovered records.
@@ -61,6 +68,7 @@ export async function persistProgressSnapshot(
   } catch (error) {
     if (isCurrent()) onError(error)
   }
+  onResult?.({ saved: false, idbSaved: false })
   return false
 }
 
@@ -115,17 +123,25 @@ export function useProgressPersistence({
       pendingSnapshotRef.current = snapshot
       mirrorFlushedRef.current = false
       setSaveState('saving')
+      let idbSaved = false
       const saved = await persistProgressSnapshot(snapshot, {
         isCurrent: () => resetEpochRef.current === resetEpoch,
         getProgress: () => progressRef.current,
         adoptProgress: adoptMergedProgress,
         onReconciled: onLocalMutation,
         onError: onSaveError,
+        onResult: (res) => {
+          idbSaved = res.idbSaved
+        },
       })
       if (resetEpochRef.current !== resetEpoch || saveSequenceRef.current !== sequence) return
-      if (saved) {
+      if (saved && idbSaved) {
         pendingSnapshotRef.current = null
         mirrorFlushedRef.current = false
+      } else if (saved) {
+        // Saved to localStorage mirror only: keep pending so foreground return retries IDB
+        pendingSnapshotRef.current = snapshot
+        mirrorFlushedRef.current = true
       }
       setSaveState(pendingSnapshotRef.current && !mirrorFlushedRef.current ? 'error' : 'saved')
     },

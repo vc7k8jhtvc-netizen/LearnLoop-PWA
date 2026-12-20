@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'preact/hooks'
 import { isSafeDataImagePath } from '../../../lib/dataContract.mjs'
 import { resolveQuestionLectureLink } from '../../../lib/lectureLink'
 import { formatCorrectAnswer, getQuestionTypeLabel } from '../../../lib/scoring'
@@ -13,7 +14,9 @@ import {
   PlayIcon,
   StarIcon,
 } from '../../Icons'
+import { ImageLightbox } from '../../ImageLightbox'
 import type { LectureOpenRequest } from '../../LectureDrawer'
+import { OfflineSafeImage } from '../../OfflineSafeImage'
 import { MATCH_FIELD_LABELS, renderSearchHighlighted, type CrossSubjectSearchHit } from './searchShared'
 
 interface Props {
@@ -60,6 +63,13 @@ export function QuestionSearchResults({
   onOpenLecture,
   onStartRun,
 }: Props) {
+  const [zoomImage, setZoomImage] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(null)
+  const searchTokenKey = searchTokens.join('\0')
+
+  useEffect(() => {
+    setZoomImage(null)
+  }, [searchTokenKey])
+
   if (searchTokens.length === 0) {
     return (
       <div className="emptyState" style={{ marginTop: 14 }}>
@@ -189,12 +199,13 @@ export function QuestionSearchResults({
                         .map((src, idx) => ({ src, idx }))
                         .filter((item) => isSafeDataImagePath(item.src))
                         .map(({ src, idx }) => (
-                          <img
+                          <OfflineSafeImage
                             key={idx}
                             src={src}
                             alt={q.imageAltTexts?.[idx] || `题图 ${idx + 1}`}
-                            className="stemImage"
-                            loading="lazy"
+                            buttonClassName="stemImageBtn"
+                            imgClassName="stemImage"
+                            onZoom={(imgSrc, alt, triggerEl) => setZoomImage({ src: imgSrc, alt, triggerEl })}
                           />
                         ))}
                     </div>
@@ -223,11 +234,12 @@ export function QuestionSearchResults({
                               <b>{opt.id}.</b> {renderSearchHighlighted(opt.text, searchTokens)}
                             </div>
                             {opt.imagePath && isSafeDataImagePath(opt.imagePath) && (
-                              <img
+                              <OfflineSafeImage
                                 src={opt.imagePath}
                                 alt={`选项 ${opt.id} 配图`}
-                                className="optImage"
-                                loading="lazy"
+                                buttonClassName="stemImageBtn"
+                                imgClassName="optImage"
+                                onZoom={(imgSrc, alt, triggerEl) => setZoomImage({ src: imgSrc, alt, triggerEl })}
                               />
                             )}
                           </div>
@@ -294,6 +306,14 @@ export function QuestionSearchResults({
             加载更多（还有 {searchMatches.length - visibleLimit} 题）
           </button>
         </div>
+      )}
+      {zoomImage && (
+        <ImageLightbox
+          src={zoomImage.src}
+          alt={zoomImage.alt}
+          triggerEl={zoomImage.triggerEl}
+          onClose={() => setZoomImage(null)}
+        />
       )}
     </>
   )

@@ -1749,4 +1749,64 @@ describe('theme mode normalization and theme-init.js bootstrap', () => {
       appInertProp: true,
     })
   })
+
+  it('keeps strict FIFO ordering so enqueueWrite cannot jump ahead of enqueueSerializedWrite (M5)', async () => {
+    const { enqueueSerializedWrite, enqueueWrite, resetWriteQueueStateForTests } =
+      await import('../lib/storageWriteQueue')
+    resetWriteQueueStateForTests()
+    const order: string[] = []
+    let releaseBarrier!: () => void
+    const mockIdb = createMockIndexedDb()
+    const origOpen = mockIdb.open.bind(mockIdb)
+    mockIdb.open = () => {
+      const req = origOpen()
+      let handler: (() => void) | null = null
+      Object.defineProperty(req, 'onsuccess', {
+        get: () => handler,
+        set: (fn: (() => void) | null) => {
+          handler = () => {
+            const db = req.result
+            const origTx = db.transaction.bind(db)
+            db.transaction = () => {
+              const tx = origTx()
+              const origStore = tx.objectStore.bind(tx)
+              tx.objectStore = () => {
+                const os = origStore()
+                const origPut = os.put.bind(os)
+                os.put = (value: unknown, key: string) => {
+                  const rec = value as { data?: { theme?: string } } | undefined
+                  order.push(`put:${key}:${rec?.data?.theme ?? ''}`)
+                  return origPut(value, key)
+                }
+                return os
+              }
+              return tx
+            }
+            fn?.()
+          }
+        },
+        configurable: true,
+      })
+      return req
+    }
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const pBarrier = enqueueSerializedWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          order.push('barrier:start')
+          releaseBarrier = () => {
+            order.push('barrier:end')
+            resolve()
+          }
+        }),
+    )
+    const pAfter = enqueueWrite('settings-v1', { theme: 'dark' })
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(order).toEqual(['barrier:start'])
+    releaseBarrier()
+    await Promise.all([pBarrier, pAfter])
+    expect(order.indexOf('barrier:end')).toBeLessThan(order.findIndex((entry) => entry.startsWith('put:settings-v1:')))
+  })
 })

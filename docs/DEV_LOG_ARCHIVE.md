@@ -6,6 +6,11 @@
 
 ## 迭代记录
 
+### 2026-12-18 18:15（UTC+8） · 保留 AI 解读会话直到显式重新生成
+
+- **关闭不丢失**：[PracticeView.tsx](../src/components/PracticeView.tsx) 首次打开后保持弹窗实例常驻，并按 run、当前题和结算态隔离；关闭只中止进行中的请求并隐藏界面，已生成讲解、追问记录、草稿与错误状态均保留，同一题重新打开不会重复请求。
+- **显式重置与验证**：仅点击「重新生成」清空当前模式会话并重新请求；新增关闭/重开保留历史与重新生成清空的组件回归，`npm test`（47 文件 / 537 用例）、`npm run build`、`npm run lint`、`npm run format:check` 全部通过。
+
 ### 2026-12-18 17:49（UTC+8） · AI 解读支持多轮追问与精简开发日志
 
 - **多轮追问**：[AiAssistantModal.tsx](../src/components/practice/AiAssistantModal.tsx) 按「本题讲解 / 错因归纳」分别保留对话，展示用户追问与 AI 回复，支持 Enter 发送、Shift+Enter 换行、2,000 字上限、失败重试与重新生成；[aiPrompts.ts](../src/lib/aiPrompts.ts) 将原始题目上下文、初始讲解和全部历史追问完整传入模型。

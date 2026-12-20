@@ -6,10 +6,9 @@ import type {
   StarredTableRecord,
   SyncableProgress,
 } from '../../types'
-import { abandonActiveRunMarker, getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
+import { getAbandonedActiveAt, getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
 import { mergeActiveRun, mergeQuestionNote, mergeSettledRun, mergeStarredQuestion, mergeStarredTable } from './crdtRuns'
-import { cloneActiveRun, cloneAppliedCloudClears, cloneSettledRun, compareStrings, stableJson } from './fingerprint'
-import { restoredDraftId } from './abandonRun'
+import { cloneActiveRun, cloneAppliedCloudClears, cloneSettledRun, compareStrings } from './fingerprint'
 
 /**
  * Deterministically merges two SyncableProgress snapshots without losing runs or notes.
@@ -104,25 +103,23 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     const a = getOwn(local.activeRuns, runId)
     const b = getOwn(remote.activeRuns, runId)
     if (!a && !b) continue
-    const merged = a && b ? mergeActiveRun(a, b) : cloneActiveRun((a ?? b)!)
-    const deletedAt = getOwn(deletedRunIds, runId) ?? 0
-    const restoredAt = getOwn(restoredRunIds, runId) ?? 0
-    if (restoredAt > 0 || (deletedAt > 0 && deletedAt >= restoredAt)) continue
-    if (getOwn(appliedCloudClears, abandonActiveRunMarker(runId))) {
-      if (!merged.backupRestoreAt) continue
-      const id = restoredDraftId(runId, merged.backupRestoreAt)
-      if (
-        everSettledIds.has(id) ||
-        getOwn(deletedRunIds, id) ||
-        getOwn(restoredRunIds, id) ||
-        getOwn(appliedCloudClears, abandonActiveRunMarker(id))
-      )
-        continue
-      merged.id = id
-      delete merged.backupRestoreAt
+    const aRestoredAt = a?.backupRestoreAt ?? 0
+    const bRestoredAt = b?.backupRestoreAt ?? 0
+    let merged: ActiveRun
+    if (a && b) {
+      if (aRestoredAt > bRestoredAt) merged = cloneActiveRun(a)
+      else if (bRestoredAt > aRestoredAt) merged = cloneActiveRun(b)
+      else merged = mergeActiveRun(a, b)
+    } else {
+      merged = cloneActiveRun((a ?? b)!)
     }
-    const prior = getOwn(activeRuns, merged.id)
-    activeRuns[merged.id] = prior && stableJson(prior) !== stableJson(merged) ? mergeActiveRun(prior, merged) : merged
+    const deletedAt = getOwn(deletedRunIds, runId) ?? 0
+    const settledRestoredAt = getOwn(restoredRunIds, runId) ?? 0
+    if (settledRestoredAt > 0 || (deletedAt > 0 && deletedAt >= settledRestoredAt)) continue
+    const abandonedAt = getAbandonedActiveAt(appliedCloudClears, runId)
+    const activeRestoredAt = merged.backupRestoreAt ?? 0
+    if (abandonedAt > 0 && abandonedAt >= activeRestoredAt) continue
+    activeRuns[runId] = merged
   }
 
   const questionNotes: Record<string, QuestionNoteRecord> = {}

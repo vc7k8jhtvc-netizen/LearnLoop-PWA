@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useExitTransition } from '../hooks/useExitTransition'
 import { useFocusTrap } from '../hooks/useFocusTrap'
@@ -186,7 +187,7 @@ export function TableDrillDrawer({
     setReloadNonce((n) => n + 1)
   }
 
-  return (
+  return createPortal(
     <div
       className={`lectureOverlay${closing ? ' closing' : ''}`}
       role="presentation"
@@ -494,6 +495,7 @@ export function TableDrillDrawer({
           )}
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
