@@ -26,8 +26,8 @@ interface Props {
 }
 
 /**
- * Interactive option list supporting single/multiple/indefinite selection, 300ms double-tap
- * & context-menu exclusion, answer reveal styling, and option image zoom lightbox.
+ * Interactive option list supporting selection, 300ms double-tap exclusion,
+ * answer reveal styling, and option image zoom lightbox.
  */
 export function QuestionOptionList({
   questionId,
@@ -143,12 +143,6 @@ export function QuestionOptionList({
     lastTapRef.current = tap ? { questionId, optionId, time: now, tap } : null
   }
 
-  function handleContextExclude(optionId: string) {
-    if (isRevealed) return
-    lastTapRef.current = null
-    onToggleExclude(optionId)
-  }
-
   return (
     <>
       <div className="optionsList" role="group" aria-label="题目选项">
@@ -156,7 +150,6 @@ export function QuestionOptionList({
           const opt = item.option
           const stateCls = getOptionStateClass(item.originalId)
           const isSelected = selected.includes(item.originalId)
-          const isExcluded = excluded.includes(item.originalId)
           const showOriginalTag = Boolean(isRevealed && shuffleOptions)
           const hasSafeImage = Boolean(opt.imagePath && isSafeDataImagePath(opt.imagePath))
           const imgFailed = hasSafeImage && Boolean(failedOptionImages[item.originalId])
@@ -170,12 +163,6 @@ export function QuestionOptionList({
               aria-pressed={isSelected}
               disabled={isRevealed}
               onClick={() => handleOptionButtonClick(item.originalId)}
-              onContextMenu={(e) => {
-                if (!isRevealed) {
-                  e.preventDefault()
-                  handleContextExclude(item.originalId)
-                }
-              }}
             >
               <span className="optLetter">{item.displayLetter}</span>
               <span className="optContent">
@@ -201,23 +188,11 @@ export function QuestionOptionList({
             </button>
           )
 
-          if (!hasSafeImage && isRevealed) return buttonEl
+          if (!hasSafeImage) return buttonEl
 
           return (
             <div key={item.originalId} className="optRow">
               {buttonEl}
-              {!isRevealed && (
-                <button
-                  type="button"
-                  className={`btn sm ghost optExcludeBtn${isExcluded ? ' active' : ''}`}
-                  aria-pressed={isExcluded}
-                  aria-label={isExcluded ? `取消排除选项 ${item.displayLetter}` : `排除选项 ${item.displayLetter}`}
-                  title={isExcluded ? '取消排除' : '排除该选项'}
-                  onClick={() => handleContextExclude(item.originalId)}
-                >
-                  <XIcon size={14} />
-                </button>
-              )}
               {hasSafeImage &&
                 (imgFailed ? (
                   <button

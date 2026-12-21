@@ -13,7 +13,9 @@ import {
   setKpTabState,
   setSearchTabState,
 } from '../components/home/homeTabStateCache'
-import { WrongBankTab } from '../components/home/WrongBankTab'
+import { WrongBankTab, type BankFilterMode } from '../components/home/WrongBankTab'
+import { AnnualPapersTab } from '../components/home/AnnualPapersTab'
+import { QuestionOptionList } from '../components/practice/QuestionOptionList'
 import { HistoryView } from '../components/HistoryView'
 import { AiAssistantModal } from '../components/practice/AiAssistantModal'
 import { AiGradeImportModal } from '../components/practice/AiGradeImportModal'
@@ -386,6 +388,7 @@ describe('UX improvements — component behaviors', () => {
 
   afterEach(() => {
     fakeIdb.clear()
+    clearHomeTabStateCacheForTests()
     dom.teardown()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -497,6 +500,142 @@ describe('UX improvements — component behaviors', () => {
     expandBtn!.click()
     expect(dom.container.textContent).toContain('收起解析')
     expect(dom.container.querySelector('.searchExpandPanel')).toBeTruthy()
+  })
+
+  it('restores a subject-specific wrong-bank filter without overwriting its cached controls', async () => {
+    const pack = makeSampleSubjectPack()
+    const otherPack = { ...pack, subject: { ...pack.subject, code: 'fire_comprehensive' } }
+    setBankTabState('fire_technical', {
+      filter: 'current_wrong',
+      reasonFilter: 'all',
+      advancedFiltersOpen: false,
+      visibleLimit: 20,
+      expandedIds: {},
+    })
+    const expected = {
+      filter: 'starred' as const,
+      reasonFilter: 'memory_error' as const,
+      advancedFiltersOpen: true,
+      visibleLimit: 40,
+      expandedIds: { '1': true },
+    }
+    setBankTabState(otherPack.subject.code, expected)
+
+    let activeFilter: BankFilterMode = 'current_wrong'
+    const onChangeBankFilter = (filter: BankFilterMode) => {
+      activeFilter = filter
+    }
+    const renderBank = (subjectPack: typeof pack) =>
+      renderComponent(
+        h(WrongBankTab, {
+          pack: subjectPack,
+          eligibleQuestions: subjectPack.questions,
+          stats: new Map(),
+          questionNotes: {},
+          mistakeAnnotations: new Map(),
+          starredQuestions: {},
+          bankFilter: activeFilter,
+          bankCounts: {
+            currentWrong: 0,
+            dueReview: 0,
+            allWrong: 0,
+            wrongOnly: 0,
+            omissionOnly: 0,
+            withNotes: 0,
+            starred: 0,
+          },
+          onChangeBankFilter,
+          onToggleStar: vi.fn(),
+          onStartRun: vi.fn(),
+        }),
+        dom.container,
+      )
+
+    renderBank(pack)
+    await flushMicrotasks()
+    renderBank(otherPack)
+    await flushMicrotasks()
+    expect(activeFilter).toBe('starred')
+    renderBank(otherPack)
+    await flushMicrotasks()
+
+    expect(getBankTabState(otherPack.subject.code)).toEqual(expected)
+  })
+
+  it('reloads the annual-paper expansion cache when the subject changes', async () => {
+    const pack = makeSampleSubjectPack()
+    setAnnualTabState('fire_technical', { expandedYear: '2025' })
+    setAnnualTabState('fire_comprehensive', { expandedYear: null })
+    const yearSummaries = [
+      {
+        year: '2025',
+        totalCount: 3,
+        eligibleCount: 3,
+        isolatedCount: 0,
+        answeredCount: 0,
+        correctLatestCount: 0,
+        wrongLatestCount: 0,
+      },
+    ]
+    const renderAnnual = (subjectCode: string) =>
+      renderComponent(
+        h(AnnualPapersTab, {
+          subjectCode,
+          yearSummaries,
+          eligibleQuestions: pack.questions,
+          onStartAnnualPaper: vi.fn(),
+        }),
+        dom.container,
+      )
+
+    renderAnnual('fire_technical')
+    await flushMicrotasks()
+    expect(dom.container.querySelector('.paperSubActionsRow')).toBeTruthy()
+
+    renderAnnual('fire_comprehensive')
+    await flushMicrotasks()
+    expect(dom.container.querySelector('.paperSubActionsRow')).toBeNull()
+
+    renderAnnual('fire_technical')
+    await flushMicrotasks()
+    expect(dom.container.querySelector('.paperSubActionsRow')).toBeTruthy()
+  })
+
+  it('keeps double-click exclusion and removes the separate exclusion control', () => {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(1000).mockReturnValueOnce(1100)
+    const tap = {
+      previousSelected: [],
+      wasExcluded: false,
+      resultingDraft: { selected: ['A'], excluded: [], updatedAt: 1 },
+    }
+    const onToggleOption = vi.fn(() => tap)
+    const onToggleExclude = vi.fn()
+    renderComponent(
+      h(QuestionOptionList, {
+        questionId: 101,
+        questionType: 'multiple_choice',
+        displayedOptions: [{ originalId: 'A', displayLetter: 'A', option: { id: 'A', text: '选项 A' } }],
+        selected: [],
+        excluded: [],
+        isRevealed: false,
+        shuffleOptions: false,
+        effectiveCorrectOptionIds: ['A'],
+        resetTapToken: 0,
+        onToggleOption,
+        onToggleExclude,
+        onCancelAutoAdvance: vi.fn(),
+        onLightboxOpenChange: vi.fn(),
+      }),
+      dom.container,
+    )
+
+    const option = dom.container.querySelector('button.optBtn')!
+    option.click()
+    option.click()
+
+    expect(onToggleOption).toHaveBeenCalledTimes(1)
+    expect(onToggleExclude).toHaveBeenCalledWith('A', tap)
+    expect(dom.container.querySelector('.optExcludeBtn')).toBeNull()
   })
 
   it('filters and paginates HistoryView records', () => {

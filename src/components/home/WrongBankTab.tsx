@@ -95,6 +95,8 @@ export function WrongBankTab({
   const hydratedRef = useRef(true)
   const prevFilterRef = useRef(bankFilter)
   const prevSubjectRef = useRef(pack.subject.code)
+  const restoredFilterRef = useRef<BankFilterMode | null>(null)
+  const skipCacheWriteRef = useRef(false)
 
   const kpById = useMemo(() => new Map(pack.knowledgePoints.map((kp) => [kp.id, kp])), [pack])
   const caseById = useMemo(
@@ -105,20 +107,26 @@ export function WrongBankTab({
   useEffect(() => {
     if (prevSubjectRef.current !== pack.subject.code) {
       prevSubjectRef.current = pack.subject.code
-      prevFilterRef.current = bankFilter
       const nextCache = getBankTabState(pack.subject.code)
+      const nextFilter = nextCache?.filter ?? 'current_wrong'
+      prevFilterRef.current = bankFilter
+      restoredFilterRef.current = nextFilter === bankFilter ? null : nextFilter
+      skipCacheWriteRef.current = true
       setVisibleLimit(nextCache?.visibleLimit ?? 60)
       setReasonFilter(nextCache?.reasonFilter ?? 'all')
       setAdvancedFiltersOpen(nextCache?.advancedFiltersOpen ?? false)
       setExpandedIds(nextCache?.expandedIds ?? {})
       setZoomImage(null)
-      if (nextCache?.filter && nextCache.filter !== bankFilter) {
-        onChangeBankFilter(nextCache.filter)
-      }
+      if (nextFilter !== bankFilter) onChangeBankFilter(nextFilter)
       return
     }
     if (prevFilterRef.current !== bankFilter) {
       prevFilterRef.current = bankFilter
+      if (restoredFilterRef.current === bankFilter) {
+        restoredFilterRef.current = null
+        return
+      }
+      restoredFilterRef.current = null
       if (hydratedRef.current) {
         setVisibleLimit(60)
         setReasonFilter('all')
@@ -128,6 +136,10 @@ export function WrongBankTab({
   }, [bankFilter, onChangeBankFilter, pack.subject.code])
 
   useEffect(() => {
+    if (skipCacheWriteRef.current) {
+      skipCacheWriteRef.current = false
+      return
+    }
     setBankTabState(pack.subject.code, {
       filter: bankFilter,
       reasonFilter,

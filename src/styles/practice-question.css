@@ -769,23 +769,6 @@
   }
 }
 
-.optExcludeBtn {
-  flex: 0 0 44px;
-  width: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-}
-
-.optExcludeBtn.active {
-  color: var(--wrong);
-  background: var(--wrong-bg);
-}
-
 .gridFilterActiveBar {
   display: flex;
   align-items: center;

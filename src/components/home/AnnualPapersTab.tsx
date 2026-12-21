@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Question } from '../../types'
 import type { YearSummary } from '../../lib/stats'
 import { ChevronDownIcon, PlayIcon } from '../Icons'
@@ -24,6 +24,13 @@ export function AnnualPapersTab({
   const [expandedYear, setExpandedYear] = useState<string | null>(
     () => getAnnualTabState(subjectCode)?.expandedYear ?? null,
   )
+  const previousSubjectCodeRef = useRef(subjectCode)
+
+  useEffect(() => {
+    if (previousSubjectCodeRef.current === subjectCode) return
+    previousSubjectCodeRef.current = subjectCode
+    setExpandedYear(getAnnualTabState(subjectCode)?.expandedYear ?? null)
+  }, [subjectCode])
 
   function toggleYear(year: string) {
     setExpandedYear((prev) => {
