@@ -4,14 +4,14 @@
 
 ---
 
-## 当前基线（截至 2026-12-21）
+## 当前基线（截至 2026-12-22）
 
 | 项目 | 当前状态 |
 | --- | --- |
 | 应用版本 | `v1.27.12`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
-| 题库与讲义 | 2021–2026 真题 1,447 题（0 隔离、80 张 WebP 配图）+ 2026 全三科讲义 269 讲（890 表 / 732 例题）：实务 600 题（`fa09288d11e2` / 讲义 `09457c8f0039`）、综合 600 题（`55af20f9e55b` / 讲义 `95e3f41c53e4`）、案例 247 题（`376f15550337` / 讲义 `467bf5c38634`） |
+| 题库与讲义 | 2021–2026 真题 1,447 题（0 隔离、80 张 WebP 配图）+ 2026 全三科讲义 269 讲（890 表 / 732 例题）：实务 600 题（`fa09288d11e2` / 讲义 `09457c8f0039`）、综合 600 题（`b13acea63a8e` / 讲义 `95e3f41c53e4`）、案例 247 题（`2233c4089e96` / 讲义 `467bf5c38634`） |
 | 自动化测试 | Vitest 57 文件 / 628 用例（全局覆盖率门禁 80/65/80/85）；Playwright + axe-core 32 条 E2E（CI 双端跑 Chromium + WebKit 共 64 项） |
 
 ---
@@ -32,6 +32,14 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-22 · 更新第23号令法规复核提示
+
+- 两科题库补充第23号令生效日期、条文变化与旧题答案适用范围提示，并同步更新 manifest 摘要。
+- 
+pm test（57 文件 / 628 用例）、题库校验、类型检查、构建及性能预算全部通过。
+
+
 
 ### 2026-12-21 15:30（UTC+8） · 文档彻底瘦身
 
