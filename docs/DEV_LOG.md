@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.27.13`（[package.json](../package.json)） |
+| 应用版本 | `v1.27.14`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
 | 题库与讲义 | 2021–2026 真题 1,447 题（0 隔离、80 张 WebP 配图）+ 2026 全三科讲义 269 讲（890 表 / 732 例题）：实务 600 题（`fa09288d11e2` / 讲义 `09457c8f0039`）、综合 600 题（`b13acea63a8e` / 讲义 `95e3f41c53e4`）、案例 247 题（`2233c4089e96` / 讲义 `467bf5c38634`） |
