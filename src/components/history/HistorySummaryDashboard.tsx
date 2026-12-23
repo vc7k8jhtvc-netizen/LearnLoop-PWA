@@ -153,13 +153,13 @@ function RadialArcGauge({ pct, hasValue, tone, markerPct, children }: RadialArcG
             <path
               d={ARC_PATH}
               pathLength="100"
-              strokeDasharray={`${clampedPct} 100`}
+              stroke-dasharray={`${clampedPct} 100`}
               className={`summaryGaugeGlow ${tone}`}
             />
             <path
               d={ARC_PATH}
               pathLength="100"
-              strokeDasharray={`${clampedPct} 100`}
+              stroke-dasharray={`${clampedPct} 100`}
               className={`summaryGaugeFill ${tone}`}
             />
           </>

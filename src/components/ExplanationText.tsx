@@ -85,6 +85,7 @@ export const ExplanationText = memo(function ExplanationText({
   imagePaths,
   imageAltTexts,
   maskTableNumbers = false,
+  onImageZoom,
 }: {
   text: string
   structuredTable?: LectureTableData
@@ -92,6 +93,7 @@ export const ExplanationText = memo(function ExplanationText({
   imagePaths?: string[]
   imageAltTexts?: string[]
   maskTableNumbers?: boolean
+  onImageZoom?: () => void
 }) {
   const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(null)
   const [revealedMasks, setRevealedMasks] = useState<Record<string, boolean>>({})
@@ -269,13 +271,14 @@ export const ExplanationText = memo(function ExplanationText({
                   alt={altText}
                   buttonClassName="explanationImageBtn"
                   imgClassName="explanationImage"
-                  onZoom={(zoomSrc, zoomAlt, triggerEl) =>
+                  onZoom={(zoomSrc, zoomAlt, triggerEl) => {
+                    onImageZoom?.()
                     setZoom({
                       src: zoomSrc,
                       alt: zoomAlt,
                       triggerEl,
                     })
-                  }
+                  }}
                 />
               )
             })}

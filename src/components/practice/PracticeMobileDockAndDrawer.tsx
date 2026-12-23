@@ -1,5 +1,5 @@
 import { createPortal } from 'preact/compat'
-import { useRef } from 'preact/hooks'
+import { useMemo, useRef } from 'preact/hooks'
 import { useExitTransition } from '../../hooks/useExitTransition'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { isSubjectiveQuestion } from '../../lib/scoring'
@@ -49,13 +49,20 @@ export function PracticeMobileDockAndDrawer() {
   } = usePracticeContext()
   const { noteDraft } = usePracticeNoteContext()
   const currentQuestionId = currentQuestion.id
-  const gridCounts = computeExtendedGridCounts({
-    questions,
-    currentQuestionId,
-    noteDraft,
-    activeRun,
-    settledByQid,
-  })
+  const currentNoteLive = noteDraft.trim().length > 0
+  const gridCounts = useMemo(
+    () =>
+      drawerOpen
+        ? computeExtendedGridCounts({
+            questions,
+            currentQuestionId,
+            noteDraft: currentNoteLive ? '1' : '',
+            activeRun,
+            settledByQid,
+          })
+        : { all: questions.length, unanswered: 0, pending: 0, wrong: 0, flagged: 0, notes: 0 },
+    [drawerOpen, questions, currentQuestionId, currentNoteLive, activeRun, settledByQid],
+  )
   const wrongFilterUnavailable = Boolean(!isSettled && activeRun?.mode === 'exam' && gridCounts.wrong === 0)
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null)
   const drawerSheetRef = useRef<HTMLDivElement | null>(null)
@@ -237,7 +244,7 @@ export function PracticeMobileDockAndDrawer() {
                   caseMaterialsById={caseMaterialsById}
                   currentIndex={currentIndex}
                   currentQuestionId={currentQuestionId}
-                  noteDraft={noteDraft}
+                  noteDraft={currentNoteLive ? '1' : ''}
                   gridFilter={gridFilter}
                   activeRun={activeRun}
                   settledByQid={settledByQid}

@@ -97,6 +97,43 @@ describe('packLoader validation and integrity recovery', () => {
     }
   })
 
+  it('rejects empty or malformed manifest SHA values instead of skipping verification', () => {
+    const baseSub = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: 'abcdef123456',
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+    for (const badSha of ['', 'abc', 'ABCDEF123456', 'zzzzzzzzzzzz']) {
+      expect(() =>
+        validateManifest({
+          schemaVersion: 1,
+          updatedAt: '2026-11-29',
+          subjects: [{ ...baseSub, sha: badSha }],
+        }),
+      ).toThrow(/字段缺失/)
+    }
+    expect(() =>
+      validateManifest({
+        schemaVersion: 1,
+        updatedAt: '2026-11-29',
+        subjects: [
+          {
+            ...baseSub,
+            lectureFile: 'data/fire_technical_lectures.json',
+            lectureSha: '',
+          },
+        ],
+      }),
+    ).toThrow(/字段缺失/)
+  })
+
   it('rejects questions missing explanation, sourceLabel, duplicate options, or invalid choice answer counts', () => {
     const missingExpl = makeValidPack()
     delete (missingExpl.questions[0] as unknown as Record<string, unknown>).explanation
@@ -230,6 +267,59 @@ describe('packLoader validation and integrity recovery', () => {
     })
   })
 
+  it('validates knowledge-point fields, kpIds references, lectureRef shape, and question years at runtime', () => {
+    const missingGroup = makeValidPack()
+    delete (missingGroup.knowledgePoints[0] as unknown as Record<string, unknown>).group
+    expect(() => validateSubjectPack(missingGroup)).toThrow(/考点记录/)
+
+    const invalidPages = makeValidPack()
+    invalidPages.knowledgePoints[0].pageStart = 20
+    invalidPages.knowledgePoints[0].pageEnd = 10
+    expect(() => validateSubjectPack(invalidPages)).toThrow(/考点记录/)
+
+    const missingKpRef = makeValidPack()
+    missingKpRef.questions[0].kpIds = [999]
+    expect(() => validateSubjectPack(missingKpRef)).toThrow(/格式错误/)
+
+    const badLectureRef = makeValidPack()
+    badLectureRef.questions[0].lectureRef = { kpId: 1, page: 0, matchType: 'topic' }
+    expect(() => validateSubjectPack(badLectureRef)).toThrow(/格式错误/)
+
+    const mismatchedLectureRef = makeValidPack()
+    mismatchedLectureRef.questions[0].lectureRef = { kpId: 1, page: 1, matchType: 'verbatim' }
+    mismatchedLectureRef.questions[0].kpIds = []
+    expect(() => validateSubjectPack(mismatchedLectureRef)).toThrow(/格式错误/)
+
+    const badYear = makeValidPack()
+    badYear.questions[0].year = '2024'
+    expect(() => validateSubjectPack(badYear)).toThrow(/格式错误/)
+  })
+
+  it('fails closed when Web Crypto is unavailable for manifest or pack SHA verification', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal('crypto', {})
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(makeValidPack()), { status: 200 })),
+    )
+    await expect(loadManifest()).rejects.toThrow(/Web Crypto/)
+    await expect(
+      loadSubjectPack('data/fire_technical.json', {
+        code: 'fire_technical',
+        name: '消防安全技术实务',
+        shortName: '技术实务',
+        exam: '一级注册消防工程师',
+        file: 'data/fire_technical.json',
+        sha: 'abcdef123456',
+        questionCount: 1,
+        eligibleCount: 1,
+        kpCount: 1,
+        years: ['2026'],
+      }),
+    ).rejects.toThrow(/Web Crypto/)
+    expect(warnSpy).toHaveBeenCalled()
+  })
+
   it('warns via console.warn when crypto.subtle is unavailable', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.stubGlobal('crypto', {})
@@ -355,6 +445,23 @@ describe('packLoader validation and integrity recovery', () => {
 
     expect(() => validateLecturePack(lecturePack, 'fire_comprehensive')).toThrow(/科目不匹配/)
     expect(validateLecturePack(lecturePack, 'fire_technical').lectures).toHaveLength(1)
+
+    const duplicateLecture = {
+      ...lecturePack,
+      lectures: [...lecturePack.lectures, { ...lecturePack.lectures[0] }],
+    }
+    expect(() => validateLecturePack(duplicateLecture, 'fire_technical')).toThrow(/无效讲次/)
+
+    const duplicateSection = {
+      ...lecturePack,
+      lectures: [
+        {
+          ...lecturePack.lectures[0],
+          sections: [lecturePack.lectures[0].sections[0], { ...lecturePack.lectures[0].sections[0] }],
+        },
+      ],
+    }
+    expect(() => validateLecturePack(duplicateSection, 'fire_technical')).toThrow(/无效小节/)
 
     const validText = JSON.stringify(lecturePack)
     const expectedSha = await shortSha256(validText)

@@ -57,10 +57,13 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
   assertPackCondition(typeof pack.sourceTitle === 'string', '讲义包缺少来源标题')
   assertPackCondition(Array.isArray(pack.lectures) && pack.lectures.length > 0, '讲义包内容为空')
 
+  const seenLectureKpIds = new Set<number>()
   for (const lec of pack.lectures) {
     assertPackCondition(
       lec &&
-        typeof lec.kpId === 'number' &&
+        Number.isInteger(lec.kpId) &&
+        lec.kpId > 0 &&
+        !seenLectureKpIds.has(lec.kpId) &&
         typeof lec.code === 'string' &&
         typeof lec.lessonNo === 'number' &&
         typeof lec.title === 'string' &&
@@ -72,13 +75,18 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
         lec.pageStart <= lec.pageEnd &&
         Array.isArray(lec.outline) &&
         lec.outline.every((item) => typeof item === 'string') &&
-        Array.isArray(lec.sections),
+        Array.isArray(lec.sections) &&
+        lec.sections.length > 0,
       `讲义包存在无效讲次（kpId=${String((lec as { kpId?: unknown } | undefined)?.kpId ?? '未知')}）`,
     )
+    seenLectureKpIds.add(lec.kpId)
+    const seenSectionIds = new Set<string>()
     for (const sec of lec.sections) {
       assertPackCondition(
         sec &&
           typeof sec.id === 'string' &&
+          sec.id.trim().length > 0 &&
+          !seenSectionIds.has(sec.id) &&
           typeof sec.title === 'string' &&
           typeof sec.pageStart === 'number' &&
           Number.isFinite(sec.pageStart) &&
@@ -101,6 +109,7 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
           ),
         `讲义包存在无效小节（kpId=${lec.kpId}）`,
       )
+      seenSectionIds.add(sec.id)
     }
   }
 

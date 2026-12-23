@@ -94,6 +94,7 @@ export function collectPracticeReviewEntries({
             ? { manualScoreOverride: currentDraft.manualScoreOverride }
             : {}),
           ...(currentDraft?.aiComment ? { aiComment: currentDraft.aiComment } : {}),
+          ...(currentDraft?.mistakeAnnotation ? { mistakeAnnotation: currentDraft.mistakeAnnotation } : {}),
           note: noteDraft,
           flagged: currentFlagged,
           historyStat: stats.get(currentQuestion.canonicalId),

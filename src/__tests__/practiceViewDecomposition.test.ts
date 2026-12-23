@@ -220,6 +220,8 @@ describe('PracticeView decomposed state hooks', () => {
     expect(flushNoteSpy).toHaveBeenCalledTimes(2)
     expect(flushedSingle).toContain('刚刚补录的错因')
     expect(flushedGrading.prompt).toContain('刚刚补录的错因')
+    const activeFlushed = await hook.result.current.buildSingleAiPrompt('mistake')
+    expect(activeFlushed).toContain('刚刚补录的错因')
     mockFlushMistakeAnnotation.mockReset()
     mockFlushMistakeAnnotation.mockReturnValue(null)
   })

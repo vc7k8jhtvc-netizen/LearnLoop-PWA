@@ -138,7 +138,7 @@ export function SearchControlsPanel({
                 className={searchTarget === 'questions' ? 'active' : ''}
                 onClick={() => onChangeTarget('questions')}
               >
-                真题题库{searchTokens.length > 0 ? ` (${searchMatches.length})` : ''}
+                真题题库{searchTarget === 'questions' && searchTokens.length > 0 ? ` (${searchMatches.length})` : ''}
               </button>
               <button
                 type="button"
@@ -147,7 +147,9 @@ export function SearchControlsPanel({
                 onClick={() => onChangeTarget('lectures')}
               >
                 2026 讲义
-                {hasLoadedTargetLectures && searchTokens.length > 0 ? ` (${lectureMatchesCount})` : ''}
+                {searchTarget === 'lectures' && hasLoadedTargetLectures && searchTokens.length > 0
+                  ? ` (${lectureMatchesCount})`
+                  : ''}
               </button>
             </div>
           )}

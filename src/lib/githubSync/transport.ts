@@ -173,10 +173,10 @@ export async function fetchWithTimeout(
   try {
     const readResponse = async () => {
       const response = await fetch(url, {
+        ...init,
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
         redirect: 'error',
-        ...init,
         signal: controller?.signal,
       })
       if (response.redirected) {

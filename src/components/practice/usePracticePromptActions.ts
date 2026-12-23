@@ -154,7 +154,7 @@ export function usePracticePromptActions({
             }
           : settledRun
       const { buildPracticeSingleAiPrompt } = await import('./practicePromptBuilders')
-      const draftForPrompt =
+      const baseDraft =
         !isSettled && currentQuestion.type === 'short_answer'
           ? currentDraft
             ? { ...currentDraft, textAnswer: textAnswerDraft }
@@ -166,6 +166,18 @@ export function usePracticePromptActions({
                 textAnswer: textAnswerDraft,
               }
           : currentDraft
+      const draftForPrompt =
+        flushedAnnotation && !isSettled
+          ? {
+              ...(baseDraft ?? {
+                selected: currentSelected,
+                excluded: currentExcluded,
+                note: noteDraft,
+                updatedAt: 0,
+              }),
+              mistakeAnnotation: flushedAnnotation,
+            }
+          : baseDraft
       const caseMaterial = currentQuestion.caseId ? caseMaterialsById.get(currentQuestion.caseId) : undefined
       return buildPracticeSingleAiPrompt({
         mode,

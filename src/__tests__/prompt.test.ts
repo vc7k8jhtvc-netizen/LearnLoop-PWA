@@ -488,7 +488,7 @@ describe('buildReviewPrompt', () => {
         earnedScore: 0,
         maxScore: 4,
         gradingStatus: 'pending' as const,
-        textAnswer: `作答${index}-${'答'.repeat(50_000)}`,
+        textAnswer: `作答${index}-${'答'.repeat(300)}`,
         note: '笔'.repeat(12_000),
         reviewNote: '复'.repeat(12_000),
       }
@@ -507,10 +507,11 @@ describe('buildReviewPrompt', () => {
     expect(prompt.match(/判分回执绑定/g)).toHaveLength(18)
     expect(prompt).toContain('run-bounded')
     expect(prompt).not.toContain('背'.repeat(5_001))
-    expect(prompt).not.toContain(`作答0-${'答'.repeat(2_000)}`)
+    expect(prompt).not.toContain('笔'.repeat(2_000))
+    expect(prompt).toContain(`answerDigest：\`${computeAnswerDigest(entries[0].textAnswer)}\``)
   })
 
-  it('preserves pre-clip answerDigest under grading budget and throws if textAnswer collapses below floor (C2)', () => {
+  it('rejects any answer truncation in grading prompts instead of binding a clipped answer (C2)', () => {
     const longAnswer = `开头要点-${'详'.repeat(12_000)}-结尾`
     const expectedDigest = computeAnswerDigest(longAnswer)
     const question: Question = {
@@ -551,6 +552,30 @@ describe('buildReviewPrompt', () => {
     })
     expect(prompt).toContain(`answerDigest：\`${expectedDigest}\``)
 
+    // Answers that exceed the per-answer cap would previously be clipped while
+    // still binding the full-answer digest; grading must fail closed instead.
+    expect(() =>
+      buildReviewPrompt({
+        subjectName: '消防安全案例分析',
+        runTitle: '2026年真题',
+        entries: [
+          {
+            index: 0,
+            question,
+            selected: [],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 4,
+            gradingStatus: 'pending',
+            textAnswer: '答'.repeat(21_000),
+            note: '',
+          },
+        ],
+        kpById: new Map(),
+        gradingRunId: 'run-digest',
+      }),
+    ).toThrow(/截断/)
+
     const crowdedEntries = Array.from({ length: 120 }, (_, index) => ({
       index,
       question: {
@@ -577,5 +602,49 @@ describe('buildReviewPrompt', () => {
         gradingRunId: 'run-crowd',
       }),
     ).toThrow()
+  })
+
+  it('fails closed when fixed question metadata alone exceeds the grading prompt budget', () => {
+    const question: Question = {
+      id: 922_001,
+      canonicalId: 922_001,
+      sourceKey: 'fire-case|2026|meta-overflow',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '题'.repeat(4_000),
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参'.repeat(5_000),
+      maxScore: 4,
+      rubric: Array.from({ length: 20 }, (_, index) => ({
+        id: `r${index}`,
+        text: `要点${index}${'要'.repeat(790)}`,
+        score: 0.2,
+      })),
+      explanation: '解'.repeat(6_000),
+      kpIds: [],
+    }
+    const entries = Array.from({ length: 18 }, (_, index) => ({
+      index,
+      question: { ...question, id: 922_100 + index, canonicalId: 922_100 + index },
+      selected: [] as string[],
+      outcome: 'wrong' as const,
+      earnedScore: 0,
+      maxScore: 4,
+      gradingStatus: 'pending' as const,
+      textAnswer: '简短作答',
+      note: '',
+    }))
+    expect(() =>
+      buildReviewPrompt({
+        subjectName: '消防安全案例分析',
+        runTitle: '超长元信息',
+        entries,
+        kpById: new Map(),
+        gradingRunId: 'run-meta',
+      }),
+    ).toThrow(/安全预算/)
   })
 })

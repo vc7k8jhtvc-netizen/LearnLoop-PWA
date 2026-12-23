@@ -26,6 +26,7 @@ const packCache = new Map<string, SubjectPack>()
 const inFlightPacks = new Map<string, Promise<SubjectPack>>()
 let manifestCache: PackManifest | null = null
 let inFlightManifest: Promise<PackManifest> | null = null
+const SHORT_SHA_RE = /^[0-9a-f]{12}$/
 
 export function validateManifest(raw: unknown): PackManifest {
   assertPackCondition(raw && typeof raw === 'object', '题库索引格式无效：不是 JSON 对象')
@@ -39,7 +40,7 @@ export function validateManifest(raw: unknown): PackManifest {
       (typeof sub.lectureFile === 'string' &&
         isSafeRelativePackPath(sub.lectureFile) &&
         typeof sub.lectureSha === 'string' &&
-        sub.lectureSha.trim().length > 0)
+        SHORT_SHA_RE.test(sub.lectureSha))
     assertPackCondition(
       sub &&
         typeof sub.code === 'string' &&
@@ -48,6 +49,7 @@ export function validateManifest(raw: unknown): PackManifest {
         typeof sub.file === 'string' &&
         isSafeRelativePackPath(sub.file) &&
         typeof sub.sha === 'string' &&
+        SHORT_SHA_RE.test(sub.sha) &&
         validLecture &&
         (sub.examConfig === undefined ||
           (sub.examConfig &&
@@ -84,12 +86,32 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
   assertPackCondition(Array.isArray(pack.knowledgePoints), '题库包缺少考点数据')
   assertPackCondition(Array.isArray(pack.questions) && pack.questions.length > 0, '题库包题目为空')
 
+  const kpIds = new Set<number>()
   for (const kp of pack.knowledgePoints) {
+    const validPage = (value: unknown) =>
+      value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+    const validPages =
+      validPage(kp?.pageStart) &&
+      validPage(kp?.pageEnd) &&
+      (typeof kp?.pageStart !== 'number' || typeof kp?.pageEnd !== 'number' || kp.pageStart <= kp.pageEnd)
     assertPackCondition(
-      kp && typeof kp.id === 'number' && typeof kp.code === 'string' && typeof kp.title === 'string',
+      kp &&
+        Number.isInteger(kp.id) &&
+        kp.id > 0 &&
+        !kpIds.has(kp.id) &&
+        typeof kp.code === 'string' &&
+        kp.code.trim().length > 0 &&
+        typeof kp.title === 'string' &&
+        kp.title.trim().length > 0 &&
+        typeof kp.kind === 'string' &&
+        kp.kind.trim().length > 0 &&
+        typeof kp.group === 'string' &&
+        validPages,
       '题库包包含无效的考点记录',
     )
+    kpIds.add(kp.id)
   }
+  const packYears = new Set(pack.years)
 
   const caseMaterialIds = new Set<string>()
   if (pack.caseMaterials !== undefined) {
@@ -183,12 +205,32 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
             isValidHalfStepScore(r.score) &&
             r.score > 0,
         ))
+    const rawKpIds = q?.kpIds
+    const validKpIds =
+      Array.isArray(rawKpIds) &&
+      new Set(rawKpIds).size === rawKpIds.length &&
+      rawKpIds.every((kpId) => typeof kpId === 'number' && kpIds.has(kpId))
+    const lectureRef = q?.lectureRef
+    const validLectureRef =
+      !q ||
+      lectureRef === undefined ||
+      (lectureRef !== null &&
+        typeof lectureRef === 'object' &&
+        typeof lectureRef.kpId === 'number' &&
+        kpIds.has(lectureRef.kpId) &&
+        Array.isArray(rawKpIds) &&
+        rawKpIds.includes(lectureRef.kpId) &&
+        Number.isInteger(lectureRef.page) &&
+        lectureRef.page > 0 &&
+        (lectureRef.matchType === 'verbatim' || lectureRef.matchType === 'topic') &&
+        (lectureRef.sectionId === undefined || typeof lectureRef.sectionId === 'string'))
     assertPackCondition(
       q &&
         typeof q.id === 'number' &&
         typeof q.canonicalId === 'number' &&
         typeof q.questionNo === 'number' &&
         typeof q.year === 'string' &&
+        packYears.has(q.year) &&
         typeof q.sourceLabel === 'string' &&
         isValidQuestionType(q.type) &&
         typeof q.stem === 'string' &&
@@ -202,7 +244,8 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         validExplanationImages &&
         validCorrectIds &&
         validRubric &&
-        Array.isArray(q.kpIds),
+        validKpIds &&
+        validLectureRef,
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
     )
     if (q.acceptedAnswerSets !== undefined) {
@@ -250,6 +293,9 @@ export async function loadManifest(): Promise<PackManifest> {
   const fetchAndValidate = async (cacheMode: RequestCache) => {
     const buf = await fetchPackBuffer(manifestUrl, '题库索引', cacheMode)
     const stamp = await computeShortSha256(buf)
+    if (!stamp) {
+      throw new Error('题库索引完整性校验失败：当前环境缺少 Web Crypto 支持，无法完成 SHA-256 校验')
+    }
     const rawText = new TextDecoder('utf-8').decode(buf)
     const raw: unknown = JSON.parse(rawText)
     return { buffer: buf, stamp, manifest: validateManifest(raw) }

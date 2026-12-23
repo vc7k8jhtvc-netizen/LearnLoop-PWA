@@ -246,8 +246,13 @@ export async function loadVerifiedJsonPack<T>(opts: LoadVerifiedJsonPackOptions<
     }
     let reloadedFromNetwork = false
     if (expectedSha) {
+      const missingCryptoMessage = `${packLabel}完整性校验失败（${integrityLabel}）：当前环境缺少 Web Crypto 支持，无法完成 SHA-256 校验`
       let actualSha = await computeShortSha256(buffer)
-      if (actualSha && actualSha !== expectedSha) {
+      if (actualSha === null) {
+        await deleteFromDataCache(url, capturedStamp)
+        throw new Error(missingCryptoMessage)
+      }
+      if (actualSha !== expectedSha) {
         if (recoveredFromStampMismatch) {
           throw new Error(
             `${packLabel}完整性校验失败（${integrityLabel}）：检测到版本已更新，请刷新页面以同步最新题库（期望 SHA ${expectedSha}，实际 ${actualSha}）`,
@@ -259,18 +264,18 @@ export async function loadVerifiedJsonPack<T>(opts: LoadVerifiedJsonPackOptions<
           if (fresh.recoveredFromStampMismatch) {
             recoveredFromStampMismatch = true
           }
-          if (!freshSha || freshSha === expectedSha) {
+          if (freshSha && freshSha === expectedSha) {
             buffer = fresh.buffer
             actualSha = freshSha
             reloadedFromNetwork = true
-          } else {
+          } else if (freshSha) {
             actualSha = freshSha
           }
         } catch {
           // Keep original SHA mismatch error when offline or reload fails
         }
       }
-      if (actualSha && actualSha !== expectedSha) {
+      if (actualSha !== expectedSha) {
         await deleteFromDataCache(url, capturedStamp)
         throw new Error(`${packLabel}完整性校验失败（${integrityLabel}）：期望 SHA ${expectedSha}，实际 ${actualSha}`)
       }

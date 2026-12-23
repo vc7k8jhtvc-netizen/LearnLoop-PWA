@@ -411,7 +411,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     const firstPaperRow = page.locator('.paperCard').first()
     await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
     await expect(firstPaperRow.getByRole('button', { name: /仅多选/ })).toBeVisible()
-    await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
+    await firstPaperRow.getByRole('button', { name: '收起 2026 年专项入口' }).click()
 
     const scopeTabs = page.getByRole('tablist', { name: '学习方式' })
     const lectureTab = scopeTabs.getByRole('tab', { name: '跟随讲义', exact: true })

@@ -368,10 +368,28 @@ export default defineConfig({
           lines: 85,
         },
         'src/components/app/useSwLifecycle.ts': {
-          statements: 60,
-          branches: 35,
-          functions: 75,
-          lines: 60,
+          statements: 90,
+          branches: 75,
+          functions: 90,
+          lines: 90,
+        },
+        'src/components/practice/usePracticeViewActions.ts': {
+          statements: 85,
+          branches: 65,
+          functions: 90,
+          lines: 90,
+        },
+        'src/components/practice/usePracticeOverlays.ts': {
+          statements: 85,
+          branches: 75,
+          functions: 85,
+          lines: 90,
+        },
+        'src/components/practice/usePracticeAutoAdvance.ts': {
+          statements: 90,
+          branches: 75,
+          functions: 90,
+          lines: 90,
         },
         'src/components/practice/usePracticeContextValue.ts': {
           statements: 80,

@@ -11,7 +11,7 @@ export function assertBackupFileSize(size: number): void {
   }
 }
 
-const MAX_BACKUP_BUNDLE_BYTES = 128 * 1024 * 1024
+export const MAX_BACKUP_BUNDLE_BYTES = 128 * 1024 * 1024
 export function assertBackupBundleSize(size: number): void {
   if (!Number.isFinite(size) || size < 0) {
     throw new Error('无法读取备份总大小，请重新选择文件')
@@ -43,7 +43,7 @@ export function prepareBackupDownloads(filename: string, content: string): Backu
 export async function readBackupFiles(files: readonly File[]): Promise<string> {
   if (files.length === 0) throw new Error('请选择备份文件')
   if (files.length === 1 && !files[0].name.toLowerCase().endsWith('.llpart')) {
-    assertBackupBundleSize(files[0].size)
+    assertBackupFileSize(files[0].size)
     return files[0].text()
   }
   for (const file of files) assertBackupFileSize(file.size)

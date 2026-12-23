@@ -42,7 +42,7 @@
 - **加密同步**：口令至少 8 字符，PBKDF2-HMAC-SHA256 迭代 600,000 次；AES-256-GCM 使用随机 salt/IV 并绑定 AAD；限制加解密与解压体积，拒绝远端明文降级。
 - **凭证与 AI 隔离**：PAT、口令与 AI Key 不写 `localStorage`、不入导出/同步；AI Base URL 须同时匹配 CSP 白名单与当前所选渠道预设 origin，请求使用 `Authorization` 头、`credentials: 'omit'`、`no-referrer`，错误脱敏 Key。
 - **AI 搜索与回填**：仅 DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`（不强制搜索，无新增浏览器直连域名）；引用来源默认隐藏，开启后仅渲染经 http(s) 校验的 `noopener noreferrer nofollow` 链接；`server_tool_calls` 仅驻留内存。自动批改回执强制校验本轮绑定并需人工预览确认。
-- **页面与缓存安全**：禁用 `style-src 'unsafe-inline'` 与动态脚本执行；首屏检测 iframe 并通过 `hidden` + `inert` 阻断；SW 校验 64 位 SHA-256、规范路径与 MIME，数据戳失配返回 `409` 单次重载自愈；Markdown 导出消毒 HTML 与危险协议链接。
+- **页面与缓存安全**：禁用 `style-src 'unsafe-inline'` 与动态脚本执行；首屏检测 iframe 并通过 `hidden` + `inert` 阻断；SW 校验 64 位 SHA-256、规范路径与 MIME，数据戳失配返回 `409` 单次重载自愈；题库/讲义加载强制校对 manifest 中 12 位 SHA-256，缺少 Web Crypto 时 fail-closed 拒绝缓存；Markdown 导出消毒 HTML 与危险协议链接。
 
 ## 5. 运维与事件响应
 
@@ -54,4 +54,4 @@
 
 不防御已被完全控制的浏览器、操作系统、设备、恶意扩展或被窃取的 GitHub 账户，不提供服务端密钥托管与找回。
 
-**最近复核：2026-12-21**
+**最近复核：2026-12-23**

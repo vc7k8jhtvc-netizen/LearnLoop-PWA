@@ -4,6 +4,7 @@ import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme
 import type { ClearProgressOptions } from './lib/merge/clearRecords'
 import { createEmptyProgress } from './lib/progressSanitize'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
+import { resolveSettingsReturnRoute } from './lib/settingsReturnRoute'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
 import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
@@ -54,6 +55,7 @@ export function App() {
   const prevRouteRef = useRef(route)
   const practiceReturnRouteRef = useRef<AppRoute>({ view: 'home' })
   const settingsReturnRouteRef = useRef<AppRoute | null>(null)
+  const prevViewForSettingsReturnRef = useRef(route.view)
   const tableDrillSessionRef = useRef<TableDrillSessionState | null>(null)
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
@@ -182,6 +184,16 @@ export function App() {
     }
   }, [route, onExitPractice])
 
+  // Forget the practice return target once Settings is left through any other path,
+  // so a later visit never offers a stale “返回刚才的练习” shortcut.
+  useEffect(() => {
+    const prevView = prevViewForSettingsReturnRef.current
+    prevViewForSettingsReturnRef.current = route.view
+    if (prevView === 'settings' && route.view !== 'settings') {
+      settingsReturnRouteRef.current = null
+    }
+  }, [route.view])
+
   // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
   useAppHydration({
     externalSyncSeqRef,
@@ -294,11 +306,10 @@ export function App() {
   const handleClearProgress = useCallback(
     async (options: ClearProgressOptions): Promise<void> => {
       const now = Date.now()
-      // Capture and persist the destination before any local destructive change.
-      const [{ clearProgressRecords, clearProgressRecordsUpTo }, intent] = await Promise.all([
-        import('./lib/merge/clearRecords'),
-        syncConnected ? registerPendingCloudClear(options, now) : Promise.resolve(null),
-      ])
+      // Load the lazily split clear helpers before persisting any cloud-clear intent:
+      // if the chunk fails to load, no pending clear may survive to affect the cloud.
+      const { clearProgressRecords, clearProgressRecordsUpTo } = await import('./lib/merge/clearRecords')
+      const intent = syncConnected ? await registerPendingCloudClear(options, now) : null
       let changed = false
       commitProgress((prev) => {
         const res = intent
@@ -511,6 +522,7 @@ export function App() {
   const toastNode = <AppToast toast={toast} />
 
   const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
+  const settingsReturnRoute = resolveSettingsReturnRoute(settingsReturnRouteRef.current, progress)
   const missingPackMsg = packErrors[practiceSubjectCode] ?? null
   const loadingPracticePack = !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
 
@@ -726,16 +738,16 @@ export function App() {
             <SettingsView
               initialSection={route.section}
               returnToPracticeLabel={
-                settingsReturnRouteRef.current?.view === 'practice'
-                  ? settingsReturnRouteRef.current.settled
+                settingsReturnRoute?.view === 'practice'
+                  ? settingsReturnRoute.settled
                     ? '返回成绩报告'
                     : '返回刚才的练习'
                   : undefined
               }
               onReturnToPractice={
-                settingsReturnRouteRef.current?.view === 'practice'
+                settingsReturnRoute?.view === 'practice'
                   ? () => {
-                      const target = settingsReturnRouteRef.current
+                      const target = resolveSettingsReturnRoute(settingsReturnRouteRef.current, progressRef.current)
                       settingsReturnRouteRef.current = null
                       if (target) navigateRoute(target)
                     }

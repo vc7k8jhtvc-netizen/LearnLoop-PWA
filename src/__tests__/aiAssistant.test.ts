@@ -779,6 +779,31 @@ describe('AI prompt construction', () => {
     expect(prompt).toContain('…')
   })
 
+  it('fails closed when fixed question fields alone exceed the tutor prompt budget', () => {
+    const overflowQuestion: Question = {
+      ...question,
+      id: 900098,
+      canonicalId: 900098,
+      type: 'single_choice',
+      stem: '题'.repeat(4_000),
+      options: Array.from({ length: 50 }, (_, index) => ({
+        id: `O${index}`,
+        text: `选项${index}${'选'.repeat(600)}`,
+      })),
+      correctOptionIds: ['O0'],
+      explanation: '解'.repeat(6_000),
+    }
+    expect(() =>
+      buildAiQuestionPrompt({
+        mode: 'explain',
+        subjectName: '消防安全技术实务',
+        runTitle: '超长元信息测试',
+        entry: { ...entry, question: overflowQuestion, textAnswer: '', note: '' },
+        kpById: new Map([[kp.id, kp]]),
+      }),
+    ).toThrow(/安全预算/)
+  })
+
   it('builds multi-turn follow-up messages with the original question context and history', () => {
     const history = [
       { role: 'user' as const, content: '第一轮追问' },

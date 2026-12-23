@@ -7,7 +7,8 @@
     --pdf /path/to/fire_case_lecture.pdf \
     --case-json public/data/fire_case.json \
     --output-lectures public/data/fire_case_lectures.json \
-    --cache /tmp/fire_case_pages_cache.json
+    --cache /tmp/fire_case_pages_cache.json \
+    --force
 """
 
 from __future__ import annotations
@@ -1508,17 +1509,39 @@ def polish_lecture_and_case(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="抽取或精修 2026 《消防安全案例分析》离线讲义并重映射题库考点")
-    parser.add_argument("--polish-existing", action="store_true", help="原地精修已有讲义包与案例题库（无需原始 PDF）")
+    parser.add_argument(
+        "--polish-existing",
+        action="store_true",
+        help="原地精修已有讲义包与案例题库（无需原始 PDF；仍需 --force 确认覆写）",
+    )
     parser.add_argument("--pdf", type=Path, default=None, help="2026 案例分析教材精讲班 PDF 路径")
     parser.add_argument("--case-json", type=Path, default=Path("public/data/fire_case.json"))
     parser.add_argument("--output-lectures", type=Path, default=Path("public/data/fire_case_lectures.json"))
     parser.add_argument("--cache", type=Path, default=None, help="可选页级抽取缓存 JSON 路径")
     parser.add_argument("--dry-run", action="store_true", help="仅统计与校验，不回写文件")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="显式确认覆盖已存在的讲义包与案例题库 JSON（未传入时拒绝回写）",
+    )
     args = parser.parse_args()
 
     if not args.case_json.is_file():
         print(f"[ERROR] 未找到案例题库文件: {args.case_json}", file=sys.stderr)
         return 1
+
+    if not args.dry_run and not args.force:
+        existing_targets = [
+            str(path) for path in (args.output_lectures, args.case_json) if path.exists()
+        ]
+        if existing_targets:
+            print(
+                "[ERROR] 目标文件已存在，拒绝直接覆写: "
+                + ", ".join(existing_targets)
+                + "\n        请先备份文件并显式传入 --force 确认覆盖，或使用 --dry-run 仅做校验。",
+                file=sys.stderr,
+            )
+            return 1
 
     if args.polish_existing:
         if not args.output_lectures.is_file():

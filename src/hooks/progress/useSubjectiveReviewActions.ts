@@ -481,48 +481,52 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
 
         if (!isSettled) {
           const existingRun = getOwnRecord(prev.activeRuns, runId)
-          if (!existingRun) return prev
-          const oldDraft = existingRun.drafts[questionId] ?? {
-            selected: [],
-            excluded: [],
-            note: '',
-            updatedAt: 0,
-          }
-          const previousAnnotation = oldDraft.mistakeAnnotation
-          if (!previousAnnotation && uniqueReasons.length === 0 && !trimmedNote) return prev
-          const previousSortedReasons = previousAnnotation
-            ? Array.from(new Set(previousAnnotation.reasons)).sort(compareStrings)
-            : []
-          if (
-            previousAnnotation &&
-            previousAnnotation.note === trimmedNote &&
-            previousSortedReasons.length === uniqueReasons.length &&
-            previousSortedReasons.every((reason, index) => reason === uniqueReasons[index])
-          ) {
-            return prev
-          }
-          const editedAt = Math.max(now, (previousAnnotation?.updatedAt ?? 0) + 1, oldDraft.updatedAt + 1)
-          const mistakeAnnotation = { reasons: uniqueReasons, note: trimmedNote, updatedAt: editedAt }
-          return {
-            ...prev,
-            updatedAt: Math.max(prev.updatedAt, editedAt),
-            activeRuns: {
-              ...prev.activeRuns,
-              [runId]: {
-                ...existingRun,
-                currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
-                updatedAt: Math.max(existingRun.updatedAt, editedAt),
-                drafts: {
-                  ...existingRun.drafts,
-                  [questionId]: {
-                    ...oldDraft,
-                    mistakeAnnotation,
-                    updatedAt: editedAt,
+          if (existingRun) {
+            const oldDraft = existingRun.drafts[questionId] ?? {
+              selected: [],
+              excluded: [],
+              note: '',
+              updatedAt: 0,
+            }
+            const previousAnnotation = oldDraft.mistakeAnnotation
+            if (!previousAnnotation && uniqueReasons.length === 0 && !trimmedNote) return prev
+            const previousSortedReasons = previousAnnotation
+              ? Array.from(new Set(previousAnnotation.reasons)).sort(compareStrings)
+              : []
+            if (
+              previousAnnotation &&
+              previousAnnotation.note === trimmedNote &&
+              previousSortedReasons.length === uniqueReasons.length &&
+              previousSortedReasons.every((reason, index) => reason === uniqueReasons[index])
+            ) {
+              return prev
+            }
+            const editedAt = Math.max(now, (previousAnnotation?.updatedAt ?? 0) + 1, oldDraft.updatedAt + 1)
+            const mistakeAnnotation = { reasons: uniqueReasons, note: trimmedNote, updatedAt: editedAt }
+            return {
+              ...prev,
+              updatedAt: Math.max(prev.updatedAt, editedAt),
+              activeRuns: {
+                ...prev.activeRuns,
+                [runId]: {
+                  ...existingRun,
+                  currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
+                  updatedAt: Math.max(existingRun.updatedAt, editedAt),
+                  drafts: {
+                    ...existingRun.drafts,
+                    [questionId]: {
+                      ...oldDraft,
+                      mistakeAnnotation,
+                      updatedAt: editedAt,
+                    },
                   },
                 },
               },
-            },
+            }
           }
+          // The active run was settled just before a debounced annotation flush ran
+          // (e.g. submitting within the autosave window). Fall through and persist the
+          // annotation on the matching settled item instead of silently dropping it.
         }
 
         const existing = getOwnRecord(prev.settledRuns, runId)

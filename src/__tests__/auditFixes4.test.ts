@@ -1,0 +1,174 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { h } from 'preact'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppToast } from '../components/app/AppOverlays'
+import { ExplanationText } from '../components/ExplanationText'
+import { AnnualPapersTab } from '../components/home/AnnualPapersTab'
+import { SearchControlsPanel } from '../components/home/search/SearchControlsPanel'
+import { clearHomeTabStateCacheForTests } from '../components/home/homeTabStateCache'
+import { type MiniDomHandle, flushMicrotasks, installMiniDom, renderComponent } from './helpers/miniDom'
+import { makeSampleSubjectPack } from './helpers/testPackFixture'
+
+const ROOT = path.resolve(__dirname, '../..')
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+
+describe('audit regression fixes', () => {
+  let dom: MiniDomHandle
+
+  beforeEach(() => {
+    dom = installMiniDom()
+    clearHomeTabStateCacheForTests()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    dom.teardown()
+  })
+
+  it('uses hyphenated SVG presentation attributes so Preact renders rings, gauges, and gradients', () => {
+    const camelSvgAttr =
+      /\b(strokeDasharray|strokeDashoffset|strokeWidth|strokeLinecap|strokeLinejoin|stopColor|stopOpacity|textAnchor|fillOpacity|fillRule|clipPath|clipRule)\s*=/
+    const files = [
+      'src/components/home/LearningHeroCard.tsx',
+      'src/components/history/HistorySummaryDashboard.tsx',
+      'src/components/history/TrendChartCard.tsx',
+    ]
+    for (const file of files) {
+      expect(read(file), `${file} must not pass camelCase SVG attributes to Preact`).not.toMatch(camelSvgAttr)
+    }
+    const hero = read('src/components/home/LearningHeroCard.tsx')
+    expect(hero).toContain('stroke-dasharray=')
+    const gauge = read('src/components/history/HistorySummaryDashboard.tsx')
+    expect(gauge).toContain('stroke-dasharray=')
+    const trend = read('src/components/history/TrendChartCard.tsx')
+    expect(trend).toContain('stop-color=')
+    expect(trend).toContain('stop-opacity=')
+    expect(trend).toContain('text-anchor=')
+    expect(trend).toContain('stroke-width=')
+  })
+
+  it('portals toast live regions outside #app so focus-trap inert never silences announcements', () => {
+    const appRoot = dom.document.createElement('div')
+    appRoot.id = 'app'
+    dom.document.body.appendChild(appRoot)
+    renderComponent(h(AppToast, { toast: { msg: '已复制回复', tone: 'success' } }), appRoot)
+    expect(appRoot.querySelector('.toast')).toBeNull()
+    expect(appRoot.querySelector('[role="status"]')).toBeNull()
+    const toast = dom.document.body.querySelector('.toast')
+    expect(toast?.textContent).toContain('已复制回复')
+    const status = dom.document.querySelectorAll('[role="status"]').find((el) => el.textContent.includes('已复制回复'))
+    expect(status).toBeTruthy()
+    renderComponent(null, appRoot)
+    dom.document.body.removeChild(appRoot)
+  })
+
+  it('cancels auto-advance when an explanation image opens in the lightbox', async () => {
+    const onImageZoom = vi.fn()
+    renderComponent(
+      h(ExplanationText, {
+        text: '参考解析',
+        imagePaths: ['data/images/fire_technical/2021_q10_stem.webp'],
+        imageAltTexts: ['题图说明'],
+        onImageZoom,
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+    const button = dom.container.querySelector('button.explanationImageBtn')
+    expect(button).toBeTruthy()
+    button!.click()
+    await flushMicrotasks()
+    expect(onImageZoom).toHaveBeenCalledTimes(1)
+    expect(read('src/components/practice/ResultExplanationPanel.tsx')).toContain('onImageZoom={onCancelAutoAdvance}')
+  })
+
+  it('shows search target counts only for the active target instead of a misleading (0)', async () => {
+    const baseProps = {
+      subjectCode: 'fire_technical',
+      subjectShortName: '技术实务',
+      searchQuery: '防火',
+      searchScope: 'all' as const,
+      lectureScope: 'all' as const,
+      searchType: 'all' as const,
+      searchYear: 'all',
+      crossSubject: false,
+      canSearchLectures: true,
+      canCrossSearch: false,
+      hasLoadedTargetLectures: true,
+      searchTokens: ['防火'],
+      isQueryPending: false,
+      availableYears: ['2026', '2025'],
+      matchesBySubject: [],
+      isMultiSubjectResult: false,
+      onQueryInput: vi.fn(),
+      onClearQuery: vi.fn(),
+      onSelectHotKeyword: vi.fn(),
+      onChangeTarget: vi.fn(),
+      onChangeCrossSubject: vi.fn(),
+      onChangeSearchScope: vi.fn(),
+      onChangeSearchType: vi.fn(),
+      onChangeSearchYear: vi.fn(),
+      onChangeLectureScope: vi.fn(),
+      onStartSearchPractice: vi.fn(),
+    }
+    const targetButtonTexts = () =>
+      dom.container
+        .querySelectorAll('.modeSegment button')
+        .map((b) => (b.textContent ?? '').replace(/\s+/g, ' ').trim())
+        .filter((text) => text.startsWith('真题题库') || text.startsWith('2026 讲义'))
+
+    renderComponent(
+      h(SearchControlsPanel, { ...baseProps, searchTarget: 'lectures', searchMatches: [], lectureMatchesCount: 3 }),
+      dom.container,
+    )
+    expect(targetButtonTexts()).toEqual(['真题题库', '2026 讲义 (3)'])
+
+    renderComponent(
+      h(SearchControlsPanel, {
+        ...baseProps,
+        searchTarget: 'questions',
+        searchMatches: [{} as never],
+        lectureMatchesCount: 0,
+      }),
+      dom.container,
+    )
+    expect(targetButtonTexts()).toEqual(['真题题库 (1)', '2026 讲义'])
+  })
+
+  it('updates the annual paper toggle label between expand and collapse', async () => {
+    const pack = makeSampleSubjectPack()
+    renderComponent(
+      h(AnnualPapersTab, {
+        subjectCode: 'fire_technical',
+        yearSummaries: [
+          {
+            year: '2025',
+            totalCount: 3,
+            eligibleCount: 3,
+            isolatedCount: 0,
+            answeredCount: 0,
+            correctLatestCount: 0,
+            wrongLatestCount: 0,
+          },
+        ],
+        eligibleQuestions: pack.questions,
+        onStartAnnualPaper: vi.fn(),
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+    const toggle = () => dom.container.querySelectorAll('button').find((b) => b.getAttribute('aria-expanded') !== null)!
+    expect(toggle().getAttribute('aria-label')).toBe('展开 2025 年专项入口')
+    toggle().click()
+    await flushMicrotasks()
+    expect(toggle().getAttribute('aria-label')).toBe('收起 2025 年专项入口')
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('guards native SVG attributes with hyphenated light/dark frame-blocker theming', () => {
+    const css = read('public/frame-blocker.css')
+    expect(css).not.toContain('prefers-color-scheme')
+    expect(css).toContain("html[data-theme='dark'] #frame-blocker")
+  })
+})

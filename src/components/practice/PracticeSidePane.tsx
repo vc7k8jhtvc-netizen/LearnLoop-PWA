@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks'
+import { useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { GridIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
@@ -43,13 +43,18 @@ export function PracticeSidePane() {
   })
 
   const currentQuestionId = currentQuestion.id
-  const gridCounts = computeExtendedGridCounts({
-    questions,
-    currentQuestionId,
-    noteDraft,
-    activeRun,
-    settledByQid,
-  })
+  const currentNoteLive = noteDraft.trim().length > 0
+  const gridCounts = useMemo(
+    () =>
+      computeExtendedGridCounts({
+        questions,
+        currentQuestionId,
+        noteDraft: currentNoteLive ? '1' : '',
+        activeRun,
+        settledByQid,
+      }),
+    [questions, currentQuestionId, currentNoteLive, activeRun, settledByQid],
+  )
   const wrongFilterUnavailable = Boolean(activeRun && activeRun.mode === 'exam' && gridCounts.wrong === 0)
   const baseFilterOptions: ReadonlyArray<[GridFilter, string, number]> = [
     ['all', '全部', 0],
@@ -153,7 +158,7 @@ export function PracticeSidePane() {
             caseMaterialsById={caseMaterialsById}
             currentIndex={currentIndex}
             currentQuestionId={currentQuestionId}
-            noteDraft={noteDraft}
+            noteDraft={currentNoteLive ? '1' : ''}
             gridFilter={gridFilter}
             activeRun={activeRun}
             settledByQid={settledByQid}

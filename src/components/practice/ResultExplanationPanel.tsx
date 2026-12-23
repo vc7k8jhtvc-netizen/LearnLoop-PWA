@@ -281,6 +281,7 @@ export function ResultExplanationPanel({
                 text={cleanExplanation || '题源暂未提供解析，可点击上方 AI 讲解深度拆解本题。'}
                 imagePaths={currentQuestion.explanationImagePaths}
                 imageAltTexts={currentQuestion.explanationImageAltTexts}
+                onImageZoom={onCancelAutoAdvance}
               />
             </>
           )

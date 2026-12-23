@@ -299,7 +299,7 @@ export function LearningHeroCard({
                     cy={RING_CY}
                     r={RING_OUTER_R}
                     pathLength="100"
-                    strokeDasharray={`${telemetry.clampedPct} 100`}
+                    stroke-dasharray={`${telemetry.clampedPct} 100`}
                     transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
                   />
                   <circle
@@ -308,7 +308,7 @@ export function LearningHeroCard({
                     cy={RING_CY}
                     r={RING_OUTER_R}
                     pathLength="100"
-                    strokeDasharray={`${telemetry.clampedPct} 100`}
+                    stroke-dasharray={`${telemetry.clampedPct} 100`}
                     transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
                   />
                   <circle cx={outerTip.x} cy={outerTip.y} r="3.4" className="heroCoverageTip" />
@@ -323,7 +323,7 @@ export function LearningHeroCard({
                     cy={RING_CY}
                     r={RING_INNER_R}
                     pathLength="100"
-                    strokeDasharray={`${telemetry.clampedAccuracy} 100`}
+                    stroke-dasharray={`${telemetry.clampedAccuracy} 100`}
                     transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
                   />
                   <circle
@@ -332,7 +332,7 @@ export function LearningHeroCard({
                     cy={RING_CY}
                     r={RING_INNER_R}
                     pathLength="100"
-                    strokeDasharray={`${telemetry.clampedAccuracy} 100`}
+                    stroke-dasharray={`${telemetry.clampedAccuracy} 100`}
                     transform={`rotate(-90 ${RING_CX} ${RING_CY})`}
                   />
                   <circle cx={innerTip.x} cy={innerTip.y} r="2.8" className={`heroAccuracyTip ${accTone}`} />

@@ -21,7 +21,7 @@ export function resolveQuestionLectureLink(
   const ref = question.lectureRef
   if (ref) {
     const refKp = kpById.get(ref.kpId)
-    if (refKp && refKp.pageStart !== null) {
+    if (refKp && typeof refKp.pageStart === 'number') {
       return {
         kp: refKp,
         page: ref.page,
@@ -35,7 +35,7 @@ export function resolveQuestionLectureLink(
 
   for (const kpId of question.kpIds) {
     const kp = kpById.get(kpId)
-    if (kp && kp.pageStart !== null) {
+    if (kp && typeof kp.pageStart === 'number') {
       return {
         kp,
         page: kp.pageStart,
@@ -53,12 +53,13 @@ export function resolveQuestionLectureLink(
  * otherwise falls back to `kp.group` (e.g. `真题补充考点`).
  */
 export function getKnowledgePointCategory(kp: KnowledgePoint): string {
-  const chapter = kp.chapter?.trim()
+  const chapter = typeof kp.chapter === 'string' ? kp.chapter.trim() : ''
   if (chapter) {
     const part = chapter.split('·')[0]?.trim()
     if (part) return part
   }
-  return kp.group.trim() || '其他'
+  const group = typeof kp.group === 'string' ? kp.group.trim() : ''
+  return group || '其他'
 }
 
 export interface ParsedLectureExample {

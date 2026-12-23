@@ -353,6 +353,46 @@ describe('Progress action hooks with MiniDOM', () => {
     unmount()
   })
 
+  it('persists an active-run mistake annotation onto the settled run when the active run already settled', () => {
+    const pack = makeSampleSubjectPack()
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const progressRef = { current: createEmptyProgress() }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+    result.current.handleStartRun({
+      title: '错因迟到测试',
+      subtitle: '共 2 题',
+      scopeKind: 'kp',
+      questionIds: [1, 2],
+    })
+    const runId = (progressRef.current.activeRuns && Object.keys(progressRef.current.activeRuns)[0]) as string
+    result.current.handleSubmitRun(runId, 1000)
+    expect(progressRef.current.activeRuns[runId]).toBeUndefined()
+    result.current.handleUpdateMistakeAnnotation(runId, 1, ['careless_reading'], '交卷瞬间补录', false)
+    expect(
+      progressRef.current.settledRuns[runId]?.items.find((item) => item.questionId === 1)?.mistakeAnnotation,
+    ).toMatchObject({
+      reasons: ['careless_reading'],
+      note: '交卷瞬间补录',
+    })
+  })
+
   it('never overwrites reviewed settled items when a mixed run backfill receipt includes extra questions', () => {
     const pack = makeSampleSubjectPack()
     const first = pack.questions.find((question) => question.id === 3)!

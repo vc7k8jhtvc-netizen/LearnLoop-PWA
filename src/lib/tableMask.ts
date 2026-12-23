@@ -143,7 +143,7 @@ export function resolveStructuredTable(table: LectureTableData): ResolvedStructu
         return rIdx + rs > headerRowCount
       }),
     )
-    if (crossesHeaderBoundary || headerRowCount >= rows.length) {
+    if (crossesHeaderBoundary) {
       headerRowCount = 0
     }
   }

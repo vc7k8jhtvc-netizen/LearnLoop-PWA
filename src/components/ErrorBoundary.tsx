@@ -5,6 +5,7 @@ interface Props {
   children: ComponentChildren
   exportSnapshot?: () => Promise<string>
   downloadFile?: (filename: string, content: string) => void
+  downloadBlobFile?: (filename: string, blob: Blob) => void
   resetStorage?: () => Promise<void>
   reloadPage?: () => void
 }
@@ -57,7 +58,7 @@ export class ErrorBoundary extends Component<Props, State> {
   private handleExportRaw = async () => {
     this.setState({ busy: true, statusMessage: null, statusTone: 'info' })
     try {
-      const [{ assertBackupBundleSize }, exportFn, downloadFn] = await Promise.all([
+      const [{ prepareBackupDownloads }, exportFn, downloadFn] = await Promise.all([
         import('../lib/backupFile'),
         this.props.exportSnapshot
           ? Promise.resolve(this.props.exportSnapshot)
@@ -68,19 +69,28 @@ export class ErrorBoundary extends Component<Props, State> {
       ])
       const rawJson = await exportFn()
       const filename = `learnloop-recovery-backup-${Date.now()}.json`
-      assertBackupBundleSize(new Blob([rawJson]).size)
-      await downloadFn(filename, rawJson)
+      const downloads = prepareBackupDownloads(filename, rawJson)
+      if (downloads.length === 1) {
+        await downloadFn(downloads[0].name, rawJson)
+      } else {
+        const blobDownloadFn = this.props.downloadBlobFile ?? (await import('../lib/download')).downloadBlobFile
+        for (const download of downloads) {
+          await blobDownloadFn(download.name, download.blob)
+        }
+      }
+      const backupLabel =
+        downloads.length === 1 ? downloads[0].name : `${downloads.length} 个备份分卷（${downloads[0].name} 等）`
       this.setState({
         busy: false,
         backupExported: true,
-        backupFilename: filename,
+        backupFilename: backupLabel,
         backupConfirmed: false,
         confirmingReset: false,
         exportFailed: false,
         skipBackupConfirmed: false,
         confirmingForceReset: false,
         statusTone: 'success',
-        statusMessage: `已触发原始数据备份下载（${filename}，不含 Token 与口令）。请先确认文件已妥善保存，再勾选下方确认项。`,
+        statusMessage: `已触发原始数据备份下载（${backupLabel}，不含 Token 与口令）。请先确认文件已妥善保存，再勾选下方确认项。`,
       })
     } catch (err) {
       const msg = err instanceof Error ? err.message : '导出备份失败'

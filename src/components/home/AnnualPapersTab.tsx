@@ -126,7 +126,7 @@ export function AnnualPapersTab({
                       type="button"
                       className={`btn sm ghost paperMoreBtn${isExpanded ? ' open' : ''}`}
                       aria-expanded={isExpanded}
-                      aria-label={`展开 ${ys.year} 年专项入口`}
+                      aria-label={`${isExpanded ? '收起' : '展开'} ${ys.year} 年专项入口`}
                       onClick={() => toggleYear(ys.year)}
                     >
                       <span>专项</span>

@@ -267,10 +267,15 @@ export function fitReviewEntryForAi(entry: ReviewEntry, userBudget: number, prio
     limits = desired.map((value) => Math.floor((value * budget) / desiredTotal))
   }
 
-  const answerDigest =
-    entry.answerDigest ?? (entry.question.type === 'short_answer' ? computeAnswerDigest(entry.textAnswer) : undefined)
-  const fitted: ReviewEntry = { ...entry, question, ...(answerDigest ? { answerDigest } : {}) }
+  const fitted: ReviewEntry = { ...entry, question }
   if (entry.textAnswer !== undefined) fitted.textAnswer = clipAiText(rawAnswer, limits[0])
+  if (entry.answerDigest !== undefined) {
+    fitted.answerDigest = entry.answerDigest
+  } else if (entry.question.type === 'short_answer') {
+    // Always bind the digest to the exact text rendered in the prompt. Grading
+    // prompts refuse truncated answers, so this matches the full submitted answer.
+    fitted.answerDigest = computeAnswerDigest(fitted.textAnswer)
+  }
   fitted.note = clipAiText(rawNote, limits[1])
   if (entry.reviewNote !== undefined) fitted.reviewNote = clipAiText(rawReviewNote, limits[2])
   if (entry.mistakeAnnotation) {
@@ -514,16 +519,25 @@ export function buildReviewPrompt(options: {
     prompt = render(lastFitted)
   }
 
+  if (prompt.length > AI_GRADING_PROMPT_BUDGET_CHARS) {
+    throw new Error(
+      `本次批改的题目或案例背景过长（提示词 ${prompt.length} 字，已超出 ${AI_GRADING_PROMPT_BUDGET_CHARS} 字安全预算），请减少本次批改题目后重试。`,
+    )
+  }
+
   if (options.gradingRunId) {
     for (let i = 0; i < options.entries.length; i += 1) {
       const original = options.entries[i]
       if (original.question.type !== 'short_answer') continue
-      const origTrimmed = original.textAnswer?.trim() ?? ''
-      if (!origTrimmed) continue
-      const clippedTrimmed = lastFitted[i]?.textAnswer?.trim() ?? ''
-      if (!clippedTrimmed || clippedTrimmed.length < Math.min(origTrimmed.length, 40)) {
+      const origAnswer = original.textAnswer ?? ''
+      if (!origAnswer.trim()) continue
+      const fittedAnswer = lastFitted[i]?.textAnswer ?? ''
+      // The receipt digest binds the full submitted answer, so grading must never
+      // see a clipped version of it. Reject any change to the answer text instead
+      // of silently letting the model grade only a prefix.
+      if (fittedAnswer !== origAnswer) {
         throw new Error(
-          `第 ${original.index + 1} 题的作答因批改提示词总长度超限被截断过多（原 ${origTrimmed.length} 字，保留 ${clippedTrimmed.length} 字），为避免误判请减少本次批改题目或精简笔记后再试。`,
+          `第 ${original.index + 1} 题的作答因批改提示词总长度超限被截断（原 ${origAnswer.trim().length} 字，保留 ${fittedAnswer.trim().length} 字），为避免批改不完整或误判，请减少本次批改题目或精简笔记后再试。`,
         )
       }
     }

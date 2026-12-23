@@ -89,21 +89,21 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
           <svg className="trendChartSvg" viewBox={`0 0 ${svgW} ${svgH}`} role="img" aria-label={trendAria}>
             <defs>
               <linearGradient id="history-trend-area-grad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.2" />
-                <stop offset="100%" stopColor="var(--brand)" stopOpacity="0" />
+                <stop offset="0%" stop-color="var(--brand)" stop-opacity="0.2" />
+                <stop offset="100%" stop-color="var(--brand)" stop-opacity="0" />
               </linearGradient>
             </defs>
-            <line x1={padL} y1={yAtPct(100)} x2={svgW - padR} y2={yAtPct(100)} stroke="var(--line)" strokeWidth="1" />
+            <line x1={padL} y1={yAtPct(100)} x2={svgW - padR} y2={yAtPct(100)} stroke="var(--line)" stroke-width="1" />
             <line x1={padL} y1={passY} x2={svgW - padR} y2={passY} className="trendPassLine" />
-            <line x1={padL} y1={yAtPct(0)} x2={svgW - padR} y2={yAtPct(0)} stroke="var(--line)" strokeWidth="1" />
+            <line x1={padL} y1={yAtPct(0)} x2={svgW - padR} y2={yAtPct(0)} stroke="var(--line)" stroke-width="1" />
 
-            <text x={padL - 5} y={yAtPct(100) + 3} textAnchor="end" className="trendAxisText">
+            <text x={padL - 5} y={yAtPct(100) + 3} text-anchor="end" className="trendAxisText">
               100%
             </text>
-            <text x={padL - 5} y={passY + 3} textAnchor="end" className="trendAxisText">
+            <text x={padL - 5} y={passY + 3} text-anchor="end" className="trendAxisText">
               60%
             </text>
-            <text x={padL - 5} y={yAtPct(0) + 3} textAnchor="end" className="trendAxisText">
+            <text x={padL - 5} y={yAtPct(0) + 3} text-anchor="end" className="trendAxisText">
               0%
             </text>
 
@@ -127,12 +127,12 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
                     </title>
                   </circle>
                   {showLabel && (
-                    <text x={x} y={Math.max(padT + 8, y - 7)} textAnchor="middle" className="trendAxisText">
+                    <text x={x} y={Math.max(padT + 8, y - 7)} text-anchor="middle" className="trendAxisText">
                       {pt.pct}%
                     </text>
                   )}
                   {showLabel && (
-                    <text x={x} y={svgH - 6} textAnchor="middle" className="trendAxisText">
+                    <text x={x} y={svgH - 6} text-anchor="middle" className="trendAxisText">
                       {formatBeijingShortDate(pt.settledAt)}
                     </text>
                   )}

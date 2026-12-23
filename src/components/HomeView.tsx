@@ -19,8 +19,8 @@ import type { LectureOpenRequest } from './LectureDrawer'
 import { KnowledgePointsTab } from './home/KnowledgePointsTab'
 import { ExamCountdownBanner } from './home/ExamCountdownBanner'
 import { LearningHeroCard, PracticePrefsPanel, ResumeRunCard, countActiveAnswered } from './home/LearningHeroCard'
-import type { BankFilterMode } from './home/WrongBankTab'
 import { useHomeDashboard, type HomeStartRunInput } from './home/useHomeDashboard'
+import { useSubjectBankFilter } from './home/useSubjectBankFilter'
 import { useIsDesktop } from './practice/usePracticeOverlays'
 
 const FullTextSearchTab = lazy(() => import('./home/FullTextSearchTab').then((m) => ({ default: m.FullTextSearchTab })))
@@ -116,7 +116,7 @@ export function HomeView({
   }, [initialTab])
 
   const [kpSelectionCount, setKpSelectionCount] = useState(0)
-  const [bankFilter, setBankFilter] = useState<BankFilterMode>('current_wrong')
+  const [bankFilter, setBankFilter] = useSubjectBankFilter(currentSubjectCode)
   const [extraRunsOpen, setExtraRunsOpen] = useState(false)
   const [prefsOpen, setPrefsOpen] = useState(false)
   const [batchAbandonTrigger, setBatchAbandonTrigger] = useState<HTMLButtonElement | null>(null)

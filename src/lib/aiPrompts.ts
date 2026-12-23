@@ -249,5 +249,10 @@ export function buildAiQuestionPrompt({
     userBudget = Math.max(0, userBudget - (prompt.length - AI_TUTOR_PROMPT_BUDGET_CHARS) - 16)
     prompt = render(fitReviewEntryForAi(entry, userBudget))
   }
+  if (prompt.length > AI_TUTOR_PROMPT_BUDGET_CHARS) {
+    throw new Error(
+      `本题题干、案例背景或解析过长（提示词 ${prompt.length} 字，已超出 ${AI_TUTOR_PROMPT_BUDGET_CHARS} 字安全预算），请稍后重试。`,
+    )
+  }
   return prompt
 }

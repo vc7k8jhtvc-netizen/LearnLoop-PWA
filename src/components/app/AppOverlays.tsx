@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
 import { ActionDialog } from '../ActionDialog'
 
 export interface PlaintextMigrationDetail {
@@ -110,7 +111,7 @@ interface AppToastProps {
 }
 
 export function AppToast({ toast }: AppToastProps) {
-  return (
+  const content = (
     <>
       <div className="srOnly" role="status" aria-live="polite" aria-atomic="true">
         {toast && toast.tone !== 'error' ? toast.msg : ''}
@@ -125,4 +126,8 @@ export function AppToast({ toast }: AppToastProps) {
       )}
     </>
   )
+  // Portaled outside #app so focus-trap inert/aria-hidden on the app root never
+  // silences toast announcements while a dialog, drawer, or lightbox is open.
+  if (typeof document === 'undefined' || !document.body) return content
+  return createPortal(content, document.body)
 }

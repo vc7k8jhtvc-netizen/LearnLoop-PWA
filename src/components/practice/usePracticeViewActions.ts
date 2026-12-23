@@ -266,6 +266,7 @@ export function usePracticeViewActions({
     cancelAutoAdvance()
     flushNote()
     flushTextAnswer()
+    flushAllMistakeAnnotations()
     const latestMs = timerRef.current?.flush()
     if (latestMs !== undefined) {
       onUpdateRunTimer?.(activeRun.id, { elapsedMs: latestMs })
@@ -281,6 +282,7 @@ export function usePracticeViewActions({
     cancelAutoAdvance()
     flushNote()
     flushTextAnswer()
+    flushAllMistakeAnnotations()
     const finalMs = timerRef.current?.flush()
     setSummaryOpen(false)
     onSubmitRun(activeRun.id, finalMs)

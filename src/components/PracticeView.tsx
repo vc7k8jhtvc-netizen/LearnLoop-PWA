@@ -300,17 +300,18 @@ export function PracticeView({
     return map
   }, [questions, isSettled, settledByQid, activeRun, currentQuestion, textAnswerDraft])
 
+  const gridNoteDraft = gridFilter === 'notes' ? noteDraft : ''
   const filteredIndices = useMemo(
     () =>
       computeFilteredQuestionIndices({
         questions,
         currentQuestionId: currentQuestion?.id,
-        noteDraft,
+        noteDraft: gridNoteDraft,
         gridFilter,
         activeRun,
         settledByQid,
       }),
-    [questions, currentQuestion?.id, noteDraft, gridFilter, activeRun, settledByQid],
+    [questions, currentQuestion?.id, gridNoteDraft, gridFilter, activeRun, settledByQid],
   )
   const filteredPosition = filteredIndices.indexOf(currentIndex)
   const prevSteppedIndex = resolveSteppedQuestionIndex(filteredIndices, currentIndex, 'prev')
@@ -343,14 +344,18 @@ export function PracticeView({
       !currentSettledItem.mistakeAnnotation?.reasons.length),
   )
 
-  const noteCount = useMemo(() => {
+  const committedNoteCount = useMemo(() => {
     if (settledRun) return settledRun.items.filter((item) => item.note.trim().length > 0).length
     if (!activeRun) return 0
-    return questions.reduce((count, q) => {
-      const note = q.id === currentQuestion?.id ? noteDraft : (activeRun.drafts[q.id]?.note ?? '')
-      return note.trim().length > 0 ? count + 1 : count
-    }, 0)
-  }, [settledRun, activeRun, questions, currentQuestion?.id, noteDraft])
+    return questions.reduce((count, q) => count + ((activeRun.drafts[q.id]?.note ?? '').trim().length > 0 ? 1 : 0), 0)
+  }, [settledRun, activeRun, questions])
+  const noteCount = (() => {
+    if (settledRun || !activeRun || !currentQuestion) return committedNoteCount
+    const committedCurrent = (activeRun.drafts[currentQuestion.id]?.note ?? '').trim().length > 0
+    const liveCurrent = noteDraft.trim().length > 0
+    if (committedCurrent === liveCurrent) return committedNoteCount
+    return committedNoteCount + (liveCurrent ? 1 : -1)
+  })()
 
   const prevSavedNote = useMemo(() => {
     // Keep answer-bearing notes out of both note editors until feedback is available.

@@ -145,6 +145,24 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     expect(countMaskableTableCellsInStructuredTable(table)).toBe(1)
   })
 
+  it('keeps header-only tables entirely out of maskable body cells', () => {
+    const table: LectureTableData = {
+      rows: [
+        {
+          isHeader: true,
+          cells: [
+            { text: '3层', isHeader: true },
+            { text: '1.5h', isHeader: true },
+          ],
+        },
+      ],
+    }
+    const resolved = resolveStructuredTable(table)!
+    expect(resolved.headRows).toHaveLength(1)
+    expect(resolved.bodyRows).toHaveLength(0)
+    expect(countMaskableTableCellsInStructuredTable(table)).toBe(0)
+  })
+
   it('uses the Markdown fallback when two merged cells overlap', () => {
     const table: LectureTableData = {
       rows: [

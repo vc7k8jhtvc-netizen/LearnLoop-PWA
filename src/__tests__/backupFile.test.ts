@@ -28,4 +28,13 @@ describe('backup file guard', () => {
     expect(() => assertBackupFileSize(Number.NaN)).toThrow(/文件大小/)
     expect(() => assertBackupFileSize(-1)).toThrow(/文件大小/)
   })
+
+  it('applies the 32 MiB per-file cap to single plain JSON imports as well', async () => {
+    const oversized = {
+      name: 'learnloop-progress-large.json',
+      size: MAX_BACKUP_IMPORT_BYTES + 1,
+      text: async () => '',
+    } as unknown as File
+    await expect(readBackupFiles([oversized])).rejects.toThrow(/上限 32 MiB/)
+  })
 })

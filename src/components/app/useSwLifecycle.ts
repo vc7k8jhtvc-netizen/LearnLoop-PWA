@@ -10,20 +10,22 @@ import {
 
 interface UseSwLifecycleParams {
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
+  /** Defaults to the production build flag; overridable for tests. */
+  isProd?: boolean
 }
 
 /**
  * Tracks Service Worker registration/update state, triggers foreground update checks,
  * and exposes non-intrusive retry/apply actions for the app shell and settings page.
  */
-export function useSwLifecycle({ notify }: UseSwLifecycleParams) {
+export function useSwLifecycle({ notify, isProd = Boolean(import.meta.env.PROD) }: UseSwLifecycleParams) {
   const [swStatus, setSwStatus] = useState<SwStatus>(() => getSwStatus())
   const [swUpdateDismissed, setSwUpdateDismissed] = useState(false)
   const notifiedSwFailureRef = useRef<string | null>(null)
 
   // Periodically check for Service Worker updates when returning to foreground (e.g. iOS Standalone PWA)
   useEffect(() => {
-    if (!import.meta.env.PROD || typeof document === 'undefined') return
+    if (!isProd || typeof document === 'undefined') return
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         void checkForServiceWorkerUpdate()
@@ -31,7 +33,7 @@ export function useSwLifecycle({ notify }: UseSwLifecycleParams) {
     }
     document.addEventListener('visibilitychange', handleVisibility)
     return () => document.removeEventListener('visibilitychange', handleVisibility)
-  }, [])
+  }, [isProd])
 
   useEffect(() => {
     return subscribeSwStatus((next) => {
@@ -48,7 +50,7 @@ export function useSwLifecycle({ notify }: UseSwLifecycleParams) {
   }, [notify])
 
   const handleRetrySw = useCallback(async () => {
-    if (!import.meta.env.PROD) {
+    if (!isProd) {
       notify('开发模式下不启用 Service Worker 离线缓存', 'info')
       return
     }
@@ -61,7 +63,7 @@ export function useSwLifecycle({ notify }: UseSwLifecycleParams) {
     } else if (status.state === 'registered') {
       notify('离线缓存已就绪，当前已是最新版本', 'success')
     }
-  }, [notify])
+  }, [notify, isProd])
 
   const handleApplySwUpdate = useCallback(() => {
     if (applyServiceWorkerUpdate()) {
