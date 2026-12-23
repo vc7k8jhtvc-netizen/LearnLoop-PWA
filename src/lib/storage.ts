@@ -17,7 +17,6 @@ import {
 import { canonicalProgressFingerprint } from './merge/fingerprint'
 import { mergeProgress } from './merge/mergeCore'
 import { createEmptyProgress } from './progressSanitize'
-import { parseImportedBackupWithReport, exportRawStorageSnapshot } from './storageRecovery'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -90,7 +89,6 @@ export {
   acknowledgeCloudClearOperation,
   acknowledgeProgressRevision,
   buildSyncTargetBinding,
-  exportRawStorageSnapshot,
   getCloudClearOperationId,
   getProgressResetGeneration,
   hasPendingProgressWrite,
@@ -98,7 +96,6 @@ export {
   mergePendingCloudClear,
   normalizeStrictSyncPath,
   normalizeThemeMode,
-  parseImportedBackupWithReport,
   sanitizePendingCloudClear,
   sanitizeSettingsForStorage,
   saveCloudClearOperation,

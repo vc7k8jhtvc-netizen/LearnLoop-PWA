@@ -1,6 +1,8 @@
-import { hasIndexedDb, idbDeleteRaw, idbGetRaw, idbPutRaw, unwrapEnvelope } from './idbClient'
+import { hasIndexedDb, idbGetRaw, unwrapEnvelope } from './idbClient'
+import { AI_CONFIG_KEY } from './storageSettings'
+import { DELETE_SENTINEL, enqueueWrite, observeRevision } from './storageWriteQueue'
 
-export const AI_CONFIG_KEY = 'ai-config-v1'
+export { AI_CONFIG_KEY }
 
 export type AiProviderId = 'deepseek' | 'qwen' | 'moonshot' | 'zhipu' | 'siliconflow' | 'openai' | 'openrouter'
 
@@ -211,14 +213,19 @@ export function isAiBaseUrlAllowedForProvider(providerId: AiProviderId, raw: unk
   return new URL(normalized).origin === new URL(preset.baseUrl).origin
 }
 
-export function sanitizeAiConfig(raw: unknown): AiConfig {
+export interface SanitizeAiConfigOptions {
+  /** Only legacy unversioned records migrate DeepSeek /v1 & chat/reasoner defaults. */
+  migrateLegacyDeepSeek?: boolean
+}
+
+export function sanitizeAiConfig(raw: unknown, opts?: SanitizeAiConfigOptions): AiConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
   const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
   let baseUrl =
     normalizedUrl && isAiBaseUrlAllowedForProvider(preset.id, normalizedUrl) ? normalizedUrl : preset.baseUrl
   let model = typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : preset.defaultModel
-  if (preset.id === 'deepseek') {
+  if (preset.id === 'deepseek' && opts?.migrateLegacyDeepSeek !== false) {
     if (baseUrl === LEGACY_DEEPSEEK_BASE_URL) baseUrl = preset.baseUrl
     if (LEGACY_DEEPSEEK_MODELS.has(model)) model = preset.defaultModel
   }
@@ -313,7 +320,11 @@ export async function loadAiConfig(): Promise<AiConfig> {
   try {
     const raw = await idbGetRaw(AI_CONFIG_KEY)
     const unwrapped = unwrapEnvelope<unknown>(raw)
-    if (unwrapped) return sanitizeAiConfig(unwrapped.data)
+    if (unwrapped) {
+      observeRevision(AI_CONFIG_KEY, unwrapped.revision)
+      const isLegacyUnversioned = (unwrapped.schemaVersion ?? 1) < 2
+      return sanitizeAiConfig(unwrapped.data, { migrateLegacyDeepSeek: isLegacyUnversioned })
+    }
   } catch {
     // Fall back to an empty configuration when IndexedDB is unavailable.
   }
@@ -328,17 +339,11 @@ export async function saveAiConfig(input: AiConfig): Promise<AiConfig> {
   if (!hasIndexedDb()) {
     throw new Error('当前浏览器无法使用 IndexedDB，暂时无法安全保存 AI 配置')
   }
-  const now = Date.now()
-  await idbPutRaw(AI_CONFIG_KEY, {
-    __v: 1,
-    revision: now,
-    savedAt: now,
-    data: validation.config,
-  })
+  await enqueueWrite(AI_CONFIG_KEY, validation.config)
   return validation.config
 }
 
 export async function clearAiConfig(): Promise<void> {
   if (!hasIndexedDb()) return
-  await idbDeleteRaw(AI_CONFIG_KEY)
+  await enqueueWrite(AI_CONFIG_KEY, DELETE_SENTINEL)
 }

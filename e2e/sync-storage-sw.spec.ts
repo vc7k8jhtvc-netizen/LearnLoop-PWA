@@ -1068,4 +1068,33 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await confirmBtn.click()
     await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('0')
   })
+
+  test('16. GitHub Pages subpath (/LearnLoop-PWA/) loads relative assets, data packs, and SW offline cache without root-path 404s', async ({
+    browser,
+  }) => {
+    const srv = await createHttpsStaticServer({ rootDir: 'dist', port: 0, basePath: '/LearnLoop-PWA/' })
+    const isoContext = await browser.newContext({ ignoreHTTPSErrors: true })
+    const page = await isoContext.newPage()
+    const failedResponses: string[] = []
+    page.on('response', (res) => {
+      if (res.status() >= 400 && res.url().startsWith('https://127.0.0.1:')) {
+        failedResponses.push(`${res.status()} ${res.url()}`)
+      }
+    })
+    try {
+      await page.goto(srv.url)
+      await expectLectureTabReady(page)
+      await waitForSwAndAllPacksCached(page)
+      expect(failedResponses).toEqual([])
+      expect(new URL(page.url()).pathname).toBe('/LearnLoop-PWA/')
+
+      await isoContext.setOffline(true)
+      await page.reload()
+      await expectLectureTabReady(page)
+      expect(new URL(page.url()).pathname).toBe('/LearnLoop-PWA/')
+    } finally {
+      await isoContext.close()
+      await srv.close()
+    }
+  })
 })

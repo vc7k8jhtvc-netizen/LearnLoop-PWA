@@ -4,6 +4,7 @@ export interface HttpsStaticServerOptions {
   rootDir: string
   host?: string
   port?: number
+  basePath?: string
   resolveDir?: () => string
 }
 

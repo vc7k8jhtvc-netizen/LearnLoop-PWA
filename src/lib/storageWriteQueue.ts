@@ -27,6 +27,7 @@ import {
 } from './storageBroadcast'
 import { PENDING_CLOUD_CLEAR_KEY, PENDING_CLOUD_CLEAR_LOCAL_KEY, sanitizePendingCloudClear } from './storageCloudClear'
 import {
+  AI_CONFIG_KEY,
   SETTINGS_KEY,
   SETTINGS_PREFS_LOCAL_KEY,
   SYNC_CREDS_KEY,
@@ -375,6 +376,7 @@ async function flushWriteQueue(): Promise<void> {
             revision,
             savedAt: effectiveSavedAt,
             data: latest.value,
+            ...(key === AI_CONFIG_KEY ? { schemaVersion: 2 } : {}),
           }
           await idbPutRaw(key, envelope)
         }
@@ -489,7 +491,7 @@ async function flushWriteQueue(): Promise<void> {
           }
         }
       }
-      // SYNC_CREDS_KEY is strictly IndexedDB-only and NEVER written to localStorage
+      // SYNC_CREDS_KEY and AI_CONFIG_KEY are strictly IndexedDB-only and NEVER written to localStorage
 
       const succeeded =
         key === PROGRESS_KEY
@@ -502,7 +504,7 @@ async function flushWriteQueue(): Promise<void> {
               ? isDelete
                 ? (idbSaved || idbUnavailable) && localSaved
                 : idbSaved || localSaved
-              : key === SYNC_CREDS_KEY
+              : key === SYNC_CREDS_KEY || key === AI_CONFIG_KEY
                 ? isDelete
                   ? idbSaved || idbUnavailable
                   : idbSaved
@@ -514,7 +516,9 @@ async function flushWriteQueue(): Promise<void> {
         const err = new Error(
           key === SYNC_CREDS_KEY
             ? `当前浏览器环境不支持或禁止访问 IndexedDB，无法在本机持久化同步密钥${detail}`
-            : `无法将学习数据保存到本地浏览器存储，请检查浏览器存储空间与权限${detail}`,
+            : key === AI_CONFIG_KEY
+              ? `当前浏览器无法使用 IndexedDB，暂时无法安全保存 AI 配置${detail}`
+              : `无法将学习数据保存到本地浏览器存储，请检查浏览器存储空间与权限${detail}`,
         )
         for (const item of batch) item.reject(err)
       } else {

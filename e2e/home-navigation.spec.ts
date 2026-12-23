@@ -64,7 +64,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       await expectLectureTabReady(page)
       const examCountdown = page.getByRole('complementary', { name: /考试倒计时/ })
       await expect(examCountdown).toBeVisible()
-      await expect(examCountdown).toContainText('2027 年 11 月 7 日')
+      await expect(examCountdown).toContainText('2027 年 11 月 6 日')
       await expectNoAxeViolations(page)
 
       // Keyboard navigation follows the visual tab order (kp -> annual -> bank).

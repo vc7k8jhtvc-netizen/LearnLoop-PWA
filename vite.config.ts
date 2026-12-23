@@ -329,9 +329,7 @@ export default defineConfig({
         'src/hooks/**/*.ts',
         'src/features/**/*.ts',
         'src/components/app/**/*.ts',
-        'src/components/practice/usePracticeContextValue.ts',
-        'src/components/practice/usePracticePromptActions.ts',
-        'src/components/practice/usePracticeUiState.ts',
+        'src/components/practice/**/*.ts',
       ],
       exclude: ['src/__tests__/**'],
       thresholds: {

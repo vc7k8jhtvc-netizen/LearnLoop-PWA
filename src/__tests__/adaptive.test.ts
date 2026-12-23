@@ -618,6 +618,17 @@ describe('knowledge-point adaptive scheduling', () => {
     expect(cooling.questions).toHaveLength(0)
     expect(adaptiveReviewEmptyHint(cooling)).toContain('冷却结束后明日再来巩固')
 
+    // Practiced at 23:00 Beijing time, checked next morning at 09:00 Beijing time (still inside 24h cooldown)
+    const lateNight = Date.UTC(2026, 2, 1, 15, 0, 0) // 2026-03-01 23:00 UTC+8
+    const nextMorning = Date.UTC(2026, 2, 2, 1, 0, 0) // 2026-03-02 09:00 UTC+8
+    const lateWrong = { ...createEmptyProgress(), settledRuns: { r1: run('r1', lateNight, [item(1, false)]) } }
+    const crossDayCooling = selectAdaptiveReviewQuestions(p, lateWrong, questions, { nowMs: nextMorning })
+    expect(crossDayCooling.questions).toHaveLength(0)
+    expect(crossDayCooling.cooldownSameBeijingDay).toBe(false)
+    expect(adaptiveReviewEmptyHint(crossDayCooling)).toBe(
+      '今日温故暂无任务：待修复/到期考点仍在 24 小时冷却期内，约 14 小时后可再次巩固',
+    )
+
     expect(adaptiveReviewEmptyHint({ ...empty, insufficientData: false, weakKpCount: 0, dueKpCount: 0 })).toBe(
       '今日温故暂无任务：目前没有待修复或到期的考点',
     )

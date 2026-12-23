@@ -7,6 +7,7 @@ export interface StorageEnvelope<T> {
   revision: number
   savedAt: number
   data: T
+  schemaVersion?: number
   mirrorWriteId?: string
   resetGeneration?: string
 }
@@ -28,6 +29,7 @@ export function unwrapEnvelope<T>(raw: unknown): {
   revision: number
   savedAt: number
   wrapped: boolean
+  schemaVersion?: number
   mirrorWriteId?: string
   resetGeneration?: string
 } | null {
@@ -38,6 +40,7 @@ export function unwrapEnvelope<T>(raw: unknown): {
       revision: raw.revision,
       savedAt: raw.savedAt,
       wrapped: true,
+      schemaVersion: typeof raw.schemaVersion === 'number' ? raw.schemaVersion : undefined,
       mirrorWriteId: typeof raw.mirrorWriteId === 'string' ? raw.mirrorWriteId : undefined,
       resetGeneration: typeof raw.resetGeneration === 'string' ? raw.resetGeneration : undefined,
     }

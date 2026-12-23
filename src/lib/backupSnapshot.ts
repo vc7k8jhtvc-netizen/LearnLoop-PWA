@@ -1,7 +1,9 @@
 import type { LocalSettings } from '../types'
 import { HISTORY_ARCHIVE_FORMAT } from './historyArchiveFormat'
 import { getResetGeneration, isEnvelope, unwrapEnvelope } from './idbClient'
-import { type SanitizeReport, canonicalProgressFingerprint, mergeProgress, sanitizeProgressWithReport } from './merge'
+import { canonicalProgressFingerprint } from './merge/fingerprint'
+import { mergeProgress } from './merge/mergeCore'
+import { type SanitizeReport, sanitizeProgressWithReport } from './progressSanitize'
 
 function createSafeJsonReplacer(): (this: unknown, key: string, value: unknown) => unknown {
   const ancestors: object[] = []

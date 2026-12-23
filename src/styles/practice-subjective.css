@@ -1,0 +1,421 @@
+/* ── Subjective Answer Composer ── */
+.subjectiveCard {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.subjectiveCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.subjectiveLabel {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.subjectiveHeadMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.subjectiveCharCount {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.subjectiveTextarea {
+  width: 100%;
+  min-height: 140px;
+  padding: 12px 14px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: calc(var(--fs-lg) * var(--reading-scale));
+  line-height: 1.7;
+  resize: vertical;
+  transition:
+    border-color var(--duration-quick) var(--ease-out),
+    box-shadow var(--duration-quick) var(--ease-out);
+}
+
+.subjectiveTextarea:focus {
+  outline: 2px solid transparent;
+  border-color: var(--brand);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.subjectiveReadonlyBox {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+}
+
+.subjectiveReadonlyBox.empty {
+  border-style: dashed;
+}
+
+.subjectiveReadonlyText {
+  margin: 0;
+  font-size: calc(var(--fs-lg) * var(--reading-scale));
+  line-height: 1.72;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.subjectiveEmptyHint {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.subjectiveKwMark {
+  border-radius: 3px;
+  background: var(--correct-bg);
+  color: var(--correct);
+  font-weight: 600;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.subjectiveCheckWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subjectiveShortcutTip,
+.subjectiveExamHint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* ── Subjective 3-State Rubric Self-Grading Panel ── */
+.rubricPanel {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rubricPendingBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--radius-md);
+  background: var(--ai-bg);
+  color: var(--ai-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.rubricPendingBanner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.rubricHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rubricSummaryCopy {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.rubricTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rubricHeading {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.rubricStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.rubricStatusBadge.pending {
+  background: var(--ai-bg);
+  border: 1px solid var(--ai-border);
+  color: var(--ai-ink);
+}
+
+.rubricStatusBadge.self {
+  background: var(--correct-bg);
+  border: 1px solid var(--correct-border);
+  color: var(--correct);
+}
+
+.rubricStatusBadge.ai_assisted {
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  color: var(--teal);
+}
+
+.rubricSourceTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--omission-bg-soft);
+  border: 1px solid var(--omission-border);
+  color: var(--omission);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.rubricLiveSummary {
+  margin: 6px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rubricLiveSummary strong {
+  color: var(--ink);
+  font-size: var(--fs-md);
+}
+
+.rubricOverrideHint {
+  color: var(--omission);
+  font-weight: 600;
+}
+
+.rubricQuickActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rubricList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rubricItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  transition:
+    border-color var(--duration-quick) var(--ease-out),
+    background var(--duration-quick) var(--ease-out);
+}
+
+.rubricItem.hitFull {
+  border-color: var(--correct-border);
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--correct-solid);
+}
+
+.rubricItem.hitHalf {
+  border-color: var(--omission-border);
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--omission);
+}
+
+.rubricItem.hitMiss {
+  border-color: var(--wrong-border);
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--wrong-solid);
+}
+
+.rubricItemCopy {
+  min-width: 0;
+  flex: 1;
+}
+
+.rubricItemMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.rubricItemId {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rubricItemPts {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rubricItemText {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: calc(var(--fs-md) * var(--reading-scale));
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.rubricHitSegment {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, auto));
+  gap: 4px;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.rubricHitBtn {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out),
+    color var(--duration-quick) var(--ease-out);
+}
+
+.rubricHitBtn.miss.active {
+  background: var(--wrong-bg);
+  border-color: var(--wrong);
+  color: var(--wrong);
+}
+
+.rubricHitBtn.half.active {
+  background: var(--omission-bg);
+  border-color: var(--omission);
+  color: var(--omission);
+}
+
+.rubricHitBtn.full.active {
+  background: var(--correct-bg);
+  border-color: var(--correct);
+  color: var(--correct);
+}
+
+.rubricFooterBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.rubricOverrideControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rubricOverrideLabel {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rubricStepBtn {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rubricStepVal {
+  min-width: 32px;
+  text-align: center;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.rubricAiActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rubricAiCommentBox {
+  padding: 10px 12px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--radius-md);
+  background: var(--ai-bg);
+}
+
+.rubricAiCommentHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-xs);
+  color: var(--ai-ink);
+  margin-bottom: 4px;
+}
+
+.rubricAiCommentText {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.rubricBodyWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

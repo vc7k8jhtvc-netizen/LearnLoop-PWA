@@ -29,6 +29,9 @@ export interface AdaptiveReviewSelection {
   coverageKpCount: number
   insufficientData: boolean
   shortfall: number
+  nextCooldownEndAt?: number
+  cooldownRemainingMs?: number
+  cooldownSameBeijingDay?: boolean
 }
 
 export interface AdaptiveReviewOptions {
@@ -479,6 +482,28 @@ export function selectAdaptiveReviewQuestions(
   const totalDistinctAnswered = orderedStats.reduce((sum, stat) => sum + stat.distinctAnswered, 0)
   const effectiveTarget = Math.min(limit, totalDemand)
 
+  let nextCooldownEndAt: number | undefined
+  let latestCoolingSeenAt: number | undefined
+  if (questions.length === 0 && weakKps.length + dueKps.length > 0) {
+    for (const stat of [...weakKps, ...dueKps]) {
+      for (const q of questionsByKp.get(stat.kpId) ?? []) {
+        if (!qById.has(q.id)) continue
+        const seenAt = stat.lastSeenAtByQuestion[q.canonicalId]
+        if (seenAt === undefined || nowMs >= seenAt + SAME_QUESTION_COOLDOWN_MS) continue
+        const unlockAt = seenAt + SAME_QUESTION_COOLDOWN_MS
+        if (nextCooldownEndAt === undefined || unlockAt < nextCooldownEndAt) {
+          nextCooldownEndAt = unlockAt
+        }
+        if (latestCoolingSeenAt === undefined || seenAt > latestCoolingSeenAt) {
+          latestCoolingSeenAt = seenAt
+        }
+      }
+    }
+  }
+  const cooldownRemainingMs = nextCooldownEndAt !== undefined ? Math.max(0, nextCooldownEndAt - nowMs) : undefined
+  const cooldownSameBeijingDay =
+    latestCoolingSeenAt !== undefined ? beijingDayKey(latestCoolingSeenAt) === beijingDayKey(nowMs) : undefined
+
   return {
     questions,
     weakQuestionCount,
@@ -490,12 +515,27 @@ export function selectAdaptiveReviewQuestions(
     coverageKpCount: coverageKps.length,
     insufficientData: totalDistinctAnswered < MIN_EVIDENCE_QUESTIONS,
     shortfall: Math.max(0, effectiveTarget - questions.length),
+    ...(nextCooldownEndAt !== undefined ? { nextCooldownEndAt, cooldownRemainingMs, cooldownSameBeijingDay } : {}),
   }
+}
+
+function formatCooldownRemaining(ms: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(ms / 60_000))
+  if (totalMinutes < 60) return `约 ${totalMinutes} 分钟后`
+  const hours = Math.ceil(ms / (60 * 60 * 1000))
+  return `约 ${hours} 小时后`
 }
 
 export function adaptiveReviewEmptyHint(review: AdaptiveReviewSelection): string | undefined {
   if (review.questions.length > 0) return undefined
   if (review.weakKpCount + review.dueKpCount > 0) {
+    if (review.cooldownRemainingMs !== undefined) {
+      const waitLabel = formatCooldownRemaining(review.cooldownRemainingMs)
+      if (review.cooldownSameBeijingDay === false) {
+        return `今日温故暂无任务：待修复/到期考点仍在 24 小时冷却期内，${waitLabel}可再次巩固`
+      }
+      return `今日温故暂无任务：待修复/到期考点今日已练过，冷却结束后明日再来巩固（${waitLabel}）`
+    }
     return '今日温故暂无任务：待修复/到期考点今日已练过，冷却结束后明日再来巩固'
   }
   if (review.insufficientData) return '今日温故暂无任务：先完成一组练习，薄弱和到期考点会在这里安排复习'

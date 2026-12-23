@@ -14,7 +14,6 @@ import {
   buildSyncTargetBinding,
   clearPendingCloudClear,
   clearSyncCredentials,
-  exportRawStorageSnapshot,
   flushProgressMirrorSync,
   isSameSyncTarget,
   loadCloudClearOperations,
@@ -24,7 +23,6 @@ import {
   loadSyncCredentials,
   mergePendingCloudClear,
   normalizeThemeMode,
-  parseImportedBackupWithReport,
   resetProgressStorage,
   resetStorageStateForTests,
   sanitizePendingCloudClear,
@@ -37,6 +35,7 @@ import {
   saveSyncCredentials,
   subscribeProgressChanges,
 } from '../lib/storage'
+import { exportRawStorageSnapshot, parseImportedBackupWithReport } from '../lib/storageRecovery'
 import type { PendingCloudClear, SyncableProgress } from '../types'
 
 function createMockLocalStorage() {

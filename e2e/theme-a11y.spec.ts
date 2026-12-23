@@ -408,4 +408,49 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
       await session.detach()
     }
   })
+
+  test('24. iPhone 17 Pro Max 440x956 non-zero safe-area insets (62px top / 34px bottom) protect fixed/sticky bars across views', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.documentElement.style.setProperty('--safe-top', '62px')
+        document.documentElement.style.setProperty('--safe-bottom', '34px')
+      })
+    })
+
+    await page.goto('/')
+    await expectLectureTabReady(page)
+
+    const homeBox = await page.evaluate(() => ({
+      topbarTop: Math.round(document.querySelector('header.topbar')?.getBoundingClientRect().top ?? -1),
+      bottomTabBottom: Math.round(document.querySelector('nav.bottomTabBar')?.getBoundingClientRect().bottom ?? 9999),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }))
+    expect(homeBox.topbarTop).toBeGreaterThanOrEqual(61)
+    expect(homeBox.bottomTabBottom).toBeLessThanOrEqual(956 - 34 + 1)
+    expect(homeBox.overflow).toBeLessThanOrEqual(1)
+
+    await clickMainNavigation(page, '设置')
+    await expect(page.locator('.settingsNav')).toBeVisible()
+    await page.evaluate(() => window.scrollTo(0, 1500))
+    await expect
+      .poll(() => page.locator('.settingsNav').evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+      .toBeGreaterThanOrEqual(61)
+
+    await clickMainNavigation(page, '学习')
+    await openAnnualPapers(page)
+    await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+    await expect(page.locator('header.practiceBar')).toBeVisible()
+
+    const practiceBox = await page.evaluate(() => ({
+      barTop: Math.round(document.querySelector('header.practiceBar')?.getBoundingClientRect().top ?? -1),
+      dockBottom: Math.round(document.querySelector('footer.mobileDock')?.getBoundingClientRect().bottom ?? 9999),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    }))
+    expect(practiceBox.barTop).toBeGreaterThanOrEqual(61)
+    expect(practiceBox.dockBottom).toBeLessThanOrEqual(956 - 34 + 1)
+    expect(practiceBox.overflow).toBeLessThanOrEqual(1)
+  })
 })

@@ -155,10 +155,10 @@ describe('UI components with MiniDOM', () => {
     const banner = dom.container.querySelector('.examCountdown')
     expect(banner).not.toBeNull()
     expect(banner?.getAttribute('data-phase')).toBe('upcoming')
-    expect(banner?.getAttribute('aria-label')).toContain('距离 2027 年 11 月 7 日 考试还有 324 天')
+    expect(banner?.getAttribute('aria-label')).toContain('距离 2027 年 11 月 6 日 考试还有 323 天')
     expect(banner?.textContent).toContain('距离考试还有')
-    expect(banner?.textContent).toContain('324天')
-    expect(banner?.textContent).toContain('2027 年 11 月 7 日')
+    expect(banner?.textContent).toContain('323天')
+    expect(banner?.textContent).toContain('2027 年 11 月 6 日')
   })
 
   it('renders AppBottomTabBar press states and LearningHeroCard interactive actions', () => {

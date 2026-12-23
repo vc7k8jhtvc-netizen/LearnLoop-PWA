@@ -749,11 +749,11 @@ describe('UI polish and CSS integrity guards', () => {
     expect(practiceViewTsx).toMatch(/return \(\s*<main className="pageWrap">/)
   })
 
-  it('keeps every stylesheet module within the 1,050-line maintainability ceiling', () => {
+  it('keeps every stylesheet module within the 950-line maintainability ceiling', () => {
     const files = fsSync.readdirSync(STYLES_DIR).filter((f) => f.endsWith('.css'))
     for (const file of files) {
       const lineCount = fsSync.readFileSync(path.join(STYLES_DIR, file), 'utf8').split(/\r?\n/).length
-      expect(lineCount, `${file} exceeds 1,050 lines (${lineCount})`).toBeLessThanOrEqual(1050)
+      expect(lineCount, `${file} exceeds 950 lines (${lineCount})`).toBeLessThanOrEqual(950)
     }
   })
 })

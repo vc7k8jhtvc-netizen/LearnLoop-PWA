@@ -221,16 +221,31 @@ describe('AI config validation and persistence', () => {
     expect(await loadAiConfig()).toEqual(migrated)
   })
 
-  it('stores only sanitized config in IndexedDB ai-config-v1 and clears it completely', async () => {
+  it('stores only sanitized config in IndexedDB ai-config-v1 with schemaVersion 2 and clears it completely', async () => {
     expect(await loadAiConfig()).toEqual(createEmptyAiConfig())
     const saved = await saveAiConfig({ ...VALID_CONFIG, apiKey: '  sk-test-secret-key  ' })
     expect(saved.apiKey).toBe('sk-test-secret-key')
     expect(fakeIdb.has(AI_CONFIG_KEY)).toBe(true)
-    const raw = fakeIdb.get(AI_CONFIG_KEY) as { data: AiConfig }
+    const raw = fakeIdb.get(AI_CONFIG_KEY) as { data: AiConfig; revision: number; schemaVersion?: number }
     expect(raw.data).toEqual(VALID_CONFIG)
+    expect(raw.schemaVersion).toBe(2)
+    expect(raw.revision).toBeGreaterThanOrEqual(1)
     expect(await loadAiConfig()).toEqual(VALID_CONFIG)
 
-    await clearAiConfig()
+    // Explicitly saved DeepSeek /v1 baseUrl & deepseek-chat / deepseek-reasoner survive reload intact
+    const explicitDeepSeek: AiConfig = {
+      ...VALID_CONFIG,
+      baseUrl: 'https://api.deepseek.com/v1',
+      model: 'deepseek-reasoner',
+    }
+    await saveAiConfig(explicitDeepSeek)
+    const secondRaw = fakeIdb.get(AI_CONFIG_KEY) as { revision: number; schemaVersion?: number }
+    expect(secondRaw.schemaVersion).toBe(2)
+    expect(secondRaw.revision).toBeGreaterThan(raw.revision)
+    expect(await loadAiConfig()).toEqual(explicitDeepSeek)
+
+    // Serialized FIFO queue ensures a save followed immediately by clear leaves no stale entry
+    await Promise.all([saveAiConfig(VALID_CONFIG), clearAiConfig()])
     expect(fakeIdb.has(AI_CONFIG_KEY)).toBe(false)
     expect(await loadAiConfig()).toEqual(createEmptyAiConfig())
   })

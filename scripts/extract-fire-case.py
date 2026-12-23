@@ -2023,6 +2023,11 @@ def main() -> int:
     parser.add_argument('--images-dir', default=None)
     parser.add_argument('--output', default='public/data/fire_case.json')
     parser.add_argument('--output-images', default='public/data/images/fire_case')
+    parser.add_argument(
+        '--force',
+        action='store_true',
+        help='允许覆盖已包含讲义考点映射（lectureRef / >16 考点）的现有 fire_case.json',
+    )
     args = parser.parse_args()
 
     if args.polish_existing is not None:
@@ -2044,6 +2049,23 @@ def main() -> int:
 
     if not args.text_2026 or not args.text_2125 or not args.images_dir:
         parser.error('全量抽取模式必须提供 --text-2026, --text-2125, --images-dir；若仅精修现有题库请传 --polish-existing')
+
+    out_path_check = Path(args.output)
+    if out_path_check.is_file() and not args.force:
+        try:
+            existing_pack = json.loads(out_path_check.read_text(encoding='utf-8'))
+            has_lecture_mapping = len(existing_pack.get('knowledgePoints', [])) > len(KNOWLEDGE_POINTS_DEF) or any(
+                isinstance(q, dict) and q.get('lectureRef') for q in existing_pack.get('questions', [])
+            )
+        except Exception:
+            has_lecture_mapping = False
+        if has_lecture_mapping:
+            print(
+                f'[ERROR] 拒绝覆写已包含讲义考点映射与人工复核的 {out_path_check}。\n'
+                '若确需重抽，请先备份并显式传入 --force，随后重新执行 scripts/extract-fire-case-lectures.py 与 npm run data:sync。',
+                file=sys.stderr,
+            )
+            return 1
 
     t26 = Path(args.text_2026).read_text(encoding='utf-8')
     t21 = Path(args.text_2125).read_text(encoding='utf-8')

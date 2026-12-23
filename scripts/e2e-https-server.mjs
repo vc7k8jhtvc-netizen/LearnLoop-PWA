@@ -142,6 +142,7 @@ export async function createHttpsStaticServer(options) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new RangeError(`Invalid port: ${String(options.port)} (expected integer 0..65535)`)
   }
+  const normalizedBasePath = options.basePath ? `/${String(options.basePath).replace(/^\/+|\/+$/g, '')}/` : '/'
   const resolveDir = options.resolveDir
   const { key, cert } = generateSelfSignedCert()
 
@@ -187,10 +188,26 @@ export async function createHttpsStaticServer(options) {
         return
       }
 
+      if (normalizedBasePath !== '/') {
+        const bareBase = normalizedBasePath.slice(0, -1)
+        if (pathname === bareBase) {
+          res.writeHead(301, { Location: normalizedBasePath })
+          res.end()
+          return
+        }
+        if (!pathname.startsWith(normalizedBasePath)) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end('Not Found')
+          return
+        }
+      }
+
       requestsByPath[pathname] = (requestsByPath[pathname] ?? 0) + 1
 
       const rootDir = path.resolve(resolveDir ? resolveDir() : activeRootDir)
-      const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '')
+      const strippedPath =
+        normalizedBasePath !== '/' ? pathname.slice(normalizedBasePath.length) : pathname.replace(/^\/+/, '')
+      const rel = strippedPath === '' ? 'index.html' : strippedPath
       let targetPath = path.resolve(rootDir, rel)
       if (!targetPath.startsWith(rootDir + path.sep) && targetPath !== rootDir) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
@@ -249,7 +266,10 @@ export async function createHttpsStaticServer(options) {
   return {
     server,
     port: actualPort,
-    url: `https://${host}:${actualPort}`,
+    url:
+      normalizedBasePath === '/'
+        ? `https://${host}:${actualPort}`
+        : `https://${host}:${actualPort}${normalizedBasePath}`,
     resetMetrics() {
       requestsByPath = {}
     },

@@ -10,6 +10,7 @@ import {
 
 export const SETTINGS_KEY = 'settings-v1'
 export const SYNC_CREDS_KEY = 'sync-creds-v1'
+export const AI_CONFIG_KEY = 'ai-config-v1'
 
 export const THEME_LOCAL_KEY = 'learnloop:theme'
 export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'

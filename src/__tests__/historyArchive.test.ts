@@ -12,7 +12,7 @@ import {
 import { MAX_ENCRYPT_PLAINTEXT_BYTES, SYNC_PAYLOAD_WARN_BYTES } from '../lib/crypto'
 import { createEmptyProgress, mergeProgress, restoreProgressFromBackup, sanitizeProgressWithReport } from '../lib/merge'
 
-import { parseImportedBackupWithReport } from '../lib/storage'
+import { parseImportedBackupWithReport } from '../lib/storageRecovery'
 import type { SettledRun, SyncableProgress } from '../types'
 
 function makeSettledRun(id: string, settledAt: number, noteText = ''): SettledRun {
