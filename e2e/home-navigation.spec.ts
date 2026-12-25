@@ -14,33 +14,32 @@ import {
 } from './helpers'
 
 test.describe('Home, Navigation & Search E2E Suite', () => {
-  test('home loading, single-subject failure isolation, aria-controls stability, and keyboard tabs', async ({
-    browser,
-  }) => {
+  test('home loading, pack failure recovery, aria-controls stability, and keyboard tabs', async ({ browser }) => {
     const context = await browser.newContext({
       serviceWorkers: 'block',
       ignoreHTTPSErrors: true,
     })
     const page = await context.newPage()
-    let releaseTechnical: () => void = () => {}
+    let releaseOtherSafety: () => void = () => {}
     try {
-      const technicalGate = new Promise<void>((resolve) => {
-        releaseTechnical = resolve
+      const packGate = new Promise<void>((resolve) => {
+        releaseOtherSafety = resolve
       })
-      let markTechnicalRequested: () => void = () => {}
-      const technicalRequested = new Promise<void>((resolve) => {
-        markTechnicalRequested = resolve
+      let markGatedRequest: () => void = () => {}
+      const gatedRequest = new Promise<void>((resolve) => {
+        markGatedRequest = resolve
       })
-      let failComprehensive = true
+      let phase: 'fail' | 'gated' | 'pass' = 'fail'
 
-      await context.route('**/data/fire_technical.json', async (route) => {
-        markTechnicalRequested()
-        await technicalGate
-        await route.continue()
-      })
-      await context.route('**/data/fire_comprehensive.json', async (route) => {
-        if (failComprehensive) {
+      await context.route('**/data/other_safety.json', async (route) => {
+        if (phase === 'fail') {
           await route.fulfill({ status: 500, body: 'Internal Server Error' })
+          return
+        }
+        if (phase === 'gated') {
+          markGatedRequest()
+          await packGate
+          await route.continue()
           return
         }
         await route.continue()
@@ -49,13 +48,22 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       await page.goto('/')
 
       await expect(page.locator('.topbar')).not.toContainText('一级注册消防工程师')
+      // 一消三科入口隐藏，仅保留当前注安科目，不再渲染科目切换段
+      await expect(page.locator('.subjectSegBtn')).toHaveCount(0)
       const scopePanel = page.locator('#home-scope-panel')
       await expect(scopePanel).toHaveCount(1)
-      await expect(scopePanel).toContainText('正在加载本地离线题库')
+      await expect(scopePanel.locator('.errorStateCard')).toBeVisible()
+      await expect(scopePanel).toContainText('本地离线题库加载失败')
       await expectNoAxeViolations(page)
 
-      await technicalRequested
-      releaseTechnical()
+      // Retry while the pack request is held -> loading skeleton stays accessible
+      phase = 'gated'
+      await scopePanel.getByRole('button', { name: '重新加载题库' }).click()
+      await gatedRequest
+      await expect(scopePanel).toContainText('正在加载本地离线题库')
+      await expectNoAxeViolations(page)
+      phase = 'pass'
+      releaseOtherSafety()
 
       const annualTab = page.locator('#home-scope-tab-annual')
       const kpTab = page.locator('#home-scope-tab-kp')
@@ -64,7 +72,8 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       await expectLectureTabReady(page)
       const examCountdown = page.getByRole('complementary', { name: /考试倒计时/ })
       await expect(examCountdown).toBeVisible()
-      await expect(examCountdown).toContainText('2027 年 11 月 6 日')
+      await expect(examCountdown).toContainText('中级注册安全工程师考试')
+      await expect(examCountdown).toContainText('2027 年 10 月 24 日')
       await expectNoAxeViolations(page)
 
       // Keyboard navigation follows the visual tab order (kp -> annual -> bank).
@@ -86,22 +95,8 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       await expect(annualTab).toBeFocused()
       await page.keyboard.press('Home')
       await expect(kpTab).toBeFocused()
-
-      // Switch to comprehensive subject (currently mocked 500) -> isolated error state inside panel
-      await page.locator('#subject-tab-fire_comprehensive').click()
-      await expect(scopePanel.locator('.errorStateCard')).toBeVisible()
-      await expect(scopePanel).toContainText('本地离线题库加载失败')
-      await expectNoAxeViolations(page)
-
-      // Recover failed subject independently
-      failComprehensive = false
-      await scopePanel.getByRole('button', { name: '重新加载题库' }).click()
-      await annualTab.click()
-      await expect(page.getByRole('heading', { name: '2026 年真题卷' })).toBeVisible({
-        timeout: 15_000,
-      })
     } finally {
-      releaseTechnical()
+      releaseOtherSafety()
       await context.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
       await context.close()
     }
@@ -118,13 +113,15 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       await expectLectureTabReady(page)
       await waitForSwAndAllPacksCached(page)
 
-      // Switching to comprehensive subject should use cache/preloaded pack without duplicate network fetch
-      await page.locator('#subject-tab-fire_comprehensive').click()
-      await expectLectureTabReady(page)
+      // Single visible subject: switching tabs and searching reuse the cached pack without duplicate fetches
+      await openAnnualPapers(page)
+      await page.locator('#home-scope-tab-search').click()
+      await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('特种设备')
+      await expect(page.locator('.bankItem').first()).toBeVisible()
 
       const metrics = srv.getMetrics()
-      expect(metrics.requestsByPath['/data/fire_technical.json']).toBe(1)
-      expect(metrics.requestsByPath['/data/fire_comprehensive.json']).toBe(1)
+      expect(metrics.requestsByPath['/data/other_safety.json']).toBe(1)
+      expect(metrics.requestsByPath['/data/other_safety_lectures.json']).toBe(1)
       await expect(page.getByText('离线缓存不可用')).toHaveCount(0)
     } finally {
       await isoContext.close()
@@ -135,7 +132,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
   test('supports question/option shuffle, offline full-bank search drill, study auto-advance, and mobile swipe', async ({
     page,
   }) => {
-    const packRaw = await fs.readFile('public/data/fire_technical.json', 'utf-8')
+    const packRaw = await fs.readFile('public/data/other_safety.json', 'utf-8')
     const packData = JSON.parse(packRaw) as {
       questions: Array<{
         stem: string
@@ -182,8 +179,10 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
 
     const searchInput = page.getByRole('searchbox', { name: '全题库关键词检索' })
     await expect(searchInput).toBeVisible()
-    await searchInput.fill('防火间距')
-    await expect(page.locator('mark.searchHitMark').first()).toContainText('防火间距')
+    await searchInput.fill('危险化学品')
+    // 先筛出单选题，保证后续自动跳题与键盘排除用例都落在有选项的题目上
+    await page.locator('[aria-label="按题型筛选"]').getByRole('button', { name: '单选', exact: true }).click()
+    await expect(page.locator('mark.searchHitMark').first()).toContainText('危险化学品')
 
     const firstExpandBtn = page.getByRole('button', { name: '查看答案与解析' }).first()
     await firstExpandBtn.click()
@@ -192,7 +191,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expectNoAxeViolations(page)
 
     await page.getByRole('button', { name: /组卷刷全部/ }).click()
-    await expect(page.locator('.practiceBarTitle strong')).toContainText('检索「防火间距」')
+    await expect(page.locator('.practiceBarTitle strong')).toContainText('检索「危险化学品」')
     const firstSearchOption = page.locator('.optBtn').first()
     await page.keyboard.press('Shift+A')
     await expect(firstSearchOption).toHaveClass(/\bexcluded\b/)
@@ -311,7 +310,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expectNoAxeViolations(page)
   })
 
-  test('11. v1.3 + v1.4 workflows: mock exam timer, flag/star, KP drill, diagnostics, cross-subject search, presets, font scale, and hash back', async ({
+  test('11. v1.3 + v1.4 workflows: mock exam timer, flag/star, KP drill, diagnostics, single-subject search, presets, font scale, and hash back', async ({
     page,
   }) => {
     await page.goto('/')
@@ -410,7 +409,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await openAnnualPapers(page)
     const firstPaperRow = page.locator('.paperCard').first()
     await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
-    await expect(firstPaperRow.getByRole('button', { name: /仅多选/ })).toBeVisible()
+    await expect(firstPaperRow.getByRole('button', { name: /^客观案例 \(5\)$/ })).toBeVisible()
+    await expect(firstPaperRow.getByRole('button', { name: /^主观案例 \(13\)$/ })).toBeVisible()
+    await expect(firstPaperRow.getByRole('button', { name: /仅多选/ })).toHaveCount(0)
     await firstPaperRow.getByRole('button', { name: '收起 2026 年专项入口' }).click()
 
     const scopeTabs = page.getByRole('tablist', { name: '学习方式' })
@@ -422,7 +423,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(lectureTab).toHaveAttribute('aria-selected', 'true')
     const sortSelect = page.locator('select[aria-label="讲义考点排序方式"]')
     await expect(sortSelect).toHaveValue('order')
-    await expect(page.locator('.kpRow').first()).toContainText('第01讲')
+    await expect(page.locator('.kpRow').first()).toContainText('第0-4讲')
     await page.getByLabel('搜索讲次或考点关键词').focus()
     await page.keyboard.press('Tab')
     await expect(page.locator('.kpTableDrillBtn')).toBeFocused()
@@ -441,8 +442,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     expect(sortFocusStyles.outlineStyle !== 'none' || sortFocusStyles.wrapShadow !== 'none').toBe(true)
     await sortSelect.selectOption('wrong_desc')
     await expect(sortSelect).toHaveValue('wrong_desc')
-    // Verify textbook part pill filter and exposed zero-question offline lecture row
-    await page.locator('[aria-label="考点课程分类"]').getByRole('button', { name: '第一篇 消防基础知识' }).click()
+    // Verify textbook part pill filter and exposed zero-question offline lecture rows
+    await page.locator('[aria-label="考点课程分类"]').getByRole('button', { name: '导学', exact: true }).click()
+    await expect(page.locator('.kpRow.lectureOnlyRow')).toHaveCount(3)
     await expect(page.locator('.kpRow.lectureOnlyRow').first()).toContainText('暂无近6年真题')
 
     await page.locator('#home-scope-tab-bank').click()
@@ -455,20 +457,21 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(page.locator('.bankItem')).toHaveCount(1)
 
     await page.locator('#home-scope-tab-search').click()
-    const crossBtn = page.getByRole('button', { name: /全科联查（3科）/ })
-    await expect(crossBtn).toBeVisible({ timeout: 10_000 })
-    await crossBtn.click()
-    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('防火间距')
-    await expect(page.locator('.bankSubjectTag').first()).toBeVisible()
+    // 仅 1 个可见科目时不再提供跨科联查开关
+    await expect(page.locator('[aria-label="检索科目范围"]')).toHaveCount(0)
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('有限空间')
+    await expect(page.locator('.bankItem').first()).toContainText('有限空间')
 
     // Switch to 2026 offline lecture search, filter tables, and open LectureDrawer
     await page
       .locator('[aria-label="检索目标"]')
       .getByRole('button', { name: /2026 讲义/ })
       .click()
-    await expect(page.locator('.lectureHitCard').first()).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('电压等级')
+    await expect(page.locator('.lectureHitCard').first()).toContainText('第61讲', { timeout: 10_000 })
     await page.locator('[aria-label="讲义检索范围"]').getByRole('button', { name: '仅规范表格' }).click()
-    await expect(page.locator('.lectureHitCard').first()).toBeVisible()
+    await expect(page.locator('.lectureHitCard')).toHaveCount(1)
+    await expect(page.locator('.lectureHitCard').first()).toContainText('第61讲')
     await page
       .locator('.lectureHitCard')
       .first()
@@ -476,7 +479,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       .click()
     const lectureDialog = page.locator('.lectureSheet[role="dialog"]')
     await expect(lectureDialog).toBeVisible()
-    await expect(lectureDialog.locator('.lectureSearchInput')).toHaveValue('防火间距')
+    await expect(lectureDialog.locator('.lectureSearchInput')).toHaveValue('电压等级')
     await lectureDialog.getByRole('button', { name: '显示本讲全文' }).click()
     // Toggle table numeric cloze mode & verify tap-to-reveal chip
     const clozeBtn = lectureDialog.getByRole('button', { name: '数字挖空' })
@@ -501,6 +504,21 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     }
     await page.keyboard.press('Escape')
     await expect(lectureDialog).toBeHidden()
+
+    // 5b. 仿真模考含待自评主观题，不计入得分率走势；补结算一轮纯客观 20 题单选练习以生成走势卡片
+    await page
+      .locator('[aria-label="检索目标"]')
+      .getByRole('button', { name: /真题题库/ })
+      .click()
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('安全')
+    await page.locator('[aria-label="按题型筛选"]').getByRole('button', { name: '单选', exact: true }).click()
+    await page.getByRole('button', { name: '刷前 20 题', exact: true }).click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+    await page.locator('header.practiceBar').getByRole('button', { name: '交卷', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '确认交卷' }).click()
+    await expect(page.locator('.settledOverview')).toBeVisible()
+    await page.locator('button.practiceBackBtn').click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
 
     // 6. History diagnostics SVG + mistake reason profile + axe
     await clickMainNavigation(page, '记录')
@@ -534,12 +552,12 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expectLectureTabReady(page)
     await expect.poll(() => new URL(page.url()).hash).toBe('#/home')
 
-    // 2. Lecture-only isolated KP filter (fire_technical has 5 pure-lecture KPs)
-    const lectureOnlyBtn = page.getByRole('button', { name: /纯讲义 \(5\)/ })
+    // 2. Lecture-only isolated KP filter (other_safety has 8 pure-lecture KPs)
+    const lectureOnlyBtn = page.getByRole('button', { name: /纯讲义 \(8\)/ })
     await expect(lectureOnlyBtn).toBeVisible()
     await lectureOnlyBtn.click()
     await expect(lectureOnlyBtn).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.kpRow.lectureOnlyRow')).toHaveCount(5)
+    await expect(page.locator('.kpRow.lectureOnlyRow')).toHaveCount(8)
     await expect(page.locator('.kpRow.lectureOnlyRow').first()).toContainText('纯讲义 · 暂无近6年真题')
     await page.locator('.kpFilterSeg').getByRole('button', { name: '全部', exact: true }).click()
 
@@ -593,6 +611,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(page.getByRole('button', { name: /规范表抽背/ })).toContainText('★1')
 
     // 4. Complete a short KP run with 1 answer and verify History part mastery breakdown card
+    await page.getByLabel('搜索讲次或考点关键词').fill('第01讲 机械安全技术（一）')
     await page
       .locator('.kpRow:not(.lectureOnlyRow)')
       .first()

@@ -73,12 +73,15 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
 
     // Mobile 390px KnowledgePointsTab must not overflow horizontally (guards long outline truncation & grid tracks)
     await expect(page.locator('.kpRow').first()).toBeVisible()
+    // 首章为纯讲义导学，展开一个含真题的章节以覆盖开练按钮与掌握度轨道
+    await page.locator('.kpChapterToggle').filter({ hasText: '机械安全技术' }).first().click()
+    await expect(page.locator('.kpRow:not(.lectureOnlyRow)').first()).toBeVisible()
     const kpLayout = await page.evaluate(() => {
       const vw = window.innerWidth
       const rows = Array.from(document.querySelectorAll('.kpRow'))
       const maxRowRight = rows.reduce((max, el) => Math.max(max, el.getBoundingClientRect().right), 0)
-      const firstStartBtn = document.querySelector('.kpRow .kpStartBtn')
-      const firstTrack = document.querySelector('.kpRow .kpMiniTrack')
+      const firstStartBtn = document.querySelector('.kpRow:not(.lectureOnlyRow) .kpStartBtn')
+      const firstTrack = document.querySelector('.kpRow:not(.lectureOnlyRow) .kpMiniTrack')
       return {
         vw,
         docScrollWidth: document.documentElement.scrollWidth,

@@ -755,6 +755,31 @@ describe('UX improvements — component behaviors', () => {
     expect(dom.container.querySelector('#ai-api-key')!.getAttribute('type')).toBe('text')
   })
 
+  it('keeps the OpenCode import panel unmounted while collapsed and toggles it accessibly', async () => {
+    renderComponent(h(AiAssistantSettingsCard, { onNotify: vi.fn() }), dom.container)
+    await flushMicrotasks()
+    const toggle = dom.container.querySelector('.openCodeImportSummary')!
+    expect(toggle.textContent?.trim()).toBe('从 OpenCode 配置导入')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.getAttribute('aria-controls')).toBe('openCodeImportBody')
+    // 折叠时不挂载表单控件：WebKit 会冻结隐藏子树里的透明度过渡，导致动画永不结束
+    expect(dom.container.querySelector('#opencode-config-text')).toBeNull()
+    expect(dom.container.querySelector('#opencode-config-file')).toBeNull()
+
+    toggle.click()
+    await flushMicrotasks()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(dom.container.querySelector('#openCodeImportBody #opencode-config-text')).toBeTruthy()
+    const fileInput = dom.container.querySelector('#opencode-config-file')
+    expect(fileInput?.getAttribute('type')).toBe('file')
+    expect(fileInput?.getAttribute('aria-hidden')).toBe('true')
+
+    toggle.click()
+    await flushMicrotasks()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(dom.container.querySelector('#opencode-config-text')).toBeNull()
+  })
+
   it('guards .gridFilterCount against opacity dimming that breaks WCAG AA contrast', () => {
     const cssPath = path.resolve(process.cwd(), 'src/styles/practice-responsive.css')
     const css = fs.readFileSync(cssPath, 'utf8')

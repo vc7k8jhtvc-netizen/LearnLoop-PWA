@@ -16,7 +16,7 @@ import {
 import { testAiConnection } from '../../lib/aiClient'
 import { MAX_OPENCODE_CONFIG_CHARS, parseOpenCodeConfig } from '../../lib/openCodeConfig'
 import { ActionDialog } from '../ActionDialog'
-import { AlertTriangleIcon, EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
+import { AlertTriangleIcon, ChevronDownIcon, EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
 import '../../styles/settings-ai.css'
 
 interface Props {
@@ -36,6 +36,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   const [testing, setTesting] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
+  const [openCodePanelOpen, setOpenCodePanelOpen] = useState(false)
   const [openCodeConfigText, setOpenCodeConfigText] = useState('')
   const [importingOpenCodeFile, setImportingOpenCodeFile] = useState(false)
   const mountedRef = useRef(true)
@@ -318,61 +319,74 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         </div>
       </div>
 
-      <details className="openCodeImportPanel">
-        <summary>从 OpenCode 配置导入</summary>
-        <p className="aiFieldHint">
-          解析 <code>opencode.json</code> / <code>opencode.jsonc</code> 中当前选中的渠道、模型、Base URL 与 API
-          Key（兼容旧版 <code>provider</code> 与新版 <code>providers</code>
-          ）。文件与文本只在本机浏览器内解析，不会上传；环境变量占位符仍需手动补填 Key。
-        </p>
-        <div className="fieldGroup">
-          <label htmlFor="opencode-config-text">OpenCode 配置内容</label>
-          <textarea
-            id="opencode-config-text"
-            className="textInput openCodeConfigInput"
-            rows={5}
-            maxLength={MAX_OPENCODE_CONFIG_CHARS}
-            placeholder={'{\n  "model": "opencode-go/deepseek-v4.1-flash",\n  ...\n}'}
-            spellcheck={false}
-            disabled={!loaded || saving || testing || importingOpenCodeFile}
-            value={openCodeConfigText}
-            onInput={(e) => setOpenCodeConfigText((e.target as HTMLTextAreaElement).value)}
-          />
-        </div>
-        <div className="openCodeImportActions">
-          <button
-            type="button"
-            className="btn soft"
-            disabled={!loaded || saving || testing || importingOpenCodeFile}
-            onClick={() => openCodeFileRef.current?.click()}
-          >
-            {importingOpenCodeFile ? '读取中…' : '选择配置文件'}
-          </button>
-          <input
-            ref={openCodeFileRef}
-            id="opencode-config-file"
-            className="srOnly"
-            type="file"
-            accept=".json,.jsonc,application/json,text/plain"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={(e) => {
-              const input = e.currentTarget as HTMLInputElement
-              const file = input.files?.[0]
-              input.value = ''
-              void handleOpenCodeFile(file)
-            }}
-          />
-          <button
-            type="button"
-            className="btn primary"
-            disabled={!loaded || saving || testing || importingOpenCodeFile || !openCodeConfigText.trim()}
-            onClick={() => applyOpenCodeConfig(openCodeConfigText)}
-          >
-            解析并填入
-          </button>
-        </div>
-      </details>
+      <div className="openCodeImportPanel">
+        <button
+          type="button"
+          className="openCodeImportSummary"
+          aria-expanded={openCodePanelOpen}
+          aria-controls="openCodeImportBody"
+          onClick={() => setOpenCodePanelOpen((v) => !v)}
+        >
+          <span>从 OpenCode 配置导入</span>
+          <ChevronDownIcon size={15} className={`openCodeImportChevron${openCodePanelOpen ? ' open' : ''}`} />
+        </button>
+        {openCodePanelOpen && (
+          <div id="openCodeImportBody" className="openCodeImportBody">
+            <p className="aiFieldHint">
+              解析 <code>opencode.json</code> / <code>opencode.jsonc</code> 中当前选中的渠道、模型、Base URL 与 API
+              Key（兼容旧版 <code>provider</code> 与新版 <code>providers</code>
+              ）。文件与文本只在本机浏览器内解析，不会上传；环境变量占位符仍需手动补填 Key。
+            </p>
+            <div className="fieldGroup">
+              <label htmlFor="opencode-config-text">OpenCode 配置内容</label>
+              <textarea
+                id="opencode-config-text"
+                className="textInput openCodeConfigInput"
+                rows={5}
+                maxLength={MAX_OPENCODE_CONFIG_CHARS}
+                placeholder={'{\n  "model": "opencode-go/deepseek-v4.1-flash",\n  ...\n}'}
+                spellcheck={false}
+                disabled={!loaded || saving || testing || importingOpenCodeFile}
+                value={openCodeConfigText}
+                onInput={(e) => setOpenCodeConfigText((e.target as HTMLTextAreaElement).value)}
+              />
+            </div>
+            <div className="openCodeImportActions">
+              <button
+                type="button"
+                className="btn soft"
+                disabled={!loaded || saving || testing || importingOpenCodeFile}
+                onClick={() => openCodeFileRef.current?.click()}
+              >
+                {importingOpenCodeFile ? '读取中…' : '选择配置文件'}
+              </button>
+              <input
+                ref={openCodeFileRef}
+                id="opencode-config-file"
+                className="srOnly"
+                type="file"
+                accept=".json,.jsonc,application/json,text/plain"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(e) => {
+                  const input = e.currentTarget as HTMLInputElement
+                  const file = input.files?.[0]
+                  input.value = ''
+                  void handleOpenCodeFile(file)
+                }}
+              />
+              <button
+                type="button"
+                className="btn primary"
+                disabled={!loaded || saving || testing || importingOpenCodeFile || !openCodeConfigText.trim()}
+                onClick={() => applyOpenCodeConfig(openCodeConfigText)}
+              >
+                解析并填入
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {form.provider === 'deepseek' && (
         <div className="fieldGrid2">

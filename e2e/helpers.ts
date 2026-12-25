@@ -8,7 +8,16 @@ async function waitForSettledTransitions(page: Page) {
     const finiteAnimations = document
       .getAnimations()
       .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-    await Promise.all(finiteAnimations.map((animation) => animation.finished.catch(() => undefined)))
+    // WebKit can leave transitions inside hidden subtrees pending forever, so cap each wait
+    // well above the longest app transition/spring (440ms) instead of hanging the whole test.
+    await Promise.all(
+      finiteAnimations.map((animation) =>
+        Promise.race([
+          animation.finished.catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+        ]),
+      ),
+    )
   })
 }
 

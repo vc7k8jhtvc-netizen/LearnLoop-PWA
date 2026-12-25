@@ -47,7 +47,7 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
 
     const dockGridBtn = page.locator('button.dockGridBtn')
     await expect(dockGridBtn).toBeInViewport({ ratio: 1 })
-    await expect(dockGridBtn).toHaveAccessibleName(/打开答题卡.*1 \/ 100/)
+    await expect(dockGridBtn).toHaveAccessibleName(/打开答题卡.*1 \/ 38/)
     await expectSubmitButtonContrast(page)
 
     const firstOption = page.locator('.optBtn').first()
@@ -86,7 +86,7 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     const summary = page.getByRole('dialog', { name: '确认本轮作答' })
     await expect(summary).toBeVisible()
     await expect(page.getByRole('button', { name: '关闭交卷摘要' })).toBeFocused()
-    await expect(summary.locator('.summaryItem')).toHaveCount(100)
+    await expect(summary.locator('.summaryItem')).toHaveCount(38)
     await expectNoAxeViolations(page)
 
     // Both footer actions remain fully visible while the summary scrolls in landscape.
@@ -96,9 +96,9 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await summary.locator('.summaryItem').nth(1).click()
     await expect(summary).toBeHidden()
     await page.setViewportSize({ width: 440, height: 956 })
-    await expect(dockGridBtn).toHaveAccessibleName(/2 \/ 100/)
+    await expect(dockGridBtn).toHaveAccessibleName(/2 \/ 38/)
     await page.locator('footer.mobileDock').getByRole('button', { name: '上一题', exact: true }).click()
-    await expect(dockGridBtn).toHaveAccessibleName(/1 \/ 100/)
+    await expect(dockGridBtn).toHaveAccessibleName(/1 \/ 38/)
 
     await page.locator('header.practiceBar').getByRole('button', { name: '交卷' }).click()
     const reopenedSummary = page.getByRole('dialog', { name: '确认本轮作答' })
@@ -172,18 +172,16 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
   }) => {
     await page.goto('/')
     await expectLectureTabReady(page)
-    const lec01Btn = page.getByRole('button', { name: /查看 第01讲 燃烧的本质与条件/ }).first()
-    await expect(lec01Btn).toBeVisible()
-    await lec01Btn.click()
+    await openKpLecture(page, '第04讲 机械安全技术（四）')
 
-    const dialog = page.locator('[role="dialog"]')
+    const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('.lectureToolsBar')).toBeVisible()
-    // 第01讲 has text-only comparison tables (0 maskable numeric cells), so the cloze button must stay hidden
+    // 第04讲 has text-only comparison tables (0 maskable numeric cells), so the cloze button must stay hidden
     await expect(dialog.getByRole('button', { name: '数字挖空' })).toHaveCount(0)
 
     // Toggle an example card expand/collapse unconditionally once lecture content finishes loading
-    const exBtn = dialog.locator('button[aria-expanded]').first()
+    const exBtn = dialog.locator('.lectureExampleToggle').first()
     await expect(exBtn).toBeVisible()
     const before = await exBtn.getAttribute('aria-expanded')
     await exBtn.click()
@@ -196,70 +194,64 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expect(dialog).toHaveCount(0)
   })
 
-  test('18. Lecture tables align merged labels and keep horizontal scrolling inside wide tables', async ({ page }) => {
+  test('18. Lecture tables render merged cells and keep horizontal scrolling inside wide tables', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await page.goto('/')
     await expectLectureTabReady(page)
 
     const dialog = page.getByRole('dialog')
-    await openKpLecture(page, '第13讲 建筑分类（三）')
-    const narrowRegion = dialog.getByRole('region', { name: /^讲义表格/ }).filter({
-      has: page.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true }),
-    })
-    const stepsTable = narrowRegion.getByRole('table')
-    const label = stepsTable.getByRole('rowheader', { name: '建筑高度计算步骤', exact: true })
-    const continuation = stepsTable.getByRole('cell', { name: /3、处理头脚/ })
-    await expect(label).toHaveAttribute('rowspan', '4')
-    await expect(label).toHaveCSS('text-align', 'center')
-    await expect(label).toHaveCSS('vertical-align', 'middle')
-    await expect(continuation).toHaveCSS('text-align', 'left')
-    await expect(continuation).toHaveCSS('vertical-align', 'top')
-    await expect.poll(() => narrowRegion.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
-
-    await dialog.getByRole('button', { name: '数字挖空', exact: true }).click()
-    await continuation.getByRole('button', { name: '点击揭晓规范数值' }).first().click()
-    await expect(continuation.getByRole('button', { name: '隐藏规范数值：≤1/4', exact: true })).toHaveText('≤1/4')
+    // 第58讲 table has colspan header/body cells and must fit a 375px viewport without horizontal scroll
+    await openKpLecture(page, '第58讲 特殊作业及特种作业相关要求（四）')
+    const mergedRegion = dialog.getByRole('region', { name: /^讲义表格/ }).first()
+    const mergedTable = mergedRegion.getByRole('table')
+    const mergedHeader = mergedTable.getByRole('columnheader', { name: '有限空间名称：澄清池1#~5#', exact: true })
+    await expect(mergedHeader).toHaveAttribute('colspan', '2')
+    await expect(mergedHeader).toHaveCSS('vertical-align', 'middle')
+    const mergedCell = mergedTable.getByRole('cell', { name: 'S企业澄清车间', exact: true })
+    await expect(mergedCell).toHaveAttribute('colspan', '3')
+    await expect(mergedCell).toHaveCSS('text-align', 'left')
+    await expect(mergedCell).toHaveCSS('vertical-align', 'top')
+    const firstColumnCell = mergedTable.getByRole('cell', { name: '作业单位', exact: true })
+    await expect(firstColumnCell).toHaveCSS('text-align', 'center')
+    await expect(firstColumnCell).toHaveCSS('vertical-align', 'middle')
+    await expect.poll(() => mergedRegion.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await expect(dialog.getByRole('button', { name: '数字挖空', exact: true })).toHaveCount(0)
     await page.keyboard.press('Escape')
 
-    await openKpLecture(page, '第34讲 安全出口与疏散门（一）')
-    const note = dialog.getByRole('cell', { name: /仅设置1部疏散楼梯时/ }).first()
-    await expect(note).toHaveAttribute('colspan', '4')
-    await expect(note).toHaveCSS('text-align', 'left')
-    await page.keyboard.press('Escape')
-
-    await openKpLecture(page, '第74讲 自动喷水灭火系统设计及主要组件的设置（四）')
-    const wideRegion = dialog.getByRole('region', { name: '表3-3-15 洒水喷头类型和场所净空高度', exact: true }).first()
-    await expect(wideRegion.getByRole('columnheader', { name: '设置场所', exact: true })).toHaveAttribute(
-      'colspan',
-      '2',
-    )
-    await expect(wideRegion.getByRole('columnheader', { name: '设置场所', exact: true })).toHaveCSS(
-      'white-space',
-      'pre-line',
-    )
+    // 第61讲 wide table scrolls horizontally inside its region and exposes numeric cloze values
+    await openKpLecture(page, '第61讲 特殊作业及特种作业相关要求（七）')
+    const wideRegion = dialog.getByRole('region', { name: /^讲义表格/ }).first()
+    const voltageHeader = wideRegion.getByRole('columnheader', { name: '电压等级', exact: true })
+    await expect(voltageHeader).toHaveCSS('text-align', 'center')
+    await expect(voltageHeader).toHaveCSS('vertical-align', 'middle')
+    await expect(voltageHeader).toHaveCSS('white-space', 'pre-line')
     await expect.poll(() => wideRegion.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
     await wideRegion.press('ArrowRight')
     await expect.poll(() => wideRegion.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+
+    await dialog.getByRole('button', { name: '数字挖空', exact: true }).click()
+    const firstChip = wideRegion.getByRole('button', { name: '点击揭晓规范数值' }).first()
+    await firstChip.click()
+    await expect(wideRegion.getByRole('button', { name: '隐藏规范数值：1.7', exact: true })).toHaveText('1.7')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
   })
 
-  test('19. A two-column Markdown explanation fits at 320px and keeps its search highlight', async ({ page }) => {
+  test('19. A narrow Markdown explanation fits at 320px and keeps its search highlight', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 812 })
     await page.goto('/')
     await expectLectureTabReady(page)
     await page.getByRole('tab', { name: '全库检索' }).click()
-    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('电气火灾隐患情形')
-    await page.getByRole('button', { name: '查看答案与解析', exact: true }).click()
+    const searchInput = page.getByRole('searchbox', { name: '全题库关键词检索' })
+    await searchInput.fill('有限空间')
+    await page.locator('[aria-label="检索范围"]').getByRole('button', { name: '仅解析', exact: true }).click()
+    await page.getByRole('button', { name: '查看答案与解析', exact: true }).first().click()
 
-    const header = page.getByRole('columnheader', { name: '敷设项目', exact: true })
-    const table = page.getByRole('table').filter({ has: header })
-    const firstBodyCell = table.getByRole('row').nth(1).getByRole('cell').first()
-    await expect(header).toHaveCSS('text-align', 'center')
-    await expect(firstBodyCell).toHaveCSS('text-align', 'center')
-    await expect(firstBodyCell).toHaveCSS('vertical-align', 'middle')
-    await expect(table.locator('mark')).toHaveText('电气火灾隐患情形')
-    const region = page.getByRole('region', { name: /^解析表格/ }).filter({ has: table })
-    await expect.poll(() => region.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    const panel = page.locator('.searchExpandPanel').first()
+    await expect(panel.locator('mark.searchHitMark').first()).toHaveText('有限空间')
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
   })
 
   test('24. 440x956 KP selection exposes 15/30 quick-cap buttons and in-practice LectureDrawer hides practice launchers', async ({

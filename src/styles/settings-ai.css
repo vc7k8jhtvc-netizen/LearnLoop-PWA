@@ -1,25 +1,42 @@
 .openCodeImportPanel {
   margin-top: 16px;
-  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-soft-subtle);
 }
 
-.openCodeImportPanel > summary {
+.openCodeImportSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
   min-height: 44px;
-  padding: 10px 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
   color: var(--ink);
   font-size: var(--fs-sm);
   font-weight: 700;
+  text-align: left;
   cursor: pointer;
 }
 
-.openCodeImportPanel[open] > summary {
-  padding-bottom: 4px;
+.openCodeImportChevron {
+  flex: none;
+  transition: transform 0.18s var(--ease-out);
 }
 
-.openCodeImportPanel > .aiFieldHint {
+.openCodeImportChevron.open {
+  transform: rotate(180deg);
+}
+
+.openCodeImportBody {
+  padding: 0 12px 12px;
+}
+
+.openCodeImportBody > .aiFieldHint {
   display: block;
   margin: 0 0 10px;
 }

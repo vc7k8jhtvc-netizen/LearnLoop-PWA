@@ -140,7 +140,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       questionNotes: {},
     }
 
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('#settings-backup input[type="file"]').setInputFiles({
       name: 'synthetic-backup.json',
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(syntheticBackup), 'utf-8'),
@@ -230,8 +230,8 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await page.reload()
 
     await expectLectureTabReady(page)
-    await page.locator('#subject-tab-fire_comprehensive').click()
-    await expectLectureTabReady(page)
+    await openAnnualPapers(page)
+    await expect(page.getByRole('heading', { name: '2026 年真题卷', exact: true })).toBeVisible()
     await clickMainNavigation(page, '设置')
     await expect(page.getByText('题库与讲义已缓存', { exact: true })).toBeVisible()
     await expect(page.getByText(/^离线图片缓存 \d+\/\d+$/)).toBeVisible()
@@ -744,7 +744,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
     // Import recovery snapshot directly in Settings
     await clickMainNavigation(page, '设置')
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('#settings-backup input[type="file"]').setInputFiles({
       name: backupDownload.suggestedFilename(),
       mimeType: 'application/json',
       buffer: Buffer.from(exportedRaw, 'utf-8'),
@@ -832,7 +832,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
     await expect(page.locator('.dataStatChip', { hasText: '已结算轮次' }).locator('strong')).toHaveText('0')
 
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('#settings-backup input[type="file"]').setInputFiles({
       name: archiveDownload.suggestedFilename(),
       mimeType: 'application/json',
       buffer: Buffer.from(archiveRaw, 'utf-8'),
@@ -842,6 +842,44 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
     await clickMainNavigation(page, '记录')
     await expect(page.getByText('归档恢复回归卷').first()).toBeVisible()
+  })
+
+  test('settings OpenCode config import fills provider, base URL, model, and key locally without network access', async ({
+    page,
+  }) => {
+    const openCodeRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('opencode.ai')) openCodeRequests.push(request.url())
+    })
+
+    await page.goto('/#/settings')
+    await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
+    const toggle = page.getByRole('button', { name: '从 OpenCode 配置导入' })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.locator('#opencode-config-text')).toHaveCount(0)
+
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await page.locator('#opencode-config-text').fill(
+      JSON.stringify({
+        model: 'opencode-go/deepseek-v4.1-flash',
+        providers: {
+          'opencode-go': {
+            settings: { apiKey: 'sk-opencode-e2e-key' },
+          },
+        },
+      }),
+    )
+    await page.getByRole('button', { name: '解析并填入', exact: true }).click()
+
+    await expect(page.locator('.toast')).toContainText('已解析 OpenCode 配置')
+    await expect(page.locator('#ai-provider')).toHaveValue('opencode')
+    await expect(page.locator('#ai-base-url')).toHaveValue('https://opencode.ai/inference/go/v1')
+    await expect(page.locator('#ai-model')).toHaveValue('deepseek-v4.1-flash')
+    await expect(page.locator('#ai-api-key')).toHaveValue('sk-opencode-e2e-key')
+    await expect(page.locator('#opencode-config-file')).toHaveAttribute('type', 'file')
+    await expectNoAxeViolations(page)
+    expect(openCodeRequests).toEqual([])
   })
 
   test('14. Two-release Service Worker upgrade keeps shell and data consistent through update and offline cold start', async ({
