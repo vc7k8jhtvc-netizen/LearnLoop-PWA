@@ -5,25 +5,25 @@ describe('exam countdown', () => {
   it('counts Beijing calendar days until the exam', () => {
     expect(getExamCountdown(Date.parse('2026-12-17T16:00:00.000Z'))).toMatchObject({
       phase: 'upcoming',
-      daysRemaining: 323,
-      targetDateLabel: '2027 年 11 月 6 日',
+      daysRemaining: 310,
+      targetDateLabel: '2027 年 10 月 24 日',
     })
     expect(getExamCountdown(Date.parse('2026-12-18T15:59:59.999Z'))).toMatchObject({
       phase: 'upcoming',
-      daysRemaining: 323,
+      daysRemaining: 310,
     })
   })
 
   it('switches from today to started at Beijing midnight', () => {
-    expect(getExamCountdown(Date.parse('2027-11-05T16:00:00.000Z'))).toMatchObject({
+    expect(getExamCountdown(Date.parse('2027-10-23T16:00:00.000Z'))).toMatchObject({
       phase: 'today',
       daysRemaining: 0,
       daysElapsed: 0,
     })
-    expect(getExamCountdown(Date.parse('2027-11-06T15:59:59.999Z'))).toMatchObject({
+    expect(getExamCountdown(Date.parse('2027-10-24T15:59:59.999Z'))).toMatchObject({
       phase: 'today',
     })
-    expect(getExamCountdown(Date.parse('2027-11-06T16:00:00.000Z'))).toMatchObject({
+    expect(getExamCountdown(Date.parse('2027-10-24T16:00:00.000Z'))).toMatchObject({
       phase: 'started',
       daysRemaining: 0,
       daysElapsed: 1,

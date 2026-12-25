@@ -10,7 +10,7 @@ import {
 } from '../../lib/aiGradeImport'
 import { AiRequestError, getAiGradingMaxTokens, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig, type AiProviderId } from '../../lib/aiConfig'
-import { AI_DEEPSEEK_GRADING_SYSTEM_PROMPT, AI_GRADING_SYSTEM_PROMPT } from '../../lib/aiPrompts'
+import { buildAiDeepSeekGradingSystemPrompt, buildAiGradingSystemPrompt } from '../../lib/aiPrompts'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
@@ -20,6 +20,7 @@ interface AiGradeImportModalProps {
   open: boolean
   autoStart?: boolean
   runId: string
+  subjectName?: string
   questions: readonly Question[]
   allRunQuestions?: readonly Question[]
   answerTextByQid: ReadonlyMap<number, string>
@@ -45,6 +46,7 @@ export function AiGradeImportModal({
   open,
   autoStart = false,
   runId,
+  subjectName = '当前科目',
   questions,
   allRunQuestions,
   answerTextByQid,
@@ -160,7 +162,9 @@ export function AiGradeImportModal({
         [
           {
             role: 'system',
-            content: isDeepSeek ? AI_DEEPSEEK_GRADING_SYSTEM_PROMPT : AI_GRADING_SYSTEM_PROMPT,
+            content: isDeepSeek
+              ? buildAiDeepSeekGradingSystemPrompt(subjectName)
+              : buildAiGradingSystemPrompt(subjectName),
           },
           { role: 'user', content: prompt },
         ],

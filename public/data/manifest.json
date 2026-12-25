@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-22",
+  "updatedAt": "2026-12-25",
   "subjects": [
     {
       "code": "fire_technical",
@@ -70,6 +70,34 @@
       ],
       "lectureFile": "data/fire_case_lectures.json",
       "lectureSha": "467bf5c38634"
+    },
+    {
+      "code": "other_safety",
+      "name": "安全生产专业实务（其他安全）",
+      "shortName": "其他安全",
+      "exam": "中级注册安全工程师",
+      "file": "data/other_safety.json",
+      "sha": "14774d32f590",
+      "examConfig": {
+        "fullScore": 100,
+        "durationSec": 9000,
+        "paperSummary": "100 分 · 20 道单选 + 5 道不定项 + 3 道案例主观题（13 小问） · 150 分钟",
+        "mockPolicy": "other_safety_100"
+      },
+      "questionCount": 304,
+      "eligibleCount": 304,
+      "kpCount": 100,
+      "years": [
+        "2026",
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "2021",
+        "2020"
+      ],
+      "lectureFile": "data/other_safety_lectures.json",
+      "lectureSha": "586c91202d38"
     }
   ]
 }

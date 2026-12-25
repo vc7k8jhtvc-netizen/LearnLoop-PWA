@@ -1,0 +1,40 @@
+.openCodeImportPanel {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+}
+
+.openCodeImportPanel > summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.openCodeImportPanel[open] > summary {
+  padding-bottom: 4px;
+}
+
+.openCodeImportPanel > .aiFieldHint {
+  display: block;
+  margin: 0 0 10px;
+}
+
+.openCodeConfigInput {
+  min-height: 124px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.openCodeImportActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

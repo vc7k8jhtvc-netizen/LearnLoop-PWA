@@ -1,9 +1,9 @@
 import { beijingDayKey } from './dateTime'
 
 export const EXAM_START_YEAR = 2027
-export const EXAM_START_MONTH = 11
-export const EXAM_START_DAY = 6
-export const EXAM_START_DATE_LABEL = '2027 年 11 月 6 日'
+export const EXAM_START_MONTH = 10
+export const EXAM_START_DAY = 24
+export const EXAM_START_DATE_LABEL = '2027 年 10 月 24 日'
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000

@@ -3,7 +3,13 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS, clipAiText } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
-import { AiRequestError, getAiAssistantMaxTokens, requestAiChat, type AiCitation } from '../../lib/aiClient'
+import {
+  AiRequestError,
+  createAiSessionId,
+  getAiAssistantMaxTokens,
+  requestAiChat,
+  type AiCitation,
+} from '../../lib/aiClient'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
 import { uniqueCitations } from './AiAssistantCitations'
@@ -18,6 +24,7 @@ export interface AiAssistantSessionSnapshot {
   initialMeta: Partial<Record<AiAssistantMode, AssistantResponseMeta>>
   threads: Partial<Record<AiAssistantMode, ChatTurn[]>>
   modelLabel: string
+  openCodeSessionIds?: Partial<Record<AiAssistantMode, string>>
 }
 
 interface Props {
@@ -91,8 +98,19 @@ export function AiAssistantModal({
       .reduce((max, turn) => Math.max(max, turn?.id ?? 0), 0),
   )
   const initialPromptRef = useRef<Partial<Record<AiAssistantMode, string>>>({})
+  const openCodeSessionIdsRef = useRef<Partial<Record<AiAssistantMode, string>>>({
+    ...(initialSession?.openCodeSessionIds ?? {}),
+  })
   const openModeReadyRef = useRef(false)
   const autoRequestModeRef = useRef<AiAssistantMode | null>(null)
+
+  function getOpenCodeSessionId(targetMode: AiAssistantMode): string {
+    const existing = openCodeSessionIdsRef.current[targetMode]
+    if (existing) return existing
+    const created = createAiSessionId()
+    openCodeSessionIdsRef.current[targetMode] = created
+    return created
+  }
 
   useFocusTrap({
     active: open,
@@ -105,7 +123,13 @@ export function AiAssistantModal({
   useEffect(() => {
     if (!sessionKey || !onSessionChange) return
     if (Object.keys(initialResults).length === 0 && Object.keys(threads).length === 0) return
-    onSessionChange(sessionKey, { initialResults, initialMeta, threads, modelLabel })
+    onSessionChange(sessionKey, {
+      initialResults,
+      initialMeta,
+      threads,
+      modelLabel,
+      openCodeSessionIds: { ...openCodeSessionIdsRef.current },
+    })
   }, [sessionKey, onSessionChange, initialResults, initialMeta, threads, modelLabel])
 
   useEffect(() => {
@@ -195,6 +219,7 @@ export function AiAssistantModal({
           maxTokens: getAiAssistantMaxTokens(config.provider, config.reasoningEffort),
           ...(config.provider === 'deepseek' ? {} : { temperature: 0.3 }),
           webSearch: config.provider === 'deepseek',
+          ...(config.provider === 'opencode' ? { sessionId: getOpenCodeSessionId(targetMode) } : {}),
           signal: controller.signal,
         },
       )
@@ -280,6 +305,7 @@ export function AiAssistantModal({
           maxTokens: getAiAssistantMaxTokens(config.provider, config.reasoningEffort),
           ...(config.provider === 'deepseek' ? {} : { temperature: 0.3 }),
           webSearch: config.provider === 'deepseek',
+          ...(config.provider === 'opencode' ? { sessionId: getOpenCodeSessionId(targetMode) } : {}),
           signal: controller.signal,
         },
       )
@@ -366,6 +392,7 @@ export function AiAssistantModal({
   function handleRegenerate() {
     const targetMode = mode
     delete initialPromptRef.current[targetMode]
+    delete openCodeSessionIdsRef.current[targetMode]
     setInitialResults((prev) => {
       const next = { ...prev }
       delete next[targetMode]

@@ -16,6 +16,25 @@ export const HOT_FIRE_SEARCH_KEYWORDS = [
   '高位消防水箱',
 ] as const
 
+export const HOT_OTHER_SAFETY_SEARCH_KEYWORDS = [
+  '有限空间',
+  '粉尘防爆',
+  '特种设备',
+  '危险化学品',
+  '机械伤害',
+  '触电',
+  '高处作业',
+  '动火作业',
+] as const
+
+export function getHotSearchKeywords(subjectCode: string): readonly string[] {
+  return subjectCode === 'other_safety' ? HOT_OTHER_SAFETY_SEARCH_KEYWORDS : HOT_FIRE_SEARCH_KEYWORDS
+}
+
+export function getSearchKeywordExample(subjectCode: string): string {
+  return subjectCode === 'other_safety' ? '有限空间 作业' : '防火间距 厂房'
+}
+
 export interface QuestionSearchMatch {
   question: Question
   caseMaterial?: CaseMaterial

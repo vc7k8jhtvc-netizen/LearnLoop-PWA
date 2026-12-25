@@ -249,10 +249,17 @@ export function useHomeDashboard({
       return
     }
     const isCaseExam =
-      policy === 'case_3_3' || picked.some((q) => q.type === 'short_answer' || q.type === 'indefinite_choice')
+      policy === 'case_3_3' ||
+      policy === 'other_safety_100' ||
+      picked.some((q) => q.type === 'short_answer' || q.type === 'indefinite_choice')
     const strategyLabel = strategy === 'weak_first' ? '薄弱优先' : '均衡随机'
     let subtitle: string
-    if (isCaseExam) {
+    if (policy === 'other_safety_100') {
+      const singleCount = picked.filter((q) => q.type === 'single_choice').length
+      const objCaseIds = new Set(picked.filter((q) => q.type !== 'short_answer' && q.caseId).map((q) => q.caseId))
+      const subjCaseIds = new Set(picked.filter((q) => q.type === 'short_answer' && q.caseId).map((q) => q.caseId))
+      subtitle = `${pack.subject.shortName} · ${singleCount}单选+${objCaseIds.size}客观+${subjCaseIds.size}主观案例（${picked.length}小题）`
+    } else if (isCaseExam) {
       const objCaseIds = new Set(picked.filter((q) => q.type !== 'short_answer' && q.caseId).map((q) => q.caseId))
       const subjCaseIds = new Set(picked.filter((q) => q.type === 'short_answer' && q.caseId).map((q) => q.caseId))
       subtitle = `${pack.subject.shortName} · ${objCaseIds.size}客观+${subjCaseIds.size}主观案例（${picked.length}小题）`

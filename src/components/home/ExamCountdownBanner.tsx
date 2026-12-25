@@ -35,7 +35,7 @@ export function ExamCountdownBanner() {
         <ClockIcon size={18} />
       </span>
       <span className="examCountdownCopy">
-        <span className="examCountdownTitle">一级注册消防工程师考试</span>
+        <span className="examCountdownTitle">中级注册安全工程师考试</span>
         <span className="examCountdownDate">{countdown.targetDateLabel} · 北京时间</span>
       </span>
       <span className="examCountdownReadout">

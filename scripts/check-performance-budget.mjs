@@ -11,7 +11,7 @@ const DIST_DIR = path.resolve(process.argv[2] ?? 'dist')
 const BUDGETS = Object.freeze({
   initialGzipBytes: 100 * KIB,
   dataRawBytes: 8.5 * MIB,
-  mediaRawBytes: 2.5 * MIB,
+  mediaRawBytes: 3 * MIB,
   offlineRawBytes: 11 * MIB,
   distRawBytes: 12 * MIB,
 })

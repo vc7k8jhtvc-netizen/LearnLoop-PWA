@@ -10,6 +10,7 @@ const AiAssistantModal = lazy(() => import('./AiAssistantModal').then((m) => ({ 
 
 interface PracticeOverlaysProps {
   runId: string
+  subjectName: string
   isSettled: boolean
   questions: Question[]
   allRunQuestions?: Question[]
@@ -38,6 +39,7 @@ interface PracticeOverlaysProps {
 /** Lazily loaded AI dialogs kept separate from the persistent practice workbench. */
 export function PracticeOverlays({
   runId,
+  subjectName,
   isSettled,
   questions,
   allRunQuestions,
@@ -71,6 +73,7 @@ export function PracticeOverlays({
             open
             autoStart={Boolean(aiImportState.autoStart)}
             runId={runId}
+            subjectName={subjectName}
             questions={questions}
             allRunQuestions={allRunQuestions}
             answerTextByQid={answerTextByQid}

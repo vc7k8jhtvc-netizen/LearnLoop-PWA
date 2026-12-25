@@ -4,21 +4,21 @@
 
 ---
 
-## 当前基线（截至 2026-12-23）
+## 当前基线（截至 2026-12-25）
 
 | 项目 | 当前状态 |
 | --- | --- |
 | 应用版本 | `v1.27.15`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
-| 题库与讲义 | 2021–2026 真题 1,447 题（0 隔离、80 张 WebP 配图）+ 2026 全三科讲义 269 讲（890 表 / 732 例题）：实务 600 题（`fa09288d11e2` / 讲义 `09457c8f0039`）、综合 600 题（`b13acea63a8e` / 讲义 `95e3f41c53e4`）、案例 247 题（`2233c4089e96` / 讲义 `467bf5c38634`） |
-| 自动化测试 | Vitest 60 文件 / 649 用例（全局覆盖率门禁 80/65/80/85）；Playwright + axe-core 34 条 E2E（CI 双端跑 Chromium + WebKit 共 68 项） |
+| 题库与讲义 | 注册类真题 1,751 题（0 隔离、135 张 WebP 配图）+ 2026 精讲讲义 348 讲（消防 269 讲 / 890 表 / 732 例题；注安其他安全 79 讲 / 11 表 / 91 例题）：消防实务 600 题（`fa09288d11e2` / 讲义 `09457c8f0039`）、消防综合 600 题（`b13acea63a8e` / 讲义 `95e3f41c53e4`）、消防案例 247 题（`2233c4089e96` / 讲义 `467bf5c38634`）、注安其他安全 304 题（`14774d32f590` / 讲义 `586c91202d38`，100 讲义考点） |
+| 自动化测试 | Vitest 63 文件 / 663 用例（全局覆盖率门禁 80/65/80/85）；Playwright + axe-core 34 条 E2E（CI 双端跑 Chromium + WebKit 共 68 项） |
 
 ---
 
 ## 关键架构决策（长期红线）
 
-1. **纯静态离线优先与 BYOK AI**：无独立后端；AI 直连 7 家 OpenAI 兼容渠道，回执强制绑定 `runId`/`answerDigest`，`finish_reason=length` 判失败；DeepSeek 讲解/追问声明服务端 `deepseek_web_search`（引用默认隐藏）。
+1. **纯静态离线优先与 BYOK AI**：无独立后端；AI 直连 8 家 OpenAI 兼容渠道（含 OpenCode Go / Console，每会话附带随机 `x-opencode-session`），回执强制绑定 `runId`/`answerDigest`，`finish_reason=length` 判失败；DeepSeek 讲解/追问声明服务端 `deepseek_web_search`（引用默认隐藏）。
 2. **数据校验与按需加载**：题库与讲义强制 LF 行尾，由 `manifest.json` 联合校验 12 位 SHA-256、配图白名单与 `linkedQuestionId`↔`lectureRef` 双向关联；首屏仅加载当前科题库，其余科目与讲义懒加载。
 3. **端到端加密同步与凭证隔离**：云同步使用客户端 PBKDF2（600,000 次）+ AES-256-GCM（v2 自动 Gzip+AAD）并默认拒绝远端明文；同步凭证与 AI Key 仅存 IndexedDB 专用键、不入导出与云端，完整安全边界见 [SECURITY.md](./SECURITY.md)。
 4. **本地持久化与崩溃恢复**：IndexedDB 与同代次 `localStorage` 退出镜像合并读取，设置/凭证经串行写队列与单事务落盘；`ErrorBoundary` 必须先成功导出快照并二次确认才允许清空恢复。
@@ -32,6 +32,11 @@
 ---
 
 ## 迭代记录
+
+### 2026-12-25 13:51（UTC+8） · 中级注安接入、题库导入与 OpenCode AI 接入
+
+- 首页考试倒计时调整为中级注册安全工程师（2027-10-24），默认科目切换为《其他安全》并隐藏一消三科入口，检索热词与导出标题同步当前考试；AI 辅导与主观题判分改为读取当前科目，同时接入 OpenCode Go / Console 与 `opencode.json/jsonc` 本机导入。
+- 导入 2020–2026《其他安全》8 套真题共 304 题、32 个案例、55 张原卷图表、21 个主题考点及 79 讲配套讲义（11 表、91 例题），新增 100 分仿真模考策略；完成全量质量修复，校正公式/下标、错别字、括号与接线图替代文本，讲义锚点改为全内容块与案例成组匹配（52 道原题反向关联、37 条错链清零），补强弱覆盖讲次关联并同步 manifest 与回归测试。
 
 ### 2026-12-23 18:25（UTC+8） · 深度审计全量修复与门禁加固
 
@@ -76,8 +81,3 @@
 
 - 清除记录改为静态导入并统一 Vite 配置 `import.meta.dirname`，消除无效拆包告警。
 - 拆分知识点列表与 AI 弹窗子组件并同步静态 UI 断言，校验与构建通过。
-
-### 2026-12-19 10:16（UTC+8） · 修复跨标签页交卷竞态与旧版缓存回退
-
-- 延迟防抖写入晚于跨标签页交卷时，将新文本并入结算题目的「其他设备作答」以防作答丢失。
-- SW 数据更新保留旧题库缓存，升级保留最近两版旧桶支持旧页面懒加载资源，补充回归测试。

@@ -4,7 +4,8 @@ import { DELETE_SENTINEL, enqueueWrite, observeRevision } from './storageWriteQu
 
 export { AI_CONFIG_KEY }
 
-export type AiProviderId = 'deepseek' | 'qwen' | 'moonshot' | 'zhipu' | 'siliconflow' | 'openai' | 'openrouter'
+export type AiProviderId =
+  'deepseek' | 'opencode' | 'qwen' | 'moonshot' | 'zhipu' | 'siliconflow' | 'openai' | 'openrouter'
 
 export type AiReasoningEffort = 'none' | 'low' | 'high' | 'max'
 
@@ -60,6 +61,13 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     baseUrl: 'https://api.deepseek.com',
     defaultModel: 'deepseek-flash',
     hint: 'OpenAI 兼容接口；默认 deepseek-flash，AI 讲解与追问由模型按需自主联网检索（官方推荐使用 deepseek-flash），也可手动改为 deepseek-v4-pro',
+  },
+  {
+    id: 'opencode',
+    label: 'OpenCode（Go / Console）',
+    baseUrl: 'https://opencode.ai/inference/go/v1',
+    defaultModel: 'deepseek-v4.1-flash',
+    hint: 'OpenCode Go / Console 的 OpenAI 兼容接口；Go 默认 /inference/go/v1，Console 可改为 /inference/openai/v1（旧 /zen/... 路径兼容），请求自动携带稳定会话头',
   },
   {
     id: 'qwen',

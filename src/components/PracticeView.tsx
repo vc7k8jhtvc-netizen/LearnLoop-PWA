@@ -760,6 +760,7 @@ export function PracticeView({
 
           <PracticeOverlays
             runId={run.id}
+            subjectName={pack.subject.name}
             isSettled={isSettled}
             questions={aiGradingQuestions}
             allRunQuestions={questions}

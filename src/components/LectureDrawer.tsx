@@ -428,7 +428,7 @@ export function LectureDrawer({
                 <span className="lectureAnchorBadge">
                   {request.matchType === 'verbatim'
                     ? `原题收录 · P${request.targetPage}`
-                    : `考点定位 · P${request.targetPage}`}
+                    : `相关讲义 · P${request.targetPage}`}
                 </span>
               )}
             </div>

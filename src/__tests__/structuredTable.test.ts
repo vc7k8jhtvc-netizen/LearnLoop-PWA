@@ -367,11 +367,12 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     expect(q903052?.explanation).not.toContain('| 防护却 |')
   })
 
-  it('enforces 100% structured table coverage and quality invariants across all 890 lecture tables', () => {
+  it('enforces 100% structured table coverage and quality invariants across all 901 lecture tables', () => {
     const expectedCounts: Record<string, number> = {
       'fire_technical_lectures.json': 390,
       'fire_comprehensive_lectures.json': 221,
       'fire_case_lectures.json': 279,
+      'other_safety_lectures.json': 11,
     }
     let totalTables = 0
 
@@ -455,7 +456,7 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
       }
       expect(count).toBe(expected)
     }
-    expect(totalTables).toBe(890)
+    expect(totalTables).toBe(901)
 
     // Spot-check Issue #16 benchmark tables (L3 keyValue table & L74 表3-3-15)
     const tech = JSON.parse(

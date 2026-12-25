@@ -11,8 +11,10 @@ function getWeakBucketIndex(stage: ReviewStage | undefined, isDue: boolean): num
 }
 
 /**
- * Generates an official-format 120-point simulated exam (80 single + 20 multiple choice,
- * or 3 objective + 3 subjective cases for case analysis) across all eligible questions.
+ * Generates an official-format simulated exam across all eligible questions:
+ * - standard: 120 points, 80 single + 20 multiple choice
+ * - fire case: 120 points, 3 objective + 3 subjective cases
+ * - other safety: 100 points, 20 single + 1 objective case + 3 subjective cases
  */
 export function buildMockExamQuestions(
   eligibleQuestions: readonly Question[],
@@ -40,16 +42,50 @@ export function buildMockExamQuestions(
 
   const singles = uniqueQuestions.filter((q) => q.type === 'single_choice')
   const multis = uniqueQuestions.filter((q) => q.type === 'multiple_choice')
+  const pickByType = (pool: Question[], count: number, typeSeed: string): Question[] => {
+    if (count <= 0 || pool.length === 0) return []
+    if (opts.strategy === 'balanced') {
+      return shuffleWithSeed(pool, typeSeed).slice(0, count)
+    }
+    const buckets: Question[][] = [[], [], [], [], []]
+    for (const q of pool) {
+      const st = stats.get(q.canonicalId)
+      const idx = getWeakBucketIndex(st?.reviewStage, Boolean(st?.isDueForReview))
+      buckets[idx].push(q)
+    }
+    const ordered: Question[] = []
+    for (let i = 0; i < buckets.length; i++) {
+      if (buckets[i].length > 0) {
+        ordered.push(...shuffleWithSeed(buckets[i], `${typeSeed}:b${i}`))
+      }
+    }
+    return shuffleWithSeed(ordered.slice(0, count), `${typeSeed}:final`)
+  }
+
   const useCasePolicy =
     opts.policy === 'case_3_3' ||
+    opts.policy === 'other_safety_100' ||
     (opts.policy === undefined &&
       singles.length === 0 &&
       multis.length === 0 &&
       uniqueQuestions.some((q) => Boolean(q.caseId)))
 
   if (useCasePolicy) {
-    const objCaseTarget = opts.objectiveCaseCount ?? 3
+    const isOtherSafety = opts.policy === 'other_safety_100'
+    const standaloneSingleTarget = opts.singleCount ?? (isOtherSafety ? 20 : 0)
+    const objCaseTarget = opts.objectiveCaseCount ?? (isOtherSafety ? 1 : 3)
     const subjCaseTarget = opts.subjectiveCaseCount ?? 3
+    const standaloneSingles = isOtherSafety
+      ? pickByType(
+          singles.filter((q) => !q.caseId),
+          standaloneSingleTarget,
+          `${opts.seed}:single`,
+        )
+      : []
+    const caseTargetScore =
+      (opts.fullScore ?? (isOtherSafety ? 100 : 120)) -
+      standaloneSingles.reduce((sum, q) => sum + getQuestionMaxScore(q), 0)
+
     const objCases = new Map<string, Question[]>()
     const subjCases = new Map<string, Question[]>()
     for (const q of uniqueQuestions) {
@@ -59,6 +95,7 @@ export function buildMockExamQuestions(
       if (list) list.push(q)
       else targetMap.set(q.caseId, [q])
     }
+
     const sortCaseInternal = (qs: Question[]) => [...qs].sort((a, b) => a.questionNo - b.questionNo || a.id - b.id)
     const prepareEntries = (caseMap: Map<string, Question[]>, seed: string) => {
       const entries = Array.from(caseMap.entries()).map(([caseId, qs]) => {
@@ -81,6 +118,7 @@ export function buildMockExamQuestions(
       }
       return ordered
     }
+
     const objOrdered = prepareEntries(objCases, `${opts.seed}:obj_cases`)
     const subjOrdered = prepareEntries(subjCases, `${opts.seed}:subj_cases`)
     const greedyPick = (ordered: typeof objOrdered, target: number) => {
@@ -103,12 +141,12 @@ export function buildMockExamQuestions(
       }
       return picked
     }
-    const buildCombos = (ordered: typeof objOrdered, target: number, limit = 90) => {
+    const buildCombos = (ordered: typeof objOrdered, target: number, limit = 2500) => {
       if (target <= 0 || ordered.length === 0) return [[] as typeof objOrdered]
       const k = Math.min(target, ordered.length)
       const results: Array<typeof objOrdered> = []
       const cur: typeof objOrdered = []
-      const pool = ordered.slice(0, Math.min(ordered.length, 18))
+      const pool = ordered.slice(0, Math.min(ordered.length, 24))
       const dfs = (start: number) => {
         if (results.length >= limit) return
         if (cur.length === k) {
@@ -125,29 +163,30 @@ export function buildMockExamQuestions(
       dfs(0)
       return results
     }
-    const targetFullScore = opts.fullScore ?? 120
+
     const defaultObj = greedyPick(objOrdered, objCaseTarget)
     const defaultSubj = greedyPick(subjOrdered, subjCaseTarget)
-    const defaultTotal = [...defaultObj, ...defaultSubj].reduce((s, e) => s + e.points, 0)
+    const defaultCaseTotal = [...defaultObj, ...defaultSubj].reduce((sum, e) => sum + e.points, 0)
     if (
-      Math.abs(defaultTotal - targetFullScore) < 1e-6 ||
+      Math.abs(defaultCaseTotal - caseTargetScore) < 1e-6 ||
       objOrdered.length < objCaseTarget ||
       subjOrdered.length < subjCaseTarget
     ) {
-      return [...defaultObj.flatMap((e) => e.qs), ...defaultSubj.flatMap((e) => e.qs)]
+      return [...standaloneSingles, ...defaultObj.flatMap((e) => e.qs), ...defaultSubj.flatMap((e) => e.qs)]
     }
-    const objCombos = buildCombos(objOrdered, objCaseTarget, 90)
-    const subjCombos = buildCombos(subjOrdered, subjCaseTarget, 90)
+
+    const objCombos = buildCombos(objOrdered, objCaseTarget)
+    const subjCombos = buildCombos(subjOrdered, subjCaseTarget)
     let bestObj = defaultObj
     let bestSubj = defaultSubj
-    let bestDiff = Math.abs(defaultTotal - targetFullScore)
+    let bestDiff = Math.abs(defaultCaseTotal - caseTargetScore)
     let bestDistinctYears = new Set(defaultObj.map((e) => e.year)).size + new Set(defaultSubj.map((e) => e.year)).size
     for (const oc of objCombos) {
-      const oPts = oc.reduce((s, e) => s + e.points, 0)
+      const oPts = oc.reduce((sum, e) => sum + e.points, 0)
       const oYears = new Set(oc.map((e) => e.year)).size
       for (const sc of subjCombos) {
-        const total = oPts + sc.reduce((s, e) => s + e.points, 0)
-        const diff = Math.abs(total - targetFullScore)
+        const total = oPts + sc.reduce((sum, e) => sum + e.points, 0)
+        const diff = Math.abs(total - caseTargetScore)
         const distinctYears = oYears + new Set(sc.map((e) => e.year)).size
         if (diff + 1e-6 < bestDiff || (Math.abs(diff - bestDiff) < 1e-6 && distinctYears > bestDistinctYears)) {
           bestDiff = diff
@@ -155,32 +194,12 @@ export function buildMockExamQuestions(
           bestObj = oc
           bestSubj = sc
           if (bestDiff < 1e-6 && distinctYears >= objCaseTarget + subjCaseTarget) {
-            return [...bestObj.flatMap((e) => e.qs), ...bestSubj.flatMap((e) => e.qs)]
+            return [...standaloneSingles, ...bestObj.flatMap((e) => e.qs), ...bestSubj.flatMap((e) => e.qs)]
           }
         }
       }
     }
-    return [...bestObj.flatMap((e) => e.qs), ...bestSubj.flatMap((e) => e.qs)]
-  }
-
-  const pickByType = (pool: Question[], count: number, typeSeed: string): Question[] => {
-    if (count <= 0 || pool.length === 0) return []
-    if (opts.strategy === 'balanced') {
-      return shuffleWithSeed(pool, typeSeed).slice(0, count)
-    }
-    const buckets: Question[][] = [[], [], [], [], []]
-    for (const q of pool) {
-      const st = stats.get(q.canonicalId)
-      const idx = getWeakBucketIndex(st?.reviewStage, Boolean(st?.isDueForReview))
-      buckets[idx].push(q)
-    }
-    const ordered: Question[] = []
-    for (let i = 0; i < buckets.length; i++) {
-      if (buckets[i].length > 0) {
-        ordered.push(...shuffleWithSeed(buckets[i], `${typeSeed}:b${i}`))
-      }
-    }
-    return shuffleWithSeed(ordered.slice(0, count), `${typeSeed}:final`)
+    return [...standaloneSingles, ...bestObj.flatMap((e) => e.qs), ...bestSubj.flatMap((e) => e.qs)]
   }
 
   return [

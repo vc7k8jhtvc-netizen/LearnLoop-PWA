@@ -14,8 +14,10 @@ import {
   type AiReasoningEffort,
 } from '../../lib/aiConfig'
 import { testAiConnection } from '../../lib/aiClient'
+import { MAX_OPENCODE_CONFIG_CHARS, parseOpenCodeConfig } from '../../lib/openCodeConfig'
 import { ActionDialog } from '../ActionDialog'
 import { AlertTriangleIcon, EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
+import '../../styles/settings-ai.css'
 
 interface Props {
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -34,8 +36,11 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   const [testing, setTesting] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
+  const [openCodeConfigText, setOpenCodeConfigText] = useState('')
+  const [importingOpenCodeFile, setImportingOpenCodeFile] = useState(false)
   const mountedRef = useRef(true)
   const testAbortRef = useRef<AbortController | null>(null)
+  const openCodeFileRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -74,6 +79,45 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
 
   function handleProviderChange(nextId: string) {
     setForm((prev) => changeAiProvider(prev, nextId))
+  }
+
+  function applyOpenCodeConfig(rawText: string) {
+    const parsed = parseOpenCodeConfig(rawText, form)
+    if (!parsed.ok) {
+      onNotify(parsed.error, 'error')
+      return
+    }
+    setForm(parsed.config)
+    setShowApiKey(false)
+    setOpenCodeConfigText('')
+    const label = getAiProviderPreset(parsed.config.provider).label
+    const keyNote = parsed.needsApiKey
+      ? parsed.envKey
+        ? `配置引用了环境变量 ${parsed.envKey}，浏览器无法读取本机环境变量，请在 API Key 输入框手动粘贴。`
+        : '配置未包含可用 API Key，请在导入后手动填写。'
+      : '已读取配置中的 API Key。'
+    onNotify(
+      `已解析 OpenCode 配置：${label} · ${parsed.config.model}。${keyNote} 确认后点击「保存 AI 配置」。`,
+      parsed.needsApiKey ? 'info' : 'success',
+    )
+  }
+
+  async function handleOpenCodeFile(file: File | undefined) {
+    if (!file) return
+    if (file.size > MAX_OPENCODE_CONFIG_CHARS * 4) {
+      onNotify('OpenCode 配置文件过大（上限 64 KiB 配置内容），请精简后再导入。', 'error')
+      return
+    }
+    setImportingOpenCodeFile(true)
+    try {
+      const text = await file.text()
+      if (!mountedRef.current) return
+      applyOpenCodeConfig(text)
+    } catch {
+      if (mountedRef.current) onNotify('读取 OpenCode 配置文件失败，请检查文件权限后重试。', 'error')
+    } finally {
+      if (mountedRef.current) setImportingOpenCodeFile(false)
+    }
   }
 
   async function handleToggleShowCitations(checked: boolean) {
@@ -152,6 +196,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       const empty = createEmptyAiConfig()
       setForm(empty)
       setSavedConfig(empty)
+      setOpenCodeConfigText('')
       setClearTrigger(null)
       onNotify('已清除本机 AI 助手配置与 API Key', 'success')
     } catch (err) {
@@ -272,6 +317,62 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
           </div>
         </div>
       </div>
+
+      <details className="openCodeImportPanel">
+        <summary>从 OpenCode 配置导入</summary>
+        <p className="aiFieldHint">
+          解析 <code>opencode.json</code> / <code>opencode.jsonc</code> 中当前选中的渠道、模型、Base URL 与 API
+          Key（兼容旧版 <code>provider</code> 与新版 <code>providers</code>
+          ）。文件与文本只在本机浏览器内解析，不会上传；环境变量占位符仍需手动补填 Key。
+        </p>
+        <div className="fieldGroup">
+          <label htmlFor="opencode-config-text">OpenCode 配置内容</label>
+          <textarea
+            id="opencode-config-text"
+            className="textInput openCodeConfigInput"
+            rows={5}
+            maxLength={MAX_OPENCODE_CONFIG_CHARS}
+            placeholder={'{\n  "model": "opencode-go/deepseek-v4.1-flash",\n  ...\n}'}
+            spellcheck={false}
+            disabled={!loaded || saving || testing || importingOpenCodeFile}
+            value={openCodeConfigText}
+            onInput={(e) => setOpenCodeConfigText((e.target as HTMLTextAreaElement).value)}
+          />
+        </div>
+        <div className="openCodeImportActions">
+          <button
+            type="button"
+            className="btn soft"
+            disabled={!loaded || saving || testing || importingOpenCodeFile}
+            onClick={() => openCodeFileRef.current?.click()}
+          >
+            {importingOpenCodeFile ? '读取中…' : '选择配置文件'}
+          </button>
+          <input
+            ref={openCodeFileRef}
+            id="opencode-config-file"
+            className="srOnly"
+            type="file"
+            accept=".json,.jsonc,application/json,text/plain"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e) => {
+              const input = e.currentTarget as HTMLInputElement
+              const file = input.files?.[0]
+              input.value = ''
+              void handleOpenCodeFile(file)
+            }}
+          />
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!loaded || saving || testing || importingOpenCodeFile || !openCodeConfigText.trim()}
+            onClick={() => applyOpenCodeConfig(openCodeConfigText)}
+          >
+            解析并填入
+          </button>
+        </div>
+      </details>
 
       {form.provider === 'deepseek' && (
         <div className="fieldGrid2">

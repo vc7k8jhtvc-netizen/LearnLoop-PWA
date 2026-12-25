@@ -522,6 +522,8 @@ describe('service worker and CSP security configuration', () => {
       './data/fire_comprehensive_lectures.json',
       './data/fire_technical.json',
       './data/fire_technical_lectures.json',
+      './data/other_safety.json',
+      './data/other_safety_lectures.json',
     ])
 
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'learnloop-sw-test-'))

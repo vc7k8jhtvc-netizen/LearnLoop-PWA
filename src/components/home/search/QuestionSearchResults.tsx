@@ -63,7 +63,7 @@ export function QuestionSearchResults({
   if (searchTokens.length === 0) {
     return (
       <div className="emptyState" style={{ marginTop: 14 }}>
-        输入规范数字或考点词（如「防火间距」「高位消防水箱」「200mm」），可跨年份离线检索全科真题并一键组卷对比。
+        输入考点关键词或数字，可跨年份离线检索真题并一键组卷对比。
       </div>
     )
   }

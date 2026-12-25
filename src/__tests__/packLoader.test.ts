@@ -363,9 +363,15 @@ describe('packLoader validation and integrity recovery', () => {
     safePack.questions[0].imagePaths = ['./data/images/fire_technical/1.webp']
     safePack.questions[0].explanationImagePaths = ['data/images/fire_technical/1_exp.webp']
     safePack.questions[0].options[0].imagePath = 'data/images/fire_technical/opt_a.webp'
+    safePack.questions[0].options[0].imageAltText = '接线图：中性线与保护线全程分开'
     const validated = validateSubjectPack(safePack)
     expect(validated.questions[0].imagePaths).toEqual(['./data/images/fire_technical/1.webp'])
     expect(validated.questions[0].explanationImagePaths).toEqual(['data/images/fire_technical/1_exp.webp'])
+    expect(validated.questions[0].options[0].imageAltText).toBe('接线图：中性线与保护线全程分开')
+
+    const badAltPack = makeValidPack()
+    badAltPack.questions[0].options[0].imageAltText = '   '
+    expect(() => validateSubjectPack(badAltPack)).toThrow(/格式错误/)
 
     for (const badPath of [
       'https://evil.example/img.png',

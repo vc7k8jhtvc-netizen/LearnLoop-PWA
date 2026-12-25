@@ -155,7 +155,10 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
             typeof opt.id === 'string' &&
             opt.id.trim().length > 0 &&
             typeof opt.text === 'string' &&
-            (opt.imagePath === undefined || (typeof opt.imagePath === 'string' && isSafeDataImagePath(opt.imagePath))),
+            (opt.imagePath === undefined ||
+              (typeof opt.imagePath === 'string' && isSafeDataImagePath(opt.imagePath))) &&
+            (opt.imageAltText === undefined ||
+              (typeof opt.imageAltText === 'string' && opt.imageAltText.trim().length > 0)),
         )
     const validStemImages =
       q?.imagePaths === undefined ||
@@ -223,7 +226,8 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         Number.isInteger(lectureRef.page) &&
         lectureRef.page > 0 &&
         (lectureRef.matchType === 'verbatim' || lectureRef.matchType === 'topic') &&
-        (lectureRef.sectionId === undefined || typeof lectureRef.sectionId === 'string'))
+        (lectureRef.sectionId === undefined || typeof lectureRef.sectionId === 'string') &&
+        (lectureRef.sectionTitle === undefined || typeof lectureRef.sectionTitle === 'string'))
     assertPackCondition(
       q &&
         typeof q.id === 'number' &&

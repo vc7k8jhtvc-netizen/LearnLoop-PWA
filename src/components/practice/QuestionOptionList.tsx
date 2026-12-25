@@ -154,6 +154,7 @@ export function QuestionOptionList({
           const hasSafeImage = Boolean(opt.imagePath && isSafeDataImagePath(opt.imagePath))
           const imgFailed = hasSafeImage && Boolean(failedOptionImages[item.originalId])
           const imgRetry = retryCounters[item.originalId] ?? 0
+          const optionImageAlt = opt.imageAltText?.trim() || `选项 ${item.displayLetter} 配图`
 
           const buttonEl = (
             <button
@@ -176,7 +177,7 @@ export function QuestionOptionList({
                     <img
                       key={`${opt.imagePath}:${imgRetry}`}
                       src={opt.imagePath}
-                      alt={`选项 ${item.displayLetter} 配图`}
+                      alt={optionImageAlt}
                       className="optImage"
                       loading="lazy"
                       onError={() => setFailedOptionImages((prev) => ({ ...prev, [item.originalId]: true }))}
@@ -216,7 +217,7 @@ export function QuestionOptionList({
                       onCancelAutoAdvance()
                       setZoomOptImage({
                         src: opt.imagePath!,
-                        alt: `选项 ${item.displayLetter} 配图`,
+                        alt: optionImageAlt,
                         triggerEl: e.currentTarget,
                       })
                       onLightboxOpenChange(true)

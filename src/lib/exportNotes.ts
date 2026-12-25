@@ -395,8 +395,10 @@ export function buildNotesMarkdownHandbook(opts: {
   }
 
   const scopeTitle = scope === 'notes' ? '个人思路笔记集' : '错题与笔记复习讲义'
+  const examLabels = Array.from(new Set(targetSubjects.map((subject) => subject.exam).filter(Boolean)))
+  const examPrefix = examLabels.length === 1 ? `${examLabels[0]} ` : ''
   const header = [
-    `# LearnLoop 一消${scopeTitle}`,
+    `# LearnLoop ${examPrefix}${scopeTitle}`,
     '',
     `> 导出时间：${formatBeijingDateTime(nowMs)}（UTC+8）｜收录题目：${questionCount} 题｜含个人笔记：${noteCount} 条`,
     '',

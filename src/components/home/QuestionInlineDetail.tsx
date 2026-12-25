@@ -91,7 +91,7 @@ export function QuestionInlineDetail({
                 {opt.imagePath && isSafeDataImagePath(opt.imagePath) && (
                   <OfflineSafeImage
                     src={opt.imagePath}
-                    alt={`选项 ${opt.id} 配图`}
+                    alt={opt.imageAltText?.trim() || `选项 ${opt.id} 配图`}
                     buttonClassName="stemImageBtn"
                     imgClassName="optImage"
                     onZoom={onZoomImage}

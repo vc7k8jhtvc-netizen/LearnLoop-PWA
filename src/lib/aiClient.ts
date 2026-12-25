@@ -77,6 +77,8 @@ export interface AiChatOptions {
   responseFormat?: { type: 'json_object' }
   /** Declares DeepSeek's server-side web tool; the model decides whether to search. */
   webSearch?: boolean
+  /** Stable per-conversation identifier forwarded to OpenCode Go / Console. */
+  sessionId?: string
   /** Allows non-empty truncated replies (used only for minimal connection probes). */
   allowTruncated?: boolean
   timeoutMs?: number
@@ -90,6 +92,18 @@ const MAX_AI_RESPONSE_BYTES = 4 * 1024 * 1024
 const MAX_AI_ERROR_BYTES = 64 * 1024
 const MAX_AI_TEXT_CHARS = 200_000
 const MAX_AI_CITATIONS = 50
+
+export function createAiSessionId(): string {
+  const uuid = globalThis.crypto?.randomUUID?.()
+  if (uuid) return `ses_${uuid}`
+  const random = Math.random().toString(36).slice(2, 12)
+  return `ses_${Date.now().toString(36)}_${random}`
+}
+
+function resolveOpenCodeSessionId(raw: unknown): string {
+  const candidate = typeof raw === 'string' ? raw.trim() : ''
+  return /^[A-Za-z0-9._:-]{8,128}$/.test(candidate) ? candidate : createAiSessionId()
+}
 
 export function getAiRequestTimeoutMs(reasoningEffort?: AiReasoningEffort, webSearch = false): number {
   let timeoutMs = DEFAULT_TIMEOUT_MS
@@ -433,6 +447,7 @@ export async function requestAiChat(
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        ...(config.provider === 'opencode' ? { 'x-opencode-session': resolveOpenCodeSessionId(opts?.sessionId) } : {}),
       },
       body: serializedBody,
       signal: controller.signal,

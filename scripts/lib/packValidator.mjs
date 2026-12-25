@@ -130,6 +130,9 @@ function validateQuestionOptions(q, subCode, publicDir) {
         throw new Error(`${subCode}: 题目 ${q.id} 选项 ${opt.id} 配图文件不存在 (${opt.imagePath})`)
       }
     }
+    if (opt.imageAltText !== undefined && !hasSpecificImageAlt(opt.imageAltText)) {
+      throw new Error(`${subCode}: 题目 ${q.id} 选项 ${opt.id} 配图替代文本无效`)
+    }
   }
   return optIds
 }

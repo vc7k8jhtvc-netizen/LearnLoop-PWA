@@ -22,7 +22,7 @@ export interface CaseMaterial {
   imageAltTexts?: string[]
 }
 
-export type MockExamPolicy = 'standard_80_20' | 'case_3_3'
+export type MockExamPolicy = 'standard_80_20' | 'case_3_3' | 'other_safety_100'
 
 export interface ExamConfig {
   fullScore: number
@@ -35,6 +35,7 @@ export interface QuestionOption {
   id: string
   text: string
   imagePath?: string
+  imageAltText?: string
 }
 
 export interface QuestionNotice {

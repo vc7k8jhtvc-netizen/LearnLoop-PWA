@@ -215,6 +215,7 @@ export function HomeView({
     scopeTabRefs.current[nextTab]?.focus()
   }
 
+  const hasSubjectSwitcher = subjects.length > 1
   const currentSubject = subjects.find((s) => s.code === currentSubjectCode)
   const activeSubjectIdx = Math.max(
     0,
@@ -237,7 +238,7 @@ export function HomeView({
     >
       <header className="pageHeader homePageHeader">
         <h1 className="pageTitle homePageTitle">学习工作台</h1>
-        {subjects.length > 0 && (
+        {hasSubjectSwitcher && (
           <div
             className="subjectSegment"
             role="tablist"
@@ -282,8 +283,8 @@ export function HomeView({
 
       <div
         id="subject-dashboard-panel"
-        role={subjects.length > 0 ? 'tabpanel' : undefined}
-        aria-labelledby={currentSubject ? `subject-tab-${currentSubject.code}` : undefined}
+        role={hasSubjectSwitcher ? 'tabpanel' : undefined}
+        aria-labelledby={hasSubjectSwitcher && currentSubject ? `subject-tab-${currentSubject.code}` : undefined}
       >
         <LearningHeroCard
           currentSubject={currentSubject}

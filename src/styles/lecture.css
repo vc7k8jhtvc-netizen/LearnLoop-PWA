@@ -418,6 +418,7 @@
 }
 
 .lecturePara.targeted,
+.lecturePara.exactMatch,
 .lectureTableBlock.targeted {
   padding: 8px 10px;
   border-left: 3px solid var(--seal);

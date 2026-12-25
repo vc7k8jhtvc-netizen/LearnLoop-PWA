@@ -4,6 +4,7 @@ import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme
 import type { ClearProgressOptions } from './lib/merge/clearRecords'
 import { createEmptyProgress } from './lib/progressSanitize'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
+import { FOCUS_SUBJECT_CODE, resolveFocusSubjectCode, selectVisibleSubjects } from './lib/examFocus'
 import { resolveSettingsReturnRoute } from './lib/settingsReturnRoute'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
 import { useThemeMode } from './hooks/useThemeMode'
@@ -34,7 +35,7 @@ const SettingsView = lazy(() => import('./components/SettingsView').then((m) => 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
 
 export function App() {
-  const [currentSubjectCode, setCurrentSubjectCode] = useState<string>('fire_technical')
+  const [currentSubjectCode, setCurrentSubjectCode] = useState<string>(FOCUS_SUBJECT_CODE)
   const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
   const [lectureReturnToDrill, setLectureReturnToDrill] = useState(false)
   const [tableDrillTrigger, setTableDrillTrigger] = useState<HTMLElement | null | undefined>(undefined)
@@ -226,22 +227,31 @@ export function App() {
     notify,
   })
 
+  const visibleSubjects = useMemo(() => selectVisibleSubjects(subjects), [subjects])
+  const focusedSubjectCode = useMemo(
+    () => resolveFocusSubjectCode(subjects, currentSubjectCode),
+    [subjects, currentSubjectCode],
+  )
+
   const userSelectedSubjectRef = useRef(false)
   const restoredLastSubjectRef = useRef(false)
 
   useEffect(() => {
     if (!hydrated || restoredLastSubjectRef.current || userSelectedSubjectRef.current) return
-    const saved = settings.lastSubjectCode
-    if (!saved) return
-    if (subjects.length > 0 && !subjects.some((s) => s.code === saved)) {
-      restoredLastSubjectRef.current = true
-      return
-    }
+    if (subjects.length === 0) return
     restoredLastSubjectRef.current = true
-    if (saved !== currentSubjectCodeRef.current) {
-      setCurrentSubjectCode(saved)
+    const nextCode = resolveFocusSubjectCode(subjects, settings.lastSubjectCode ?? currentSubjectCodeRef.current)
+    if (nextCode !== currentSubjectCodeRef.current) {
+      currentSubjectCodeRef.current = nextCode
+      setCurrentSubjectCode(nextCode)
     }
   }, [hydrated, settings.lastSubjectCode, subjects])
+
+  useEffect(() => {
+    if (subjects.length === 0 || focusedSubjectCode === currentSubjectCode) return
+    currentSubjectCodeRef.current = focusedSubjectCode
+    setCurrentSubjectCode(focusedSubjectCode)
+  }, [focusedSubjectCode, currentSubjectCode, subjects.length])
 
   const handleSelectSubject = useCallback(
     (code: string) => {
@@ -344,8 +354,8 @@ export function App() {
     packs,
   })
 
-  const currentPack = packs[currentSubjectCode] ?? null
-  const currentStats = statsBySubject[currentSubjectCode] ?? EMPTY_STATS
+  const currentPack = packs[focusedSubjectCode] ?? null
+  const currentStats = statsBySubject[focusedSubjectCode] ?? EMPTY_STATS
 
   const practiceActiveRun =
     route.view === 'practice' &&
@@ -359,14 +369,14 @@ export function App() {
     Object.prototype.hasOwnProperty.call(progress.settledRuns, route.runId)
       ? progress.settledRuns[route.runId]
       : undefined
-  const practiceSubjectCode = practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? currentSubjectCode
+  const practiceSubjectCode = practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? focusedSubjectCode
   const practicePack = packs[practiceSubjectCode] ?? null
   const practiceStats = statsBySubject[practiceSubjectCode] ?? EMPTY_STATS
 
   // On-demand load when user switches subject or enters Practice/History/Settings before idle preload finishes
   useEffect(() => {
     if (loadingManifest || initError || subjects.length === 0) return
-    const neededCodes = new Set<string>([currentSubjectCode])
+    const neededCodes = new Set<string>([focusedSubjectCode])
     if (route.view === 'practice') {
       neededCodes.add(practiceSubjectCode)
     } else if (route.view === 'history' || route.view === 'settings') {
@@ -385,7 +395,7 @@ export function App() {
     loadingManifest,
     initError,
     subjects,
-    currentSubjectCode,
+    focusedSubjectCode,
     practiceSubjectCode,
     route.view,
     packs,
@@ -416,7 +426,7 @@ export function App() {
 
   useEffect(() => {
     setTableDrillTrigger(undefined)
-  }, [route.view, currentSubjectCode])
+  }, [route.view, focusedSubjectCode])
 
   function handleStartLectureKpPractice(subjectCode: string, kp: KnowledgePoint) {
     const targetPack = packsRef.current[subjectCode]
@@ -452,7 +462,7 @@ export function App() {
     })
   }
 
-  const currentSubject = subjects.find((s) => s.code === currentSubjectCode)
+  const currentSubject = visibleSubjects.find((s) => s.code === focusedSubjectCode)
   const starredTableIds = useMemo(
     () =>
       Object.values(progress.starredTables ?? {})
@@ -462,8 +472,8 @@ export function App() {
     [progress.starredTables],
   )
   const currentSubjectStarredTableCount = useMemo(
-    () => starredTableIds.filter((id) => id.startsWith(`${currentSubjectCode}:`)).length,
-    [starredTableIds, currentSubjectCode],
+    () => starredTableIds.filter((id) => id.startsWith(`${focusedSubjectCode}:`)).length,
+    [starredTableIds, focusedSubjectCode],
   )
 
   const lectureDrawerNode = lectureReq ? (
@@ -667,14 +677,14 @@ export function App() {
           </main>
         ) : route.view === 'home' ? (
           <HomeView
-            subjects={subjects}
-            currentSubjectCode={currentSubjectCode}
+            subjects={visibleSubjects}
+            currentSubjectCode={focusedSubjectCode}
             onSelectSubject={handleSelectSubject}
             pack={currentPack}
             packs={packs}
-            loadingPack={loadingManifest || Boolean(loadingSubjects[currentSubjectCode])}
-            packError={packErrors[currentSubjectCode] ?? null}
-            onRetryLoadPacks={() => handleRetrySubject(currentSubjectCode)}
+            loadingPack={loadingManifest || Boolean(loadingSubjects[focusedSubjectCode])}
+            packError={packErrors[focusedSubjectCode] ?? null}
+            onRetryLoadPacks={() => handleRetrySubject(focusedSubjectCode)}
             onEnsureAllSubjectsLoaded={ensureAllSubjectsLoaded}
             progress={progress}
             stats={currentStats}
@@ -712,7 +722,7 @@ export function App() {
             }
           >
             <HistoryView
-              subjects={subjects}
+              subjects={visibleSubjects}
               packs={packs}
               progress={progress}
               statsBySubject={statsBySubject}

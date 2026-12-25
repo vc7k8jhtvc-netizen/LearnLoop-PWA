@@ -98,6 +98,7 @@ describe('question bank and manifest integrity', () => {
       fire_technical: 5,
       fire_comprehensive: 4,
       fire_case: 12,
+      other_safety: 8,
     })
   })
 

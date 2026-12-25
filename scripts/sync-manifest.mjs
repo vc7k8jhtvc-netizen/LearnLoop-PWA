@@ -119,7 +119,8 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
     lectureKpMap.set(lec.kpId, secIdSet)
   }
   const questionsById = new Map(pack.questions.map((q) => [q.id, q]))
-  const linkedExampleIds = new Set()
+  const linkableReverseBlockKinds = new Set(['example', 'text', 'note', 'table'])
+  const linkedQuestionIds = new Set()
   for (const lecture of lecturePack.lectures) {
     for (const section of lecture.sections) {
       for (const block of section.blocks) {
@@ -147,22 +148,22 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
         }
         const ref = questionsById.get(block.linkedQuestionId).lectureRef
         if (
-          block.kind !== 'example' ||
-          linkedExampleIds.has(block.linkedQuestionId) ||
+          !linkableReverseBlockKinds.has(block.kind) ||
+          linkedQuestionIds.has(block.linkedQuestionId) ||
           ref?.matchType !== 'verbatim' ||
           ref.kpId !== lecture.kpId ||
           ref.sectionId !== section.id ||
           ref.page !== block.page
         ) {
-          throw new Error(`${sub.code}: 题目 ${block.linkedQuestionId} 与讲义例题关联不一致或重复`)
+          throw new Error(`${sub.code}: 题目 ${block.linkedQuestionId} 与讲义内容块关联不一致或重复`)
         }
-        linkedExampleIds.add(block.linkedQuestionId)
+        linkedQuestionIds.add(block.linkedQuestionId)
       }
     }
   }
   for (const q of pack.questions) {
-    if (q.lectureRef?.matchType === 'verbatim' && !linkedExampleIds.has(q.id)) {
-      throw new Error(`${sub.code}: 题目 ${q.id} 标注为讲义原题，但缺少例题反向关联`)
+    if (q.lectureRef?.matchType === 'verbatim' && !linkedQuestionIds.has(q.id)) {
+      throw new Error(`${sub.code}: 题目 ${q.id} 标注为讲义原题，但缺少内容块反向关联`)
     }
     if (q.lectureRef) {
       const secIds = lectureKpMap.get(q.lectureRef.kpId)

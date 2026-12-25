@@ -93,6 +93,7 @@ export function LectureBlockList({
         <div
           key={blkKey}
           className={`lectureNoteCallout${isTargetPageHit ? ' targeted' : ''}`}
+          data-linked-qid={blk.linkedQuestionId}
           data-lecture-page={showPageBadge ? blk.page : undefined}
         >
           {renderLectureHighlighted(blk.text, searchTokens)}
@@ -105,6 +106,7 @@ export function LectureBlockList({
         <div
           key={blkKey}
           className={`lectureTableBlock${isTargetPageHit ? ' targeted' : ''}`}
+          data-linked-qid={blk.linkedQuestionId}
           data-lecture-page={showPageBadge ? blk.page : undefined}
         >
           {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}
@@ -226,7 +228,8 @@ export function LectureBlockList({
     return (
       <p
         key={blkKey}
-        className={`lecturePara${isTargetPageHit ? ' targeted' : ''}`}
+        className={`lecturePara${isTargetPageHit ? ' targeted' : ''}${isLinkedMatch ? ' exactMatch' : ''}`}
+        data-linked-qid={blk.linkedQuestionId}
         data-lecture-page={showPageBadge ? blk.page : undefined}
       >
         {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}

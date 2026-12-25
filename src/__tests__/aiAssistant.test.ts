@@ -939,7 +939,9 @@ describe('AI assistant UI integration guards', () => {
     expect(importModal).not.toContain("reasoningEffort: 'low'")
     expect(importModal).not.toContain('webSearch')
     expect(importModal).toContain('AI 自动批改')
-    expect(importModal).toContain('AI_GRADING_SYSTEM_PROMPT')
+    expect(importModal).toContain('buildAiGradingSystemPrompt')
+    expect(importModal).toContain('buildAiDeepSeekGradingSystemPrompt')
+    expect(importModal).toContain('subjectName')
     const assistantModal = read('src/components/practice/AiAssistantModal.tsx')
     const assistantConversation = read('src/components/practice/AiAssistantConversation.tsx')
     expect(assistantModal).toContain('getAiAssistantMaxTokens')
@@ -1041,7 +1043,7 @@ describe('AI assistant follow-up chat', () => {
       expect(dom.document.body.textContent).toContain('追问回复内容')
       expect(requests).toHaveLength(2)
       expect(requests[1].messages).toEqual([
-        { role: 'system', content: expect.stringContaining('一级注册消防工程师') },
+        { role: 'system', content: expect.stringContaining('职业资格考试备考辅导老师') },
         { role: 'user', content: '原始题目上下文' },
         { role: 'assistant', content: '初始讲解内容' },
         { role: 'user', content: '为什么 B 选项不对？' },

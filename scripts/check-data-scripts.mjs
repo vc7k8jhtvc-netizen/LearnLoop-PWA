@@ -4,6 +4,7 @@ import path from 'node:path'
 const scripts = [
   'scripts/extract-fire-case.py',
   'scripts/extract-fire-case-lectures.py',
+  'scripts/extract-other-safety-lectures.py',
   'scripts/reextract-lecture-tables.py',
 ]
 const checker =

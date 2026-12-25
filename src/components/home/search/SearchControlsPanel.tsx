@@ -1,5 +1,6 @@
 import {
-  HOT_FIRE_SEARCH_KEYWORDS,
+  getHotSearchKeywords,
+  getSearchKeywordExample,
   type LectureSearchScope,
   type SearchFieldScope,
   type SearchTypeFilter,
@@ -100,10 +101,12 @@ export function SearchControlsPanel({
           onInput={(e) => onQueryInput((e.target as HTMLInputElement).value)}
           placeholder={
             searchTarget === 'lectures'
-              ? '搜 2026 精讲正文、规范表格或随堂例题，如：防火间距 12…'
+              ? subjectCode === 'other_safety'
+                ? '搜考点关键词、题干或解析…'
+                : '搜 2026 精讲正文、规范表格或随堂例题，如：防火间距 12…'
               : hasCaseMaterials
-                ? '搜案例背景、题干、选项、参考答案、解析或笔记，如：防火间距 厂房…'
-                : '搜题干、选项、解析或笔记，支持空格多词如：防火间距 厂房…'
+                ? `搜案例背景、题干、选项、参考答案、解析或笔记，如：${getSearchKeywordExample(subjectCode)}…`
+                : `搜题干、选项、解析或笔记，支持空格多词如：${getSearchKeywordExample(subjectCode)}…`
           }
         />
         {searchQuery && (
@@ -113,9 +116,9 @@ export function SearchControlsPanel({
         )}
       </div>
 
-      <div className="searchHotChips" role="group" aria-label="常用规范关键词">
-        <span className="searchHotLabel">高频规范：</span>
-        {HOT_FIRE_SEARCH_KEYWORDS.map((kw) => (
+      <div className="searchHotChips" role="group" aria-label="常用考点关键词">
+        <span className="searchHotLabel">高频考点：</span>
+        {getHotSearchKeywords(subjectCode).map((kw) => (
           <button
             key={kw}
             type="button"
