@@ -312,7 +312,9 @@ describe('other safety real question pack', () => {
     expect(byKey.get('other-safety|2026|Q16')?.explanation).toContain('选项ABC错误')
     expect(byKey.get('other-safety|2024|Q16')?.explanation).toContain('选项D正确')
     expect(byKey.get('other-safety|2024|Q18')?.explanation).not.toContain('非危险品')
-    expect(byKey.get('other-safety|2024|Q18')?.options.find((option) => option.id === 'C')?.text).toBe('盐酸与氨水隔开储存')
+    expect(byKey.get('other-safety|2024|Q18')?.options.find((option) => option.id === 'C')?.text).toBe(
+      '盐酸与氨水隔开储存',
+    )
     expect(byKey.get('other-safety|2023|Q13')?.options.find((option) => option.id === 'B')?.text).toContain('溶解乙炔')
     expect(byKey.get('other-safety|2023|Q11')?.options.find((option) => option.id === 'C')?.text).toContain('满足要求')
     expect(byKey.get('other-safety|2021|Q18')?.explanation).toContain('对振动敏感性小')
@@ -337,11 +339,20 @@ describe('other safety real question pack', () => {
     ])
     const dutyTable = blocks.find((block) => block.kind === 'table' && block.page === 121)?.table
     expect(dutyTable?.rows[0].isHeader).toBe(true)
-    expect(dutyTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['生产经营单位主要负责人的职责', '安全生产管理人员的职责'])
-    expect(dutyTable?.rows.some((row) => row.cells.some((cell) => cell.text === '组织制定并实施本单位的生产安全事故应急救援预案'))).toBe(true)
+    expect(dutyTable?.rows[0].cells.map((cell) => cell.text)).toEqual([
+      '生产经营单位主要负责人的职责',
+      '安全生产管理人员的职责',
+    ])
+    expect(
+      dutyTable?.rows.some((row) =>
+        row.cells.some((cell) => cell.text === '组织制定并实施本单位的生产安全事故应急救援预案'),
+      ),
+    ).toBe(true)
     const permitTable = blocks.find((block) => block.kind === 'table' && block.page === 151)?.table
     expect(permitTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['发证机关', '企业类型'])
-    expect(permitTable?.rows.some((row) => row.cells.some((cell) => cell.text === '省、自治区、直辖市的煤监机构'))).toBe(true)
+    expect(
+      permitTable?.rows.some((row) => row.cells.some((cell) => cell.text === '省、自治区、直辖市的煤监机构')),
+    ).toBe(true)
     const colorTable = blocks.find((block) => block.kind === 'table' && block.page === 23)?.table
     expect(colorTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['管道名称', '基本识别色'])
   })
