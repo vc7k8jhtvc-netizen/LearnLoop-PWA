@@ -8,7 +8,7 @@
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 应用版本 | `v1.28.0`（[package.json](../package.json)） |
+| 应用版本 | `v1.28.1`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
 | 题库与讲义 | 注册类真题 1,751 题（0 隔离、135 张 WebP 配图）+ 2026 精讲讲义 348 讲（消防 269 讲 / 890 表 / 732 例题；注安其他安全 79 讲 / 11 表 / 91 例题）：消防实务 600 题（`fa09288d11e2` / 讲义 `09457c8f0039`）、消防综合 600 题（`b13acea63a8e` / 讲义 `95e3f41c53e4`）、消防案例 247 题（`2233c4089e96` / 讲义 `467bf5c38634`）、注安其他安全 304 题（`14774d32f590` / 讲义 `586c91202d38`，100 讲义考点） |
