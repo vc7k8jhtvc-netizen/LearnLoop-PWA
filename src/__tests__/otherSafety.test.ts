@@ -141,12 +141,12 @@ describe('other safety real question pack', () => {
     ])
 
     const linkedBlocks = blocks.filter((block) => block.linkedQuestionId !== undefined)
-    expect(linkedBlocks).toHaveLength(52)
-    expect(new Set(linkedBlocks.map((block) => block.linkedQuestionId)).size).toBe(52)
+    expect(linkedBlocks).toHaveLength(53)
+    expect(new Set(linkedBlocks.map((block) => block.linkedQuestionId)).size).toBe(53)
     expect(pack.questions.every((question) => question.lectureRef)).toBe(true)
     expect(pack.questions.every((question) => question.lectureRef?.sectionTitle)).toBe(true)
-    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'verbatim')).toHaveLength(52)
-    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'topic')).toHaveLength(252)
+    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'verbatim')).toHaveLength(53)
+    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'topic')).toHaveLength(251)
     const lectureKpById = new Map(
       pack.knowledgePoints.filter((kp) => kp.group === '2026教材精讲班').map((kp) => [kp.id, kp]),
     )
@@ -294,5 +294,55 @@ describe('other safety real question pack', () => {
       expect(new Set(picked.filter((q) => q.type === 'short_answer').map((q) => q.caseId)).size).toBe(3)
       expect(picked.reduce((sum, q) => sum + getQuestionMaxScore(q), 0)).toBe(100)
     }
+  })
+
+  it('keeps QA-corrected text, explanations, formulas, and lecture tables', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const subject = manifest.subjects.find((item) => item.code === 'other_safety')!
+    const pack = validateSubjectPack(JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, subject.file), 'utf-8')), subject)
+    const lecturePack = validateLecturePack(
+      JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, subject.lectureFile!), 'utf-8')),
+      'other_safety',
+    )
+    const byKey = new Map(pack.questions.map((question) => [question.sourceKey, question]))
+    const blocks = lecturePack.lectures.flatMap((lecture) => lecture.sections.flatMap((section) => section.blocks))
+
+    expect(byKey.get('other-safety|2026|Q20')?.explanation).toContain('过于纠结')
+    expect(byKey.get('other-safety|2026|Q20')?.explanation).not.toContain('过意纠结')
+    expect(byKey.get('other-safety|2026|Q16')?.explanation).toContain('选项ABC错误')
+    expect(byKey.get('other-safety|2024|Q16')?.explanation).toContain('选项D正确')
+    expect(byKey.get('other-safety|2024|Q18')?.explanation).not.toContain('非危险品')
+    expect(byKey.get('other-safety|2024|Q18')?.options.find((option) => option.id === 'C')?.text).toBe('盐酸与氨水隔开储存')
+    expect(byKey.get('other-safety|2023|Q13')?.options.find((option) => option.id === 'B')?.text).toContain('溶解乙炔')
+    expect(byKey.get('other-safety|2023|Q11')?.options.find((option) => option.id === 'C')?.text).toContain('满足要求')
+    expect(byKey.get('other-safety|2021|Q18')?.explanation).toContain('对振动敏感性小')
+    expect(byKey.get('other-safety|2022-11|Q25')?.explanation).toContain('阻燃工作服（用于')
+    expect(byKey.get('other-safety|2022-11|Q28-S4')?.referenceAnswer).toContain('（7）现场设置安全标志')
+    expect(byKey.get('other-safety|2022-11|Q27-S3')?.referenceAnswer).toContain('防毒防窒息')
+    expect(byKey.get('other-safety|2022-11|Q27-S3')?.referenceAnswer).not.toContain('室息')
+    expect(byKey.get('other-safety|2026|Q28-S1')?.rubric?.[1].text).not.toContain('607.5 L')
+
+    const questionRaw = fs.readFileSync(path.join(PUBLIC_DIR, subject.file), 'utf-8')
+    expect(questionRaw).not.toMatch(/泄露|操怍|满定要求|做为|辩识|签定|没备|泄涌|室息/)
+    const lectureRaw = fs.readFileSync(path.join(PUBLIC_DIR, subject.lectureFile!), 'utf-8')
+    expect(lectureRaw).not.toMatch(/泄露|饺链|谋油|注事|如结剂|应应急|TGS21|成化车间|过氯乙酸|跺与|室息/)
+
+    const dustTable = blocks.find((block) => block.kind === 'table' && block.page === 51)?.table
+    expect(dustTable?.rows.map((row) => row.cells.map((cell) => cell.text))).toEqual([
+      ['设备形式', '爆炸性气体', '爆炸性粉尘'],
+      ['隔爆型', 'd', 't'],
+      ['本质安全型', 'i', 'iD'],
+      ['浇封型', 'm', 'mD'],
+      ['正压型', 'p', 'pD'],
+    ])
+    const dutyTable = blocks.find((block) => block.kind === 'table' && block.page === 121)?.table
+    expect(dutyTable?.rows[0].isHeader).toBe(true)
+    expect(dutyTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['生产经营单位主要负责人的职责', '安全生产管理人员的职责'])
+    expect(dutyTable?.rows.some((row) => row.cells.some((cell) => cell.text === '组织制定并实施本单位的生产安全事故应急救援预案'))).toBe(true)
+    const permitTable = blocks.find((block) => block.kind === 'table' && block.page === 151)?.table
+    expect(permitTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['发证机关', '企业类型'])
+    expect(permitTable?.rows.some((row) => row.cells.some((cell) => cell.text === '省、自治区、直辖市的煤监机构'))).toBe(true)
+    const colorTable = blocks.find((block) => block.kind === 'table' && block.page === 23)?.table
+    expect(colorTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['管道名称', '基本识别色'])
   })
 })

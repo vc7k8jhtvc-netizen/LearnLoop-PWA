@@ -77,7 +77,7 @@
       "shortName": "其他安全",
       "exam": "中级注册安全工程师",
       "file": "data/other_safety.json",
-      "sha": "14774d32f590",
+      "sha": "b207cfcd9534",
       "examConfig": {
         "fullScore": 100,
         "durationSec": 9000,
@@ -97,7 +97,7 @@
         "2020"
       ],
       "lectureFile": "data/other_safety_lectures.json",
-      "lectureSha": "586c91202d38"
+      "lectureSha": "167f05da3315"
     }
   ]
 }
