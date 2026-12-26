@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-26",
   "subjects": [
     {
       "code": "fire_technical",
@@ -77,7 +77,7 @@
       "shortName": "其他安全",
       "exam": "中级注册安全工程师",
       "file": "data/other_safety.json",
-      "sha": "b207cfcd9534",
+      "sha": "6dfca55ab955",
       "examConfig": {
         "fullScore": 100,
         "durationSec": 9000,
@@ -97,7 +97,7 @@
         "2020"
       ],
       "lectureFile": "data/other_safety_lectures.json",
-      "lectureSha": "167f05da3315"
+      "lectureSha": "215503f6b1ca"
     }
   ]
 }

@@ -118,7 +118,7 @@ describe('other safety real question pack', () => {
     const tables = blocks.filter((block) => block.kind === 'table')
     const examples = blocks.filter((block) => block.kind === 'example')
     expect(sections).toHaveLength(120)
-    expect(tables).toHaveLength(11)
+    expect(tables).toHaveLength(21)
     expect(examples).toHaveLength(91)
     expect(examples.every((block) => block.text.includes('【答案】'))).toBe(true)
     expect(examples.filter((block) => block.linkedQuestionId !== undefined)).toHaveLength(9)
@@ -131,7 +131,7 @@ describe('other safety real question pack', () => {
     )
     const voltageTable = tables.find((block) => block.page === 181)?.table
     expect(voltageTable?.rows[1].cells.map((cell) => cell.text)).toEqual([
-      '距离',
+      '距离/m',
       '1.7',
       '2.0',
       '2.5',
@@ -325,17 +325,21 @@ describe('other safety real question pack', () => {
     expect(byKey.get('other-safety|2026|Q28-S1')?.rubric?.[1].text).not.toContain('607.5 L')
 
     const questionRaw = fs.readFileSync(path.join(PUBLIC_DIR, subject.file), 'utf-8')
-    expect(questionRaw).not.toMatch(/泄露|操怍|满定要求|做为|辩识|签定|没备|泄涌|室息/)
+    expect(questionRaw).not.toMatch(
+      /泄露|操怍|满定要求|做为|辩识|签定|没备|泄涌|室息|可可用作|接接触电压|GB 24274-2019/,
+    )
     const lectureRaw = fs.readFileSync(path.join(PUBLIC_DIR, subject.lectureFile!), 'utf-8')
-    expect(lectureRaw).not.toMatch(/泄露|饺链|谋油|注事|如结剂|应应急|TGS21|成化车间|过氯乙酸|跺与|室息/)
+    expect(lectureRaw).not.toMatch(
+      /泄露|饺链|谋油|注事|如结剂|应应急|TGS21|成化车间|过氯乙酸|跺与|室息|课设立|表象为|显味剂|撤离疏散权力|情况E|简单S|设备外E壳|实际上上述|考察|25Kg|。。|42002\/3|A=10CV2\/3/,
+    )
 
     const dustTable = blocks.find((block) => block.kind === 'table' && block.page === 51)?.table
     expect(dustTable?.rows.map((row) => row.cells.map((cell) => cell.text))).toEqual([
       ['设备形式', '爆炸性气体', '爆炸性粉尘'],
       ['隔爆型', 'd', 't'],
-      ['本质安全型', 'i', 'iD'],
-      ['浇封型', 'm', 'mD'],
-      ['正压型', 'p', 'pD'],
+      ['本质安全型', 'i', 'i'],
+      ['浇封型', 'm', 'm'],
+      ['正压型', 'p', 'p'],
     ])
     const dutyTable = blocks.find((block) => block.kind === 'table' && block.page === 121)?.table
     expect(dutyTable?.rows[0].isHeader).toBe(true)
@@ -348,12 +352,207 @@ describe('other safety real question pack', () => {
         row.cells.some((cell) => cell.text === '组织制定并实施本单位的生产安全事故应急救援预案'),
       ),
     ).toBe(true)
+    expect(
+      dutyTable?.rows.some((row) =>
+        row.cells.some((cell) => cell.text === '建立健全并落实本单位全员安全生产责任制，加强安全生产标准化建设'),
+      ),
+    ).toBe(true)
+    expect(
+      dutyTable?.rows.some((row) =>
+        row.cells.some((cell) => cell.text === '组织开展危险源辨识和评估，督促落实本单位重大危险源的安全管理措施'),
+      ),
+    ).toBe(true)
     const permitTable = blocks.find((block) => block.kind === 'table' && block.page === 151)?.table
     expect(permitTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['发证机关', '企业类型'])
     expect(
-      permitTable?.rows.some((row) => row.cells.some((cell) => cell.text === '省、自治区、直辖市的煤监机构')),
+      permitTable?.rows.some((row) =>
+        row.cells.some((cell) => cell.text === '省、自治区、直辖市设立的煤矿安全监察机构（现为矿山安全监察机构）'),
+      ),
     ).toBe(true)
     const colorTable = blocks.find((block) => block.kind === 'table' && block.page === 23)?.table
     expect(colorTable?.rows[0].cells.map((cell) => cell.text)).toEqual(['管道名称', '基本识别色'])
+
+    const burstTable = blocks.find((block) => block.kind === 'table' && block.page === 68)?.table
+    expect(burstTable?.rows).toHaveLength(6)
+    expect(burstTable?.rows.some((row) => row.cells.some((cell) => cell.text.includes('停工120d')))).toBe(true)
+
+    const cylinderTable = blocks.find((block) => block.kind === 'table' && block.page === 78)?.table
+    expect(cylinderTable?.rows.some((row) => row.cells.some((cell) => cell.text.includes('火烧痕迹')))).toBe(true)
+
+    const coTable = blocks.find((block) => block.kind === 'table' && block.page === 138)?.table
+    expect(coTable?.rows.some((row) => row.cells.some((cell) => cell.text === '富集气'))).toBe(true)
+    expect(coTable?.rows.some((row) => row.cells.some((cell) => cell.text.includes('α取值1.5')))).toBe(true)
+    expect(coTable?.rows[2].cells[6].text).toBe('2.0')
+    expect(blocks.some((block) => block.page === 138 && block.text.includes('=73.8'))).toBe(true)
+
+    const workPermitTable = blocks.find(
+      (block) => block.kind === 'table' && block.page === 169 && block.table?.keyValue,
+    )?.table
+    expect(workPermitTable?.rows.some((row) => row.cells.some((cell) => cell.text === '动火审批人意见'))).toBe(true)
+    expect(workPermitTable?.rows.some((row) => row.cells.some((cell) => cell.text === '2022年12月15日17时30分'))).toBe(
+      true,
+    )
+
+    const highWorkTable = blocks.find(
+      (block) => block.kind === 'table' && block.page === 181 && block.table?.rows.length === 3,
+    )?.table
+    expect(highWorkTable?.rows.map((row) => row.cells.map((cell) => cell.text))).toEqual([
+      ['分类', '2m≤h≤5m', '5m<h≤15m', '15m<h≤30m', 'h>30m'],
+      ['A', 'Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ'],
+      ['B', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅳ'],
+    ])
+
+    const tankTable = blocks.find((block) => block.kind === 'table' && block.page === 218)?.table
+    expect(tankTable?.rows.some((row) => row.cells.some((cell) => cell.text === '焦化苯'))).toBe(true)
+    expect(tankTable?.rows.some((row) => row.cells.some((cell) => cell.text === '0.88t/m³'))).toBe(true)
+    expect(tankTable?.rows[1].cells[5].text).toBe('1.5')
+    expect(tankTable?.rows[2].cells[5].text).toBe('1.0')
+
+    const chemicalTable = blocks.find((block) => block.kind === 'table' && block.page === 132)?.table
+    expect(chemicalTable?.rows.some((row) => row.cells.some((cell) => cell.text === '二氧化硫'))).toBe(true)
+    const betaTable = blocks.find(
+      (block) => block.kind === 'table' && block.page === 133 && block.table?.rows.length === 8,
+    )?.table
+    expect(betaTable?.rows.some((row) => row.cells.some((cell) => cell.text === '异氰酸甲酯'))).toBe(true)
+    const alphaTable = blocks.find(
+      (block) => block.kind === 'table' && block.page === 133 && block.table?.rows.length === 6,
+    )?.table
+    expect(alphaTable?.rows.some((row) => row.cells.some((cell) => cell.text === '100人以上'))).toBe(true)
+    const levelTable = blocks.find(
+      (block) => block.kind === 'table' && block.page === 133 && block.table?.rows.length === 5,
+    )?.table
+    expect(levelTable?.rows.some((row) => row.cells.some((cell) => cell.text === '50≤R＜100'))).toBe(true)
+
+    for (const lecture of lecturePack.lectures) {
+      for (const section of lecture.sections) {
+        section.blocks.forEach((block, index) => {
+          if (!/见下表|如下表/.test(block.text)) return
+          const nearby = section.blocks.slice(Math.max(0, index - 1), index + 2)
+          expect(
+            nearby.some((candidate) => candidate.kind === 'table'),
+            block.text,
+          ).toBe(true)
+        })
+      }
+    }
+  })
+
+  it('marks obsolete or inconsistent references while leaving current-baseline questions unflagged', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const subject = manifest.subjects.find((item) => item.code === 'other_safety')!
+    const pack = validateSubjectPack(JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, subject.file), 'utf-8')), subject)
+    const byId = new Map(pack.questions.map((question) => [question.id, question]))
+
+    const expectedNoticeFragments: Record<number, string> = {
+      911010: 'GB 30871-2022 不适用于工贸行业',
+      911011: 'TSG 51-2023',
+      911026: 'GB 17919-2025',
+      911035: 'GB 2894-2025',
+      911037: '应急管理部令第13号',
+      911039: 'GB 55037-2022',
+      911041: 'GB 17120-2025',
+      911042: 'GB 17120-2025',
+      911044: 'GB 50058-2014',
+      911052: 'TSG 92-2026',
+      911055: 'GB 30000.14-2013',
+      911060: 'GB 2894-2025',
+      911065: 'GB 14443-2025',
+      911066: 'GB 14444-2025',
+      911067: 'GB 14444-2025',
+      911069: 'GB 46768-2025',
+      911074: 'GB 6441-2025',
+      911077: 'GB 51155-2016',
+      911078: 'GB 17120-2025',
+      911079: 'GB 12557-2024',
+      911090: '水基型灭火剂',
+      911097: 'GB 3608-2025',
+      911098: 'TSG 31-2025',
+      911100: 'TSG 31-2025',
+      911105: 'GB 50041-2020',
+      911114: 'GB 2894-2025',
+      911115: 'GB 51155-2016',
+      911117: 'GB 12557-2024',
+      911122: 'GB 50169-2016',
+      911129: 'TSG 92-2026',
+      911136: 'GB 2894-2025',
+      911140: 'GB 6441-2025',
+      911141: 'GB 14444-2025',
+      911142: 'GB 14444-2025',
+      911143: '应急管理部令第10号',
+      911144: '特种设备安全管理和作业人员证',
+      911147: '市场监管总局令第50号',
+      911149: 'TSG 31-2025',
+      911150: 'GB 15603-2022',
+      911153: 'GB 2894-2025',
+      911154: 'GB 17120-2025',
+      911162: 'GB/T 21431-2023',
+      911166: 'TSG 81-2022',
+      911175: 'GB 17120-2025',
+      911176: 'GBZ/T 229.3-2025',
+      911177: 'GB 2894-2025',
+      911180: '应急管理部令第13号',
+      911184: 'GB 14444-2025',
+      911185: '应急管理部令第10号',
+      911191: 'GB 2894-2025',
+      911192: 'GB 17120-2025',
+      911193: 'GB 12557-2024',
+      911195: 'GB/T 13955-2017',
+      911210: 'GB 6944-2025',
+      911212: 'GBZ/T 229.3-2025',
+      911214: 'JGJ/T 46-2024',
+      911215: 'GB 39800.1-2020',
+      911220: '第77号',
+      911222: 'GB 14444-2025',
+      911223: 'GB 6514-2023',
+      911230: 'GB 6441-2025',
+      911231: 'GB 15760-2025',
+      911232: 'GB 17120-2025',
+      911237: 'GB 15322.3-2019',
+      911243: 'GB 55034-2022',
+      911245: 'GB 15605-2024',
+      911247: 'GB 50161-2022',
+      911248: '中华人民共和国危险化学品安全法',
+      911251: 'JGJ/T 46-2024',
+      911254: 'GB 19081-2025',
+      911257: 'GB 30871-2022',
+      911259: 'GB/T 51474-2025',
+      911260: 'GB/T 51474-2025',
+      911261: 'GB/T 51474-2025',
+      911262: 'GB 2894-2025',
+      911265: 'GB/T 33000-2025',
+      911272: 'GB/T 13955-2017',
+      911273: '应急管理部令第10号',
+      911279: 'GB 12158-2024',
+      911280: 'GB/T 6067.1-2010',
+      911281: 'TSG 81-2022',
+      911291: 'GB 6721-2025',
+      911292: '应急管理部门',
+      911296: 'GB 6441-2025',
+      911299: 'TSG 08-2026',
+    }
+
+    const expectedNoticeIds = [...Object.keys(expectedNoticeFragments).map(Number), 911020, 911138, 911285].sort(
+      (a, b) => a - b,
+    )
+
+    expect(
+      pack.questions
+        .filter((question) => question.notice)
+        .map((question) => question.id)
+        .sort((a, b) => a - b),
+    ).toEqual(expectedNoticeIds)
+    for (const [rawId, fragment] of Object.entries(expectedNoticeFragments)) {
+      const id = Number(rawId)
+      const question = byId.get(id)
+      expect(question?.notice?.level, `question ${id} should carry a verification notice`).toBe('verification_pending')
+      expect(
+        `${question?.notice?.label ?? ''} ${question?.notice?.detail ?? ''}`,
+        `question ${id} should identify the current legal baseline`,
+      ).toContain(fragment)
+    }
+
+    for (const id of [911009, 911019, 911022, 911027, 911032, 911034, 911038, 911168, 911169, 911207]) {
+      expect(byId.get(id)?.notice, `current-baseline question ${id} should not be flagged`).toBeUndefined()
+    }
   })
 })
