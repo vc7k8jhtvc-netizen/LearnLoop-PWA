@@ -221,7 +221,7 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     // 第61讲 wide table scrolls horizontally inside its region and exposes numeric cloze values
     await openKpLecture(page, '第61讲 特殊作业及特种作业相关要求（七）')
     const wideRegion = dialog.getByRole('region', { name: /^讲义表格/ }).first()
-    const voltageHeader = wideRegion.getByRole('columnheader', { name: '电压等级', exact: true })
+    const voltageHeader = wideRegion.getByRole('columnheader', { name: '电压等级/kV', exact: true })
     await expect(voltageHeader).toHaveCSS('text-align', 'center')
     await expect(voltageHeader).toHaveCSS('vertical-align', 'middle')
     await expect(voltageHeader).toHaveCSS('white-space', 'pre-line')

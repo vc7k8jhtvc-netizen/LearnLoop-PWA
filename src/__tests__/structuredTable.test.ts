@@ -458,6 +458,22 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     }
     expect(totalTables).toBe(911)
 
+    // Regression: re-imported other-safety tables must preserve semantic header cells and spans.
+    const otherSafety = JSON.parse(
+      fs.readFileSync(path.join(ROOT_DIR, 'public/data/other_safety_lectures.json'), 'utf-8'),
+    ) as SubjectLecturePack
+    const lecture58 = otherSafety.lectures.find((lec) => lec.title.includes('第58讲'))
+    const mergedOtherSafetyTable = lecture58?.sections
+      .flatMap((sec) => sec.blocks)
+      .find((blk) => blk.kind === 'table' && blk.table?.rows[0]?.cells[0]?.text === '有限空间名称：澄清池1#~5#')?.table
+    expect(mergedOtherSafetyTable).toBeDefined()
+    expect(mergedOtherSafetyTable!.keyValue).not.toBe(true)
+    expect(mergedOtherSafetyTable!.rows[0].isHeader).toBe(true)
+    expect(mergedOtherSafetyTable!.rows[0].cells.every((cell) => cell.isHeader === true)).toBe(true)
+    const resolvedOtherSafetyTable = resolveStructuredTable(mergedOtherSafetyTable!)!
+    expect(resolvedOtherSafetyTable.headRows).toHaveLength(1)
+    expect(resolvedOtherSafetyTable.headRows[0].cells[0]).toMatchObject({ isHeaderCell: true, colSpan: 2 })
+
     // Spot-check Issue #16 benchmark tables (L3 keyValue table & L74 表3-3-15)
     const tech = JSON.parse(
       fs.readFileSync(path.join(ROOT_DIR, 'public/data/fire_technical_lectures.json'), 'utf-8'),

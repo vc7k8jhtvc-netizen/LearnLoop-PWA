@@ -16074,15 +16074,19 @@
                     "cells": [
                       {
                         "text": "有限空间名称：澄清池1#~5#",
-                        "colSpan": 2
+                        "colSpan": 2,
+                        "isHeader": true
                       },
                       {
-                        "text": "作业内容：清淤作业"
+                        "text": "作业内容：清淤作业",
+                        "isHeader": true
                       },
                       {
-                        "text": "编号：#####"
+                        "text": "编号：#####",
+                        "isHeader": true
                       }
-                    ]
+                    ],
+                    "isHeader": true
                   },
                   {
                     "cells": [
@@ -16136,8 +16140,7 @@
                       }
                     ]
                   }
-                ],
-                "keyValue": true
+                ]
               }
             },
             {
