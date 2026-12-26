@@ -322,34 +322,36 @@ export function settledRunImmutableKey(run: SettledRun): string {
         }),
     startedAt: run.startedAt,
     settledAt: run.settledAt,
-    items: run.items.map((it) => {
-      if (isSubjectiveSettledItem(it)) {
+    items: [...run.items]
+      .sort((a, b) => a.questionId - b.questionId)
+      .map((it) => {
+        if (isSubjectiveSettledItem(it)) {
+          return {
+            questionId: it.questionId,
+            canonicalId: it.canonicalId,
+            questionType: 'short_answer',
+            textAnswer: it.textAnswer ?? '',
+            maxScore: it.maxScore,
+            note: it.note,
+            noteUpdatedAt: it.noteUpdatedAt,
+            flagged: Boolean(it.flagged),
+          }
+        }
         return {
           questionId: it.questionId,
           canonicalId: it.canonicalId,
-          questionType: 'short_answer',
-          textAnswer: it.textAnswer ?? '',
+          questionType: it.questionType ?? null,
+          selected: it.selected,
+          correctOptionIds: it.correctOptionIds,
+          acceptedAnswerSets: it.acceptedAnswerSets ?? null,
+          outcome: it.outcome,
+          earnedScore: it.earnedScore,
           maxScore: it.maxScore,
           note: it.note,
           noteUpdatedAt: it.noteUpdatedAt,
           flagged: Boolean(it.flagged),
         }
-      }
-      return {
-        questionId: it.questionId,
-        canonicalId: it.canonicalId,
-        questionType: it.questionType ?? null,
-        selected: it.selected,
-        correctOptionIds: it.correctOptionIds,
-        acceptedAnswerSets: it.acceptedAnswerSets ?? null,
-        outcome: it.outcome,
-        earnedScore: it.earnedScore,
-        maxScore: it.maxScore,
-        note: it.note,
-        noteUpdatedAt: it.noteUpdatedAt,
-        flagged: Boolean(it.flagged),
-      }
-    }),
+      }),
   })
   settledRunImmutableKeyCache.set(run, key)
   return key

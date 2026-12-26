@@ -55,6 +55,7 @@ export interface CheckSwUpdateOptions {
 
 const DEFAULT_APPLY_UPDATE_TIMEOUT_MS = 2500
 const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60_000
+const ROUTE_CHANGE_EVENT = 'learnloop:routechange'
 
 let currentStatus: SwStatus = { state: 'idle' }
 let inFlightPromise: Promise<SwStatus> | null = null
@@ -82,6 +83,7 @@ function defaultShouldDeferReload(): boolean {
 function clearDeferredReload(): void {
   if (deferredReloadHandler && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
     window.removeEventListener('hashchange', deferredReloadHandler)
+    window.removeEventListener(ROUTE_CHANGE_EVENT, deferredReloadHandler)
   }
   deferredReloadHandler = null
 }
@@ -115,8 +117,8 @@ function isSameStatus(a: SwStatus, b: SwStatus): boolean {
   return true
 }
 
-function updateStatus(next: SwStatus): SwStatus {
-  if (isSameStatus(currentStatus, next)) return currentStatus
+function updateStatus(next: SwStatus, forceNotify = false): SwStatus {
+  if (!forceNotify && isSameStatus(currentStatus, next)) return currentStatus
   currentStatus = next
   for (const listener of listeners) {
     listener(next)
@@ -329,7 +331,7 @@ function bindGlobalControllerChange(
     }
     if (applyUpdateInProgress || globalReloadTriggered) return
     if (boundShouldDeferReload()) {
-      updateStatus({ state: 'update_available' })
+      updateStatus({ state: 'update_available' }, true)
       if (!deferredReloadHandler && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         deferredReloadHandler = () => {
           if (applyUpdateInProgress || globalReloadTriggered || boundShouldDeferReload()) return
@@ -338,6 +340,7 @@ function bindGlobalControllerChange(
           boundOnReload()
         }
         window.addEventListener('hashchange', deferredReloadHandler)
+        window.addEventListener(ROUTE_CHANGE_EVENT, deferredReloadHandler)
       }
       return
     }
@@ -429,7 +432,7 @@ function attachWorkerStatusListener(
       }
     } else if (state === 'installed') {
       if (container.controller) {
-        updateStatus({ state: 'update_available' })
+        updateStatus({ state: 'update_available' }, true)
       } else if (!reg.active) {
         updateStatus({ state: 'preparing' })
       }
@@ -503,7 +506,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
       }
       if (reg?.waiting && container.controller) {
         attachWorkerStatusListener(reg.waiting, reg, container)
-        return updateStatus({ state: 'update_available' })
+        return updateStatus({ state: 'update_available' }, true)
       }
       const installing = reg?.installing ?? null
       if (installing) {
@@ -519,7 +522,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
       const ready = Boolean(container.controller && (await hasOfflineData()))
       if (reg.waiting && container.controller) {
         attachWorkerStatusListener(reg.waiting, reg, container)
-        return updateStatus({ state: 'update_available' })
+        return updateStatus({ state: 'update_available' }, true)
       }
       if (ready) {
         return updateStatus({

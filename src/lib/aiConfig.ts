@@ -119,6 +119,10 @@ export const AI_ALLOWED_ORIGINS: readonly string[] = Array.from(
 
 export const DEFAULT_AI_PROVIDER_ID: AiProviderId = 'deepseek'
 
+export function isKnownAiProviderId(id: unknown): id is AiProviderId {
+  return typeof id === 'string' && AI_PROVIDER_PRESETS.some((preset) => preset.id === id)
+}
+
 export function getAiProviderPreset(id: string | undefined): AiProviderPreset {
   return (
     AI_PROVIDER_PRESETS.find((preset) => preset.id === id) ??
@@ -214,7 +218,8 @@ export function isAllowedAiBaseUrl(raw: unknown): boolean {
  * retained API key can never be re-routed to another allowlisted vendor merely
  * by editing the Base URL text field.
  */
-export function isAiBaseUrlAllowedForProvider(providerId: AiProviderId, raw: unknown): boolean {
+export function isAiBaseUrlAllowedForProvider(providerId: string, raw: unknown): boolean {
+  if (!isKnownAiProviderId(providerId)) return false
   const normalized = normalizeAiBaseUrl(raw)
   if (!normalized) return false
   const preset = getAiProviderPreset(providerId)
@@ -228,6 +233,8 @@ export interface SanitizeAiConfigOptions {
 
 export function sanitizeAiConfig(raw: unknown, opts?: SanitizeAiConfigOptions): AiConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  // Unknown/removed providers must not inherit a key that belonged to another vendor.
+  if (obj.provider !== undefined && !isKnownAiProviderId(obj.provider)) return createEmptyAiConfig()
   const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
   const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
   let baseUrl =
@@ -256,6 +263,9 @@ export type AiConfigValidation = { ok: true; config: AiConfig } | { ok: false; e
 
 export function validateAiConfig(raw: unknown): AiConfigValidation {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  if (obj.provider !== undefined && !isKnownAiProviderId(obj.provider)) {
+    return { ok: false, error: '模型渠道无效，请重新选择内置渠道' }
+  }
   const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
   const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim() : ''
   const model = typeof obj.model === 'string' ? obj.model.trim() : ''
@@ -316,6 +326,7 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
 export function isAiConfigReady(config: AiConfig): boolean {
   const apiKey = config.apiKey.trim()
   return Boolean(
+    isKnownAiProviderId(config.provider) &&
     apiKey &&
     /^[\x21-\x7e]+$/.test(apiKey) &&
     config.model.trim() &&

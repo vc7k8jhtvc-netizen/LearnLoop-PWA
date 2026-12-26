@@ -81,10 +81,14 @@ export function KnowledgePointRow({
           type="button"
           className="kpSelectBtn"
           aria-pressed={isSelected}
-          title={isSelected ? '取消选择本讲' : '选择本讲，加入合并开练'}
+          title={
+            isSelected
+              ? `取消选择${kp.pageStart !== null ? '本讲' : '本考点'}`
+              : `选择${kp.pageStart !== null ? '本讲' : '本考点'}，加入合并开练`
+          }
           onClick={() => onToggleSelection(kp.id)}
         >
-          <span className="srOnly">选择本讲：</span>
+          <span className="srOnly">选择{kp.pageStart !== null ? '本讲' : '本考点'}：</span>
           <span className="kpCheck" aria-hidden="true">
             <CheckIcon size={13} strokeWidth={2.6} />
           </span>
@@ -117,7 +121,7 @@ export function KnowledgePointRow({
         )}
         {hasQuestions && (
           <button type="button" className="btn sm soft kpStartBtn" onClick={() => onStartKp(kp.id, kp.title)}>
-            <span>刷本讲</span>
+            <span>{kp.pageStart !== null ? '刷本讲' : '刷本考点'}</span>
             <ChevronRightIcon size={14} />
           </button>
         )}

@@ -22,6 +22,7 @@ import {
   TAB_INSTANCE_ID,
   broadcastProgressReset,
   broadcastProgressUpdated,
+  broadcastStorageUpdated,
   newestResetGeneration,
   readLocalResetGeneration,
 } from './storageBroadcast'
@@ -506,7 +507,7 @@ async function flushWriteQueue(): Promise<void> {
                 : idbSaved || localSaved
               : key === SYNC_CREDS_KEY || key === AI_CONFIG_KEY
                 ? isDelete
-                  ? idbSaved || idbUnavailable
+                  ? idbSaved || !hasIndexedDb()
                   : idbSaved
                 : idbSaved
 
@@ -532,6 +533,8 @@ async function flushWriteQueue(): Promise<void> {
             }
             broadcastProgressUpdated(revision)
           }
+        } else if (key === SETTINGS_KEY || key === SYNC_CREDS_KEY || key === AI_CONFIG_KEY) {
+          broadcastStorageUpdated(key, revision)
         }
         const result: SaveProgressResult =
           key === PROGRESS_KEY && !isDelete

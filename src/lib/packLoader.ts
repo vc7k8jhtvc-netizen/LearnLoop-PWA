@@ -34,7 +34,17 @@ export function validateManifest(raw: unknown): PackManifest {
   assertPackCondition(obj.schemaVersion === 1, `题库索引版本不受支持：${String(obj.schemaVersion)}`)
   assertPackCondition(Array.isArray(obj.subjects) && obj.subjects.length > 0, '题库索引缺少有效科目列表')
 
+  const seenCodes = new Set<string>()
+  const seenFiles = new Set<string>()
   for (const sub of obj.subjects) {
+    if (sub && typeof sub.code === 'string') {
+      assertPackCondition(!seenCodes.has(sub.code), `题库索引存在重复科目代码：${sub.code}`)
+      seenCodes.add(sub.code)
+    }
+    if (sub && typeof sub.file === 'string') {
+      assertPackCondition(!seenFiles.has(sub.file), `题库索引存在重复文件：${sub.file}`)
+      seenFiles.add(sub.file)
+    }
     const validLecture =
       sub?.lectureFile === undefined ||
       (typeof sub.lectureFile === 'string' &&
@@ -157,6 +167,8 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
             typeof opt.text === 'string' &&
             (opt.imagePath === undefined ||
               (typeof opt.imagePath === 'string' && isSafeDataImagePath(opt.imagePath))) &&
+            (opt.imagePath === undefined ||
+              (typeof opt.imageAltText === 'string' && opt.imageAltText.trim().length > 0)) &&
             (opt.imageAltText === undefined ||
               (typeof opt.imageAltText === 'string' && opt.imageAltText.trim().length > 0)),
         )
@@ -230,10 +242,15 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         (lectureRef.sectionTitle === undefined || typeof lectureRef.sectionTitle === 'string'))
     assertPackCondition(
       q &&
-        typeof q.id === 'number' &&
-        typeof q.canonicalId === 'number' &&
-        typeof q.questionNo === 'number' &&
+        Number.isSafeInteger(q.id) &&
+        q.id > 0 &&
+        Number.isSafeInteger(q.canonicalId) &&
+        q.canonicalId > 0 &&
+        Number.isSafeInteger(q.questionNo) &&
+        q.questionNo > 0 &&
         typeof q.year === 'string' &&
+        (q.paperKey === undefined || (typeof q.paperKey === 'string' && q.paperKey.trim().length > 0)) &&
+        (q.paperLabel === undefined || (typeof q.paperLabel === 'string' && q.paperLabel.trim().length > 0)) &&
         packYears.has(q.year) &&
         typeof q.sourceLabel === 'string' &&
         isValidQuestionType(q.type) &&

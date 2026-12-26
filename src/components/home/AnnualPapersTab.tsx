@@ -10,7 +10,7 @@ interface Props {
   yearSummaries: YearSummary[]
   eligibleQuestions: Question[]
   onStartAnnualPaper: (
-    year: string,
+    paperKey: string,
     mode?: 'all' | 'multi' | 'objective_cases' | 'subjective_cases' | 'unseen' | 'wrong',
   ) => void
 }
@@ -43,11 +43,12 @@ export function AnnualPapersTab({
   const countsByYear = useMemo(() => {
     const map = new Map<string, { multi: number; objCase: number; subjCase: number }>()
     for (const q of eligibleQuestions) {
-      const cur = map.get(q.year) ?? { multi: 0, objCase: 0, subjCase: 0 }
+      const paperKey = q.paperKey ?? q.year
+      const cur = map.get(paperKey) ?? { multi: 0, objCase: 0, subjCase: 0 }
       if (q.type === 'multiple_choice') cur.multi += 1
       else if (q.type === 'indefinite_choice') cur.objCase += 1
       else if (q.type === 'short_answer') cur.subjCase += 1
-      map.set(q.year, cur)
+      map.set(paperKey, cur)
     }
     return map
   }, [eligibleQuestions])
@@ -65,7 +66,7 @@ export function AnnualPapersTab({
               ? ys.latestSubsetRun
               : null
           const unseenCount = Math.max(0, ys.eligibleCount - ys.answeredCount)
-          const yearTypeCounts = countsByYear.get(ys.year) ?? { multi: 0, objCase: 0, subjCase: 0 }
+          const yearTypeCounts = countsByYear.get(ys.key ?? ys.year) ?? { multi: 0, objCase: 0, subjCase: 0 }
           const multiCount = yearTypeCounts.multi
           const objCaseCount = yearTypeCounts.objCase
           const subjCaseCount = yearTypeCounts.subjCase
@@ -75,16 +76,17 @@ export function AnnualPapersTab({
             subjCaseCount > 0 ||
             ys.wrongLatestCount > 0 ||
             (ys.answeredCount > 0 && unseenCount > 0)
-          const isExpanded = expandedYear === ys.year
+          const key = ys.key ?? ys.year
+          const isExpanded = expandedYear === key
 
           return (
-            <article key={ys.year} className="paperCard paperRow">
+            <article key={key} className="paperCard paperRow">
               <div className="paperRowMain">
                 <div className="paperRowInfo">
-                  <span className="paperYearPill">{ys.year}</span>
+                  <span className="paperYearPill">{ys.label ?? ys.year}</span>
                   <div className="paperRowBody">
                     <div className="paperRowHeadLine">
-                      <h3 className="paperTitle">{ys.year} 年真题卷</h3>
+                      <h3 className="paperTitle">{ys.title ?? `${ys.year} 年真题卷`}</h3>
                       {fullRun ? (
                         <span className={`scorePill ${passed ? 'pass' : 'warn'}`}>
                           {fullRun.pendingCount ? '暂计 ' : ''}
@@ -113,11 +115,7 @@ export function AnnualPapersTab({
                 </div>
 
                 <div className="paperRowActions">
-                  <button
-                    type="button"
-                    className="btn sm paperMainBtn"
-                    onClick={() => onStartAnnualPaper(ys.year, 'all')}
-                  >
+                  <button type="button" className="btn sm paperMainBtn" onClick={() => onStartAnnualPaper(key, 'all')}>
                     <PlayIcon size={13} />
                     <span>刷整卷</span>
                   </button>
@@ -126,8 +124,8 @@ export function AnnualPapersTab({
                       type="button"
                       className={`btn sm ghost paperMoreBtn${isExpanded ? ' open' : ''}`}
                       aria-expanded={isExpanded}
-                      aria-label={`${isExpanded ? '收起' : '展开'} ${ys.year} 年专项入口`}
-                      onClick={() => toggleYear(ys.year)}
+                      aria-label={`${isExpanded ? '收起' : '展开'} ${ys.paperKey ? (ys.label ?? ys.year) : `${ys.year} 年`}专项入口`}
+                      onClick={() => toggleYear(key)}
                     >
                       <span>专项</span>
                       <ChevronDownIcon size={13} />
@@ -142,7 +140,7 @@ export function AnnualPapersTab({
                     <button
                       type="button"
                       className="btn sm paperSubBtn multi"
-                      onClick={() => onStartAnnualPaper(ys.year, 'multi')}
+                      onClick={() => onStartAnnualPaper(key, 'multi')}
                     >
                       仅多选 ({multiCount})
                     </button>
@@ -151,7 +149,7 @@ export function AnnualPapersTab({
                     <button
                       type="button"
                       className="btn sm paperSubBtn multi"
-                      onClick={() => onStartAnnualPaper(ys.year, 'objective_cases')}
+                      onClick={() => onStartAnnualPaper(key, 'objective_cases')}
                     >
                       客观案例 ({objCaseCount})
                     </button>
@@ -160,7 +158,7 @@ export function AnnualPapersTab({
                     <button
                       type="button"
                       className="btn sm paperSubBtn subjective"
-                      onClick={() => onStartAnnualPaper(ys.year, 'subjective_cases')}
+                      onClick={() => onStartAnnualPaper(key, 'subjective_cases')}
                     >
                       主观案例 ({subjCaseCount})
                     </button>
@@ -169,7 +167,7 @@ export function AnnualPapersTab({
                     <button
                       type="button"
                       className="btn sm paperSubBtn wrong"
-                      onClick={() => onStartAnnualPaper(ys.year, 'wrong')}
+                      onClick={() => onStartAnnualPaper(key, 'wrong')}
                     >
                       重练错题 ({ys.wrongLatestCount})
                     </button>
@@ -178,7 +176,7 @@ export function AnnualPapersTab({
                     <button
                       type="button"
                       className="btn sm soft paperSubBtn"
-                      onClick={() => onStartAnnualPaper(ys.year, 'unseen')}
+                      onClick={() => onStartAnnualPaper(key, 'unseen')}
                     >
                       只刷未做 ({unseenCount})
                     </button>

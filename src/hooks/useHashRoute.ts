@@ -96,6 +96,11 @@ export function useHashRoute() {
         window.history.pushState(null, '', nextHash)
       }
     }
+    try {
+      window.dispatchEvent(new Event('learnloop:routechange'))
+    } catch {
+      // Ignore custom-event failures in constrained environments.
+    }
   }, [])
 
   useEffect(() => {
@@ -112,6 +117,11 @@ export function useHashRoute() {
       if (currentHash === lastHashRef.current) return
       lastHashRef.current = currentHash
       setRoute(parseHashToRoute(currentHash))
+      try {
+        window.dispatchEvent(new Event('learnloop:routechange'))
+      } catch {
+        // Ignore custom-event failures in constrained environments.
+      }
     }
     window.addEventListener('popstate', syncFromHash)
     window.addEventListener('hashchange', syncFromHash)

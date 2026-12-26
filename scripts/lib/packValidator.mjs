@@ -130,6 +130,9 @@ function validateQuestionOptions(q, subCode, publicDir) {
         throw new Error(`${subCode}: 题目 ${q.id} 选项 ${opt.id} 配图文件不存在 (${opt.imagePath})`)
       }
     }
+    if (opt.imagePath !== undefined && !hasSpecificImageAlt(opt.imageAltText)) {
+      throw new Error(`${subCode}: 题目 ${q.id} 选项 ${opt.id} 配图缺少具体替代文本`)
+    }
     if (opt.imageAltText !== undefined && !hasSpecificImageAlt(opt.imageAltText)) {
       throw new Error(`${subCode}: 题目 ${q.id} 选项 ${opt.id} 配图替代文本无效`)
     }
@@ -271,10 +274,12 @@ function validatePackQuestion(q, ctx) {
   const { subCode, publicDir, packYears, kpMap, caseMaterialIds, seenQuestionIds, seenCanonical, seenSourceKeys } = ctx
   if (
     !q ||
-    !Number.isInteger(q.id) ||
+    !Number.isSafeInteger(q.id) ||
     q.id <= 0 ||
-    !Number.isInteger(q.canonicalId) ||
+    !Number.isSafeInteger(q.canonicalId) ||
     q.canonicalId <= 0 ||
+    !Number.isSafeInteger(q.questionNo) ||
+    q.questionNo <= 0 ||
     typeof q.sourceKey !== 'string' ||
     !q.sourceKey.trim() ||
     !Number.isInteger(q.questionNo) ||
@@ -284,7 +289,11 @@ function validatePackQuestion(q, ctx) {
     !isValidQuestionType(q.type) ||
     typeof q.stem !== 'string' ||
     typeof q.explanation !== 'string' ||
-    !Array.isArray(q.kpIds)
+    !Array.isArray(q.kpIds) ||
+    new Set(q.kpIds).size !== q.kpIds.length ||
+    !q.kpIds.every((kpId) => kpMap.has(kpId)) ||
+    (q.paperKey !== undefined && (typeof q.paperKey !== 'string' || !q.paperKey.trim())) ||
+    (q.paperLabel !== undefined && (typeof q.paperLabel !== 'string' || !q.paperLabel.trim()))
   ) {
     throw new Error(`${subCode}: 题目格式错误 (id=${String(q?.id ?? 'unknown')})`)
   }

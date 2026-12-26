@@ -534,7 +534,7 @@ export function adaptiveReviewEmptyHint(review: AdaptiveReviewSelection): string
       if (review.cooldownSameBeijingDay === false) {
         return `今日温故暂无任务：待修复/到期考点仍在 24 小时冷却期内，${waitLabel}可再次巩固`
       }
-      return `今日温故暂无任务：待修复/到期考点今日已练过，冷却结束后明日再来巩固（${waitLabel}）`
+      return `今日温故暂无任务：待修复/到期考点冷却结束后可再次巩固（${waitLabel}）`
     }
     return '今日温故暂无任务：待修复/到期考点今日已练过，冷却结束后明日再来巩固'
   }

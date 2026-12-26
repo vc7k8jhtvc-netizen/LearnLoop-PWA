@@ -68,6 +68,14 @@ for (const assetPath of entryAssets) {
 }
 const dataFiles = files.filter((file) => relative(file).startsWith('data/') && /\.json$/.test(relative(file)))
 const mediaFiles = files.filter((file) => relative(file).startsWith('data/images/'))
+const appShellFiles = files.filter((file) => {
+  const rel = relative(file)
+  return (
+    rel.startsWith('assets/') ||
+    /^icons\//.test(rel) ||
+    ['index.html', 'frame-blocker.css', 'manifest.webmanifest', 'theme-init.js'].includes(rel)
+  )
+})
 
 if (entryAssets.length === 0) throw new Error('[perf] no entry JS/CSS assets were found in dist/assets')
 if (dataFiles.length === 0) throw new Error('[perf] no built JSON data packs were found in dist/data')
@@ -76,7 +84,8 @@ if (mediaFiles.length === 0) throw new Error('[perf] no built offline media asse
 const initialGzip = gzipBytes([indexPath, ...entryAssets])
 const dataRaw = bytes(dataFiles)
 const mediaRaw = bytes(mediaFiles)
-const offlineRaw = dataRaw + mediaRaw
+const offlineFiles = Array.from(new Set([...dataFiles, ...mediaFiles, ...appShellFiles]))
+const offlineRaw = bytes(offlineFiles)
 const distRaw = bytes(files)
 
 const checks = [

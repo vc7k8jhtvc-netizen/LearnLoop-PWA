@@ -8780,7 +8780,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题安全色规则源自已并入 GB 2894-2025 的《安全色》GB 2893-2008；现行统一执行《安全色和安全标志》GB 2894-2025（2026-03-01施行），请按新版核对。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911154,
@@ -8828,7 +8830,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题压力机离合器与制动器要求源自 GB 27607-2011、GB 17120-2012 等旧标准；现统一执行 GB 17120-2025《锻压机械 安全技术规范》（2026-05-01施行），请按新版复核。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911155,
@@ -8871,7 +8875,9 @@
         "sectionId": "s1",
         "sectionTitle": "核心考点、工业建筑防火防爆",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911156,
@@ -8914,7 +8920,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911157,
@@ -8957,7 +8965,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911158,
@@ -9000,7 +9010,9 @@
         "sectionId": "s1",
         "sectionTitle": "安全技术标准—电气安全技术",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911159,
@@ -9043,7 +9055,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911160,
@@ -9087,7 +9101,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911161,
@@ -9136,7 +9152,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911162,
@@ -9185,7 +9203,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题防雷接地检测口径沿用 GB/T 21431-2015 等旧版；现行《建筑物雷电防护装置检测技术规范》GB/T 21431-2023（2024-07-01施行）已调整检测项目与方法，请按新版复核。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911163,
@@ -9228,7 +9248,9 @@
         "sectionId": "s1",
         "sectionTitle": "安全技术标准—特种设备安全技术",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911164,
@@ -9271,7 +9293,9 @@
         "sectionId": "s1",
         "sectionTitle": "二、爆破片安全装置",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911165,
@@ -9314,7 +9338,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911166,
@@ -9363,7 +9389,9 @@
         "level": "verification_pending",
         "label": "叉车防越程要求更新",
         "detail": "原解析按已废止的 TSG N0001-2017 及通用起重机口径解释叉车。现行 TSG 81-2022 第2.5.8.2(5)条要求叉车起升系统设置“防越程装置”，不再单列“限位器”；B项是否仍为必设要求及本题唯一错误项应按现行规程和设备使用维护说明复核。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911167,
@@ -9406,7 +9434,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911168,
@@ -9449,7 +9479,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911169,
@@ -9492,7 +9524,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911170,
@@ -9536,7 +9570,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911171,
@@ -9580,7 +9616,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911172,
@@ -9623,7 +9661,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911173,
@@ -9679,7 +9719,9 @@
         "sectionId": "s1",
         "sectionTitle": "核心考点、安全生产费用提取★★★",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911174,
@@ -9728,7 +9770,9 @@
         "sectionId": "s1",
         "sectionTitle": "安全技术标准—机械安全技术",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911175,
@@ -9784,7 +9828,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题剪板机安全装置要求源自 GB 6077-1985；现行为 GB 17120-2025《锻压机械 安全技术规范》（2026-05-01施行），请按新版复核。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911176,
@@ -9841,7 +9887,9 @@
         "level": "verification_pending",
         "label": "高温作业分级更新",
         "detail": "原解析中“40℃室外作业属于不低于第三级高温作业”不能仅凭单一气温直接判定。GB/T 4200-2008 已废止，现行 GBZ/T 229.3-2025（2026-02-01施行）须按WBGT指数效应值、体力劳动强度和高温接触时间率综合分级。不过按《防暑降温措施管理办法》第八条，日最高气温≥40℃应停止室外露天作业、≥35℃不得安排怀孕女职工室外露天作业，B项仍不得安排。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911177,
@@ -9858,27 +9906,32 @@
         {
           "id": "A",
           "text": "禁止合闸",
-          "imagePath": "data/images/other_safety/2022_10_q25_opt_a.webp"
+          "imagePath": "data/images/other_safety/2022_10_q25_opt_a.webp",
+          "imageAltText": "禁止合闸 图示"
         },
         {
           "id": "B",
           "text": "当心机械伤人",
-          "imagePath": "data/images/other_safety/2022_10_q25_opt_b.webp"
+          "imagePath": "data/images/other_safety/2022_10_q25_opt_b.webp",
+          "imageAltText": "当心机械伤人 图示"
         },
         {
           "id": "C",
           "text": "禁止戴手套",
-          "imagePath": "data/images/other_safety/2022_10_q25_opt_c.webp"
+          "imagePath": "data/images/other_safety/2022_10_q25_opt_c.webp",
+          "imageAltText": "禁止戴手套 图示"
         },
         {
           "id": "D",
           "text": "必须戴护耳器",
-          "imagePath": "data/images/other_safety/2022_10_q25_opt_d.webp"
+          "imagePath": "data/images/other_safety/2022_10_q25_opt_d.webp",
+          "imageAltText": "必须戴护耳器 图示"
         },
         {
           "id": "E",
           "text": "必须穿防护鞋",
-          "imagePath": "data/images/other_safety/2022_10_q25_opt_e.webp"
+          "imagePath": "data/images/other_safety/2022_10_q25_opt_e.webp",
+          "imageAltText": "必须穿防护鞋 图示"
         }
       ],
       "correctOptionIds": [
@@ -9902,7 +9955,9 @@
         "level": "verification_pending",
         "label": "图示标准已更新",
         "detail": "原题配图沿用《安全标志及其使用导则》GB 2894-2008；该标准已于2026-03-01废止，现行为《安全色和安全标志》GB 2894-2025。新版修改了“禁止戴手套”“必须戴护耳器”“必须穿防护鞋”等图形，请按现行图样复核并更换配图。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911178,
@@ -9943,7 +9998,9 @@
         "sectionId": "s1",
         "sectionTitle": "六、高处作业",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911179,
@@ -9984,7 +10041,9 @@
         "sectionId": "s1",
         "sectionTitle": "二、《有限空间作业安全技术规范》",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911180,
@@ -10035,7 +10094,9 @@
         "level": "verification_pending",
         "label": "法规已更新",
         "detail": "原答案“临时雇佣无证人员”沿用已废止的2013年暂行规定口径；现行为应急管理部令第13号（2024-01-01施行），未设有限空间作业行政许可证，违法点应表述为未经培训合格、未履行作业审批等。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911181,
@@ -10081,7 +10142,9 @@
         "sectionId": "s1",
         "sectionTitle": "六、高处作业",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911182,
@@ -10127,7 +10190,9 @@
         "sectionId": "s4",
         "sectionTitle": "二、承包商安全管理责任（纠错判定类）",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911183,
@@ -10173,7 +10238,9 @@
         "sectionId": "s2",
         "sectionTitle": "核心考点、安全生产责任制及各类监管人员的职责要求",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911184,
@@ -10224,7 +10291,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题涂装车间防爆检查要求源自旧版涂装标准；现行 GB 6514-2023、GB 14444-2025、GB 14443-2025 等已更新，请按新版复核。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911185,
@@ -10270,7 +10339,9 @@
         "level": "verification_pending",
         "label": "法规已更新",
         "detail": "原题依据的《工贸行业重大生产安全事故隐患判定标准（2017版）》已于2023-05-15废止，现行为《工贸企业重大事故隐患判定标准》（应急管理部令第10号）；请按现行第七条判定。"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911186,
@@ -10316,7 +10387,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911187,
@@ -10362,7 +10435,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911188,
@@ -10407,7 +10482,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911189,
@@ -10452,7 +10529,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911190,
@@ -10499,7 +10578,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "paperKey": "2022-10",
+      "paperLabel": "2022年10月"
     },
     {
       "id": 911191,
@@ -10547,7 +10628,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题砂轮机安全色设置沿用已并入 GB 2894-2025 的《安全色》GB 2893-2008；请按《安全色和安全标志》GB 2894-2025（2026-03-01施行）复核色彩含义与设置要求。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911192,
@@ -10595,7 +10678,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题压力机离合器类型与性能要求源自旧版压力机、锻压机械标准；现统一执行 GB 17120-2025《锻压机械 安全技术规范》（2026-05-01施行），请按新版复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911193,
@@ -10649,7 +10734,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题带锯条安全要求源自 GB 12557-2010；现行为《木工机床 安全技术规范》GB 12557-2024（2025-10-01施行），请按新版复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911194,
@@ -10692,7 +10779,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911195,
@@ -10741,7 +10830,9 @@
         "level": "verification_pending",
         "label": "旧规范要求已删除",
         "detail": "原解析沿用《剩余电流动作保护装置安装和运行》GB/T 13955-2005的告警式漏电保护装置要求；现行 GB/T 13955-2017（2018-07-01施行）已删除“告警RCD”及相关内容，不再统一要求公共场所应急照明、消防电梯、消防水泵装设不切断电源的报警式漏电保护装置。部分消防电源或回路按 GB 50116-2013、GB 51309-2018 等还明确不应设置剩余电流动作保护，请结合现行专用规范复核选项。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911196,
@@ -10797,7 +10888,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "verbatim"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911197,
@@ -10841,7 +10934,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911198,
@@ -10892,7 +10987,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911199,
@@ -10935,7 +11032,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911200,
@@ -10979,7 +11078,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911201,
@@ -11023,7 +11124,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911202,
@@ -11066,7 +11169,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911203,
@@ -11109,7 +11214,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911204,
@@ -11152,7 +11259,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911205,
@@ -11195,7 +11304,9 @@
         "sectionId": "s1",
         "sectionTitle": "核心考点、工业建筑防火防爆",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911206,
@@ -11238,7 +11349,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911207,
@@ -11281,7 +11394,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911208,
@@ -11296,22 +11411,26 @@
         {
           "id": "A",
           "text": "矩形",
-          "imagePath": "data/images/other_safety/2022_11_q18_opt_a.webp"
+          "imagePath": "data/images/other_safety/2022_11_q18_opt_a.webp",
+          "imageAltText": "矩形 图示"
         },
         {
           "id": "B",
           "text": "槽形",
-          "imagePath": "data/images/other_safety/2022_11_q18_opt_b.webp"
+          "imagePath": "data/images/other_safety/2022_11_q18_opt_b.webp",
+          "imageAltText": "槽形 图示"
         },
         {
           "id": "C",
           "text": "L形",
-          "imagePath": "data/images/other_safety/2022_11_q18_opt_c.webp"
+          "imagePath": "data/images/other_safety/2022_11_q18_opt_c.webp",
+          "imageAltText": "L形 图示"
         },
         {
           "id": "D",
           "text": "H形",
-          "imagePath": "data/images/other_safety/2022_11_q18_opt_d.webp"
+          "imagePath": "data/images/other_safety/2022_11_q18_opt_d.webp",
+          "imageAltText": "H形 图示"
         }
       ],
       "correctOptionIds": [
@@ -11329,7 +11448,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911209,
@@ -11372,7 +11493,9 @@
         "sectionId": "s1",
         "sectionTitle": "安全技术标准—危险化学品基础知识",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911210,
@@ -11433,7 +11556,9 @@
         "level": "verification_pending",
         "label": "法规已更新",
         "detail": "原题引用的《危险货物分类和品名编号》GB 6944-2012 已被 GB 6944-2025 替代（2025-10-01施行）；《危险货物运输包装类别划分方法》GB/T 15098-2008 仍现行，请按新分类复核结论。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911211,
@@ -11482,7 +11607,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911212,
@@ -11542,7 +11669,9 @@
         "level": "verification_pending",
         "label": "法规已更新",
         "detail": "原依据《高温作业分级》GB/T 4200-2008 已于2017-12-15废止；现行分级依据为《职业病危害作业分级标准 第3部分：高温作业》GBZ/T 229.3-2025（2026-02-01施行），原答案须按新方法复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911213,
@@ -11593,7 +11722,9 @@
         "sectionId": "s5",
         "sectionTitle": "四、提示标志",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911214,
@@ -11649,7 +11780,9 @@
         "level": "verification_pending",
         "label": "法规已更新",
         "detail": "原解析引用的《施工现场临时用电安全技术规范》JGJ 46-2005 与《焊接与切割安全》GB 9448 旧版均已废止；现行为 JGJ/T 46-2024（2025-01-01施行）和 GB 9448-2025（2026-08-01施行），请按现行条款复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911215,
@@ -11704,7 +11837,9 @@
         "level": "verification_pending",
         "label": "法规已更新",
         "detail": "原依据《个体防护装备选用规范》GB/T 11651-2008 已于2022-01-01废止，现行为《个体防护装备配备规范 第1部分：总则》GB 39800.1-2020，请按现行配备要求复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911216,
@@ -11749,7 +11884,9 @@
         "sectionId": "s1",
         "sectionTitle": "安全技术标准—机械安全技术",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911217,
@@ -11794,7 +11931,9 @@
         "sectionId": "s4",
         "sectionTitle": "二、应急救援中的注意事项",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911218,
@@ -11834,7 +11973,9 @@
         "sectionId": "s1",
         "sectionTitle": "安全技术标准—机械安全技术",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911219,
@@ -11882,7 +12023,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911220,
@@ -11932,7 +12075,9 @@
         "level": "verification_pending",
         "label": "规章程序已修订",
         "detail": "原答案沿用2011年原版《建设项目安全设施“三同时”监督管理办法》程序。该办法已由原国家安监总局令第77号自2015-05-01修改：不再要求编制“安全条件论证报告”；安全设施竣工验收改为建设单位自行组织并形成书面报告备查，监管部门按抽查或有关安全许可审查实施监督，不再表述为向安监部门申请竣工验收；主管部门应改为应急管理部门。请按修正后文本复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911221,
@@ -11973,7 +12118,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911222,
@@ -12024,7 +12171,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题调漆安全注意事项源自 GB 6514-2008、GB 14444-2006 等旧标准；现行为 GB 6514-2023 与 GB 14444-2025，请按新版复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911223,
@@ -12070,7 +12219,9 @@
         "level": "verification_pending",
         "label": "标准已更新",
         "detail": "原题表面处理安全检查表源自 GB 7692-2012、GB 6514-2008；现行为 GB 6514-2023（2024-10-01施行，已并入前处理工艺要求），请按新版复核。"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911224,
@@ -12116,7 +12267,9 @@
         "sectionId": "s4",
         "sectionTitle": "二、承包商安全管理责任（纠错判定类）",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911225,
@@ -12157,7 +12310,9 @@
         "sectionId": "s1",
         "sectionTitle": "安全技术标准—特种设备安全技术",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911226,
@@ -12197,7 +12352,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911227,
@@ -12242,7 +12399,9 @@
         "sectionId": "s1",
         "sectionTitle": "本讲要点",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911228,
@@ -12287,7 +12446,9 @@
         "sectionId": "s2",
         "sectionTitle": "一、对安全生产教育培训的基本要求",
         "matchType": "topic"
-      }
+      },
+      "paperKey": "2022-11",
+      "paperLabel": "2022年11月"
     },
     {
       "id": 911229,

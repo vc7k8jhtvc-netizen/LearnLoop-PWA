@@ -186,6 +186,7 @@ export function PracticeView({
 
   const reportTitleRef = useRef<HTMLHeadingElement | null>(null)
   const readingPaneRef = useRef<HTMLDivElement | null>(null)
+  const questionFocusWithinRef = useRef(false)
   const summaryTriggerRef = useRef<HTMLElement | null>(null)
   const timerRef = useRef<PracticeTimerHandle | null>(null)
 
@@ -390,18 +391,32 @@ export function PracticeView({
     cancelAutoAdvance()
     const currentCaseId = activeCaseMaterial?.id
     const sameMobileCase = !isDesktop && Boolean(currentCaseId) && prevCaseIdRef.current === currentCaseId
+    const restoreQuestionFocus = questionFocusWithinRef.current
     prevCaseIdRef.current = currentCaseId
     const frame = requestAnimationFrame(() => {
+      const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard') ?? null
       if ((isSettled && !isDesktop && settledOverviewCollapsed) || (!isSettled && sameMobileCase)) {
-        const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard') ?? null
         scrollPracticeQuestionIntoView(readingPaneRef.current, questionEl)
-        if (isSettled) questionEl?.focus({ preventScroll: true })
+        if (isSettled || restoreQuestionFocus) questionEl?.focus({ preventScroll: true })
         return
       }
       scrollPracticePaneToTop(readingPaneRef.current)
+      if (restoreQuestionFocus) questionEl?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
   }, [currentQuestion?.id, activeCaseMaterial?.id, cancelAutoAdvance, isDesktop, isSettled, settledOverviewCollapsed])
+
+  const prevRevealedRef = useRef(isRevealed)
+  useEffect(() => {
+    const changed = prevRevealedRef.current !== isRevealed
+    prevRevealedRef.current = isRevealed
+    if (!changed || !questionFocusWithinRef.current) return
+    const frame = requestAnimationFrame(() => {
+      const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard')
+      questionEl?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [isRevealed])
 
   const hasCurrentQuestion = Boolean(currentQuestion)
   const handleNoteChange = useCallback(
@@ -756,6 +771,9 @@ export function PracticeView({
             onRetestWrongFromRun={onRetestWrongFromRun}
             setCaseLightboxOpen={setCaseLightboxOpen}
             setCaseDrawerOpen={setCaseDrawerOpen}
+            onQuestionFocusWithinChange={(inside) => {
+              questionFocusWithinRef.current = inside
+            }}
           />
 
           <PracticeOverlays

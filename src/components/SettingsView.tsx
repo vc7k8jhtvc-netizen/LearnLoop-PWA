@@ -28,6 +28,7 @@ const SETTINGS_SECTIONS = [
 
 interface Props {
   initialSection?: SettingsSectionId
+  onSectionChange?: (section: SettingsSectionId) => void
   returnToPracticeLabel?: string
   onReturnToPractice?: () => void
   settings: LocalSettings
@@ -58,6 +59,7 @@ interface Props {
 
 export function SettingsView({
   initialSection,
+  onSectionChange,
   returnToPracticeLabel,
   onReturnToPractice,
   settings,
@@ -205,6 +207,8 @@ export function SettingsView({
               aria-controls={id}
               onClick={() => {
                 setActiveSectionId(id)
+                const sectionId = id.replace(/^settings-/, '') as SettingsSectionId
+                onSectionChange?.(sectionId)
                 const section = document.getElementById(id)
                 section?.focus({ preventScroll: true })
                 section?.scrollIntoView({ block: 'start' })

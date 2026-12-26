@@ -166,7 +166,9 @@ export function buildSettledRunFromActive(
       : active.elapsedMs
 
   const subtitle =
-    missingQuestionIds.length > 0 ? normalizeSubtitleQuestionCount(active.subtitle, items.length) : active.subtitle
+    missingQuestionIds.length > 0 || items.length !== active.questionIds.length
+      ? normalizeSubtitleQuestionCount(active.subtitle, items.length)
+      : active.subtitle
 
   return {
     missingQuestionIds,

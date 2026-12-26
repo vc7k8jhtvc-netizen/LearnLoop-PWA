@@ -187,12 +187,12 @@ export function useHomeDashboard({
   )
 
   function startAnnualPaper(
-    year: string,
+    paperKey: string,
     mode: 'all' | 'multi' | 'objective_cases' | 'subjective_cases' | 'unseen' | 'wrong' = 'all',
   ) {
     if (!pack) return
     const qs = eligibleQuestions.filter((q) => {
-      if (q.year !== year) return false
+      if ((q.paperKey ?? q.year) !== paperKey) return false
       if (mode === 'multi') return q.type === 'multiple_choice'
       if (mode === 'objective_cases') return q.type === 'indefinite_choice'
       if (mode === 'subjective_cases') return q.type === 'short_answer'
@@ -210,19 +210,21 @@ export function useHomeDashboard({
       onNotify('该范围暂无可练习题目', 'error')
       return
     }
+    const displayLabel = qs.find((q) => q.paperLabel?.trim())?.paperLabel?.trim() || paperKey
+    const titlePrefix = displayLabel.endsWith('年') || /月$/.test(displayLabel) ? displayLabel : `${displayLabel}年`
     const titleMap = {
-      all: `${year}年真题整卷`,
-      multi: `${year}年真题 · 多选题`,
-      objective_cases: `${year}年真题 · 客观案例`,
-      subjective_cases: `${year}年真题 · 主观案例`,
-      unseen: `${year}年真题 · 未做题`,
-      wrong: `${year}年真题 · 错题`,
+      all: `${titlePrefix}真题整卷`,
+      multi: `${titlePrefix}真题 · 多选题`,
+      objective_cases: `${titlePrefix}真题 · 客观案例`,
+      subjective_cases: `${titlePrefix}真题 · 主观案例`,
+      unseen: `${titlePrefix}真题 · 未做题`,
+      wrong: `${titlePrefix}真题 · 错题`,
     }
     onStartRun({
       title: titleMap[mode],
       subtitle: `${pack.subject.shortName} · 共 ${qs.length} 题`,
       scopeKind: mode === 'wrong' ? 'wrong' : 'annual',
-      paperYear: year,
+      paperYear: paperKey,
       isFullPaper: mode === 'all',
       questionIds: qs.map((q) => q.id),
     })

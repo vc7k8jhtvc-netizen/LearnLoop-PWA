@@ -70,6 +70,9 @@ export interface Question {
   canonicalId: number
   sourceKey: string
   year: string
+  /** Distinguishes multiple sittings in the same calendar year (e.g. 2022-10 / 2022-11). */
+  paperKey?: string
+  paperLabel?: string
   questionNo: number
   sourceLabel: string
   type: QuestionType

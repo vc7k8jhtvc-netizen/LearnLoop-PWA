@@ -412,7 +412,7 @@ export function KnowledgePointsTab({
           {chapterGroups.length > 1 && (
             <div className="kpChapterToolbar">
               <span className="kpChapterToolbarMeta">
-                共 {chapterGroups.length} 章 · {filteredKps.length} 讲
+                共 {chapterGroups.length} 章 · {filteredKps.length} 个考点
               </span>
               <button type="button" className="btn sm ghost" onClick={toggleAllChapters}>
                 {allChaptersOpen ? '收起全部' : '展开全部'}
@@ -435,14 +435,14 @@ export function KnowledgePointsTab({
           {visibleFilteredKps.map(renderKpRow)}
           {visibleFilteredKps.length < filteredKps.length && (
             <div className="kpLoadMoreRow">
-              <span>剩余 {filteredKps.length - visibleFilteredKps.length} 讲</span>
+              <span>剩余 {filteredKps.length - visibleFilteredKps.length} 个考点</span>
               <div className="kpLoadMoreActions">
                 <button
                   type="button"
                   className="btn sm soft kpLoadMoreBtn"
                   onClick={() => setFilteredVisibleCount((count) => count + 20)}
                 >
-                  再显示 20 讲
+                  再显示 20 个考点
                 </button>
                 <button
                   type="button"
@@ -460,7 +460,7 @@ export function KnowledgePointsTab({
       {selectedKpIds.length > 0 && (
         <div className="stickySelectionBar">
           <div className="stickySelectionInfo">
-            已选 <b>{selectedKpIds.length}</b> 讲 · 共 <b>{selectedKpQuestions.length}</b> 题
+            已选 <b>{selectedKpIds.length}</b> 个考点 · 共 <b>{selectedKpQuestions.length}</b> 题
           </div>
           <div className="stickySelectionActions">
             <button type="button" className="btn sm ghost" onClick={() => setSelectedKpIds([])}>

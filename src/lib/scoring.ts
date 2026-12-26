@@ -141,8 +141,19 @@ export function normalizeAcceptedAnswerSets(
 }
 
 function getCandidateAnswerSets(type: QuestionType, correct: readonly string[], alternates: unknown): string[][] {
-  const accepted = normalizeAcceptedAnswerSets(type, alternates)
-  return accepted.length ? accepted : [normalizeOptionIds(correct)]
+  const primary = normalizeOptionIds(correct)
+  const candidates = [
+    ...(primary.length > 0 && isAnswerSetSizeValid(type, primary.length) ? [primary] : []),
+    ...normalizeAcceptedAnswerSets(type, alternates),
+  ]
+  const seen = new Set<string>()
+  const unique = candidates.filter((set) => {
+    const key = set.join('|')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return unique.length > 0 ? unique : [primary]
 }
 
 export function selectAnswerSetForReview(

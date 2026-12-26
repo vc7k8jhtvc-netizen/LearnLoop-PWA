@@ -45,6 +45,38 @@ export function broadcastProgressReset(generation: string | undefined): void {
   postProgressChannelMessage({ type: 'progress-reset', generation })
 }
 
+export type StorageSyncKey = 'settings-v1' | 'sync-creds-v1' | 'ai-config-v1'
+
+export function broadcastStorageUpdated(key: StorageSyncKey, revision: number): void {
+  postProgressChannelMessage({ type: 'storage-updated', key, revision })
+}
+
+export function subscribeStorageUpdates(
+  keys: readonly StorageSyncKey[],
+  onUpdate: (key: StorageSyncKey) => void,
+): () => void {
+  if (typeof BroadcastChannel === 'undefined' || keys.length === 0) return () => {}
+  let channel: BroadcastChannel | null = null
+  try {
+    channel = new BroadcastChannel(PROGRESS_CHANNEL_NAME)
+    const allowed = new Set<string>(keys)
+    channel.onmessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; key?: string; senderId?: string } | null
+      if (!msg || msg.type !== 'storage-updated' || msg.senderId === TAB_INSTANCE_ID || !msg.key) return
+      if (allowed.has(msg.key)) onUpdate(msg.key as StorageSyncKey)
+    }
+  } catch {
+    return () => {}
+  }
+  return () => {
+    try {
+      channel?.close()
+    } catch {
+      // Ignore close failure
+    }
+  }
+}
+
 export function closeBroadcastChannelForTests(): void {
   if (sharedBroadcastChannel) {
     try {

@@ -7,6 +7,59 @@ import { restoredDraftId } from '../merge/abandonRun'
  * Protects local note/star mutations made after a cloud-clear request from a
  * clock-skewed remote tombstone that was created with a later timestamp.
  */
+/**
+ * Preserves local runs/drafts that a remote tombstone would otherwise swallow.
+ * Settled runs get a restoration marker newer than the tombstone; active drafts are
+ * moved to a fresh local identity so their edits can still upload on the next merge.
+ */
+export function preserveNewerLocalRunsAgainstTombstones(
+  local: SyncableProgress,
+  remote: Pick<SyncableProgress, 'deletedRunIds' | 'settledRuns' | 'activeRuns'>,
+): SyncableProgress {
+  let changed = false
+  const restoredRunIds = { ...local.restoredRunIds }
+  const activeRuns = { ...local.activeRuns }
+  const remoteDeleted = remote.deletedRunIds ?? {}
+
+  for (const [id, deletedAt] of Object.entries(remoteDeleted)) {
+    if (typeof deletedAt !== 'number' || !Number.isFinite(deletedAt) || deletedAt <= 0) continue
+    const settled = getOwn(local.settledRuns, id)
+    const restoredAt = getOwn(local.restoredRunIds, id) ?? 0
+    if (settled && Math.max(settled.updatedAt, restoredAt) > deletedAt) {
+      if ((getOwn(restoredRunIds, id) ?? 0) <= deletedAt) {
+        restoredRunIds[id] = deletedAt + 1
+        changed = true
+      }
+    }
+    const draft = getOwn(activeRuns, id)
+    if (!draft) continue
+    const draftVersion = Math.max(draft.updatedAt ?? 0, draft.backupRestoreAt ?? 0)
+    if (draftVersion <= deletedAt) continue
+    let freshId = restoredDraftId(id, deletedAt)
+    let suffix = 1
+    while (
+      getOwn(activeRuns, freshId) !== undefined ||
+      getOwn(local.settledRuns, freshId) !== undefined ||
+      getOwn(remote.settledRuns, freshId) !== undefined ||
+      getOwn(local.deletedRunIds, freshId) !== undefined ||
+      getOwn(remote.deletedRunIds, freshId) !== undefined
+    ) {
+      suffix += 1
+      freshId = `${restoredDraftId(id, deletedAt)}-${suffix}`
+    }
+    activeRuns[freshId] = { ...draft, id: freshId }
+    delete activeRuns[id]
+    changed = true
+  }
+
+  if (!changed) return local
+  return {
+    ...local,
+    activeRuns,
+    ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : {}),
+  }
+}
+
 export function promotePostClearLocalRecords(
   local: SyncableProgress,
   remote: SyncableProgress,

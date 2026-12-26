@@ -48,6 +48,7 @@ interface PracticeWorkspaceProps {
   onRetestWrongFromRun: (run: SettledRun) => void
   setCaseLightboxOpen: (open: boolean) => void
   setCaseDrawerOpen: (open: boolean) => void
+  onQuestionFocusWithinChange?: (inside: boolean) => void
 }
 
 /** Persistent reading workbench: case pane, question, explanation, notes and side panels. */
@@ -71,6 +72,7 @@ export function PracticeWorkspace({
   onRetestWrongFromRun,
   setCaseLightboxOpen,
   setCaseDrawerOpen,
+  onQuestionFocusWithinChange,
 }: PracticeWorkspaceProps) {
   const {
     run,
@@ -122,7 +124,15 @@ export function PracticeWorkspace({
           </Suspense>
         )}
 
-        <main ref={readingPaneRef} className="readingPane">
+        <main
+          ref={readingPaneRef}
+          className="readingPane"
+          onFocusCapture={() => onQuestionFocusWithinChange?.(true)}
+          onBlurCapture={(event) => {
+            const next = event.relatedTarget as Node | null
+            if (next && !event.currentTarget.contains(next)) onQuestionFocusWithinChange?.(false)
+          }}
+        >
           {settledRun && (
             <SettledOverviewCard
               titleRef={reportTitleRef}

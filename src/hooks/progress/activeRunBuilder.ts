@@ -57,10 +57,11 @@ export function buildActiveRun({
       }
       return { notice: { message: '暂无可练习题目', tone: 'info' } }
     }
-    if (isolatedIds.length > 0 || missingIds.length > 0) {
+    const countChanged = eligibleIds.length !== options.questionIds.length
+    if (isolatedIds.length > 0 || missingIds.length > 0 || countChanged) {
       rawQuestionIds = eligibleIds
       subtitle = normalizeSubtitleQuestionCount(options.subtitle, eligibleIds.length)
-      if (!options.suppressValidationNotice) {
+      if (!options.suppressValidationNotice && (isolatedIds.length > 0 || missingIds.length > 0)) {
         notice = {
           message: formatSkippedQuestionsNotice(isolatedIds.length, missingIds.length, eligibleIds.length, '本次实练'),
           tone: 'info',

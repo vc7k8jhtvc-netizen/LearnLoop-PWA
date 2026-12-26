@@ -616,7 +616,7 @@ describe('knowledge-point adaptive scheduling', () => {
     const wrong = { ...createEmptyProgress(), settledRuns: { r1: run('r1', BASE, [item(1, false)]) } }
     const cooling = selectAdaptiveReviewQuestions(p, wrong, questions, { nowMs: BASE + 60_000 })
     expect(cooling.questions).toHaveLength(0)
-    expect(adaptiveReviewEmptyHint(cooling)).toContain('冷却结束后明日再来巩固')
+    expect(adaptiveReviewEmptyHint(cooling)).toContain('冷却结束后可再次巩固')
 
     // Practiced at 23:00 Beijing time, checked next morning at 09:00 Beijing time (still inside 24h cooldown)
     const lateNight = Date.UTC(2026, 2, 1, 15, 0, 0) // 2026-03-01 23:00 UTC+8

@@ -13,6 +13,10 @@ function getBeijingDateString(nowMs = Date.now()) {
   return `${y}-${m}-${day}`
 }
 
+function hasUtf8Bom(bytes) {
+  return bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+}
+
 function normalizeCrLfBytes(bytes, label) {
   let text
   try {
@@ -192,6 +196,9 @@ export function runSyncManifest(options = {}) {
 
   const rawManifestBytes = fs.readFileSync(manifestPath)
   const manifestHasCr = rawManifestBytes.includes(0x0d)
+  if (!write && hasUtf8Bom(rawManifestBytes)) {
+    throw new Error('manifest.json 包含 UTF-8 BOM，请使用 --write 移除 BOM 与 CRLF')
+  }
   if (!write && manifestHasCr) {
     throw new Error('manifest.json 包含 CR/CRLF 行尾，请使用 --write 归一化为 LF')
   }
@@ -257,6 +264,9 @@ export function runSyncManifest(options = {}) {
 
     const rawPackBytes = fs.readFileSync(packPath)
     const packHasCr = rawPackBytes.includes(0x0d)
+    if (!write && hasUtf8Bom(rawPackBytes)) {
+      throw new Error(`${sub.file} 包含 UTF-8 BOM，请使用 --write 移除 BOM 与 CRLF`)
+    }
     if (!write && packHasCr) {
       throw new Error(`${sub.file} 包含 CR/CRLF 行尾，请使用 --write 归一化为 LF`)
     }
@@ -288,6 +298,9 @@ export function runSyncManifest(options = {}) {
       }
       const rawLectureBytes = fs.readFileSync(lecturePath)
       const lectureHasCr = rawLectureBytes.includes(0x0d)
+      if (!write && hasUtf8Bom(rawLectureBytes)) {
+        throw new Error(`${sub.lectureFile} 包含 UTF-8 BOM，请使用 --write 移除 BOM 与 CRLF`)
+      }
       if (!write && lectureHasCr) {
         throw new Error(`${sub.lectureFile} 包含 CR/CRLF 行尾，请使用 --write 归一化为 LF`)
       }

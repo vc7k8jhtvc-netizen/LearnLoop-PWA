@@ -6,6 +6,7 @@ import {
   clearGitHubSyncCache,
   getSyncRetryAfterMs,
   isRetryableSyncError,
+  preserveNewerLocalRunsAgainstTombstones,
   promotePostClearLocalRecords,
   rotateSyncPassphrase,
   syncWithGitHub,
@@ -313,7 +314,8 @@ export class CloudSyncController {
                 beforeRequest,
               )
             : currentProgress
-        const mergedLatest = mergeProgress(latestLocal, result.progress)
+        const preservedLatest = preserveNewerLocalRunsAgainstTombstones(latestLocal, result.progress)
+        const mergedLatest = mergeProgress(preservedLatest, result.progress)
         this.deps.setProgress(mergedLatest)
 
         // Isolate local storage write failures from cloud sync failures so local I/O errors

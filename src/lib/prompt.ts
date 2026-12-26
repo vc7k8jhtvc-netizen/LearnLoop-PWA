@@ -180,6 +180,7 @@ function formatKpLine(kp: KnowledgePoint, lectureRef?: Question['lectureRef']): 
 const AI_QUESTION_FIELD_LIMITS = {
   stem: 4_000,
   option: 600,
+  imageAlt: 320,
   rubric: 800,
   referenceAnswer: 5_000,
   explanation: 6_000,
@@ -200,7 +201,24 @@ function clipQuestionForAi(question: Question): Question {
     options: question.options.map((option) => ({
       ...option,
       text: clipAiText(option.text, AI_QUESTION_FIELD_LIMITS.option),
+      ...(option.imageAltText !== undefined
+        ? { imageAltText: clipAiText(option.imageAltText, AI_QUESTION_FIELD_LIMITS.imageAlt) }
+        : {}),
     })),
+    ...(question.imageAltTexts
+      ? {
+          imageAltTexts: question.imageAltTexts
+            .slice(0, 8)
+            .map((text) => clipAiText(text, AI_QUESTION_FIELD_LIMITS.imageAlt)),
+        }
+      : {}),
+    ...(question.explanationImageAltTexts
+      ? {
+          explanationImageAltTexts: question.explanationImageAltTexts
+            .slice(0, 8)
+            .map((text) => clipAiText(text, AI_QUESTION_FIELD_LIMITS.imageAlt)),
+        }
+      : {}),
     ...(question.referenceAnswer !== undefined
       ? { referenceAnswer: clipAiText(question.referenceAnswer, AI_QUESTION_FIELD_LIMITS.referenceAnswer) }
       : {}),
@@ -238,18 +256,76 @@ export function clipCaseMaterialForAi(material: CaseMaterial): CaseMaterial {
  * Applies per-field safety caps, then proportionally shares a per-question user-content budget
  * between the submitted answer, notes, review notes, and mistake annotation.
  */
+function getReviewEntryDesiredLengths(entry: ReviewEntry): number[] {
+  const rawAnswer = entry.textAnswer ?? ''
+  const rawNote = entry.note
+  const rawReviewNote = entry.reviewNote ?? ''
+  const rawMistakeNote = entry.mistakeAnnotation?.note ?? ''
+  return [
+    clipAiText(rawAnswer, AI_USER_FIELD_LIMITS.answer).length,
+    clipAiText(rawNote, AI_USER_FIELD_LIMITS.note).length,
+    clipAiText(rawReviewNote, AI_USER_FIELD_LIMITS.reviewNote).length,
+    clipAiText(rawMistakeNote, AI_USER_FIELD_LIMITS.mistakeNote).length,
+  ]
+}
+
+/**
+ * Shares one global user-content budget across all entries instead of assigning each
+ * entry an equal slice. Unused budget from short entries is reassigned to long ones.
+ */
+function fitReviewEntriesForAi(
+  entries: ReviewEntry[],
+  availableUserChars: number,
+  prioritizeAnswer: boolean,
+): ReviewEntry[] {
+  const desired = entries.map(getReviewEntryDesiredLengths)
+  const totalBudget = Math.max(0, Math.floor(availableUserChars))
+  const floors = entries.map((_, index) => (prioritizeAnswer ? desired[index][0] : 0))
+  let remaining = Math.max(0, totalBudget - floors.reduce((sum, value) => sum + value, 0))
+  const extraDesired = desired.map((values) =>
+    prioritizeAnswer ? values[1] + values[2] + values[3] : values[0] + values[1] + values[2] + values[3],
+  )
+  const extraAllocated = entries.map(() => 0)
+  let open = entries.map((_, index) => index).filter((index) => extraDesired[index] > 0)
+  while (remaining > 0 && open.length > 0) {
+    const share = Math.floor(remaining / open.length)
+    if (share <= 0) {
+      for (const index of open) {
+        if (remaining <= 0) break
+        const room = extraDesired[index] - extraAllocated[index]
+        if (room > 0) {
+          extraAllocated[index] += 1
+          remaining -= 1
+        }
+      }
+      break
+    }
+    let used = 0
+    for (const index of open) {
+      const add = Math.min(share, extraDesired[index] - extraAllocated[index])
+      extraAllocated[index] += add
+      remaining -= add
+      used += add
+    }
+    if (used === 0) break
+    open = open.filter((index) => extraAllocated[index] < extraDesired[index])
+  }
+  return entries.map((entry, index) =>
+    fitReviewEntryForAi(
+      entry,
+      prioritizeAnswer ? floors[index] + extraAllocated[index] : extraAllocated[index],
+      prioritizeAnswer,
+    ),
+  )
+}
+
 export function fitReviewEntryForAi(entry: ReviewEntry, userBudget: number, prioritizeAnswer = false): ReviewEntry {
   const question = clipQuestionForAi(entry.question)
   const rawAnswer = entry.textAnswer ?? ''
   const rawNote = entry.note
   const rawReviewNote = entry.reviewNote ?? ''
   const rawMistakeNote = entry.mistakeAnnotation?.note ?? ''
-  const desired = [
-    clipAiText(rawAnswer, AI_USER_FIELD_LIMITS.answer).length,
-    clipAiText(rawNote, AI_USER_FIELD_LIMITS.note).length,
-    clipAiText(rawReviewNote, AI_USER_FIELD_LIMITS.reviewNote).length,
-    clipAiText(rawMistakeNote, AI_USER_FIELD_LIMITS.mistakeNote).length,
-  ]
+  const desired = getReviewEntryDesiredLengths(entry)
   const desiredTotal = desired.reduce((sum, value) => sum + value, 0)
   const budget = Math.max(0, Math.floor(userBudget))
   let limits: number[]
@@ -285,6 +361,21 @@ export function fitReviewEntryForAi(entry: ReviewEntry, userBudget: number, prio
     }
   }
   return fitted
+}
+
+function formatImageAltNote(
+  paths: readonly string[] | undefined,
+  alts: readonly string[] | undefined,
+  label: string,
+): string {
+  if (!paths || paths.length === 0) return ''
+  return paths
+    .slice(0, 8)
+    .map((_, index) => {
+      const alt = alts?.[index]?.trim()
+      return `${label}${paths.length > 1 ? index + 1 : ''}：${alt || '（未提供图示说明）'}`
+    })
+    .join('；')
 }
 
 export function formatSingleQuestionBlock(
@@ -323,6 +414,10 @@ export function formatSingleQuestionBlock(
       '',
       `**设问**：${question.stem}`,
       '',
+      ...(() => {
+        const stemImageNote = formatImageAltNote(question.imagePaths, question.imageAltTexts, '题干图示')
+        return stemImageNote ? [`- **题干图示说明**：${stemImageNote}`, ''] : []
+      })(),
       trimmedAns
         ? `- **我的作答**：\n${trimmedAns
             .split(/\r?\n/)
@@ -364,7 +459,14 @@ export function formatSingleQuestionBlock(
       '',
       `**题干**：${question.stem}`,
       '',
-      ...question.options.map((o) => `- **${o.id}.** ${o.text}`),
+      ...(() => {
+        const stemImageNote = formatImageAltNote(question.imagePaths, question.imageAltTexts, '题干图示')
+        return stemImageNote ? [`- **题干图示说明**：${stemImageNote}`, ''] : []
+      })(),
+      ...question.options.map((o) => {
+        const optionImage = o.imagePath ? `（图示：${o.imageAltText?.trim() || '未提供图示说明'}）` : ''
+        return `- **${o.id}.** ${o.text}${optionImage}`
+      }),
       '',
       `- **我的作答**：${userAns}（${outcomeText(outcome, earnedScore, maxScore)}）`,
       answerLine,
@@ -440,10 +542,18 @@ export function formatSingleQuestionBlock(
     question.type === 'short_answer'
       ? stripDuplicateReferenceAnswer(question.referenceAnswer, question.explanation)
       : question.explanation.trim()
+  const explanationImageAltNote = formatImageAltNote(
+    question.explanationImagePaths,
+    question.explanationImageAltTexts,
+    '解析图示',
+  )
   if (cleanExplanation) {
     lines.push('', `**参考解析**：${cleanExplanation}${imageNote}`)
   } else if (imageNote) {
     lines.push('', `**参考解析**：${imageNote}`)
+  }
+  if (explanationImageAltNote) {
+    lines.push(`- **解析图示说明**：${explanationImageAltNote}`)
   }
 
   return lines.join('\n')
@@ -502,20 +612,20 @@ export function buildReviewPrompt(options: {
 
   const prioritizeAnswer = Boolean(options.gradingRunId)
   const basePrompt = render(options.entries.map((entry) => fitReviewEntryForAi(entry, 0, prioritizeAnswer)))
-  const entryCountForBudget = Math.max(1, options.entries.length)
-  const availableUserChars = Math.max(
+  let availableUserChars = Math.max(
     0,
     AI_GRADING_PROMPT_BUDGET_CHARS - basePrompt.length - options.entries.length * 120,
   )
-  let perEntryBudget = Math.floor(availableUserChars / entryCountForBudget)
-  let lastFitted = options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget, prioritizeAnswer))
+  let lastFitted = fitReviewEntriesForAi(options.entries, availableUserChars, prioritizeAnswer)
   let prompt = render(lastFitted)
 
-  // Guard against formatting overhead (labels/indentation) when several large fields are filled.
-  while (prompt.length > AI_GRADING_PROMPT_BUDGET_CHARS && perEntryBudget > 0) {
+  // Guard against formatting overhead without averaging away unused budget from short entries.
+  for (let attempt = 0; attempt < 6 && prompt.length > AI_GRADING_PROMPT_BUDGET_CHARS; attempt += 1) {
     const excess = prompt.length - AI_GRADING_PROMPT_BUDGET_CHARS
-    perEntryBudget = Math.max(0, perEntryBudget - Math.ceil(excess / entryCountForBudget) - 16)
-    lastFitted = options.entries.map((entry) => fitReviewEntryForAi(entry, perEntryBudget, prioritizeAnswer))
+    const nextAvailable = Math.max(0, availableUserChars - excess - 16)
+    if (nextAvailable === availableUserChars) break
+    availableUserChars = nextAvailable
+    lastFitted = fitReviewEntriesForAi(options.entries, availableUserChars, prioritizeAnswer)
     prompt = render(lastFitted)
   }
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -2009,7 +2010,7 @@ def polish_case_pack(pack: dict[str, Any]) -> dict[str, Any]:
 def write_json_atomic_lf(target: Path, data: dict[str, Any]) -> bytes:
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
-    tmp = target.with_name(f'.tmp-{target.name}')
+    tmp = target.with_name(f'.tmp-{target.name}-{os.getpid()}')
     tmp.write_bytes(payload)
     tmp.replace(target)
     return payload
@@ -2057,8 +2058,9 @@ def main() -> int:
             has_lecture_mapping = len(existing_pack.get('knowledgePoints', [])) > len(KNOWLEDGE_POINTS_DEF) or any(
                 isinstance(q, dict) and q.get('lectureRef') for q in existing_pack.get('questions', [])
             )
-        except Exception:
-            has_lecture_mapping = False
+        except Exception as exc:
+            print(f'[ERROR] 无法解析已有题库 {out_path_check}: {exc}。未传 --force 时拒绝继续覆写。', file=sys.stderr)
+            return 1
         if has_lecture_mapping:
             print(
                 f'[ERROR] 拒绝覆写已包含讲义考点映射与人工复核的 {out_path_check}。\n'

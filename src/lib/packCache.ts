@@ -70,8 +70,8 @@ export function registerPackCacheClearer(listener: (file?: string) => void): voi
 }
 
 export function notifyPackCacheCleared(file?: string): void {
+  cacheEpoch += 1
   if (!file) {
-    cacheEpoch += 1
     manifestDataStamp = null
     warnedNoSubtleCrypto = false
   }

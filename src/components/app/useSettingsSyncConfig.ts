@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { LocalSettings, SyncCredentials } from '../../types'
 import {
   DEFAULT_LOCAL_SETTINGS,
@@ -7,7 +7,12 @@ import {
   saveSettings,
   saveSyncCredentials,
   saveSettingsWithCredentials,
+  loadSettings,
+  loadSyncCredentials,
 } from '../../lib/storage'
+import { normalizeSyncPassphrase } from '../../lib/syncCredentials'
+import { subscribeStorageUpdates } from '../../lib/storageBroadcast'
+import { AI_CONFIG_KEY, SETTINGS_KEY, SYNC_CREDS_KEY } from '../../lib/storageSettings'
 
 interface UseSettingsSyncConfigParams {
   hydratedRef: { current: boolean }
@@ -61,6 +66,21 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
     syncCredsRef.current = next
     setSyncCredsState(next)
   }, [])
+
+  useEffect(() => {
+    return subscribeStorageUpdates([SETTINGS_KEY, SYNC_CREDS_KEY, AI_CONFIG_KEY], () => {
+      if (!hydratedRef.current) return
+      void (async () => {
+        try {
+          adoptSettings(await loadSettings())
+          adoptSyncCreds(await loadSyncCredentials())
+          onSyncConfigChangedRef.current(true)
+        } catch {
+          // Ignore cross-tab refresh failures; the next local save will retry storage reads.
+        }
+      })()
+    })
+  }, [adoptSettings, adoptSyncCreds, hydratedRef, onSyncConfigChangedRef])
 
   const persistSettingsWithSnapshot = useCallback(
     async (
@@ -128,6 +148,28 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
         const cleanCreds: SyncCredentials = {
           githubToken: nextCreds.githubToken.trim(),
           syncPassphrase: nextCreds.syncPassphrase,
+        }
+        const previousPassphrase = normalizeSyncPassphrase(prevCreds.syncPassphrase)
+        const nextPassphrase = normalizeSyncPassphrase(cleanCreds.syncPassphrase)
+        const canVerifyTarget =
+          cleanCreds.githubToken.length > 0 &&
+          cleanSettings.githubOwner.trim().length > 0 &&
+          cleanSettings.githubRepo.trim().length > 0 &&
+          cleanSettings.githubBranch.trim().length > 0 &&
+          cleanSettings.githubPath.trim().length > 0
+        if (
+          canVerifyTarget &&
+          previousPassphrase.length > 0 &&
+          nextPassphrase.length > 0 &&
+          nextPassphrase !== previousPassphrase
+        ) {
+          try {
+            const { verifySyncPassphraseForRemote } = await import('../../lib/githubSync')
+            await verifySyncPassphraseForRemote(cleanSettings, cleanCreds)
+          } catch (err) {
+            notify(err instanceof Error ? err.message : '无法验证新的同步口令', 'error')
+            return false
+          }
         }
         adoptSettings(cleanSettings)
         adoptSyncCreds(cleanCreds)

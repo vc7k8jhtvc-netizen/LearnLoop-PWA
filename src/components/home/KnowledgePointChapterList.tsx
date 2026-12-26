@@ -79,7 +79,7 @@ export function KnowledgePointChapterList({
                         {selectedCount > 0 && <span className="kpChapterSelectedBadge">已选 {selectedCount}</span>}
                       </span>
                       <span className="kpChapterStats">
-                        {group.items.length} 讲 · {questionCount} 题
+                        {group.items.length} 个考点 · {questionCount} 题
                         {questionCount > 0 ? ' · ' + unseenCount + ' 未做' : ' · 纯讲义'}
                         {wrongCount > 0 && <span className="kpChapterWrongText"> · 错题 {wrongCount}</span>}
                       </span>

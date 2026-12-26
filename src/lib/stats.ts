@@ -223,7 +223,12 @@ export function selectSmartReviewQuestions(
 }
 
 export interface YearSummary {
+  /** Unique paper key: normally the year, or e.g. 2022-10 for a split sitting. */
+  key?: string
   year: string
+  paperKey?: string
+  label?: string
+  title?: string
   totalCount: number
   eligibleCount: number
   isolatedCount: number
@@ -238,14 +243,20 @@ export interface YearSummary {
   }
 }
 
-function isFullAnnualPaperRun(run: SettledRun, year: string, eligibleYearIds: Set<number>): boolean {
+function isFullAnnualPaperRun(run: SettledRun, paperKey: string, eligibleYearIds: Set<number>, label: string): boolean {
   if (run.scopeKind !== 'annual') return false
   if (run.isFullPaper === false) return false
-  if (run.paperYear && run.paperYear !== year) return false
-  if (run.isFullPaper === true && run.paperYear === year) return true
-  if (/(多选|客观案例|主观案例|不定项|未做|错题)/.test(run.title)) return false
-  if (eligibleYearIds.size === 0 || run.questionIds.length < eligibleYearIds.size) return false
+  if (run.paperYear) {
+    if (run.paperYear !== paperKey) return false
+  } else {
+    const legacyTitleMatches = paperKey.includes('-')
+      ? run.title.includes(`${label}真题`)
+      : run.title.includes(`${paperKey}年真题`) || run.title.includes(`${paperKey}年考试`)
+    if (!legacyTitleMatches) return false
+  }
+  if (eligibleYearIds.size === 0 || run.questionIds.length !== eligibleYearIds.size) return false
   const runQidSet = new Set(run.questionIds)
+  if (runQidSet.size !== eligibleYearIds.size) return false
   for (const qid of eligibleYearIds) {
     if (!runQidSet.has(qid)) return false
   }
@@ -281,52 +292,75 @@ export function buildYearSummaries(
     else questionsByYear.set(q.year, [q])
   }
 
-  return pack.years.map((year) => {
-    const qs = questionsByYear.get(year) ?? []
-    const eligible = qs.filter((q) => !q.isolated)
-    const eligibleYearIds = new Set(eligible.map((q) => q.id))
+  const summaries: YearSummary[] = []
+  for (const year of pack.years) {
+    const yearQuestions = questionsByYear.get(year) ?? []
+    const questionsByPaper = new Map<string, Question[]>()
+    for (const q of yearQuestions) {
+      const key = q.paperKey?.trim() || year
+      const list = questionsByPaper.get(key)
+      if (list) list.push(q)
+      else questionsByPaper.set(key, [q])
+    }
 
-    let answeredCount = 0
-    let correctLatestCount = 0
-    let wrongLatestCount = 0
-    for (const q of eligible) {
-      const st = stats.get(q.canonicalId)
-      if (st && st.attemptCount > 0) {
-        answeredCount += 1
-        if (st.latestOutcome === 'correct') correctLatestCount += 1
-        else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') wrongLatestCount += 1
+    for (const [paperKey, qs] of questionsByPaper) {
+      const eligible = qs.filter((q) => !q.isolated)
+      const eligibleYearIds = new Set(eligible.map((q) => q.id))
+      const label = qs.find((q) => q.paperLabel?.trim())?.paperLabel?.trim() || year
+      const title = paperKey === year ? `${year} 年真题卷` : `${label}真题卷`
+
+      let answeredCount = 0
+      let correctLatestCount = 0
+      let wrongLatestCount = 0
+      for (const q of eligible) {
+        const st = stats.get(q.canonicalId)
+        if (st && st.attemptCount > 0) {
+          answeredCount += 1
+          if (st.latestOutcome === 'correct') correctLatestCount += 1
+          else if (st.latestOutcome === 'wrong' || st.latestOutcome === 'omission') wrongLatestCount += 1
+        }
       }
+
+      const yearRuns = settledRuns.filter((r) => {
+        if (r.paperYear) return r.paperYear === paperKey
+        if (paperKey !== year) {
+          return (
+            r.title.includes(`${label}真题`) ||
+            (r.questionIds.length > 0 && r.questionIds.every((id) => eligibleYearIds.has(id)))
+          )
+        }
+        if (r.title.includes(`${year}年真题`) || r.title.includes(`${year}年考试`)) return true
+        return r.questionIds.length > 0 && r.questionIds.every((id) => eligibleYearIds.has(id))
+      })
+      const latestFullRun = yearRuns.find((r) => isFullAnnualPaperRun(r, paperKey, eligibleYearIds, label))
+      const latestSubsetCandidate = yearRuns.find((r) => !isFullAnnualPaperRun(r, paperKey, eligibleYearIds, label))
+
+      summaries.push({
+        key: paperKey,
+        year,
+        ...(paperKey !== year ? { paperKey } : {}),
+        label,
+        title,
+        totalCount: qs.length,
+        eligibleCount: eligible.length,
+        isolatedCount: qs.length - eligible.length,
+        answeredCount,
+        correctLatestCount,
+        wrongLatestCount,
+        latestFullRun,
+        latestRun: latestFullRun,
+        ...(latestSubsetCandidate
+          ? {
+              latestSubsetRun: {
+                run: latestSubsetCandidate,
+                label: extractSubsetLabel(latestSubsetCandidate),
+              },
+            }
+          : {}),
+      })
     }
-
-    const yearRuns = settledRuns.filter((r) => {
-      if (r.paperYear) return r.paperYear === year
-      if (r.title.includes(`${year}年真题`) || r.title.includes(`${year}年考试`)) return true
-      return r.questionIds.length > 0 && r.questionIds.every((id) => eligibleYearIds.has(id))
-    })
-
-    const latestFullRun = yearRuns.find((r) => isFullAnnualPaperRun(r, year, eligibleYearIds))
-    const latestSubsetCandidate = yearRuns.find((r) => !isFullAnnualPaperRun(r, year, eligibleYearIds))
-
-    return {
-      year,
-      totalCount: qs.length,
-      eligibleCount: eligible.length,
-      isolatedCount: qs.length - eligible.length,
-      answeredCount,
-      correctLatestCount,
-      wrongLatestCount,
-      latestFullRun,
-      latestRun: latestFullRun,
-      ...(latestSubsetCandidate
-        ? {
-            latestSubsetRun: {
-              run: latestSubsetCandidate,
-              label: extractSubsetLabel(latestSubsetCandidate),
-            },
-          }
-        : {}),
-    }
-  })
+  }
+  return summaries
 }
 
 export interface KpSummary {

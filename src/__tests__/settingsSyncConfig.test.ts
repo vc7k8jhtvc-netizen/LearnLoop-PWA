@@ -4,6 +4,14 @@ const storageMocks = vi.hoisted(() => ({
   saveSettings: vi.fn<(settings: unknown) => Promise<void>>(),
   saveSyncCredentials: vi.fn<(creds: unknown) => Promise<void>>(),
   saveSettingsWithCredentials: vi.fn<(settings: unknown, creds: unknown) => Promise<void>>(),
+  loadSettings: vi.fn<() => Promise<unknown>>(),
+  loadSyncCredentials: vi.fn<() => Promise<unknown>>(),
+}))
+const broadcastMocks = vi.hoisted(() => ({
+  subscribeStorageUpdates: vi.fn(),
+}))
+const syncMocks = vi.hoisted(() => ({
+  verifySyncPassphraseForRemote: vi.fn<(settings: unknown, creds: unknown) => Promise<void>>(),
 }))
 
 vi.mock('../lib/storage', async (importOriginal) => {
@@ -13,8 +21,18 @@ vi.mock('../lib/storage', async (importOriginal) => {
     saveSettings: storageMocks.saveSettings,
     saveSyncCredentials: storageMocks.saveSyncCredentials,
     saveSettingsWithCredentials: storageMocks.saveSettingsWithCredentials,
+    loadSettings: storageMocks.loadSettings,
+    loadSyncCredentials: storageMocks.loadSyncCredentials,
   }
 })
+
+vi.mock('../lib/storageBroadcast', () => ({
+  subscribeStorageUpdates: broadcastMocks.subscribeStorageUpdates,
+}))
+
+vi.mock('../lib/githubSync', () => ({
+  verifySyncPassphraseForRemote: syncMocks.verifySyncPassphraseForRemote,
+}))
 
 import { useSettingsSyncConfig } from '../components/app/useSettingsSyncConfig'
 import { DEFAULT_LOCAL_SETTINGS, THEME_LOCAL_KEY } from '../lib/storage'
@@ -38,6 +56,10 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     storageMocks.saveSettings.mockReset().mockResolvedValue(undefined)
     storageMocks.saveSyncCredentials.mockReset().mockResolvedValue(undefined)
     storageMocks.saveSettingsWithCredentials.mockReset().mockResolvedValue(undefined)
+    storageMocks.loadSettings.mockReset().mockResolvedValue(DEFAULT_LOCAL_SETTINGS)
+    storageMocks.loadSyncCredentials.mockReset().mockResolvedValue({ githubToken: '', syncPassphrase: '' })
+    broadcastMocks.subscribeStorageUpdates.mockReset().mockReturnValue(() => {})
+    syncMocks.verifySyncPassphraseForRemote.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -152,6 +174,59 @@ describe('useSettingsSyncConfig persistence coordination', () => {
       })),
     ).resolves.toBe(true)
     expect(ctx.onSyncConfigChangedRef.current).toHaveBeenCalledWith(true)
+  })
+
+  it('refreshes settings and credentials when a sibling tab broadcasts a storage update', async () => {
+    let handler: ((key: string) => void) | undefined
+    broadcastMocks.subscribeStorageUpdates.mockImplementation((_keys: string[], callback: (key: string) => void) => {
+      handler = callback
+      return () => {}
+    })
+    const ctx = mountConfig()
+    storageMocks.loadSettings.mockResolvedValue({ ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'Repo-Sibling' })
+    storageMocks.loadSyncCredentials.mockResolvedValue({
+      githubToken: 'github_pat_sibling',
+      syncPassphrase: 'sibling-passphrase',
+    })
+    expect(handler).toBeDefined()
+    handler?.('sync-creds-v1')
+    await flushMicrotasks()
+    expect(ctx.result.current.settings.githubRepo).toBe('Repo-Sibling')
+    expect(ctx.result.current.syncCreds.githubToken).toBe('github_pat_sibling')
+    expect(ctx.onSyncConfigChangedRef.current).toHaveBeenCalledWith(true)
+  })
+
+  it('refuses a changed passphrase when the remote cannot be decrypted and accepts a verified one', async () => {
+    const ctx = mountConfig()
+    await ctx.result.current.updateSyncCreds({
+      githubToken: 'github_pat_verify',
+      syncPassphrase: 'old-passphrase',
+    })
+    const target = {
+      ...ctx.result.current.settings,
+      githubOwner: 'owner',
+      githubRepo: 'repo',
+      githubBranch: 'sync',
+      githubPath: 'progress.json',
+    }
+    syncMocks.verifySyncPassphraseForRemote.mockRejectedValueOnce(new Error('同步加密口令错误或远端密文已损坏'))
+    await expect(
+      ctx.result.current.updateSyncConfigBundle(target, {
+        githubToken: 'github_pat_verify',
+        syncPassphrase: 'wrong-passphrase',
+      }),
+    ).resolves.toBe(false)
+    expect(storageMocks.saveSettingsWithCredentials).not.toHaveBeenCalled()
+    expect(ctx.notify).toHaveBeenCalledWith(expect.stringContaining('远端'), 'error')
+
+    syncMocks.verifySyncPassphraseForRemote.mockResolvedValueOnce(undefined)
+    await expect(
+      ctx.result.current.updateSyncConfigBundle(target, {
+        githubToken: 'github_pat_verify',
+        syncPassphrase: 'new-passphrase',
+      }),
+    ).resolves.toBe(true)
+    expect(storageMocks.saveSettingsWithCredentials).toHaveBeenCalledTimes(1)
   })
 
   it('updates credentials through the same queue and restores the prior key after failure', async () => {

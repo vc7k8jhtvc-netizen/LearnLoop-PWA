@@ -24,7 +24,7 @@ import {
   isRetryableSyncError,
   parseRetryAfterMs,
 } from './githubSync/errors'
-import { promotePostClearLocalRecords } from './githubSync/postClearPromote'
+import { preserveNewerLocalRunsAgainstTombstones, promotePostClearLocalRecords } from './githubSync/postClearPromote'
 import {
   GITHUB_API_BASE,
   authHeaders,
@@ -48,6 +48,7 @@ export {
   getSyncRetryAfterMs,
   isMissingSha422Conflict,
   isRetryableSyncError,
+  preserveNewerLocalRunsAgainstTombstones,
   promotePostClearLocalRecords,
 }
 
@@ -108,7 +109,8 @@ export async function syncWithGitHub(
         merged = clearProgressRecords(mergeProgress(local, remoteState.progress), options.clearOptions, now).progress
       }
     } else {
-      merged = mergeProgress(local, remoteState.progress)
+      const preservedLocal = preserveNewerLocalRunsAgainstTombstones(local, remoteState.progress)
+      merged = mergeProgress(preservedLocal, remoteState.progress)
     }
 
     if (options?.clearOptions && operationId && !alreadyApplied) {
@@ -308,6 +310,36 @@ export async function rotateSyncPassphrase(
   }
 
   throw lastError ?? new GitHubSyncError('同步口令轮换失败', { retryable: true })
+}
+
+/**
+ * Verifies a candidate passphrase against an existing encrypted remote file before
+ * allowing the ordinary settings form to overwrite the locally stored passphrase.
+ * Network/config failures are allowed to proceed offline; a decryption failure is not.
+ */
+export async function verifySyncPassphraseForRemote(
+  settings: LocalSettings,
+  credentials: SyncCredentials,
+): Promise<void> {
+  try {
+    await fetchRemoteProgress(settings, credentials, { bypassCache: true })
+  } catch (err) {
+    if (err instanceof RemotePlaintextError) return
+    if (err instanceof GitHubSyncError) {
+      if (err.retryable || err.status === 404) return
+      if (/口令|解密|密文|格式|版本|损坏/.test(err.message)) {
+        throw new GitHubSyncError(
+          '新口令无法解密远端已有同步文件，请核对口令；如需修改云端加密口令，请使用“轮换加密口令”。',
+          { retryable: false },
+        )
+      }
+      // Auth/repository errors are surfaced by the normal sync/test path; do not
+      // trap the user in settings if they are trying to repair those credentials.
+      return
+    }
+    // Offline/network failures cannot prove the passphrase is wrong.
+    return
+  }
 }
 
 export async function testGitHubConnection(settings: LocalSettings, credentials: SyncCredentials): Promise<string> {

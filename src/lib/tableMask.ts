@@ -41,6 +41,9 @@ const RANGE_SOURCE = `${SIGNED_NUMBER_SOURCE}(?:\\s*[~～\\-—]\\s*${SIGNED_NUM
 const PURE_NUMERIC_CELL_RE = new RegExp(`^[≤≥＜＞<>约]?\\s*${RANGE_SOURCE}(?:\\s*(?:%|％))?$`)
 
 const FOUR_DIGIT_YEAR_RE = /^(?:19|20)\d{2}$/
+const YEAR_RANGE_RE = /^(?:19|20)\d{2}\s*[~～\-—]\s*(?:19|20)\d{2}$/
+const CALENDAR_DATE_RE =
+  /(?:\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?(?:\s*\d{1,2}\s*[时点]\s*\d{1,2}\s*分?)?)/g
 const SERIAL_COLUMN_RE = /^(?:序号|编号|序)$/
 const AREA_HEADER_RE = /面积|㎡|m[²2]|平方米/i
 
@@ -74,10 +77,18 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
   }
   const trimmed = cellText.trim()
   if (!trimmed) return [{ text: cellText, masked: false }]
+  if (YEAR_RANGE_RE.test(trimmed)) return [{ text: cellText, masked: false }]
 
   const isYear = FOUR_DIGIT_YEAR_RE.test(trimmed) && !isAreaColumn(columnHeader)
   if (PURE_NUMERIC_CELL_RE.test(trimmed) && !isYear) {
     return [{ text: cellText, masked: true }]
+  }
+
+  CALENDAR_DATE_RE.lastIndex = 0
+  const dateSpans: Array<[number, number]> = []
+  let dateMatch: RegExpExecArray | null
+  while ((dateMatch = CALENDAR_DATE_RE.exec(cellText)) !== null) {
+    dateSpans.push([dateMatch.index, dateMatch.index + dateMatch[0].length])
   }
 
   const segments: TableMaskSegment[] = []
@@ -92,6 +103,7 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
     const prevChar = start > 0 ? cellText[start - 1] : ''
     const nextChar = end < cellText.length ? cellText[end] : ''
     if (
+      dateSpans.some(([from, to]) => start < to && end > from) ||
       isStandardCodePrefix(cellText, start) ||
       (/[A-Za-z]/.test(prevChar) && !/^[≤≥＜＞<>]/.test(matchedText)) ||
       prevChar === '第' ||

@@ -123,6 +123,7 @@ export function buildMockExamQuestions(
     const subjOrdered = prepareEntries(subjCases, `${opts.seed}:subj_cases`)
     const greedyPick = (ordered: typeof objOrdered, target: number) => {
       if (target <= 0 || ordered.length === 0) return [] as typeof objOrdered
+      if (opts.strategy === 'weak_first') return ordered.slice(0, target)
       const picked: typeof objOrdered = []
       const usedYears = new Set<string>()
       for (const entry of ordered) {
@@ -168,7 +169,7 @@ export function buildMockExamQuestions(
     const defaultSubj = greedyPick(subjOrdered, subjCaseTarget)
     const defaultCaseTotal = [...defaultObj, ...defaultSubj].reduce((sum, e) => sum + e.points, 0)
     if (
-      Math.abs(defaultCaseTotal - caseTargetScore) < 1e-6 ||
+      (opts.strategy === 'weak_first' && Math.abs(defaultCaseTotal - caseTargetScore) < 1e-6) ||
       objOrdered.length < objCaseTarget ||
       subjOrdered.length < subjCaseTarget
     ) {
@@ -180,14 +181,13 @@ export function buildMockExamQuestions(
     let bestObj = defaultObj
     let bestSubj = defaultSubj
     let bestDiff = Math.abs(defaultCaseTotal - caseTargetScore)
-    let bestDistinctYears = new Set(defaultObj.map((e) => e.year)).size + new Set(defaultSubj.map((e) => e.year)).size
+    let bestDistinctYears = new Set([...defaultObj, ...defaultSubj].map((e) => e.year)).size
     for (const oc of objCombos) {
       const oPts = oc.reduce((sum, e) => sum + e.points, 0)
-      const oYears = new Set(oc.map((e) => e.year)).size
       for (const sc of subjCombos) {
         const total = oPts + sc.reduce((sum, e) => sum + e.points, 0)
         const diff = Math.abs(total - caseTargetScore)
-        const distinctYears = oYears + new Set(sc.map((e) => e.year)).size
+        const distinctYears = new Set([...oc, ...sc].map((e) => e.year)).size
         if (diff + 1e-6 < bestDiff || (Math.abs(diff - bestDiff) < 1e-6 && distinctYears > bestDistinctYears)) {
           bestDiff = diff
           bestDistinctYears = distinctYears

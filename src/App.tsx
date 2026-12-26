@@ -10,6 +10,7 @@ import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRout
 import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useHomeRunActions } from './hooks/progress/useHomeRunActions'
+import { isPristineActiveRun } from './hooks/progress/activeRunMutations'
 import { useStarActions } from './hooks/progress/useStarActions'
 import { useProgressPersistence } from './hooks/useProgressPersistence'
 import { useSubjectPacks } from './hooks/useSubjectPacks'
@@ -58,6 +59,9 @@ export function App() {
   const settingsReturnRouteRef = useRef<AppRoute | null>(null)
   const prevViewForSettingsReturnRef = useRef(route.view)
   const tableDrillSessionRef = useRef<TableDrillSessionState | null>(null)
+  const handledPristineExitRunRef = useRef<string | null>(null)
+  const abandonPristineRunsRef = useRef<(runId: string) => void>(() => {})
+  const initialRouteKeyRef = useRef<string | null>(null)
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
@@ -181,6 +185,11 @@ export function App() {
     const prev = prevRouteRef.current
     prevRouteRef.current = route
     if (prev.view === 'practice' && !prev.settled && route.view !== 'practice') {
+      const run = progressRef.current.activeRuns[prev.runId]
+      if (run && isPristineActiveRun(run) && handledPristineExitRunRef.current !== prev.runId) {
+        abandonPristineRunsRef.current(prev.runId)
+      }
+      handledPristineExitRunRef.current = null
       onExitPractice()
     }
   }, [route, onExitPractice])
@@ -194,6 +203,42 @@ export function App() {
       settingsReturnRouteRef.current = null
     }
   }, [route.view])
+
+  const practiceSettled = route.view === 'practice' && route.settled
+  const routeKey =
+    route.view === 'practice'
+      ? `practice:${route.runId}:${practiceSettled}`
+      : route.view === 'home'
+        ? `home:${route.tab ?? 'kp'}`
+        : route.view === 'settings'
+          ? `settings:${route.section ?? ''}`
+          : route.view
+  useEffect(() => {
+    const title =
+      route.view === 'practice'
+        ? practiceSettled
+          ? '成绩报告 - LearnLoop'
+          : '练习 - LearnLoop'
+        : route.view === 'history'
+          ? '学习记录 - LearnLoop'
+          : route.view === 'settings'
+            ? '设置 - LearnLoop'
+            : '学习工作台 - LearnLoop'
+    document.title = title
+    if (initialRouteKeyRef.current === null) {
+      initialRouteKeyRef.current = routeKey
+      return
+    }
+    if (initialRouteKeyRef.current === routeKey) return
+    initialRouteKeyRef.current = routeKey
+    const frame = requestAnimationFrame(() => {
+      const heading = document.querySelector<HTMLElement>('.pageTitle, .homeHero h1, main h1')
+      if (!heading) return
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
+      heading.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [routeKey, route.view, practiceSettled])
 
   // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
   useAppHydration({
@@ -308,6 +353,10 @@ export function App() {
     onNavigateToPractice: handleNavigateToPractice,
     notify,
   })
+  abandonPristineRunsRef.current = (runId) => {
+    handledPristineExitRunRef.current = runId
+    void handleAbandonRuns([runId], { silent: true })
+  }
   const { handleToggleStar, handleToggleStarTable } = useStarActions({
     commitProgress,
     notify,
@@ -580,7 +629,10 @@ export function App() {
               onToggleTheme={handleToggleTheme}
               onToggleStar={handleToggleStar}
               onStartRun={handleStartRun}
-              onAbandonPristineRun={(runId) => handleAbandonRuns([runId], { silent: true })}
+              onAbandonPristineRun={(runId) => {
+                handledPristineExitRunRef.current = runId
+                handleAbandonRuns([runId], { silent: true })
+              }}
               onOpenLecture={(req) => {
                 setLectureReturnToDrill(false)
                 setLectureReq(req)
@@ -590,7 +642,7 @@ export function App() {
                 navigateRoute({ view: 'settings', section: section ?? 'ai' })
               }}
               onExit={() => {
-                navigateRoute(practiceReturnRouteRef.current)
+                navigateRoute(practiceReturnRouteRef.current, { replace: true })
               }}
               onNotify={notify}
             />
@@ -747,6 +799,7 @@ export function App() {
           >
             <SettingsView
               initialSection={route.section}
+              onSectionChange={(section) => navigateRoute({ view: 'settings', section }, { replace: true })}
               returnToPracticeLabel={
                 settingsReturnRoute?.view === 'practice'
                   ? settingsReturnRoute.settled
@@ -759,7 +812,7 @@ export function App() {
                   ? () => {
                       const target = resolveSettingsReturnRoute(settingsReturnRouteRef.current, progressRef.current)
                       settingsReturnRouteRef.current = null
-                      if (target) navigateRoute(target)
+                      if (target) navigateRoute(target, { replace: true })
                     }
                   : undefined
               }

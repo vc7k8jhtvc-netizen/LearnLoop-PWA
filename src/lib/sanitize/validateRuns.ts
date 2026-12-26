@@ -13,6 +13,7 @@ import type {
   SettledRun,
 } from '../../types'
 import { isValidHalfStepScore, isValidQuestionType } from '../dataContract.mjs'
+import { scoreAnswer, subjectiveOutcomeFromScore } from '../scoring'
 import { isMistakeReason } from '../mistakeAnnotations'
 import {
   MAX_OTHER_ANSWERS,
@@ -310,6 +311,11 @@ function validateSettledItem(raw: unknown): SettledItem | null {
       }
       manualScoreOverride = Math.round((raw.manualScoreOverride as number) * 2) / 2
     }
+    if (manualScoreOverride !== undefined) {
+      if (gradingStatus === 'pending') return null
+      if (Math.abs(raw.earnedScore - manualScoreOverride) > SCORE_EPSILON) return null
+      if (raw.outcome !== subjectiveOutcomeFromScore(raw.earnedScore, raw.maxScore)) return null
+    }
     let selfGradedAt: number | undefined
     if (raw.selfGradedAt !== undefined) {
       if (!isValidBeijingTimestamp(raw.selfGradedAt)) return null
@@ -372,6 +378,16 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     if (cleanedSets.length > 0) {
       acceptedAnswerSets = cleanedSets
     }
+  }
+
+  const inferredType: QuestionType =
+    questionType ??
+    (acceptedAnswerSets?.some((set) => set.length > 1) || correctOptionIds.length > 1
+      ? 'multiple_choice'
+      : 'single_choice')
+  const expectedScore = scoreAnswer(inferredType, selected, correctOptionIds, acceptedAnswerSets, raw.maxScore)
+  if (expectedScore.outcome !== raw.outcome || Math.abs(expectedScore.earnedScore - raw.earnedScore) > SCORE_EPSILON) {
+    return null
   }
 
   const rawReviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
@@ -488,6 +504,8 @@ export function validateSettledRun(runKey: string, raw: unknown): SettledRun | n
     return null
   }
 
+  const itemsByQuestionId = new Map(items.map((item) => [item.questionId, item]))
+  const orderedItems = (raw.questionIds as number[]).map((questionId) => itemsByQuestionId.get(questionId)!)
   return {
     id: raw.id,
     subjectCode: raw.subjectCode,
@@ -502,7 +520,7 @@ export function validateSettledRun(runKey: string, raw: unknown): SettledRun | n
     ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0 ? { timerLimitSec: raw.timerLimitSec } : {}),
     mode: raw.mode as PracticeMode,
     questionIds: [...raw.questionIds],
-    items,
+    items: orderedItems,
     totalScore: raw.totalScore,
     maxScore: raw.maxScore,
     correctCount: raw.correctCount,

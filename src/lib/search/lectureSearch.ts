@@ -181,19 +181,29 @@ export function searchLectures(opts: {
     let best: LectureHitCandidate | null = null
 
     if (scope === 'all' && tokens.every((tok) => entry.metaLower.includes(tok))) {
-      const phraseHit = entry.titleLower.includes(normalizedPhrase)
+      const phraseHit = entry.metaLower.includes(normalizedPhrase)
       const directTitleHit = tokens.every((tok) => entry.titleLower.includes(tok))
-      const score = (directTitleHit ? 11 : 8) + (phraseHit ? 3 : 0)
-      matchedKindSet.add('title')
-      hitCount += 1
+      const chapterLower = entry.lecture.chapter.toLowerCase()
+      const directChapterHit = tokens.every((tok) => chapterLower.includes(tok))
       const outlineText = entry.lecture.outline.join(' · ')
+      const outlineLower = outlineText.toLowerCase()
+      const directOutlineHit = tokens.every((tok) => outlineLower.includes(tok))
+      const hitKind = directTitleHit ? 'title' : directChapterHit ? 'section' : 'text'
+      const score = (directTitleHit ? 14 : directChapterHit ? 9 : directOutlineHit ? 8 : 7) + (phraseHit ? 3 : 0)
+      matchedKindSet.add(hitKind)
+      hitCount += 1
+      const snippetSource = directTitleHit
+        ? [entry.lecture.title, outlineText].filter(Boolean).join(' · ')
+        : directChapterHit
+          ? [entry.lecture.chapter, outlineText].filter(Boolean).join(' · ')
+          : [entry.lecture.title, entry.lecture.chapter, outlineText].filter(Boolean).join(' · ')
       best = pickBetterLectureHit(best, {
         score,
         page: entry.lecture.pageStart,
         sectionId: entry.lecture.sections[0]?.id,
         sectionTitle: entry.lecture.sections[0]?.title,
-        snippetSource: outlineText || entry.lecture.chapter || entry.lecture.title,
-        snippetKind: 'title',
+        snippetSource,
+        snippetKind: hitKind,
       })
     }
 

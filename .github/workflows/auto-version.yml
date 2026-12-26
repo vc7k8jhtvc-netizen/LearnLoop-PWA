@@ -75,7 +75,7 @@ jobs:
             if ! git diff --quiet -- package.json package-lock.json docs/DEV_LOG.md; then
               NEXT=$(node -e "console.log(JSON.parse(process.argv[1]).nextVersion)" "$RESULT")
               git add package.json package-lock.json docs/DEV_LOG.md
-              git commit -m "chore(release): v${NEXT} [skip ci]"
+              git commit -m "chore(release): v${NEXT}"
               if git_auth push origin HEAD:main; then
                 git rev-parse HEAD > release-sha.txt
                 exit 0

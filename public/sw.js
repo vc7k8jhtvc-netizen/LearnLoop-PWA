@@ -612,7 +612,7 @@ self.addEventListener('install', (event) => {
       }
       // Only skip waiting automatically on first install (no active controller) to prevent
       // tearing manifest/pack versions for already-open tabs during release upgrades.
-      if (!self.registration || !self.registration.active || !hadExistingShellCache) {
+      if (!self.registration || (!self.registration.active && !hadExistingShellCache)) {
         return self.skipWaiting()
       }
     })(),

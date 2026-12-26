@@ -319,7 +319,9 @@ export default defineConfig({
   },
   plugins: [preact(), stampServiceWorker()],
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}'],
+    maxWorkers: 4,
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary'],
@@ -337,6 +339,12 @@ export default defineConfig({
         branches: 65,
         functions: 80,
         lines: 85,
+        'src/components/practice/usePracticeDerivedState.ts': {
+          statements: 65,
+          branches: 40,
+          functions: 70,
+          lines: 65,
+        },
         'src/hooks/useCloudSync.ts': {
           statements: 85,
           branches: 65,

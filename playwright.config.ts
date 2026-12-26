@@ -5,7 +5,8 @@ export default defineConfig({
   outputDir: 'test-results',
   fullyParallel: true,
   workers: process.env.CI ? 2 : undefined,
-  retries: process.env.CI ? 1 : 0,
+  // A flaky browser test must not turn a release gate green on retry.
+  retries: 0,
   timeout: 45_000,
   expect: {
     timeout: 10_000,

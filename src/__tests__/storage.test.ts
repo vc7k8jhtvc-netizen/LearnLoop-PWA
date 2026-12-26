@@ -605,7 +605,7 @@ describe('storage security and durability', () => {
       },
     } as unknown as IDBFactory)
 
-    await expect(clearSyncCredentials()).resolves.toBeUndefined()
+    await expect(clearSyncCredentials()).rejects.toThrow(/IndexedDB/)
     await expect(
       saveSyncCredentials({ githubToken: 'github_pat_blocked', syncPassphrase: 'Password#2026' }),
     ).rejects.toThrow(/IndexedDB/)

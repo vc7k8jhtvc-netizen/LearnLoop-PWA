@@ -225,13 +225,21 @@ export const QuestionGridPanel = memo(function QuestionGridPanel({
       if (gridFilter === 'flagged' && !isFlagged) return null
       if (gridFilter === 'notes' && !hasNote) return null
 
+      const stateLabels: string[] = []
+      if (pending) stateLabels.push('待自评')
+      else stateLabels.push(answered ? '已答' : '未答')
+      if (outcome === 'correct') stateLabels.push('正确')
+      else if (outcome === 'wrong') stateLabels.push('错误')
+      else if (outcome === 'omission') stateLabels.push('少选')
+      if (isFlagged) stateLabels.push('存疑')
+      if (hasNote) stateLabels.push('有笔记')
       const btn = (
         <button
           key={q.id}
           type="button"
           className={`qGridBtn ${stateClass}${idx === currentIndex ? ' current' : ''}${hasNote ? ' hasNote' : ''}${isFlagged ? ' flagged' : ''}`}
           aria-current={idx === currentIndex ? 'step' : undefined}
-          aria-label={`跳到第 ${idx + 1} 题${pending ? '（待自评）' : ''}`}
+          aria-label={`第 ${idx + 1} 题，${stateLabels.join('，')}，点击跳转`}
           onClick={() => onSelectIndex(idx)}
         >
           {idx + 1}

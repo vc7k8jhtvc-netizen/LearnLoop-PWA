@@ -107,6 +107,14 @@ export function restoreProgressFromBackup(
     } else {
       occupiedRunIds.add(runId)
       importedSettledCount += 1
+      // Explicit restore is a lifecycle event. Carry an imported archive restoration
+      // timestamp when present; otherwise stamp the restore time so an older cloud
+      // tombstone cannot delete the recovered run on first sync.
+      const importedRevival = getOwn(imported.restoredRunIds, runId) ?? 0
+      restoredRunIds[runId] = Math.max(
+        getOwn(restoredRunIds, runId) ?? 0,
+        importedRevival > 0 ? importedRevival : effectiveNow,
+      )
     }
     settledRuns[cloned.id] = cloned
     settledContent.set(contentKey, cloned)
