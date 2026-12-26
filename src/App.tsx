@@ -61,7 +61,7 @@ export function App() {
   const tableDrillSessionRef = useRef<TableDrillSessionState | null>(null)
   const handledPristineExitRunRef = useRef<string | null>(null)
   const abandonPristineRunsRef = useRef<(runId: string) => void>(() => {})
-  const initialRouteKeyRef = useRef<string | null>(null)
+  const prevRouteViewRef = useRef(route.view)
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
@@ -205,32 +205,25 @@ export function App() {
   }, [route.view])
 
   const practiceSettled = route.view === 'practice' && route.settled
-  const routeKey =
+  const pageTitle =
     route.view === 'practice'
-      ? `practice:${route.runId}:${practiceSettled}`
-      : route.view === 'home'
-        ? `home:${route.tab ?? 'kp'}`
+      ? practiceSettled
+        ? '成绩报告 - LearnLoop'
+        : '练习 - LearnLoop'
+      : route.view === 'history'
+        ? '学习记录 - LearnLoop'
         : route.view === 'settings'
-          ? `settings:${route.section ?? ''}`
-          : route.view
+          ? '设置 - LearnLoop'
+          : '学习工作台 - LearnLoop'
   useEffect(() => {
-    const title =
-      route.view === 'practice'
-        ? practiceSettled
-          ? '成绩报告 - LearnLoop'
-          : '练习 - LearnLoop'
-        : route.view === 'history'
-          ? '学习记录 - LearnLoop'
-          : route.view === 'settings'
-            ? '设置 - LearnLoop'
-            : '学习工作台 - LearnLoop'
-    document.title = title
-    if (initialRouteKeyRef.current === null) {
-      initialRouteKeyRef.current = routeKey
-      return
-    }
-    if (initialRouteKeyRef.current === routeKey) return
-    initialRouteKeyRef.current = routeKey
+    document.title = pageTitle
+  }, [pageTitle])
+
+  useEffect(() => {
+    const prevView = prevRouteViewRef.current
+    prevRouteViewRef.current = route.view
+    if (prevView === route.view) return
+    // Same-view tabs and settings sections manage focus themselves; only top-level view changes move focus here.
     const frame = requestAnimationFrame(() => {
       const heading = document.querySelector<HTMLElement>('.pageTitle, .homeHero h1, main h1')
       if (!heading) return
@@ -238,7 +231,7 @@ export function App() {
       heading.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
-  }, [routeKey, route.view, practiceSettled])
+  }, [route.view])
 
   // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
   useAppHydration({

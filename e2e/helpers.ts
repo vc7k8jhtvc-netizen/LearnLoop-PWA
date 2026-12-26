@@ -152,13 +152,13 @@ export async function getPracticeNoteInput(page: Page) {
 
 export async function jumpToQuestion(page: Page, questionNumber: number) {
   const sidePane = await openDesktopPracticeSidePane(page)
-  const name = `跳到第 ${questionNumber} 题`
+  const name = new RegExp(`^第 ${questionNumber} 题，`)
   if (await sidePane.isVisible()) {
-    await sidePane.getByRole('button', { name, exact: true }).click()
+    await sidePane.getByRole('button', { name }).click()
     return
   }
   await page.locator('footer.mobileDock .dockGridBtn').click()
-  await page.getByRole('dialog').getByRole('button', { name, exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name }).click()
 }
 export async function clickPracticeNext(page: Page) {
   const desktopButton = page.locator('.desktopCardNav').getByRole('button', { name: '下一题', exact: true })

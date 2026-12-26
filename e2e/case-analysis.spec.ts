@@ -26,12 +26,15 @@ async function selectPracticeMode(page: Page, target: 'study' | 'exam') {
   await btn.click()
 }
 
-async function openCaseSubset(page: Page, year: string, kind: 'objective' | 'subjective') {
+async function openCaseSubset(page: Page, paperLabel: string, kind: 'objective' | 'subjective') {
   await openAnnualPapers(page)
-  const card = page
-    .locator('.paperCard')
-    .filter({ has: page.getByRole('heading', { name: `${year} 年真题卷`, exact: true }) })
-  const expandBtn = card.getByRole('button', { name: `展开 ${year} 年专项入口` })
+  const numericYear = /^\d{4}$/.test(paperLabel)
+  const heading = numericYear ? `${paperLabel} 年真题卷` : `${paperLabel}真题卷`
+  const expandLabel = numericYear ? `展开 ${paperLabel} 年专项入口` : `展开 ${paperLabel}专项入口`
+  const card = page.locator('.paperCard').filter({
+    has: page.getByRole('heading', { name: heading, exact: true }),
+  })
+  const expandBtn = card.getByRole('button', { name: expandLabel })
   await expect(expandBtn).toBeVisible()
   await expandBtn.click()
   const pattern = kind === 'objective' ? /^客观案例 \(/ : /^主观案例 \(/
@@ -73,13 +76,20 @@ test.describe('other safety case analysis workflow', () => {
   }) => {
     await page.setViewportSize({ width: 1280, height: 820 })
     await openHome(page)
-    // 2022 年含两场客观案例（2022-10-C1、2022-11-C1），可验证同案例保持滚动位置、跨案例重置
-    await openCaseSubset(page, '2022', 'objective')
+    // 分卷后的 2022 年 10 月卷含 4 个案例（C1 客观、C2-C4 主观），可验证同案例保持滚动位置、跨案例重置
+    await openAnnualPapers(page)
+    await expect(page.getByRole('heading', { name: '2022年10月真题卷', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '2022年11月真题卷', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '2022 年真题卷', exact: true })).toHaveCount(0)
+    const paperCard = page
+      .locator('.paperCard')
+      .filter({ has: page.getByRole('heading', { name: '2022年10月真题卷', exact: true }) })
+    await paperCard.getByRole('button', { name: '刷整卷', exact: true }).click()
 
     const casePane = page.locator('aside.casePane')
+    await jumpToQuestion(page, 21)
     await expect(casePane).toBeVisible()
-    const firstCaseId = await casePane.getAttribute('data-case-id')
-    expect(firstCaseId).toBe('2022-10-C1')
+    expect(await casePane.getAttribute('data-case-id')).toBe('2022-10-C1')
 
     const scrollBox = casePane.locator('.casePaneScroll')
     await scrollBox.evaluate((el) => {
@@ -87,22 +97,22 @@ test.describe('other safety case analysis workflow', () => {
     })
     const scrolled = await scrollBox.evaluate((el) => el.scrollTop)
 
-    // Move to Q2 (same caseId) -> scrollTop should stay preserved
+    // Move to Q22 (same caseId) -> scrollTop should stay preserved
     await clickPracticeNext(page)
-    await expect(casePane).toHaveAttribute('data-case-id', firstCaseId!)
+    await expect(casePane).toHaveAttribute('data-case-id', '2022-10-C1')
     if (scrolled > 0) {
       const afterSameCase = await scrollBox.evaluate((el) => el.scrollTop)
       expect(afterSameCase).toBeGreaterThanOrEqual(scrolled - 4)
     }
 
-    // Wait for Q1->Q2 button enabled opacity transition to settle before axe scan
+    // Wait for Q21->Q22 button enabled opacity transition to settle before axe scan
     await expect(page.locator('.desktopCardNav button').first()).toHaveCSS('opacity', '1')
-    // Check WCAG 2.2 AA in light mode on split-pane objective case
+    // Check WCAG 2.2 AA in light mode on split-pane case material
     await expectNoAxeViolations(page)
 
-    // Jump to Q6 (belongs to the second objective case 2022-11-C1) -> caseId changes & scrollTop resets to 0
-    await jumpToQuestion(page, 6)
-    await expect(casePane).not.toHaveAttribute('data-case-id', firstCaseId!)
+    // Jump to Q26 (belongs to the next case 2022-10-C2) -> caseId changes & scrollTop resets to 0
+    await jumpToQuestion(page, 26)
+    await expect(casePane).toHaveAttribute('data-case-id', '2022-10-C2')
     const resetTop = await scrollBox.evaluate((el) => el.scrollTop)
     expect(resetTop).toBe(0)
   })
