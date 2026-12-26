@@ -135,6 +135,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     const packRaw = await fs.readFile('public/data/other_safety.json', 'utf-8')
     const packData = JSON.parse(packRaw) as {
       questions: Array<{
+        year: string | number
+        type: string
+        caseId?: string
         stem: string
         correctOptionIds: string[]
         options: Array<{ id: string; text: string }>
@@ -154,6 +157,28 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await page.getByRole('button', { name: '选项洗牌' }).click()
     await page.getByRole('button', { name: '逐题看' }).click()
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
+
+    // Shuffling preserves case groups, so a paper can legitimately open on a subjective case.
+    // Advance to a standalone single-choice question before asserting option shuffle/tag mapping.
+    const standaloneSingleStems = new Set(
+      packData.questions
+        .filter((question) => String(question.year) === '2026' && question.type === 'single_choice' && !question.caseId)
+        .map((question) => question.stem.trim()),
+    )
+    expect(standaloneSingleStems.size).toBeGreaterThan(0)
+    const paperQuestionCount = packData.questions.filter((question) => String(question.year) === '2026').length
+    const visibleStem = page.locator('.stemText')
+    const ordinalBadge = page.locator('.qOrdinalBadge b')
+    await expect(ordinalBadge).toBeVisible()
+    for (let step = 0; step < paperQuestionCount; step += 1) {
+      const currentOrdinal = Number((await ordinalBadge.innerText()).trim())
+      const currentStem = (await visibleStem.count()) > 0 ? (await visibleStem.first().innerText()).trim() : ''
+      if (standaloneSingleStems.has(currentStem)) break
+      await clickPracticeNext(page)
+      await expect(ordinalBadge).toHaveText(String(currentOrdinal + 1))
+    }
+    await expect(visibleStem.first()).toBeVisible()
+    expect(standaloneSingleStems.has((await visibleStem.first().innerText()).trim())).toBe(true)
 
     const optionButtons = page.locator('.optBtn')
     await expect(optionButtons.first()).toBeVisible()
