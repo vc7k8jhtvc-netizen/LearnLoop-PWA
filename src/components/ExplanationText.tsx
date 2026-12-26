@@ -16,6 +16,10 @@ import { OfflineSafeImage } from './OfflineSafeImage'
 export { parseExplanationBlocks }
 const FIRST_COLUMN_CELL_CLASS = 'explanationTableFirstColumn'
 
+function markdownTableColumnCount(block: { headers: string[]; rows: string[][] }): number {
+  return block.rows.reduce((count, row) => Math.max(count, row.length), block.headers.length)
+}
+
 /** 横向可滚动表格容器：溢出时给出渐隐与滑动提示，避免右侧内容被硬切 */
 function TableScrollArea({ label, children }: { label: string; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement | null>(null)
@@ -199,7 +203,9 @@ export const ExplanationText = memo(function ExplanationText({
           })()}
         >
           <table
-            className={`explanationTable${resolvedTable.keyValue ? ' explanationTableKeyValue' : ''}`}
+            className={`explanationTable${resolvedTable.keyValue ? ' explanationTableKeyValue' : ''}${
+              resolvedTable.columnCount <= 2 ? ' explanationTableNarrow' : ''
+            }`}
             style={{ '--explanation-table-columns': resolvedTable.columnCount }}
           >
             {resolvedTable.caption && (
@@ -220,12 +226,9 @@ export const ExplanationText = memo(function ExplanationText({
           ) : (
             <TableScrollArea key={`tbl-${idx}`} label={`解析表格 ${idx + 1}`}>
               <table
-                className="explanationTable"
+                className={`explanationTable${markdownTableColumnCount(block) <= 2 ? ' explanationTableNarrow' : ''}`}
                 style={{
-                  '--explanation-table-columns': block.rows.reduce(
-                    (count, row) => Math.max(count, row.length),
-                    block.headers.length,
-                  ),
+                  '--explanation-table-columns': markdownTableColumnCount(block),
                 }}
               >
                 <thead>

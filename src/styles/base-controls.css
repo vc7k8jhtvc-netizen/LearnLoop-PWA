@@ -547,7 +547,7 @@ input[type='search']::-webkit-search-results-decoration {
   vertical-align: top;
   color: var(--ink);
   white-space: pre-line;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .explanationTable thead th {
@@ -566,9 +566,13 @@ input[type='search']::-webkit-search-results-decoration {
 }
 
 .explanationTable .explanationTableFirstColumn {
-  min-width: 128px;
   text-align: center;
   vertical-align: middle;
+}
+
+/* 仅两列表格（多为“项目 / 内容”对照表）给首列预留宽度；多列表格让各列按内容自然分配，避免挤压换行 */
+.explanationTableNarrow .explanationTableFirstColumn {
+  min-width: 128px;
 }
 
 .explanationTableKeyValue th.explanationTableFirstColumn {

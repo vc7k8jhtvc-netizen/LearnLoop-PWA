@@ -8,7 +8,7 @@
       "shortName": "技术实务",
       "exam": "一级注册消防工程师",
       "file": "data/fire_technical.json",
-      "sha": "c948d50f6125",
+      "sha": "6bb14abb2b97",
       "questionCount": 600,
       "eligibleCount": 600,
       "kpCount": 135,
@@ -21,7 +21,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_technical_lectures.json",
-      "lectureSha": "09457c8f0039"
+      "lectureSha": "2a93fb26ee2e"
     },
     {
       "code": "fire_comprehensive",
@@ -29,7 +29,7 @@
       "shortName": "综合能力",
       "exam": "一级注册消防工程师",
       "file": "data/fire_comprehensive.json",
-      "sha": "22bb02fffc7b",
+      "sha": "eb4f4bba4138",
       "questionCount": 600,
       "eligibleCount": 600,
       "kpCount": 97,
@@ -42,7 +42,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_comprehensive_lectures.json",
-      "lectureSha": "95e3f41c53e4"
+      "lectureSha": "e9a596c16b30"
     },
     {
       "code": "fire_case",
@@ -50,7 +50,7 @@
       "shortName": "案例分析",
       "exam": "一级注册消防工程师",
       "file": "data/fire_case.json",
-      "sha": "2233c4089e96",
+      "sha": "e7be52eec52a",
       "examConfig": {
         "fullScore": 120,
         "durationSec": 10800,
@@ -69,7 +69,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_case_lectures.json",
-      "lectureSha": "467bf5c38634"
+      "lectureSha": "6068edc56e2e"
     },
     {
       "code": "other_safety",
@@ -77,7 +77,7 @@
       "shortName": "其他安全",
       "exam": "中级注册安全工程师",
       "file": "data/other_safety.json",
-      "sha": "235188a35f51",
+      "sha": "5afe63b809d5",
       "examConfig": {
         "fullScore": 100,
         "durationSec": 9000,
@@ -97,7 +97,7 @@
         "2020"
       ],
       "lectureFile": "data/other_safety_lectures.json",
-      "lectureSha": "b4fe4c0bb7a6"
+      "lectureSha": "7ea1f374c29d"
     }
   ]
 }
