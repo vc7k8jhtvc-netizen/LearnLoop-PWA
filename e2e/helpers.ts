@@ -138,6 +138,13 @@ export async function triggerHomeRenderError(page: Page, message: string) {
 export async function openDesktopPracticeSidePane(page: Page) {
   const sidePane = page.getByRole('complementary', { name: '题卡与笔记栏' })
   const toggle = page.getByRole('button', { name: '展开答题卡与笔记', exact: true })
+  // PracticeView mounts asynchronously after starting a run; wait for its header before
+  // deciding whether the desktop side pane is already open or needs a toggle click.
+  await expect(page.locator('header.practiceBar')).toBeVisible()
+  const viewport = page.viewportSize()
+  if (viewport && viewport.width >= 960) {
+    await expect(toggle.or(sidePane)).toBeVisible()
+  }
   if (await toggle.isVisible()) {
     await toggle.click()
     await expect(sidePane).toBeVisible()
