@@ -21,7 +21,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_technical_lectures.json",
-      "lectureSha": "2a93fb26ee2e"
+      "lectureSha": "bffd56618f6a"
     },
     {
       "code": "fire_comprehensive",
@@ -77,7 +77,7 @@
       "shortName": "其他安全",
       "exam": "中级注册安全工程师",
       "file": "data/other_safety.json",
-      "sha": "5afe63b809d5",
+      "sha": "982a119686e2",
       "examConfig": {
         "fullScore": 100,
         "durationSec": 9000,

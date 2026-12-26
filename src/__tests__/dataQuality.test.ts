@@ -152,7 +152,7 @@ describe('question bank and lecture text quality gates', () => {
       }>
     }
     expect(otherSafety.questions.find((q) => q.sourceKey === 'other-safety|2022-10|Q1')?.options[0]?.text).toBe(
-      '临边洞口防护栏杆——红色',
+      '临近洞口防护护栏——红色',
     )
     expect(otherSafety.questions.find((q) => q.sourceKey === 'other-safety|2024|Q21')?.notice?.detail).toContain(
       '沿用已废止的 GB/T 3608-2008',
@@ -172,6 +172,17 @@ describe('question bank and lecture text quality gates', () => {
     expect(allLectureText).not.toMatch(/啧头|嘹望|釆用|粱|正方形布置的边长）（m）|12m×12mm/)
     expect(allLectureText).toContain('瞭望塔')
     expect(allLectureText).toContain('水雾喷头')
+    // 以下“疑似错字”经 GB 50974-2014 / GB/T 51410-2020 原文核对属于规范原词，不得改写
+    expect(allLectureText).toContain('市政桥桥头')
+    expect(allLectureText).toContain('对话界面应有汉语语言')
+    const comprehensiveLectures = readData('fire_comprehensive_lectures') as {
+      lectures: Array<{ sections: Array<{ blocks: Array<{ text: string }> }> }>
+    }
+    expect(
+      comprehensiveLectures.lectures.some((l) =>
+        l.sections.some((s) => s.blocks.some((b) => b.text.includes('管道井、管沟、管窿'))),
+      ),
+    ).toBe(true)
     const lecture692 = technicalLectures.lectures.find((l) => l.kpId === 692)!
     const beamCell = lecture692.sections
       .flatMap((s) => s.blocks)
