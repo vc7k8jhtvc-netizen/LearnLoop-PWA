@@ -146,7 +146,7 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             />
             <span className="checkboxText">
               <strong>乱序出题</strong>
-              <small>每次开练随机打乱题目顺序，避免记住原卷题号</small>
+              <small>每次开练随机打乱题序</small>
             </span>
           </label>
           <label className="checkboxRow">
@@ -160,7 +160,7 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             />
             <span className="checkboxText">
               <strong>选项洗牌</strong>
-              <small>每题确定性打乱选项顺序，揭晓答案后自动标注原卷字母</small>
+              <small>打乱选项顺序，揭晓后标注原卷字母</small>
             </span>
           </label>
           <label className="checkboxRow">
@@ -174,7 +174,7 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             />
             <span className="checkboxText">
               <strong>答对自动跳题</strong>
-              <small>逐题即看模式下答对后停留 1.5 秒跳转下一题，随时可点「留在本题」取消</small>
+              <small>逐题模式下答对 1.5 秒后跳下一题</small>
             </span>
           </label>
           <label className="checkboxRow">
@@ -188,7 +188,7 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             />
             <span className="checkboxText">
               <strong>逐题看单选即刻核对</strong>
-              <small>逐题即看模式下，点击单选题选项后立即核对答案与解析（多选/不定项仍需手动核对）</small>
+              <small>逐题模式下单选点选即核对（多选/不定项仍手动）</small>
             </span>
           </label>
           <label className="checkboxRow">
@@ -202,7 +202,7 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
             />
             <span className="checkboxText">
               <strong>关闭字符快捷键</strong>
-              <small>停用字母、数字及 Shift + 字母快捷键</small>
+              <small>停用字母/数字/Shift 快捷键</small>
             </span>
           </label>
         </div>

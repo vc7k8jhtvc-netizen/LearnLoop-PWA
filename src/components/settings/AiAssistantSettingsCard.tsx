@@ -14,7 +14,7 @@ import {
 import { testAiConnection } from '../../lib/aiClient'
 import { installUnsavedClickGuard } from '../../lib/unsavedFormGuard'
 import { ActionDialog } from '../ActionDialog'
-import { AlertTriangleIcon, EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
+import { EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
 
 interface Props {
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -292,10 +292,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         <span className={`statusPill${configured ? ' connected' : ''}`}>{configured ? '已配置' : '未配置'}</span>
       </div>
       <p className="sectionSub">
-        使用 DeepSeek
-        原生模型与内置按需联网搜索，可配置思考深度与模型温度；在刷题结果页即可使用单题讲解、错因归纳与主观题自动批改，参考来源默认展示（可在下方关闭）。
-        API Key 仅保存在本机 IndexedDB 的 <code>ai-config-v1</code>，不写入 <code>localStorage</code>
-        、本地备份或云同步。
+        DeepSeek 直连，用于单题讲解、错因归纳与主观题批改；API Key 仅存本机，不进入备份与云同步。
       </p>
 
       <div className="fieldGrid2">
@@ -351,11 +348,6 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
               {showApiKey ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
             </button>
           </div>
-          <span className="aiFieldHint">
-            {
-              'API Key 需在 DeepSeek 开放平台自行申请；调用费用由你的 DeepSeek 账户按 DeepSeek 官方价格结算，LearnLoop 不代收、不转售。'
-            }
-          </span>
         </div>
       </div>
 
@@ -377,7 +369,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
               </option>
             ))}
           </select>
-          <span className="aiFieldHint">{reasoningEffortHint}</span>
+          <span className="settingsHint">{reasoningEffortHint}</span>
         </div>
         <div className="fieldGroup">
           <label htmlFor="ai-temperature" className="aiTemperatureLabel">
@@ -396,55 +388,26 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
             aria-valuetext={`${form.temperature.toFixed(1)}（0 最稳定，2 最随机）`}
             onInput={(e) => updateForm({ temperature: Number((e.target as HTMLInputElement).value) })}
           />
-          <span className="aiFieldHint">
-            {form.reasoningEffort === 'none'
-              ? '0 最稳定、2 最随机；关闭思考后普通请求会使用该温度，但 DeepSeek 在联网搜索请求中会忽略温度。'
-              : 'DeepSeek 思考模式或启用联网搜索工具时会忽略温度；仅在关闭思考的普通请求中生效。'}
+          <span className="settingsHint">
+            {form.reasoningEffort === 'none' ? '0 最稳定 · 2 最随机' : '思考模式与联网搜索下不生效'}
           </span>
         </div>
       </div>
 
       <div className="prefGroup">
-        <div className="prefLabel">联网搜索来源</div>
-        <div className="prefToggleStack">
-          <label className="checkboxRow" htmlFor="ai-show-citations">
-            <input
-              id="ai-show-citations"
-              type="checkbox"
-              checked={form.showCitations}
-              disabled={!loaded || saving || testing}
-              onChange={(e) => void handleToggleShowCitations((e.target as HTMLInputElement).checked)}
-            />
-            <span className="checkboxText">
-              <strong>在回复下方显示参考来源</strong>
-              <small>
-                {
-                  '默认开启：回复下方会列出服务端返回且通过 http(s) 校验的引用链接，复制回复时一并附上来源；关闭后联网检索仍按需执行，但回复下方不展示来源，复制回复时也不附带来源。已保存有效配置且其他字段未改动时，切换会自动保存生效。'
-                }
-              </small>
-            </span>
-          </label>
-        </div>
-      </div>
-
-      <div className="securityCallout aiPrivacyCallout aiWebSearchCallout">
-        <strong>DeepSeek 按需联网搜索已启用</strong>
-        <p>
-          {'AI 讲解与追问会把服务端搜索工具 '}
-          <code>deepseek_web_search</code>
-          {
-            ' 交给模型，由模型根据题目自主判断是否需要联网检索，不会强制每次都搜索。遇到需要核实现行规范或最新信息的问题时，模型可自行搜索并读取公开网页；搜索由 DeepSeek 服务端执行，不经过 LearnLoop 服务器。参考来源默认会在回复下方列出（仅展示服务端返回且通过 http(s) 校验的可点击链接，可在上方「在回复下方显示参考来源」关闭）。联网检索到的网页内容会增加模型 token 消耗。'
-          }
-        </p>
-      </div>
-
-      <div className="securityCallout aiPrivacyCallout">
-        <strong>发送范围与隐私提示</strong>
-        <p>
-          {
-            '调用 AI 时，当前题目（题干、选项/评分要点、参考答案与解析）、你的作答、首次笔记、复盘补记、错因标注、历史作答统计（累计作答/正误次数）、存疑标记与评分状态、题目关联原图及图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射（显示序号与原卷字母对照），以及关联的共享案例背景全文（最多 5000 字），会通过 HTTPS 直连发送到 DeepSeek，不经过 LearnLoop 服务器；批量批改时，会对本次范围内的多道主观题分别发送上述内容。DeepSeek 触发联网搜索时，模型生成的检索词和必要上下文会由 DeepSeek 服务端用于检索公开网页，网页内容与来源由 DeepSeek 处理；LearnLoop 仅在开启来源展示时列出服务端返回的引用链接，不会自行抓取或加载来源网页。AI 生成内容可能存在错误，请以现行规范与教材为准；仅非敏感配置草稿会暂存于当前标签页 sessionStorage（API Key 不写入 sessionStorage、localStorage 或云同步）。'
-          }
-        </p>
+        <label className="checkboxRow" htmlFor="ai-show-citations">
+          <input
+            id="ai-show-citations"
+            type="checkbox"
+            checked={form.showCitations}
+            disabled={!loaded || saving || testing}
+            onChange={(e) => void handleToggleShowCitations((e.target as HTMLInputElement).checked)}
+          />
+          <span className="checkboxText">
+            <strong>在回复下方显示参考来源</strong>
+            <small>默认开启；关闭后仍会按需联网搜索，只是不展示来源。</small>
+          </span>
+        </label>
       </div>
 
       <div className="settingsActions">
@@ -482,6 +445,27 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         )}
       </div>
 
+      <details className="settingsDetails">
+        <summary>联网搜索、费用与隐私说明</summary>
+        <ul>
+          <li>
+            联网搜索：向模型提供 <code>deepseek_web_search</code> 工具，由模型根据题目自主判断是否需要联网检索；搜索由
+            DeepSeek 服务端执行，会增加 token 消耗。
+          </li>
+          <li>
+            发送范围：当前题目与解析、作答、笔记、错因、历史作答统计、存疑与评分状态、题目原图及图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射，以及关联的共享案例背景全文（最多 5000 字），经 HTTPS 直连 DeepSeek，不经过 LearnLoop 服务器。
+          </li>
+          <li>
+            费用：API Key 需在 DeepSeek 开放平台自行申请；费用由你的 DeepSeek 账户按官方价格结算，LearnLoop
+            不代收、不转售。
+          </li>
+          <li>
+            隐私：API Key 仅存本机 IndexedDB（<code>ai-config-v1</code>），不进入备份与云同步；非敏感草稿仅暂存当前标签页；AI
+            内容可能有误，请以现行规范与教材为准。
+          </li>
+        </ul>
+      </details>
+
       {clearTrigger && (
         <ActionDialog
           title="清除本机 AI 助手配置"
@@ -498,13 +482,6 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
             </button>
           </div>
         </ActionDialog>
-      )}
-
-      {!configured && (
-        <div className="aiSetupHint" role="status">
-          <AlertTriangleIcon size={14} />
-          <span>{'保存有效的 API Key 与模型名称后，刷题页的「AI 讲解」「错因归纳」与「AI 自动批改」即可使用。'}</span>
-        </div>
       )}
     </section>
   )

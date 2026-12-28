@@ -37,9 +37,8 @@ export function PassphraseRotationPanel({
 
   return (
     <div className="securityCallout passphraseRotationPanel" role="region" aria-label="轮换同步加密口令">
-      <strong>显式轮换同步口令：</strong>
-      系统会先用本机当前口令解密远端密文，再用新口令重新加密并通过当前文件 SHA
-      原子更新。上传失败时远端旧密文与本机旧口令均保持不变。
+      <strong>轮换同步口令：</strong>
+      先用当前口令解密远端并重新加密上传；失败则保持不变。
       <div className="fieldGrid2 rotationFieldGrid">
         <div className="fieldGroup">
           <label htmlFor="rotation-passphrase">新加密口令</label>

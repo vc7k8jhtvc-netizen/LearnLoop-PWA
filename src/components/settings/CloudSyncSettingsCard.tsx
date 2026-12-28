@@ -400,22 +400,12 @@ export function CloudSyncSettingsCard({
         </span>
       </div>
       <p className="sectionSub">
-        开启云同步后，所有学习记录与笔记在上传到 GitHub 前均强制使用 <strong>PBKDF2-SHA256 + AES-256-GCM</strong>{' '}
-        加密。Token 与口令仅存本机 <code>IndexedDB</code>
-        （一次填写长期免重输），绝不写入 <code>localStorage</code>，也不会随备份导出。注意：该加密仅作用于云端同步；
-        设置页的「导出进度备份」与 Markdown 导出仍为<strong>明文文件</strong>，请自行妥善保管。
+        学习记录经客户端加密后同步到你的 GitHub 仓库；Token 与口令仅存本机，不随备份导出。
       </p>
-
-      <div className="securityCallout">
-        <strong>安全提示：</strong>若你此前曾向公开仓库同步过未加密的 <code>sync/progress.json</code>
-        ，即使后续以密文覆写，Git 历史提交仍可查看旧数据；建议删除并重建 <code>sync</code>{' '}
-        孤儿分支（或改用私有仓库）并轮换 GitHub PAT。另因同账号 GitHub Pages 共享域名，请确保 PAT
-        仅授予本同步仓库最小权限。
-      </div>
 
       <div className="fieldGrid2">
         <div className="fieldGroup">
-          <label htmlFor="gh-token">GitHub Fine-grained PAT（仅存本机数据库）</label>
+          <label htmlFor="gh-token">GitHub Fine-grained PAT</label>
           <div className="secretInputWrap">
             {showToken ? (
               <input
@@ -429,7 +419,7 @@ export function CloudSyncSettingsCard({
                   markCredDirty(true)
                   setCredForm((prev) => ({ ...prev, githubToken: value }))
                 }}
-                placeholder="粘贴 github_pat_... 后保存即可长期使用"
+                placeholder="github_pat_..."
               />
             ) : (
               <input
@@ -443,7 +433,7 @@ export function CloudSyncSettingsCard({
                   markCredDirty(true)
                   setCredForm((prev) => ({ ...prev, githubToken: value }))
                 }}
-                placeholder="粘贴 github_pat_... 后保存即可长期使用"
+                placeholder="github_pat_..."
               />
             )}
             <button
@@ -459,9 +449,7 @@ export function CloudSyncSettingsCard({
         </div>
 
         <div className="fieldGroup">
-          <label htmlFor="sync-passphrase">
-            客户端加密口令（至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位，自动忽略首尾空白）
-          </label>
+          <label htmlFor="sync-passphrase">加密口令（至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位）</label>
           <div className="secretInputWrap">
             {showPassphrase ? (
               <input
@@ -475,7 +463,7 @@ export function CloudSyncSettingsCard({
                   markCredDirty(true)
                   setCredForm((prev) => ({ ...prev, syncPassphrase: value }))
                 }}
-                placeholder="双端需一致（首尾空格自动忽略），丢失将无法解密"
+                placeholder="双端一致，丢失无法解密"
               />
             ) : (
               <input
@@ -489,7 +477,7 @@ export function CloudSyncSettingsCard({
                   markCredDirty(true)
                   setCredForm((prev) => ({ ...prev, syncPassphrase: value }))
                 }}
-                placeholder="双端需一致（首尾空格自动忽略），丢失将无法解密"
+                placeholder="双端一致，丢失无法解密"
               />
             )}
             <button
@@ -526,7 +514,7 @@ export function CloudSyncSettingsCard({
             void handleAutoSyncToggle((e.target as HTMLInputElement).checked)
           }}
         />
-        <span>开启全自动静默加密同步（答题草稿、笔记、交卷、启动与切回前台自动同步，断网不影响本地记录）</span>
+        <span>自动同步（答题、交卷与切回前台时）</span>
       </label>
 
       <div className="settingsActions">
@@ -616,6 +604,17 @@ export function CloudSyncSettingsCard({
           setSyncForm((prev) => ({ ...prev, ...patch }))
         }}
       />
+
+      <details className="settingsDetails">
+        <summary>安全提示</summary>
+        <ul>
+          <li>
+            若公开仓库曾同步过明文 <code>sync/progress.json</code>，Git 历史仍可看到旧数据；建议重建{' '}
+            <code>sync</code> 分支并轮换 PAT，PAT 仅授予该仓库最小权限。
+          </li>
+          <li>导出进度备份与 Markdown 文件为明文，不加密。</li>
+        </ul>
+      </details>
 
       {clearCredsTrigger && (
         <ActionDialog

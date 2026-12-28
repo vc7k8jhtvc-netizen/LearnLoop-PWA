@@ -160,7 +160,7 @@ export function LocalBackupCacheCard({
 
   const backupPartDownloads = backupParts.length > 0 && (
     <div className="securityCallout">
-      <p>请下载全部备份分卷（均为明文 JSON）。恢复时，在「导入并合并」中一次选择同组的全部文件。</p>
+      <p>请下载全部备份分卷（明文 JSON），恢复时一次选中同组全部文件。</p>
       <div className="settingsActions">
         {backupParts.map((file, i) => (
           <button
@@ -185,21 +185,13 @@ export function LocalBackupCacheCard({
         <SwStatusBadge swStatus={swStatus} />
       </div>
       <p className="sectionSub">所有做题记录默认保存在浏览器离线数据库中，随时可导出或无损合并。</p>
-      <div className="securityCallout" role="note">
-        <strong>明文导出提醒：</strong>「导出进度备份」的 JSON 与 Markdown 复习手册/笔记均为
-        <strong>未加密明文文件</strong>
-        ，包含作答记录、笔记与复盘内容（仅不含 GitHub Token 与同步加密口令）。云同步的加密只保护上传到 GitHub
-        的同步数据，不会加密本地导出的文件；请妥善保管导出的明文文件，勿直接分享到公开渠道。
-      </div>
 
       <SwStatusCallouts swStatus={swStatus} onRetrySw={onRetrySw} onApplySwUpdate={onApplySwUpdate} />
 
       {isNonStandaloneIosSafari() && (
-        <div className="securityCallout" role="note">
-          <strong>iOS Safari 存储提醒：</strong>
-          当前处于普通浏览器标签页模式；若连续 7 天未访问本页，Safari 可能自动清理本地缓存与进度。建议通过「分享 →
-          添加到主屏幕」安装，并定期导出备份或开启云同步。
-        </div>
+        <p className="settingsHint" role="note">
+          建议「添加到主屏幕」：普通标签页 7 天未访问可能被 Safari 清理本地数据。
+        </p>
       )}
 
       <div className="dataStatsRow">
@@ -266,6 +258,13 @@ export function LocalBackupCacheCard({
 
       {!clearTrigger && backupPartDownloads}
 
+      <details className="settingsDetails">
+        <summary>导出文件说明</summary>
+        <ul>
+          <li>导出的 JSON 与 Markdown 为未加密明文（不含 Token 与口令），请妥善保管，勿公开分享。</li>
+        </ul>
+      </details>
+
       <HistoryArchiveSection
         progress={progress}
         getBeijingStamp={formatBeijingFileStamp}
@@ -276,7 +275,7 @@ export function LocalBackupCacheCard({
       {hasPendingCloudClear && (
         <div className="securityCallout" role="status">
           <strong>待同步云端清除：</strong>
-          恢复联网或下次同步时将自动清除远端对应学习记录。
+          联网后自动清除远端对应记录。
         </div>
       )}
 
