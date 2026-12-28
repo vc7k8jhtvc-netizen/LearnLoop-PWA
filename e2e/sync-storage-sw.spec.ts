@@ -41,7 +41,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     // Navigate to settings
     await clickMainNavigation(page, '设置')
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
-    await expect(page.locator('#settings-backup')).toContainText('未加密明文文件')
+    await expect(page.locator('#settings-backup')).toContainText('导出的 JSON 与 Markdown 为未加密明文')
     await expectNoAxeViolations(page)
 
     // Export backup and validate payload
@@ -517,7 +517,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await page.locator('#sync-passphrase').fill(passphrase)
       await page.locator('#settings-sync').getByRole('button', { name: '保存配置' }).click()
       await expect(page.locator('.statusPill').first()).toHaveText('已开启加密同步')
-      await expect(page.locator('#settings-sync')).toContainText('明文文件')
+      await expect(page.locator('#settings-sync')).toContainText('导出进度备份与 Markdown 文件为明文，不加密')
 
       // Wait for startup auto-sync to settle before making edits so later assertions don't race it
       await expect(page.locator('.syncMetaFooter b')).not.toHaveText('尚未同步', { timeout: 15_000 })
