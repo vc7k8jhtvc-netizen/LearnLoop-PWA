@@ -1,6 +1,7 @@
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { useVisualViewportFit } from '../../hooks/useVisualViewportFit'
 import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS, clipAiText } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import { AiRequestError, getAiAssistantMaxTokens, requestAiChat, type AiCitation } from '../../lib/aiClient'
@@ -10,6 +11,7 @@ import { uniqueCitations } from './AiAssistantCitations'
 import { AiAssistantConversation } from './AiAssistantConversation'
 import type { AiAssistantMode, AssistantResponseMeta, ChatTurn, ModeError, PendingFollowUp } from './aiAssistantTypes'
 export type { AiAssistantMode } from './aiAssistantTypes'
+import { ActionDialog } from '../ActionDialog'
 import { XIcon } from '../Icons'
 import '../../styles/practice-ai.css'
 
@@ -79,6 +81,8 @@ export function AiAssistantModal({
   const [followUpDrafts, setFollowUpDrafts] = useState<Partial<Record<AiAssistantMode, string>>>({})
   const [modelLabel, setModelLabel] = useState(() => initialSession?.modelLabel ?? '')
   const [showCitations, setShowCitations] = useState(false)
+  const [regenerateTrigger, setRegenerateTrigger] = useState<HTMLButtonElement | null>(null)
+  const viewportFit = useVisualViewportFit(open)
   const dialogRef = useRef<HTMLElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -139,6 +143,7 @@ export function AiAssistantModal({
     setLoadingMode(null)
     setLoadingStage(null)
     setPendingFollowUp(null)
+    setRegenerateTrigger(null)
   }, [open, initialMode, mode])
 
   useEffect(() => {
@@ -210,6 +215,7 @@ export function AiAssistantModal({
           ...(res.citations ? { citations: res.citations } : {}),
           ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
           webSearchUsed: Boolean(res.webSearchUsed),
+          ...(res.usage ? { usage: res.usage } : {}),
         },
       }))
       setThreads((prev) => ({ ...prev, [targetMode]: [] }))
@@ -295,6 +301,7 @@ export function AiAssistantModal({
           ...(res.citations ? { citations: res.citations } : {}),
           ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
           webSearchUsed: Boolean(res.webSearchUsed),
+          ...(res.usage ? { usage: res.usage } : {}),
         },
       ]
       setThreads((prev) => ({ ...prev, [targetMode]: [...(prev[targetMode] ?? []), ...pair] }))
@@ -384,165 +391,227 @@ export function AiAssistantModal({
     void runInitialRequest(targetMode)
   }
 
+  function handleStop() {
+    seqRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    setLoadingMode(null)
+    setLoadingStage(null)
+    setPendingFollowUp(null)
+  }
+
+  function handlePrimaryAction(trigger: HTMLButtonElement) {
+    if (!initialResult) {
+      void runInitialRequest(mode)
+      return
+    }
+    if (chatTurns.length > 0) {
+      setRegenerateTrigger(trigger)
+      return
+    }
+    handleRegenerate()
+  }
+
   async function handleCopyResult() {
     if (!latestReply) return
     const ok = await copyTextToClipboard(formatReplyForCopy(latestReply, showCitations ? latestCitations : undefined))
     onNotify(ok ? '已复制 AI 回复' : '复制失败，请检查剪贴板权限', ok ? 'success' : 'error')
   }
 
+  const backdropStyle = viewportFit
+    ? { top: `${viewportFit.top}px`, bottom: 'auto', height: `${viewportFit.height}px` }
+    : undefined
+
   if (!open) return null
 
-  return createPortal(
-    <div
-      className="summaryBackdrop aiImportBackdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <section
-        ref={dialogRef}
-        className="summarySheet aiAssistantSheet"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ai-assistant-title"
-        aria-describedby="ai-assistant-desc"
-      >
-        <div className="summaryContent">
-          <header className="summaryHead">
-            <div className="summaryHeadTop">
-              <div>
-                <span className="summaryEyebrow">AI 直连 · {modelLabel || 'BYOK'}</span>
-                <h2 id="ai-assistant-title">AI 讲解与错因归纳</h2>
+  return (
+    <>
+      {createPortal(
+        <div
+          className="summaryBackdrop aiImportBackdrop"
+          style={backdropStyle}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose()
+          }}
+        >
+          <section
+            ref={dialogRef}
+            className="summarySheet aiAssistantSheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ai-assistant-title"
+            aria-describedby="ai-assistant-desc"
+          >
+            <div className="summaryContent">
+              <header className="summaryHead">
+                <div className="summaryHeadTop">
+                  <div>
+                    <span className="summaryEyebrow">AI 助手 · {modelLabel || 'DeepSeek'}</span>
+                    <h2 id="ai-assistant-title">AI 讲解与错因归纳</h2>
+                  </div>
+                  <button
+                    ref={closeBtnRef}
+                    type="button"
+                    className="iconToolBtn sm"
+                    aria-label="关闭 AI 助手弹窗"
+                    onClick={onClose}
+                  >
+                    <XIcon size={16} />
+                  </button>
+                </div>
+                <p id="ai-assistant-desc" className="summaryIntro">
+                  {questionLabel}
+                  {
+                    '。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准。发送内容包括题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注与历史作答统计，会通过 HTTPS 直连发送至 DeepSeek，回复后可继续追问。'
+                  }
+                  {showCitations
+                    ? ' DeepSeek 会在需要时按需联网检索，参考来源列在回复下方。'
+                    : ' 当前已隐藏参考来源（可在「设置 → AI 助手」开启），DeepSeek 仍会在需要时按需联网检索。'}
+                  {' AI 对话仅在当前页面保留，刷新或离开后会清空，可点「加入本题笔记」保存。'}
+                </p>
+                <div className="pillTabs aiAssistantTabs" role="group" aria-label="AI 任务类型">
+                  <button
+                    type="button"
+                    aria-pressed={mode === 'explain'}
+                    className={`pillTab${mode === 'explain' ? ' active' : ''}`}
+                    onClick={() => {
+                      autoRequestModeRef.current = null
+                      setMode('explain')
+                    }}
+                  >
+                    本题讲解
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mode === 'mistake'}
+                    className={`pillTab${mode === 'mistake' ? ' active' : ''}`}
+                    onClick={() => {
+                      autoRequestModeRef.current = null
+                      setMode('mistake')
+                    }}
+                  >
+                    错因归纳
+                  </button>
+                </div>
+              </header>
+
+              <div
+                ref={bodyRef}
+                className="summaryBody aiAssistantBody"
+                role="log"
+                aria-label="AI 对话"
+                aria-live="polite"
+              >
+                <AiAssistantConversation
+                  mode={mode}
+                  loading={loading}
+                  initialLoading={initialLoading}
+                  followUpLoading={followUpLoading}
+                  error={error}
+                  initialResult={initialResult}
+                  currentMeta={currentMeta}
+                  modelLabel={modelLabel}
+                  showCitations={showCitations}
+                  chatTurns={chatTurns}
+                  pendingFollowUpText={pendingForMode}
+                  followUpDraft={followUpDraft}
+                  onRetryInitial={() => void runInitialRequest(mode)}
+                  onOpenSettings={onOpenSettings}
+                  onRetryFollowUp={() => void runFollowUpRequest(mode, followUpDraft)}
+                />
               </div>
-              <button
-                ref={closeBtnRef}
-                type="button"
-                className="iconToolBtn sm"
-                aria-label="关闭 AI 助手弹窗"
-                onClick={onClose}
-              >
-                <XIcon size={16} />
-              </button>
-            </div>
-            <p id="ai-assistant-desc" className="summaryIntro">
-              {questionLabel}
-              。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准；题干、作答与笔记会直接发送至
-              DeepSeek，回复后可继续追问。
-              {showCitations
-                ? ' DeepSeek 会在需要时自主联网检索，参考来源会列在回复下方。'
-                : ' DeepSeek 会在需要时自主联网检索，参考来源默认不展示（可在「设置 → AI 助手」开启）。'}
-            </p>
-            <div className="pillTabs aiAssistantTabs" role="group" aria-label="AI 任务类型">
-              <button
-                type="button"
-                aria-pressed={mode === 'explain'}
-                className={`pillTab${mode === 'explain' ? ' active' : ''}`}
-                onClick={() => {
-                  autoRequestModeRef.current = null
-                  setMode('explain')
-                }}
-              >
-                本题讲解
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === 'mistake'}
-                className={`pillTab${mode === 'mistake' ? ' active' : ''}`}
-                onClick={() => {
-                  autoRequestModeRef.current = null
-                  setMode('mistake')
-                }}
-              >
-                错因归纳
-              </button>
-            </div>
-          </header>
 
-          <div ref={bodyRef} className="summaryBody aiAssistantBody" role="log" aria-label="AI 对话" aria-live="polite">
-            <AiAssistantConversation
-              mode={mode}
-              loading={loading}
-              initialLoading={initialLoading}
-              followUpLoading={followUpLoading}
-              error={error}
-              initialResult={initialResult}
-              currentMeta={currentMeta}
-              modelLabel={modelLabel}
-              showCitations={showCitations}
-              chatTurns={chatTurns}
-              pendingFollowUpText={pendingForMode}
-              followUpDraft={followUpDraft}
-              onRetryInitial={() => void runInitialRequest(mode)}
-              onOpenSettings={onOpenSettings}
-              onRetryFollowUp={() => void runFollowUpRequest(mode, followUpDraft)}
-            />
-          </div>
+              <div className="aiAssistantComposer">
+                <label htmlFor="ai-assistant-follow-up-input" className="srOnly">
+                  向 AI 追问
+                </label>
+                <textarea
+                  id="ai-assistant-follow-up-input"
+                  className="aiAssistantChatInput"
+                  value={followUpDraft}
+                  rows={1}
+                  maxLength={MAX_FOLLOW_UP_CHARS}
+                  placeholder={
+                    initialResult
+                      ? '继续追问，例如：为什么 B 选项不对？'
+                      : error?.code === 'not_configured'
+                        ? '请先前往「设置 → AI 助手」完成配置后再追问…'
+                        : error?.stage === 'initial'
+                          ? '请先重试 AI 初始讲解，再继续追问…'
+                          : '等待 AI 完成本题讲解后可继续追问…'
+                  }
+                  disabled={!initialResult || loading}
+                  onInput={(e) => handleFollowUpInput((e.target as HTMLTextAreaElement).value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+                      e.preventDefault()
+                      handleSendFollowUp()
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn primary aiAssistantSendBtn"
+                  disabled={!initialResult || loading || !followUpDraft.trim()}
+                  onClick={handleSendFollowUp}
+                >
+                  {followUpLoading ? '发送中…' : '发送'}
+                </button>
+              </div>
+            </div>
 
-          <div className="aiAssistantComposer">
-            <label htmlFor="ai-assistant-follow-up-input" className="srOnly">
-              向 AI 追问
-            </label>
-            <textarea
-              id="ai-assistant-follow-up-input"
-              className="aiAssistantChatInput"
-              value={followUpDraft}
-              rows={1}
-              maxLength={MAX_FOLLOW_UP_CHARS}
-              placeholder={
-                initialResult
-                  ? '继续追问，例如：为什么 B 选项不对？'
-                  : error?.stage === 'initial'
-                    ? '请先重试 AI 初始讲解，再继续追问…'
-                    : '等待 AI 完成本题讲解后可继续追问…'
-              }
-              disabled={!initialResult || loading}
-              onInput={(e) => handleFollowUpInput((e.target as HTMLTextAreaElement).value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-                  e.preventDefault()
-                  handleSendFollowUp()
-                }
-              }}
-            />
+            <footer className="summaryFooter aiAssistantFooter">
+              <button type="button" className="btn soft" onClick={onClose}>
+                关闭
+              </button>
+              {latestReply && onAppendToNote && (
+                <button type="button" className="btn soft" onClick={() => onAppendToNote(latestReply)}>
+                  加入本题笔记
+                </button>
+              )}
+              {latestReply && (
+                <button type="button" className="btn soft" onClick={() => void handleCopyResult()}>
+                  复制回复
+                </button>
+              )}
+              {loading ? (
+                <button type="button" className="btn soft" onClick={handleStop}>
+                  停止生成
+                </button>
+              ) : (
+                <button type="button" className="btn primary" onClick={(e) => handlePrimaryAction(e.currentTarget)}>
+                  {initialResult ? '重新生成' : '开始生成'}
+                </button>
+              )}
+            </footer>
+          </section>
+        </div>,
+        document.body,
+      )}
+      {regenerateTrigger && (
+        <ActionDialog
+          title="重新生成初始讲解"
+          description="重新生成会清空当前模式的全部追问记录，并再次调用 DeepSeek 生成新的初始讲解，会产生新的 token 消耗。"
+          triggerEl={regenerateTrigger}
+          onClose={() => setRegenerateTrigger(null)}
+        >
+          <div className="actionDialogActions">
+            <button type="button" className="btn ghost" onClick={() => setRegenerateTrigger(null)}>
+              取消
+            </button>
             <button
               type="button"
-              className="btn primary aiAssistantSendBtn"
-              disabled={!initialResult || loading || !followUpDraft.trim()}
-              onClick={handleSendFollowUp}
+              className="btn primary"
+              onClick={() => {
+                setRegenerateTrigger(null)
+                handleRegenerate()
+              }}
             >
-              {followUpLoading ? '发送中…' : '发送'}
+              确认重新生成
             </button>
           </div>
-        </div>
-
-        <footer className="summaryFooter aiAssistantFooter">
-          <button type="button" className="btn soft" onClick={onClose}>
-            关闭
-          </button>
-          {latestReply && onAppendToNote && (
-            <button type="button" className="btn soft" onClick={() => onAppendToNote(latestReply)}>
-              加入本题笔记
-            </button>
-          )}
-          {latestReply && (
-            <button type="button" className="btn soft" onClick={() => void handleCopyResult()}>
-              复制回复
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn primary"
-            disabled={loading}
-            onClick={() => {
-              if (initialResult) handleRegenerate()
-              else void runInitialRequest(mode)
-            }}
-          >
-            {loading ? '生成中…' : initialResult ? '重新生成' : '开始生成'}
-          </button>
-        </footer>
-      </section>
-    </div>,
-    document.body,
+        </ActionDialog>
+      )}
+    </>
   )
 }

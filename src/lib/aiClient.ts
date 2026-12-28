@@ -132,12 +132,12 @@ async function readResponseTextWithinLimit(response: Response, maxBytes: number)
   const contentLength = Number(response.headers?.get?.('content-length'))
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     await response.body?.cancel?.().catch(() => {})
-    throw new AiRequestError('bad_response', '模型渠道返回内容超过安全上限，已拒绝读取以保护设备内存。')
+    throw new AiRequestError('bad_response', 'DeepSeek 返回内容超过安全上限，已拒绝读取以保护设备内存。')
   }
   if (!response.body || typeof response.body.getReader !== 'function') {
     const text = await response.text()
     if (text.length > maxBytes) {
-      throw new AiRequestError('bad_response', '模型渠道返回内容超过安全上限，已拒绝读取以保护设备内存。')
+      throw new AiRequestError('bad_response', 'DeepSeek 返回内容超过安全上限，已拒绝读取以保护设备内存。')
     }
     return text
   }
@@ -152,7 +152,7 @@ async function readResponseTextWithinLimit(response: Response, maxBytes: number)
       totalBytes += value.byteLength
       if (totalBytes > maxBytes) {
         await reader.cancel().catch(() => {})
-        throw new AiRequestError('bad_response', '模型渠道返回内容超过安全上限，已拒绝读取以保护设备内存。')
+        throw new AiRequestError('bad_response', 'DeepSeek 返回内容超过安全上限，已拒绝读取以保护设备内存。')
       }
       chunks.push(decoder.decode(value, { stream: true }))
     }
@@ -189,27 +189,27 @@ async function readErrorDetail(response: Response, apiKey: string): Promise<stri
 function mapHttpError(status: number, detail: string): AiRequestError {
   const suffix = detail ? `（${detail}）` : `（HTTP ${status}）`
   if (status === 401) {
-    return new AiRequestError('unauthorized', 'API Key 无效或已过期，请到「设置 → AI 助手」检查 Key 与渠道。', status)
+    return new AiRequestError('unauthorized', 'API Key 无效或已过期，请到「设置 → AI 助手」检查 API Key。', status)
   }
   if (status === 403) {
     return new AiRequestError('forbidden', `当前 API Key 没有访问该模型的权限${suffix}`, status)
   }
   if (status === 404) {
-    return new AiRequestError('not_found', `接口地址或模型名称不正确（404），请检查 Base URL 与模型名${suffix}`, status)
+    return new AiRequestError('not_found', `模型名称不正确（404），请到「设置 → AI 助手」检查模型名称${suffix}`, status)
   }
   if (status === 402) {
-    return new AiRequestError('insufficient_quota', `模型渠道账户余额或额度不足${suffix}`, status)
+    return new AiRequestError('insufficient_quota', `DeepSeek 账户余额或额度不足${suffix}`, status)
   }
   if (status === 429) {
-    return new AiRequestError('rate_limited', `模型渠道提示请求过于频繁或额度不足（429），请稍后重试${suffix}`, status)
+    return new AiRequestError('rate_limited', `DeepSeek 提示请求过于频繁或额度不足（429），请稍后重试${suffix}`, status)
   }
   if (status === 400 || status === 422) {
-    return new AiRequestError('http', `模型渠道拒绝了本次请求${suffix}`, status)
+    return new AiRequestError('http', `DeepSeek 拒绝了本次请求${suffix}`, status)
   }
   if (status >= 500) {
-    return new AiRequestError('http', `模型服务暂时不可用${suffix}，请稍后重试`, status)
+    return new AiRequestError('http', `DeepSeek 服务暂时不可用${suffix}，请稍后重试`, status)
   }
-  return new AiRequestError('http', `模型渠道返回错误${suffix}`, status)
+  return new AiRequestError('http', `DeepSeek 返回错误${suffix}`, status)
 }
 
 interface ExtractedChatResponse {
@@ -354,7 +354,7 @@ export async function requestAiChat(
   }
   const baseUrl = normalizeAiBaseUrl(config.baseUrl)
   if (!baseUrl) {
-    throw new AiRequestError('invalid_config', '接口地址无效，请检查 Base URL 设置。')
+    throw new AiRequestError('invalid_config', 'AI 配置无效，请到「设置 → AI 助手」重新保存配置。')
   }
   const apiKey = config.apiKey.trim()
   const modelName = config.model.trim()
@@ -430,7 +430,7 @@ export async function requestAiChat(
       referrerPolicy: 'no-referrer',
     })
     if (response.redirected) {
-      throw new AiRequestError('network', '模型渠道返回了重定向，已中止请求以保护 API Key。')
+      throw new AiRequestError('network', 'DeepSeek 返回了重定向，已中止请求以保护 API Key。')
     }
 
     if (!response.ok) {
@@ -447,17 +447,17 @@ export async function requestAiChat(
     } catch (err) {
       if (err instanceof AiRequestError) throw err
       if (timedOut || controller.signal.aborted) throw err
-      throw new AiRequestError('bad_response', '模型渠道返回了无法解析的响应，请检查接口地址是否为 OpenAI 兼容接口。')
+      throw new AiRequestError('bad_response', 'DeepSeek 返回了无法解析的响应，请稍后重试。')
     }
   } catch (err) {
     if (err instanceof AiRequestError) throw err
     if (timedOut) {
-      throw new AiRequestError('timeout', 'AI 请求超时，请稍后重试或换用响应更快的模型。')
+      throw new AiRequestError('timeout', 'AI 请求超时，请稍后重试，或在「设置 → AI 助手」降低思考深度。')
     }
     if (externalSignal?.aborted || controller.signal.aborted) {
       throw new AiRequestError('aborted', '已取消 AI 请求。')
     }
-    throw new AiRequestError('network', '无法连接模型渠道，请检查网络、接口地址是否正确，或该渠道是否允许浏览器直连。')
+    throw new AiRequestError('network', '无法连接 DeepSeek，请检查网络连接或浏览器扩展/代理是否拦截请求。')
   } finally {
     clearTimeout(timer)
     externalSignal?.removeEventListener('abort', onExternalAbort)
@@ -467,11 +467,11 @@ export async function requestAiChat(
   if (extracted.finishReason === 'length' && !opts?.allowTruncated) {
     throw new AiRequestError(
       'bad_response',
-      '模型输出达到 token 上限，返回内容不完整，请重试；如果是批量批改，请减少本次批改题目或降低思考深度。',
+      '模型输出达到 token 上限，返回内容不完整，请重试；若仍失败，可在「设置 → AI 助手」降低思考深度（批量批改时可减少一次批改的题目或精简作答）。',
     )
   }
   if (!extracted.text) {
-    throw new AiRequestError('bad_response', '模型返回了空内容，请更换模型或稍后重试。')
+    throw new AiRequestError('bad_response', '模型返回了空内容，请稍后重试；若仍失败，请检查模型名称是否正确。')
   }
 
   const rawUsage = (payload as { usage?: Record<string, unknown> })?.usage

@@ -8,10 +8,17 @@ export interface ModeError {
   stage: 'initial' | 'follow-up'
 }
 
+export interface AssistantResponseUsage {
+  promptTokens?: number
+  completionTokens?: number
+  totalTokens?: number
+}
+
 export interface AssistantResponseMeta {
   citations?: AiCitation[]
   serverToolCalls?: unknown[]
   webSearchUsed?: boolean
+  usage?: AssistantResponseUsage
 }
 
 export interface ChatTurn extends AssistantResponseMeta {

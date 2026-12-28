@@ -21,6 +21,27 @@ interface Props {
   onRetryFollowUp: () => void
 }
 
+function formatUsageTokens(tokens: number): string {
+  return tokens.toLocaleString('en-US')
+}
+
+function formatUsageTitle(usage: AssistantResponseMeta['usage']): string | undefined {
+  if (!usage) return undefined
+  const parts: string[] = []
+  if (usage.promptTokens !== undefined) parts.push(`输入 ${formatUsageTokens(usage.promptTokens)}`)
+  if (usage.completionTokens !== undefined) parts.push(`输出 ${formatUsageTokens(usage.completionTokens)}`)
+  return parts.length > 0 ? `${parts.join(' / ')} tokens` : undefined
+}
+
+function UsageLabel({ usage }: { usage: AssistantResponseMeta['usage'] }) {
+  if (usage?.totalTokens === undefined) return null
+  return (
+    <span className="aiAssistantUsage" title={formatUsageTitle(usage)}>
+      本次 {formatUsageTokens(usage.totalTokens)} tokens
+    </span>
+  )
+}
+
 export function AiAssistantConversation({
   mode,
   loading,
@@ -43,7 +64,7 @@ export function AiAssistantConversation({
       {initialLoading && (
         <div className="aiAssistantLoading" role="status">
           <span className="aiAssistantSpinner" aria-hidden="true" />
-          <span>AI 正在分析本题，必要时会自动联网检索，通常需要几秒到数十秒…</span>
+          <span>AI 正在分析本题，必要时会自动联网检索；通常需要几十秒到一两分钟，可随时点击「停止生成」…</span>
         </div>
       )}
 
@@ -89,6 +110,7 @@ export function AiAssistantConversation({
               </span>
             )}
             {modelLabel && <span>{modelLabel}</span>}
+            <UsageLabel usage={currentMeta?.usage} />
           </div>
           <MarkdownContent text={initialResult} className="aiAssistantResultText" headingOffset={2} />
           {showCitations && <AiCitationList citations={currentMeta?.citations} />}
@@ -117,6 +139,7 @@ export function AiAssistantConversation({
                 </span>
               )}
               {modelLabel && <span>{modelLabel}</span>}
+              <UsageLabel usage={turn.usage} />
             </div>
             <MarkdownContent text={turn.content} className="aiAssistantResultText" headingOffset={2} />
             {showCitations && <AiCitationList citations={turn.citations} />}

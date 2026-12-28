@@ -345,6 +345,14 @@
   flex-shrink: 0;
 }
 
+.aiAssistantResultHead .aiAssistantUsage {
+  margin-left: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .aiAssistantResultText {
   font-size: var(--fs-sm);
   line-height: 1.75;
@@ -562,6 +570,10 @@
   .aiAssistantSendBtn {
     min-height: 46px;
     padding-inline: 14px;
+  }
+
+  .aiAssistantResultHead .aiAssistantUsage {
+    white-space: normal;
   }
 }
 

@@ -518,4 +518,122 @@ describe('Progress action hooks with MiniDOM', () => {
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('已忽略 1 道非待评题'), 'success')
     unmount()
   })
+
+  it('does not let unanswered pending subjective items block backfilling answered items', () => {
+    const pack = makeSampleSubjectPack()
+    const first = pack.questions.find((question) => question.id === 3)!
+    const second = {
+      ...first,
+      id: 5,
+      canonicalId: 5,
+      sourceKey: '2025-5',
+      questionNo: 5,
+      sourceLabel: '2025年·第5题',
+      stem: '已自评简答题',
+    }
+    pack.questions = [...pack.questions, second]
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const notify = vi.fn()
+    const progress = createEmptyProgress()
+    progress.settledRuns.unansweredPending = {
+      id: 'unansweredPending',
+      subjectCode: pack.subject.code,
+      title: '仅剩未作答待评题',
+      subtitle: '共 2 题',
+      scopeKind: 'mock',
+      mode: 'exam',
+      questionIds: [3, 5],
+      items: [
+        {
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '',
+          gradingStatus: 'pending',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 1,
+        },
+        {
+          questionId: 5,
+          canonicalId: 5,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '已评作答',
+          gradingStatus: 'self',
+          rubricScores: { r1: 1, r2: 1 },
+          selfGradedAt: 123,
+          outcome: 'correct',
+          earnedScore: 4,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 2,
+        },
+      ],
+      totalScore: 4,
+      maxScore: 8,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 1,
+      pendingCount: 1,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 3,
+    }
+    const progressRef = { current: progress }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result, unmount } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify,
+      },
+      dom,
+    )
+
+    const answer = '已评作答'
+    const parsed = parseAiGradePayload(
+      JSON.stringify({
+        runId: 'unansweredPending',
+        grades: [
+          {
+            questionId: 5,
+            answerDigest: computeAnswerDigest(answer),
+            rubricScores: { r1: 0, r2: 0 },
+            comment: '重新批改',
+          },
+        ],
+      }),
+      pack.questions,
+      { runId: 'unansweredPending', answerDigests: new Map([[5, computeAnswerDigest(answer)]]) },
+    )
+    expect(parsed.errors).toEqual([])
+    result.current.handleApplyAiGrades('unansweredPending', parsed.items, true)
+
+    const run = progressRef.current.settledRuns.unansweredPending
+    const unanswered = run.items.find((item) => item.questionId === 3)!
+    const regraded = run.items.find((item) => item.questionId === 5)!
+    expect(unanswered.gradingStatus).toBe('pending')
+    expect(unanswered.textAnswer).toBe('')
+    expect(regraded.gradingStatus).toBe('ai_assisted')
+    expect(regraded.earnedScore).toBe(0)
+    expect(regraded.aiComment).toBe('重新批改')
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('已成功回填 1 道主观题 AI 评分'), 'success')
+    unmount()
+  })
 })

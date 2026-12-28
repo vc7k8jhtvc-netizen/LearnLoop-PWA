@@ -249,7 +249,7 @@ export function buildAiQuestionPrompt({
   }
   if (prompt.length > AI_TUTOR_PROMPT_BUDGET_CHARS) {
     throw new Error(
-      `本题题干、案例背景或解析过长（提示词 ${prompt.length} 字，已超出 ${AI_TUTOR_PROMPT_BUDGET_CHARS} 字安全预算），请稍后重试。`,
+      `本题题干、案例背景或解析过长（提示词 ${prompt.length} 字，已超出 ${AI_TUTOR_PROMPT_BUDGET_CHARS} 字安全预算），无法生成 AI 讲解，请精简笔记/解析或跳过本题。`,
     )
   }
   return prompt

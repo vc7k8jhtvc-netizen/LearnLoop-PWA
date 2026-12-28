@@ -4,6 +4,7 @@ import type { OptionTap } from '../../hooks/progress/shared'
 import type { StartRunOptions } from '../../hooks/useProgressActions'
 import type { SettingsSectionId } from '../../hooks/useHashRoute'
 import { isSubjectiveQuestion, scoreQuestion } from '../../lib/scoring'
+import { appendAiReplyToNote } from '../../lib/aiNote'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
@@ -387,12 +388,17 @@ export function usePracticeViewActions({
 
   const handleAppendAiReplyToNote = useCallback(
     (text: string) => {
-      const trimmed = text.trim()
-      if (!trimmed) return
-      const block = `【AI 笔记】\n${trimmed}`
-      const combined = noteDraft.trim() ? `${noteDraft}\n\n${block}` : block
-      handleNoteChange(combined.slice(0, 12000), true)
-      onNotify('已追加到本题笔记', 'success')
+      const result = appendAiReplyToNote(noteDraft, text)
+      if (result.reason === 'empty') return
+      if (result.reason === 'no_space') {
+        onNotify('笔记已接近 12000 字上限，未能追加；请精简笔记后再试', 'error')
+        return
+      }
+      handleNoteChange(result.note, true)
+      onNotify(
+        result.truncated ? '笔记空间有限，已追加截断后的 AI 回复' : '已追加到本题笔记',
+        result.truncated ? 'info' : 'success',
+      )
     },
     [noteDraft, handleNoteChange, onNotify],
   )

@@ -166,7 +166,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       </div>
       <p className="sectionSub">
         使用 DeepSeek
-        原生模型与内置按需联网搜索，可配置思考深度与模型温度，并在刷题结算页直接进行单题讲解、错因归纳与主观题自动批改；参考来源默认不展示（可在下方开启）。
+        原生模型与内置按需联网搜索，可配置思考深度与模型温度；在刷题结果页即可使用单题讲解、错因归纳与主观题自动批改，参考来源默认展示（可在下方关闭）。
         API Key 仅保存在本机 IndexedDB 的 <code>ai-config-v1</code>，不写入 <code>localStorage</code>
         、本地备份或云同步。
       </p>
@@ -224,6 +224,11 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
               {showApiKey ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
             </button>
           </div>
+          <span className="aiFieldHint">
+            {
+              'API Key 需在 DeepSeek 开放平台自行申请；调用费用由你的 DeepSeek 账户按 DeepSeek 官方价格结算，LearnLoop 不代收、不转售。'
+            }
+          </span>
         </div>
       </div>
 
@@ -286,8 +291,9 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
             <span className="checkboxText">
               <strong>在回复下方显示参考来源</strong>
               <small>
-                默认关闭：联网检索仍由模型按需执行，但回复下方不列出引用链接，复制回复时也不附来源；开启后仅列出服务端返回且通过
-                http(s) 校验的链接。已保存有效配置时自动保存生效。
+                {
+                  '默认开启：回复下方会列出服务端返回且通过 http(s) 校验的引用链接，复制回复时一并附上来源；关闭后联网检索仍按需执行，但回复下方不展示来源，复制回复时也不附带来源。已保存有效配置且其他字段未改动时，切换会自动保存生效。'
+                }
               </small>
             </span>
           </label>
@@ -297,22 +303,20 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       <div className="securityCallout aiPrivacyCallout aiWebSearchCallout">
         <strong>DeepSeek 按需联网搜索已启用</strong>
         <p>
-          AI 讲解与追问会把服务端搜索工具 <code>deepseek_web_search</code>{' '}
-          交给模型，由模型根据题目自主判断是否需要联网检索，不会强制每次都搜索。遇到需要核实现行规范或最新信息的问题时，模型可自行搜索并读取公开网页；搜索由
-          DeepSeek 服务端执行，不经过 LearnLoop
-          服务器。参考来源默认不在回复下方展示；打开上方「在回复下方显示参考来源」开关并保存后，才会列出服务端返回的可点击参考来源。联网检索到的网页内容会增加模型
-          token 消耗。
+          {'AI 讲解与追问会把服务端搜索工具 '}
+          <code>deepseek_web_search</code>
+          {
+            ' 交给模型，由模型根据题目自主判断是否需要联网检索，不会强制每次都搜索。遇到需要核实现行规范或最新信息的问题时，模型可自行搜索并读取公开网页；搜索由 DeepSeek 服务端执行，不经过 LearnLoop 服务器。参考来源默认会在回复下方列出（仅展示服务端返回且通过 http(s) 校验的可点击链接，可在上方「在回复下方显示参考来源」关闭）。联网检索到的网页内容会增加模型 token 消耗。'
+          }
         </p>
       </div>
 
       <div className="securityCallout aiPrivacyCallout">
         <strong>发送范围与隐私提示</strong>
         <p>
-          调用 AI 时，当前题目（题干、选项/评分要点、参考答案与解析）、你的作答、笔记与错因标注会通过 HTTPS 直接发送到
-          DeepSeek，不经过 LearnLoop 服务器。DeepSeek 触发联网搜索时，模型生成的检索词和必要上下文会由 DeepSeek
-          服务端用于检索公开网页，网页内容与来源由 DeepSeek 处理；LearnLoop
-          仅在开启来源展示时列出服务端返回的引用链接，不会自行抓取或加载来源网页。AI
-          生成内容可能存在错误，请以现行规范与教材为准。
+          {
+            '调用 AI 时，当前题目（题干、选项/评分要点、参考答案与解析）、你的作答、首次笔记、复盘补记、错因标注、历史作答统计（累计作答/正误次数）、存疑标记与评分状态，会通过 HTTPS 直连发送到 DeepSeek，不经过 LearnLoop 服务器；批量批改时，会对本次范围内的多道主观题分别发送上述内容。DeepSeek 触发联网搜索时，模型生成的检索词和必要上下文会由 DeepSeek 服务端用于检索公开网页，网页内容与来源由 DeepSeek 处理；LearnLoop 仅在开启来源展示时列出服务端返回的引用链接，不会自行抓取或加载来源网页。AI 生成内容可能存在错误，请以现行规范与教材为准。'
+          }
         </p>
       </div>
 
@@ -372,7 +376,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       {!configured && (
         <div className="aiSetupHint" role="status">
           <AlertTriangleIcon size={14} />
-          <span>保存有效的 API Key 与模型名称后，刷题页的「AI 讲解」与「AI 自动批改」即可使用。</span>
+          <span>{'保存有效的 API Key 与模型名称后，刷题页的「AI 讲解」「错因归纳」与「AI 自动批改」即可使用。'}</span>
         </div>
       )}
     </section>

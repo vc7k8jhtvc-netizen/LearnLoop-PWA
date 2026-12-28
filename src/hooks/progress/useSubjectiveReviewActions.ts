@@ -209,7 +209,10 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             const pendingSubjectiveIds = new Set(
               existing.items
                 .filter(
-                  (item) => item.gradingStatus === 'pending' && qById.get(item.questionId)?.type === 'short_answer',
+                  (item) =>
+                    item.gradingStatus === 'pending' &&
+                    qById.get(item.questionId)?.type === 'short_answer' &&
+                    (item.textAnswer ?? '').trim().length > 0,
                 )
                 .map((item) => item.questionId),
             )

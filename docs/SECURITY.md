@@ -34,14 +34,14 @@
 2. **Meta CSP 不是响应头 CSP**。GitHub Pages 不支持自定义 `Content-Security-Policy`、`X-Frame-Options` 或 `frame-ancestors`；首屏脚本检测 iframe 阻断交互只是缓解，不能替代响应头强制保护。
 3. **本地备份与导出默认为明文**；**同步口令丢失不可恢复**（无服务端恢复密钥）。
 4. **默认仓库与同步分支公开**。虽文件内容为密文，但提交时间、大小等元数据可见；高隐私需求请改用私有仓库。
-5. **AI 调用与联网搜索会将学习内容发往第三方**。触发调用时题干、作答、笔记与解析通过 HTTPS 发往 DeepSeek API；模型按需联网检索时，检索词与必要上下文由 DeepSeek 服务端处理公开网页并返回摘要与引用。
+5. **AI 调用与联网搜索会将学习内容发往第三方**。触发调用时题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注、历史作答统计与评分状态通过 HTTPS 发往 DeepSeek API（批量批改时对范围内多道主观题分别发送）；模型按需联网检索时，检索词与必要上下文由 DeepSeek 服务端处理公开网页并返回摘要与引用。调用费用由用户的 DeepSeek 账户承担。
 6. **AI 输出不可完全信任**。可能受提示注入影响或给出错误规范条文，应用不会据此自动改分，主观题批改仍须用户预览确认。
 
 ## 4. 现有缓解措施
 
 - **加密同步**：口令至少 8 字符，PBKDF2-HMAC-SHA256 迭代 600,000 次；AES-256-GCM 使用随机 salt/IV 并绑定 AAD；限制加解密与解压体积，拒绝远端明文降级。
 - **凭证与 AI 隔离**：PAT、口令与 AI API Key 不写 `localStorage`、不入导出/同步；AI Base URL 须匹配 CSP 白名单与 DeepSeek 官方 origin，请求使用 `Authorization` 头、`credentials: 'omit'`、`no-referrer`，错误脱敏 Key；服务端联网工具状态仅驻留当前会话内存。
-- **AI 搜索与回填**：DeepSeek 通过原生 `deepseek_web_search` 工具按需联网检索，客户端仅声明工具而不强制搜索；引用来源默认隐藏，开启后仅渲染经 http(s) 校验的 `noopener noreferrer nofollow` 链接；自动批改回执强制校验本轮绑定并需人工预览确认。
+- **AI 搜索与回填**：DeepSeek 通过原生 `deepseek_web_search` 工具按需联网检索，客户端仅声明工具而不强制搜索；引用来源默认展示，关闭后隐藏，展示时仅渲染经 http(s) 校验的 `noopener noreferrer nofollow` 链接；自动批改仅针对已填写作答的主观题，回执强制校验本轮绑定并需人工预览确认。
 - **页面与缓存安全**：禁用 `style-src 'unsafe-inline'` 与动态脚本执行；首屏检测 iframe 并通过 `hidden` + `inert` 阻断；SW 校验 64 位 SHA-256、规范路径与 MIME，数据戳失配返回 `409` 单次重载自愈；题库/讲义加载强制校对 manifest 中 12 位 SHA-256，缺少 Web Crypto 时 fail-closed 拒绝缓存；Markdown 导出消毒 HTML 与危险协议链接。
 
 ## 5. 运维与事件响应

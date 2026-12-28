@@ -25,6 +25,7 @@ import { PracticeOverlays } from './practice/PracticeOverlays'
 import { PracticeWorkspace } from './practice/PracticeWorkspace'
 import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
 import { computeFilteredQuestionIndices, resolveSteppedQuestionIndex } from './practice/QuestionGridPanel'
+import { selectPracticeAiGradingQuestions } from './practice/practiceAiScope'
 import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
 import { usePracticeContextValue } from './practice/usePracticeContextValue'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
@@ -206,7 +207,6 @@ export function PracticeView({
     caseMaterialsById,
     activeCaseMaterial,
     questions,
-    aiGradingQuestions,
     hasSubjectiveQuestions,
     missingQuestionCount,
     currentIndex,
@@ -300,6 +300,17 @@ export function PracticeView({
     }
     return map
   }, [questions, isSettled, settledByQid, activeRun, currentQuestion, textAnswerDraft])
+
+  const aiGradingQuestions = useMemo(
+    () =>
+      selectPracticeAiGradingQuestions({
+        isSettled,
+        questions,
+        ...(settledRun ? { settledRun } : {}),
+        answerTextByQid,
+      }),
+    [isSettled, questions, settledRun, answerTextByQid],
+  )
 
   const gridNoteDraft = gridFilter === 'notes' ? noteDraft : ''
   const filteredIndices = useMemo(

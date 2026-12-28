@@ -122,6 +122,15 @@ export function AiGradeImportModal({
   }, [open, rawText, validationQuestions, binding])
 
   const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
+  const alreadyGradedCount = useMemo(
+    () =>
+      questions.reduce((count, q) => {
+        if (q.type !== 'short_answer') return count
+        const current = currentScoreByQid.get(q.id)
+        return count + (current && current.gradingStatus && current.gradingStatus !== 'pending' ? 1 : 0)
+      }, 0),
+    [questions, currentScoreByQid],
+  )
 
   const canConfirm = Boolean(
     !aiLoading &&
@@ -226,6 +235,21 @@ export function AiGradeImportModal({
     )
   }
 
+  async function handleCopyGradingPrompt() {
+    if (aiLoading || !onBuildGradingPrompt) return
+    try {
+      const { prompt } = await onBuildGradingPrompt()
+      const systemPrompt = buildAiDeepSeekGradingSystemPrompt(subjectName)
+      const ok = await copyTextToClipboard(`${systemPrompt}\n\n${prompt}`)
+      onNotify(
+        ok ? '已复制本轮判分 Prompt，可发给外部 AI 后把回复粘贴回下方' : '复制失败，请检查剪贴板权限',
+        ok ? 'success' : 'error',
+      )
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : '生成本轮判分 Prompt 失败，请重试', 'error')
+    }
+  }
+
   if (!open) return null
 
   return createPortal(
@@ -247,7 +271,7 @@ export function AiGradeImportModal({
           <header className="summaryHead">
             <div className="summaryHeadTop">
               <div>
-                <span className="summaryEyebrow">离线一键回填</span>
+                <span className="summaryEyebrow">{autoStart ? 'AI 自动批改' : 'AI 评分回填'}</span>
                 <h2 id="ai-grade-import-title">{autoStart ? 'AI 主观题自动批改' : '导入 AI 主观题评分 JSON'}</h2>
               </div>
               <button type="button" className="iconToolBtn sm" aria-label="关闭 AI 评分导入弹窗" onClick={onClose}>
@@ -255,28 +279,38 @@ export function AiGradeImportModal({
               </button>
             </div>
             <p id="ai-grade-import-desc" className="summaryIntro">
-              可直接点击「AI 自动批改」直连模型评分，也可粘贴外部 AI（ChatGPT / Gemini / Claude / DeepSeek
-              等）的完整回复自动提取评分（本次含 {subjectiveCount} 道主观题）。
+              可直接点击「AI 自动批改」直连模型评分；也可先点「复制本轮判分 Prompt」发给外部 AI（ChatGPT / Gemini /
+              Claude / DeepSeek 等），再将其完整回复粘贴回下方自动提取评分（本次含 {subjectiveCount} 道已作答主观题）。
             </p>
             <details className="aiImportTechDetails">
               <summary>手动 JSON 回填格式与校验规则</summary>
               <p>
                 系统会自动提取回复中的 <code>```json</code> 代码块并校验要点分值。回执必须携带本轮 <code>runId</code>{' '}
-                与各题 <code>answerDigest</code>（复制 JSON
-                格式示例会自动带出）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
+                与各题 <code>answerDigest</code>（「复制本轮判分 Prompt」与「复制 JSON 格式示例」都会带出本轮 runId
+                与各题 answerDigest）；旧轮次、重练同题或修改作答后的旧回执会被拒绝，避免误贴评分。
               </p>
             </details>
             <div className="aiImportHelperRow">
               {onBuildGradingPrompt && (
-                <button
-                  type="button"
-                  className="btn sm ai"
-                  disabled={aiLoading}
-                  onClick={() => void handleAiAutoGrade()}
-                >
-                  <SparklesIcon size={13} />
-                  <span>{aiLoading ? 'AI 批改中…' : 'AI 自动批改'}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn sm ai"
+                    disabled={aiLoading}
+                    onClick={() => void handleAiAutoGrade()}
+                  >
+                    <SparklesIcon size={13} />
+                    <span>{aiLoading ? 'AI 批改中…' : 'AI 自动批改'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn sm ghost"
+                    disabled={aiLoading}
+                    onClick={() => void handleCopyGradingPrompt()}
+                  >
+                    复制本轮判分 Prompt
+                  </button>
+                </>
               )}
               <button type="button" className="btn sm ghost" onClick={() => void handleCopySchema()}>
                 复制 JSON 格式示例
@@ -285,6 +319,21 @@ export function AiGradeImportModal({
           </header>
 
           <div className="summaryBody aiImportBody">
+            {alreadyGradedCount > 0 && (
+              <div className="aiImportAlert warn" role="status">
+                <div className="aiImportAlertHead">
+                  <AlertTriangleIcon size={15} />
+                  <strong>覆盖提醒</strong>
+                </div>
+                <p>
+                  {`本次 ${subjectiveCount} 道主观题中有 ${alreadyGradedCount} 道已有评分，确认回填会覆盖原评分${
+                    alreadyGradedCount === subjectiveCount && subjectiveCount > 0
+                      ? '（将重新批改全部已作答主观题）'
+                      : ''
+                  }`}
+                </p>
+              </div>
+            )}
             {aiError && (
               <div className="aiImportAlert error" role="alert">
                 <div className="aiImportAlertHead">
@@ -324,6 +373,7 @@ export function AiGradeImportModal({
               className="aiImportTextarea"
               rows={7}
               value={rawText}
+              readOnly={aiLoading}
               placeholder={
                 '粘贴 AI 回复全文或 JSON，例如：\n{"runId":"<本轮 runId>","grades":[{"questionId":910025,"answerDigest":"<该题 answerDigest>","rubricScores":{"r1":1,"r2":0.5},"comment":"要点1准确"}]}'
               }

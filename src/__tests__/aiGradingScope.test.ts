@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { selectPracticeAiGradingQuestions } from '../components/practice/practiceAiScope'
 import { buildPracticeSubjectiveGradingPrompt } from '../components/practice/practicePromptBuilders'
-import type { Question, SettledItem, SettledRun, SubjectPack } from '../types'
+import type { KnowledgePoint, Question, SettledItem, SettledRun, SubjectPack } from '../types'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
 function makeMixedFixture(): { pack: SubjectPack; questions: Question[]; settledRun: SettledRun } {
@@ -70,6 +70,46 @@ function makeMixedFixture(): { pack: SubjectPack; questions: Question[]; settled
   return { pack, questions: [first, second], settledRun }
 }
 
+function makeUnansweredQuestion(base: Question): Question {
+  return {
+    ...base,
+    id: 7,
+    canonicalId: 7,
+    sourceKey: '2025-7',
+    questionNo: 7,
+    sourceLabel: '2025年·第7题',
+    stem: '第三道未作答简答题',
+  }
+}
+
+function makeBlankPendingItem(question: Question): SettledItem {
+  return {
+    questionId: question.id,
+    canonicalId: question.canonicalId,
+    questionType: 'short_answer',
+    selected: [],
+    correctOptionIds: [],
+    textAnswer: '   ',
+    gradingStatus: 'pending',
+    outcome: 'skipped',
+    earnedScore: 0,
+    maxScore: 4,
+    note: '',
+    noteUpdatedAt: 3,
+  }
+}
+
+function makePromptContext(
+  pack: SubjectPack,
+  questions: Question[],
+): { qById: Map<number, Question>; kpById: Map<number, KnowledgePoint> } {
+  const allQuestions = [...pack.questions, ...questions.filter((q) => !pack.questions.some((pq) => pq.id === q.id))]
+  return {
+    qById: new Map(allQuestions.map((q) => [q.id, q])),
+    kpById: new Map(pack.knowledgePoints.map((kp) => [kp.id, kp])),
+  }
+}
+
 describe('AI grading target scope', () => {
   it('selects only pending subjective questions for mixed settled runs and all questions after grading', () => {
     const { questions, settledRun } = makeMixedFixture()
@@ -123,6 +163,190 @@ describe('AI grading target scope', () => {
     expect(built.prompt).toContain('2025年·第3题')
     expect(built.prompt).not.toContain('2025年·第5题')
     expect(built.prompt).not.toContain('第二道待区分简答题')
+    expect(built.prompt).toContain('待自评主观题')
+  })
+
+  it('excludes unanswered subjective questions when answerTextByQid is provided', () => {
+    const { questions } = makeMixedFixture()
+    const third = makeUnansweredQuestion(questions[1])
+    const allQuestions = [...questions, third]
+    const answerTextByQid = new Map<number, string>([
+      [questions[0].id, '待评作答'],
+      [questions[1].id, '已评作答'],
+      [third.id, '   '],
+    ])
+
+    expect(
+      selectPracticeAiGradingQuestions({ isSettled: false, questions: allQuestions, answerTextByQid }).map(
+        (question) => question.id,
+      ),
+    ).toEqual([3, 5])
+    // 未传 map 时保持仅按题型筛选的既有行为
+    expect(
+      selectPracticeAiGradingQuestions({ isSettled: false, questions: allQuestions }).map((question) => question.id),
+    ).toEqual([3, 5, 7])
+  })
+
+  it('excludes unanswered pending questions from settled runs when answerTextByQid is provided', () => {
+    const { questions, settledRun } = makeMixedFixture()
+    const third = makeUnansweredQuestion(questions[1])
+    const allQuestions = [...questions, third]
+    const settledWithBlankPending: SettledRun = {
+      ...settledRun,
+      questionIds: [...settledRun.questionIds, third.id],
+      items: [...settledRun.items, makeBlankPendingItem(third)],
+    }
+    const answerTextByQid = new Map(
+      settledWithBlankPending.items.map((item) => [item.questionId, item.textAnswer ?? '']),
+    )
+
+    expect(
+      selectPracticeAiGradingQuestions({
+        isSettled: true,
+        questions: allQuestions,
+        settledRun: settledWithBlankPending,
+        answerTextByQid,
+      }).map((question) => question.id),
+    ).toEqual([3])
+
+    // 所有已作答题均已评分时，未作答的待评题不会被当作兜底重评目标
+    const onlyBlankPending: SettledRun = {
+      ...settledWithBlankPending,
+      items: settledWithBlankPending.items.map((item) =>
+        item.questionId === questions[0].id ? { ...item, gradingStatus: 'self' as const } : item,
+      ),
+    }
+    const onlyBlankPendingAnswers = new Map(
+      onlyBlankPending.items.map((item) => [item.questionId, item.textAnswer ?? '']),
+    )
+    expect(
+      selectPracticeAiGradingQuestions({
+        isSettled: true,
+        questions: allQuestions,
+        settledRun: onlyBlankPending,
+        answerTextByQid: onlyBlankPendingAnswers,
+      }).map((question) => question.id),
+    ).toEqual([3, 5])
+  })
+
+  it('builds active-round grading prompts only from answered subjective questions', () => {
+    const { pack, questions } = makeMixedFixture()
+    const third = makeUnansweredQuestion(questions[1])
+    const allQuestions = [...questions, third]
+    const { qById, kpById } = makePromptContext(pack, allQuestions)
+    const activeDrafts = {
+      [questions[0].id]: {
+        selected: [],
+        excluded: [],
+        note: '第一题思路',
+        updatedAt: 1,
+        textAnswer: '已作答内容',
+      },
+    }
+
+    const built = buildPracticeSubjectiveGradingPrompt({
+      subjectName: pack.subject.name,
+      runTitle: '进行中轮次',
+      kpById,
+      caseMaterials: pack.caseMaterials,
+      runId: 'run-active',
+      review: {
+        currentQuestion: questions[0],
+        currentIndex: 0,
+        isSettled: false,
+        currentDraft: activeDrafts[questions[0].id],
+        activeDrafts,
+        questions: allQuestions,
+        shuffleOptions: false,
+        displayedOptions: [],
+        currentSelected: [],
+        currentScore: null,
+        currentFlagged: false,
+        noteDraft: '第一题思路',
+        stats: new Map(),
+        qById,
+      },
+    })
+    expect(built.expectedQuestionIds).toEqual([3])
+    expect(built.prompt).toContain('2025年·第3题')
+    expect(built.prompt).toContain('已作答内容')
+    expect(built.prompt).not.toContain('2025年·第5题')
+    expect(built.prompt).not.toContain('2025年·第7题')
+    expect(built.prompt).not.toContain('第二道待区分简答题')
+    expect(built.prompt).not.toContain('第三道未作答简答题')
+
+    const builtFromCurrentDraft = buildPracticeSubjectiveGradingPrompt({
+      subjectName: pack.subject.name,
+      runTitle: '进行中轮次',
+      kpById,
+      caseMaterials: pack.caseMaterials,
+      runId: 'run-active',
+      review: {
+        currentQuestion: questions[0],
+        currentIndex: 0,
+        isSettled: false,
+        currentDraft: {
+          selected: [],
+          excluded: [],
+          note: '',
+          updatedAt: 2,
+          textAnswer: '当前题实时回退作答',
+        },
+        activeDrafts: {},
+        questions: [questions[0], questions[1]],
+        shuffleOptions: false,
+        displayedOptions: [],
+        currentSelected: [],
+        currentScore: null,
+        currentFlagged: false,
+        noteDraft: '',
+        stats: new Map(),
+        qById,
+      },
+    })
+    expect(builtFromCurrentDraft.expectedQuestionIds).toEqual([3])
+    expect(builtFromCurrentDraft.prompt).toContain('当前题实时回退作答')
+    expect(builtFromCurrentDraft.prompt).not.toContain('2025年·第5题')
+  })
+
+  it('keeps settled grading prompts free of unanswered pending questions', () => {
+    const { pack, questions, settledRun } = makeMixedFixture()
+    const third = makeUnansweredQuestion(questions[1])
+    const allQuestions = [...questions, third]
+    const settledWithBlankPending: SettledRun = {
+      ...settledRun,
+      questionIds: [...settledRun.questionIds, third.id],
+      items: [...settledRun.items, makeBlankPendingItem(third)],
+    }
+    const { qById, kpById } = makePromptContext(pack, allQuestions)
+
+    const built = buildPracticeSubjectiveGradingPrompt({
+      subjectName: pack.subject.name,
+      runTitle: settledWithBlankPending.title,
+      kpById,
+      caseMaterials: pack.caseMaterials,
+      runId: settledWithBlankPending.id,
+      review: {
+        currentQuestion: questions[0],
+        currentIndex: 0,
+        isSettled: true,
+        currentSettledItem: settledWithBlankPending.items[0],
+        settledRun: settledWithBlankPending,
+        questions: allQuestions,
+        shuffleOptions: false,
+        displayedOptions: [],
+        currentSelected: [],
+        currentScore: null,
+        currentFlagged: false,
+        noteDraft: '',
+        stats: new Map(),
+        qById,
+      },
+    })
+    expect(built.expectedQuestionIds).toEqual([3])
+    expect(built.prompt).toContain('2025年·第3题')
+    expect(built.prompt).not.toContain('2025年·第7题')
+    expect(built.prompt).not.toContain('第三道未作答简答题')
     expect(built.prompt).toContain('待自评主观题')
   })
 })

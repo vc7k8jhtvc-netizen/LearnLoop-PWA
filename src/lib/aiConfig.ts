@@ -15,8 +15,8 @@ export interface AiReasoningEffortOption {
 export const AI_REASONING_EFFORT_OPTIONS: readonly AiReasoningEffortOption[] = [
   { id: 'none', label: '关闭', hint: '关闭思考模式，模型温度设置生效，响应更快。' },
   { id: 'low', label: '低', hint: '轻度思考，速度更快。' },
-  { id: 'high', label: '高', hint: '深度思考，兼顾质量与耗时。' },
-  { id: 'max', label: '最高（默认）', hint: '最深入思考，耗时与 token 消耗更高。' },
+  { id: 'high', label: '高（默认）', hint: '深度思考，兼顾质量与耗时。' },
+  { id: 'max', label: '最高', hint: '最深入思考，耗时与 token 消耗更高。' },
 ]
 
 export const AI_PROVIDER_LABEL = 'DeepSeek'
@@ -24,9 +24,9 @@ export const AI_DEFAULT_BASE_URL = 'https://api.deepseek.com'
 export const AI_DEFAULT_MODEL = 'deepseek-flash'
 export const AI_ALLOWED_ORIGINS: readonly string[] = [new URL(AI_DEFAULT_BASE_URL).origin]
 
-export const DEFAULT_AI_REASONING_EFFORT: AiReasoningEffort = 'max'
+export const DEFAULT_AI_REASONING_EFFORT: AiReasoningEffort = 'high'
 export const DEFAULT_AI_TEMPERATURE = 0.3
-export const DEFAULT_AI_SHOW_CITATIONS = false
+export const DEFAULT_AI_SHOW_CITATIONS = true
 const MIN_AI_TEMPERATURE = 0
 const MAX_AI_TEMPERATURE = 2
 
@@ -39,7 +39,7 @@ export interface AiConfig {
   apiKey: string
   reasoningEffort: AiReasoningEffort
   temperature: number
-  /** Whether replies list server-returned web citations; off by default. */
+  /** Whether replies list server-returned web citations; on by default. */
   showCitations: boolean
 }
 

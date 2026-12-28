@@ -105,11 +105,13 @@ export function collectPracticeReviewEntries({
     scopeLabel = `第 ${currentIndex + 1} 题单题复盘`
   } else if (scope === 'subjective_grading') {
     if (settledRun) {
+      const answerTextByQid = new Map(settledRun.items.map((item) => [item.questionId, item.textAnswer ?? '']))
       const targetIds = new Set(
         selectPracticeAiGradingQuestions({
           isSettled,
           questions: questions ?? Array.from(qById.values()),
           settledRun,
+          answerTextByQid,
         }).map((question) => question.id),
       )
       const chosen = settledRun.items
@@ -129,9 +131,16 @@ export function collectPracticeReviewEntries({
       const hasPendingTarget = chosen.some(({ item }) => item.gradingStatus === 'pending')
       scopeLabel = hasPendingTarget ? '待自评主观题（JSON判分）' : '本轮全部主观题（JSON判分）'
     } else if (questions && activeDrafts) {
+      const answerTextByQid = new Map<number, string>()
+      for (const q of questions) {
+        const currentAnswer = q.id === currentQuestion.id ? currentDraft?.textAnswer : undefined
+        answerTextByQid.set(q.id, activeDrafts[q.id]?.textAnswer ?? currentAnswer ?? '')
+      }
       entries = questions
         .map((q, idx): ReviewEntry | null => {
           if (q.type !== 'short_answer') return null
+          const textAnswer = answerTextByQid.get(q.id) ?? ''
+          if (!textAnswer.trim()) return null
           const d = activeDrafts[q.id]
           const subScore = scoreSubjectiveQuestion({
             rubric: q.rubric,
@@ -147,7 +156,7 @@ export function collectPracticeReviewEntries({
             outcome: subScore.outcome,
             earnedScore: subScore.earnedScore,
             maxScore: subScore.maxScore,
-            textAnswer: d?.textAnswer ?? '',
+            textAnswer,
             gradingStatus: subScore.gradingStatus,
             ...(d?.rubricScores ? { rubricScores: d.rubricScores } : {}),
             ...(d?.manualScoreOverride !== undefined ? { manualScoreOverride: d.manualScoreOverride } : {}),

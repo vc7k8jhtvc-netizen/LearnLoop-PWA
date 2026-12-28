@@ -222,15 +222,25 @@ export function ResultExplanationPanel({
             </div>
           )}
           {onOpenAiAssistant && (
-            <button
-              type="button"
-              className="btn sm ai"
-              aria-haspopup="dialog"
-              onClick={(e) => onOpenAiAssistant('explain', e.currentTarget)}
-            >
-              <SparklesIcon size={14} />
-              <span>AI 讲解</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn sm ai"
+                aria-haspopup="dialog"
+                onClick={(e) => onOpenAiAssistant('explain', e.currentTarget)}
+              >
+                <SparklesIcon size={14} />
+                <span>AI 讲解</span>
+              </button>
+              <button
+                type="button"
+                className="btn sm soft"
+                aria-haspopup="dialog"
+                onClick={(e) => onOpenAiAssistant('mistake', e.currentTarget)}
+              >
+                <span>错因归纳</span>
+              </button>
+            </>
           )}
         </div>
       </div>

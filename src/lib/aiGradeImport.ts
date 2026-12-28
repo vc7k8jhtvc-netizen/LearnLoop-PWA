@@ -580,16 +580,15 @@ export function parseAiGradePayload(
   return { items, errors: cappedErrors, warnings: globalWarnings }
 }
 
-/** Builds an example strict JSON schema snippet for copying to external AI. */
+/** Builds a strict JSON response template covering every subjective question for external AI grading. */
 export function buildAiGradingSchemaSnippet(questions: readonly Question[], binding?: AiGradeBinding): string {
-  const sample = questions
+  const grades = questions
     .filter((q) => q.type === 'short_answer')
-    .slice(0, 2)
     .map((q) => ({
       questionId: q.id,
       ...(binding ? { answerDigest: binding.answerDigests.get(q.id) ?? computeAnswerDigest('') } : {}),
       rubricScores: Object.fromEntries((q.rubric ?? []).map((r) => [r.id, 0])),
       comment: '简述命中点与遗漏点（纯文本，<=200字）',
     }))
-  return JSON.stringify({ ...(binding ? { runId: binding.runId } : {}), grades: sample }, null, 2)
+  return JSON.stringify({ ...(binding ? { runId: binding.runId } : {}), grades }, null, 2)
 }

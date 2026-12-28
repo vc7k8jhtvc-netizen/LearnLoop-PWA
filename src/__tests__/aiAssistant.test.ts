@@ -158,7 +158,8 @@ describe('AI config validation and persistence', () => {
     expect(clamped.reasoningEffort).toBe(DEFAULT_AI_REASONING_EFFORT)
     expect(clamped.temperature).toBe(2)
     expect(sanitizeAiConfig({ ...VALID_CONFIG, showCitations: true }).showCitations).toBe(true)
-    expect(sanitizeAiConfig({ ...VALID_CONFIG, showCitations: 'yes' }).showCitations).toBe(false)
+    expect(sanitizeAiConfig({ ...VALID_CONFIG, showCitations: 'yes' }).showCitations).toBe(true)
+    expect(sanitizeAiConfig({ ...VALID_CONFIG, showCitations: false }).showCitations).toBe(false)
     // Removed channels and standalone search fields never carry keys or into the new config
     const removedVendor = sanitizeAiConfig({
       provider: 'openai',
@@ -175,14 +176,14 @@ describe('AI config validation and persistence', () => {
     expect(isAiConfigReady(fallback)).toBe(false)
   })
 
-  it('uses DeepSeek defaults with max thinking and migrates legacy stored config', async () => {
+  it('uses balanced DeepSeek defaults and migrates legacy stored config', async () => {
     expect(createEmptyAiConfig()).toEqual({
       baseUrl: AI_DEFAULT_BASE_URL,
       model: AI_DEFAULT_MODEL,
       apiKey: '',
-      reasoningEffort: 'max',
+      reasoningEffort: 'high',
       temperature: 0.3,
-      showCitations: false,
+      showCitations: true,
     })
     expect(AI_REASONING_EFFORT_OPTIONS.map((option) => option.id)).toEqual(['none', 'low', 'high', 'max'])
 
@@ -200,7 +201,7 @@ describe('AI config validation and persistence', () => {
       temperature: DEFAULT_AI_TEMPERATURE,
       showCitations: DEFAULT_AI_SHOW_CITATIONS,
     }
-    expect(migrated.reasoningEffort).toBe('max')
+    expect(migrated.reasoningEffort).toBe('high')
     expect(sanitizeAiConfig(legacy)).toEqual(migrated)
 
     fakeIdb.set(AI_CONFIG_KEY, { __v: 1, revision: 1, savedAt: 1, data: legacy })
@@ -236,15 +237,15 @@ describe('AI config validation and persistence', () => {
     expect(await loadAiConfig()).toEqual(createEmptyAiConfig())
   })
 
-  it('keeps web citation display off by default and persists an explicit opt-in', async () => {
-    expect(DEFAULT_AI_SHOW_CITATIONS).toBe(false)
-    const validated = validateAiConfig({ ...VALID_CONFIG, showCitations: true })
+  it('shows web citation sources by default and persists an explicit opt-out', async () => {
+    expect(DEFAULT_AI_SHOW_CITATIONS).toBe(true)
+    const validated = validateAiConfig({ ...VALID_CONFIG, showCitations: false })
     expect(validated.ok).toBe(true)
-    if (validated.ok) expect(validated.config.showCitations).toBe(true)
+    if (validated.ok) expect(validated.config.showCitations).toBe(false)
     expect(validateAiConfig({ ...VALID_CONFIG, showCitations: 'yes' }).ok).toBe(false)
 
-    await saveAiConfig({ ...VALID_CONFIG, showCitations: true })
-    expect((await loadAiConfig()).showCitations).toBe(true)
+    await saveAiConfig({ ...VALID_CONFIG, showCitations: false })
+    expect((await loadAiConfig()).showCitations).toBe(false)
   })
 
   it('documents that AI credentials stay out of backups and cloud sync', () => {
@@ -885,7 +886,10 @@ describe('AI assistant UI integration guards', () => {
     expect(card).toContain('id="ai-show-citations"')
     expect(card).toContain('form.showCitations')
     expect(card).toContain('在回复下方显示参考来源')
-    expect(card).toContain('默认关闭')
+    expect(card).toContain('默认开启')
+    expect(card).toContain('API Key 需在 DeepSeek 开放平台自行申请')
+    expect(card).toContain('不代收、不转售')
+    expect(card).toContain('历史作答统计')
     expect(card).not.toContain("'保存配置'")
     expect(card).not.toContain("'测试连接'")
     expect(card).not.toMatch(/opencode/i)
@@ -896,8 +900,14 @@ describe('AI assistant UI integration guards', () => {
     const panel = read('src/components/practice/ResultExplanationPanel.tsx')
     expect(panel).toContain('onOpenAiAssistant')
     expect(panel).toContain('AI 讲解')
+    expect(panel).toContain("onOpenAiAssistant('mistake'")
+    expect(panel).toContain('错因归纳')
     const importModal = read('src/components/practice/AiGradeImportModal.tsx')
     expect(importModal).toContain('onBuildGradingPrompt')
+    expect(importModal).toContain('复制本轮判分 Prompt')
+    expect(importModal).toContain('handleCopyGradingPrompt')
+    expect(importModal).toContain('alreadyGradedCount')
+    expect(importModal).toContain('readOnly={aiLoading}')
     expect(importModal).toContain('findMissingAiGradeQuestionIds')
     expect(importModal).toContain('aiAutoGradeIncomplete')
     expect(importModal).toContain("responseFormat: { type: 'json_object'")
@@ -923,7 +933,12 @@ describe('AI assistant UI integration guards', () => {
     expect(assistantConversation).toContain('AiCitationList')
     expect(assistantConversation).toContain('已联网检索')
     expect(assistantModal).toContain('showCitations')
-    expect(assistantModal).toContain('参考来源默认不展示')
+    expect(assistantModal).toContain('当前已隐藏参考来源')
+    expect(assistantModal).toContain('停止生成')
+    expect(assistantModal).toContain('确认重新生成')
+    expect(assistantModal).toContain('历史作答统计')
+    expect(assistantModal).not.toContain('BYOK')
+    expect(assistantConversation).toContain('aiAssistantUsage')
     const practiceView = read('src/components/PracticeView.tsx')
     const practiceOverlays = read('src/components/practice/PracticeOverlays.tsx')
     const promptActions = read('src/components/practice/usePracticePromptActions.ts')
@@ -1038,6 +1053,13 @@ describe('AI assistant follow-up chat', () => {
         .find((button) => button.textContent.trim() === '重新生成')
       expect(regenerateBtn).toBeTruthy()
       regenerateBtn!.click()
+      await flushMicrotasks()
+      expect(requests).toHaveLength(2)
+      const confirmRegenerateBtn = dom.document.body
+        .querySelectorAll('button')
+        .find((button) => button.textContent.trim() === '确认重新生成')
+      expect(confirmRegenerateBtn).toBeTruthy()
+      confirmRegenerateBtn!.click()
       await flushMicrotasks()
       await flushMicrotasks()
       expect(requests).toHaveLength(3)
@@ -1226,7 +1248,7 @@ describe('AI assistant follow-up chat', () => {
     }
   })
 
-  it('hides DeepSeek web citations by default while still reporting that search was used', async () => {
+  it('hides DeepSeek web citations when disabled while still reporting that search was used', async () => {
     await saveAiConfig(VALID_CONFIG)
     const initialTools = [
       {
@@ -1289,7 +1311,7 @@ describe('AI assistant follow-up chat', () => {
       expect(requests[0].tools).toEqual([{ type: 'deepseek_web_search' }])
       expect(dom.document.body.textContent).toContain('默认隐藏来源时仍会按需联网')
       expect(dom.document.body.textContent).toContain('已联网检索')
-      expect(dom.document.body.textContent).toContain('参考来源默认不展示')
+      expect(dom.document.body.textContent).toContain('当前已隐藏参考来源')
       expect(dom.document.body.querySelectorAll('.aiAssistantSources')).toHaveLength(0)
       expect(dom.document.body.querySelectorAll('.aiAssistantSourcesHead')).toHaveLength(0)
       expect(dom.document.body.querySelectorAll('a')).toHaveLength(0)

@@ -209,9 +209,9 @@ describe('audit batch 5 regressions', () => {
         baseUrl: 'https://api.deepseek.com',
         model: 'deepseek-flash',
         apiKey: '',
-        reasoningEffort: 'max',
+        reasoningEffort: 'high',
         temperature: 0.3,
-        showCitations: false,
+        showCitations: true,
       })
       expect(isAiConfigReady(config)).toBe(false)
     }

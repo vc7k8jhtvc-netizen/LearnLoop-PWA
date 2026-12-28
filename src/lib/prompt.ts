@@ -631,7 +631,7 @@ export function buildReviewPrompt(options: {
 
   if (prompt.length > AI_GRADING_PROMPT_BUDGET_CHARS) {
     throw new Error(
-      `本次批改的题目或案例背景过长（提示词 ${prompt.length} 字，已超出 ${AI_GRADING_PROMPT_BUDGET_CHARS} 字安全预算），请减少本次批改题目后重试。`,
+      `本次批改内容过长（提示词 ${prompt.length} 字，已超出 ${AI_GRADING_PROMPT_BUDGET_CHARS} 字安全预算），请精简作答或笔记后重试。`,
     )
   }
 
@@ -647,7 +647,7 @@ export function buildReviewPrompt(options: {
       // of silently letting the model grade only a prefix.
       if (fittedAnswer !== origAnswer) {
         throw new Error(
-          `第 ${original.index + 1} 题的作答因批改提示词总长度超限被截断（原 ${origAnswer.trim().length} 字，保留 ${fittedAnswer.trim().length} 字），为避免批改不完整或误判，请减少本次批改题目或精简笔记后再试。`,
+          `第 ${original.index + 1} 题的作答因批改提示词总长度超限被截断（原 ${origAnswer.trim().length} 字，保留 ${fittedAnswer.trim().length} 字），为避免批改不完整或误判，请精简该题作答或笔记后再试。`,
         )
       }
     }

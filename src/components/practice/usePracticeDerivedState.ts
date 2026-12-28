@@ -22,7 +22,6 @@ import type {
   SubjectPack,
   SyncableProgress,
 } from '../../types'
-import { selectPracticeAiGradingQuestions } from './practiceAiScope'
 
 interface UsePracticeDerivedStateParams {
   pack: SubjectPack
@@ -58,10 +57,6 @@ export function usePracticeDerivedState({
   const questions: Question[] = useMemo(
     () => run.questionIds.map((id) => qById.get(id)).filter((q): q is Question => Boolean(q)),
     [run.questionIds, qById],
-  )
-  const aiGradingQuestions = useMemo(
-    () => selectPracticeAiGradingQuestions({ isSettled, questions, ...(settledRun ? { settledRun } : {}) }),
-    [isSettled, questions, settledRun],
   )
   const missingQuestionCount = useMemo(
     () => (activeRun ? activeRun.questionIds.filter((id) => !qById.has(id)).length : 0),
@@ -267,7 +262,6 @@ export function usePracticeDerivedState({
     caseMaterialsById,
     activeCaseMaterial,
     questions,
-    aiGradingQuestions,
     hasSubjectiveQuestions,
     missingQuestionCount,
     currentIndex,
