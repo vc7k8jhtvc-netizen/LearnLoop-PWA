@@ -453,8 +453,9 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
             DeepSeek 服务端执行，会增加 token 消耗。
           </li>
           <li>
-            发送范围：当前题目与解析、作答、笔记、错因、历史作答统计、存疑与评分状态、题目原图及图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射，以及关联的共享案例背景全文（最多
-            5000 字），经 HTTPS 直连 DeepSeek，不经过 LearnLoop 服务器。
+            {
+              '发送范围：当前题目与解析、作答、笔记、错因、历史作答统计、存疑与评分状态、题目原图及图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射，以及关联的共享案例背景全文（最多 5000 字），经 HTTPS 直连 DeepSeek，不经过 LearnLoop 服务器。'
+            }
           </li>
           <li>
             费用：API Key 需在 DeepSeek 开放平台自行申请；费用由你的 DeepSeek 账户按官方价格结算，LearnLoop
