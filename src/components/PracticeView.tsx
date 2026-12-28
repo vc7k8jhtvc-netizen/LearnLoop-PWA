@@ -693,7 +693,7 @@ export function PracticeView({
     },
   })
 
-  const { buildGradingPrompt, buildSingleAiPrompt } = usePracticePromptActions({
+  const { buildGradingPrompt, buildSingleAiPrompt, getSingleAiPromptImageSources } = usePracticePromptActions({
     pack,
     run,
     activeRun,
@@ -939,6 +939,7 @@ export function PracticeView({
             }}
             onBuildGradingPrompt={buildGradingPrompt}
             buildSingleAiPrompt={buildSingleAiPrompt}
+            getSingleAiPromptImageSources={getSingleAiPromptImageSources}
             onCloseAiAssistant={handleCloseAiAssistant}
             onOpenSettingsFromModal={onOpenSettings ? handleOpenSettingsFromModal : undefined}
             onNotify={onNotify}

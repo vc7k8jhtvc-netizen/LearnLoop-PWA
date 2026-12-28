@@ -1,5 +1,7 @@
 import { useCallback } from 'preact/hooks'
 import type { DisplayedOption } from '../../lib/shuffle'
+import { collectAiImageSources } from '../../lib/aiPrompts'
+import type { AiImageSource } from '../../lib/aiImages'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
@@ -228,5 +230,10 @@ export function usePracticePromptActions({
     ],
   )
 
-  return { buildGradingPrompt, buildSingleAiPrompt }
+  const getSingleAiPromptImageSources = useCallback((): AiImageSource[] => {
+    const caseMaterial = currentQuestion.caseId ? caseMaterialsById.get(currentQuestion.caseId) : undefined
+    return collectAiImageSources(currentQuestion, caseMaterial)
+  }, [caseMaterialsById, currentQuestion])
+
+  return { buildGradingPrompt, buildSingleAiPrompt, getSingleAiPromptImageSources }
 }

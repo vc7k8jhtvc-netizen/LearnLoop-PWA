@@ -1,6 +1,8 @@
 /** Shared client-side bounds for every direct AI request. */
 export const AI_MAX_INPUT_CHARS = 48_000
 export const AI_MAX_REQUEST_BODY_CHARS = 64_000
+/** Image-bearing requests use DeepSeek's multimodal body limit instead of the text-only cap. */
+export const AI_MAX_IMAGE_REQUEST_BODY_CHARS = 16 * 1024 * 1024
 
 /** Prompt targets leave room for the system message and follow-up history. */
 export const AI_TUTOR_PROMPT_BUDGET_CHARS = 24_000

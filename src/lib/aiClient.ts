@@ -6,15 +6,32 @@ import {
   type AiReasoningEffort,
 } from './aiConfig'
 import {
+  AI_MAX_IMAGE_REQUEST_BODY_CHARS,
   AI_MAX_INPUT_CHARS,
   AI_MAX_REQUEST_BODY_CHARS,
   AI_MAX_TOOL_STATE_CHARS,
   serializedCharLength,
 } from './aiBudget'
 
+export interface AiTextContentPart {
+  type: 'text'
+  text: string
+}
+
+export interface AiImageContentPart {
+  type: 'image_url'
+  image_url: {
+    url: string
+    detail?: 'low' | 'high' | 'original' | 'auto'
+  }
+}
+
+export type AiMessageContentPart = AiTextContentPart | AiImageContentPart
+export type AiMessageContent = string | AiMessageContentPart[]
+
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
-  content: string
+  content: AiMessageContent
   /** DeepSeek server-side tool state that must be returned unchanged in later turns. */
   serverToolCalls?: unknown[]
   /** Raw DeepSeek wire alias accepted when replaying a provider response. */
@@ -116,6 +133,11 @@ export function getAiGradingMaxTokens(questionCount: number, reasoningEffort?: A
 function redactSecret(text: string, secret: string): string {
   if (!secret) return text
   return text.split(secret).join('[redacted]')
+}
+
+function getMessageTextLength(content: AiMessageContent): number {
+  if (typeof content === 'string') return content.length
+  return content.reduce((total, part) => (part.type === 'text' ? total + part.text.length : total), 0)
 }
 
 function cleanServerMessage(raw: unknown, apiKey: string): string {
@@ -396,8 +418,12 @@ export async function requestAiChat(
     stream: false,
   }
   const serializedBody = JSON.stringify(requestBody)
-  const inputChars = requestMessages.reduce((total, message) => total + message.content.length, 0)
-  if (inputChars > AI_MAX_INPUT_CHARS || serializedBody.length > AI_MAX_REQUEST_BODY_CHARS) {
+  const inputChars = requestMessages.reduce((total, message) => total + getMessageTextLength(message.content), 0)
+  const hasImages = requestMessages.some(
+    (message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url'),
+  )
+  const maxRequestBodyChars = hasImages ? AI_MAX_IMAGE_REQUEST_BODY_CHARS : AI_MAX_REQUEST_BODY_CHARS
+  if (inputChars > AI_MAX_INPUT_CHARS || serializedBody.length > maxRequestBodyChars) {
     throw new AiRequestError(
       'input_too_large',
       '本次 AI 请求内容过长，已停止发送。若为已交卷主观题批改，已交卷作答不可修改；请分批批改或手动自评（或将单题复制到外部 AI 批改后粘贴回执）；其他场景请精简作答、笔记或减少题目后重试。',

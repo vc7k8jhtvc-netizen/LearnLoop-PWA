@@ -313,6 +313,35 @@ describe('AI client request handling', () => {
     })
   })
 
+  it('sends image content parts with the DeepSeek vision request shape', async () => {
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        messages: Array<{ content: unknown }>
+      }
+      expect(body.messages[0].content).toEqual([
+        { type: 'text', text: '请分析题目图片' },
+        { type: 'image_url', image_url: { url: 'data:image/webp;base64,AAEC', detail: 'high' } },
+      ])
+      return jsonResponse({ choices: [{ message: { content: '已读取题图' }, finish_reason: 'stop' }] })
+    })
+
+    const result = await requestAiChat(
+      VALID_CONFIG,
+      [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: '请分析题目图片' },
+            { type: 'image_url', image_url: { url: 'data:image/webp;base64,AAEC', detail: 'high' } },
+          ],
+        },
+      ],
+      { fetchImpl: fetchMock as unknown as typeof fetch },
+    )
+
+    expect(result.text).toBe('已读取题图')
+  })
+
   it('refuses to route a retained key outside DeepSeek', async () => {
     const fetchMock = vi.fn()
     await expect(
@@ -800,6 +829,26 @@ describe('AI prompt construction', () => {
       { role: 'user', content: '第一轮追问' },
       { role: 'assistant', content: '第一轮回复' },
     ])
+  })
+
+  it('retains image content in the original user message for follow-up requests', () => {
+    const imageParts = [
+      { type: 'text' as const, text: '[题干图示：接线图]' },
+      { type: 'image_url' as const, image_url: { url: 'data:image/webp;base64,AAEC', detail: 'high' as const } },
+    ]
+    const messages = buildAiFollowUpMessages({
+      systemPrompt: '系统提示',
+      initialPrompt: '原始题目上下文',
+      initialImageParts: imageParts,
+      initialAnswer: '初始讲解',
+      history: [],
+      question: '第二轮追问',
+    })
+
+    expect(messages[1]).toEqual({
+      role: 'user',
+      content: [{ type: 'text', text: '原始题目上下文' }, ...imageParts],
+    })
   })
 
   it('passes DeepSeek server tool state through follow-up assistant turns', () => {

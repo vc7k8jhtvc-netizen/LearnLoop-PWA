@@ -11,7 +11,9 @@ import {
   clipAiText,
   serializedCharLength,
 } from './aiBudget'
-import type { AiChatMessage } from './aiClient'
+import type { AiChatMessage, AiMessageContentPart } from './aiClient'
+import type { AiImageSource } from './aiImages'
+import { isSafeDataImagePath } from './dataContract.mjs'
 import { AI_DEEPSEEK_GRADING_SAMPLE_COMMENT } from './aiGradeImport'
 import {
   clipCaseMaterialForAi,
@@ -32,10 +34,42 @@ export interface AiConversationTurn {
 export interface BuildAiFollowUpMessagesParams {
   systemPrompt: string
   initialPrompt: string
+  initialImageParts?: readonly AiMessageContentPart[]
   initialAnswer: string
   initialServerToolCalls?: unknown[]
   history: readonly AiConversationTurn[]
   question: string
+}
+
+export function collectAiImageSources(question: ReviewEntry['question'], caseMaterial?: CaseMaterial): AiImageSource[] {
+  const sources: AiImageSource[] = []
+  const seen = new Set<string>()
+  const add = (path: string | undefined, label: string) => {
+    if (!path || !isSafeDataImagePath(path)) return
+    const normalized = path.replace(/^\.\//, '')
+    if (seen.has(normalized)) return
+    seen.add(normalized)
+    sources.push({ path, label })
+  }
+  const addGroup = (paths: readonly string[] | undefined, alts: readonly string[] | undefined, label: string) => {
+    paths?.forEach((path, index) => {
+      const alt = alts?.[index]?.trim()
+      add(path, `${label}${paths.length > 1 ? index + 1 : ''}${alt ? `：${alt}` : ''}`)
+    })
+  }
+
+  addGroup(caseMaterial?.imagePaths, caseMaterial?.imageAltTexts, '案例背景图示')
+  addGroup(question.imagePaths, question.imageAltTexts, '题干图示')
+  for (const option of question.options) {
+    if (option.imagePath) {
+      add(
+        option.imagePath,
+        `选项 ${option.id} 图示${option.imageAltText?.trim() ? `：${option.imageAltText.trim()}` : ''}`,
+      )
+    }
+  }
+  addGroup(question.explanationImagePaths, question.explanationImageAltTexts, '原卷解析图示')
+  return sources.slice(0, 8)
 }
 
 /** Keeps the newest complete user/assistant pairs within message and character limits. */
@@ -119,6 +153,7 @@ function retainToolStateWithinBudget(
 export function buildAiFollowUpMessages({
   systemPrompt,
   initialPrompt,
+  initialImageParts,
   initialAnswer,
   initialServerToolCalls,
   history,
@@ -139,10 +174,14 @@ export function buildAiFollowUpMessages({
     Math.min(AI_MAX_FOLLOW_UP_HISTORY_CHARS, remainingBeforeHistory),
   )
   const toolState = retainToolStateWithinBudget(initialServerToolCalls, turns)
+  const initialUserContent =
+    initialImageParts && initialImageParts.length > 0
+      ? [{ type: 'text' as const, text: initialPromptContent }, ...initialImageParts]
+      : initialPromptContent
 
   return [
     { role: 'system', content: systemContent },
-    { role: 'user', content: initialPromptContent },
+    { role: 'user', content: initialUserContent },
     {
       role: 'assistant',
       content: initialAnswerContent,

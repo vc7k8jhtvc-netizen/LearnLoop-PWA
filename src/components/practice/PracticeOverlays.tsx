@@ -1,5 +1,6 @@
 import { Suspense, lazy } from 'preact/compat'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
+import type { AiImageSource } from '../../lib/aiImages'
 import type { Question } from '../../types'
 import type { AiAssistantMode, AiAssistantSessionSnapshot } from './AiAssistantModal'
 import type { AiAssistantUiState, AiImportUiState } from './usePracticeUiState'
@@ -30,6 +31,7 @@ interface PracticeOverlaysProps {
   onApplyAiGrades: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
   onBuildGradingPrompt: () => Promise<{ prompt: string; expectedQuestionIds: number[] }>
   buildSingleAiPrompt: (mode: AiAssistantMode) => Promise<string>
+  getSingleAiPromptImageSources?: () => AiImageSource[]
   onCloseAiAssistant: () => void
   onOpenSettingsFromModal?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -59,6 +61,7 @@ export function PracticeOverlays({
   onApplyAiGrades,
   onBuildGradingPrompt,
   buildSingleAiPrompt,
+  getSingleAiPromptImageSources,
   onCloseAiAssistant,
   onOpenSettingsFromModal,
   onNotify,
@@ -100,6 +103,7 @@ export function PracticeOverlays({
             onSessionChange={onAiSessionChange}
             onAppendToNote={onAppendAiReplyToNote}
             buildPrompt={buildSingleAiPrompt}
+            getPromptImageSources={getSingleAiPromptImageSources}
             onClose={onCloseAiAssistant}
             onOpenSettings={onOpenSettingsFromModal}
             onNotify={onNotify}

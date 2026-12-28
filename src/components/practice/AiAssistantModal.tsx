@@ -4,7 +4,14 @@ import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useVisualViewportFit } from '../../hooks/useVisualViewportFit'
 import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS, clipAiText } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
-import { AiRequestError, getAiAssistantMaxTokens, requestAiChat, type AiCitation } from '../../lib/aiClient'
+import {
+  AiRequestError,
+  getAiAssistantMaxTokens,
+  requestAiChat,
+  type AiCitation,
+  type AiMessageContentPart,
+} from '../../lib/aiClient'
+import { loadAiImageParts, type AiImageSource } from '../../lib/aiImages'
 import { AI_PROVIDER_LABEL, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
 import { uniqueCitations } from './AiAssistantCitations'
@@ -32,9 +39,37 @@ interface Props {
   onSessionChange?: (sessionKey: string, snapshot: AiAssistantSessionSnapshot) => void
   onAppendToNote?: (text: string) => void
   buildPrompt: (mode: AiAssistantMode) => Promise<string>
+  getPromptImageSources?: () => AiImageSource[]
   onClose: () => void
   onOpenSettings?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+interface PreparedAiPrompt {
+  text: string
+  imageParts: AiMessageContentPart[]
+}
+
+async function prepareAiPrompt(
+  prompt: string,
+  getPromptImageSources: (() => AiImageSource[]) | undefined,
+  signal: AbortSignal,
+): Promise<PreparedAiPrompt> {
+  if (!getPromptImageSources) return { text: prompt, imageParts: [] }
+  const sources = getPromptImageSources()
+  if (sources.length === 0) return { text: prompt, imageParts: [] }
+  try {
+    return { text: prompt, imageParts: await loadAiImageParts(sources, signal) }
+  } catch (err) {
+    if (signal.aborted) throw new AiRequestError('aborted', '已取消 AI 请求。')
+    const detail = err instanceof Error ? err.message : '题目图片加载失败'
+    throw new AiRequestError('network', `${detail}，无法生成可靠的图片题解析。`)
+  }
+}
+
+function buildUserMessageContent(prompt: PreparedAiPrompt): string | AiMessageContentPart[] {
+  if (prompt.imageParts.length === 0) return prompt.text
+  return [{ type: 'text', text: prompt.text }, ...prompt.imageParts]
 }
 
 function formatReplyForCopy(text: string, citations: AiCitation[] | undefined): string {
@@ -60,6 +95,7 @@ export function AiAssistantModal({
   onSessionChange,
   onAppendToNote,
   buildPrompt,
+  getPromptImageSources,
   onClose,
   onOpenSettings,
   onNotify,
@@ -96,7 +132,7 @@ export function AiAssistantModal({
       .flat()
       .reduce((max, turn) => Math.max(max, turn?.id ?? 0), 0),
   )
-  const initialPromptRef = useRef<Partial<Record<AiAssistantMode, string>>>({})
+  const initialPromptRef = useRef<Partial<Record<AiAssistantMode, PreparedAiPrompt>>>({})
   const openModeReadyRef = useRef(false)
   const autoRequestModeRef = useRef<AiAssistantMode | null>(null)
 
@@ -223,11 +259,13 @@ export function AiAssistantModal({
       setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
       const prompt = await buildPrompt(targetMode)
       if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
+      const preparedPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal)
+      if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
       const res = await requestAiChat(
         config,
         [
           { role: 'system', content: AI_TUTOR_SYSTEM_PROMPT },
-          { role: 'user', content: prompt },
+          { role: 'user', content: buildUserMessageContent(preparedPrompt) },
         ],
         {
           maxTokens: getAiAssistantMaxTokens(config.reasoningEffort),
@@ -236,7 +274,7 @@ export function AiAssistantModal({
         },
       )
       if (seq !== seqRef.current[targetMode]) return
-      initialPromptRef.current[targetMode] = prompt
+      initialPromptRef.current[targetMode] = preparedPrompt
       followUpAttemptedRef.current[targetMode] = false
       setInitialResults((prev) => ({ ...prev, [targetMode]: res.text }))
       setInitialMeta((prev) => ({
@@ -301,7 +339,9 @@ export function AiAssistantModal({
       setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
       let initialPrompt = initialPromptRef.current[targetMode]
       if (!initialPrompt) {
-        initialPrompt = await buildPrompt(targetMode)
+        const prompt = await buildPrompt(targetMode)
+        if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
+        initialPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal)
         if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
         initialPromptRef.current[targetMode] = initialPrompt
       }
@@ -309,7 +349,8 @@ export function AiAssistantModal({
         config,
         buildAiFollowUpMessages({
           systemPrompt: AI_TUTOR_SYSTEM_PROMPT,
-          initialPrompt,
+          initialPrompt: initialPrompt.text,
+          initialImageParts: initialPrompt.imageParts,
           initialAnswer,
           initialServerToolCalls: initialMeta[targetMode]?.serverToolCalls,
           history,
@@ -499,7 +540,7 @@ export function AiAssistantModal({
                 <p id="ai-assistant-desc" className="summaryIntro">
                   {questionLabel}
                   {
-                    '。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准。发送内容包括题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注、历史作答统计、图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射（显示序号与原卷字母对照），以及关联的共享案例背景全文（最多 5000 字）；以上内容会通过 HTTPS 直连发送至 DeepSeek，回复后可继续追问。'
+                    '。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准。发送内容包括题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注、历史作答统计、题目关联原图及图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射（显示序号与原卷字母对照），以及关联的共享案例背景全文（最多 5000 字）；以上内容会通过 HTTPS 直连发送至 DeepSeek，回复后可继续追问。'
                   }
                   {showCitations
                     ? ' DeepSeek 会在需要时按需联网检索，参考来源列在回复下方。'
