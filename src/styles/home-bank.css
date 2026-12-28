@@ -171,18 +171,6 @@
   white-space: pre-wrap;
 }
 
-.bankSubjectTag {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--teal-soft);
-  border: 1px solid var(--teal-border);
-  color: var(--teal);
-  font-size: var(--fs-xs);
-  font-weight: 700;
-}
-
 .bankCardFooter {
   display: flex;
   align-items: center;

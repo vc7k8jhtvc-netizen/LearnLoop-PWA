@@ -603,6 +603,61 @@ describe('knowledge-point adaptive scheduling', () => {
     },
   )
 
+  it('aggregates same-run same-KP outcomes deterministically regardless of item order', () => {
+    const q1 = multiQuestion(1, [11])
+    const q2 = multiQuestion(2, [11])
+    const p = pack([q1, q2], [kp(11, 'topic')])
+
+    // Wrong answer dominates correct answers in the same run: one reset, no order dependence.
+    const wrongRunItems = [multiItem(1, ['A', 'B', 'C']), multiItem(2, ['D'])]
+    const wrongForward = buildKnowledgePointAdaptiveStats(
+      p,
+      { settledRuns: { r1: run('r1', BASE, wrongRunItems) } },
+      BASE + 1,
+    ).get(11)!
+    const wrongReversed = buildKnowledgePointAdaptiveStats(
+      p,
+      { settledRuns: { r1: run('r1', BASE, [...wrongRunItems].reverse()) } },
+      BASE + 1,
+    ).get(11)!
+    expect(wrongReversed).toEqual(wrongForward)
+    expect(wrongForward.validationSteps).toBe(0)
+    expect(wrongForward.intervalDays).toBe(1)
+    expect(wrongForward.validationQuestionIds).toEqual([2])
+    expect(wrongForward.latestOutcome).toBe('wrong')
+    expect(wrongForward.wrongCount).toBe(1)
+    expect(wrongForward.attemptCount).toBe(2)
+
+    // Omission dominates a correct answer in the same run: one downgrade, no advancement.
+    const r1Time = BASE
+    const r2Time = BASE + DAY + 10
+    const r3Time = BASE + 4 * DAY + 20
+    const r4Time = BASE + 11 * DAY + 30
+    const r5Time = BASE + 25 * DAY + 40
+    const baseRuns = {
+      r1: run('r1', r1Time, [multiItem(1, ['A', 'B', 'C'])]),
+      r2: run('r2', r2Time, [multiItem(2, ['A', 'B', 'C'])]),
+      r3: run('r3', r3Time, [multiItem(1, ['A', 'B', 'C'])]),
+      r4: run('r4', r4Time, [multiItem(2, ['A', 'B', 'C'])]),
+    }
+    const mixedItems = [multiItem(1, ['A', 'B', 'C']), multiItem(2, ['A', 'B'])]
+    const forward = buildKnowledgePointAdaptiveStats(
+      p,
+      { settledRuns: { ...baseRuns, r5: run('r5', r5Time, mixedItems) } },
+      r5Time + 1,
+    ).get(11)!
+    const reversed = buildKnowledgePointAdaptiveStats(
+      p,
+      { settledRuns: { ...baseRuns, r5: run('r5', r5Time, [...mixedItems].reverse()) } },
+      r5Time + 1,
+    ).get(11)!
+    expect(reversed).toEqual(forward)
+    expect(forward.validationSteps).toBe(1)
+    expect(forward.intervalDays).toBe(3)
+    expect(forward.validationQuestionIds).toEqual([2])
+    expect(forward.status).toBe('weak')
+  })
+
   it('explains an empty adaptive review queue instead of showing nothing (new learner / cooldown / calm)', () => {
     const questions = [1, 2, 3, 4, 5].map((id) => question(id, [id * 10]))
     const p = pack(

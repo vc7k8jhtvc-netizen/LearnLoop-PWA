@@ -398,7 +398,10 @@ export async function requestAiChat(
   const serializedBody = JSON.stringify(requestBody)
   const inputChars = requestMessages.reduce((total, message) => total + message.content.length, 0)
   if (inputChars > AI_MAX_INPUT_CHARS || serializedBody.length > AI_MAX_REQUEST_BODY_CHARS) {
-    throw new AiRequestError('input_too_large', '本次 AI 请求内容过长，请精简作答、笔记或减少一次批改的题目后重试。')
+    throw new AiRequestError(
+      'input_too_large',
+      '本次 AI 请求内容过长，已停止发送。若为已交卷主观题批改，已交卷作答不可修改；请分批批改或手动自评（或将单题复制到外部 AI 批改后粘贴回执）；其他场景请精简作答、笔记或减少题目后重试。',
+    )
   }
   const controller = new AbortController()
   let timedOut = false
@@ -467,7 +470,7 @@ export async function requestAiChat(
   if (extracted.finishReason === 'length' && !opts?.allowTruncated) {
     throw new AiRequestError(
       'bad_response',
-      '模型输出达到 token 上限，返回内容不完整，请重试；若仍失败，可在「设置 → AI 助手」降低思考深度（批量批改时可减少一次批改的题目或精简作答）。',
+      '模型输出达到 token 上限，返回内容不完整，请重试；若仍失败，可在「设置 → AI 助手」降低思考深度（批量批改时若已交卷作答不可修改，请分批批改或手动自评，或将单题复制到外部 AI 批改）。',
     )
   }
   if (!extracted.text) {

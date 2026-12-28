@@ -158,22 +158,17 @@ function getCandidateAnswerSets(type: QuestionType, correct: readonly string[], 
 
 export function selectAnswerSetForReview(
   type: QuestionType,
-  selectedRaw: readonly string[],
+  _selectedRaw: readonly string[],
   correct: readonly string[],
   alternates: unknown,
 ): string[] {
   if (type === 'short_answer') return []
-  const selected = normalizeOptionIds(selectedRaw)
   const candidates = getCandidateAnswerSets(type, correct, alternates)
-  const exact = candidates.find((set) => arraysEqual(selected, set))
-  if (exact) return exact
-  const omissions = candidates.filter((set) => selected.every((id) => set.includes(id)))
-  if (omissions.length) return omissions.reduce((best, set) => (set.length < best.length ? set : best))
-  const complete = candidates.filter((set) => set.every((id) => selected.includes(id)))
-  if (complete.length) return complete.reduce((best, set) => (set.length > best.length ? set : best))
-  const difference = (set: string[]) =>
-    selected.length + set.length - 2 * set.filter((id) => selected.includes(id)).length
-  return candidates.reduce((best, set) => (difference(set) < difference(best) ? set : best))
+  const union = new Set<string>()
+  for (const set of candidates) {
+    for (const id of set) union.add(id)
+  }
+  return Array.from(union).sort()
 }
 
 /**
@@ -416,14 +411,21 @@ export function formatCorrectAnswer(
   correctOptionIds: readonly string[],
   acceptedAnswerSets?: readonly (readonly string[])[],
 ): string {
-  const normalizedAccepted =
-    acceptedAnswerSets && acceptedAnswerSets.length > 0
-      ? acceptedAnswerSets.map((set) => normalizeOptionIds(set)).filter((set) => set.length > 0)
-      : []
-  if (normalizedAccepted.length > 0) {
-    return normalizedAccepted.map((set) => set.join('')).join(' 或 ')
+  const sets: string[][] = []
+  const seen = new Set<string>()
+  const addSet = (raw: readonly string[]) => {
+    const normalized = normalizeOptionIds(raw)
+    if (normalized.length === 0) return
+    const key = normalized.join('|')
+    if (seen.has(key)) return
+    seen.add(key)
+    sets.push(normalized)
   }
-  return normalizeOptionIds(correctOptionIds).join('')
+  addSet(correctOptionIds)
+  if (acceptedAnswerSets) {
+    for (const set of acceptedAnswerSets) addSet(set)
+  }
+  return sets.map((set) => set.join('')).join(' 或 ')
 }
 
 /**

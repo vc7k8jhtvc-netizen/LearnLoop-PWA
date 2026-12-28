@@ -348,13 +348,18 @@ describe('buildYearSummaries', () => {
     expect(new Set(mockWeak.slice(2, 4).map((q) => q.id))).toEqual(new Set([3, 4]))
 
     const diag = buildHistoryDiagnostics(Object.values(progress.settledRuns), { fire_technical: pack }, 'all')
-    expect(diag.hasFullExamTrend).toBe(true)
-    expect(diag.trendPoints).toHaveLength(1)
+    // A 3-question, 4-point mock run is a partial mock and must not enter full-paper trends.
+    expect(diag.hasFullExamTrend).toBe(false)
+    expect(diag.trendPoints).toHaveLength(0)
     expect(diag.timedRunCount).toBe(2)
     expect(diag.avgElapsedMs).toBe(150_000)
     expect(diag.weakKps[0]?.kp.id).toBe(10)
     expect(formatDurationClock(3_665_000)).toBe('1:01:05')
     expect(formatDurationHuman(95_000)).toBe('1分35秒')
+    // Human duration now floors like the practice timer instead of rounding seconds up.
+    expect(formatDurationHuman(95_999)).toBe('1分35秒')
+    expect(formatDurationHuman(59_999)).toBe('59秒')
+    expect(formatDurationClock(3_665_999)).toBe('1:01:05')
   })
 
   it('requires >= 1 day gap for 2nd consolidation confirmation (P1-09)', () => {
@@ -532,6 +537,213 @@ describe('buildYearSummaries', () => {
     expect(
       diag.typeBreakdown.multiCorrectPct + diag.typeBreakdown.multiOmissionPct + diag.typeBreakdown.multiWrongPct,
     ).toBe(100)
+    // Skipped single-choice items still count toward the type total and wrong/skipped bucket.
+    expect(diag.typeBreakdown).toMatchObject({
+      singleTotal: 200,
+      singleCorrect: 0,
+      singleWrongOrSkipped: 200,
+      singlePct: 0,
+      singleWrongPct: 100,
+      multiTotal: 200,
+      multiCorrect: 101,
+      multiOmission: 99,
+      multiWrongOrSkipped: 0,
+    })
+  })
+
+  it('includes skipped objective items in type totals while excluding them from timing averages', () => {
+    const pack = makePack()
+    const skipped = (questionId: number, type?: 'multiple_choice' | 'indefinite_choice'): SettledItem => ({
+      questionId,
+      canonicalId: questionId,
+      ...(type === 'indefinite_choice'
+        ? { questionType: 'indefinite_choice' as const }
+        : type === 'multiple_choice'
+          ? { questionType: 'multiple_choice' as const }
+          : {}),
+      selected: [],
+      correctOptionIds: questionId === 3 ? ['A', 'B'] : ['A'],
+      outcome: 'skipped',
+      earnedScore: 0,
+      maxScore: questionId === 3 ? 2 : 1,
+      note: '',
+      noteUpdatedAt: 0,
+    })
+    const answeredWrongMulti: SettledItem = {
+      questionId: 3,
+      canonicalId: 3,
+      questionType: 'multiple_choice',
+      selected: ['B'],
+      correctOptionIds: ['A', 'B'],
+      outcome: 'wrong',
+      earnedScore: 0,
+      maxScore: 2,
+      note: '',
+      noteUpdatedAt: 0,
+    }
+    const run = makeSettledRun({
+      id: 'skipped-run',
+      elapsedMs: 60_000,
+      // One answered multi-choice item + skipped single/multi/indefinite items.
+      items: [answeredWrongMulti, skipped(1), skipped(2, 'multiple_choice'), skipped(4, 'indefinite_choice')],
+      settledAt: 1000,
+    })
+    const diag = buildHistoryDiagnostics([run], { fire_technical: pack }, 'all')
+    expect(diag.typeBreakdown).toMatchObject({
+      singleTotal: 1,
+      singleCorrect: 0,
+      singleWrongOrSkipped: 1,
+      singlePct: 0,
+      singleWrongPct: 100,
+      multiTotal: 2,
+      multiCorrect: 0,
+      multiOmission: 0,
+      multiWrongOrSkipped: 2,
+      multiCorrectPct: 0,
+      multiOmissionPct: 0,
+      multiWrongPct: 100,
+      indefiniteTotal: 1,
+      indefiniteCorrect: 0,
+      indefiniteOmission: 0,
+      indefiniteWrongOrSkipped: 1,
+      indefiniteCorrectPct: 0,
+      indefiniteOmissionPct: 0,
+      indefiniteWrongPct: 100,
+    })
+    // Only the one selected item counts as answered: 60s / 1 = 60.0s per question.
+    expect(diag.avgSecPerQuestion).toBe(60)
+  })
+
+  it('keeps all type breakdown counters and percentages at zero when no objective items exist', () => {
+    const pack = makePack()
+    const pendingSubjective: SettledItem = {
+      questionId: 3,
+      canonicalId: 3,
+      questionType: 'short_answer',
+      selected: [],
+      correctOptionIds: [],
+      gradingStatus: 'pending',
+      textAnswer: '',
+      outcome: 'skipped',
+      earnedScore: 0,
+      maxScore: 4,
+      note: '',
+      noteUpdatedAt: 0,
+    }
+    const run = makeSettledRun({
+      id: 'zero-objective',
+      elapsedMs: 30_000,
+      items: [pendingSubjective],
+      settledAt: 1000,
+    })
+    const diag = buildHistoryDiagnostics([run], { fire_technical: pack }, 'all')
+    expect(diag.typeBreakdown).toMatchObject({
+      singleTotal: 0,
+      singleCorrect: 0,
+      singleWrongOrSkipped: 0,
+      singlePct: 0,
+      singleWrongPct: 0,
+      multiTotal: 0,
+      multiCorrect: 0,
+      multiOmission: 0,
+      multiWrongOrSkipped: 0,
+      multiCorrectPct: 0,
+      multiOmissionPct: 0,
+      multiWrongPct: 0,
+      indefiniteTotal: 0,
+      indefiniteCorrect: 0,
+      indefiniteOmission: 0,
+      indefiniteWrongOrSkipped: 0,
+      indefiniteCorrectPct: 0,
+      indefiniteOmissionPct: 0,
+      indefiniteWrongPct: 0,
+    })
+    expect(diag.avgSecPerQuestion).toBeNull()
+  })
+
+  it('only treats full mock exams as full-paper trend points', () => {
+    const pack = makePack()
+    const fullQuestionIds = Array.from({ length: 100 }, (_, idx) => idx + 1)
+    const fullMock = makeSettledRun({
+      id: 'full-mock',
+      scopeKind: 'mock',
+      mode: 'exam',
+      title: '跨年仿真模考 · 均衡随机',
+      questionIds: fullQuestionIds,
+      items: [],
+      totalScore: 60,
+      maxScore: 120,
+      settledAt: 1000,
+    })
+    const partialMock = makeSettledRun({
+      id: 'partial-mock',
+      scopeKind: 'mock',
+      mode: 'exam',
+      title: '跨年仿真模考 · 均衡随机',
+      questionIds: Array.from({ length: 20 }, (_, idx) => idx + 1),
+      items: [],
+      totalScore: 10,
+      maxScore: 20,
+      settledAt: 2000,
+    })
+    const partial120Mock = makeSettledRun({
+      id: 'partial-120-mock',
+      scopeKind: 'mock',
+      mode: 'exam',
+      title: '跨年仿真模考 · 均衡随机',
+      questionIds: Array.from({ length: 60 }, (_, idx) => idx + 1),
+      items: [],
+      totalScore: 60,
+      maxScore: 120,
+      settledAt: 3000,
+    })
+    const diag = buildHistoryDiagnostics([fullMock, partialMock, partial120Mock], { fire_technical: pack }, 'all')
+    expect(diag.hasFullExamTrend).toBe(true)
+    expect(diag.trendPoints.map((point) => point.runId)).toEqual(['full-mock'])
+    expect(diag.trendPoints[0]?.isFullExam).toBe(true)
+
+    const partialOnly = buildHistoryDiagnostics([partialMock, partial120Mock], { fire_technical: pack }, 'all')
+    expect(partialOnly.hasFullExamTrend).toBe(false)
+
+    // Packs with an explicit examConfig compare against its fullScore instead of assuming 120 points.
+    const safetyPack: SubjectPack = {
+      ...makePack(),
+      examConfig: {
+        fullScore: 100,
+        durationSec: 9000,
+        paperSummary: '100 分 · 20 单选 + 案例',
+        mockPolicy: 'other_safety_100',
+      },
+    }
+    const safetyFullMock = makeSettledRun({
+      id: 'safety-full-mock',
+      scopeKind: 'mock',
+      mode: 'exam',
+      title: '跨年仿真模考 · 均衡随机',
+      questionIds: Array.from({ length: 38 }, (_, idx) => idx + 1),
+      items: [],
+      totalScore: 50,
+      maxScore: 100,
+      settledAt: 4000,
+    })
+    const safetyPartialMock = makeSettledRun({
+      id: 'safety-partial-mock',
+      scopeKind: 'mock',
+      mode: 'exam',
+      title: '跨年仿真模考 · 均衡随机',
+      questionIds: Array.from({ length: 20 }, (_, idx) => idx + 1),
+      items: [],
+      totalScore: 10,
+      maxScore: 20,
+      settledAt: 5000,
+    })
+    const safetyDiag = buildHistoryDiagnostics(
+      [safetyFullMock, safetyPartialMock],
+      { [safetyPack.subject.code]: safetyPack },
+      'all',
+    )
+    expect(safetyDiag.hasFullExamTrend).toBe(true)
+    expect(safetyDiag.trendPoints.map((point) => point.runId)).toEqual(['safety-full-mock'])
   })
 
   it('finds earliest consolidation due boundary via findNextConsolidationDueAt (Issue #11 P2-9)', () => {

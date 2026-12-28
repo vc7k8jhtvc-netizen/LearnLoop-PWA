@@ -27,6 +27,21 @@ const MEDIA_HASHES = /*__MEDIA_HASHES__*/ {}
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 const HAS_SHELL_HASHES = Object.keys(SHELL_HASHES).length > 0
 const HAS_DATA_HASHES = Object.keys(DATA_HASHES).length > 0
+// Mirrors src/lib/examFocus.ts: hidden fire subjects keep their data for history/records
+// but must never be warmed in the background. Only visible subjects are auto-precached.
+const VISIBLE_SUBJECT_CODES = ['other_safety']
+function isVisibleDataAsset(asset) {
+  if (typeof asset !== 'string') return false
+  const match = /^\.\/data\/([a-z0-9_]+?)(?:_lectures)?\.json$/i.exec(asset)
+  return Boolean(match && VISIBLE_SUBJECT_CODES.includes(match[1]))
+}
+function isVisibleMediaAsset(asset) {
+  if (typeof asset !== 'string') return false
+  const match = /^\.\/data\/images\/([a-z0-9_]+)\//i.exec(asset)
+  return Boolean(match && VISIBLE_SUBJECT_CODES.includes(match[1]))
+}
+const VISIBLE_DATA_ASSETS = DATA_ASSETS.filter(isVisibleDataAsset)
+const VISIBLE_MEDIA_ASSETS = MEDIA_ASSETS.filter(isVisibleMediaAsset)
 
 let trimMediaCacheInFlight = null
 let pendingMediaTrimReserve = 0
@@ -381,7 +396,7 @@ function fetchDataAsset(cache, request, asset, forceReload = false) {
 function precacheDataPacks() {
   if (dataPrecacheInFlight) return dataPrecacheInFlight
   dataPrecacheInFlight = (async () => {
-    const targets = Array.from(new Set(['./data/manifest.json', ...DATA_ASSETS]))
+    const targets = Array.from(new Set(['./data/manifest.json', ...VISIBLE_DATA_ASSETS]))
     const dataCache = await caches.open(DATA_CACHE_NAME)
     const results = await Promise.allSettled(
       targets.map(async (asset) => {
@@ -405,8 +420,8 @@ async function getMediaCacheStatus() {
   const cache = await caches.open(MEDIA_CACHE_NAME)
   const keys = new Set((await cache.keys()).map((key) => key.url))
   return {
-    cached: MEDIA_ASSETS.filter((asset) => keys.has(resolveAssetUrl(asset))).length,
-    total: MEDIA_ASSETS.length,
+    cached: VISIBLE_MEDIA_ASSETS.filter((asset) => keys.has(resolveAssetUrl(asset))).length,
+    total: VISIBLE_MEDIA_ASSETS.length,
     caching: Boolean(mediaPrecacheInFlight),
   }
 }
@@ -421,12 +436,12 @@ function precacheMediaAssets() {
 }
 
 async function downloadMediaAssets() {
-  if (!Array.isArray(MEDIA_ASSETS) || MEDIA_ASSETS.length === 0) return
+  if (!Array.isArray(VISIBLE_MEDIA_ASSETS) || VISIBLE_MEDIA_ASSETS.length === 0) return
   const mediaCache = await caches.open(MEDIA_CACHE_NAME)
   let cursor = 0
   const worker = async () => {
-    while (cursor < MEDIA_ASSETS.length) {
-      const asset = MEDIA_ASSETS[cursor++]
+    while (cursor < VISIBLE_MEDIA_ASSETS.length) {
+      const asset = VISIBLE_MEDIA_ASSETS[cursor++]
       const existing = await mediaCache.match(asset, { ignoreVary: true })
       if (existing && (await matchesMediaHash(asset, existing))) continue
       if (existing) await mediaCache.delete(asset, { ignoreVary: true })
@@ -441,7 +456,7 @@ async function downloadMediaAssets() {
       }
     }
   }
-  const workers = Math.min(MEDIA_PRECACHE_CONCURRENCY, MEDIA_ASSETS.length)
+  const workers = Math.min(MEDIA_PRECACHE_CONCURRENCY, VISIBLE_MEDIA_ASSETS.length)
   await Promise.all(Array.from({ length: workers }, () => worker()))
 }
 
@@ -533,36 +548,33 @@ async function precacheUpgradedDataPacks(existingKeys) {
   if (shouldAutoPrecacheBulkAssets()) {
     return precacheDataPacks()
   }
+  // Upgrades on cellular/Save-Data must not bypass the automatic bulk gate.
+  // Cache only the manifest and migrate unchanged hashed packs from disk-free
+  // previous cache entries instead of re-downloading anything.
+  await precacheDataManifest()
   const previousShells = getPreviousShellCaches(existingKeys)
-  const latestPrevDataName = previousShells.length > 0 ? dataCacheForShell(previousShells[0]) : null
-  const targets = new Set(['./data/manifest.json'])
-  if (latestPrevDataName && existingKeys.includes(latestPrevDataName)) {
-    const prevCache = await caches.open(latestPrevDataName)
-    const prevKeys = await prevCache.keys()
-    for (const req of prevKeys) {
-      const asset = resolveRelativeAsset(new URL(req.url).pathname)
-      if (asset && DATA_ASSETS.includes(asset)) targets.add(asset)
+  const previousDataNames = previousShells.map(dataCacheForShell).filter((name) => existingKeys.includes(name))
+  if (previousDataNames.length === 0) return
+  const dataCache = await caches.open(DATA_CACHE_NAME)
+  const validAssets = new Set(VISIBLE_DATA_ASSETS.filter((asset) => Boolean(DATA_HASHES[asset])))
+  if (validAssets.size === 0) return
+  for (const prevName of previousDataNames) {
+    try {
+      const prevCache = await caches.open(prevName)
+      for (const req of await prevCache.keys()) {
+        const asset = resolveRelativeAsset(new URL(req.url).pathname)
+        if (!asset || !validAssets.has(asset)) continue
+        const existing = await dataCache.match(asset, { ignoreVary: true })
+        if (existing && (await matchesDataHash(asset, existing))) continue
+        const candidate = await prevCache.match(req, { ignoreVary: true })
+        if (candidate && (await matchesDataHash(asset, candidate))) {
+          await dataCache.put(asset, candidate.clone())
+        }
+      }
+    } catch {
+      // Best-effort migration per previous data bucket
     }
   }
-  const dataCache = await caches.open(DATA_CACHE_NAME)
-  const results = await Promise.allSettled(
-    Array.from(targets).map(async (asset) => {
-      const existing = await dataCache.match(asset, { ignoreVary: true })
-      if (existing && (await matchesDataHash(asset, existing))) return
-      if (asset === './data/manifest.json') {
-        const res = await fetchForPrecache(asset)
-        if (!(await matchesDataHash(asset, res))) throw new Error(`Precache integrity mismatch for ${asset}`)
-        await dataCache.put(asset, res)
-        return
-      }
-      const request = new Request(resolveAssetUrl(asset), { cache: 'reload' })
-      const { cacheable, stored } = await fetchDataAsset(dataCache, request, asset)
-      if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
-      if (!(await stored)) throw new Error(`Precache storage failed for ${asset}`)
-    }),
-  )
-  const failed = results.find((result) => result.status === 'rejected')
-  if (failed) throw failed.reason
 }
 
 async function migrateMatchingMediaAssets(oldMediaKeys) {
@@ -731,8 +743,28 @@ self.addEventListener('fetch', (event) => {
   if (isDataMediaPath(url.pathname)) {
     const forceReload = request.cache === 'reload' || request.cache === 'no-store'
     const asset = resolveRelativeAsset(url.pathname)
-    if (!asset || !MEDIA_HASHES[asset]) {
+    if (!asset) {
       event.respondWith(Promise.resolve(offlineResponse()))
+      return
+    }
+    if (!MEDIA_HASHES[asset]) {
+      // Removed/unknown image path requested by an already-open older page:
+      // prefer the network while online, and only fall back to cache/503 offline.
+      event.respondWith(
+        (async () => {
+          try {
+            return await fetchWithTimeout(request, MEDIA_PRECACHE_TIMEOUT_MS)
+          } catch {
+            try {
+              const cached = await caches.match(request, { ignoreVary: true })
+              if (cached) return cached
+            } catch {
+              // Fall through to offline placeholder
+            }
+            return offlineResponse()
+          }
+        })(),
+      )
       return
     }
     event.respondWith(

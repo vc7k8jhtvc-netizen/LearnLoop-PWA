@@ -19,7 +19,7 @@ import type {
 import type { AiAssistantMode, AiAssistantSessionSnapshot } from './AiAssistantModal'
 import { flushAllMistakeAnnotations } from './MistakeAnnotationPanel'
 import type { PracticeTimerHandle } from './PracticeTimerButton'
-import { scrollPracticePaneToTop } from './usePracticeOverlays'
+import { scrollPracticePaneToTop, scrollPracticeQuestionIntoView } from './usePracticeOverlays'
 
 const AI_SESSION_CACHE_MAX = 20
 
@@ -302,6 +302,19 @@ export function usePracticeViewActions({
     onNotify(mode === 'study' ? '已切换为「逐题看」模式' : '已切换为「模考」模式', 'info')
   }
 
+  function scrollToCurrentQuestionCard(focus: boolean) {
+    requestAnimationFrame(() => {
+      const pane = readingPaneRef.current
+      const questionEl = pane?.querySelector<HTMLElement>('.questionCard') ?? null
+      if (questionEl) {
+        scrollPracticeQuestionIntoView(pane, questionEl)
+        if (focus) questionEl.focus({ preventScroll: true })
+        return
+      }
+      scrollPracticePaneToTop(pane)
+    })
+  }
+
   function handleSummaryEdit(index: number) {
     setSummaryOpen(false)
     if (summaryEditTimerRef.current !== null) {
@@ -310,7 +323,7 @@ export function usePracticeViewActions({
     summaryEditTimerRef.current = window.setTimeout(() => {
       summaryEditTimerRef.current = null
       goToIndexRef.current(index)
-      scrollPracticePaneToTop(readingPaneRef.current)
+      scrollToCurrentQuestionCard(true)
     }, 0)
   }
 
@@ -319,6 +332,7 @@ export function usePracticeViewActions({
     const idx = questions.findIndex((q) => settledByQid.get(q.id)?.gradingStatus === 'pending')
     if (idx >= 0) {
       goToIndex(idx)
+      if (isSettled) scrollToCurrentQuestionCard(true)
     }
   }
 
@@ -377,6 +391,16 @@ export function usePracticeViewActions({
 
   const handleAiSessionChange = useCallback((key: string, snapshot: AiAssistantSessionSnapshot) => {
     const cache = aiSessionCacheRef.current
+    const initialResults = snapshot?.initialResults
+    const threads = snapshot?.threads
+    if (initialResults && threads) {
+      const hasInitialResult = Object.keys(initialResults).length > 0
+      const hasThreads = Object.values(threads).some((turns) => (turns?.length ?? 0) > 0)
+      if (!hasInitialResult && !hasThreads) {
+        cache.delete(key)
+        return
+      }
+    }
     cache.delete(key)
     cache.set(key, snapshot)
     while (cache.size > AI_SESSION_CACHE_MAX) {

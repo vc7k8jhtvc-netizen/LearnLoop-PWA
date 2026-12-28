@@ -298,6 +298,7 @@ export function HomeView({
           prefsOpen={prefsOpen}
           onTogglePrefs={() => setPrefsOpen((v) => !v)}
           hidePrefs={isCompactMobileHero}
+          compactMobile={!isTabletOrDesktop}
           primaryActiveRun={primaryActiveRun}
           onChangePracticeMode={onChangePracticeMode}
           onToggleShuffleQuestions={onToggleShuffleQuestions}

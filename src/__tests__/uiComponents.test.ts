@@ -1,4 +1,5 @@
 import { h } from 'preact'
+import { useRef, useState } from 'preact/hooks'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AppBottomTabBar,
@@ -14,7 +15,8 @@ import { LearningHeroCard, type SubjectOverviewMetrics } from '../components/hom
 import { MistakeAnnotationPanel } from '../components/practice/MistakeAnnotationPanel'
 import { getSyncVisualMeta } from '../lib/autoSync'
 import { buildHistorySummary } from '../lib/historyDiagnostics'
-import type { ManifestSubject } from '../types'
+import { createEmptyProgress } from '../lib/progressSanitize'
+import type { ManifestSubject, SubjectPack, SyncableProgress } from '../types'
 import {
   MiniElement,
   MiniEvent,
@@ -752,5 +754,883 @@ describe('Wave 2 UI, offline fallback, and portal a11y components', () => {
       expect(appRoot.getAttribute('aria-hidden')).toBeNull()
       expect(appRoot.hasAttribute('inert')).toBe(false)
     })
+  })
+})
+
+describe('UI/UX remediation fixes', () => {
+  let dom: MiniDomHandle
+
+  beforeEach(() => {
+    dom = installMiniDom()
+    dom.window.scrollTo = vi.fn()
+    dom.window.getComputedStyle = ((el: MiniElement) => ({
+      display: el.style.display || 'block',
+      visibility: el.style.visibility || 'visible',
+      overflowX: el.style.overflowX || 'visible',
+      overflowY: el.style.overflowY || 'visible',
+    })) as unknown as typeof window.getComputedStyle
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    dom.teardown()
+  })
+
+  async function makePack() {
+    const { makeSampleSubjectPack } = await import('./helpers/testPackFixture')
+    return makeSampleSubjectPack()
+  }
+
+  function prepareReadingPane(pane: MiniElement) {
+    pane.style.overflowY = 'auto'
+    ;(pane as unknown as { scrollTo: ReturnType<typeof vi.fn> }).scrollTo = vi.fn()
+    pane.getBoundingClientRect = () => ({
+      x: 0,
+      y: 100,
+      left: 0,
+      top: 100,
+      right: 400,
+      bottom: 900,
+      width: 400,
+      height: 800,
+      toJSON: () => ({}),
+    })
+  }
+
+  function mockCardRect(card: MiniElement, top: number) {
+    card.getBoundingClientRect = () => ({
+      x: 0,
+      y: top,
+      left: 0,
+      top,
+      right: 400,
+      bottom: top + 300,
+      width: 400,
+      height: 300,
+      toJSON: () => ({}),
+    })
+  }
+
+  async function mountPracticeHarness(
+    pack: SubjectPack,
+    initialProgress: SyncableProgress,
+    runId: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    const { PracticeView } = await import('../components/PracticeView')
+    function Harness() {
+      const [progress, setProgress] = useState(initialProgress)
+      const progressRef = useRef(initialProgress)
+      progressRef.current = progress
+      const commitProgress = (updater: (prev: SyncableProgress) => SyncableProgress, opts?: unknown) => {
+        const next = updater(progressRef.current)
+        if (next && next !== progressRef.current) {
+          progressRef.current = next
+          setProgress(next)
+        }
+        void opts
+      }
+      const activeRun = progress.activeRuns[runId]
+      const settledRun = progress.settledRuns[runId]
+      return h(PracticeView, {
+        pack,
+        packsRef: { current: { [pack.subject.code]: pack } },
+        progressRef,
+        settingsRef: {
+          current: {
+            defaultMode: 'study',
+            shuffleQuestions: false,
+            shuffleOptions: false,
+            disableCharacterShortcuts: false,
+          },
+        } as never,
+        activeRun,
+        settledRun,
+        progress,
+        stats: new Map(),
+        theme: 'light',
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        onToggleTheme: vi.fn(),
+        onExit: vi.fn(),
+        onNotify: vi.fn(),
+        ...extra,
+      })
+    }
+    renderComponent(
+      h(Harness, { key: `${runId}:${Object.keys(initialProgress.settledRuns).join(',')}` }),
+      dom.container,
+    )
+    await flushMicrotasks()
+  }
+
+  it('announces result verdict in a polite status live region and keeps explanations outside it', async () => {
+    const { ResultExplanationPanel } = await import('../components/practice/ResultExplanationPanel')
+    const pack = await makePack()
+    const question = pack.questions[0]
+    renderComponent(
+      h(ResultExplanationPanel, {
+        pack,
+        stats: new Map(),
+        currentQuestion: question,
+        isSettled: false,
+        shuffleOptions: false,
+        displayedOptions: question.options.map((option, index) => ({
+          option,
+          originalId: option.id,
+          displayLetter: String.fromCharCode(65 + index),
+        })),
+        effectiveCorrectOptionIds: ['A'],
+        currentSelected: ['A'],
+        currentScore: { outcome: 'correct', earnedScore: 1, maxScore: 1, label: '答对（1/1分）' },
+        linkedKps: [],
+        autoAdvancePending: false,
+        onCancelAutoAdvance: vi.fn(),
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+    const verdict = dom.container.querySelector('.resultVerdict')!
+    expect(verdict.getAttribute('role')).toBe('status')
+    expect(verdict.getAttribute('aria-live')).toBe('polite')
+    expect(verdict.getAttribute('aria-atomic')).toBe('true')
+    expect(verdict.getAttribute('tabindex')).toBe('-1')
+    expect(verdict.textContent).toContain('答对')
+    expect(verdict.textContent).toContain('参考答案')
+    expect(verdict.textContent).toContain('A')
+    expect(verdict.querySelector('.explanationBody')).toBeNull()
+    expect(dom.container.querySelector('.explanationBody')?.closest('[role="status"]')).toBeNull()
+  })
+
+  it('hides rubric internal IDs, exposes numbered aria labels, and gates AI grading when no subjective answer exists', async () => {
+    const { SubjectiveRubricPanel } = await import('../components/practice/SubjectiveRubricPanel')
+    const pack = await makePack()
+    const question = pack.questions[2]
+    const baseProps = {
+      question,
+      rubricScores: {},
+      gradingStatus: 'pending' as const,
+      onUpdateGrade: vi.fn(),
+      onOpenAiImport: vi.fn(),
+      hasAnsweredSubjective: false,
+    }
+    renderComponent(h(SubjectiveRubricPanel, baseProps), dom.container)
+    await flushMicrotasks()
+    expect(Array.from(dom.container.querySelectorAll('.rubricItemId')).map((el) => el.textContent)).toEqual([
+      '要点 1',
+      '要点 2',
+    ])
+    const segments = dom.container.querySelectorAll('.rubricHitSegment')
+    expect(segments[0].getAttribute('aria-label')).toBe('要点 1 评分（2分）')
+    expect(segments[1].getAttribute('aria-label')).toBe('要点 2 评分（2分）')
+    expect(dom.container.textContent).not.toContain('r1')
+    expect(dom.container.textContent).not.toContain('r2')
+    expect(dom.container.textContent).toContain('先作答主观题后再使用 AI 批改')
+    expect(dom.container.textContent).not.toContain('AI 自动批改')
+    expect(dom.container.textContent).not.toContain('AI 评分 JSON 回填')
+
+    renderComponent(h(SubjectiveRubricPanel, { ...baseProps, hasAnsweredSubjective: true }), dom.container)
+    await flushMicrotasks()
+    expect(dom.container.textContent).toContain('AI 自动批改')
+    expect(dom.container.textContent).toContain('AI 评分 JSON 回填')
+    expect(dom.container.textContent).not.toContain('先作答主观题后再使用 AI 批改')
+  })
+
+  it('hides settled AI grading actions and shows a hint when no subjective answer is filled', async () => {
+    const { SettledOverviewCard } = await import('../components/practice/SettledOverviewCard')
+    const pack = await makePack()
+    const question = pack.questions[2]
+    const settledRun = {
+      id: 'settled-ai',
+      subjectCode: pack.subject.code,
+      title: '主观题批改',
+      subtitle: '1 题',
+      scopeKind: 'kp' as const,
+      mode: 'exam' as const,
+      questionIds: [question.id],
+      items: [
+        {
+          questionId: question.id,
+          canonicalId: question.canonicalId,
+          questionType: 'short_answer' as const,
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '',
+          outcome: 'skipped' as const,
+          earnedScore: 0,
+          maxScore: 4,
+          gradingStatus: 'pending' as const,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 0,
+      maxScore: 4,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 1,
+      pendingCount: 1,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const baseProps = {
+      settledRun,
+      settledMixedCount: 0,
+      wrongOrSkipCount: 1,
+      flaggedCount: 0,
+      pendingCount: 1,
+      hasSubjectiveQuestions: true,
+      onOpenAiImport: vi.fn(),
+      onRetestWrongFromRun: vi.fn(),
+    }
+    renderComponent(h(SettledOverviewCard, { ...baseProps, hasAnsweredSubjective: false }), dom.container)
+    expect(dom.container.textContent).toContain('先作答主观题后再使用 AI 批改')
+    expect(dom.container.textContent).not.toContain('AI 自动批改')
+    expect(dom.container.textContent).not.toContain('AI 评分 JSON 回填')
+
+    renderComponent(h(SettledOverviewCard, { ...baseProps, hasAnsweredSubjective: true }), dom.container)
+    expect(dom.container.textContent).toContain('AI 自动批改')
+    expect(dom.container.textContent).toContain('AI 评分 JSON 回填')
+  })
+
+  it('focuses the practice heading and result verdict, restores summary edits to the target card, and updates blank-subjective copy', async () => {
+    const pack = await makePack()
+    const [q0, , q2] = pack.questions
+    const runId = 'practice-focus-run'
+    const activeRun = {
+      id: runId,
+      subjectCode: pack.subject.code,
+      title: '焦点测试练习',
+      subtitle: '2 题',
+      scopeKind: 'kp' as const,
+      mode: 'study' as const,
+      questionIds: [q0.id, q2.id],
+      currentIndex: 0,
+      drafts: {
+        [q0.id]: {
+          selected: ['A'],
+          excluded: [],
+          note: '',
+          flagged: false,
+          revealed: false,
+          updatedAt: 1,
+        },
+      },
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const progress = { ...createEmptyProgress(), activeRuns: { [runId]: activeRun } }
+    await mountPracticeHarness(pack, progress, runId)
+    const heading = dom.container.querySelector('.practiceBarTitle h1')!
+    expect(heading.getAttribute('tabindex')).toBe('-1')
+    expect(dom.document.activeElement).toBe(heading)
+
+    const pane = dom.container.querySelector('.readingPane') as MiniElement
+    prepareReadingPane(pane)
+    const checkBtn = Array.from(dom.container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('核对本题答案'),
+    )!
+    checkBtn.click()
+    await flushMicrotasks()
+    dom.flushRaf()
+    expect(dom.document.activeElement?.className).toContain('resultVerdict')
+    expect(dom.document.activeElement?.getAttribute('role')).toBe('status')
+
+    const examRunId = 'practice-summary-run'
+    const examRun = {
+      id: examRunId,
+      subjectCode: pack.subject.code,
+      title: '交卷摘要测试',
+      subtitle: '2 题',
+      scopeKind: 'kp' as const,
+      mode: 'exam' as const,
+      questionIds: [q0.id, q2.id],
+      currentIndex: 0,
+      drafts: {},
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const examProgress = { ...createEmptyProgress(), activeRuns: { [examRunId]: examRun } }
+    await mountPracticeHarness(pack, examProgress, examRunId)
+    prepareReadingPane(dom.container.querySelector('.readingPane') as MiniElement)
+    const submitBtn = Array.from(dom.container.querySelectorAll('button')).find(
+      (btn) => btn.textContent?.trim() === '交卷',
+    )!
+    submitBtn.click()
+    await flushMicrotasks()
+    const intro = dom.document.body.querySelector('.summaryIntro')!
+    expect(intro.textContent).toContain('客观题留空按跳过计分；主观题留空可在交卷后对照评分要点自评（计入待自评）')
+    const items = dom.document.body.querySelectorAll('.summaryItem')
+    expect(items.length).toBe(2)
+    ;(items[1] as unknown as { click: () => void }).click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushMicrotasks()
+    dom.flushRaf()
+    expect(dom.container.querySelector('.questionCard')?.getAttribute('aria-label')).toBe('第 2 题')
+    expect(dom.document.activeElement?.className).toContain('questionCard')
+  })
+
+  it('gates settled AI grading actions when every subjective answer is blank', async () => {
+    const pack = await makePack()
+    const question = pack.questions[2]
+    const makeSettled = (textAnswer: string) => {
+      const runId = textAnswer ? 'settled-ai-answered' : 'settled-ai-blank'
+      return {
+        runId,
+        progress: {
+          ...createEmptyProgress(),
+          settledRuns: {
+            [runId]: {
+              id: runId,
+              subjectCode: pack.subject.code,
+              title: 'AI 批改入口测试',
+              subtitle: '1 题',
+              scopeKind: 'kp' as const,
+              mode: 'exam' as const,
+              questionIds: [question.id],
+              items: [
+                {
+                  questionId: question.id,
+                  canonicalId: question.canonicalId,
+                  questionType: 'short_answer' as const,
+                  selected: [],
+                  correctOptionIds: [],
+                  textAnswer,
+                  outcome: 'skipped' as const,
+                  earnedScore: 0,
+                  maxScore: 4,
+                  gradingStatus: 'pending' as const,
+                  note: '',
+                  noteUpdatedAt: 0,
+                },
+              ],
+              totalScore: 0,
+              maxScore: 4,
+              correctCount: 0,
+              omissionCount: 0,
+              wrongCount: 0,
+              skippedCount: 1,
+              pendingCount: 1,
+              startedAt: 1,
+              settledAt: 2,
+              updatedAt: 2,
+            },
+          },
+        },
+      }
+    }
+    const blank = makeSettled('')
+    await mountPracticeHarness(pack, blank.progress, blank.runId)
+    expect(dom.container.textContent).toContain('先作答主观题后再使用 AI 批改')
+    expect(dom.container.textContent).not.toContain('AI 自动批改')
+    expect(dom.container.textContent).not.toContain('AI 评分 JSON 回填')
+
+    const answered = makeSettled('我的作答')
+    await mountPracticeHarness(pack, answered.progress, answered.runId)
+    expect(dom.container.textContent).toContain('AI 自动批改')
+    expect(dom.container.textContent).toContain('AI 评分 JSON 回填')
+  })
+
+  it('restores settled question index, collapsed overview, and scroll snapshot when returning from settings', async () => {
+    const pack = await makePack()
+    const [q0, q1] = pack.questions
+    const runId = 'restore-snapshot-run'
+    const settledRun = {
+      id: runId,
+      subjectCode: pack.subject.code,
+      title: '成绩恢复测试',
+      subtitle: '2 题',
+      scopeKind: 'kp' as const,
+      mode: 'exam' as const,
+      questionIds: [q0.id, q1.id],
+      items: [q0, q1].map((q) => ({
+        questionId: q.id,
+        canonicalId: q.canonicalId,
+        questionType: q.type,
+        selected: q.correctOptionIds,
+        correctOptionIds: q.correctOptionIds,
+        outcome: 'correct' as const,
+        earnedScore: 1,
+        maxScore: 1,
+        textAnswer: '',
+        note: '',
+        noteUpdatedAt: 0,
+      })),
+      totalScore: 2,
+      maxScore: 2,
+      correctCount: 2,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const progress = { ...createEmptyProgress(), settledRuns: { [runId]: settledRun } }
+    const consume = vi.fn()
+    const scrollTo = vi.fn()
+    dom.window.scrollTo = scrollTo
+    await mountPracticeHarness(pack, progress, runId, {
+      restoreSnapshot: {
+        settledIdx: 1,
+        settledOverviewCollapsed: true,
+        readingPaneScrollTop: 240,
+        windowScrollY: 120,
+      },
+      onConsumeRestoreSnapshot: consume,
+    })
+    expect(dom.container.querySelector('.settledOverview')?.className).toContain('mobileCollapsed')
+    expect(dom.container.querySelector('.questionCard')?.getAttribute('aria-label')).toBe('第 2 题')
+    const restoredPane = dom.container.querySelector('.readingPane') as MiniElement & { scrollTop?: number }
+    dom.flushRaf()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 120, behavior: 'auto' })
+    expect(restoredPane.scrollTop).toBe(240)
+    expect(consume).toHaveBeenCalledTimes(1)
+  })
+
+  it('scrolls desktop settled question navigation to the question card and can locate the first pending item', async () => {
+    const pack = await makePack()
+    const [q0, q1] = pack.questions
+    dom.window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('min-width: 960px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    })) as never
+    const runId = 'desktop-settled-scroll'
+    const settledRun = {
+      id: runId,
+      subjectCode: pack.subject.code,
+      title: '桌面复盘切题',
+      subtitle: '2 题',
+      scopeKind: 'kp' as const,
+      mode: 'exam' as const,
+      questionIds: [q0.id, q1.id],
+      items: [
+        {
+          questionId: q0.id,
+          canonicalId: q0.canonicalId,
+          questionType: q0.type,
+          selected: ['A'],
+          correctOptionIds: q0.correctOptionIds,
+          outcome: 'correct' as const,
+          earnedScore: 1,
+          maxScore: 1,
+          gradingStatus: 'pending' as const,
+          textAnswer: '',
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: q1.id,
+          canonicalId: q1.canonicalId,
+          questionType: q1.type,
+          selected: ['A', 'B'],
+          correctOptionIds: q1.correctOptionIds,
+          outcome: 'correct' as const,
+          earnedScore: 2,
+          maxScore: 2,
+          textAnswer: '',
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 3,
+      maxScore: 3,
+      correctCount: 2,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      pendingCount: 1,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const progress = { ...createEmptyProgress(), settledRuns: { [runId]: settledRun } }
+    await mountPracticeHarness(pack, progress, runId)
+    const pane = dom.container.querySelector('.readingPane') as MiniElement
+    prepareReadingPane(pane)
+    const scrollTo = (pane as unknown as { scrollTo: ReturnType<typeof vi.fn> }).scrollTo
+    dom.flushRaf()
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    const nextBtn = dom.container.querySelector('.desktopNextBtn') as unknown as { click: () => void }
+    nextBtn.click()
+    await flushMicrotasks()
+    const newCard = dom.container.querySelector('.questionCard') as MiniElement
+    mockCardRect(newCard, 260)
+    dom.flushRaf()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 148, behavior: 'auto' })
+  })
+
+  it('locates the pending question when it is already the current question', async () => {
+    const pack = await makePack()
+    const [q0, q1] = pack.questions
+    dom.window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes('min-width: 960px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    })) as never
+    const runId = 'desktop-pending-scroll'
+    const settledRun = {
+      id: runId,
+      subjectCode: pack.subject.code,
+      title: '待评题定位',
+      subtitle: '2 题',
+      scopeKind: 'kp' as const,
+      mode: 'exam' as const,
+      questionIds: [q0.id, q1.id],
+      items: [
+        {
+          questionId: q0.id,
+          canonicalId: q0.canonicalId,
+          questionType: q0.type,
+          selected: [],
+          correctOptionIds: q0.correctOptionIds,
+          outcome: 'skipped' as const,
+          earnedScore: 0,
+          maxScore: 1,
+          gradingStatus: 'pending' as const,
+          textAnswer: '',
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: q1.id,
+          canonicalId: q1.canonicalId,
+          questionType: q1.type,
+          selected: ['A', 'B'],
+          correctOptionIds: q1.correctOptionIds,
+          outcome: 'correct' as const,
+          earnedScore: 2,
+          maxScore: 2,
+          textAnswer: '',
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 2,
+      maxScore: 3,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 1,
+      pendingCount: 1,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const progress = { ...createEmptyProgress(), settledRuns: { [runId]: settledRun } }
+    await mountPracticeHarness(pack, progress, runId)
+    const pane = dom.container.querySelector('.readingPane') as MiniElement
+    prepareReadingPane(pane)
+    mockCardRect(dom.container.querySelector('.questionCard') as MiniElement, 260)
+    dom.flushRaf()
+    const pendingBtn = Array.from(dom.container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('去自评待评题'),
+    )!
+    pendingBtn.click()
+    dom.flushRaf()
+    const scrollTo = (pane as unknown as { scrollTo: ReturnType<typeof vi.fn> }).scrollTo
+    expect(scrollTo).toHaveBeenCalledWith({ top: 148, behavior: 'auto' })
+  })
+
+  it('keeps mobile hero compact on first screen while preserving key KP entry elements', async () => {
+    const subject: ManifestSubject = {
+      code: 'other_safety',
+      name: '安全生产专业实务（其他安全）',
+      shortName: '其他安全',
+      exam: '中级注册安全工程师',
+      file: 'data/other_safety.json',
+      sha: 'abc123def456',
+      questionCount: 304,
+      eligibleCount: 304,
+      kpCount: 100,
+      years: ['2026'],
+    }
+    const baseProps = {
+      currentSubject: subject,
+      subjectOverview: { total: 304, answered: 0, correctLatest: 0, wrongLatest: 0, accuracy: 0, pct: 0 },
+      adaptiveReviewCount: 0,
+      adaptiveReviewHint: '今日温故暂无任务：先完成一组练习',
+      practiceMode: 'study' as const,
+      shuffleQuestions: false,
+      shuffleOptions: false,
+      onChangePracticeMode: vi.fn(),
+      onToggleShuffleQuestions: vi.fn(),
+      onToggleShuffleOptions: vi.fn(),
+      onOpenWrongBank: vi.fn(),
+      onOpenCatalog: vi.fn(),
+      onStartMockExam: vi.fn(),
+      onResumeRun: vi.fn(),
+      onAbandonRun: vi.fn(),
+    }
+    renderComponent(h(LearningHeroCard, { ...baseProps, compactMobile: true }), dom.container)
+    expect(dom.container.querySelector('.heroFocusHeadline')).not.toBeNull()
+    expect(dom.container.querySelector('.heroOverviewToggle')).not.toBeNull()
+    expect(dom.container.querySelector('.heroAdaptiveHint')).toBeNull()
+    expect(dom.container.querySelector('.heroFocusEyebrow')).toBeNull()
+    expect(dom.container.querySelector('.heroFocusSub')).toBeNull()
+    expect(dom.container.querySelector('.heroPrefsTrigger')).not.toBeNull()
+
+    renderComponent(h(LearningHeroCard, baseProps), dom.container)
+    expect(dom.container.querySelector('.heroAdaptiveHint')).not.toBeNull()
+    expect(dom.container.querySelector('.heroPrefsTrigger')).not.toBeNull()
+  })
+
+  it('restores selected KPs when the homepage KP tab remounts and drops stale IDs', async () => {
+    const pack = await makePack()
+    const { KnowledgePointsTab, sanitizeSelectedKpIds } = await import('../components/home/KnowledgePointsTab')
+    const { clearHomeTabStateCacheForTests, getKpTabState, setKpTabState } =
+      await import('../components/home/homeTabStateCache')
+    clearHomeTabStateCacheForTests()
+    const eligible = pack.questions.filter((q) => !q.isolated)
+    expect(sanitizeSelectedKpIds([10, 11, 10, 999], pack, eligible)).toEqual([10, 11])
+    setKpTabState(pack.subject.code, {
+      search: '',
+      group: '全部',
+      filter: 'all',
+      sort: 'order',
+      openChapterKeys: undefined,
+      filteredVisibleCount: 20,
+      selectedKpIds: [10, 999],
+    })
+    const onSelectionCountChange = vi.fn()
+    const tabProps = {
+      pack,
+      eligibleQuestions: eligible,
+      stats: new Map(),
+      adaptiveStats: new Map(),
+      onSelectionCountChange,
+      onStartRun: vi.fn(),
+      onNotify: vi.fn(),
+    }
+    renderComponent(h(KnowledgePointsTab, tabProps), dom.container)
+    await flushMicrotasks()
+    const bar = dom.container.querySelector('.stickySelectionBar')!
+    expect(bar).not.toBeNull()
+    expect(bar.getAttribute('role')).toBe('region')
+    expect(bar.textContent).toContain('已选 1 个考点')
+    expect(bar.querySelector('.stickySelectionInfo')?.getAttribute('aria-live')).toBe('polite')
+    expect(onSelectionCountChange).toHaveBeenLastCalledWith(1)
+
+    renderComponent(null, dom.container)
+    renderComponent(h(KnowledgePointsTab, tabProps), dom.container)
+    await flushMicrotasks()
+    expect(dom.container.querySelector('.stickySelectionBar')?.textContent).toContain('已选 1 个考点')
+    expect(getKpTabState(pack.subject.code)?.selectedKpIds).toEqual([10])
+    clearHomeTabStateCacheForTests()
+  })
+
+  it('hides hot search chips once a query is entered and shows subject-specific lecture guidance', async () => {
+    const { SearchControlsPanel } = await import('../components/home/search/SearchControlsPanel')
+    const { LectureSearchResults, getLectureSearchEmptyCopy } =
+      await import('../components/home/search/LectureSearchResults')
+    const { getTableDrillCopy } = await import('../components/TableDrillDrawer')
+    const { getMistakeNotePlaceholder } = await import('../components/practice/MistakeAnnotationPanel')
+
+    const baseProps = {
+      subjectCode: 'other_safety',
+      subjectShortName: '其他安全',
+      searchTarget: 'lectures' as const,
+      searchScope: 'all' as const,
+      lectureScope: 'all' as const,
+      searchType: 'all' as const,
+      searchYear: 'all',
+      crossSubject: false,
+      canSearchLectures: true,
+      canCrossSearch: false,
+      hasLoadedTargetLectures: true,
+      searchTokens: [],
+      isQueryPending: false,
+      availableYears: ['2026'],
+      searchMatches: [],
+      lectureMatchesCount: 0,
+      matchesBySubject: [],
+      isMultiSubjectResult: false,
+      onQueryInput: vi.fn(),
+      onClearQuery: vi.fn(),
+      onSelectHotKeyword: vi.fn(),
+      onChangeTarget: vi.fn(),
+      onChangeCrossSubject: vi.fn(),
+      onChangeSearchScope: vi.fn(),
+      onChangeSearchType: vi.fn(),
+      onChangeSearchYear: vi.fn(),
+      onChangeLectureScope: vi.fn(),
+      onStartSearchPractice: vi.fn(),
+    }
+    renderComponent(h(SearchControlsPanel, { ...baseProps, searchQuery: '' }), dom.container)
+    expect(dom.container.querySelector('.searchHotChips')).not.toBeNull()
+    expect(dom.container.querySelector('.searchInput')?.getAttribute('placeholder')).toContain('有限空间')
+
+    renderComponent(h(SearchControlsPanel, { ...baseProps, searchQuery: '有限空间' }), dom.container)
+    expect(dom.container.querySelector('.searchHotChips')).toBeNull()
+    expect(dom.container.textContent).not.toContain('高频考点')
+
+    const otherCopy = getLectureSearchEmptyCopy('other_safety', 79, 21)
+    expect(otherCopy).toContain('79 讲')
+    expect(otherCopy).toContain('21 张规范表格')
+    expect(otherCopy).toContain('有限空间')
+    expect(otherCopy).toContain('粉尘防爆')
+    expect(otherCopy).toContain('动火作业')
+    expect(otherCopy).toContain('特种设备')
+    expect(otherCopy).not.toContain('348')
+    expect(otherCopy).not.toContain('901')
+    expect(otherCopy).not.toContain('防火间距')
+    expect(getLectureSearchEmptyCopy('fire_technical')).toContain('防火间距 12')
+
+    renderComponent(
+      h(LectureSearchResults, {
+        subjectCode: 'other_safety',
+        lectureCount: 79,
+        tableCount: 21,
+        searchTokens: [],
+        activeQuery: '',
+        lectureScope: 'all',
+        crossSubject: false,
+        canCrossSearch: false,
+        visibleLimit: 60,
+        isLoadingTargetLectures: false,
+        hasLoadedTargetLectures: true,
+        targetLectureErrors: [],
+        lectureMatches: [],
+        lectureQuestionsBySubject: new Map(),
+        onRetryLectures: vi.fn(),
+        onShowMore: vi.fn(),
+        onStartRun: vi.fn(),
+      }),
+      dom.container,
+    )
+    expect(dom.container.textContent).toContain('79 讲')
+    expect(dom.container.textContent).toContain('21 张规范表格')
+    expect(dom.container.textContent).not.toContain('消防')
+
+    const otherDrill = getTableDrillCopy('other_safety')
+    expect(otherDrill.subtitle).not.toContain('消防')
+    expect(otherDrill.searchPlaceholder).toContain('有限空间')
+    expect(otherDrill.searchPlaceholder).toContain('粉尘防爆')
+    expect(otherDrill.searchPlaceholder).toContain('动火作业')
+    expect(otherDrill.searchPlaceholder).toContain('特种设备')
+    expect(getTableDrillCopy('fire_technical').subtitle).toContain('消防规范数值')
+    expect(getTableDrillCopy('fire_technical').searchPlaceholder).toContain('防火间距')
+
+    expect(getMistakeNotePlaceholder('other_safety')).not.toContain('防火分区')
+    expect(getMistakeNotePlaceholder('other_safety')).toContain('有限空间')
+    expect(getMistakeNotePlaceholder('fire_technical')).toContain('防火分区和防火分隔')
+    renderComponent(
+      h(MistakeAnnotationPanel, {
+        idSuffix: 'other-safety',
+        subjectCode: 'other_safety',
+        onSave: vi.fn(),
+      }),
+      dom.container,
+    )
+    expect(dom.container.querySelector('textarea')?.getAttribute('placeholder')).toContain('有限空间')
+  })
+
+  it('renders type breakdown only for question types that actually have items and reports the pending question', async () => {
+    const { TypeBreakdownCard } = await import('../components/history/TypeBreakdownCard')
+    const base = {
+      singleTotal: 0,
+      singleCorrect: 0,
+      singlePct: 0,
+      multiTotal: 0,
+      multiCorrect: 0,
+      multiOmission: 0,
+      multiWrongOrSkipped: 0,
+      multiCorrectPct: 0,
+      multiOmissionPct: 0,
+      multiWrongPct: 0,
+      indefiniteTotal: 0,
+      indefiniteCorrect: 0,
+      indefiniteOmission: 0,
+      indefiniteWrongOrSkipped: 0,
+      indefiniteCorrectPct: 0,
+      indefiniteOmissionPct: 0,
+      indefiniteWrongPct: 0,
+      subjectiveTotal: 0,
+      subjectivePending: 0,
+      subjectiveEarnedScore: 0,
+      subjectiveMaxScore: 0,
+      subjectiveScorePct: 0,
+      subjectiveFullCount: 0,
+      subjectivePartialCount: 0,
+      subjectiveZeroCount: 0,
+    }
+    const props = { timedRunCount: 0, avgElapsedMs: null, avgSecPerQuestion: null }
+    renderComponent(
+      h(TypeBreakdownCard, {
+        ...props,
+        typeBreakdown: {
+          ...base,
+          multiTotal: 5,
+          multiCorrect: 3,
+          multiOmission: 1,
+          multiWrongOrSkipped: 1,
+          multiCorrectPct: 60,
+          multiOmissionPct: 20,
+          multiWrongPct: 20,
+        },
+      }),
+      dom.container,
+    )
+    expect(dom.container.textContent).toContain('多选题（共 5 题）')
+    expect(dom.container.textContent).not.toContain('单选题')
+    expect(dom.container.querySelector('[aria-label^="单选题"]')).toBeNull()
+
+    renderComponent(
+      h(TypeBreakdownCard, {
+        ...props,
+        typeBreakdown: { ...base, singleTotal: 4, singleCorrect: 2, singlePct: 50 },
+      }),
+      dom.container,
+    )
+    expect(dom.container.textContent).toContain('单选题（共 4 题）')
+    expect(dom.container.textContent).not.toContain('多选题')
+
+    renderComponent(h(TypeBreakdownCard, { ...props, typeBreakdown: base }), dom.container)
+    expect(dom.container.textContent).toContain('暂无题型答题明细')
+  })
+
+  it('exposes the settled desktop scroll decision helper for overview-first entry and navigation', async () => {
+    const { shouldScrollSettledQuestionIntoView } = await import('../components/practice/usePracticeOverlays')
+    expect(
+      shouldScrollSettledQuestionIntoView({
+        isDesktop: true,
+        questionChanged: false,
+        settledOverviewCollapsed: false,
+      }),
+    ).toBe(false)
+    expect(
+      shouldScrollSettledQuestionIntoView({
+        isDesktop: true,
+        questionChanged: true,
+        settledOverviewCollapsed: false,
+      }),
+    ).toBe(true)
+    expect(
+      shouldScrollSettledQuestionIntoView({
+        isDesktop: false,
+        questionChanged: false,
+        settledOverviewCollapsed: true,
+      }),
+    ).toBe(true)
+    expect(
+      shouldScrollSettledQuestionIntoView({
+        isDesktop: false,
+        questionChanged: false,
+        settledOverviewCollapsed: false,
+      }),
+    ).toBe(false)
   })
 })

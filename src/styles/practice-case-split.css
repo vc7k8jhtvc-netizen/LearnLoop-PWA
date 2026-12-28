@@ -49,10 +49,12 @@
 }
 
 .qGridBtn.pending {
-  border-color: var(--ai-border);
-  background: var(--ai-bg);
+  border: 2px dotted var(--ai-ink);
+  background-color: var(--ai-bg);
+  background-image: repeating-linear-gradient(0deg, transparent 0 5px, var(--ai-border) 5px 6px);
   color: var(--ai-ink);
   font-weight: 700;
+  font-style: italic;
 }
 
 /* ── Desktop Split-Pane for Case Analysis (>= 960px) ── */

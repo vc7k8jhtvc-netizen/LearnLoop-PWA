@@ -3,8 +3,9 @@ import path from 'node:path'
 import { h } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownContent } from '../components/MarkdownContent'
-import { AiAssistantModal } from '../components/practice/AiAssistantModal'
+import { AiAssistantModal, type AiAssistantSessionSnapshot } from '../components/practice/AiAssistantModal'
 import { AiGradeImportModal } from '../components/practice/AiGradeImportModal'
+import { AiAssistantSettingsCard } from '../components/settings/AiAssistantSettingsCard'
 import {
   AI_MAX_FOLLOW_UP_HISTORY_CHARS,
   AI_MAX_FOLLOW_UP_HISTORY_MESSAGES,
@@ -85,6 +86,10 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+async function flushAllMicrotasks(rounds = 5): Promise<void> {
+  for (let i = 0; i < rounds; i += 1) await flushMicrotasks()
 }
 
 describe('AI config validation and persistence', () => {
@@ -555,7 +560,10 @@ describe('AI client request handling', () => {
       requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'x'.repeat(AI_MAX_INPUT_CHARS + 1) }], {
         fetchImpl: fetchMock as unknown as typeof fetch,
       }),
-    ).rejects.toMatchObject({ code: 'input_too_large' })
+    ).rejects.toMatchObject({
+      code: 'input_too_large',
+      message: expect.stringMatching(/已交卷作答不可修改.*分批批改或手动自评/),
+    })
     const hugeToolState = [{ index: 0, payload: 't'.repeat(AI_MAX_REQUEST_BODY_CHARS) }]
     await expect(
       requestAiChat(VALID_CONFIG, [{ role: 'assistant', content: 'ok', server_tool_calls: hugeToolState }], {
@@ -698,7 +706,8 @@ describe('AI prompt construction', () => {
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('自主决定是否联网检索')
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('联网搜索返回的网页内容')
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('不要编造条文号、数据、链接或来源')
-    expect(AI_TUTOR_SYSTEM_PROMPT).toContain('不要输出 LaTeX 命令')
+    expect(AI_TUTOR_SYSTEM_PROMPT).toContain('简单 LaTeX')
+    expect(AI_TUTOR_SYSTEM_PROMPT).toContain('\\frac')
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('runId')
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('answerDigest')
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('每个题目块')
@@ -890,6 +899,11 @@ describe('AI assistant UI integration guards', () => {
     expect(card).toContain('API Key 需在 DeepSeek 开放平台自行申请')
     expect(card).toContain('不代收、不转售')
     expect(card).toContain('历史作答统计')
+    expect(card).toContain('图片替代文本')
+    expect(card).toContain('题源/争议提示')
+    expect(card).toContain('关联讲义考点与页码')
+    expect(card).toContain('选项洗牌映射')
+    expect(card).toContain('共享案例背景全文（最多 5000 字）')
     expect(card).not.toContain("'保存配置'")
     expect(card).not.toContain("'测试连接'")
     expect(card).not.toMatch(/opencode/i)
@@ -934,9 +948,15 @@ describe('AI assistant UI integration guards', () => {
     expect(assistantConversation).toContain('已联网检索')
     expect(assistantModal).toContain('showCitations')
     expect(assistantModal).toContain('当前已隐藏参考来源')
-    expect(assistantModal).toContain('停止生成')
+    expect(assistantModal).toContain('取消请求')
+    expect(assistantModal).toContain('服务端可能已产生用量')
     expect(assistantModal).toContain('确认重新生成')
     expect(assistantModal).toContain('历史作答统计')
+    expect(assistantModal).toContain('图片替代文本')
+    expect(assistantModal).toContain('题源/争议提示')
+    expect(assistantModal).toContain('关联讲义考点与页码')
+    expect(assistantModal).toContain('选项洗牌映射')
+    expect(assistantModal).toContain('共享案例背景全文（最多 5000 字）')
     expect(assistantModal).not.toContain('BYOK')
     expect(assistantConversation).toContain('aiAssistantUsage')
     const practiceView = read('src/components/PracticeView.tsx')
@@ -1420,6 +1440,506 @@ describe('AI grade import stale preview handling', () => {
   })
 })
 
+describe('AI assistant modal isolation and UX regression guards', () => {
+  afterEach(() => {
+    fakeIdb.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const findButton = (text: string) =>
+    Array.from(document.body.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes(text),
+    ) as unknown as HTMLButtonElement | undefined
+
+  it('keeps per-mode AbortControllers so tab switches allow concurrent requests and stop only the current mode', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    type PendingRequest = {
+      prompt: string
+      signal: AbortSignal
+      resolve: (response: Response) => void
+    }
+    const pending: PendingRequest[] = []
+    const fetchMock = vi.fn(
+      (_url: string | URL, init?: RequestInit) =>
+        new Promise<Response>((resolve) => {
+          const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> }
+          pending.push({
+            prompt: body.messages.at(-1)?.content ?? '',
+            signal: init?.signal as AbortSignal,
+            resolve,
+          })
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiAssistantModal, {
+          open: true,
+          initialMode: 'explain',
+          questionLabel: '第 1 题 · 并发测试',
+          triggerEl: null,
+          buildPrompt: async (mode) => `prompt:${mode}`,
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushAllMicrotasks()
+      expect(pending.map((request) => request.prompt)).toEqual(['prompt:explain'])
+      expect(dom.document.body.textContent).toContain('取消请求')
+      expect(dom.document.body.textContent).toContain('本题讲解 · 进行中')
+
+      findButton('错因归纳')!.click()
+      await flushAllMicrotasks()
+      findButton('开始生成')!.click()
+      await flushAllMicrotasks()
+      expect(pending.map((request) => request.prompt)).toEqual(['prompt:explain', 'prompt:mistake'])
+      expect(pending[0].signal.aborted).toBe(false)
+      expect(pending[1].signal.aborted).toBe(false)
+      expect(dom.document.body.textContent).toContain('本题讲解 · 进行中')
+      expect(dom.document.body.textContent).toContain('错因归纳 · 进行中')
+
+      pending[0].resolve(jsonResponse({ choices: [{ message: { content: 'explain 结果' }, finish_reason: 'stop' }] }))
+      await flushAllMicrotasks()
+      expect(pending[1].signal.aborted).toBe(false)
+
+      findButton('本题讲解')!.click()
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).toContain('explain 结果')
+      expect(dom.document.body.textContent).not.toContain('本题讲解 · 进行中')
+
+      findButton('错因归纳')!.click()
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).toContain('错因归纳 · 进行中')
+      findButton('取消请求')!.click()
+      await flushAllMicrotasks()
+      expect(pending[1].signal.aborted).toBe(true)
+      expect(dom.document.body.textContent).not.toContain('错因归纳 · 进行中')
+
+      pending[1].resolve(jsonResponse({ choices: [{ message: { content: '已取消结果' }, finish_reason: 'stop' }] }))
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).not.toContain('已取消结果')
+
+      findButton('本题讲解')!.click()
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).toContain('explain 结果')
+      expect(pending).toHaveLength(2)
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('scrolls to the bottom rather than the top after a first follow-up failure or cancellation', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    let callCount = 0
+    const pendingFollowUp: { resolve: ((response: Response) => void) | null } = { resolve: null }
+    const fetchMock = vi.fn(() => {
+      callCount += 1
+      if (callCount === 1) {
+        return Promise.resolve(
+          jsonResponse({ choices: [{ message: { content: '初始讲解正文' }, finish_reason: 'stop' }] }),
+        )
+      }
+      if (callCount === 2) return Promise.reject(new TypeError('Failed to fetch'))
+      return new Promise<Response>((resolve) => {
+        pendingFollowUp.resolve = resolve
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiAssistantModal, {
+          open: true,
+          initialMode: 'explain',
+          questionLabel: '第 1 题 · 滚动测试',
+          triggerEl: null,
+          buildPrompt: async () => 'prompt',
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).toContain('初始讲解正文')
+      const bodyEl = dom.document.body.querySelector('.aiAssistantBody') as unknown as {
+        scrollHeight: number
+        scrollTop: number
+      }
+      bodyEl.scrollHeight = 800
+      bodyEl.scrollTop = 0
+
+      const input = dom.document.body.querySelector('#ai-assistant-follow-up-input') as unknown as HTMLTextAreaElement
+      input.value = '第一次追问'
+      input.dispatchEvent(new MiniEvent('input', { bubbles: true }) as unknown as Event)
+      await flushMicrotasks()
+      dom.document.body.querySelector('button.aiAssistantSendBtn')!.click()
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).toContain('追问未完成')
+      expect(bodyEl.scrollTop).toBe(800)
+
+      input.value = '第二次追问'
+      input.dispatchEvent(new MiniEvent('input', { bubbles: true }) as unknown as Event)
+      await flushMicrotasks()
+      bodyEl.scrollHeight = 900
+      dom.document.body.querySelector('button.aiAssistantSendBtn')!.click()
+      await flushAllMicrotasks()
+      expect(bodyEl.scrollTop).toBe(900)
+      findButton('取消请求')!.click()
+      await flushAllMicrotasks()
+      expect(bodyEl.scrollTop).toBe(900)
+      expect(dom.document.body.textContent).not.toContain('追问未完成')
+      pendingFollowUp.resolve?.(
+        jsonResponse({ choices: [{ message: { content: '已取消追问' }, finish_reason: 'stop' }] }),
+      )
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).not.toContain('已取消追问')
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('clears the cached session snapshot when regenerating fails or is cancelled so old content cannot resurrect', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const oldSnapshot: AiAssistantSessionSnapshot = {
+      initialResults: { explain: '旧会话讲解' },
+      initialMeta: { explain: { webSearchUsed: false } },
+      threads: {
+        explain: [
+          { id: 1, role: 'user', content: '旧追问' },
+          { id: 2, role: 'assistant', content: '旧回复' },
+        ],
+      },
+      modelLabel: 'DeepSeek · old',
+    }
+    const cache = new Map<string, AiAssistantSessionSnapshot>([['session-clear', oldSnapshot]])
+    const snapshots: AiAssistantSessionSnapshot[] = []
+    const onSessionChange = (key: string, snapshot: AiAssistantSessionSnapshot) => {
+      snapshots.push(snapshot)
+      const hasInitial = Object.keys(snapshot.initialResults).length > 0
+      const hasThreads = Object.values(snapshot.threads).some((turns) => (turns?.length ?? 0) > 0)
+      if (!hasInitial && !hasThreads) cache.delete(key)
+      else cache.set(key, snapshot)
+    }
+
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            // Keep the second regenerate request pending until the test ends.
+            void resolve
+          }),
+      )
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      const renderModal = (open: boolean) =>
+        renderComponent(
+          h(AiAssistantModal, {
+            open,
+            initialMode: 'explain',
+            questionLabel: '第 1 题 · 缓存测试',
+            triggerEl: null,
+            sessionKey: 'session-clear',
+            initialSession: cache.get('session-clear'),
+            onSessionChange,
+            buildPrompt: async () => 'prompt',
+            onClose: vi.fn(),
+            onNotify: vi.fn(),
+          }),
+          dom.container,
+        )
+      renderModal(true)
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).toContain('旧会话讲解')
+      expect(dom.document.body.textContent).toContain('旧回复')
+
+      findButton('重新生成')!.click()
+      await flushAllMicrotasks()
+      findButton('确认重新生成')!.click()
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).not.toContain('旧会话讲解')
+      expect(dom.document.body.textContent).toContain('AI 请求未完成')
+      expect(cache.has('session-clear')).toBe(false)
+      expect(snapshots.some((snapshot) => Object.keys(snapshot.initialResults).length === 0)).toBe(true)
+
+      renderComponent(null, dom.container)
+      await flushAllMicrotasks()
+      renderModal(true)
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).not.toContain('旧会话讲解')
+      expect(dom.document.body.textContent).not.toContain('旧回复')
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('keeps Regenerate session clear when the new request is cancelled', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const oldSnapshot: AiAssistantSessionSnapshot = {
+      initialResults: { mistake: '旧错因讲解' },
+      initialMeta: {},
+      threads: {},
+      modelLabel: 'DeepSeek · old',
+    }
+    const cache = new Map<string, AiAssistantSessionSnapshot>([['session-stop', oldSnapshot]])
+    const onSessionChange = (key: string, snapshot: AiAssistantSessionSnapshot) => {
+      const hasInitial = Object.keys(snapshot.initialResults).length > 0
+      const hasThreads = Object.values(snapshot.threads).some((turns) => (turns?.length ?? 0) > 0)
+      if (!hasInitial && !hasThreads) cache.delete(key)
+      else cache.set(key, snapshot)
+    }
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}))
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiAssistantModal, {
+          open: true,
+          initialMode: 'mistake',
+          questionLabel: '第 1 题 · 取消缓存测试',
+          triggerEl: null,
+          sessionKey: 'session-stop',
+          initialSession: oldSnapshot,
+          onSessionChange,
+          buildPrompt: async () => 'prompt',
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).toContain('旧错因讲解')
+      findButton('重新生成')!.click()
+      await flushAllMicrotasks()
+      expect(dom.document.body.textContent).not.toContain('旧错因讲解')
+      findButton('取消请求')!.click()
+      await flushAllMicrotasks()
+      expect(cache.has('session-stop')).toBe(false)
+      expect(dom.document.body.textContent).not.toContain('旧错因讲解')
+      expect(dom.document.body.textContent).not.toContain('取消后不会保留')
+      expect(fetchMock).toHaveBeenCalled()
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('renders an empty state and disables AI grading when there are no answered subjective questions', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const fetchMock = vi.fn()
+    const buildPrompt = vi.fn(async () => ({ prompt: 'p', expectedQuestionIds: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiGradeImportModal, {
+          open: true,
+          autoStart: true,
+          runId: 'run-empty',
+          questions: [],
+          allRunQuestions: [],
+          answerTextByQid: new Map(),
+          currentScoreByQid: new Map(),
+          triggerEl: null,
+          onClose: vi.fn(),
+          onApply: vi.fn(),
+          onBuildGradingPrompt: buildPrompt,
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushAllMicrotasks()
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(buildPrompt).not.toHaveBeenCalled()
+      expect(dom.document.body.textContent).toContain('本轮没有已作答的主观题可批改，请先完成主观题作答或使用手动自评')
+      expect(dom.document.body.textContent).not.toContain('尚未配置 AI 助手')
+      expect((dom.document.body.querySelector('button.ai') as unknown as HTMLButtonElement).disabled).toBe(true)
+      expect(findButton('复制本轮判分 Prompt')!.disabled).toBe(true)
+      expect(dom.document.activeElement?.getAttribute('aria-label')).toBe('关闭 AI 评分导入弹窗')
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('auto-start focuses the close button, manual JSON import focuses textarea, and viewport fit shrinks the backdrop', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const question: Question = {
+      id: 515151,
+      canonicalId: 515151,
+      sourceKey: 'fire-case|2026|focus-1',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '简述防火分区要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参考答案',
+      rubric: [{ id: 'r1', text: '要点', score: 2 }],
+      explanation: '解析',
+      kpIds: [],
+    }
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    const listeners = new Map<string, Set<() => void>>()
+    dom.window.visualViewport = {
+      scale: 1,
+      height: 844,
+      offsetTop: 0,
+      addEventListener: (type: string, fn: () => void) => {
+        const set = listeners.get(type) ?? new Set<() => void>()
+        set.add(fn)
+        listeners.set(type, set)
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        listeners.get(type)?.delete(fn)
+      },
+    }
+    const props = {
+      open: true,
+      runId: 'run-focus',
+      subjectName: '消防安全案例分析',
+      questions: [question],
+      allRunQuestions: [question],
+      answerTextByQid: new Map([[question.id, '我的作答']]),
+      currentScoreByQid: new Map([[question.id, { gradingStatus: 'pending' }]]),
+      triggerEl: null,
+      onClose: vi.fn(),
+      onApply: vi.fn(),
+      onBuildGradingPrompt: async () => ({ prompt: 'p', expectedQuestionIds: [question.id] }),
+      onNotify: vi.fn(),
+    }
+    try {
+      renderComponent(h(AiGradeImportModal, { ...props, autoStart: true }), dom.container)
+      await flushAllMicrotasks()
+      expect(fetchMock).toHaveBeenCalled()
+      expect(dom.document.activeElement?.getAttribute('aria-label')).toBe('关闭 AI 评分导入弹窗')
+      expect(dom.document.activeElement).not.toBe(dom.document.body.querySelector('#ai-grade-json-input'))
+
+      const backdrop = dom.document.body.querySelector('.aiImportBackdrop') as unknown as HTMLElement
+      const viewport = dom.window.visualViewport as { height: number; offsetTop: number }
+      viewport.height = 420
+      viewport.offsetTop = 28
+      for (const listener of listeners.get('resize') ?? []) listener()
+      await flushMicrotasks()
+      expect(backdrop.style.top).toBe('28px')
+      expect(backdrop.style.height).toBe('420px')
+
+      renderComponent(null, dom.container)
+      await flushAllMicrotasks()
+      renderComponent(h(AiGradeImportModal, { ...props, autoStart: false }), dom.container)
+      await flushAllMicrotasks()
+      expect(dom.document.activeElement).toBe(dom.document.body.querySelector('#ai-grade-json-input'))
+    } finally {
+      dom.teardown()
+    }
+  })
+})
+
+describe('AI settings draft persistence', () => {
+  afterEach(() => {
+    fakeIdb.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  function makeMemoryStorage(): Storage & { dump: () => Record<string, string> } {
+    const map = new Map<string, string>()
+    return {
+      get length() {
+        return map.size
+      },
+      clear: () => map.clear(),
+      getItem: (key: string) => map.get(key) ?? null,
+      key: (index: number) => Array.from(map.keys())[index] ?? null,
+      removeItem: (key: string) => {
+        map.delete(key)
+      },
+      setItem: (key: string, value: string) => {
+        map.set(key, String(value))
+      },
+      dump: () => Object.fromEntries(map),
+    }
+  }
+
+  it('restores non-sensitive drafts from sessionStorage, never stores API Key, clears on save, and warns before unload', async () => {
+    await saveAiConfig({ ...VALID_CONFIG, showCitations: true })
+    const dom = installMiniDom()
+    const storage = makeMemoryStorage()
+    dom.window.sessionStorage = storage
+    const notify = vi.fn()
+    try {
+      renderComponent(h(AiAssistantSettingsCard, { onNotify: notify }), dom.container)
+      await flushAllMicrotasks()
+      const modelInput = dom.container.querySelector('#ai-model') as unknown as HTMLInputElement
+      const effortSelect = dom.container.querySelector('#ai-reasoning-effort') as unknown as HTMLSelectElement
+      const tempInput = dom.container.querySelector('#ai-temperature') as unknown as HTMLInputElement
+      const citationsCheckbox = dom.container.querySelector('#ai-show-citations') as unknown as HTMLInputElement
+      const apiKeyInput = dom.container.querySelector('#ai-api-key') as unknown as HTMLInputElement
+
+      modelInput.value = 'deepseek-draft-model'
+      modelInput.dispatchEvent(new MiniEvent('input', { bubbles: true }) as unknown as Event)
+      effortSelect.value = 'max'
+      effortSelect.dispatchEvent(new MiniEvent('change', { bubbles: true }) as unknown as Event)
+      tempInput.value = '1.1'
+      tempInput.dispatchEvent(new MiniEvent('input', { bubbles: true }) as unknown as Event)
+      citationsCheckbox.checked = false
+      citationsCheckbox.dispatchEvent(new MiniEvent('change', { bubbles: true }) as unknown as Event)
+      apiKeyInput.value = 'sk-never-persist-me'
+      apiKeyInput.dispatchEvent(new MiniEvent('input', { bubbles: true }) as unknown as Event)
+      await flushAllMicrotasks()
+
+      const stored = JSON.stringify(storage.dump())
+      expect(stored).toContain('deepseek-draft-model')
+      expect(stored).not.toContain('sk-never-persist-me')
+      expect(stored).not.toContain('sk-test-secret-key')
+
+      renderComponent(null, dom.container)
+      await flushAllMicrotasks()
+      renderComponent(h(AiAssistantSettingsCard, { onNotify: notify }), dom.container)
+      await flushAllMicrotasks()
+      expect((dom.container.querySelector('#ai-model') as unknown as HTMLInputElement).value).toBe(
+        'deepseek-draft-model',
+      )
+      expect((dom.container.querySelector('#ai-reasoning-effort') as unknown as HTMLSelectElement).value).toBe('max')
+      expect((dom.container.querySelector('#ai-temperature') as unknown as HTMLInputElement).value).toBe('1.1')
+      expect((dom.container.querySelector('#ai-show-citations') as unknown as HTMLInputElement).checked).toBe(false)
+      expect((dom.container.querySelector('#ai-api-key') as unknown as HTMLInputElement).value).toBe(
+        'sk-test-secret-key',
+      )
+      expect(dom.container.textContent).toContain('有未保存更改')
+
+      const beforeUnloadEvent = new MiniEvent('beforeunload', { cancelable: true })
+      ;(dom.window.dispatchEvent as (event: Event) => boolean)(beforeUnloadEvent as unknown as Event)
+      expect(beforeUnloadEvent.defaultPrevented).toBe(true)
+
+      const saveButton = Array.from(dom.container.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes('保存 AI 配置'),
+      )!
+      saveButton.click()
+      await flushAllMicrotasks()
+      expect(storage.getItem('learnloop:ai-config-draft-v1')).toBeNull()
+      expect(JSON.stringify(storage.dump())).not.toContain('sk-test-secret-key')
+
+      const afterSaveEvent = new MiniEvent('beforeunload', { cancelable: true })
+      ;(dom.window.dispatchEvent as (event: Event) => boolean)(afterSaveEvent as unknown as Event)
+      expect(afterSaveEvent.defaultPrevented).toBe(false)
+      expect(dom.container.textContent).not.toContain('有未保存更改')
+    } finally {
+      dom.teardown()
+    }
+  })
+})
+
 describe('AI Markdown rendering', () => {
   const NL = String.fromCharCode(10)
 
@@ -1633,6 +2153,121 @@ describe('AI Markdown rendering', () => {
     } finally {
       dom.teardown()
     }
+  })
+
+  it('adds common math symbols, keeps multi-digit scripts consistent, and exposes accessible math labels', () => {
+    const flatten = (runs: ReturnType<typeof parseLatex>): string =>
+      runs
+        .map((run) =>
+          run.type === 'text'
+            ? run.text
+            : run.type === 'sub'
+              ? `_{${flatten(run.children)}}`
+              : `^{${flatten(run.children)}}`,
+        )
+        .join('')
+    expect(flatten(parseLatex('\\because \\therefore \\leqslant \\geqslant \\triangle \\cong \\odot'))).toBe(
+      '∵ ∴ ⩽ ⩾ △ ≅ ⊙',
+    )
+    expect(flatten(parseLatex('x^12'))).toBe('x^{12}')
+    expect(flatten(parseLatex('x_12'))).toBe('x_{12}')
+    expect(flatten(parseLatex('x^12', { raw: true }))).toBe('x^{12}')
+    expect(flatten(parseLatex('x_12', { raw: true }))).toBe('x_{12}')
+    const para = parseMarkdown('$x^12$')
+    expect(para[0]?.type).toBe('paragraph')
+    if (para[0]?.type === 'paragraph') {
+      const math = para[0].children.find((node) => node.type === 'math')
+      expect(math).toMatchObject({ type: 'math', text: 'x^12' })
+      if (math?.type === 'math') expect(flatten(parseLatex(math.text))).toBe('x^{12}')
+    }
+
+    const dom = installMiniDom()
+    try {
+      renderComponent(h(MarkdownContent, { text: ['行内 $x^2$ 公式', '', '$$', 'a+b', '$$'].join(NL) }), dom.container)
+      const mathNodes = dom.container.querySelectorAll('[role="math"]')
+      expect(mathNodes).toHaveLength(2)
+      expect(mathNodes[0].getAttribute('aria-label')).toBe('x^2')
+      expect(mathNodes[1].getAttribute('aria-label')).toBe('a+b')
+      expect(mathNodes[0].querySelector('sup')?.textContent).toBe('2')
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('guards against currency false positives and pathological LaTeX/Markdown nesting without throwing', () => {
+    const currency = parseMarkdown('$100-$200，价格$100和$200元，以及$100.50$与$x_1$、$a+b$')
+    const para = currency[0]
+    expect(para?.type).toBe('paragraph')
+    if (para?.type === 'paragraph') {
+      const mathNodes = para.children.filter((node) => node.type === 'math')
+      expect(mathNodes.map((node) => node.text)).toEqual(['x_1', 'a+b'])
+      const text = para.children
+        .filter((node): node is { type: 'text'; text: string } => node.type === 'text')
+        .map((node) => node.text)
+        .join('')
+      expect(text).toContain('$100-$200')
+      expect(text).toContain('价格$100和$200元')
+      expect(text).toContain('$100.50$')
+    }
+    const inlineCurrency = parseMarkdown('价格$100和$200元')
+    const currencyPara = inlineCurrency[0]
+    if (currencyPara?.type === 'paragraph') {
+      expect(currencyPara.children.some((node) => node.type === 'math')).toBe(false)
+      expect(
+        currencyPara.children.every(
+          (node) => node.type !== 'text' || !node.text.includes('$100') || !node.text.includes('$200'),
+        ) ||
+          currencyPara.children.some(
+            (node) => node.type === 'text' && node.text.includes('$100') && node.text.includes('$200'),
+          ),
+      ).toBe(true)
+    }
+
+    const deepBraces = `${'{'.repeat(10_000)}x${'}'.repeat(10_000)}`
+    expect(() => parseLatex(deepBraces)).not.toThrow()
+    const deepFrac = `${'\\frac{1}{'.repeat(3_000)}1${'}'.repeat(3_000)}`
+    expect(() => parseLatex(deepFrac)).not.toThrow()
+    expect(() => parseLatex(deepFrac, { raw: true })).not.toThrow()
+
+    const dom = installMiniDom()
+    try {
+      const markdownMath = `$${'\\frac{1}{'.repeat(1_500)}1${'}'.repeat(1_500)}$`
+      expect(() => renderComponent(h(MarkdownContent, { text: markdownMath }), dom.container)).not.toThrow()
+      expect(dom.container.textContent?.length).toBeGreaterThan(0)
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('stays linear on repeated unmatched math and malformed link patterns', () => {
+    const startedAt = Date.now()
+    const dollars = parseMarkdown('$a '.repeat(20_000))
+    expect(dollars.length).toBeGreaterThan(0)
+    const links = parseMarkdown('[x]((a) '.repeat(20_000))
+    expect(links.length).toBeGreaterThan(0)
+    expect(Date.now() - startedAt).toBeLessThan(1_500)
+  })
+
+  it('preserves raw-mode paths, URLs, identifiers and escaped double backslashes while still typesetting math', () => {
+    const flatten = (runs: ReturnType<typeof parseLatex>): string =>
+      runs
+        .map((run) =>
+          run.type === 'text'
+            ? run.text
+            : run.type === 'sub'
+              ? `_{${flatten(run.children)}}`
+              : `^{${flatten(run.children)}}`,
+        )
+        .join('')
+    expect(flatten(parseLatex('file_1 and a_b', { raw: true }))).toBe('file_1 and a_b')
+    expect(flatten(parseLatex('C:\\Users\\pi', { raw: true }))).toBe('C:\\Users\\pi')
+    expect(flatten(parseLatex('见 C:\\Users\\pi\\文档', { raw: true }))).toBe('见 C:\\Users\\pi\\文档')
+    expect(flatten(parseLatex('\\\\server\\share\\times', { raw: true }))).toBe('\\\\server\\share\\times')
+    expect(flatten(parseLatex('\\\\times', { raw: true }))).toBe('\\\\times')
+    expect(flatten(parseLatex('https://example.com/a_b?x=\\pi', { raw: true }))).toBe('https://example.com/a_b?x=\\pi')
+    expect(flatten(parseLatex('file_1 \\text{ 正常} \\frac{1}{2} x^2', { raw: true }))).toBe('file_1  正常 1/2 x^{2}')
+    expect(flatten(parseLatex('R_{串}=R_A \\times R_B', { raw: true }))).toBe('R_{串}=R_{A} × R_{B}')
+    expect(flatten(parseLatex('x_1 + y^2', { raw: true }))).toBe('x_{1} + y^{2}')
   })
 
   it('sends only one request when reopening AiAssistantModal with a switched initialMode (M3)', async () => {

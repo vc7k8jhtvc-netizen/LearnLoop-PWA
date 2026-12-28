@@ -15,11 +15,13 @@ export function TypeBreakdownCard({
   avgElapsedMs,
   avgSecPerQuestion,
 }: TypeBreakdownCardProps) {
-  const hasSingleOrMulti = typeBreakdown.singleTotal + typeBreakdown.multiTotal > 0
+  const hasSingle = typeBreakdown.singleTotal > 0
+  const hasMulti = typeBreakdown.multiTotal > 0
+  const hasSingleOrMulti = hasSingle || hasMulti
   const hasIndefinite = typeBreakdown.indefiniteTotal > 0
   const hasSubjective = typeBreakdown.subjectiveTotal + typeBreakdown.subjectivePending > 0
   const hasTypeData = hasSingleOrMulti || hasIndefinite || hasSubjective
-  const singleWrongPct = Math.max(0, 100 - typeBreakdown.singlePct)
+  const singleWrongPct = hasSingle ? Math.max(0, 100 - typeBreakdown.singlePct) : 0
 
   return (
     <section className="diagCard">
@@ -37,69 +39,69 @@ export function TypeBreakdownCard({
         <p className="diagCardSub">暂无题型答题明细。</p>
       ) : (
         <div className="breakdownStackList">
-          {(hasSingleOrMulti || (!hasIndefinite && !hasSubjective)) && (
-            <>
-              <div>
-                <div className="breakdownRowHead">
-                  <span>单选题（共 {typeBreakdown.singleTotal} 题）</span>
-                  <strong>正确率 {typeBreakdown.singlePct}%</strong>
-                </div>
-                <div className="stackedBar" role="img" aria-label={`单选题正确率 ${typeBreakdown.singlePct}%`}>
-                  {typeBreakdown.singlePct > 0 && (
-                    <span className="stackedSeg correct" style={{ width: `${typeBreakdown.singlePct}%` }} />
-                  )}
-                  {singleWrongPct > 0 && <span className="stackedSeg wrong" style={{ width: `${singleWrongPct}%` }} />}
-                </div>
-                <div className="breakdownLegend">
-                  <span>
-                    <i className="legendDot correct" />
-                    正确 {typeBreakdown.singleCorrect}
-                  </span>
-                  <span>
-                    <i className="legendDot wrong" />
-                    错选/跳过 {Math.max(0, typeBreakdown.singleTotal - typeBreakdown.singleCorrect)}
-                  </span>
-                </div>
+          {hasSingle && (
+            <div>
+              <div className="breakdownRowHead">
+                <span>单选题（共 {typeBreakdown.singleTotal} 题）</span>
+                <strong>正确率 {typeBreakdown.singlePct}%</strong>
               </div>
+              <div className="stackedBar" role="img" aria-label={`单选题正确率 ${typeBreakdown.singlePct}%`}>
+                {typeBreakdown.singlePct > 0 && (
+                  <span className="stackedSeg correct" style={{ width: `${typeBreakdown.singlePct}%` }} />
+                )}
+                {singleWrongPct > 0 && <span className="stackedSeg wrong" style={{ width: `${singleWrongPct}%` }} />}
+              </div>
+              <div className="breakdownLegend">
+                <span>
+                  <i className="legendDot correct" />
+                  正确 {typeBreakdown.singleCorrect}
+                </span>
+                <span>
+                  <i className="legendDot wrong" />
+                  错选/跳过 {Math.max(0, typeBreakdown.singleTotal - typeBreakdown.singleCorrect)}
+                </span>
+              </div>
+            </div>
+          )}
 
-              <div>
-                <div className="breakdownRowHead">
-                  <span>多选题（共 {typeBreakdown.multiTotal} 题）</span>
-                  <strong>
-                    全对 {typeBreakdown.multiCorrectPct}% · 少选 {typeBreakdown.multiOmissionPct}%
-                  </strong>
-                </div>
-                <div
-                  className="stackedBar"
-                  role="img"
-                  aria-label={`多选题全对 ${typeBreakdown.multiCorrectPct}%，少选 ${typeBreakdown.multiOmissionPct}%`}
-                >
-                  {typeBreakdown.multiCorrectPct > 0 && (
-                    <span className="stackedSeg correct" style={{ width: `${typeBreakdown.multiCorrectPct}%` }} />
-                  )}
-                  {typeBreakdown.multiOmissionPct > 0 && (
-                    <span className="stackedSeg omission" style={{ width: `${typeBreakdown.multiOmissionPct}%` }} />
-                  )}
-                  {typeBreakdown.multiWrongPct > 0 && (
-                    <span className="stackedSeg wrong" style={{ width: `${typeBreakdown.multiWrongPct}%` }} />
-                  )}
-                </div>
-                <div className="breakdownLegend">
-                  <span>
-                    <i className="legendDot correct" />
-                    全对 {typeBreakdown.multiCorrect}
-                  </span>
-                  <span>
-                    <i className="legendDot omission" />
-                    少选 {typeBreakdown.multiOmission}
-                  </span>
-                  <span>
-                    <i className="legendDot wrong" />
-                    错选/跳过 {typeBreakdown.multiWrongOrSkipped}
-                  </span>
-                </div>
+          {hasMulti && (
+            <div>
+              <div className="breakdownRowHead">
+                <span>多选题（共 {typeBreakdown.multiTotal} 题）</span>
+                <strong>
+                  全对 {typeBreakdown.multiCorrectPct}% · 少选 {typeBreakdown.multiOmissionPct}%
+                </strong>
               </div>
-            </>
+              <div
+                className="stackedBar"
+                role="img"
+                aria-label={`多选题全对 ${typeBreakdown.multiCorrectPct}%，少选 ${typeBreakdown.multiOmissionPct}%`}
+              >
+                {typeBreakdown.multiCorrectPct > 0 && (
+                  <span className="stackedSeg correct" style={{ width: `${typeBreakdown.multiCorrectPct}%` }} />
+                )}
+                {typeBreakdown.multiOmissionPct > 0 && (
+                  <span className="stackedSeg omission" style={{ width: `${typeBreakdown.multiOmissionPct}%` }} />
+                )}
+                {typeBreakdown.multiWrongPct > 0 && (
+                  <span className="stackedSeg wrong" style={{ width: `${typeBreakdown.multiWrongPct}%` }} />
+                )}
+              </div>
+              <div className="breakdownLegend">
+                <span>
+                  <i className="legendDot correct" />
+                  全对 {typeBreakdown.multiCorrect}
+                </span>
+                <span>
+                  <i className="legendDot omission" />
+                  少选 {typeBreakdown.multiOmission}
+                </span>
+                <span>
+                  <i className="legendDot wrong" />
+                  错选/跳过 {typeBreakdown.multiWrongOrSkipped}
+                </span>
+              </div>
+            </div>
           )}
 
           {hasIndefinite && (

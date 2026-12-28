@@ -165,6 +165,89 @@ describe('packLoader validation and integrity recovery', () => {
     expect(() => validateSubjectPack(multiWithDupAnswers)).toThrow(/格式错误/)
   })
 
+  it('strictly validates acceptedAnswerSets and rejects invalid sets or duplicate identifiers', () => {
+    const validAlternate = makeValidPack()
+    validAlternate.questions[0].acceptedAnswerSets = [[' b '], ['A']]
+    const validated = validateSubjectPack(validAlternate)
+    expect(validated.questions[0].acceptedAnswerSets).toEqual([['B'], ['A']])
+
+    const validMultiAlternate = makeValidPack()
+    validMultiAlternate.questions[0].type = 'multiple_choice'
+    validMultiAlternate.questions[0].options.push({ id: 'C', text: '选项C' })
+    validMultiAlternate.questions[0].correctOptionIds = ['A', 'B']
+    validMultiAlternate.questions[0].acceptedAnswerSets = [
+      ['A', 'B'],
+      ['A', 'C'],
+    ]
+    expect(validateSubjectPack(validMultiAlternate).questions[0].acceptedAnswerSets).toEqual([
+      ['A', 'B'],
+      ['A', 'C'],
+    ])
+
+    const invalidAcceptedCases: Array<[string, unknown]> = [
+      ['non-array', 'A'],
+      ['empty outer array', []],
+      ['non-array item', ['A']],
+      ['empty set', [[]]],
+      ['non-string option', [[1]]],
+      ['blank option', [[' ']]],
+      ['unknown option', [['C']]],
+      ['duplicate option within set', [['A', 'a']]],
+      ['wrong set size for single choice', [['A', 'B']]],
+    ]
+    for (const [label, accepted] of invalidAcceptedCases) {
+      const pack = makeValidPack()
+      ;(pack.questions[0] as unknown as Record<string, unknown>).acceptedAnswerSets = accepted
+      expect(() => validateSubjectPack(pack), label).toThrow(/acceptedAnswerSets/)
+    }
+
+    const shortAnswerAccepted = makeValidPack()
+    shortAnswerAccepted.questions = [
+      {
+        ...shortAnswerAccepted.questions[0],
+        id: 201,
+        canonicalId: 201,
+        sourceKey: 'fire-technical|2026|Q201',
+        type: 'short_answer',
+        options: [],
+        correctOptionIds: [],
+        referenceAnswer: '参考答案',
+        rubric: [{ id: 'r1', text: '要点', score: 1 }],
+        maxScore: 1,
+        acceptedAnswerSets: [['A']],
+      },
+    ]
+    expect(() => validateSubjectPack(shortAnswerAccepted)).toThrow(/acceptedAnswerSets/)
+
+    const duplicateId = makeValidPack()
+    duplicateId.questions.push({
+      ...duplicateId.questions[0],
+      canonicalId: 102,
+      sourceKey: 'fire-technical|2026|Q2',
+    })
+    expect(() => validateSubjectPack(duplicateId)).toThrow(/重复题目 id/)
+
+    const duplicateCanonical = makeValidPack()
+    duplicateCanonical.questions.push({
+      ...duplicateCanonical.questions[0],
+      id: 102,
+      sourceKey: 'fire-technical|2026|Q2',
+    })
+    expect(() => validateSubjectPack(duplicateCanonical)).toThrow(/重复 canonicalId/)
+
+    const duplicateSourceKey = makeValidPack()
+    duplicateSourceKey.questions.push({
+      ...duplicateSourceKey.questions[0],
+      id: 102,
+      canonicalId: 102,
+    })
+    expect(() => validateSubjectPack(duplicateSourceKey)).toThrow(/重复 sourceKey/)
+
+    const missingSourceKey = makeValidPack()
+    delete (missingSourceKey.questions[0] as unknown as Record<string, unknown>).sourceKey
+    expect(() => validateSubjectPack(missingSourceKey)).toThrow(/格式错误/)
+  })
+
   it('retries once with cache: reload on SHA mismatch and throws if integrity still fails', async () => {
     const validText = JSON.stringify(makeValidPack())
     const expectedSha = await shortSha256(validText)

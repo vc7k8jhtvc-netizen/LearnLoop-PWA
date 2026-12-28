@@ -306,6 +306,23 @@ function stampServiceWorker(): Plugin {
 const pkgJson = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')) as {
   version?: string
 }
+
+/**
+ * Vite dev serves CSS through inline <style> tags and HMR over a WebSocket, both
+ * of which the production meta CSP forbids. Relax only during `vite serve` so
+ * `npm run dev` renders the real UI while production keeps the strict policy.
+ */
+function devCspRelax(): Plugin {
+  return {
+    name: 'learnloop-dev-csp-relax',
+    apply: 'serve',
+    transformIndexHtml(html) {
+      return html
+        .replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
+        .replace("connect-src 'self'", "connect-src 'self' ws: wss:")
+    },
+  }
+}
 const APP_VERSION = pkgJson.version ?? '0.0.0'
 const publicDir = path.resolve(import.meta.dirname, 'public')
 const mediaPaths = collectMediaAssets(publicDir)
@@ -317,7 +334,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __OFFLINE_MEDIA__: JSON.stringify({ cacheName: mediaCacheName, paths: mediaPaths }),
   },
-  plugins: [preact(), stampServiceWorker()],
+  plugins: [preact(), stampServiceWorker(), devCspRelax()],
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     maxWorkers: 4,
@@ -326,19 +343,13 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json-summary'],
       reportsDirectory: 'coverage',
-      include: [
-        'src/lib/**/*.ts',
-        'src/hooks/**/*.ts',
-        'src/features/**/*.ts',
-        'src/components/app/**/*.ts',
-        'src/components/practice/**/*.ts',
-      ],
-      exclude: ['src/__tests__/**'],
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/__tests__/**', 'src/main.tsx', 'src/vite-env.d.ts'],
       thresholds: {
-        statements: 80,
-        branches: 65,
-        functions: 80,
-        lines: 85,
+        statements: 73,
+        branches: 64,
+        functions: 64,
+        lines: 76,
         'src/components/practice/usePracticeDerivedState.ts': {
           statements: 65,
           branches: 40,

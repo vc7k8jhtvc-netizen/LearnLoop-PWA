@@ -22,6 +22,15 @@ function renderLatexRuns(runs: LatexRun[], keyPrefix: string): ComponentChildren
   })
 }
 
+function renderMathText(text: string, raw: boolean, keyPrefix: string): ComponentChildren {
+  try {
+    return renderLatexRuns(parseLatex(text, { raw }), keyPrefix)
+  } catch {
+    // Last-resort guard: a pathological formula must never crash the whole page.
+    return text
+  }
+}
+
 function renderInline(nodes: MarkdownInline[], keyPrefix: string): ComponentChildren[] {
   return nodes.map((node, index) => {
     const key = `${keyPrefix}-${index}`
@@ -32,8 +41,8 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ComponentChil
         return <br key={key} />
       case 'math':
         return (
-          <span key={key} className="aiMarkdownMath">
-            {renderLatexRuns(parseLatex(node.text, { raw: node.raw === true }), key)}
+          <span key={key} className="aiMarkdownMath" role="math" aria-label={node.text}>
+            {renderMathText(node.text, node.raw === true, key)}
           </span>
         )
       case 'code':
@@ -96,8 +105,8 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, headingOffset 
         return <hr key={key} />
       case 'math':
         return (
-          <div key={key} className="aiMarkdownMath aiMarkdownMathDisplay">
-            {renderLatexRuns(parseLatex(block.text), key)}
+          <div key={key} className="aiMarkdownMath aiMarkdownMathDisplay" role="math" aria-label={block.text}>
+            {renderMathText(block.text, false, key)}
           </div>
         )
       case 'table':

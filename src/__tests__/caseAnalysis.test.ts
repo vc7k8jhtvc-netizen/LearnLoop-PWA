@@ -993,7 +993,8 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
     expect(q026.rubric?.reduce((s, r) => s + r.score, 0)).toBe(4)
 
     const q197 = byId.get(910197)!
-    expect(q197.referenceAnswer).toContain('11.0.19')
+    expect(q197.notice?.detail).toContain('11.0.19')
+    expect(q197.referenceAnswer).not.toContain('消火栓按钮')
     expect(q197.rubric).toHaveLength(5)
     expect(q197.rubric?.every((r) => !r.text.includes('消火栓按钮'))).toBe(true)
     expect(q197.rubric?.reduce((s, r) => s + r.score, 0)).toBe(4)

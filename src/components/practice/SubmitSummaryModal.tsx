@@ -92,6 +92,14 @@ export function SubmitSummaryModal() {
 
   if (!isModalActive) return null
 
+  const hasSubjectiveQuestions = questions.some((q) => q.type === 'short_answer')
+  const blankIntro =
+    unansweredCount > 0
+      ? hasSubjectiveQuestions
+        ? `还有 ${unansweredCount} 题留空。客观题留空按跳过计分；主观题留空可在交卷后对照评分要点自评（计入待自评）。请先核对题号、存疑题和笔记。`
+        : `还有 ${unansweredCount} 题留空，交卷后将按跳过计分。请先核对题号、存疑题和笔记。`
+      : '全部题目均已作答。交卷后将固定本轮成绩与作答（交卷后仍可继续补充笔记）。'
+
   return createPortal(
     <div
       className="summaryBackdrop"
@@ -126,10 +134,8 @@ export function SubmitSummaryModal() {
             </div>
 
             <p id="practice-summary-description" className="summaryIntro">
-              {unansweredCount > 0
-                ? `还有 ${unansweredCount} 题留空，交卷后将按跳过计分。请先核对题号、存疑题和笔记。`
-                : '全部题目均已作答。交卷后将固定本轮成绩与作答（交卷后仍可继续补充笔记）。'}
-              {questions.some((q) => q.type === 'short_answer') &&
+              {blankIntro}
+              {hasSubjectiveQuestions &&
                 activeRun?.mode === 'exam' &&
                 ' 本轮含主观简答题，交卷后将进入「待自评」状态，可对照评分要点或粘贴 AI 评分 JSON 补齐总分。'}
             </p>

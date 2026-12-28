@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
+import { isSubjectEntryVisible } from '../src/lib/examFocus'
 import type { PackManifest } from '../src/types'
 
 async function waitForSettledTransitions(page: Page) {
@@ -68,24 +69,37 @@ export async function expectSubmitButtonContrast(page: Page) {
 }
 
 export async function waitForSwAndAllPacksCached(page: Page, expectedDataStamp?: string) {
-  const hasReadyCache = () =>
-    page.evaluate(async (stamp) => {
-      if (!navigator.serviceWorker?.controller || !('caches' in window)) return false
+  const hasReadyCache = async () => {
+    const snapshot = await page.evaluate(async (stamp) => {
+      if (!navigator.serviceWorker?.controller || !('caches' in window)) return null
       const keys = await caches.keys()
       const dataKey = keys.find((key) =>
         stamp ? key === `learnloop-pwa-data-${stamp}` : key.startsWith('learnloop-pwa-data-'),
       )
-      if (!dataKey) return false
+      if (!dataKey) return null
       const cache = await caches.open(dataKey)
       const manifestResponse = await cache.match(new URL('data/manifest.json', document.baseURI), { ignoreVary: true })
-      if (!manifestResponse) return false
+      if (!manifestResponse) return null
       const { subjects } = (await manifestResponse.json()) as PackManifest
-      const packs = subjects.flatMap(({ file, lectureFile }) => (lectureFile ? [file, lectureFile] : [file]))
-      const responses = await Promise.all(
-        packs.map((file) => cache.match(new URL(file, document.baseURI).href, { ignoreVary: true })),
-      )
-      return responses.length > 0 && responses.every(Boolean)
+      return { dataKey, subjects }
     }, expectedDataStamp)
+    if (!snapshot) return false
+    // Hidden fire subjects keep their packs for on-demand history/practice loading
+    // and are intentionally excluded from background SW precache.
+    const packs = snapshot.subjects
+      .filter((subject) => isSubjectEntryVisible(subject.code))
+      .flatMap(({ file, lectureFile }) => (lectureFile ? [file, lectureFile] : [file]))
+    return page.evaluate(
+      async ({ dataKey, files }) => {
+        const cache = await caches.open(dataKey)
+        const responses = await Promise.all(
+          files.map((file) => cache.match(new URL(file, document.baseURI).href, { ignoreVary: true })),
+        )
+        return files.length > 0 && responses.every(Boolean)
+      },
+      { dataKey: snapshot.dataKey, files: packs },
+    )
+  }
   await expect.poll(hasReadyCache, { timeout: 20_000 }).toBe(true)
 }
 

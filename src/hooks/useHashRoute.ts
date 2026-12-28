@@ -72,6 +72,56 @@ export function parseHashToRoute(hash: string): AppRoute {
   return { view: 'home' }
 }
 
+const ROUTE_SESSION_STORAGE_KEY = 'learnloop:route-session'
+const ROUTE_HISTORY_STATE_KEY = '__learnloopRoute'
+
+export interface RouteHistoryMeta {
+  sessionId: string
+  fromHash: string
+}
+
+export interface LearnLoopHistoryState {
+  [ROUTE_HISTORY_STATE_KEY]?: RouteHistoryMeta
+}
+
+let fallbackSessionId: string | null = null
+
+function createRouteSessionId(): string {
+  return `ll-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function getRouteSessionId(): string {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const existing = sessionStorage.getItem(ROUTE_SESSION_STORAGE_KEY)
+      if (existing) return existing
+      const created = createRouteSessionId()
+      sessionStorage.setItem(ROUTE_SESSION_STORAGE_KEY, created)
+      return created
+    }
+  } catch {
+    // Storage can be blocked in private mode; fall back to a per-page id.
+  }
+  if (!fallbackSessionId) fallbackSessionId = createRouteSessionId()
+  return fallbackSessionId
+}
+
+export function readRouteHistoryMeta(state: unknown): RouteHistoryMeta | null {
+  if (!state || typeof state !== 'object') return null
+  const meta = (state as LearnLoopHistoryState)[ROUTE_HISTORY_STATE_KEY]
+  if (!meta || typeof meta !== 'object') return null
+  if (typeof meta.sessionId !== 'string' || typeof meta.fromHash !== 'string') return null
+  return meta
+}
+
+function buildHistoryState(previousState: unknown, meta: RouteHistoryMeta): Record<string, unknown> {
+  const base =
+    previousState && typeof previousState === 'object' && !Array.isArray(previousState)
+      ? { ...(previousState as Record<string, unknown>) }
+      : {}
+  return { ...base, [ROUTE_HISTORY_STATE_KEY]: meta }
+}
+
 /**
  * Synchronizes pure hash routes (#/home, #/home?tab=..., #/history, #/settings, #/practice/<runId>)
  * with browser back/forward navigation without mutating location.pathname.
@@ -83,17 +133,26 @@ export function useHashRoute() {
   const routeRef = useRef(route)
   routeRef.current = route
   const lastHashRef = useRef(typeof window !== 'undefined' ? window.location.hash : '')
+  const sessionIdRef = useRef<string>('')
+  if (!sessionIdRef.current) sessionIdRef.current = getRouteSessionId()
 
   const navigateRoute = useCallback((next: AppRoute, opts?: { replace?: boolean }) => {
     setRoute(next)
     if (typeof window === 'undefined') return
     const nextHash = routeToHash(next)
+    const currentHash = window.location.hash || routeToHash(routeRef.current)
     lastHashRef.current = nextHash
     if (window.location.hash !== nextHash) {
+      const existingMeta = readRouteHistoryMeta(window.history.state)
+      const fromHash = opts?.replace ? (existingMeta?.fromHash ?? currentHash) : currentHash
+      const state = buildHistoryState(window.history.state, {
+        sessionId: sessionIdRef.current,
+        fromHash,
+      })
       if (opts?.replace) {
-        window.history.replaceState(null, '', nextHash)
+        window.history.replaceState(state, '', nextHash)
       } else {
-        window.history.pushState(null, '', nextHash)
+        window.history.pushState(state, '', nextHash)
       }
     }
     try {
@@ -103,12 +162,25 @@ export function useHashRoute() {
     }
   }, [])
 
+  const canGoBackTo = useCallback((target: AppRoute): boolean => {
+    if (typeof window === 'undefined') return false
+    if (typeof window.history?.back !== 'function') return false
+    const targetHash = routeToHash(target)
+    if (targetHash === window.location.hash) return false
+    const meta = readRouteHistoryMeta(window.history.state)
+    return Boolean(meta && meta.sessionId === sessionIdRef.current && meta.fromHash === targetHash)
+  }, [])
+
   useEffect(() => {
     if (typeof window === 'undefined') return
     if (!window.location.hash) {
       const initialHash = routeToHash(routeRef.current)
       lastHashRef.current = initialHash
-      window.history.replaceState(null, '', initialHash)
+      const state = buildHistoryState(window.history.state, {
+        sessionId: sessionIdRef.current,
+        fromHash: '',
+      })
+      window.history.replaceState(state, '', initialHash)
     } else {
       lastHashRef.current = window.location.hash
     }
@@ -131,5 +203,5 @@ export function useHashRoute() {
     }
   }, [])
 
-  return { route, routeRef, navigateRoute }
+  return { route, routeRef, navigateRoute, canGoBackTo }
 }

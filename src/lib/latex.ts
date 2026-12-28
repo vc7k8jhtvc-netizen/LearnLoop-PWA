@@ -10,8 +10,10 @@ const SYMBOLS: Record<string, string> = {
   mp: '∓',
   le: '≤',
   leq: '≤',
+  leqslant: '⩽',
   ge: '≥',
   geq: '≥',
+  geqslant: '⩾',
   ne: '≠',
   neq: '≠',
   approx: '≈',
@@ -27,6 +29,11 @@ const SYMBOLS: Record<string, string> = {
   angle: '∠',
   perp: '⊥',
   parallel: '∥',
+  triangle: '△',
+  cong: '≅',
+  odot: '⊙',
+  because: '∵',
+  therefore: '∴',
   degree: '°',
   sum: '∑',
   prod: '∏',
@@ -221,17 +228,25 @@ const KNOWN_RAW_COMMANDS = new Set<string>([
   ...STRUCTURAL_COMMANDS,
 ])
 
-const RAW_UNDERSCORE_SCRIPT_RE = /[A-Za-z0-9)\]]_[A-Za-z0-9](?![A-Za-z0-9])/
-const RAW_CARET_SCRIPT_RE = /[A-Za-z0-9)\]]\^(?:\{|[-+]?[A-Za-z0-9])/
-const RAW_BRACE_SCRIPT_RE = /[_^]\{/
-const COMMAND_NAME_RE = /\\([A-Za-z]+)/g
+const MAX_PARSE_DEPTH = 48
+const MAX_PARSE_NODES = 20_000
 const NON_ATOMIC_RE = /[\s+\-*/=<>×÷·±∓≤≥≈≠≡,;:!?|()[\]−]/
+
+interface ProtectedRange {
+  start: number
+  end: number
+}
 
 interface ParseState {
   src: string
   pos: number
   strict: boolean
   mathSignal: boolean
+  /** Guards recursive groups/commands against pathological nesting. */
+  depth: number
+  /** Bounds the number of commands/scripts processed from one input. */
+  nodes: number
+  protectedRanges: readonly ProtectedRange[]
 }
 
 function isAsciiLetter(ch: string): boolean {
@@ -244,6 +259,141 @@ function isAsciiDigit(ch: string): boolean {
 
 function isAsciiAlnum(ch: string): boolean {
   return isAsciiLetter(ch) || isAsciiDigit(ch)
+}
+
+function collectRawProtectedRanges(src: string): ProtectedRange[] {
+  const rawRanges: ProtectedRange[] = []
+  const addMatches = (regex: RegExp, requireBoundary: boolean) => {
+    regex.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = regex.exec(src)) !== null) {
+      const start = match.index
+      const text = match[0]
+      if (!text) {
+        regex.lastIndex += 1
+        continue
+      }
+      if (requireBoundary && start > 0) {
+        const prev = src[start - 1]
+        if (isAsciiAlnum(prev) || prev === '\\') continue
+      }
+      rawRanges.push({ start, end: start + text.length })
+    }
+  }
+  // URLs, Windows drive paths and UNC paths are prose/code, not LaTeX math.
+  addMatches(/(?:https?:\/\/|ftp:\/\/|mailto:)[^\s<>"'\x60，。；、）】》{}]+/gi, false)
+  addMatches(/[A-Za-z]:\\[^\s<>"'\x60，。；、）】》|{}]*/g, true)
+  addMatches(/\\\\[A-Za-z0-9_.$-]+(?:\\[^\s<>"'\x60，。；、）】》|{}]*)?/g, true)
+  if (rawRanges.length === 0) return []
+  rawRanges.sort((a, b) => a.start - b.start)
+  const merged: ProtectedRange[] = []
+  for (const range of rawRanges) {
+    const last = merged[merged.length - 1]
+    if (last && range.start <= last.end) {
+      last.end = Math.max(last.end, range.end)
+    } else {
+      merged.push({ ...range })
+    }
+  }
+  return merged
+}
+
+/** Returns the end of a protected range containing/starting at pos, or 0 when none. */
+function protectedRangeEndAt(ranges: readonly ProtectedRange[], pos: number): number {
+  if (ranges.length === 0) return 0
+  let lo = 0
+  let hi = ranges.length - 1
+  let candidate = -1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (ranges[mid].start <= pos) {
+      candidate = mid
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  if (candidate < 0) return 0
+  const range = ranges[candidate]
+  return pos < range.end ? range.end : 0
+}
+
+function findAsciiTokenStart(src: string, endExclusive: number): number {
+  let start = endExclusive
+  while (start > 0 && isAsciiAlnum(src[start - 1])) start -= 1
+  return start
+}
+
+/** In raw prose, a known LaTeX command only counts when it isn't glued to a longer word/path. */
+function isRawCommandBoundary(src: string, backslashPos: number): boolean {
+  if (backslashPos <= 0) return true
+  const prev = src[backslashPos - 1]
+  if (prev === '\\') return false
+  if (!isAsciiAlnum(prev)) return true
+  const tokenStart = findAsciiTokenStart(src, backslashPos)
+  return backslashPos - tokenStart === 1
+}
+
+/**
+ * Raw mode only treats `_`/`^` as scripts when they follow a plausible math
+ * atom, never inside identifiers such as `file_1` or `a_b`.
+ */
+function isRawScriptContext(src: string, scriptPos: number, ch: '^' | '_', ranges: readonly ProtectedRange[]): boolean {
+  if (scriptPos <= 0) return false
+  if (protectedRangeEndAt(ranges, scriptPos) > scriptPos) return false
+  const prev = src[scriptPos - 1]
+  const next = src[scriptPos + 1] ?? ''
+  if (prev === ')' || prev === ']' || prev === '}' || prev === '°') return true
+  if (isAsciiLetter(prev)) {
+    const tokenStart = findAsciiTokenStart(src, scriptPos)
+    if (tokenStart > 0 && src[tokenStart - 1] === '\\') return true
+    if (scriptPos - tokenStart > 1) return false
+    if (prev >= 'A' && prev <= 'Z') return true
+    if (ch === '^') return true
+    return next === '{' || next === '\\' || isAsciiDigit(next)
+  }
+  if (isAsciiDigit(prev)) {
+    const tokenStart = findAsciiTokenStart(src, scriptPos)
+    if (scriptPos - tokenStart > 1) return false
+    return ch === '^' || isAsciiDigit(next)
+  }
+  if (prev.charCodeAt(0) > 127) {
+    return ch === '^' || next === '{' || next === '\\' || isAsciiDigit(next) || isAsciiLetter(next)
+  }
+  return false
+}
+
+function readScriptToken(src: string, cursor: number, ch: '^' | '_', allowSpaces: boolean): string | null {
+  const next = src[cursor] ?? ''
+  if (!next || next === '{' || next === '\\') return null
+  let index = cursor
+  if ((ch === '^' || allowSpaces) && (next === '-' || next === '+')) {
+    if (!isAsciiDigit(src[index + 1] ?? '')) {
+      return allowSpaces ? next : null
+    }
+    index += 1
+  }
+  if (isAsciiDigit(src[index] ?? '')) {
+    let end = index
+    while (isAsciiDigit(src[end] ?? '')) end += 1
+    if (!allowSpaces && isAsciiAlnum(src[end] ?? '')) return null
+    return src.slice(cursor, end)
+  }
+  if (isAsciiAlnum(next)) {
+    if (!allowSpaces && isAsciiAlnum(src[cursor + 1] ?? '')) return null
+    return next
+  }
+  return allowSpaces ? next : null
+}
+
+function hasRawScriptSignalAt(src: string, pos: number, ranges: readonly ProtectedRange[]): boolean {
+  const ch = src[pos]
+  if (ch !== '^' && ch !== '_') return false
+  if (!isRawScriptContext(src, pos, ch, ranges)) return false
+  const next = src[pos + 1] ?? ''
+  if (!next) return false
+  if (next === '{' || next === '\\') return true
+  return readScriptToken(src, pos + 1, ch, false) !== null
 }
 
 function textRun(text: string): LatexRun {
@@ -360,6 +510,13 @@ function parseDelimiter(state: ParseState): string {
   return next
 }
 
+function swallowRemaining(state: ParseState, out: LatexRun[]): void {
+  if (state.pos < state.src.length) {
+    pushText(out, state.src.slice(state.pos))
+    state.pos = state.src.length
+  }
+}
+
 function parseArgument(state: ParseState): LatexRun[] {
   const { src } = state
   while (state.pos < src.length && /\s/.test(src[state.pos])) state.pos += 1
@@ -415,6 +572,20 @@ function handleSymbolCommand(state: ParseState, ch: string, out: LatexRun[]): vo
 }
 
 function parseCommand(state: ParseState, out: LatexRun[]): void {
+  if (state.depth >= MAX_PARSE_DEPTH || state.nodes >= MAX_PARSE_NODES) {
+    swallowRemaining(state, out)
+    return
+  }
+  state.depth += 1
+  state.nodes += 1
+  try {
+    parseCommandBody(state, out)
+  } finally {
+    state.depth -= 1
+  }
+}
+
+function parseCommandBody(state: ParseState, out: LatexRun[]): void {
   const { src } = state
   state.pos += 1
   if (state.pos >= src.length) {
@@ -512,6 +683,16 @@ function parseCommand(state: ParseState, out: LatexRun[]): void {
 function parseScript(state: ParseState, out: LatexRun[], ch: '^' | '_', inGroup: boolean): void {
   const { src } = state
   const start = state.pos
+  if (state.nodes >= MAX_PARSE_NODES) {
+    swallowRemaining(state, out)
+    return
+  }
+  if (!state.strict && !isRawScriptContext(src, start, ch, state.protectedRanges)) {
+    pushText(out, ch)
+    state.pos = start + 1
+    return
+  }
+  state.nodes += 1
   const allowSpaces = state.strict || inGroup
   let cursor = start + 1
   if (allowSpaces) while (cursor < src.length && /\s/.test(src[cursor])) cursor += 1
@@ -530,38 +711,19 @@ function parseScript(state: ParseState, out: LatexRun[], ch: '^' | '_', inGroup:
     pushText(out, '°')
     return
   }
-  let rawChunk: string | null = null
-  if (!allowSpaces) {
-    const next = src[cursor]
-    if (next !== '{') {
-      if (ch === '^' && (next === '-' || next === '+' || isAsciiDigit(next))) {
-        let end = cursor + 1
-        if (next === '-' || next === '+') {
-          if (!isAsciiDigit(src[end] ?? '')) {
-            pushText(out, ch)
-            state.pos = start + 1
-            return
-          }
-          end += 1
-        }
-        while (isAsciiDigit(src[end] ?? '')) end += 1
-        rawChunk = src.slice(cursor, end)
-      } else if (isAsciiAlnum(next) && !isAsciiAlnum(src[cursor + 1] ?? '')) {
-        rawChunk = next
-      } else {
-        pushText(out, ch)
-        state.pos = start + 1
-        return
-      }
-    }
-  }
-  state.pos = cursor
   let arg: LatexRun[]
-  if (rawChunk !== null) {
-    state.pos = cursor + rawChunk.length
-    arg = [textRun(rawChunk)]
-  } else {
+  if (src[cursor] === '{' || src[cursor] === '\\') {
+    state.pos = cursor
     arg = parseArgument(state)
+  } else {
+    const token = readScriptToken(src, cursor, ch, allowSpaces)
+    if (token === null) {
+      pushText(out, ch)
+      state.pos = start + 1
+      return
+    }
+    state.pos = cursor + token.length
+    arg = [textRun(token)]
   }
   if (arg.length === 0) {
     pushText(out, ch)
@@ -577,55 +739,103 @@ function parseScript(state: ParseState, out: LatexRun[], ch: '^' | '_', inGroup:
 function parseSequence(state: ParseState, stopAtBrace: boolean, inGroup: boolean): LatexRun[] {
   const { src } = state
   const out: LatexRun[] = []
-  while (state.pos < src.length) {
-    const ch = src[state.pos]
-    if (stopAtBrace && ch === '}') {
-      state.pos += 1
-      break
-    }
-    if (ch === '\\') {
-      parseCommand(state, out)
-      continue
-    }
-    if (ch === '{') {
-      if (state.strict || inGroup) {
-        state.pos += 1
-        pushRuns(out, parseSequence(state, true, true))
-      } else {
-        pushText(out, '{')
-        state.pos += 1
+  if (state.depth >= MAX_PARSE_DEPTH) {
+    swallowRemaining(state, out)
+    return out
+  }
+  state.depth += 1
+  try {
+    while (state.pos < src.length) {
+      const rangeEnd = protectedRangeEndAt(state.protectedRanges, state.pos)
+      if (rangeEnd > state.pos) {
+        pushText(out, src.slice(state.pos, rangeEnd))
+        state.pos = rangeEnd
+        continue
       }
-      continue
-    }
-    if (ch === '}') {
-      pushText(out, '}')
+      const ch = src[state.pos]
+      if (stopAtBrace && ch === '}') {
+        state.pos += 1
+        break
+      }
+      if (ch === '\\') {
+        if (!state.strict && src[state.pos + 1] === '\\') {
+          // Raw prose keeps escaped double backslashes literal instead of turning them into spaces.
+          pushText(out, src.slice(state.pos, state.pos + 2))
+          state.pos += 2
+          continue
+        }
+        if (!state.strict && !isRawCommandBoundary(src, state.pos)) {
+          pushText(out, '\\')
+          state.pos += 1
+          continue
+        }
+        parseCommand(state, out)
+        continue
+      }
+      if (ch === '{') {
+        if (state.strict || inGroup) {
+          state.pos += 1
+          pushRuns(out, parseSequence(state, true, true))
+        } else {
+          pushText(out, '{')
+          state.pos += 1
+        }
+        continue
+      }
+      if (ch === '}') {
+        pushText(out, '}')
+        state.pos += 1
+        continue
+      }
+      if (ch === '^' || ch === '_') {
+        parseScript(state, out, ch, inGroup)
+        continue
+      }
+      if ((ch === '~' || ch === '&') && (state.strict || inGroup)) {
+        pushText(out, ' ')
+        state.pos += 1
+        continue
+      }
+      pushText(out, ch)
       state.pos += 1
-      continue
     }
-    if (ch === '^' || ch === '_') {
-      parseScript(state, out, ch, inGroup)
-      continue
-    }
-    if ((ch === '~' || ch === '&') && (state.strict || inGroup)) {
-      pushText(out, ' ')
-      state.pos += 1
-      continue
-    }
-    pushText(out, ch)
-    state.pos += 1
+  } finally {
+    state.depth -= 1
   }
   return out
 }
 
 /** Detects whether plain AI text contains raw LaTeX fragments that should be typeset. */
 export function hasRawLatexSignal(text: string): boolean {
-  if (RAW_BRACE_SCRIPT_RE.test(text) || RAW_UNDERSCORE_SCRIPT_RE.test(text) || RAW_CARET_SCRIPT_RE.test(text)) {
-    return true
-  }
-  COMMAND_NAME_RE.lastIndex = 0
-  let match: RegExpExecArray | null
-  while ((match = COMMAND_NAME_RE.exec(text)) !== null) {
-    if (KNOWN_RAW_COMMANDS.has(match[1])) return true
+  if (!text) return false
+  const protectedRanges = collectRawProtectedRanges(text)
+  let pos = 0
+  while (pos < text.length) {
+    const rangeEnd = protectedRangeEndAt(protectedRanges, pos)
+    if (rangeEnd > pos) {
+      pos = rangeEnd
+      continue
+    }
+    const ch = text[pos]
+    if (ch === '\\') {
+      if (text[pos + 1] === '\\') {
+        pos += 2
+        continue
+      }
+      if (!isRawCommandBoundary(text, pos)) {
+        pos += 1
+        continue
+      }
+      let end = pos + 1
+      while (end < text.length && isAsciiLetter(text[end])) end += 1
+      if (end > pos + 1) {
+        if (KNOWN_RAW_COMMANDS.has(text.slice(pos + 1, end))) return true
+        pos = end
+        continue
+      }
+    }
+    if ((ch === '^' || ch === '_') && hasRawScriptSignalAt(text, pos, protectedRanges)) return true
+    pos += 1
   }
   return false
 }
@@ -637,7 +847,17 @@ export function hasRawLatexSignal(text: string): boolean {
 export function parseLatex(source: string, options: { raw?: boolean } = {}): LatexRun[] {
   if (!source) return []
   const raw = options.raw === true
-  const state: ParseState = { src: source, pos: 0, strict: !raw, mathSignal: raw ? hasRawLatexSignal(source) : true }
-  if (raw && !state.mathSignal) return [textRun(source)]
+  const protectedRanges = raw ? collectRawProtectedRanges(source) : []
+  const mathSignal = raw ? hasRawLatexSignal(source) : true
+  if (raw && !mathSignal) return [textRun(source)]
+  const state: ParseState = {
+    src: source,
+    pos: 0,
+    strict: !raw,
+    mathSignal,
+    depth: 0,
+    nodes: 0,
+    protectedRanges,
+  }
   return mergeRuns(parseSequence(state, false, false))
 }

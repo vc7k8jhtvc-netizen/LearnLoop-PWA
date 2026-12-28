@@ -5,7 +5,15 @@ import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from './sco
 const MAX_INPUT_CHARS = 200_000
 const MAX_COMMENT_CODEPOINTS = 1000
 const MAX_IMPORT_ERRORS = 50
-const SCHEMA_PLACEHOLDER_COMMENT = '简述命中点与遗漏点（纯文本，<=200字）'
+export const AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT = '简述命中点与遗漏点（纯文本，<=200字）'
+export const AI_DEEPSEEK_GRADING_SAMPLE_COMMENT = '命中点与遗漏点'
+const TEMPLATE_PLACEHOLDER_COMMENTS = new Set([
+  AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT,
+  AI_DEEPSEEK_GRADING_SAMPLE_COMMENT,
+  '简要点评命中点与失分点',
+])
+const TEMPLATE_RUN_IDS = new Set(['本轮 runId', '本轮 runId（原样复制）'])
+const TEMPLATE_ANSWER_DIGESTS = new Set(['题目块中的 answerDigest', '该题 answerDigest（原样复制）'])
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 export interface ParsedAiGradeItem {
@@ -277,13 +285,38 @@ function extractRawEntries(obj: unknown): unknown[] | null {
   return null
 }
 
-function isTemplatePlaceholderPayload(entries: unknown[]): boolean {
-  return (
-    entries.length > 0 &&
-    entries.every(
-      (e) => isPlainRecord(e) && typeof e.comment === 'string' && e.comment.trim() === SCHEMA_PLACEHOLDER_COMMENT,
-    )
-  )
+function isTemplatePlaceholderPayload(entries: unknown[], rootRunId?: string): boolean {
+  if (entries.length === 0) return false
+  if (rootRunId && TEMPLATE_RUN_IDS.has(rootRunId.trim())) return true
+  return entries.every((e) => {
+    if (!isPlainRecord(e)) return false
+    const comment = typeof e.comment === 'string' ? e.comment.trim() : ''
+    if (comment && TEMPLATE_PLACEHOLDER_COMMENTS.has(comment)) return true
+    const digest = typeof e.answerDigest === 'string' ? e.answerDigest.trim() : ''
+    return Boolean(digest && TEMPLATE_ANSWER_DIGESTS.has(digest))
+  })
+}
+
+function isBindingMatchingCandidate(
+  obj: unknown,
+  entries: unknown[],
+  subjById: Map<number, Question>,
+  binding: AiGradeBinding,
+): boolean {
+  if (!isPlainRecord(obj)) return false
+  const rootRunId = typeof obj.runId === 'string' ? obj.runId.trim() : ''
+  if (!rootRunId || rootRunId !== binding.runId || TEMPLATE_RUN_IDS.has(rootRunId)) return false
+  let matchedSubjective = 0
+  for (const entry of entries) {
+    if (!isPlainRecord(entry)) continue
+    const qid = parsePositiveIntId(entry.questionId)
+    if (qid === null || !subjById.has(qid)) continue
+    matchedSubjective += 1
+    const expectedDigest = binding.answerDigests.get(qid)
+    const rawDigest = typeof entry.answerDigest === 'string' ? entry.answerDigest.trim() : ''
+    if (!expectedDigest || !rawDigest || rawDigest !== expectedDigest) return false
+  }
+  return matchedSubjective > 0
 }
 
 function countMatchedSubjectiveIds(entries: unknown[], subjById: Map<number, Question>): number {
@@ -323,35 +356,52 @@ export function parseAiGradePayload(
   const allById = new Map<number, Question>(allowedQuestions.map((q) => [q.id, q]))
 
   const candidates = extractJsonCandidates(rawInput)
+  interface EvaluatedCandidate {
+    obj: unknown
+    repaired: boolean
+    rawList: unknown[]
+    isTemplate: boolean
+    matchedCount: number
+  }
   let parsed: unknown = null
   let parsedRepaired = false
   let foundValidJson = false
-  let fallbackParsed: { obj: unknown; repaired: boolean; matchedCount: number; isTemplate: boolean } | null = null
+  let genericParsed: EvaluatedCandidate | null = null
+  let fallbackParsed: EvaluatedCandidate | null = null
+  let bindingMatched: EvaluatedCandidate | null = null
 
   for (const cand of candidates) {
     const res = tryParseJsonCandidate(cand)
     if (!res || !isStructuredGradePayload(res.obj)) continue
     const rawList = extractRawEntries(res.obj) ?? []
-    const isTemplate = isTemplatePlaceholderPayload(rawList)
+    const rootRunId = isPlainRecord(res.obj) && typeof res.obj.runId === 'string' ? res.obj.runId.trim() : ''
+    const isTemplate = isTemplatePlaceholderPayload(rawList, rootRunId)
     const matchedCount = countMatchedSubjectiveIds(rawList, subjById)
-    if (!isTemplate && (matchedCount > 0 || rawList.length === 0 || subjById.size === 0)) {
-      parsed = res.obj
-      parsedRepaired = res.repaired
-      foundValidJson = true
-      break
+    const evaluated: EvaluatedCandidate = {
+      obj: res.obj,
+      repaired: res.repaired,
+      rawList,
+      isTemplate,
+      matchedCount,
+    }
+    if (binding && !isTemplate && isBindingMatchingCandidate(res.obj, rawList, subjById, binding)) {
+      if (!bindingMatched) bindingMatched = evaluated
+    } else if (!isTemplate && (matchedCount > 0 || rawList.length === 0 || subjById.size === 0)) {
+      if (!genericParsed) genericParsed = evaluated
     }
     if (
       !fallbackParsed ||
       (!isTemplate && fallbackParsed.isTemplate) ||
       (isTemplate === fallbackParsed.isTemplate && matchedCount > fallbackParsed.matchedCount)
     ) {
-      fallbackParsed = { obj: res.obj, repaired: res.repaired, matchedCount, isTemplate }
+      fallbackParsed = evaluated
     }
   }
 
-  if (!foundValidJson && fallbackParsed) {
-    parsed = fallbackParsed.obj
-    parsedRepaired = fallbackParsed.repaired
+  const selected = bindingMatched ?? genericParsed ?? fallbackParsed
+  if (selected) {
+    parsed = selected.obj
+    parsedRepaired = selected.repaired
     foundValidJson = true
   }
 
@@ -588,7 +638,7 @@ export function buildAiGradingSchemaSnippet(questions: readonly Question[], bind
       questionId: q.id,
       ...(binding ? { answerDigest: binding.answerDigests.get(q.id) ?? computeAnswerDigest('') } : {}),
       rubricScores: Object.fromEntries((q.rubric ?? []).map((r) => [r.id, 0])),
-      comment: '简述命中点与遗漏点（纯文本，<=200字）',
+      comment: AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT,
     }))
   return JSON.stringify({ ...(binding ? { runId: binding.runId } : {}), grades }, null, 2)
 }

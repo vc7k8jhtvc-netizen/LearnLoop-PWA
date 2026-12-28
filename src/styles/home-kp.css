@@ -405,15 +405,34 @@
 }
 
 .kpList {
+  --kp-list-radius: calc(var(--radius-2xl) - 1px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--surface-card-border);
   border-radius: var(--radius-2xl);
   background: var(--surface);
   box-shadow: var(--shadow-card);
-  /* clip 不会形成滚动容器：.kpPartHeading 相对视口吸顶，不再在卡片内整体下移 */
-  overflow: hidden;
-  overflow: clip;
+  /* 不裁剪容器：Safari 15.4 不支持 clip，滚动容器会破坏 sticky 标题相对视口吸顶 */
+  overflow: visible;
+}
+
+.kpList > .kpRow:first-child,
+.kpList > .kpLoadMoreRow:first-child,
+.kpChapterList .kpPartHeading {
+  border-top-left-radius: var(--kp-list-radius);
+  border-top-right-radius: var(--kp-list-radius);
+}
+
+.kpList > .kpRow:last-child,
+.kpList > .kpLoadMoreRow:last-child,
+.kpChapterList .kpPartSection:last-child .kpChapterSection:last-child .kpChapterRows > .kpRow:last-child,
+.kpChapterList
+  .kpPartSection:last-child
+  .kpChapterSection:last-child
+  > .kpChapterHeadRow
+  > .kpChapterToggle[aria-expanded='false'] {
+  border-bottom-left-radius: var(--kp-list-radius);
+  border-bottom-right-radius: var(--kp-list-radius);
 }
 
 .kpRow {

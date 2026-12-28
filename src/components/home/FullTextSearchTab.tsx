@@ -339,6 +339,29 @@ export function FullTextSearchTab({
     .map((s) => ({ sub: s, msg: lectureErrors[s.code] }))
     .filter((entry): entry is { sub: ManifestSubject; msg: string } => Boolean(entry.msg))
   const hasLoadedTargetLectures = targetLectureSubjects.some((s) => Boolean(lecturePacks[s.code]))
+  const targetLectureStats = useMemo(() => {
+    let lectureCount = 0
+    let tableCount = 0
+    let loadedCount = 0
+    for (const sub of targetLectureSubjects) {
+      const loadedPack = lecturePacks[sub.code]
+      if (!loadedPack) continue
+      loadedCount += 1
+      lectureCount += loadedPack.lectures.length
+      for (const lecture of loadedPack.lectures) {
+        for (const section of lecture.sections ?? []) {
+          for (const block of section.blocks ?? []) {
+            if (block.kind === 'table') tableCount += 1
+          }
+        }
+      }
+    }
+    const allLoaded = targetLectureSubjects.length > 0 && loadedCount === targetLectureSubjects.length
+    return {
+      lectureCount: allLoaded ? lectureCount : undefined,
+      tableCount: allLoaded ? tableCount : undefined,
+    }
+  }, [targetLectureSubjects, lecturePacks])
 
   function handleRetryLectures() {
     for (const { sub } of targetLectureErrors) {
@@ -496,6 +519,9 @@ export function FullTextSearchTab({
         </div>
       ) : searchTarget === 'lectures' ? (
         <LectureSearchResults
+          subjectCode={pack.subject.code}
+          lectureCount={targetLectureStats.lectureCount}
+          tableCount={targetLectureStats.tableCount}
           searchTokens={searchTokens}
           activeQuery={activeQuery}
           lectureScope={lectureScope}

@@ -9,7 +9,7 @@ import { AI_PROVIDER_LABEL, isAiConfigReady, loadAiConfig } from '../../lib/aiCo
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
 import { uniqueCitations } from './AiAssistantCitations'
 import { AiAssistantConversation } from './AiAssistantConversation'
-import type { AiAssistantMode, AssistantResponseMeta, ChatTurn, ModeError, PendingFollowUp } from './aiAssistantTypes'
+import type { AiAssistantMode, AssistantResponseMeta, ChatTurn, ModeError } from './aiAssistantTypes'
 export type { AiAssistantMode } from './aiAssistantTypes'
 import { ActionDialog } from '../ActionDialog'
 import { XIcon } from '../Icons'
@@ -75,9 +75,11 @@ export function AiAssistantModal({
     () => initialSession?.threads ?? {},
   )
   const [errors, setErrors] = useState<Partial<Record<AiAssistantMode, ModeError>>>({})
-  const [loadingMode, setLoadingMode] = useState<AiAssistantMode | null>(null)
-  const [loadingStage, setLoadingStage] = useState<'initial' | 'follow-up' | null>(null)
-  const [pendingFollowUp, setPendingFollowUp] = useState<PendingFollowUp | null>(null)
+  const [loadingStages, setLoadingStages] = useState<Record<AiAssistantMode, 'initial' | 'follow-up' | null>>({
+    explain: null,
+    mistake: null,
+  })
+  const [pendingFollowUps, setPendingFollowUps] = useState<Partial<Record<AiAssistantMode, string>>>({})
   const [followUpDrafts, setFollowUpDrafts] = useState<Partial<Record<AiAssistantMode, string>>>({})
   const [modelLabel, setModelLabel] = useState(() => initialSession?.modelLabel ?? '')
   const [showCitations, setShowCitations] = useState(false)
@@ -86,8 +88,9 @@ export function AiAssistantModal({
   const dialogRef = useRef<HTMLElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  const seqRef = useRef(0)
+  const abortRef = useRef<Partial<Record<AiAssistantMode, AbortController | null>>>({})
+  const seqRef = useRef<Record<AiAssistantMode, number>>({ explain: 0, mistake: 0 })
+  const followUpAttemptedRef = useRef<Partial<Record<AiAssistantMode, boolean>>>({})
   const messageIdRef = useRef(
     Object.values(initialSession?.threads ?? {})
       .flat()
@@ -96,6 +99,28 @@ export function AiAssistantModal({
   const initialPromptRef = useRef<Partial<Record<AiAssistantMode, string>>>({})
   const openModeReadyRef = useRef(false)
   const autoRequestModeRef = useRef<AiAssistantMode | null>(null)
+
+  function abortMode(targetMode: AiAssistantMode) {
+    seqRef.current[targetMode] += 1
+    const controller = abortRef.current[targetMode]
+    abortRef.current[targetMode] = null
+    controller?.abort()
+  }
+
+  function clearPendingFollowUp(targetMode: AiAssistantMode) {
+    setPendingFollowUps((prev) => {
+      if (!(targetMode in prev)) return prev
+      const next = { ...prev }
+      delete next[targetMode]
+      return next
+    })
+  }
+
+  function stopMode(targetMode: AiAssistantMode) {
+    abortMode(targetMode)
+    setLoadingStages((prev) => ({ ...prev, [targetMode]: null }))
+    clearPendingFollowUp(targetMode)
+  }
 
   useFocusTrap({
     active: open,
@@ -107,7 +132,7 @@ export function AiAssistantModal({
 
   useEffect(() => {
     if (!sessionKey || !onSessionChange) return
-    if (Object.keys(initialResults).length === 0 && Object.keys(threads).length === 0) return
+    // Always sync, including cleared snapshots, so parent cache cannot resurrect old content.
     onSessionChange(sessionKey, {
       initialResults,
       initialMeta,
@@ -117,40 +142,44 @@ export function AiAssistantModal({
   }, [sessionKey, onSessionChange, initialResults, initialMeta, threads, modelLabel])
 
   useEffect(() => {
-    if (open) {
-      if (!openModeReadyRef.current) {
-        if (mode !== initialMode) {
-          setMode(initialMode)
-          return
-        }
-        openModeReadyRef.current = true
-        autoRequestModeRef.current = initialMode
+    if (!open) {
+      openModeReadyRef.current = false
+      autoRequestModeRef.current = null
+      for (const modeKey of ['explain', 'mistake'] as const) {
+        abortMode(modeKey)
       }
-      let cancelled = false
-      void loadAiConfig().then((config) => {
-        if (cancelled) return
-        setShowCitations(Boolean(config.showCitations))
-      })
-      return () => {
-        cancelled = true
-      }
+      setLoadingStages({ explain: null, mistake: null })
+      setPendingFollowUps({})
+      followUpAttemptedRef.current = {}
+      setRegenerateTrigger(null)
+      return
     }
-    openModeReadyRef.current = false
-    autoRequestModeRef.current = null
-    seqRef.current += 1
-    abortRef.current?.abort()
-    abortRef.current = null
-    setLoadingMode(null)
-    setLoadingStage(null)
-    setPendingFollowUp(null)
-    setRegenerateTrigger(null)
-  }, [open, initialMode, mode])
+    if (!openModeReadyRef.current) {
+      openModeReadyRef.current = true
+      autoRequestModeRef.current = initialMode
+      if (mode !== initialMode) setMode(initialMode)
+    }
+    let cancelled = false
+    void loadAiConfig().then((config) => {
+      if (cancelled) return
+      setShowCitations(Boolean(config.showCitations))
+    })
+    return () => {
+      cancelled = true
+    }
+    // mode is intentionally not a dependency: switching tabs must not abort the other mode's request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialMode])
 
   useEffect(() => {
+    const seqSlots = seqRef.current
+    const abortSlots = abortRef.current
     return () => {
-      seqRef.current += 1
-      abortRef.current?.abort()
-      abortRef.current = null
+      for (const modeKey of ['explain', 'mistake'] as const) {
+        seqSlots[modeKey] += 1
+        abortSlots[modeKey]?.abort()
+        abortSlots[modeKey] = null
+      }
     }
   }, [])
 
@@ -159,26 +188,26 @@ export function AiAssistantModal({
     const el = bodyRef.current
     if (!el) return
     const hasFollowUps = (threads[mode]?.length ?? 0) > 0
-    const isFollowUpActive = (loadingMode === mode && loadingStage === 'follow-up') || pendingFollowUp?.mode === mode
-    if (hasFollowUps || isFollowUpActive) {
+    const isFollowUpActive =
+      loadingStages[mode] === 'follow-up' || Boolean(pendingFollowUps[mode]) || errors[mode]?.stage === 'follow-up'
+    if (hasFollowUps || isFollowUpActive || followUpAttemptedRef.current[mode]) {
       el.scrollTop = el.scrollHeight
     } else if (initialResults[mode]) {
       el.scrollTop = 0
     }
-  }, [open, mode, initialResults, threads, errors, loadingMode, loadingStage, pendingFollowUp])
+  }, [open, mode, initialResults, threads, errors, loadingStages, pendingFollowUps])
 
   async function runInitialRequest(targetMode: AiAssistantMode) {
-    const seq = ++seqRef.current
-    abortRef.current?.abort()
+    const seq = (seqRef.current[targetMode] = seqRef.current[targetMode] + 1)
+    abortRef.current[targetMode]?.abort()
     const controller = new AbortController()
-    abortRef.current = controller
-    setLoadingMode(targetMode)
-    setLoadingStage('initial')
-    setPendingFollowUp(null)
+    abortRef.current[targetMode] = controller
+    setLoadingStages((prev) => ({ ...prev, [targetMode]: 'initial' }))
+    clearPendingFollowUp(targetMode)
     setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
     try {
       const config = await loadAiConfig()
-      if (seq !== seqRef.current) return
+      if (seq !== seqRef.current[targetMode]) return
       if (!isAiConfigReady(config)) {
         setErrors((prev) => ({
           ...prev,
@@ -193,7 +222,7 @@ export function AiAssistantModal({
       setShowCitations(Boolean(config.showCitations))
       setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
       const prompt = await buildPrompt(targetMode)
-      if (seq !== seqRef.current || controller.signal.aborted) return
+      if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
       const res = await requestAiChat(
         config,
         [
@@ -206,8 +235,9 @@ export function AiAssistantModal({
           signal: controller.signal,
         },
       )
-      if (seq !== seqRef.current) return
+      if (seq !== seqRef.current[targetMode]) return
       initialPromptRef.current[targetMode] = prompt
+      followUpAttemptedRef.current[targetMode] = false
       setInitialResults((prev) => ({ ...prev, [targetMode]: res.text }))
       setInitialMeta((prev) => ({
         ...prev,
@@ -220,7 +250,7 @@ export function AiAssistantModal({
       }))
       setThreads((prev) => ({ ...prev, [targetMode]: [] }))
     } catch (err) {
-      if (seq !== seqRef.current) return
+      if (seq !== seqRef.current[targetMode]) return
       if (err instanceof AiRequestError && err.code === 'aborted') return
       setErrors((prev) => ({
         ...prev,
@@ -231,9 +261,9 @@ export function AiAssistantModal({
         },
       }))
     } finally {
-      if (seq === seqRef.current) {
-        setLoadingMode(null)
-        setLoadingStage(null)
+      if (seq === seqRef.current[targetMode]) {
+        if (abortRef.current[targetMode] === controller) abortRef.current[targetMode] = null
+        setLoadingStages((prev) => ({ ...prev, [targetMode]: null }))
       }
     }
   }
@@ -244,19 +274,19 @@ export function AiAssistantModal({
     if (!question || !initialAnswer) return
 
     const history = threads[targetMode] ?? []
-    const seq = ++seqRef.current
-    abortRef.current?.abort()
+    const seq = (seqRef.current[targetMode] = seqRef.current[targetMode] + 1)
+    abortRef.current[targetMode]?.abort()
     const controller = new AbortController()
-    abortRef.current = controller
-    setLoadingMode(targetMode)
-    setLoadingStage('follow-up')
-    setPendingFollowUp({ mode: targetMode, text: question })
+    abortRef.current[targetMode] = controller
+    followUpAttemptedRef.current[targetMode] = true
+    setLoadingStages((prev) => ({ ...prev, [targetMode]: 'follow-up' }))
+    setPendingFollowUps((prev) => ({ ...prev, [targetMode]: question }))
     setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
     try {
       const config = await loadAiConfig()
-      if (seq !== seqRef.current) return
+      if (seq !== seqRef.current[targetMode]) return
       if (!isAiConfigReady(config)) {
-        setPendingFollowUp(null)
+        clearPendingFollowUp(targetMode)
         setErrors((prev) => ({
           ...prev,
           [targetMode]: {
@@ -272,7 +302,7 @@ export function AiAssistantModal({
       let initialPrompt = initialPromptRef.current[targetMode]
       if (!initialPrompt) {
         initialPrompt = await buildPrompt(targetMode)
-        if (seq !== seqRef.current || controller.signal.aborted) return
+        if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
         initialPromptRef.current[targetMode] = initialPrompt
       }
       const res = await requestAiChat(
@@ -291,7 +321,7 @@ export function AiAssistantModal({
           signal: controller.signal,
         },
       )
-      if (seq !== seqRef.current) return
+      if (seq !== seqRef.current[targetMode]) return
       const pair: ChatTurn[] = [
         { id: ++messageIdRef.current, role: 'user', content: question },
         {
@@ -309,11 +339,11 @@ export function AiAssistantModal({
         const current = clipAiText((prev[targetMode] ?? '').trim(), MAX_FOLLOW_UP_CHARS)
         return current === question ? { ...prev, [targetMode]: '' } : prev
       })
-      setPendingFollowUp(null)
+      clearPendingFollowUp(targetMode)
     } catch (err) {
-      if (seq !== seqRef.current) return
+      if (seq !== seqRef.current[targetMode]) return
       if (err instanceof AiRequestError && err.code === 'aborted') return
-      setPendingFollowUp(null)
+      clearPendingFollowUp(targetMode)
       setErrors((prev) => ({
         ...prev,
         [targetMode]: {
@@ -323,9 +353,9 @@ export function AiAssistantModal({
         },
       }))
     } finally {
-      if (seq === seqRef.current) {
-        setLoadingMode(null)
-        setLoadingStage(null)
+      if (seq === seqRef.current[targetMode]) {
+        if (abortRef.current[targetMode] === controller) abortRef.current[targetMode] = null
+        setLoadingStages((prev) => ({ ...prev, [targetMode]: null }))
       }
     }
   }
@@ -336,23 +366,24 @@ export function AiAssistantModal({
   useEffect(() => {
     if (!open || !openModeReadyRef.current) return
     if (autoRequestModeRef.current !== mode) return
-    if (initialResults[mode] !== undefined || errors[mode] || loadingMode === mode) {
+    if (initialResults[mode] !== undefined || errors[mode] || loadingStages[mode]) {
       autoRequestModeRef.current = null
       return
     }
     autoRequestModeRef.current = null
     void runInitialRequestRef.current(mode)
-  }, [open, mode, initialResults, errors, loadingMode])
+  }, [open, mode, initialResults, errors, loadingStages])
 
   const initialResult = initialResults[mode]
   const currentMeta = initialMeta[mode]
   const chatTurns = threads[mode] ?? []
   const error = errors[mode]
-  const loading = loadingMode === mode
-  const initialLoading = loading && loadingStage === 'initial'
-  const followUpLoading = loading && loadingStage === 'follow-up'
+  const loadingStage = loadingStages[mode]
+  const loading = loadingStage !== null
+  const initialLoading = loadingStage === 'initial'
+  const followUpLoading = loadingStage === 'follow-up'
   const followUpDraft = followUpDrafts[mode] ?? ''
-  const pendingForMode = pendingFollowUp?.mode === mode ? pendingFollowUp.text : null
+  const pendingForMode = pendingFollowUps[mode] ?? null
   const latestAssistantTurn = chatTurns.filter((turn) => turn.role === 'assistant').at(-1)
   const latestReply = latestAssistantTurn?.content ?? initialResult
   const latestCitations = latestAssistantTurn ? latestAssistantTurn.citations : currentMeta?.citations
@@ -373,31 +404,37 @@ export function AiAssistantModal({
 
   function handleRegenerate() {
     const targetMode = mode
+    seqRef.current[targetMode] += 1
+    const previousController = abortRef.current[targetMode]
+    abortRef.current[targetMode] = null
+    previousController?.abort()
     delete initialPromptRef.current[targetMode]
-    setInitialResults((prev) => {
-      const next = { ...prev }
-      delete next[targetMode]
-      return next
-    })
-    setInitialMeta((prev) => {
-      const next = { ...prev }
-      delete next[targetMode]
-      return next
-    })
-    setThreads((prev) => ({ ...prev, [targetMode]: [] }))
-    setPendingFollowUp(null)
+    followUpAttemptedRef.current[targetMode] = false
+    const nextInitialResults = { ...initialResults }
+    delete nextInitialResults[targetMode]
+    const nextInitialMeta = { ...initialMeta }
+    delete nextInitialMeta[targetMode]
+    const nextThreads = { ...threads }
+    delete nextThreads[targetMode]
+    setInitialResults(nextInitialResults)
+    setInitialMeta(nextInitialMeta)
+    setThreads(nextThreads)
+    clearPendingFollowUp(targetMode)
     setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
     setFollowUpDrafts((prev) => ({ ...prev, [targetMode]: '' }))
+    if (sessionKey && onSessionChange) {
+      onSessionChange(sessionKey, {
+        initialResults: nextInitialResults,
+        initialMeta: nextInitialMeta,
+        threads: nextThreads,
+        modelLabel,
+      })
+    }
     void runInitialRequest(targetMode)
   }
 
   function handleStop() {
-    seqRef.current += 1
-    abortRef.current?.abort()
-    abortRef.current = null
-    setLoadingMode(null)
-    setLoadingStage(null)
-    setPendingFollowUp(null)
+    stopMode(mode)
   }
 
   function handlePrimaryAction(trigger: HTMLButtonElement) {
@@ -462,7 +499,7 @@ export function AiAssistantModal({
                 <p id="ai-assistant-desc" className="summaryIntro">
                   {questionLabel}
                   {
-                    '。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准。发送内容包括题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注与历史作答统计，会通过 HTTPS 直连发送至 DeepSeek，回复后可继续追问。'
+                    '。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准。发送内容包括题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注、历史作答统计、图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射（显示序号与原卷字母对照），以及关联的共享案例背景全文（最多 5000 字）；以上内容会通过 HTTPS 直连发送至 DeepSeek，回复后可继续追问。'
                   }
                   {showCitations
                     ? ' DeepSeek 会在需要时按需联网检索，参考来源列在回复下方。'
@@ -473,24 +510,26 @@ export function AiAssistantModal({
                   <button
                     type="button"
                     aria-pressed={mode === 'explain'}
+                    aria-busy={loadingStages.explain !== null}
                     className={`pillTab${mode === 'explain' ? ' active' : ''}`}
                     onClick={() => {
                       autoRequestModeRef.current = null
                       setMode('explain')
                     }}
                   >
-                    本题讲解
+                    {loadingStages.explain ? '本题讲解 · 进行中' : '本题讲解'}
                   </button>
                   <button
                     type="button"
                     aria-pressed={mode === 'mistake'}
+                    aria-busy={loadingStages.mistake !== null}
                     className={`pillTab${mode === 'mistake' ? ' active' : ''}`}
                     onClick={() => {
                       autoRequestModeRef.current = null
                       setMode('mistake')
                     }}
                   >
-                    错因归纳
+                    {loadingStages.mistake ? '错因归纳 · 进行中' : '错因归纳'}
                   </button>
                 </div>
               </header>
@@ -575,8 +614,13 @@ export function AiAssistantModal({
                 </button>
               )}
               {loading ? (
-                <button type="button" className="btn soft" onClick={handleStop}>
-                  停止生成
+                <button
+                  type="button"
+                  className="btn soft"
+                  title="取消后不会保留未完成的回复内容，服务端可能已产生用量"
+                  onClick={handleStop}
+                >
+                  取消请求
                 </button>
               ) : (
                 <button type="button" className="btn primary" onClick={(e) => handlePrimaryAction(e.currentTarget)}>

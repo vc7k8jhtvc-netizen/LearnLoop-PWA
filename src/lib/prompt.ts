@@ -188,7 +188,7 @@ const AI_QUESTION_FIELD_LIMITS = {
 } as const
 
 const AI_USER_FIELD_LIMITS = {
-  answer: 20_000,
+  answer: 40_000,
   note: 8_000,
   reviewNote: 8_000,
   mistakeNote: 2_000,
@@ -401,13 +401,11 @@ export function formatSingleQuestionBlock(
   const lines: string[] = []
   if (question.type === 'short_answer') {
     const statusText =
-      entry.gradingStatus === 'pending'
-        ? '待自评'
-        : entry.gradingStatus === 'ai_assisted'
-          ? `AI 辅助评分（${earnedScore}/${maxScore}分）`
-          : entry.gradingStatus === 'self'
-            ? `已自评（${earnedScore}/${maxScore}分）`
-            : `${earnedScore}/${maxScore}分`
+      entry.gradingStatus === 'ai_assisted'
+        ? `AI 辅助评分（${earnedScore}/${maxScore}分）`
+        : entry.gradingStatus === 'self'
+          ? `已自评（${earnedScore}/${maxScore}分）`
+          : '待自评'
     const trimmedAns = entry.textAnswer?.trim() ?? ''
     lines.push(
       `### 第 ${index + 1} 题｜${question.sourceLabel}（${typeLabel} · ${maxScore}分 · questionId: ${question.id}）`,
@@ -631,7 +629,7 @@ export function buildReviewPrompt(options: {
 
   if (prompt.length > AI_GRADING_PROMPT_BUDGET_CHARS) {
     throw new Error(
-      `本次批改内容过长（提示词 ${prompt.length} 字，已超出 ${AI_GRADING_PROMPT_BUDGET_CHARS} 字安全预算），请精简作答或笔记后重试。`,
+      `本次批改内容过长（提示词 ${prompt.length} 字，已超出 ${AI_GRADING_PROMPT_BUDGET_CHARS} 字安全预算）。已交卷作答不可修改；请分批批改或手动自评，或将单题复制给外部 AI 批改后粘贴回执。`,
     )
   }
 
@@ -647,7 +645,7 @@ export function buildReviewPrompt(options: {
       // of silently letting the model grade only a prefix.
       if (fittedAnswer !== origAnswer) {
         throw new Error(
-          `第 ${original.index + 1} 题的作答因批改提示词总长度超限被截断（原 ${origAnswer.trim().length} 字，保留 ${fittedAnswer.trim().length} 字），为避免批改不完整或误判，请精简该题作答或笔记后再试。`,
+          `第 ${original.index + 1} 题的作答因批改提示词总长度超限被截断（原 ${origAnswer.trim().length} 字，保留 ${fittedAnswer.trim().length} 字），无法完整送评。已交卷作答不可修改；请分批批改或手动自评，或将单题复制给外部 AI 批改后粘贴回执。`,
         )
       }
     }

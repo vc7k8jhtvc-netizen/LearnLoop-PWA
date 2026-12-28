@@ -124,13 +124,17 @@ export function formatDisplayedCorrectAnswer(
   acceptedAnswerSets: readonly (readonly string[])[] | undefined,
   displayed: readonly DisplayedOption[],
 ): string {
-  const nonEmptyAccepted =
-    acceptedAnswerSets && acceptedAnswerSets.length > 0
-      ? acceptedAnswerSets.filter((set) => set.some((id) => typeof id === 'string' && id.trim().length > 0))
-      : []
-  const sets = nonEmptyAccepted.length > 0 ? nonEmptyAccepted : [correctOptionIds]
-  return sets
-    .map((set) => formatDisplayedAnswerIds(set, displayed))
-    .filter((text) => text.length > 0)
-    .join(' 或 ')
+  const labels: string[] = []
+  const seen = new Set<string>()
+  const addSet = (raw: readonly string[]) => {
+    const text = formatDisplayedAnswerIds(raw, displayed)
+    if (!text || seen.has(text)) return
+    seen.add(text)
+    labels.push(text)
+  }
+  addSet(correctOptionIds)
+  if (acceptedAnswerSets) {
+    for (const set of acceptedAnswerSets) addSet(set)
+  }
+  return labels.join(' 或 ')
 }

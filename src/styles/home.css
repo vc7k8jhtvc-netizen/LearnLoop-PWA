@@ -1,3 +1,181 @@
 /* Home view modular entry — preserves exact cascade order without @layer */
 @import './home-hero.css';
 @import './home-kp.css';
+
+/* Mobile 440px baseline: keep Kp first chapter/row above bottom bar & compact multi-select bar */
+@media (max-width: 767px) {
+  .homeTab-kp.pageWrap {
+    padding-top: 8px;
+  }
+
+  .homeTab-kp .homePageHeader {
+    margin-bottom: 6px;
+  }
+
+  .homeTab-kp .subjectSegment {
+    gap: 3px;
+    padding: 4px;
+  }
+
+  .homeTab-kp .subjectSegBtn {
+    min-height: var(--control-h);
+    gap: 1px;
+    padding: 4px 6px;
+  }
+
+  .homeTab-kp .examCountdown {
+    gap: 8px;
+    margin-bottom: 6px;
+    padding: 6px 10px;
+  }
+
+  .homeTab-kp .examCountdownIcon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .homeTab-kp .examCountdownDate {
+    display: none;
+  }
+
+  .homeTab-kp .learningHeroCard {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .homeTab-kp .heroFocus {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .homeTab-kp .heroFocusEyebrow {
+    margin-bottom: 2px;
+  }
+
+  .homeTab-kp .heroFocusHeadline {
+    font-size: 1.25rem;
+  }
+
+  .homeTab-kp .heroFocusSub:not(.heroDraftMeta),
+  .homeTab-kp .heroAdaptiveHint {
+    display: none;
+  }
+
+  .homeTab-kp .heroDraftBox {
+    margin-top: 6px;
+    padding: 6px 8px;
+  }
+
+  .homeTab-kp .heroPracticeActions {
+    gap: 6px;
+  }
+
+  .homeTab-kp .heroFocus .btn {
+    padding: 0 12px;
+  }
+
+  .homeTab-kp .heroOverview:not(.mobileOpen) {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .homeTab-kp .heroOverview:not(.mobileOpen) .heroOverviewToggle,
+  .homeTab-kp .heroOverview:not(.mobileOpen) .heroPrefsTrigger {
+    flex: 1 1 0;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-width: 0;
+    min-height: var(--control-h);
+    padding: 6px 10px;
+  }
+
+  .homeTab-kp .heroOverview:not(.mobileOpen) .heroPrefsTrigger {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  .homeTab-kp .heroOverview:not(.mobileOpen) .heroOverviewToggleSummary,
+  .homeTab-kp .heroOverview:not(.mobileOpen) .heroPrefsSummary {
+    display: none;
+  }
+
+  .homeTab-kp .scopeSegmentBar {
+    margin-bottom: 8px;
+  }
+
+  .homeTab-kp .kpToolbar {
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+  }
+
+  .homeTab-kp .kpMultiHint {
+    display: none;
+  }
+
+  .homeTab-kp .kpChapterToolbar {
+    margin-bottom: 4px;
+  }
+
+  .homeTab-kp .kpPartHeading {
+    padding: 4px 12px;
+  }
+
+  .homeTab-kp .kpChapterToggle {
+    gap: 8px;
+    min-height: 48px;
+    padding: 6px 12px;
+  }
+
+  .homeTab-kp .kpChapterHeading {
+    gap: 1px;
+  }
+
+  .homeTab-kp .kpChapterTrack {
+    display: none;
+  }
+
+  .homeTab-kp .pendingReviewBanner {
+    margin: 8px 0;
+    padding: 8px 12px;
+  }
+
+  .stickySelectionBar {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-lg);
+  }
+
+  .stickySelectionInfo {
+    flex: 1 1 100%;
+    min-width: 0;
+    font-size: var(--fs-sm);
+    line-height: 1.35;
+  }
+
+  .stickySelectionActions {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    padding-bottom: 1px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .stickySelectionActions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stickySelectionActions .btn {
+    flex: 0 0 auto;
+    min-height: var(--control-h);
+    padding: 0 12px;
+    white-space: nowrap;
+  }
+}

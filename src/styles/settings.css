@@ -105,10 +105,6 @@
   .settingsNavArrow {
     display: none;
   }
-
-  .settingsSections > section {
-    scroll-margin-top: calc(64px + var(--safe-top));
-  }
 }
 
 @media (min-width: 1120px) {
@@ -354,29 +350,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-}
-
-.textInput {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 13px;
-  border: 1.5px solid var(--input-border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-soft);
-  color: var(--ink);
-  font-size: var(--fs-md);
-  transition:
-    border-color 0.16s,
-    background 0.16s,
-    box-shadow 0.16s;
-}
-
-.textInput:focus {
-  border-color: var(--brand);
-  background: var(--surface);
-  outline: 2px solid transparent;
-  outline-offset: 1px;
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .passphraseStrength {

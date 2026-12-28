@@ -11,27 +11,32 @@
 | 应用版本 | `v1.29.4`（[package.json](../package.json)） |
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
-| 题库与讲义 | 注册类真题 1,751 题（0 隔离、135 张 WebP 配图）+ 2026 精讲讲义 348 讲（消防 269 讲 / 890 表 / 732 例题；注安其他安全 79 讲 / 21 表 / 91 例题）：消防实务 600 题（`6bb14abb2b97` / 讲义 `bffd56618f6a`）、消防综合 600 题（`eb4f4bba4138` / 讲义 `e9a596c16b30`）、消防案例 247 题（`e7be52eec52a` / 讲义 `6068edc56e2e`）、注安其他安全 304 题（`982a119686e2` / 讲义 `7ea1f374c29d`，100 讲义考点；2022 年 10/11 月分卷） |
-| 自动化测试 | Vitest 66 文件 / 689 用例（全局覆盖率门禁 80/65/80/85）；Playwright + axe-core 35 条 E2E（CI 双端跑 Chromium + WebKit 共 70 项） |
+| 题库与讲义 | 注册类真题 1,751 题（0 隔离、135 张 WebP 配图）+ 2026 精讲讲义 348 讲（消防 269 讲 / 890 表 / 755 例题；注安其他安全 79 讲 / 21 表 / 91 例题）：消防实务 600 题（`acb3438d2fa9` / 讲义 `6e5960e7c48e`）、消防综合 600 题（`6a5a29941dba` / 讲义 `c4aa8b051312`）、消防案例 247 题（`07d342a5193e` / 讲义 `7e276400451b`）、注安其他安全 304 题（`eacb75633a27` / 讲义 `4cfbaed99797`，100 讲义考点；2022 年 10/11 月分卷） |
+| 自动化测试 | Vitest 67 文件 / 771 用例（覆盖率统计 `src/**/*.{ts,tsx}`，全局门禁 73/64/64/76）；Playwright + axe-core 48 条 E2E（CI 双端跑 Chromium + WebKit 共 96 项，WebKit 1 项真实 SW 冲突用例仅 Chromium） |
 
 ---
 
 ## 关键架构决策（长期红线）
 
 1. **纯静态离线优先与 BYOK AI**：无独立后端，AI 助手仅支持 DeepSeek（默认 `deepseek-flash`、思考深度 `high`、参考来源默认展示），讲解/追问声明服务端 `deepseek_web_search` 由模型按需联网检索，搜索结果不落盘；主观题仅批改已填写作答的题，直连与外部 AI 回执均强制绑定 `runId`/`answerDigest`，`finish_reason=length` 判失败。
-2. **数据校验与按需加载**：题库与讲义强制 LF/无 BOM，由 `manifest.json` 联合校验 12 位 SHA-256、分卷 `paperKey`、配图白名单/具体替代文本与 `linkedQuestionId`↔`lectureRef` 双向关联；首屏仅加载当前科题库，其余科目与讲义懒加载。
+2. **数据校验与按需加载**：题库与讲义强制 LF/无 BOM，由 `manifest.json` 联合校验 12 位 SHA-256、分卷 `paperKey`、配图白名单/具体替代文本、`linkedQuestionId`↔`lectureRef` 双向关联、随堂例题完整性与答案一致、notice 与答案键一致；首屏仅加载当前科题库，隐藏科目不参与后台预取/预热，其余讲义懒加载。
 3. **端到端加密同步与凭证隔离**：云同步使用客户端 PBKDF2（600,000 次）+ AES-256-GCM（v2 自动 Gzip+AAD）并默认拒绝远端明文；同步凭证与 AI API Key 仅存 IndexedDB 专用键、不入导出与云端，普通改口令前验证远端、云清除保留墓碑后更新且显式备份恢复使用新标识，完整安全边界见 [SECURITY.md](./SECURITY.md)。
 4. **本地持久化与崩溃恢复**：IndexedDB 与同代次 `localStorage` 退出镜像合并读取，设置/凭证经串行写队列与单事务落盘；`ErrorBoundary` 必须先成功导出快照并二次确认才允许清空恢复。
 5. **样式体系与响应式断点**：Liquid Glass 浮层 + 高遮罩实体阅读卡，三态主题达 WCAG 2.2 AA；零 `@layer` 兼容 Safari 15.4+，主断点 `960px`（`<768px` 底栏、`44px` 触控热区），视图 CSS 按需懒加载，确认框统一 `ActionDialog`。
-6. **确定性 CRDT 合并**：`merge.ts` 对草稿、主观评分、复盘批注与 `settledRuns` 墓碑执行可交换、可结合、幂等的 LWW 合并；带 `restoredRunIds` 的恢复快照对同名卷内容具权威性。
-7. **三桶版本化 SW 与自愈**：构建期注入 64 位 SHA-256 摘要表，SW 执行 fail-closed 与 MIME 校验；跨版本数据戳失配返回 `409` 由客户端单次 reload 自愈，升级保留最近两版旧桶。
-8. **判分、计时与自适应**：本地覆盖单选/多选/案例不定项（少选 0.5 封顶 1.5）/主观三态自评；计时器基于单调时钟切后台自动暂停；自适应按知识点 1/3/7/14/30 天跨天变式验证（隔离题与待评题不计入）。
+6. **确定性 CRDT 合并**：`merge.ts` 对草稿、主观评分、复盘批注与 `settledRuns` 墓碑执行可交换、可结合、幂等的 LWW 合并；普通备份导入保留原始时间戳参与 CRDT，恢复标记仅在对抗墓碑/清除时产生，合并入口双向保护墓碑冲突。
+7. **三桶版本化 SW 与自愈**：构建期注入 64 位 SHA-256 摘要表，SW 执行 fail-closed 与 MIME 校验；跨版本数据戳失配返回 `409` 后客户端去 stamp 重取一次并校对 manifest SHA，不符时提示刷新页面；升级与旧媒体清理遵循网络门控并在在线时回退网络。
+8. **判分、计时与自适应**：本地覆盖单选/多选/案例不定项（少选 0.5 封顶 1.5）/主观三态自评；计时器基于单调时钟切后台自动暂停；切换练习模式或修改主观题作答会清空旧自评状态，自适应按知识点 1/3/7/14/30 天跨天变式验证并同轮按最不利结果聚合（隔离题与待评题不计入）。
 9. **纯 Hash 路由与首页顺序**：使用纯 Hash 路由保护 `./data/*` 相对路径与子路径部署；首页学习方式固定为「跟随讲义 / 历年真题 / 错题笔记 / 全库检索」（默认跟随讲义）。
-10. **自动发布与 CI 门禁**：`bump-version.mjs` 按 Conventional Commits 自动同步版本与本日志基线；`deploy.yml` 执行安全审计、静态/题库/版本校验、限并发/超时可控的覆盖率、构建预算及零重试 Chromium+WebKit+axe 双端 E2E 后部署 Pages，移动基线使用真触摸/DPR3 上下文，Actions 固定 40 位 SHA。
+10. **自动发布与 CI 门禁**：`bump-version.mjs` 按 Conventional Commits 自动同步版本与本日志基线，升版前执行 lint/单测/构建校验；`deploy.yml` 以 `npm ci --ignore-scripts` 安装并执行安全审计、静态/题库/版本校验、限并发覆盖率（统计全部 `src/**/*.{ts,tsx}`）、构建预算及零重试 Chromium+WebKit+axe 双端 E2E 后部署 Pages，移动基线使用真触摸/DPR3 上下文，Actions 固定 40 位 SHA。
 
 ---
 
 ## 迭代记录
+
+### 2026-12-28 13:45（UTC+8） · 全量深度审计修复（数据/同步/业务/AI/UI/CSS/门禁）
+
+- 修复审计确认问题：9 道题库答案/题干硬伤与 12 道争议题口径统一，重建讲义例题关联并补齐完整性校验（例题 823→846），同步 manifest 与 README；修复备份恢复/墓碑对称合并、模式切换评分残留、跳过题与错题口径、笔记覆盖、AI 回执绑定与渲染溢出、AI 弹窗软键盘与双请求槽、跨路由滚动/历史与设置返回恢复等。
+- 补齐移动端真触摸/DPR3 基线、AI 主流程与真实 SW 409 冲突 E2E，覆盖率统计扩至全部 `src/**/*.{ts,tsx}`，CI 改用 `npm ci --ignore-scripts` 并在升版前执行校验，开发模式 CSP 放行 Vite 样式/HMR，同步 SECURITY/DEV_LOG 文档。
 
 ### 2026-12-28 10:25（UTC+8） · AI 助手简化为 DeepSeek 原生联网搜索、公式渲染与用户视角审计修复
 
@@ -76,8 +81,3 @@
 
 - 加固 CRDT 合并/归档边界、FIFO 写队列、Gzip 解压上限、口令轮换锁与 AI 批改摘要冻结；补齐 Markdown/URL 消毒、SW 409 自愈与升级预热。
 - 全站弹层统一 Portal + 栈式 `inert` 管理并加固无障碍回退；同步加固 CI/校验脚本与题库笔误，通过全套门禁。
-
-### 2026-12-20 13:37（UTC+8） · 更新 GB 40248-2026 题库复核提示
-
-- 依据 GB 40248-2026（2027-04-01 实施）修订三科复核提示并统一 2027 备考口径，题量与答案不变。
-- 同步更新 `manifest.json` 日期与三科 SHA-256，校验与构建通过。

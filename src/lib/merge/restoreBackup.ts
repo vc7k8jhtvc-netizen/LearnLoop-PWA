@@ -29,9 +29,11 @@ export interface RestoreProgressReport {
 }
 
 /**
- * Explicit user backup restore. Unlike cloud CRDT merge, this intentionally revives
- * tombstoned records while assigning fresh run IDs so the old deletion tombstones
- * cannot immediately suppress the recovered history again.
+ * Explicit user backup restore. Tombstoned local runs are revived under fresh
+ * run IDs (or carried restoration markers) so local deletion tombstones cannot
+ * immediately suppress the recovered history again. Ordinary imports keep their
+ * original timestamps and markers so they participate in CRDT merge normally
+ * instead of masquerading as fresh edits from the importing device.
  */
 export function restoreProgressFromBackup(
   current: SyncableProgress,
@@ -73,16 +75,17 @@ export function restoreProgressFromBackup(
     if (!source) continue
     const contentKey = settledRunImmutableKey({ ...source, id: '' })
     const existing = settledContent.get(contentKey)
-    // Carry proof of an earlier archive restore only for a retained, matching identity.
     const revival = getOwn(imported.restoredRunIds, runId)
+    const validRevival = typeof revival === 'number' && Number.isFinite(revival) && revival > 0 ? revival : 0
+    const localDeletedAt = getOwn(current.deletedRunIds, runId) ?? 0
     const revivesLocalDeletion =
-      revival &&
-      revival > (getOwn(current.deletedRunIds, runId) ?? 0) &&
+      validRevival > 0 &&
+      validRevival > localDeletedAt &&
       !getOwn(current.activeRuns, runId) &&
       !getOwn(current.settledRuns, runId) &&
       !getOwn(settledRuns, runId)
-    if (revival && (existing?.id === runId || (!existing && revivesLocalDeletion))) {
-      restoredRunIds[runId] = revival
+    if (validRevival > 0 && (existing?.id === runId || (!existing && revivesLocalDeletion))) {
+      restoredRunIds[runId] = Math.max(getOwn(restoredRunIds, runId) ?? 0, validRevival)
     }
     if (existing) {
       const merged = mergeSettledRun(existing, { ...source, id: existing.id })
@@ -93,7 +96,7 @@ export function restoreProgressFromBackup(
         settledContent.set(contentKey, merged)
         const effectiveRestoreAt = Math.max(
           getOwn(current.restoredRunIds, existing.id) ?? 0,
-          existing.id === runId ? (revival ?? 0) : 0,
+          existing.id === runId ? validRevival : 0,
         )
         if (effectiveRestoreAt > 0) restoredRunIds[existing.id] = effectiveRestoreAt
         restoredSettledCount += 1
@@ -107,14 +110,11 @@ export function restoreProgressFromBackup(
     } else {
       occupiedRunIds.add(runId)
       importedSettledCount += 1
-      // Explicit restore is a lifecycle event. Carry an imported archive restoration
-      // timestamp when present; otherwise stamp the restore time so an older cloud
-      // tombstone cannot delete the recovered run on first sync.
-      const importedRevival = getOwn(imported.restoredRunIds, runId) ?? 0
-      restoredRunIds[runId] = Math.max(
-        getOwn(restoredRunIds, runId) ?? 0,
-        importedRevival > 0 ? importedRevival : effectiveNow,
-      )
+      // Ordinary imports stay marker-free. Only an explicit restoration marker
+      // already present in the source archive is carried forward.
+      if (validRevival > 0) {
+        restoredRunIds[runId] = Math.max(getOwn(restoredRunIds, runId) ?? 0, validRevival)
+      }
     }
     settledRuns[cloned.id] = cloned
     settledContent.set(contentKey, cloned)
@@ -136,13 +136,14 @@ export function restoreProgressFromBackup(
     }
     activeContent.add(contentKey)
     const cloned = cloneActiveRun(source)
+    // Do not manufacture a fresh restore timestamp for the importing device.
+    // Conflicting local IDs are moved to a fresh identity instead.
     delete cloned.backupRestoreAt
-    if (occupiedRunIds.has(runId) || getAbandonedActiveAt(current.appliedCloudClears, runId) > 0) {
+    const abandonedAt = getAbandonedActiveAt(current.appliedCloudClears, runId)
+    if (occupiedRunIds.has(runId) || abandonedAt > 0) {
       cloned.id = newRestoredId(runId)
       restoredActiveCount += 1
     } else {
-      // A fresh device may not yet know about abandonment on a different device.
-      cloned.backupRestoreAt = effectiveNow
       occupiedRunIds.add(runId)
       importedActiveCount += 1
     }
@@ -170,7 +171,12 @@ export function restoreProgressFromBackup(
       restoredNoteCount += 1
       questionNotes[key] = {
         ...source,
-        updatedAt: Math.max(source.updatedAt, existing?.updatedAt ?? 0, effectiveNow),
+        // Only beat an empty local note tombstone; otherwise keep the backup's
+        // original timestamp so remote edits after import still win.
+        updatedAt:
+          existing && !existing.text.trim() && existing.updatedAt >= source.updatedAt
+            ? Math.max(source.updatedAt, existing.updatedAt + 1, effectiveNow)
+            : source.updatedAt,
       }
     } else {
       skippedNoteCount += 1
@@ -197,7 +203,10 @@ export function restoreProgressFromBackup(
     starredQuestions[key] = {
       ...source,
       starred: true,
-      updatedAt: Math.max(source.updatedAt, existing?.updatedAt ?? 0, effectiveNow),
+      updatedAt:
+        existing && existing.updatedAt >= source.updatedAt
+          ? Math.max(source.updatedAt, existing.updatedAt + 1, effectiveNow)
+          : source.updatedAt,
     }
   }
 
@@ -218,15 +227,18 @@ export function restoreProgressFromBackup(
     starredTables[key] = {
       ...source,
       starred: true,
-      updatedAt: Math.max(source.updatedAt, existing?.updatedAt ?? 0, effectiveNow),
+      updatedAt:
+        existing && existing.updatedAt >= source.updatedAt
+          ? Math.max(source.updatedAt, existing.updatedAt + 1, effectiveNow)
+          : source.updatedAt,
     }
   }
 
   const revivedImport: SyncableProgress = {
     ...imported,
-    restoredRunIds,
+    ...(Object.keys(restoredRunIds).length > 0 ? { restoredRunIds } : { restoredRunIds: undefined }),
     appliedCloudClears: undefined,
-    updatedAt: effectiveNow,
+    updatedAt: Math.max(current.updatedAt || 0, imported.updatedAt || 0),
     settledRuns,
     activeRuns,
     deletedRunIds: {},
@@ -243,7 +255,7 @@ export function restoreProgressFromBackup(
     skippedActiveCount++
   }
   return {
-    progress: { ...merged, updatedAt: Math.max(merged.updatedAt, effectiveNow) },
+    progress: merged,
     importedSettledCount,
     restoredSettledCount,
     skippedSettledCount,

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useHomeRunActions } from '../hooks/progress/useHomeRunActions'
 import { useProgressActions } from '../hooks/useProgressActions'
 import { computeAnswerDigest } from '../lib/aiGradeBinding'
 import { parseAiGradePayload } from '../lib/aiGradeImport'
 import { createEmptyProgress, mergeProgress, stableJson } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
-import type { LocalSettings, SubjectPack, SyncableProgress } from '../types'
+import type { ActiveRun, LocalSettings, SubjectPack, SyncableProgress } from '../types'
 import { type MiniDomHandle, installMiniDom, renderHook } from './helpers/miniDom'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
@@ -516,6 +517,279 @@ describe('Progress action hooks with MiniDOM', () => {
     expect(reviewed.aiComment).toBeUndefined()
     expect(reviewed.reviewNote).toBe('手动复盘结论')
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('已忽略 1 道非待评题'), 'success')
+    unmount()
+  })
+
+  it('merges in-progress AI comments into canonical notes and clears stale AI comments on manual or empty AI updates', () => {
+    const pack = makeSampleSubjectPack()
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      questionNotes: {
+        '3': { canonicalId: 3, text: '旧笔记\n其他标签页更新', updatedAt: 200 },
+      },
+      activeRuns: {
+        'run-note-merge': {
+          id: 'run-note-merge',
+          subjectCode: pack.subject.code,
+          title: '主观评语测试',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [3],
+          currentIndex: 0,
+          drafts: {
+            3: {
+              selected: [],
+              excluded: [],
+              note: '旧笔记',
+              noteUpdatedAt: 100,
+              textAnswer: '我的作答',
+              textAnswerUpdatedAt: 100,
+              gradingStatus: 'self',
+              rubricScores: { r1: 1, r2: 0 },
+              aiComment: '旧AI评语',
+              updatedAt: 120,
+            },
+          },
+          createdAt: 10,
+          updatedAt: 120,
+        },
+      },
+    }
+    const progressRef = { current: progress }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const notify = vi.fn()
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result, unmount } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify,
+      },
+      dom,
+    )
+    const parsed = (comment?: string) => ({
+      questionId: 3,
+      sourceLabel: '2025年·第3题',
+      maxScore: 4,
+      rubricScores: comment ? { r1: 1 as const, r2: 1 as const } : { r1: 0 as const, r2: 0 as const },
+      computedScore: comment ? 4 : 0,
+      ...(comment ? { comment } : {}),
+      warnings: [],
+    })
+
+    result.current.handleApplyAiGrades('run-note-merge', [parsed('新评语')], false, {
+      appendCommentToNote: true,
+    })
+    const afterAi = progressRef.current.activeRuns['run-note-merge'].drafts[3]
+    expect(afterAi.note).toContain('旧笔记')
+    expect(afterAi.note).toContain('其他标签页更新')
+    expect(afterAi.note).toContain('[AI评语] 新评语')
+    expect(progressRef.current.questionNotes['3']?.text).toBe(afterAi.note)
+    expect(afterAi.aiComment).toBe('新评语')
+
+    // Manual grading (no aiComment passed) must not keep the stale AI comment.
+    result.current.handleUpdateSubjectiveGrade('run-note-merge', 3, {
+      rubricScores: { r1: 0, r2: 0 },
+      manualScoreOverride: 0,
+      gradingStatus: 'self',
+    })
+    const afterManual = progressRef.current.activeRuns['run-note-merge'].drafts[3]
+    expect(afterManual.gradingStatus).toBe('self')
+    expect(afterManual.aiComment).toBeUndefined()
+
+    // A fresh AI backfill without a comment must also clear the previous AI comment.
+    result.current.handleApplyAiGrades('run-note-merge', [parsed('再次评语')], false)
+    expect(progressRef.current.activeRuns['run-note-merge'].drafts[3].aiComment).toBe('再次评语')
+    result.current.handleApplyAiGrades('run-note-merge', [parsed()], false)
+    expect(progressRef.current.activeRuns['run-note-merge'].drafts[3].aiComment).toBeUndefined()
+    unmount()
+  })
+
+  it('clears stale AI comments on settled manual grading and comment-less AI re-backfill', () => {
+    const pack = makeSampleSubjectPack()
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      settledRuns: {
+        'settled-ai': {
+          id: 'settled-ai',
+          subjectCode: pack.subject.code,
+          title: '已交卷主观',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [3],
+          items: [
+            {
+              questionId: 3,
+              canonicalId: 3,
+              questionType: 'short_answer',
+              selected: [],
+              correctOptionIds: [],
+              textAnswer: '作答',
+              gradingStatus: 'self',
+              rubricScores: { r1: 1, r2: 1 },
+              manualScoreOverride: 4,
+              selfGradedAt: 100,
+              aiComment: '旧评语',
+              outcome: 'correct',
+              earnedScore: 4,
+              maxScore: 4,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 4,
+          maxScore: 4,
+          correctCount: 1,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 0,
+          startedAt: 1,
+          settledAt: 2,
+          updatedAt: 3,
+        },
+      },
+    }
+    const progressRef = { current: progress }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result, unmount } = renderHook(
+      (props) => useProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+    const parsed = (comment?: string) => ({
+      questionId: 3,
+      sourceLabel: '2025年·第3题',
+      maxScore: 4,
+      rubricScores: comment ? { r1: 1 as const, r2: 0.5 as const } : { r1: 1 as const, r2: 0 as const },
+      computedScore: comment ? 3 : 2,
+      ...(comment ? { comment } : {}),
+      warnings: [],
+    })
+
+    result.current.handleUpdateSubjectiveGrade(
+      'settled-ai',
+      3,
+      { rubricScores: { r1: 0, r2: 0 }, manualScoreOverride: 0, gradingStatus: 'self' },
+      true,
+    )
+    expect(progressRef.current.settledRuns['settled-ai'].items[0].aiComment).toBeUndefined()
+    expect(progressRef.current.settledRuns['settled-ai'].items[0].earnedScore).toBe(0)
+
+    result.current.handleApplyAiGrades('settled-ai', [parsed('新评语')], true)
+    expect(progressRef.current.settledRuns['settled-ai'].items[0].aiComment).toBe('新评语')
+    result.current.handleApplyAiGrades('settled-ai', [parsed()], true)
+    expect(progressRef.current.settledRuns['settled-ai'].items[0].aiComment).toBeUndefined()
+    unmount()
+  })
+
+  it('resumes unfinished runs only when shuffle and timer configuration match', () => {
+    const pack = makeSampleSubjectPack()
+    const qIds = [1, 2]
+    const makeRun = (id: string, overrides: Partial<ActiveRun> = {}): ActiveRun => ({
+      id,
+      subjectCode: pack.subject.code,
+      title: '续接专项',
+      subtitle: '共 2 题',
+      scopeKind: 'kp',
+      mode: 'exam',
+      questionIds: qIds,
+      currentIndex: 0,
+      drafts: {},
+      createdAt: 1,
+      updatedAt: 100,
+      ...overrides,
+    })
+    const candidates = {
+      plain: makeRun('plain', { updatedAt: 100 }),
+      shuffledQ: makeRun('shuffled-q', { questionIds: [2, 1], shuffleQuestions: true, updatedAt: 900 }),
+      shuffledOpt: makeRun('shuffled-opt', { shuffleOptions: true, updatedAt: 800 }),
+      timed: makeRun('timed', { timerLimitSec: 600, updatedAt: 700 }),
+    }
+    const progressRef: { current: SyncableProgress } = {
+      current: { ...createEmptyProgress(), activeRuns: candidates },
+    }
+    const settingsRef = {
+      current: {
+        ...DEFAULT_LOCAL_SETTINGS,
+        defaultMode: 'exam' as const,
+        shuffleQuestions: false,
+        shuffleOptions: false,
+      } as LocalSettings,
+    }
+    const onNavigateToPractice = vi.fn()
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result, unmount } = renderHook(
+      () =>
+        useHomeRunActions({
+          currentSubjectCode: pack.subject.code,
+          packsRef: { current: { [pack.subject.code]: pack } },
+          progressRef,
+          settingsRef,
+          commitProgress,
+          setCurrentSubjectCode: vi.fn(),
+          onNavigateToPractice,
+          notify: vi.fn(),
+        }),
+      {},
+      dom,
+    )
+    const start = (opts: { timerLimitSec?: number } = {}) =>
+      result.current.handleStartRun({
+        title: '续接专项',
+        subtitle: '共 2 题',
+        scopeKind: 'kp',
+        questionIds: qIds,
+        ...opts,
+      })
+
+    start()
+    expect(onNavigateToPractice).toHaveBeenLastCalledWith('plain', false)
+
+    settingsRef.current = { ...settingsRef.current, shuffleQuestions: true }
+    start()
+    expect(onNavigateToPractice).toHaveBeenLastCalledWith('shuffled-q', false)
+
+    settingsRef.current = { ...settingsRef.current, shuffleQuestions: false, shuffleOptions: true }
+    start()
+    expect(onNavigateToPractice).toHaveBeenLastCalledWith('shuffled-opt', false)
+
+    settingsRef.current = { ...settingsRef.current, shuffleOptions: false }
+    start({ timerLimitSec: 600 })
+    expect(onNavigateToPractice).toHaveBeenLastCalledWith('timed', false)
+
+    // Mismatched shuffle/timer combination must create a new run rather than cross-resume.
+    settingsRef.current = { ...settingsRef.current, shuffleOptions: true }
+    start({ timerLimitSec: 600 })
+    const lastNavigatedId = onNavigateToPractice.mock.calls.at(-1)?.[0]
+    expect(Object.keys(candidates)).not.toContain(lastNavigatedId)
     unmount()
   })
 

@@ -181,4 +181,186 @@ describe('CloudSyncRuntime', () => {
     expect(syncWithGitHubFn).toHaveBeenCalledTimes(1)
     runtime.dispose()
   })
+
+  it('keeps a pending resync queued during rotation when the real persist callback triggers onSyncConfigChanged', async () => {
+    let progress = createEmptyProgress()
+    let credentials: SyncCredentials = {
+      githubToken: 'github_pat_test',
+      syncPassphrase: 'Password#2026',
+    }
+    const syncWithGitHubFn = vi.fn(async (local: SyncableProgress) => ({
+      progress: local,
+      pulled: false,
+      pushed: true,
+      syncedAt: 1000,
+      summary: 'ok',
+    }))
+    const notify = vi.fn()
+    const env = await encryptProgress(progress, credentials.syncPassphrase, 10_000)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          return new Response(JSON.stringify({ content: { sha: 'b'.repeat(40) } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(
+          JSON.stringify({
+            type: 'file',
+            sha: 'a'.repeat(40),
+            encoding: 'base64',
+            content: btoa(JSON.stringify(env)),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }),
+    )
+    const runtime = new CloudSyncRuntime({
+      controllerDeps: {
+        getProgress: () => progress,
+        setProgress: (next) => {
+          progress = next
+        },
+        getSettings: () => ({ ...DEFAULT_LOCAL_SETTINGS, autoSyncOnSubmit: false }),
+        getCredentials: () => credentials,
+        persistLastSyncedAt: () => true,
+        reconcileActiveRouteAfterMerge: () => {},
+        notify,
+        isOfflineFn: () => false,
+        isHiddenFn: () => false,
+        loadPendingCloudClearFn: async () => null,
+        savePendingCloudClearFn: async () => {},
+        clearPendingCloudClearFn: async () => {},
+        saveProgressFn: async () => undefined,
+        syncWithGitHubFn,
+      },
+    })
+    runtime.start()
+    let releasePersist!: () => void
+    let persistStarted = false
+    const persistCredentials = vi.fn(
+      (next: SyncCredentials) =>
+        new Promise<boolean>((resolve) => {
+          credentials = next
+          persistStarted = true
+          // Mirrors useSettingsSyncConfig.updateSyncCreds notifying the controller.
+          runtime.onSyncConfigChanged(true)
+          releasePersist = () => resolve(true)
+        }),
+    )
+
+    const rotatePromise = runtime.rotatePassphrase('RotatedPass#2026', persistCredentials)
+    await vi.waitFor(() => expect(persistStarted).toBe(true))
+    // A sync requested while rotation is in flight must survive our own persist config event.
+    const queued = runtime.runSync(true)
+    releasePersist()
+    const result = await rotatePromise
+    expect(result.credentialsSaved).toBe(true)
+    await queued
+    expect(syncWithGitHubFn).toHaveBeenCalledTimes(1)
+    expect(credentials.syncPassphrase).toBe('RotatedPass#2026')
+    expect(notify).not.toHaveBeenCalledWith(expect.stringContaining('失败'), 'error')
+    runtime.dispose()
+  })
+
+  it('re-reads the latest token before writing rotated credentials and aborts when the target changes', async () => {
+    let progress = createEmptyProgress()
+    let credentials: SyncCredentials = {
+      githubToken: 'github_pat_old',
+      syncPassphrase: 'Password#2026',
+    }
+    let settings: LocalSettings = { ...DEFAULT_LOCAL_SETTINGS, autoSyncOnSubmit: false }
+    const notify = vi.fn()
+    const env = await encryptProgress(progress, credentials.syncPassphrase, 10_000)
+    let remoteContent = btoa(JSON.stringify(env))
+    let getStarted = false
+    const getGates: Array<() => void> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          const body = JSON.parse(String(init?.body)) as { content?: string }
+          if (body.content) remoteContent = body.content
+          return new Response(JSON.stringify({ content: { sha: 'b'.repeat(40) } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        getStarted = true
+        await new Promise<void>((resolve) => {
+          getGates.push(resolve)
+        })
+        return new Response(
+          JSON.stringify({
+            type: 'file',
+            sha: 'a'.repeat(40),
+            encoding: 'base64',
+            content: remoteContent,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }),
+    )
+    const runtime = new CloudSyncRuntime({
+      controllerDeps: {
+        getProgress: () => progress,
+        setProgress: (next) => {
+          progress = next
+        },
+        getSettings: () => settings,
+        getCredentials: () => credentials,
+        persistLastSyncedAt: () => true,
+        reconcileActiveRouteAfterMerge: () => {},
+        notify,
+        isOfflineFn: () => false,
+        isHiddenFn: () => false,
+        loadPendingCloudClearFn: async () => null,
+        savePendingCloudClearFn: async () => {},
+        clearPendingCloudClearFn: async () => {},
+        saveProgressFn: async () => undefined,
+        syncWithGitHubFn: vi.fn(async (local: SyncableProgress) => ({
+          progress: local,
+          pulled: false,
+          pushed: false,
+          syncedAt: 1000,
+          summary: 'ok',
+        })),
+      },
+    })
+    runtime.start()
+
+    // Scenario 1: another tab switches the token while rotation is in flight.
+    const persistToken = vi.fn(async (next: SyncCredentials) => {
+      credentials = next
+      return true
+    })
+    const tokenRotate = runtime.rotatePassphrase('RotatedPass#2026', persistToken)
+    await vi.waitFor(() => expect(getStarted).toBe(true))
+    credentials = { ...credentials, githubToken: 'github_pat_new' }
+    getGates.shift()?.()
+    expect((await tokenRotate).credentialsSaved).toBe(true)
+    expect(persistToken).toHaveBeenCalledWith({
+      githubToken: 'github_pat_new',
+      syncPassphrase: 'RotatedPass#2026',
+    })
+
+    // Scenario 2: another tab changes the sync target before rotation finishes writing back.
+    const persistTarget = vi.fn(async (next: SyncCredentials) => {
+      credentials = next
+      return true
+    })
+    getStarted = false
+    const targetRotate = runtime.rotatePassphrase('NextRotated#2026', persistTarget)
+    await vi.waitFor(() => expect(getStarted).toBe(true))
+    settings = { ...settings, githubRepo: 'Other-Repo' }
+    getGates.shift()?.()
+    const targetResult = await targetRotate
+    expect(targetResult.credentialsSaved).toBe(false)
+    expect(persistTarget).not.toHaveBeenCalled()
+    expect(credentials.syncPassphrase).toBe('RotatedPass#2026')
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('同步目标'), 'error')
+    runtime.dispose()
+  })
 })

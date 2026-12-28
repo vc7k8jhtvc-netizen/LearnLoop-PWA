@@ -12,6 +12,11 @@ import type { ActiveRun, CaseMaterial, DraftItem, Question, SettledItem } from '
 
 export type GridFilter = 'all' | 'unanswered' | 'pending' | 'wrong' | 'flagged' | 'notes'
 
+/** Only genuinely wrong or under-selected answers count as "错题"; blank/pending items stay separate. */
+export function isWrongGridOutcome(outcome: string | undefined): boolean {
+  return outcome === 'wrong' || outcome === 'omission'
+}
+
 export function hasQuestionGridNote(
   settledItem: SettledItem | undefined,
   draft: DraftItem | undefined,
@@ -114,7 +119,7 @@ export function computeQuestionGridCounts({
     if (hasQuestionGridNote(settledItem, draft, noteDraft, q.id === currentQuestionId)) notes += 1
     if (settledItem?.flagged || draft?.flagged) flagged += 1
     const { outcome } = resolveGridItemState(q, settledItem, draft, activeRun)
-    if (outcome && outcome !== 'correct') wrong += 1
+    if (isWrongGridOutcome(outcome)) wrong += 1
   }
   return { all: questions.length, wrong, flagged, notes }
 }
@@ -139,7 +144,7 @@ export function computeExtendedGridCounts(args: {
     const state = resolveGridItemState(q, settledItem, draft, args.activeRun)
     if (!state.answered) unanswered += 1
     if (state.pending) pending += 1
-    if (state.outcome && state.outcome !== 'correct') wrong += 1
+    if (isWrongGridOutcome(state.outcome)) wrong += 1
   }
   return { all: args.questions.length, unanswered, pending, wrong, flagged, notes }
 }
@@ -166,7 +171,7 @@ export function computeFilteredQuestionIndices(args: {
     const state = resolveGridItemState(q, settledItem, draft, args.activeRun)
     if (args.gridFilter === 'unanswered' && !state.answered) result.push(idx)
     else if (args.gridFilter === 'pending' && state.pending) result.push(idx)
-    else if (args.gridFilter === 'wrong' && state.outcome && state.outcome !== 'correct') result.push(idx)
+    else if (args.gridFilter === 'wrong' && isWrongGridOutcome(state.outcome)) result.push(idx)
     else if (args.gridFilter === 'flagged' && isFlagged) result.push(idx)
     else if (args.gridFilter === 'notes' && hasNote) result.push(idx)
   }
@@ -220,7 +225,7 @@ export const QuestionGridPanel = memo(function QuestionGridPanel({
       if (gridFilter === 'unanswered' && answered) return null
       if (gridFilter === 'pending' && !pending) return null
       if (gridFilter === 'wrong') {
-        if (!outcome || outcome === 'correct') return null
+        if (!isWrongGridOutcome(outcome)) return null
       }
       if (gridFilter === 'flagged' && !isFlagged) return null
       if (gridFilter === 'notes' && !hasNote) return null

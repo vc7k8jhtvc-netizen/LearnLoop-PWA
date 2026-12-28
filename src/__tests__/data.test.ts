@@ -228,14 +228,14 @@ describe('question bank and manifest integrity', () => {
     ).toEqual([
       902667, 902675, 902677, 902684, 902697, 902709, 902729, 902731, 902738, 902742, 902751, 902754, 902765, 902787,
       902789, 902790, 902798, 902801, 902803, 902806, 902812, 902818, 902821, 902824, 902828, 902845, 902848, 902854,
-      902885, 902886, 902888, 902889, 902892, 902896, 902940, 902944, 902947, 902967, 902973, 902975, 902990, 902991,
-      903022, 903047, 903079, 903080, 903090, 903138, 903147, 903166, 903172, 903190, 903192, 903193, 903194, 903198,
-      903199, 903202, 903203, 903206, 903207, 903217, 903220, 903224, 903229, 903233, 903234, 903237, 903240, 903243,
-      903248, 903249, 903250, 903251, 903256, 903259, 903262, 903263, 903265, 903269, 903271, 903272, 903286, 903288,
-      903289, 903293, 903297, 903300, 903305, 903306, 903313, 903321, 903339, 903344, 903350, 903354, 903355, 903357,
-      903358, 903377, 903383, 903385, 903390, 903395, 903403, 903407, 903436, 903439, 903442, 903444, 903470, 903516,
-      903517, 903521, 903523, 903526, 903527, 903528, 903543, 903558, 903559, 903611, 903622, 903667, 903678, 903732,
-      903741, 903746, 903751, 903772, 903796, 903805, 903825, 903826, 903854, 903855, 903858,
+      902885, 902886, 902888, 902889, 902892, 902896, 902940, 902944, 902947, 902952, 902967, 902973, 902975, 902990,
+      902991, 903022, 903047, 903079, 903080, 903090, 903138, 903147, 903166, 903172, 903190, 903192, 903193, 903194,
+      903198, 903199, 903202, 903203, 903206, 903207, 903217, 903220, 903224, 903229, 903233, 903234, 903237, 903240,
+      903243, 903248, 903249, 903250, 903251, 903256, 903259, 903262, 903263, 903265, 903269, 903271, 903272, 903286,
+      903288, 903289, 903293, 903297, 903300, 903305, 903306, 903313, 903321, 903339, 903344, 903350, 903354, 903355,
+      903357, 903358, 903377, 903383, 903385, 903390, 903395, 903403, 903407, 903436, 903439, 903442, 903444, 903470,
+      903516, 903517, 903521, 903523, 903526, 903527, 903528, 903543, 903558, 903559, 903611, 903622, 903667, 903678,
+      903732, 903741, 903746, 903751, 903772, 903796, 903805, 903825, 903826, 903854, 903855, 903858,
     ])
     expect(technical.get(902773)?.notice).toBeUndefined()
     expect(technical.get(902939)?.notice).toBeUndefined()
@@ -253,6 +253,65 @@ describe('question bank and manifest integrity', () => {
       const expectedSummary = `《${sub.name}》（${sub.questionCount} 题，${sub.eligibleCount} 可出题 / ${isolatedCount} 题隔离，${sub.kpCount} 讲义考点）`
       expect(readmeText, `README.md missing synced summary for ${sub.code}`).toContain(expectedSummary)
     }
+  })
+
+  it('keeps README aggregate question bank, image, lecture, table and example counts synchronized', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const readmeText = fs.readFileSync(path.resolve(__dirname, '../../README.md'), 'utf-8')
+    const imagePaths = new Set<string>()
+    let questionTotal = 0
+    let lectureTotal = 0
+    let tableTotal = 0
+    let exampleTotal = 0
+
+    for (const subject of manifest.subjects) {
+      const packRel = subject.file.replace(/^data\//, '')
+      const pack = JSON.parse(fs.readFileSync(path.join(DATA_DIR, packRel), 'utf-8')) as {
+        questions: Array<{
+          imagePaths?: string[]
+          explanationImagePaths?: string[]
+          options: Array<{ imagePath?: string }>
+        }>
+        caseMaterials?: Array<{ imagePaths?: string[] }>
+      }
+      questionTotal += pack.questions.length
+      for (const question of pack.questions) {
+        for (const rel of question.imagePaths ?? []) imagePaths.add(rel)
+        for (const rel of question.explanationImagePaths ?? []) imagePaths.add(rel)
+        for (const option of question.options) {
+          if (option.imagePath) imagePaths.add(option.imagePath)
+        }
+      }
+      for (const material of pack.caseMaterials ?? []) {
+        for (const rel of material.imagePaths ?? []) imagePaths.add(rel)
+      }
+      if (subject.lectureFile) {
+        const lecturePack = JSON.parse(
+          fs.readFileSync(path.resolve(PUBLIC_DIR, subject.lectureFile.replace(/^\.\//, '')), 'utf-8'),
+        ) as { lectures: Array<{ sections: Array<{ blocks: Array<{ kind: string }> }> }> }
+        lectureTotal += lecturePack.lectures.length
+        for (const lecture of lecturePack.lectures) {
+          for (const section of lecture.sections) {
+            for (const block of section.blocks) {
+              if (block.kind === 'table') tableTotal += 1
+              if (block.kind === 'example') exampleTotal += 1
+            }
+          }
+        }
+      }
+    }
+
+    expect(questionTotal).toBe(1751)
+    expect(imagePaths.size).toBe(135)
+    expect(lectureTotal).toBe(348)
+    expect(tableTotal).toBe(911)
+    // 原有 823 道 + 本次将 23 处题干/选项/答案连续 text 块转换为 example 块
+    expect(exampleTotal).toBe(846)
+    expect(readmeText).toContain(`${questionTotal.toLocaleString('en-US')} 题`)
+    expect(readmeText).toContain(`${imagePaths.size} 张配图`)
+    expect(readmeText).toContain(`${lectureTotal} 讲`)
+    expect(readmeText).toContain(`${tableTotal} 张结构化表格`)
+    expect(readmeText).toContain(`${exampleTotal} 道随堂例题`)
   })
 
   it('verifies 2026 lecture packs SHA/LF/schema and pinpoint question lectureRef linkage', () => {

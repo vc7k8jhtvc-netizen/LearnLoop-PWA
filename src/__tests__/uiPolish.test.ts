@@ -134,7 +134,8 @@ describe('UI polish and CSS integrity guards', () => {
     const kpListBlock = homeCss.match(/\.kpList\s*\{[^}]*\}/)?.[0] ?? ''
     expect(kpListBlock).toContain('var(--surface)')
     expect(kpListBlock).toContain('var(--shadow-card)')
-    expect(kpListBlock).toContain('overflow: hidden')
+    // Keep the list unclipped so sticky chapter/part headings can pin to the viewport.
+    expect(kpListBlock).toContain('overflow: visible')
 
     expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.kpToolbar/)
     expect(responsiveCss).toMatch(/@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.kpList/)
@@ -755,5 +756,66 @@ describe('UI polish and CSS integrity guards', () => {
       const lineCount = fsSync.readFileSync(path.join(STYLES_DIR, file), 'utf8').split(/\r?\n/).length
       expect(lineCount, `${file} exceeds 950 lines (${lineCount})`).toBeLessThanOrEqual(950)
     }
+  })
+})
+
+describe('cross-route navigation and practice UX guards', () => {
+  it('resets scroll on view changes, uses safe history back on exit/return, and restores practice snapshots', () => {
+    const appTsx = read('src/App.tsx')
+    expect(appTsx).toContain('resetWindowScrollToTop()')
+    expect(appTsx).toContain('prevScrollViewRef')
+    expect(appTsx).toContain('.practiceBarTitle h1')
+    expect(appTsx).toContain('canGoBackTo(target)')
+    expect(appTsx).toContain('window.history.back()')
+    expect(appTsx).toContain('navigateRoute(target, { replace: true })')
+    expect(appTsx).not.toContain('navigateRoute(practiceReturnRouteRef.current, { replace: true })')
+    expect(appTsx).toContain('settingsReturnRouteRef.current = { route: routeRef.current, snapshot: snapshot ?? null }')
+    expect(appTsx).toContain('restoreSnapshot={practiceRestoreSnapshot}')
+    expect(appTsx).toContain('onConsumeRestoreSnapshot={handleConsumePracticeRestore}')
+    expect(appTsx).toContain('onReturnToPractice={')
+
+    const headerTsx = read('src/components/practice/PracticeHeaderBar.tsx')
+    expect(headerTsx).toContain('ref={titleRef} tabIndex={-1}')
+    expect(headerTsx).toContain('titleRef.current?.focus({ preventScroll: true })')
+
+    const practiceView = read('src/components/PracticeView.tsx')
+    expect(practiceView).toContain('restoreSnapshot')
+    expect(practiceView).toContain('shouldScrollSettledQuestionIntoView')
+    expect(practiceView).toContain('.resultPanel .resultVerdict')
+    expect(practiceView).toContain('hasAnsweredSubjective={hasAnsweredSubjective}')
+    expect(read('src/components/practice/PracticeWorkspace.tsx')).toContain(
+      'hasAnsweredSubjective={hasAnsweredSubjective}',
+    )
+    expect(practiceView).toContain("window.scrollTo({ top: windowTop, behavior: 'auto' })")
+
+    const resultPanel = read('src/components/practice/ResultExplanationPanel.tsx')
+    expect(resultPanel).toContain('role="status"')
+    expect(resultPanel).toContain('aria-live="polite"')
+    expect(resultPanel).toContain('aria-atomic="true"')
+
+    const rubricPanel = read('src/components/practice/SubjectiveRubricPanel.tsx')
+    expect(rubricPanel).not.toContain('{idx + 1}. {item.id}')
+    expect(rubricPanel).not.toContain('要点 ${item.id} 评分')
+
+    const summaryModal = read('src/components/practice/SubmitSummaryModal.tsx')
+    expect(summaryModal).toContain('客观题留空按跳过计分；主观题留空可在交卷后对照评分要点自评（计入待自评）')
+
+    const uiState = read('src/components/practice/usePracticeUiState.ts')
+    expect(uiState).toContain('initialSettledIdx')
+    expect(uiState).toContain('initialSettledOverviewCollapsed')
+
+    const homeView = read('src/components/HomeView.tsx')
+    expect(homeView).toContain('compactMobile={!isTabletOrDesktop}')
+    const heroCard = read('src/components/home/LearningHeroCard.tsx')
+    expect(heroCard).toContain('compactMobile')
+    expect(heroCard).toContain('!compactMobile')
+
+    const historyView = read('src/components/HistoryView.tsx')
+    expect(historyView).toContain("import { isSubjectEntryVisible } from '../lib/examFocus'")
+    expect(historyView).toContain('buildHistoryDiagnostics(runs, shownPacks')
+
+    const searchPanel = read('src/components/home/search/SearchControlsPanel.tsx')
+    expect(searchPanel).toContain('{!searchQuery.trim() && (')
+    expect(searchPanel).toContain('getLectureSearchExamples(subjectCode)')
   })
 })

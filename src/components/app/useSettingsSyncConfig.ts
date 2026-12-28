@@ -20,6 +20,19 @@ interface UseSettingsSyncConfigParams {
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
 }
 
+function sameSyncTarget(a: LocalSettings, b: LocalSettings): boolean {
+  return (
+    a.githubOwner.trim() === b.githubOwner.trim() &&
+    a.githubRepo.trim() === b.githubRepo.trim() &&
+    a.githubBranch.trim() === b.githubBranch.trim() &&
+    a.githubPath.trim() === b.githubPath.trim()
+  )
+}
+
+function sameSyncCredentials(a: SyncCredentials, b: SyncCredentials): boolean {
+  return a.githubToken.trim() === b.githubToken.trim() && a.syncPassphrase === b.syncPassphrase
+}
+
 function readInitialLocalSettings(): LocalSettings {
   try {
     const savedPref = typeof localStorage !== 'undefined' ? localStorage.getItem(THEME_LOCAL_KEY) : null
@@ -47,6 +60,7 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
   const settingsRef = useRef(settings)
   const syncCredsRef = useRef(syncCreds)
   const persistenceQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const storageRefreshQueueRef = useRef<Promise<void>>(Promise.resolve())
 
   const enqueuePersistence = useCallback(<T>(task: () => Promise<T>): Promise<T> => {
     const result = persistenceQueueRef.current.catch(() => undefined).then(task)
@@ -70,15 +84,25 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
   useEffect(() => {
     return subscribeStorageUpdates([SETTINGS_KEY, SYNC_CREDS_KEY, AI_CONFIG_KEY], () => {
       if (!hydratedRef.current) return
-      void (async () => {
-        try {
-          adoptSettings(await loadSettings())
-          adoptSyncCreds(await loadSyncCredentials())
-          onSyncConfigChangedRef.current(true)
-        } catch {
-          // Ignore cross-tab refresh failures; the next local save will retry storage reads.
-        }
-      })()
+      const refresh = storageRefreshQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          try {
+            const [nextSettings, nextCreds] = await Promise.all([loadSettings(), loadSyncCredentials()])
+            const prevSettings = settingsRef.current
+            const prevCreds = syncCredsRef.current
+            adoptSettings(nextSettings)
+            adoptSyncCreds(nextCreds)
+            if (!sameSyncTarget(prevSettings, nextSettings) || !sameSyncCredentials(prevCreds, nextCreds)) {
+              onSyncConfigChangedRef.current(true)
+            } else if (prevSettings.autoSyncOnSubmit !== nextSettings.autoSyncOnSubmit) {
+              onSyncConfigChangedRef.current(false)
+            }
+          } catch {
+            // Ignore cross-tab refresh failures; the next local save will retry storage reads.
+          }
+        })
+      storageRefreshQueueRef.current = refresh
     })
   }, [adoptSettings, adoptSyncCreds, hydratedRef, onSyncConfigChangedRef])
 

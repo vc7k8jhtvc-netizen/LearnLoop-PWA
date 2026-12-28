@@ -16,7 +16,9 @@ export interface TrendPoint {
 export interface TypeBreakdown {
   singleTotal: number
   singleCorrect: number
+  singleWrongOrSkipped?: number
   singlePct: number
+  singleWrongPct?: number
   multiTotal: number
   multiCorrect: number
   multiOmission: number

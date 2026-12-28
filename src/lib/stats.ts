@@ -401,7 +401,7 @@ export function buildKpSummaries(pack: SubjectPack, stats: Map<number, Canonical
 }
 
 export function formatDurationHuman(ms: number): string {
-  const totalSec = Math.max(0, Math.round(ms / 1000))
+  const totalSec = Math.max(0, Math.floor(ms / 1000))
   const hours = Math.floor(totalSec / 3600)
   const mins = Math.floor((totalSec % 3600) / 60)
   const secs = totalSec % 60

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRef } from 'preact/hooks'
 import type { SyncableProgress } from '../types'
 import { canonicalProgressFingerprint } from '../lib/merge/fingerprint'
-import { mergeProgress } from '../lib/merge/mergeCore'
+import { mergeProgressWithTombstoneProtection } from '../lib/merge/tombstoneProtection'
 import { createEmptyProgress } from '../lib/progressSanitize'
 import {
   acknowledgeProgressRevision,
@@ -53,7 +53,7 @@ export async function persistProgressSnapshot(
         return saved
       }
 
-      const merged = mergeProgress(getProgress(), result.data)
+      const merged = mergeProgressWithTombstoneProtection(getProgress(), result.data)
       adoptProgress(merged)
       if (canonicalProgressFingerprint(merged) === canonicalProgressFingerprint(result.data)) {
         if (result.idbSaved) acknowledge(result.revision)
@@ -173,7 +173,7 @@ export function useProgressPersistence({
             onReset()
             return
           }
-          const merged = mergeProgress(progressRef.current, external)
+          const merged = mergeProgressWithTombstoneProtection(progressRef.current, external)
           adoptMergedProgress(merged)
           if (canonicalProgressFingerprint(merged) !== canonicalProgressFingerprint(external)) {
             void persist(merged)

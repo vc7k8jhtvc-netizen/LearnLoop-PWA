@@ -64,7 +64,10 @@ export function AiAssistantConversation({
       {initialLoading && (
         <div className="aiAssistantLoading" role="status">
           <span className="aiAssistantSpinner" aria-hidden="true" />
-          <span>AI 正在分析本题，必要时会自动联网检索；通常需要几十秒到一两分钟，可随时点击「停止生成」…</span>
+          <span>
+            AI
+            正在分析本题，必要时会自动联网检索；通常需要几十秒到一两分钟，可随时点击「取消请求」。取消后不会保留未完成内容，服务端可能已产生用量。
+          </span>
         </div>
       )}
 
@@ -152,7 +155,10 @@ export function AiAssistantConversation({
           <div className="aiAssistantUserMessage aiAssistantPendingMessage">{pendingFollowUpText}</div>
           <div className="aiAssistantLoading" role="status">
             <span className="aiAssistantSpinner" aria-hidden="true" />
-            <span>AI 正在思考你的追问，必要时会自动联网检索…</span>
+            <span>
+              AI
+              正在思考你的追问，必要时会自动联网检索；可点击「取消请求」中止（不保留未完成内容，服务端可能已产生用量）。
+            </span>
           </div>
         </>
       )}

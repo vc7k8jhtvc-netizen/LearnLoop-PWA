@@ -221,6 +221,27 @@ function isSubjectiveOutcomeConsistent(
   }
 }
 
+/**
+ * Deterministic rubric-score/earned-score checks that do not require a pack snapshot.
+ * Full-rubric recomputation needs the rubric item weights, which are not stored in
+ * settled runs; these bounds hold for every valid rubric whose item scores sum to maxScore.
+ */
+function isRubricScoreBundleConsistent(
+  rubricScores: Readonly<Record<string, RubricHitState>>,
+  earnedScore: number,
+  maxScore: number,
+): boolean {
+  const states = Object.values(rubricScores)
+  if (states.length === 0) return true
+  if (states.every((state) => state === 0)) return Math.abs(earnedScore) <= SCORE_EPSILON
+  const hasFullHit = states.some((state) => state === 1)
+  if (hasFullHit && earnedScore <= SCORE_EPSILON) return false
+  if (states.every((state) => state === 1)) {
+    return Math.abs(earnedScore - maxScore) <= SCORE_EPSILON
+  }
+  return earnedScore <= maxScore - 0.5 + SCORE_EPSILON
+}
+
 function validateMistakeAnnotation(raw: unknown): MistakeAnnotation | undefined {
   if (!isPlainObject(raw)) return undefined
   if (!Array.isArray(raw.reasons) || !raw.reasons.every(isMistakeReason)) return undefined
@@ -315,6 +336,12 @@ function validateSettledItem(raw: unknown): SettledItem | null {
       if (gradingStatus === 'pending') return null
       if (Math.abs(raw.earnedScore - manualScoreOverride) > SCORE_EPSILON) return null
       if (raw.outcome !== subjectiveOutcomeFromScore(raw.earnedScore, raw.maxScore)) return null
+    } else if (
+      gradingStatus !== 'pending' &&
+      rubricScores &&
+      !isRubricScoreBundleConsistent(rubricScores, raw.earnedScore, raw.maxScore)
+    ) {
+      return null
     }
     let selfGradedAt: number | undefined
     if (raw.selfGradedAt !== undefined) {

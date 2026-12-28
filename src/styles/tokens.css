@@ -51,8 +51,8 @@
   --radius-2xl: 28px;
   --radius-hero: 32px;
 
-  --z-pane-backdrop: 20;
-  --z-pane-overlay: 25;
+  --z-pane-backdrop: 45;
+  --z-pane-overlay: 46;
   --z-sticky: 40;
   --z-drawer: 60;
   --z-modal: 80;
@@ -97,6 +97,7 @@
   --surface-card-border: rgba(255, 255, 255, 0.62);
   --line: rgba(29, 48, 78, 0.12);
   --line-strong: rgba(29, 48, 78, 0.22);
+  --chart-neutral: #667085;
   --input-border: #7c8aa0;
   --shadow-xs: 0 1px 2px rgba(34, 55, 88, 0.06);
   --shadow-card: 0 10px 30px -22px rgba(24, 43, 73, 0.26), 0 2px 7px -5px rgba(24, 43, 73, 0.14);
@@ -132,6 +133,7 @@
   --ai-bg: rgba(117, 91, 232, 0.1);
   --ai-border: rgba(117, 91, 232, 0.26);
   --ai-ink: #4e36bd;
+  --ai-solid: #4e36bd;
 
   --ok: #0f6b36;
   --correct: var(--ok);
@@ -152,7 +154,8 @@
   --highlight-bg: rgba(217, 130, 0, 0.16);
   --highlight-ink: #6a4400;
   --media-canvas: #ffffff;
-  --note-dot: #d67b00;
+  --note-dot: #b86600;
+  --marker-ring: #ffffff;
 
   --toast-success-bg: #162c22;
   --toast-success-ink: #effff4;
@@ -212,6 +215,7 @@
   --surface-card-border: var(--glass-border-dark);
   --line: rgba(224, 234, 250, 0.12);
   --line-strong: rgba(224, 234, 250, 0.22);
+  --chart-neutral: #94a3b8;
   --input-border: #78859a;
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.26);
   --shadow-card: 0 14px 36px -24px rgba(0, 0, 0, 0.78), 0 2px 8px -5px rgba(0, 0, 0, 0.5);
@@ -247,6 +251,7 @@
   --ai-bg: rgba(154, 128, 255, 0.14);
   --ai-border: rgba(168, 146, 255, 0.28);
   --ai-ink: #c6b9ff;
+  --ai-solid: #4a35b8;
 
   --ok: #70dc93;
   --correct: var(--ok);
@@ -268,6 +273,7 @@
   --highlight-ink: #ffe69a;
   --media-canvas: #e6ebf2;
   --note-dot: #ffc454;
+  --marker-ring: #000000;
 
   --toast-success-bg: #dff9e7;
   --toast-success-ink: #12301d;

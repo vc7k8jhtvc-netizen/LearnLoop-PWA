@@ -147,7 +147,7 @@ export function SubjectiveAnswerCard({
 
       {!isSettled && !isStudyMode && (
         <p className="subjectiveExamHint">
-          模考模式下主观题交卷后进入「待自评」状态，可逐条对照评分要点或粘贴 AI 评分 JSON 补齐总分。
+          模考模式下主观题留空或未自评，交卷后均计入「待自评」，可逐条对照评分要点或粘贴 AI 评分 JSON 补齐总分。
         </p>
       )}
     </section>

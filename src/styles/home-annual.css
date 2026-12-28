@@ -213,8 +213,8 @@
   }
 
   .btn.paperSubBtn.subjective:hover {
-    border-color: var(--ai-ink);
-    background: var(--ai-ink);
+    border-color: var(--ai-solid);
+    background: var(--ai-solid);
     color: var(--solid-ink);
   }
 }
@@ -257,5 +257,15 @@
     border-color: var(--line-strong);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+}
+
+@media print {
+  .paperListCard,
+  .paperCard {
+    background: var(--print-bg);
+    color: var(--print-ink);
+    border-color: var(--print-line);
+    box-shadow: none;
   }
 }

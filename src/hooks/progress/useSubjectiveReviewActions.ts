@@ -55,6 +55,15 @@ function mergeReviewNoteIntoCanonicalNote(opts: {
   return `${existing}\n[复盘补记] ${nextReview}`
 }
 
+function mergeActiveNoteForAiComment(existingCanonicalText: string | undefined, draftNote: string): string {
+  const canonical = (existingCanonicalText ?? '').trim()
+  const draft = draftNote.trim()
+  if (!canonical) return draft
+  if (!draft || canonical.includes(draft)) return canonical
+  if (draft.includes(canonical)) return draft
+  return `${canonical}\n${draft}`
+}
+
 /**
  * Post-answer review and subjective grading handlers: self-grading rubrics,
  * AI grade backfill, settled review notes, and structured mistake annotations.
@@ -85,10 +94,10 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             gradingStatus: update.gradingStatus,
           })
           const gradedAt = Math.max(now, (targetItem.selfGradedAt ?? 0) + 1)
+          const nextAiComment = update.aiComment?.trim() || undefined
           const nextItems = existing.items.map((it) => {
             if (it.questionId !== questionId) return it
-            const { manualScoreOverride: _oldOv, aiComment: oldAiComment, rubricScores: _oldRubric, ...restItem } = it
-            const nextAiComment = update.aiComment !== undefined ? update.aiComment.trim() || undefined : oldAiComment
+            const { manualScoreOverride: _oldOv, aiComment: _oldAiComment, rubricScores: _oldRubric, ...restItem } = it
             return {
               ...restItem,
               questionType: 'short_answer' as const,
@@ -146,11 +155,11 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const gradedAt = Math.max(now, (oldDraft.selfGradedAt ?? 0) + 1, oldDraft.updatedAt + 1)
         const {
           manualScoreOverride: _oldOv,
-          aiComment: oldAiComment,
+          aiComment: _oldAiComment,
           rubricScores: _oldRubric,
           ...restDraft
         } = oldDraft
-        const nextAiComment = update.aiComment !== undefined ? update.aiComment.trim() || undefined : oldAiComment
+        const nextAiComment = update.aiComment?.trim() || undefined
         const nextDraft: DraftItem = {
           ...restDraft,
           revealed: true,
@@ -249,7 +258,12 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               latestTs = Math.max(latestTs, gradedAt)
               appliedCount += 1
 
-              const { manualScoreOverride: _oldOv, rubricScores: _oldRubric, ...restItem } = it
+              const {
+                manualScoreOverride: _oldOv,
+                aiComment: _oldAiComment,
+                rubricScores: _oldRubric,
+                ...restItem
+              } = it
               let nextReviewNote = it.reviewNote
               let nextReviewNoteUpdatedAt = it.reviewNoteUpdatedAt
               if (appendComment && parsed.comment) {
@@ -358,21 +372,31 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             let nextNoteUpdatedAt = oldDraft.noteUpdatedAt
             if (appendComment && parsed.comment) {
               const tag = `[AI评语] ${parsed.comment}`
-              const base = oldDraft.note.trim()
+              const cid = question?.canonicalId ?? qid
+              const existingCanonical = getOwnRecord(nextNotes, String(cid))
+              const base = mergeActiveNoteForAiComment(existingCanonical?.text, oldDraft.note)
               if (!base.includes(tag)) {
                 nextNote = base ? `${base}\n${tag}` : tag
-                const cid = question?.canonicalId ?? qid
                 nextNoteUpdatedAt = Math.max(
                   gradedAt,
-                  (oldDraft.noteUpdatedAt ?? 0) + 1,
-                  (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
+                  (oldDraft.noteUpdatedAt ?? oldDraft.updatedAt ?? 0) + 1,
+                  (existingCanonical?.updatedAt ?? 0) + 1,
                 )
                 latestTs = Math.max(latestTs, nextNoteUpdatedAt)
                 nextNotes[String(cid)] = { canonicalId: cid, text: nextNote, updatedAt: nextNoteUpdatedAt }
+              } else if (base !== oldDraft.note) {
+                nextNote = base
+                nextNoteUpdatedAt = Math.max(gradedAt, oldDraft.noteUpdatedAt ?? 0, existingCanonical?.updatedAt ?? 0)
+                latestTs = Math.max(latestTs, nextNoteUpdatedAt)
               }
             }
 
-            const { manualScoreOverride: _oldOv, rubricScores: _oldRubric, ...restDraft } = oldDraft
+            const {
+              manualScoreOverride: _oldOv,
+              aiComment: _oldAiComment,
+              rubricScores: _oldRubric,
+              ...restDraft
+            } = oldDraft
             nextDrafts[qid] = {
               ...restDraft,
               note: nextNote,

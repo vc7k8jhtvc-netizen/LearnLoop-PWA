@@ -12,7 +12,8 @@ import {
   syncWithGitHub,
   testGitHubConnection,
 } from '../lib/githubSync'
-import { clearProgressRecords, createEmptyProgress, mergeProgress } from '../lib/merge'
+import { clearProgressRecords, canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
+import { gunzipWithLimit } from '../lib/gunzip'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { SyncCredentials, SyncableProgress } from '../types'
 
@@ -1352,5 +1353,134 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
     expect(synced.progress.restoredRunIds?.forged_run).toBeUndefined()
     expect(synced.progress.questionNotes['1']?.text).toBe('旧明文笔记')
     expect(seenPutBody.length).toBeGreaterThan(0)
+  })
+
+  it('converges to the same newer run when merging a local tombstone against remote newer work in either direction', async () => {
+    const settled: SyncableProgress['settledRuns'][string] = {
+      id: 'shared_run',
+      subjectCode: 'fire_technical',
+      title: '2025年真题',
+      subtitle: '1 题',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [1],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 500,
+    }
+    const draft: SyncableProgress['activeRuns'][string] = {
+      id: 'shared_draft',
+      subjectCode: 'fire_technical',
+      title: '进行中',
+      subtitle: '',
+      scopeKind: 'annual',
+      mode: 'study',
+      questionIds: [1],
+      currentIndex: 0,
+      drafts: { 1: { selected: ['A'], excluded: [], note: '较新草稿', noteUpdatedAt: 500, updatedAt: 500 } },
+      createdAt: 100,
+      updatedAt: 500,
+    }
+    const tombstoneSide: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 300,
+      deletedRunIds: { shared_run: 300, shared_draft: 300 },
+    }
+    const newerSide: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      settledRuns: { shared_run: settled },
+      activeRuns: { shared_draft: draft },
+    }
+
+    const runAgainstRemote = async (local: SyncableProgress, remote: SyncableProgress) => {
+      let remoteContent = encodeUtf8Base64(
+        JSON.stringify(await encryptProgress(remote, TEST_CREDS.syncPassphrase, 10_000)),
+      )
+      const remoteSha = fakeSha(51)
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: string | URL, init?: RequestInit) => {
+          if ((init?.method ?? 'GET') === 'PUT') {
+            const body = JSON.parse(String(init?.body)) as { content?: string }
+            if (body.content) remoteContent = body.content
+            return jsonResponse({ content: { sha: fakeSha(52) } }, 200)
+          }
+          return jsonResponse({ type: 'file', sha: remoteSha, encoding: 'base64', content: remoteContent })
+        }),
+      )
+      return syncWithGitHub(local, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, { bypassCache: true })
+    }
+
+    const localTombstone = await runAgainstRemote(tombstoneSide, newerSide)
+    const localNewer = await runAgainstRemote(newerSide, tombstoneSide)
+    const normalize = (progress: SyncableProgress): SyncableProgress => ({ ...progress, updatedAt: 0 })
+    expect(canonicalProgressFingerprint(normalize(localTombstone.progress))).toBe(
+      canonicalProgressFingerprint(normalize(localNewer.progress)),
+    )
+    expect(localTombstone.progress.settledRuns.shared_run).toEqual(settled)
+    expect(localNewer.progress.settledRuns.shared_run).toEqual(settled)
+    expect(Object.values(localTombstone.progress.activeRuns)).toHaveLength(1)
+    expect(Object.values(localTombstone.progress.activeRuns)[0]?.id).not.toBe('shared_draft')
+    expect(Object.values(localNewer.progress.activeRuns)[0]?.drafts[1]?.note).toBe('较新草稿')
+  })
+
+  it('rejects incomplete dynamic Huffman code tables while accepting valid single-code tables', () => {
+    const gzipHeader = [0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]
+    const malformedDeflate = () => {
+      const bytes: number[] = []
+      let cur = 0
+      let count = 0
+      const bit = (value: number) => {
+        cur |= (value & 1) << count
+        count += 1
+        if (count === 8) {
+          bytes.push(cur)
+          cur = 0
+          count = 0
+        }
+      }
+      const bits = (value: number, n: number) => {
+        for (let i = 0; i < n; i++) bit((value >> i) & 1)
+      }
+      bits(1, 1) // BFINAL
+      bits(2, 2) // BTYPE=dynamic
+      bits(0, 5) // HLIT=257 codes
+      bits(0, 5) // HDIST=1 code
+      bits(12, 4) // HCLEN=16 code-length entries
+      const clOrder = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2]
+      for (let i = 0; i < 16; i++) {
+        // Only code-length symbols 0 and 2 are used, each with length 1.
+        bits(clOrder[i] === 0 || clOrder[i] === 2 ? 1 : 0, 3)
+      }
+      // Literal/length lengths: only symbols 0 and 256 have length 2 -> incomplete tree.
+      bits(1, 1)
+      for (let i = 1; i < 256; i++) bits(0, 1)
+      bits(1, 1)
+      bits(0, 1)
+      if (count > 0) bytes.push(cur)
+      return bytes
+    }
+    const malformed = new Uint8Array([...gzipHeader, ...malformedDeflate(), ...new Array(8).fill(0)])
+    expect(() => gunzipWithLimit(malformed, 1024)).toThrow(/损坏/)
   })
 })

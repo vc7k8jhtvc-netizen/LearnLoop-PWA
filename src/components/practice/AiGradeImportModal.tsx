@@ -1,6 +1,7 @@
 import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { useVisualViewportFit } from '../../hooks/useVisualViewportFit'
 import { computeAnswerDigest, type AiGradeBinding } from '../../lib/aiGradeBinding'
 import {
   buildAiGradingSchemaSnippet,
@@ -66,6 +67,7 @@ export function AiGradeImportModal({
   const [aiError, setAiError] = useState<{ message: string; code?: AiRequestErrorCode } | null>(null)
   const [aiModelLabel, setAiModelLabel] = useState('')
   const dialogRef = useRef<HTMLDivElement | null>(null)
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const aiAbortRef = useRef<AbortController | null>(null)
   const aiSeqRef = useRef(0)
@@ -74,6 +76,7 @@ export function AiGradeImportModal({
   const questionsRef = useRef(validationQuestions)
   runIdRef.current = runId
   questionsRef.current = validationQuestions
+  const viewportFit = useVisualViewportFit(open)
 
   useEffect(() => {
     if (!open) {
@@ -101,7 +104,7 @@ export function AiGradeImportModal({
   useFocusTrap({
     active: open,
     containerRef: dialogRef,
-    initialFocusRef: textareaRef,
+    initialFocusRef: autoStart ? closeBtnRef : textareaRef,
     triggerEl,
     onEscape: onClose,
   })
@@ -122,6 +125,7 @@ export function AiGradeImportModal({
   }, [open, rawText, validationQuestions, binding])
 
   const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
+  const hasGradableQuestions = subjectiveCount > 0
   const alreadyGradedCount = useMemo(
     () =>
       questions.reduce((count, q) => {
@@ -142,7 +146,7 @@ export function AiGradeImportModal({
   )
 
   async function handleAiAutoGrade() {
-    if (aiLoading || !onBuildGradingPrompt) return
+    if (aiLoading || !onBuildGradingPrompt || !hasGradableQuestions) return
     const startedRunId = runIdRef.current
     const seq = ++aiSeqRef.current
     aiAbortRef.current?.abort()
@@ -221,10 +225,10 @@ export function AiGradeImportModal({
   handleAiAutoGradeRef.current = handleAiAutoGrade
 
   useEffect(() => {
-    if (!open || !autoStart || !onBuildGradingPrompt || autoStartedRef.current) return
+    if (!open || !autoStart || !onBuildGradingPrompt || autoStartedRef.current || !hasGradableQuestions) return
     autoStartedRef.current = true
     void handleAiAutoGradeRef.current()
-  }, [open, autoStart, onBuildGradingPrompt])
+  }, [open, autoStart, onBuildGradingPrompt, hasGradableQuestions])
 
   async function handleCopySchema() {
     const snippet = buildAiGradingSchemaSnippet(questions, binding)
@@ -237,6 +241,10 @@ export function AiGradeImportModal({
 
   async function handleCopyGradingPrompt() {
     if (aiLoading || !onBuildGradingPrompt) return
+    if (!hasGradableQuestions) {
+      onNotify('本轮没有已作答的主观题可批改，请先完成主观题作答或使用手动自评', 'error')
+      return
+    }
     try {
       const { prompt } = await onBuildGradingPrompt()
       const systemPrompt = buildAiDeepSeekGradingSystemPrompt(subjectName)
@@ -251,10 +259,14 @@ export function AiGradeImportModal({
   }
 
   if (!open) return null
+  const backdropStyle = viewportFit
+    ? { top: `${viewportFit.top}px`, bottom: 'auto', height: `${viewportFit.height}px` }
+    : undefined
 
   return createPortal(
     <div
       className="summaryBackdrop aiImportBackdrop"
+      style={backdropStyle}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -274,7 +286,13 @@ export function AiGradeImportModal({
                 <span className="summaryEyebrow">{autoStart ? 'AI 自动批改' : 'AI 评分回填'}</span>
                 <h2 id="ai-grade-import-title">{autoStart ? 'AI 主观题自动批改' : '导入 AI 主观题评分 JSON'}</h2>
               </div>
-              <button type="button" className="iconToolBtn sm" aria-label="关闭 AI 评分导入弹窗" onClick={onClose}>
+              <button
+                ref={closeBtnRef}
+                type="button"
+                className="iconToolBtn sm"
+                aria-label="关闭 AI 评分导入弹窗"
+                onClick={onClose}
+              >
                 <XIcon size={16} />
               </button>
             </div>
@@ -296,7 +314,7 @@ export function AiGradeImportModal({
                   <button
                     type="button"
                     className="btn sm ai"
-                    disabled={aiLoading}
+                    disabled={aiLoading || !hasGradableQuestions}
                     onClick={() => void handleAiAutoGrade()}
                   >
                     <SparklesIcon size={13} />
@@ -305,7 +323,7 @@ export function AiGradeImportModal({
                   <button
                     type="button"
                     className="btn sm ghost"
-                    disabled={aiLoading}
+                    disabled={aiLoading || !hasGradableQuestions}
                     onClick={() => void handleCopyGradingPrompt()}
                   >
                     复制本轮判分 Prompt
@@ -319,6 +337,15 @@ export function AiGradeImportModal({
           </header>
 
           <div className="summaryBody aiImportBody">
+            {!hasGradableQuestions && (
+              <div className="aiImportAlert warn" role="status">
+                <div className="aiImportAlertHead">
+                  <AlertTriangleIcon size={15} />
+                  <strong>暂无可批改的主观题</strong>
+                </div>
+                <p>本轮没有已作答的主观题可批改，请先完成主观题作答或使用手动自评。</p>
+              </div>
+            )}
             {alreadyGradedCount > 0 && (
               <div className="aiImportAlert warn" role="status">
                 <div className="aiImportAlertHead">
@@ -334,7 +361,7 @@ export function AiGradeImportModal({
                 </p>
               </div>
             )}
-            {aiError && (
+            {hasGradableQuestions && aiError && (
               <div className="aiImportAlert error" role="alert">
                 <div className="aiImportAlertHead">
                   <AlertTriangleIcon size={15} />
@@ -358,7 +385,7 @@ export function AiGradeImportModal({
                 </div>
               </div>
             )}
-            {aiModelLabel && !aiError && (
+            {hasGradableQuestions && aiModelLabel && !aiError && (
               <div className="aiImportModelHint" role="status">
                 当前 AI 渠道：{aiModelLabel}
                 {aiLoading ? ' · 正在批改…' : ''}

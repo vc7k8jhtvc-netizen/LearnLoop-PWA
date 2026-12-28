@@ -209,7 +209,7 @@
 @media (max-width: 767px) {
   .toast {
     top: auto;
-    bottom: calc(var(--bottom-nav-h) + 24px + max(8px, var(--safe-bottom)));
+    bottom: calc(var(--bottom-nav-h) + max(10px, var(--safe-bottom)) + 12px + 96px);
     max-width: min(calc(100vw - 32px), 440px);
     animation-name: toastInMobile;
   }

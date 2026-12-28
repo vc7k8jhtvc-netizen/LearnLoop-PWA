@@ -1,3 +1,4 @@
+import { h } from 'preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const storageMocks = vi.hoisted(() => ({
@@ -35,8 +36,16 @@ vi.mock('../lib/githubSync', () => ({
 }))
 
 import { useSettingsSyncConfig } from '../components/app/useSettingsSyncConfig'
+import { CloudSyncSettingsCard } from '../components/settings/CloudSyncSettingsCard'
 import { DEFAULT_LOCAL_SETTINGS, THEME_LOCAL_KEY } from '../lib/storage'
-import { type MiniDomHandle, flushMicrotasks, installMiniDom, renderHook } from './helpers/miniDom'
+import {
+  MiniEvent,
+  type MiniDomHandle,
+  flushMicrotasks,
+  installMiniDom,
+  renderComponent,
+  renderHook,
+} from './helpers/miniDom'
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void
@@ -196,6 +205,75 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     expect(ctx.onSyncConfigChangedRef.current).toHaveBeenCalledWith(true)
   })
 
+  it('refreshes state without resetting remote cache when only lastSyncedAt, theme or AI config changes', async () => {
+    let handler: ((key: string) => void) | undefined
+    broadcastMocks.subscribeStorageUpdates.mockImplementation((_keys: string[], callback: (key: string) => void) => {
+      handler = callback
+      return () => {}
+    })
+    const ctx = mountConfig()
+    const onChanged = ctx.onSyncConfigChangedRef.current
+
+    storageMocks.loadSettings.mockResolvedValue({
+      ...DEFAULT_LOCAL_SETTINGS,
+      lastSyncedAt: 123456,
+      theme: 'dark',
+    })
+    handler?.('settings-v1')
+    await flushMicrotasks()
+    expect(ctx.result.current.settings.lastSyncedAt).toBe(123456)
+    expect(ctx.result.current.settings.theme).toBe('dark')
+    expect(onChanged).not.toHaveBeenCalled()
+
+    // An AI config broadcast only triggers a storage refresh, never a sync-target reset.
+    handler?.('ai-config-v1')
+    await flushMicrotasks()
+    expect(onChanged).not.toHaveBeenCalled()
+
+    // Cross-tab auto-sync preference changes notify without invalidating the remote cache.
+    storageMocks.loadSettings.mockResolvedValue({
+      ...DEFAULT_LOCAL_SETTINGS,
+      lastSyncedAt: 123456,
+      theme: 'dark',
+      autoSyncOnSubmit: false,
+    })
+    handler?.('settings-v1')
+    await flushMicrotasks()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(onChanged).toHaveBeenCalledWith(false)
+
+    // Sync target changes still reset the remote cache/epoch.
+    storageMocks.loadSettings.mockResolvedValue({
+      ...DEFAULT_LOCAL_SETTINGS,
+      lastSyncedAt: 123456,
+      theme: 'dark',
+      autoSyncOnSubmit: false,
+      githubPath: 'other/progress.json',
+    })
+    handler?.('settings-v1')
+    await flushMicrotasks()
+    expect(onChanged).toHaveBeenLastCalledWith(true)
+  })
+
+  it('waits for hydration before handling sibling storage broadcasts', async () => {
+    let handler: ((key: string) => void) | undefined
+    broadcastMocks.subscribeStorageUpdates.mockImplementation((_keys: string[], callback: (key: string) => void) => {
+      handler = callback
+      return () => {}
+    })
+    const ctx = mountConfig()
+    ctx.hydratedRef.current = false
+    handler?.('settings-v1')
+    await flushMicrotasks()
+    expect(storageMocks.loadSettings).not.toHaveBeenCalled()
+    ctx.hydratedRef.current = true
+    storageMocks.loadSettings.mockResolvedValue({ ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'Repo-After-Hydrate' })
+    handler?.('settings-v1')
+    await flushMicrotasks()
+    expect(ctx.result.current.settings.githubRepo).toBe('Repo-After-Hydrate')
+    expect(ctx.onSyncConfigChangedRef.current).toHaveBeenCalledWith(true)
+  })
+
   it('refuses a changed passphrase when the remote cannot be decrypted and accepts a verified one', async () => {
     const ctx = mountConfig()
     await ctx.result.current.updateSyncCreds({
@@ -257,5 +335,110 @@ describe('useSettingsSyncConfig persistence coordination', () => {
       syncPassphrase: 'clean-passphrase',
     })
     expect(ctx.notify).toHaveBeenCalledWith('idb blocked', 'error')
+  })
+})
+
+describe('CloudSyncSettingsCard target validation and unsaved drafts', () => {
+  let dom: MiniDomHandle
+
+  beforeEach(() => {
+    dom = installMiniDom()
+  })
+
+  afterEach(() => {
+    dom.teardown()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function mountCard(overrides: Partial<Parameters<typeof CloudSyncSettingsCard>[0]> = {}) {
+    const onUpdateSyncConfig = vi.fn(async () => true)
+    const onUpdateCredentials = vi.fn(async () => true)
+    const onNotify = vi.fn()
+    renderComponent(
+      h(CloudSyncSettingsCard, {
+        settings: DEFAULT_LOCAL_SETTINGS,
+        syncCredentials: { githubToken: '', syncPassphrase: '' },
+        syncing: false,
+        onUpdateCredentials,
+        onUpdateSyncConfig,
+        onSyncNow: vi.fn(),
+        onNotify,
+        ...overrides,
+      }),
+      dom.container,
+    )
+    return { onUpdateSyncConfig, onUpdateCredentials, onNotify }
+  }
+
+  it('blocks saving an invalid sync target and shows an explicit error', async () => {
+    const ctx = mountCard({
+      settings: { ...DEFAULT_LOCAL_SETTINGS, githubOwner: 'invalid owner!' },
+    })
+    const saveBtn = Array.from(dom.container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('保存配置'),
+    )
+    expect(saveBtn).toBeTruthy()
+    saveBtn!.click()
+    await flushMicrotasks()
+    expect(ctx.onUpdateSyncConfig).not.toHaveBeenCalled()
+    expect(ctx.onNotify).toHaveBeenCalledWith(expect.stringContaining('同步目标配置无效'), 'error')
+    expect(dom.container.querySelector('[role="alert"]')?.textContent).toContain('同步目标配置无效')
+  })
+
+  it('restores non-sensitive draft fields from sessionStorage without persisting secrets', async () => {
+    const values = new Map<string, string>()
+    const sessionStorage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value)
+      },
+      removeItem: (key: string) => {
+        values.delete(key)
+      },
+    }
+    ;(dom.window as unknown as { sessionStorage: unknown }).sessionStorage = sessionStorage
+    values.set(
+      'learnloop:cloud-sync-draft-v1',
+      JSON.stringify({
+        githubOwner: 'draft-owner',
+        githubRepo: 'draft-repo',
+        githubBranch: 'draft-branch',
+        githubPath: 'draft/progress.json',
+        autoSyncOnSubmit: false,
+      }),
+    )
+    const ctx = mountCard({
+      syncCredentials: { githubToken: '', syncPassphrase: '' },
+    })
+    expect(dom.container.textContent).toContain('有未保存更改')
+    expect(values.get('learnloop:cloud-sync-draft-v1')).toContain('draft-owner')
+
+    const tokenInput = dom.container.querySelector('#gh-token') as unknown as {
+      value: string
+      dispatchEvent: (e: unknown) => void
+    }
+    tokenInput.value = 'github_pat_draft_secret'
+    tokenInput.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+    await flushMicrotasks()
+    const persisted = JSON.stringify(Array.from(values.entries()))
+    expect(persisted).not.toContain('github_pat_draft_secret')
+    expect(persisted).toContain('draft-owner')
+
+    const saveBtn = Array.from(dom.container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('保存配置'),
+    )
+    saveBtn!.click()
+    await flushMicrotasks()
+    expect(ctx.onUpdateSyncConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        githubOwner: 'draft-owner',
+        githubRepo: 'draft-repo',
+        githubBranch: 'draft-branch',
+        githubPath: 'draft/progress.json',
+      }),
+      { githubToken: 'github_pat_draft_secret', syncPassphrase: '' },
+    )
+    expect(values.has('learnloop:cloud-sync-draft-v1')).toBe(false)
   })
 })

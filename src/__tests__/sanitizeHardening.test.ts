@@ -198,6 +198,44 @@ describe('validateSettledRun hardening', () => {
     expect(run?.items[0]).toMatchObject({ outcome: 'omission', earnedScore: 2.5, manualScoreOverride: 2.5 })
   })
 
+  it('accepts consistent rubric-derived subjective scores and legacy items without rubric snapshots', () => {
+    const rubricItem = subjectiveItemRaw({
+      gradingStatus: 'ai_assisted',
+      rubricScores: { r1: 1, r2: 0.5 },
+      outcome: 'omission',
+      earnedScore: 3,
+    })
+    expect(validateSettledRun('run-1', settledRaw([rubricItem]))?.items[0]).toMatchObject({
+      gradingStatus: 'ai_assisted',
+      rubricScores: { r1: 1, r2: 0.5 },
+      earnedScore: 3,
+    })
+
+    const fullRubricItem = subjectiveItemRaw({
+      gradingStatus: 'ai_assisted',
+      rubricScores: { r1: 1, r2: 1 },
+      outcome: 'correct',
+      earnedScore: 4,
+    })
+    expect(validateSettledRun('run-1', settledRaw([fullRubricItem]))).not.toBeNull()
+
+    const manualOverrideItem = subjectiveItemRaw({
+      gradingStatus: 'self',
+      rubricScores: { r1: 0, r2: 0 },
+      manualScoreOverride: 2.5,
+      outcome: 'omission',
+      earnedScore: 2.5,
+    })
+    expect(validateSettledRun('run-1', settledRaw([manualOverrideItem]))).not.toBeNull()
+
+    const legacyItem = subjectiveItemRaw({
+      gradingStatus: 'self',
+      outcome: 'omission',
+      earnedScore: 3,
+    })
+    expect(validateSettledRun('run-1', settledRaw([legacyItem]))).not.toBeNull()
+  })
+
   it('drops malformed optional annotations without discarding the item', () => {
     const item = objectiveItemRaw({
       outcome: 'wrong',
@@ -239,6 +277,54 @@ describe('validateSettledRun hardening', () => {
     ],
     ['pendingCount mismatch', () => settledRaw([subjectiveItemRaw()], { pendingCount: 0 })],
     ['out-of-range settledAt', () => settledRaw([objectiveItemRaw()], { settledAt: 8_640_000_000_000_000 })],
+    [
+      'all rubric hits but score not full',
+      () =>
+        settledRaw([
+          subjectiveItemRaw({
+            gradingStatus: 'ai_assisted',
+            rubricScores: { r1: 1, r2: 1 },
+            outcome: 'omission',
+            earnedScore: 2,
+          }),
+        ]),
+    ],
+    [
+      'zero rubric hits but positive score',
+      () =>
+        settledRaw([
+          subjectiveItemRaw({
+            gradingStatus: 'self',
+            rubricScores: { r1: 0, r2: 0 },
+            outcome: 'omission',
+            earnedScore: 1,
+          }),
+        ]),
+    ],
+    [
+      'missing rubric hit but full score',
+      () =>
+        settledRaw([
+          subjectiveItemRaw({
+            gradingStatus: 'self',
+            rubricScores: { r1: 1, r2: 0 },
+            outcome: 'correct',
+            earnedScore: 4,
+          }),
+        ]),
+    ],
+    [
+      'full rubric hit but zero score',
+      () =>
+        settledRaw([
+          subjectiveItemRaw({
+            gradingStatus: 'self',
+            rubricScores: { r1: 1, r2: 0 },
+            outcome: 'wrong',
+            earnedScore: 0,
+          }),
+        ]),
+    ],
   ])('rejects %s', (_label, build) => {
     expect(validateSettledRun('run-1', build())).toBeNull()
   })

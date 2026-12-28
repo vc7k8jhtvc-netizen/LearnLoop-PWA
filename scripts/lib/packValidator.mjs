@@ -13,6 +13,8 @@ const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
 const PLACEHOLDER_EXPLANATION_RE = /^(暂无解析|无解析|待补充|待完善|略|参考答案|见教材|见规范|解析略)[。．.!！]*$/
 const IMAGE_ONLY_EXPLANATION_RE = /^详见下方原卷解析图示\/对照表[。．.!！]*$/
 const GENERIC_IMAGE_ALT_RE = /^(题图|解析配图)\s*\d+$/
+const NOTICE_ANSWER_RE = /答案应为\s*([A-E](?:\s*[、,，/和与及]?\s*[A-E])*)/
+const EXAMPLE_OPTION_RE = /(?:^|\n|\s)([A-E])\s*[．.、]\s*/g
 
 function hasSpecificImageAlt(value) {
   return typeof value === 'string' && Boolean(value.trim()) && !GENERIC_IMAGE_ALT_RE.test(value.trim())
@@ -249,22 +251,106 @@ function validateQuestionAnswersAndRubric(q, optIds, subCode) {
   }
 
   if (q.acceptedAnswerSets !== undefined) {
-    if (!Array.isArray(q.acceptedAnswerSets)) {
-      throw new Error(`${subCode}: 题目 ${q.id} acceptedAnswerSets 必须为数组`)
+    if (!Array.isArray(q.acceptedAnswerSets) || q.acceptedAnswerSets.length === 0) {
+      throw new Error(`${subCode}: 题目 ${q.id} acceptedAnswerSets 必须为非空数组`)
     }
+    const seenAltSets = new Set()
     for (const altSet of q.acceptedAnswerSets) {
       if (!Array.isArray(altSet) || altSet.length === 0) {
         throw new Error(`${subCode}: 题目 ${q.id} acceptedAnswerSets 包含空集合`)
       }
-      const distinct = new Set()
+      const normalized = []
       for (const ansId of altSet) {
-        if (typeof ansId !== 'string' || !optIds.has(ansId.trim().toUpperCase())) {
+        if (typeof ansId !== 'string' || !ansId.trim()) {
+          throw new Error(`${subCode}: 题目 ${q.id} acceptedAnswerSets 包含非法选项 ${String(ansId)}`)
+        }
+        const normAnsId = ansId.trim().toUpperCase()
+        if (!optIds.has(normAnsId)) {
           throw new Error(`${subCode}: 题目 ${q.id} 备选答案无效 ${String(ansId)}`)
         }
-        distinct.add(ansId.trim().toUpperCase())
+        if (normalized.includes(normAnsId)) {
+          throw new Error(`${subCode}: 题目 ${q.id} 备选答案包含重复选项 ${String(ansId)}`)
+        }
+        normalized.push(normAnsId)
       }
-      if (!isAnswerSetSizeValid(q.type, distinct.size) || distinct.size !== altSet.length) {
-        throw new Error(subCode + ': 题目 ' + q.id + ' 备选答案数量或重复选项无效')
+      if (!isAnswerSetSizeValid(q.type, normalized.length)) {
+        throw new Error(subCode + ': 题目 ' + q.id + ' 备选答案数量无效')
+      }
+      const key = [...normalized].sort().join(',')
+      if (seenAltSets.has(key)) {
+        throw new Error(`${subCode}: 题目 ${q.id} acceptedAnswerSets 包含重复备选答案集合`)
+      }
+      seenAltSets.add(key)
+    }
+  }
+}
+
+function validateNoticeAnswerConsistency(q, subCode) {
+  if (!q.notice || typeof q.notice !== 'object') return
+  const noticeText = `${String(q.notice.label ?? '')} ${String(q.notice.detail ?? '')}`
+  const match = noticeText.match(NOTICE_ANSWER_RE)
+  if (!match) return
+  const recommended = [...new Set(match[1].match(/[A-E]/g) ?? [])].sort().join('')
+  const actual = [...new Set(q.correctOptionIds.map((id) => id.trim().toUpperCase()))].sort().join('')
+  if (recommended && recommended !== actual) {
+    throw new Error(`${subCode}: 题目 ${q.id} notice 明确推荐答案 ${recommended}，与 correctOptionIds ${actual} 不一致`)
+  }
+}
+
+function parseExerciseExample(blockText) {
+  const lines = blockText.split('\n')
+  const answerIdx = lines.findIndex((line) => /^\s*(?:【答案】|答案[：:])/.test(line))
+  if (answerIdx < 0) return { missingAnswer: true, optionLabels: [], answerLetters: '' }
+  const beforeAnswer = lines.slice(0, answerIdx).join('\n')
+  const optionLabels = [...beforeAnswer.matchAll(EXAMPLE_OPTION_RE)].map((m) => m[1])
+  const answerMarker = lines[answerIdx].replace(/^\s*(?:【答案】|答案[：:])\s*/, '')
+  const answerMatch = answerMarker.match(/^([A-E](?:\s*[、,，]?\s*[A-E])*)/)
+  const answerLetters = answerMatch ? [...new Set(answerMatch[1].match(/[A-E]/g) ?? [])].sort().join('') : ''
+  return { missingAnswer: false, optionLabels, answerLetters }
+}
+
+export function validateLectureExampleBlocks(lecturePack, pack, subCode) {
+  const questionsById = new Map(pack.questions.map((q) => [q.id, q]))
+  let exampleIndex = 0
+  for (const lecture of lecturePack.lectures) {
+    for (const section of lecture.sections) {
+      for (const block of section.blocks) {
+        if (block.kind !== 'example') continue
+        exampleIndex += 1
+        const location = `${subCode}: 讲义 ${lecture.kpId}/${section.id} 第 ${exampleIndex} 个随堂例题`
+        const { missingAnswer, optionLabels, answerLetters } = parseExerciseExample(block.text)
+        if (missingAnswer) {
+          throw new Error(`${location}缺少【答案】`)
+        }
+        const hasOptions = optionLabels.length > 0
+        if (subCode !== 'fire_case' || hasOptions) {
+          if (optionLabels.length < 2) {
+            throw new Error(`${location}选项少于两个`)
+          }
+          const expectedLabels = optionLabels.map((_, index) => String.fromCharCode(65 + index)).join('')
+          if (optionLabels.join('') !== expectedLabels) {
+            throw new Error(`${location}选项字母必须为 A–E 递增且无重复`)
+          }
+        }
+        if (block.linkedQuestionId !== undefined) {
+          const question = questionsById.get(block.linkedQuestionId)
+          if (!question) {
+            throw new Error(`${location}关联的题目 ${block.linkedQuestionId} 不存在`)
+          }
+          if (question.correctOptionIds.length > 0) {
+            if (!hasOptions) {
+              throw new Error(`${location}关联客观题 ${question.id} 但缺少选项`)
+            }
+            const expectedAnswer = [...new Set(question.correctOptionIds.map((id) => id.trim().toUpperCase()))]
+              .sort()
+              .join('')
+            if (answerLetters !== expectedAnswer) {
+              throw new Error(
+                `${location}【答案】${answerLetters || '空'} 与题库题目 ${question.id} 答案 ${expectedAnswer} 不一致`,
+              )
+            }
+          }
+        }
       }
     }
   }
@@ -335,6 +421,7 @@ function validatePackQuestion(q, ctx) {
   const optIds = validateQuestionOptions(q, subCode, publicDir)
   validateQuestionImages(q, trimmedExplanation, subCode, publicDir)
   validateQuestionAnswersAndRubric(q, optIds, subCode)
+  validateNoticeAnswerConsistency(q, subCode)
 
   for (const kpId of q.kpIds) {
     if (!kpMap.has(kpId)) {
@@ -384,7 +471,14 @@ function validatePackQuestion(q, ctx) {
   }
 }
 
-export function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourceKeys) {
+export function validateAndSummarizePack(
+  pack,
+  sub,
+  publicDir,
+  seenCanonical,
+  seenSourceKeys,
+  seenQuestionIds = new Set(),
+) {
   if (!pack || typeof pack !== 'object' || Array.isArray(pack)) {
     throw new Error(`${sub.code}: 题库包不是有效 JSON 对象`)
   }
@@ -416,7 +510,6 @@ export function validateAndSummarizePack(pack, sub, publicDir, seenCanonical, se
   }
 
   const caseMaterialIds = validateCaseMaterials(pack.caseMaterials, pack.years, sub.code, publicDir)
-  const seenQuestionIds = new Set()
   const usedKpIds = new Set()
   const yearSet = new Set()
   let eligibleCount = 0

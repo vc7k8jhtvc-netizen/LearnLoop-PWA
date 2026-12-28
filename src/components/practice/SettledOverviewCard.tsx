@@ -23,6 +23,7 @@ interface Props {
   flaggedCount: number
   pendingCount?: number
   hasSubjectiveQuestions?: boolean
+  hasAnsweredSubjective?: boolean
   onJumpToFirstPending?: () => void
   onOpenAiImport?: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
   onRetestWrongFromRun: (run: SettledRun) => void
@@ -38,6 +39,7 @@ export function SettledOverviewCard({
   flaggedCount,
   pendingCount = 0,
   hasSubjectiveQuestions = false,
+  hasAnsweredSubjective = true,
   onJumpToFirstPending,
   onOpenAiImport,
   onRetestWrongFromRun,
@@ -185,7 +187,7 @@ export function SettledOverviewCard({
               <span>去自评待评题 ({pendingCount})</span>
             </button>
           )}
-          {hasSubjectiveQuestions && onOpenAiImport && (
+          {hasSubjectiveQuestions && hasAnsweredSubjective && onOpenAiImport && (
             <>
               <button
                 type="button"
@@ -205,6 +207,11 @@ export function SettledOverviewCard({
                 <span>AI 评分 JSON 回填</span>
               </button>
             </>
+          )}
+          {hasSubjectiveQuestions && !hasAnsweredSubjective && onOpenAiImport && (
+            <span className="settledAiHint" role="note">
+              先作答主观题后再使用 AI 批改
+            </span>
           )}
           {wrongOrSkipCount > pendingCount && (
             <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(settledRun)}>

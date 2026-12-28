@@ -1,3 +1,4 @@
+import { selectVisibleSubjects } from './examFocus'
 import { getManifestDataStamp, loadManifest } from './packLoader'
 
 export type SwStatus =
@@ -177,7 +178,9 @@ async function hasOfflineData(): Promise<boolean> {
     const cache = await caches.open(cacheName)
     const paths = [
       'data/manifest.json',
-      ...manifest.subjects.flatMap(({ file, lectureFile }) => (lectureFile ? [file, lectureFile] : [file])),
+      ...selectVisibleSubjects(manifest.subjects).flatMap(({ file, lectureFile }) =>
+        lectureFile ? [file, lectureFile] : [file],
+      ),
     ]
     const hits = await Promise.all(
       paths.map((path) => cache.match(new URL(path, document.baseURI).href, { ignoreVary: true })),

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'preact/hooks'
 import { memo } from 'preact/compat'
 import { handleGlassPointerLeave, handleGlassPointerMove } from '../AppShellChrome'
 import { ChevronLeftIcon, CloudIcon, CloudOffIcon, GridIcon, MoonIcon, RefreshIcon, SunIcon } from '../Icons'
@@ -42,6 +43,16 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
     onNotify,
   } = usePracticeContext()
   const questionsLength = questions.length
+  const titleRef = useRef<HTMLHeadingElement | null>(null)
+
+  // Entering an active practice moves focus to the session heading (settled reports focus their own title).
+  useEffect(() => {
+    if (isSettled) return
+    const active = typeof document !== 'undefined' ? document.activeElement : null
+    if (active && active !== document.body && active !== document.documentElement) return
+    titleRef.current?.focus({ preventScroll: true })
+  }, [run.id, isSettled])
+
   return (
     <header className="practiceBar" onPointerMove={handleGlassPointerMove} onPointerLeave={handleGlassPointerLeave}>
       <div className="practiceBarInner">
@@ -51,7 +62,7 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
         </button>
 
         <div className="practiceBarTitle">
-          <h1>
+          <h1 ref={titleRef} tabIndex={-1}>
             <strong>{run.title}</strong>
           </h1>
           <span>

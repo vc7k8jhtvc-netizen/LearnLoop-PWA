@@ -31,12 +31,21 @@ function buildTrendDiagnostics(
   packs: Record<string, SubjectPack>,
 ): { trendPoints: TrendPoint[]; hasFullExamTrend: boolean } {
   const isFullExamRun = (run: SettledRun) => {
-    if (run.isFullPaper === true || run.scopeKind === 'mock') return true
+    if (run.isFullPaper === true) return true
     if (run.isFullPaper === false) return false
-    if (run.maxScore !== 120 || run.mode !== 'exam') return false
+    if (run.mode !== 'exam') return false
     if (/(多选|客观案例|主观案例|不定项|未做|错题)/.test(run.title)) return false
     const pack = packs[run.subjectCode]
-    const isCasePack = pack?.examConfig?.mockPolicy === 'case_3_3' || (pack?.caseMaterials?.length ?? 0) > 0
+    const examConfig = pack?.examConfig
+    const isCasePack = examConfig?.mockPolicy === 'case_3_3' || (pack?.caseMaterials?.length ?? 0) > 0
+    const isOtherSafety = examConfig?.mockPolicy === 'other_safety_100'
+    if (run.scopeKind === 'mock') {
+      const fullScore = examConfig?.fullScore ?? 120
+      if (Math.abs(run.maxScore - fullScore) > 1e-6) return false
+      const minQuestionCount = isOtherSafety ? 30 : isCasePack ? 35 : 100
+      return run.questionIds.length >= minQuestionCount
+    }
+    if (run.maxScore !== 120) return false
     return run.questionIds.length >= (isCasePack ? 35 : 100)
   }
   const complete = scopedRuns.filter((run) => !run.items.some((item) => item.gradingStatus === 'pending'))
@@ -74,6 +83,7 @@ function buildTypeAndTimingDiagnostics(
 
   let singleTotal = 0
   let singleCorrect = 0
+  let singleWrongOrSkipped = 0
   let multiTotal = 0
   let multiCorrect = 0
   let multiOmission = 0
@@ -125,8 +135,8 @@ function buildTypeAndTimingDiagnostics(
         else subjectiveZeroCount += 1
         continue
       }
-      if (item.selected.length === 0) continue
-      answeredInRun += 1
+      const answered = item.selected.length > 0
+      if (answered) answeredInRun += 1
       if (qType === 'indefinite_choice') {
         indefiniteTotal += 1
         if (item.outcome === 'correct') indefiniteCorrect += 1
@@ -140,6 +150,7 @@ function buildTypeAndTimingDiagnostics(
       } else {
         singleTotal += 1
         if (item.outcome === 'correct') singleCorrect += 1
+        else singleWrongOrSkipped += 1
       }
     }
 
@@ -154,6 +165,7 @@ function buildTypeAndTimingDiagnostics(
   }
 
   const singlePct = singleTotal > 0 ? Math.round((singleCorrect / singleTotal) * 100) : 0
+  const singleWrongPct = singleTotal > 0 ? Math.max(0, 100 - singlePct) : 0
   const multiCorrectPct = multiTotal > 0 ? Math.round((multiCorrect / multiTotal) * 100) : 0
   const rawMultiOmissionPct = multiTotal > 0 ? Math.round((multiOmission / multiTotal) * 100) : 0
   const multiOmissionPct = Math.min(rawMultiOmissionPct, Math.max(0, 100 - multiCorrectPct))
@@ -169,7 +181,9 @@ function buildTypeAndTimingDiagnostics(
     typeBreakdown: {
       singleTotal,
       singleCorrect,
+      singleWrongOrSkipped,
       singlePct,
+      singleWrongPct,
       multiTotal,
       multiCorrect,
       multiOmission,

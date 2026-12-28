@@ -15,6 +15,30 @@ function clampTextAnswer(text: string): string {
   return text.length > MAX_TEXT_ANSWER_LEN ? text.slice(0, MAX_TEXT_ANSWER_LEN) : text
 }
 
+function hasModeBoundDraftFields(draft: DraftItem): boolean {
+  return (
+    draft.revealed !== undefined ||
+    draft.gradingStatus !== undefined ||
+    draft.rubricScores !== undefined ||
+    draft.manualScoreOverride !== undefined ||
+    draft.selfGradedAt !== undefined ||
+    draft.aiComment !== undefined
+  )
+}
+
+function stripModeBoundDraftFields(draft: DraftItem): DraftItem {
+  const {
+    revealed: _revealed,
+    rubricScores: _rubricScores,
+    manualScoreOverride: _manualScoreOverride,
+    gradingStatus: _gradingStatus,
+    selfGradedAt: _selfGradedAt,
+    aiComment: _aiComment,
+    ...rest
+  } = draft
+  return rest
+}
+
 export function applyDraftPatch(
   prev: SyncableProgress,
   packs: Readonly<Record<string, SubjectPack>>,
@@ -69,6 +93,10 @@ export function applyDraftPatch(
   const normalizedPatch: Partial<DraftItem> =
     patch.textAnswer !== undefined ? { ...patch, textAnswer: clampTextAnswer(patch.textAnswer) } : patch
   const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
+  const textAnswerChanged =
+    normalizedPatch.textAnswer !== undefined && normalizedPatch.textAnswer !== (oldDraft.textAnswer ?? '')
+  if (textAnswerChanged && existingRun.mode === 'study' && oldDraft.revealed) return prev
+  const baseDraft = textAnswerChanged ? stripModeBoundDraftFields(oldDraft) : oldDraft
   const answerChanged =
     normalizedPatch.selected !== undefined ||
     normalizedPatch.excluded !== undefined ||
@@ -95,7 +123,7 @@ export function applyDraftPatch(
       : oldDraft.textAnswerUpdatedAt
   const draftUpdatedAt = answerChanged ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0) : oldDraft.updatedAt
   const nextDraft: DraftItem = {
-    ...oldDraft,
+    ...baseDraft,
     ...normalizedPatch,
     ...(textAnswerTs !== undefined && (normalizedPatch.textAnswer !== undefined || oldDraft.textAnswer !== undefined)
       ? { textAnswerUpdatedAt: textAnswerTs }
@@ -389,6 +417,15 @@ export function applyChangeTextAnswer(
   if ((oldDraft.textAnswer ?? '') === clamped) return prev
   const textAnswerUpdatedAt = Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
   const updatedAt = Math.max(textAnswerUpdatedAt, oldDraft.updatedAt + 1)
+  const {
+    rubricScores: _oldRubric,
+    manualScoreOverride: _oldOverride,
+    gradingStatus: _oldGrading,
+    selfGradedAt: _oldSelfGradedAt,
+    aiComment: _oldAiComment,
+    revealed: _oldRevealed,
+    ...restDraft
+  } = oldDraft
   const nextActiveRuns = {
     ...prev.activeRuns,
     [runId]: {
@@ -398,7 +435,7 @@ export function applyChangeTextAnswer(
       drafts: {
         ...existingRun.drafts,
         [questionId]: {
-          ...oldDraft,
+          ...restDraft,
           textAnswer: clamped,
           textAnswerUpdatedAt,
           updatedAt,
@@ -424,6 +461,19 @@ export function applyChangeRunMode(
   if (!existingRun || existingRun.scopeKind === 'mock' || existingRun.mode === mode) {
     return prev
   }
+  let draftsChanged = false
+  const nextDrafts: Record<number, DraftItem> = {}
+  for (const key of Object.keys(existingRun.drafts)) {
+    const qid = Number(key)
+    const draft = existingRun.drafts[qid]
+    if (!draft) continue
+    if (hasModeBoundDraftFields(draft)) {
+      nextDrafts[qid] = stripModeBoundDraftFields(draft)
+      draftsChanged = true
+    } else {
+      nextDrafts[qid] = draft
+    }
+  }
   const updatedAt = Math.max(now, existingRun.updatedAt + 1)
   return {
     ...prev,
@@ -433,6 +483,7 @@ export function applyChangeRunMode(
       [runId]: {
         ...existingRun,
         mode,
+        ...(draftsChanged ? { drafts: nextDrafts } : {}),
         updatedAt,
       },
     },

@@ -48,5 +48,10 @@ describe('shuffle utilities', () => {
     expect(formatDisplayedCorrectAnswer(['A', 'C'], [['A', 'C'], ['B']], shuffled)).toBe(
       `${expectedPair} 或 ${shuffled.find((d) => d.originalId === 'B')!.displayLetter}`,
     )
+
+    // Primary answer is always included even when not listed among accepted alternates.
+    const letterForB = shuffled.find((d) => d.originalId === 'B')!.displayLetter
+    expect(formatDisplayedCorrectAnswer(['A'], [['B']], shuffled)).toBe(`${letterForA} 或 ${letterForB}`)
+    expect(formatDisplayedCorrectAnswer(['B'], [['A'], ['B']], shuffled)).toBe(`${letterForB} 或 ${letterForA}`)
   })
 })

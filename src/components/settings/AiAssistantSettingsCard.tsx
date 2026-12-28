@@ -12,11 +12,98 @@ import {
   type AiReasoningEffort,
 } from '../../lib/aiConfig'
 import { testAiConnection } from '../../lib/aiClient'
+import { installUnsavedClickGuard } from '../../lib/unsavedFormGuard'
 import { ActionDialog } from '../ActionDialog'
 import { AlertTriangleIcon, EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
 
 interface Props {
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+const AI_CONFIG_DRAFT_STORAGE_KEY = 'learnloop:ai-config-draft-v1'
+
+interface AiConfigDraft {
+  model: string
+  reasoningEffort: AiReasoningEffort
+  temperature: number
+  showCitations: boolean
+}
+
+function getAiDraftStorage(): Storage | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return (window as unknown as { sessionStorage?: Storage }).sessionStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+function extractAiConfigDraft(config: AiConfig): AiConfigDraft {
+  return {
+    model: config.model,
+    reasoningEffort: config.reasoningEffort,
+    temperature: config.temperature,
+    showCitations: Boolean(config.showCitations),
+  }
+}
+
+function readAiConfigDraft(): Partial<AiConfigDraft> | null {
+  const storage = getAiDraftStorage()
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(AI_CONFIG_DRAFT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const record = parsed as Record<string, unknown>
+    const draft: Partial<AiConfigDraft> = {}
+    if (typeof record.model === 'string') draft.model = record.model.slice(0, 120)
+    if (
+      typeof record.reasoningEffort === 'string' &&
+      AI_REASONING_EFFORT_OPTIONS.some((option) => option.id === record.reasoningEffort)
+    ) {
+      draft.reasoningEffort = record.reasoningEffort as AiReasoningEffort
+    }
+    if (typeof record.temperature === 'number' && Number.isFinite(record.temperature)) {
+      draft.temperature = Math.round(Math.min(2, Math.max(0, record.temperature)) * 10) / 10
+    }
+    if (typeof record.showCitations === 'boolean') draft.showCitations = record.showCitations
+    return Object.keys(draft).length > 0 ? draft : null
+  } catch {
+    return null
+  }
+}
+
+function writeAiConfigDraft(config: AiConfig): void {
+  const storage = getAiDraftStorage()
+  if (!storage) return
+  try {
+    // Only non-sensitive preferences are drafted; API Key never enters sessionStorage.
+    storage.setItem(AI_CONFIG_DRAFT_STORAGE_KEY, JSON.stringify(extractAiConfigDraft(config)))
+  } catch {
+    // Ignore quota/private-mode storage failures; the form still works in memory.
+  }
+}
+
+function clearAiConfigDraft(): void {
+  const storage = getAiDraftStorage()
+  if (!storage) return
+  try {
+    storage.removeItem(AI_CONFIG_DRAFT_STORAGE_KEY)
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function applyAiConfigDraft(config: AiConfig, draft: Partial<AiConfigDraft> | null): AiConfig {
+  if (!draft) return config
+  return {
+    ...config,
+    ...(draft.model !== undefined ? { model: draft.model } : {}),
+    ...(draft.reasoningEffort !== undefined ? { reasoningEffort: draft.reasoningEffort } : {}),
+    ...(draft.temperature !== undefined ? { temperature: draft.temperature } : {}),
+    ...(draft.showCitations !== undefined ? { showCitations: draft.showCitations } : {}),
+  }
 }
 
 /**
@@ -34,13 +121,14 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
   const mountedRef = useRef(true)
   const testAbortRef = useRef<AbortController | null>(null)
+  const sectionRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
     let cancelled = false
     void loadAiConfig().then((cfg) => {
       if (cancelled || !mountedRef.current) return
-      setForm(cfg)
+      setForm(applyAiConfigDraft(cfg, readAiConfigDraft()))
       setSavedConfig(cfg)
       setLoaded(true)
     })
@@ -62,6 +150,37 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
     form.reasoningEffort !== savedConfig.reasoningEffort ||
     form.temperature !== savedConfig.temperature
   const isDirty = otherFieldsDirty || Boolean(form.showCitations) !== Boolean(savedConfig.showCitations)
+
+  useEffect(() => {
+    if (!loaded) return
+    const nonSensitiveDirty =
+      form.model !== savedConfig.model ||
+      form.reasoningEffort !== savedConfig.reasoningEffort ||
+      form.temperature !== savedConfig.temperature ||
+      Boolean(form.showCitations) !== Boolean(savedConfig.showCitations)
+    if (!nonSensitiveDirty) {
+      clearAiConfigDraft()
+      return
+    }
+    writeAiConfigDraft(form)
+  }, [loaded, form, savedConfig])
+
+  useEffect(() => {
+    if (!loaded || !isDirty) return
+    const handleBeforeUnload = (event: Event) => {
+      event.preventDefault()
+      ;(event as BeforeUnloadEvent).returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    const removeClickGuard = installUnsavedClickGuard(
+      () => true,
+      () => sectionRef.current,
+    )
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+      removeClickGuard()
+    }
+  }, [loaded, isDirty])
 
   function updateForm(patch: Partial<AiConfig>) {
     setForm((prev) => ({ ...prev, ...patch }))
@@ -95,6 +214,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
     try {
       const saved = await saveAiConfig(validation.config)
       if (!mountedRef.current) return
+      clearAiConfigDraft()
       setForm(saved)
       setSavedConfig(saved)
       onNotify('AI 助手配置已保存到本机 IndexedDB（API Key 不会进入备份或云同步）', 'success')
@@ -140,6 +260,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
     try {
       await clearAiConfig()
       if (!mountedRef.current) return
+      clearAiConfigDraft()
       const empty = createEmptyAiConfig()
       setForm(empty)
       setSavedConfig(empty)
@@ -154,7 +275,13 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   }
 
   return (
-    <section id="settings-ai" className="sectionCard" tabIndex={-1} aria-labelledby="ai-assistant-title">
+    <section
+      id="settings-ai"
+      ref={sectionRef}
+      className="sectionCard"
+      tabIndex={-1}
+      aria-labelledby="ai-assistant-title"
+    >
       <div className="sectionHeadRow">
         <div className="sectionTitleWithIcon">
           <SparklesIcon size={18} />
@@ -315,7 +442,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         <strong>发送范围与隐私提示</strong>
         <p>
           {
-            '调用 AI 时，当前题目（题干、选项/评分要点、参考答案与解析）、你的作答、首次笔记、复盘补记、错因标注、历史作答统计（累计作答/正误次数）、存疑标记与评分状态，会通过 HTTPS 直连发送到 DeepSeek，不经过 LearnLoop 服务器；批量批改时，会对本次范围内的多道主观题分别发送上述内容。DeepSeek 触发联网搜索时，模型生成的检索词和必要上下文会由 DeepSeek 服务端用于检索公开网页，网页内容与来源由 DeepSeek 处理；LearnLoop 仅在开启来源展示时列出服务端返回的引用链接，不会自行抓取或加载来源网页。AI 生成内容可能存在错误，请以现行规范与教材为准。'
+            '调用 AI 时，当前题目（题干、选项/评分要点、参考答案与解析）、你的作答、首次笔记、复盘补记、错因标注、历史作答统计（累计作答/正误次数）、存疑标记与评分状态、图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射（显示序号与原卷字母对照），以及关联的共享案例背景全文（最多 5000 字），会通过 HTTPS 直连发送到 DeepSeek，不经过 LearnLoop 服务器；批量批改时，会对本次范围内的多道主观题分别发送上述内容。DeepSeek 触发联网搜索时，模型生成的检索词和必要上下文会由 DeepSeek 服务端用于检索公开网页，网页内容与来源由 DeepSeek 处理；LearnLoop 仅在开启来源展示时列出服务端返回的引用链接，不会自行抓取或加载来源网页。AI 生成内容可能存在错误，请以现行规范与教材为准；仅非敏感配置草稿会暂存于当前标签页 sessionStorage（API Key 不写入 sessionStorage、localStorage 或云同步）。'
           }
         </p>
       </div>

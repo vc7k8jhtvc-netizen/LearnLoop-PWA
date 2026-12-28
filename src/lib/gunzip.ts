@@ -45,7 +45,12 @@ interface HuffmanTree {
   symbols: Int32Array
 }
 
-function buildHuffmanTree(lengths: Int32Array, numSyms: number, allowEmpty = false): HuffmanTree {
+function buildHuffmanTree(
+  lengths: Int32Array,
+  numSyms: number,
+  allowEmpty = false,
+  allowIncompleteCodes = false,
+): HuffmanTree {
   const counts = new Int32Array(MAX_BITS + 1)
   let nonZero = 0
   for (let i = 0; i < numSyms; i++) {
@@ -72,6 +77,12 @@ function buildHuffmanTree(lengths: Int32Array, numSyms: number, allowEmpty = fal
     if (left < 0) {
       throw new Error(CORRUPT_GZIP_ERR)
     }
+  }
+  // Over-subscribed trees are rejected above. Incomplete trees are malformed too,
+  // except the single one-bit code allowed by RFC 1951 and the code-length tree
+  // (CODES), whose unused leaves are permitted by zlib/puff decoders.
+  if (left > 0 && !allowIncompleteCodes && !(nonZero === 1 && left === 1)) {
+    throw new Error(CORRUPT_GZIP_ERR)
   }
 
   const offsets = new Int32Array(MAX_BITS + 1)
@@ -184,8 +195,13 @@ class BitReader {
       this.bitCount -= 1
 
       const count = tree.counts[len]
-      if (code - count < first) {
-        return tree.symbols[index + (code - first)]
+      const offset = code - first
+      if (offset >= 0 && offset < count) {
+        const symbolIndex = index + offset
+        if (symbolIndex < 0 || symbolIndex >= tree.symbols.length) {
+          throw new Error(CORRUPT_GZIP_ERR)
+        }
+        return tree.symbols[symbolIndex]
       }
       index += count
       first += count
@@ -267,7 +283,7 @@ function readDynamicTrees(reader: BitReader): { litTree: HuffmanTree; distTree: 
   for (let i = 0; i < hclen; i++) {
     clLengths[CL_ORDER[i]] = reader.readBits(3)
   }
-  const clTree = buildHuffmanTree(clLengths, 19)
+  const clTree = buildHuffmanTree(clLengths, 19, false, true)
 
   const total = hlit + hdist
   const lengths = new Int32Array(total)

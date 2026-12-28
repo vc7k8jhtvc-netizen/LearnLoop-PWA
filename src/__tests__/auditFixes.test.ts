@@ -245,8 +245,9 @@ describe('full audit regression suite', () => {
     expect(kpMap.get(1)?.totalCount).toBe(1)
   })
 
-  it('keeps formatCorrectAnswer aligned with single acceptedAnswerSet and caps omission below maxScore', () => {
-    expect(formatCorrectAnswer(['A'], [['B']])).toBe('B')
+  it('formats primary and accepted answer sets and caps omission below maxScore', () => {
+    expect(formatCorrectAnswer(['A'], [['B']])).toBe('A 或 B')
+    expect(formatCorrectAnswer(['B'], [['B'], ['A']])).toBe('B 或 A')
     const score = scoreAnswer('multiple_choice', ['A', 'B', 'C', 'D'], ['A', 'B', 'C', 'D', 'E'])
     expect(score.outcome).toBe('omission')
     expect(score.earnedScore).toBe(1.5)

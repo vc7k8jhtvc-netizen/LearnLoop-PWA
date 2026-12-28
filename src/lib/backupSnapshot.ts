@@ -2,7 +2,7 @@ import type { LocalSettings } from '../types'
 import { HISTORY_ARCHIVE_FORMAT } from './historyArchiveFormat'
 import { getResetGeneration, isEnvelope, unwrapEnvelope } from './idbClient'
 import { canonicalProgressFingerprint } from './merge/fingerprint'
-import { mergeProgress } from './merge/mergeCore'
+import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
 import { type SanitizeReport, sanitizeProgressWithReport } from './progressSanitize'
 
 function createSafeJsonReplacer(): (this: unknown, key: string, value: unknown) => unknown {
@@ -120,7 +120,7 @@ export function parseImportedBackupWithReport(raw: unknown): SanitizeReport {
     ) {
       return {
         ...winner.report,
-        progress: mergeProgress(other.report.progress, winner.report.progress),
+        progress: mergeProgressWithTombstoneProtection(other.report.progress, winner.report.progress),
       }
     }
     return winner.report

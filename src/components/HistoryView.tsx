@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { formatBeijingDateTime } from '../lib/dateTime'
+import { isSubjectEntryVisible } from '../lib/examFocus'
 import { pruneSettledRuns } from '../lib/historyArchiveOps'
 import { filterEligibleQuestionIds, formatSkippedQuestionsNotice } from '../lib/runEligibility'
 import {
@@ -101,11 +102,72 @@ export function HistoryView({
   const [pendingDelete, setPendingDelete] = useState<{ run: SettledRun; trigger: HTMLButtonElement } | null>(null)
   const pageHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
+  const visibleSubjects = useMemo(() => subjects.filter((sub) => isSubjectEntryVisible(sub.code)), [subjects])
+
+  // Hidden fire subjects only join the history scope when the user actually has historical runs for them.
+  const historicalHiddenSubjects = useMemo(() => {
+    const seen = new Set<string>()
+    const list: Array<{ code: string; shortName: string }> = []
+    for (const run of Object.values(progress.settledRuns)) {
+      const code = run.subjectCode
+      if (!code || isSubjectEntryVisible(code) || seen.has(code)) continue
+      seen.add(code)
+      list.push({ code, shortName: packs[code]?.subject.shortName ?? code })
+    }
+    return list.sort((a, b) => a.code.localeCompare(b.code))
+  }, [progress.settledRuns, packs])
+
+  const shownSubjects = useMemo(() => {
+    const list: Array<{ code: string; shortName: string }> = visibleSubjects.map((sub) => ({
+      code: sub.code,
+      shortName: sub.shortName,
+    }))
+    if (list.length === 0) {
+      // Before manifest metadata arrives, infer visible subject codes from loaded packs and runs.
+      const inferred = new Set<string>()
+      for (const code of Object.keys(packs)) {
+        if (isSubjectEntryVisible(code)) inferred.add(code)
+      }
+      for (const run of Object.values(progress.settledRuns)) {
+        if (isSubjectEntryVisible(run.subjectCode)) inferred.add(run.subjectCode)
+      }
+      for (const code of inferred) {
+        list.push({ code, shortName: packs[code]?.subject.shortName ?? code })
+      }
+    }
+    for (const hidden of historicalHiddenSubjects) {
+      if (!list.some((sub) => sub.code === hidden.code)) list.push(hidden)
+    }
+    return list
+  }, [visibleSubjects, packs, progress.settledRuns, historicalHiddenSubjects])
+
+  const shownSubjectCodes = useMemo(() => new Set(shownSubjects.map((sub) => sub.code)), [shownSubjects])
+  const shownPacks = useMemo(() => {
+    const filtered: Record<string, SubjectPack> = {}
+    for (const [code, pack] of Object.entries(packs)) {
+      if (shownSubjectCodes.has(code)) filtered[code] = pack
+    }
+    return filtered
+  }, [packs, shownSubjectCodes])
+
+  useEffect(() => {
+    if (filterSubject !== 'all' && !shownSubjectCodes.has(filterSubject)) {
+      setFilterSubject('all')
+      setVisibleCount(HISTORY_PAGE_SIZE)
+    }
+  }, [filterSubject, shownSubjectCodes])
+
+  const visibleSubjectRuns = useMemo(
+    () =>
+      Object.values(progress.settledRuns)
+        .filter((run) => shownSubjectCodes.has(run.subjectCode))
+        .sort((a, b) => b.settledAt - a.settledAt),
+    [progress.settledRuns, shownSubjectCodes],
+  )
+
   const runs = useMemo(() => {
-    return Object.values(progress.settledRuns)
-      .filter((r) => filterSubject === 'all' || r.subjectCode === filterSubject)
-      .sort((a, b) => b.settledAt - a.settledAt)
-  }, [progress.settledRuns, filterSubject])
+    return visibleSubjectRuns.filter((r) => filterSubject === 'all' || r.subjectCode === filterSubject)
+  }, [visibleSubjectRuns, filterSubject])
 
   const pendingRunsCount = useMemo(() => runs.filter((r) => (r.pendingCount ?? 0) > 0).length, [runs])
 
@@ -136,8 +198,8 @@ export function HistoryView({
   const summary = useMemo(() => buildHistorySummary(runs), [runs])
 
   const diagnostics = useMemo(
-    () => buildHistoryDiagnostics(runs, packs, filterSubject, statsBySubject),
-    [runs, packs, filterSubject, statsBySubject],
+    () => buildHistoryDiagnostics(runs, shownPacks, filterSubject, statsBySubject),
+    [runs, shownPacks, filterSubject, statsBySubject],
   )
 
   function handleStartPartDrill(entry: PartBreakdownEntry) {
@@ -160,8 +222,8 @@ export function HistoryView({
     })
   }
 
-  // 一条交卷记录都没有时，只保留下方单一空状态，不再叠加零值统计卡与科目筛选
-  const hasSettledRuns = Object.keys(progress.settledRuns).length > 0
+  // 一条可见科目的交卷记录都没有时，只保留下方单一空状态，不再叠加零值统计卡与科目筛选
+  const hasSettledRuns = visibleSubjectRuns.length > 0
 
   return (
     <main className="pageWrap historyPage">
@@ -186,9 +248,9 @@ export function HistoryView({
                 setVisibleCount(HISTORY_PAGE_SIZE)
               }}
             >
-              全部科目 ({Object.keys(progress.settledRuns).length})
+              全部科目 ({visibleSubjectRuns.length})
             </button>
-            {subjects.map((sub) => (
+            {shownSubjects.map((sub) => (
               <button
                 key={sub.code}
                 type="button"

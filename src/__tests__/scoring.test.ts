@@ -7,6 +7,7 @@ import {
   normalizeOptionIds,
   resolveEffectiveSubjectiveOutcome,
   scoreAnswer,
+  selectAnswerSetForReview,
   splitStemDirections,
   stripDuplicateReferenceAnswer,
 } from '../lib/scoring'
@@ -65,9 +66,13 @@ describe('scoreAnswer', () => {
     })
   })
 
-  it('formats alternative answer sets clearly', () => {
+  it('formats primary and alternative answer sets as a deduplicated union', () => {
     expect(formatCorrectAnswer(['A'], [['A'], ['D']])).toBe('A 或 D')
     expect(formatCorrectAnswer(['E', 'A', 'C'])).toBe('ACE')
+    expect(formatCorrectAnswer(['D'], [['A']])).toBe('D 或 A')
+    expect(formatCorrectAnswer(['A'], [['B'], ['A']])).toBe('A 或 B')
+    expect(formatCorrectAnswer([], [['A'], ['B'], ['A']])).toBe('A 或 B')
+    expect(formatCorrectAnswer(['A', 'C'], [['C', 'A'], ['B']])).toBe('AC 或 B')
   })
 
   it('highlights negative stem directions only in the final interrogative clause', () => {
@@ -112,13 +117,50 @@ describe('scoreAnswer', () => {
     expect(normalizeOptionIds(dirty)).toEqual(['A', 'B'])
   })
 
+  it('unions all valid answer sets for option highlighting without changing scoring', () => {
+    expect(selectAnswerSetForReview('single_choice', ['D'], ['A'], [['A'], ['D']])).toEqual(['A', 'D'])
+    expect(
+      selectAnswerSetForReview(
+        'multiple_choice',
+        ['A'],
+        ['A', 'B'],
+        [
+          ['A', 'B'],
+          ['B', 'C'],
+        ],
+      ),
+    ).toEqual(['A', 'B', 'C'])
+    expect(selectAnswerSetForReview('short_answer', [], [], undefined)).toEqual([])
+    expect(selectAnswerSetForReview('single_choice', ['B'], ['B'], undefined)).toEqual(['B'])
+    // Scoring still distinguishes exact hit, omission, and wrong selections across alternates.
+    expect(scoreAnswer('single_choice', ['D'], ['A'], [['A'], ['D']])).toMatchObject({
+      outcome: 'correct',
+      earnedScore: 1,
+    })
+    expect(
+      scoreAnswer(
+        'multiple_choice',
+        ['A'],
+        ['A', 'B'],
+        [
+          ['A', 'B'],
+          ['B', 'C'],
+        ],
+      ),
+    ).toMatchObject({
+      outcome: 'omission',
+      earnedScore: 0.5,
+    })
+  })
+
   it('filters empty subarrays in formatDisplayedCorrectAnswer and validates mistake reason tags (P3)', () => {
     const displayed = buildDisplayedOptions([
       { id: 'A', text: '选项A' },
       { id: 'B', text: '选项B' },
     ])
     expect(formatDisplayedCorrectAnswer(['B'], [[]], displayed)).toBe('B')
-    expect(formatDisplayedCorrectAnswer(['B'], [['A'], []], displayed)).toBe('A')
+    expect(formatDisplayedCorrectAnswer(['B'], [['A'], []], displayed)).toBe('B 或 A')
+    expect(formatDisplayedCorrectAnswer(['B'], [['B'], ['A'], ['B']], displayed)).toBe('B 或 A')
 
     expect(
       hasMistakeAnnotationContent({

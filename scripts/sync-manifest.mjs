@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveInsidePublicDir, validateAndSummarizePack } from './lib/packValidator.mjs'
+import { resolveInsidePublicDir, validateAndSummarizePack, validateLectureExampleBlocks } from './lib/packValidator.mjs'
 import { writeFilesAtomically } from './write-files-atomically.mjs'
 
 function getBeijingDateString(nowMs = Date.now()) {
@@ -181,6 +181,7 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
       }
     }
   }
+  validateLectureExampleBlocks(lecturePack, pack, sub.code)
 }
 
 export function runSyncManifest(options = {}) {
@@ -217,6 +218,7 @@ export function runSyncManifest(options = {}) {
 
   const seenCanonical = new Set()
   const seenSourceKeys = new Set()
+  const seenQuestionIds = new Set()
   const seenSubjectCodes = new Set()
   const seenDataFiles = new Set()
   const nextSubjects = []
@@ -283,7 +285,7 @@ export function runSyncManifest(options = {}) {
     }
 
     const pack = JSON.parse(normalizedPackBytes.toString('utf-8'))
-    const stats = validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourceKeys)
+    const stats = validateAndSummarizePack(pack, sub, publicDir, seenCanonical, seenSourceKeys, seenQuestionIds)
     const sha = computeShortSha256(normalizedPackBytes)
 
     let lectureSha = sub.lectureSha

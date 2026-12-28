@@ -7,11 +7,19 @@ interface Props {
   annotation?: MistakeAnnotation
   idSuffix: string
   flushKey?: string
+  subjectCode?: string
   onSave: (reasons: MistakeReason[], note: string) => void
 }
 
 const AUTOSAVE_DELAY_MS = 600
 const flushHandlers = new Map<string, () => MistakeAnnotation | null>()
+
+export function getMistakeNotePlaceholder(subjectCode?: string): string {
+  if (subjectCode === 'other_safety') {
+    return '例如：把有限空间与粉尘防爆的作业要求混淆了；下次先抓住题干中的主体和条件…'
+  }
+  return '例如：把防火分区和防火分隔混淆了；下次先抓住题干中的主体和条件…'
+}
 
 function normalizeReasons(reasons: readonly MistakeReason[]): MistakeReason[] {
   const selected = new Set(reasons)
@@ -62,7 +70,7 @@ export function flushAllMistakeAnnotations(): void {
   }
 }
 
-export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave }: Props) {
+export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, subjectCode, onSave }: Props) {
   const registrationKey = flushKey ? `${flushKey}:${idSuffix}` : idSuffix
   const [reasons, setReasons] = useState<MistakeReason[]>(() => normalizeReasons(annotation?.reasons ?? []))
   const [note, setNote] = useState(annotation?.note ?? '')
@@ -236,7 +244,7 @@ export function MistakeAnnotationPanel({ annotation, idSuffix, flushKey, onSave 
             queueSave(reasonsRef.current, nextNote)
           }}
           onBlur={() => flush({ syncInput: true })}
-          placeholder="例如：把防火分区和防火分隔混淆了；下次先抓住题干中的主体和条件…"
+          placeholder={getMistakeNotePlaceholder(subjectCode)}
         />
       </details>
 

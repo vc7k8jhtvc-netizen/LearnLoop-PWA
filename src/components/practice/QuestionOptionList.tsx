@@ -16,6 +16,7 @@ interface Props {
   isRevealed: boolean
   shuffleOptions: boolean
   instantCheckSingleChoice?: boolean
+  isTimedRun?: boolean
   effectiveCorrectOptionIds: string[]
   effectiveAcceptedAnswerSets?: string[][]
   resetTapToken: number
@@ -38,6 +39,7 @@ export function QuestionOptionList({
   isRevealed,
   shuffleOptions,
   instantCheckSingleChoice = false,
+  isTimedRun = false,
   effectiveCorrectOptionIds,
   effectiveAcceptedAnswerSets,
   resetTapToken,
@@ -143,6 +145,13 @@ export function QuestionOptionList({
     lastTapRef.current = tap ? { questionId, optionId, time: now, tap } : null
   }
 
+  function handleOptionContextMenu(optionId: string, event: MouseEvent) {
+    event.preventDefault()
+    if (isRevealed || isTimedRun || questionType === 'short_answer') return
+    lastTapRef.current = null
+    onToggleExclude(optionId)
+  }
+
   return (
     <>
       <div className="optionsList" role="group" aria-label="题目选项">
@@ -164,6 +173,7 @@ export function QuestionOptionList({
               aria-pressed={isSelected}
               disabled={isRevealed}
               onClick={() => handleOptionButtonClick(item.originalId)}
+              onContextMenu={(event) => handleOptionContextMenu(item.originalId, event)}
             >
               <span className="optLetter">{item.displayLetter}</span>
               <span className="optContent">

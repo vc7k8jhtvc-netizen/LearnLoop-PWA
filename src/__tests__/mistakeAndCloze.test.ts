@@ -343,6 +343,67 @@ describe('lecture table numeric cloze masker', () => {
     expect(masked('12', '序号')).toEqual([])
   })
 
+  it('masks compound/count units, parenthesized counts, full-width/case variants, and header-unit inheritance', () => {
+    const masked = (text: string, header = '') =>
+      splitMaskableTableCell(text, header)
+        .filter((segment) => segment.masked)
+        .map((segment) => segment.text)
+
+    expect(masked('设备停工120d，经检查可继续投入使用')).toEqual(['120d'])
+    expect(masked('总蒸发量≤4t/h')).toEqual(['≤4t/h'])
+    expect(masked('加盲板（2）块')).toEqual(['（2）块'])
+    expect(masked('现场配备灭火器（2）台')).toEqual(['（2）台'])
+    expect(masked('管道流量20m³/h、30m²/h、5L/h、8kg/h')).toEqual(['20m³/h', '30m²/h', '5L/h', '8kg/h'])
+    expect(masked('设备运行120D，风量10M³/H，压力5KG/H')).toEqual(['120D', '10M³/H', '5KG/H'])
+    expect(masked('存放3个、4块、5张、6间、7路、8条、9名、10把、11瓶、12支')).toEqual([
+      '3个',
+      '4块',
+      '5张',
+      '6间',
+      '7路',
+      '8条',
+      '9名',
+      '10把',
+      '11瓶',
+      '12支',
+    ])
+    expect(masked('设备停工１２０ｄ，总蒸发量≤４ｔ／ｈ')).toEqual(['１２０ｄ', '≤４ｔ／ｈ'])
+
+    // Explicit column-header units allow 4-digit pure numbers to be masked instead of treated as years.
+    expect(masked('2020', '长度（m）')).toEqual(['2020'])
+    expect(masked('2020', '流量（m³/h）')).toEqual(['2020'])
+    expect(masked('2020', '数量（个）')).toEqual(['2020'])
+    expect(masked('2020', '建筑高度h')).toEqual(['2020'])
+    expect(masked('2020', '数量/个')).toEqual(['2020'])
+    expect(masked('2020', '速度')).toEqual([])
+    expect(masked('2020', 'h>30m')).toEqual([])
+    // Year/serial/standard-number columns must not be mis-masked.
+    expect(masked('2020', '年份')).toEqual([])
+    expect(masked('2020', '年')).toEqual([])
+    expect(masked('2020', '年度（年）')).toEqual([])
+    expect(masked('2020', '序号')).toEqual([])
+    expect(masked('2020', '标准号')).toEqual([])
+    expect(masked('55037', '标准编号')).toEqual([])
+  })
+
+  it('never masks year cells or year ranges with or without 年 suffixes', () => {
+    const masked = (text: string, header = '') =>
+      splitMaskableTableCell(text, header)
+        .filter((segment) => segment.masked)
+        .map((segment) => segment.text)
+
+    expect(masked('2025')).toEqual([])
+    expect(masked('2025年')).toEqual([])
+    expect(masked('2020~2025')).toEqual([])
+    expect(masked('2020-2025')).toEqual([])
+    expect(masked('2020~2025年')).toEqual([])
+    expect(masked('2020-2025年')).toEqual([])
+    expect(masked('2020年～2025年')).toEqual([])
+    expect(masked('2020年-2025年', '年份')).toEqual([])
+    expect(masked('2020~2025年', '长度（m）')).toEqual([])
+    expect(splitMaskableTableCell('2020～2025年')).toEqual([{ text: '2020～2025年', masked: false }])
+  })
+
   it('detects original and settled review notes independently in the question grid', () => {
     const settled = {
       questionId: 1,

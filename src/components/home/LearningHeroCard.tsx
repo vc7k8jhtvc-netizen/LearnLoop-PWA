@@ -185,6 +185,7 @@ interface LearningHeroCardProps {
   prefsOpen?: boolean
   onTogglePrefs?: () => void
   hidePrefs?: boolean
+  compactMobile?: boolean
   primaryActiveRun?: ActiveRun
   onChangePracticeMode: (mode: PracticeMode) => void
   onToggleShuffleQuestions: () => void
@@ -210,6 +211,7 @@ export function LearningHeroCard({
   prefsOpen: controlledPrefsOpen,
   onTogglePrefs,
   hidePrefs = false,
+  compactMobile = false,
   primaryActiveRun,
   onChangePracticeMode,
   onToggleShuffleQuestions,
@@ -256,7 +258,7 @@ export function LearningHeroCard({
     <section className="learningHeroCard" aria-label="学习进度概览">
       <div className="heroFocus">
         <div className="heroFocusCopy">
-          <div className="heroFocusEyebrow">{primaryActiveRun ? '未完成练习' : '科目学习进度'}</div>
+          {!compactMobile && <div className="heroFocusEyebrow">{primaryActiveRun ? '未完成练习' : '科目学习进度'}</div>}
           <h2 ref={heroHeadlineRef} className="heroFocusHeadline" tabIndex={-1}>
             {primaryActiveRun?.title ?? currentSubject?.name ?? '学习进度'}
           </h2>
@@ -273,6 +275,7 @@ export function LearningHeroCard({
               </div>
             </div>
           ) : (
+            !compactMobile &&
             telemetry.totalPool > 0 && (
               <p className="heroFocusSub">
                 {subjectOverview.answered === 0
@@ -393,7 +396,7 @@ export function LearningHeroCard({
               放弃草稿
             </button>
           )}
-          {adaptiveReviewHint && !onStartAdaptiveReview && (
+          {adaptiveReviewHint && !onStartAdaptiveReview && !compactMobile && (
             <p className="heroAdaptiveHint" role="status">
               {adaptiveReviewHint}
             </p>

@@ -10,6 +10,7 @@ const DIST_DIR = path.resolve(process.argv[2] ?? 'dist')
 // content or dependency regression is visible before it becomes a device issue.
 const BUDGETS = Object.freeze({
   initialGzipBytes: 100 * KIB,
+  appShellGzipBytes: 768 * KIB,
   dataRawBytes: 8.5 * MIB,
   mediaRawBytes: 3 * MIB,
   offlineRawBytes: 11 * MIB,
@@ -82,6 +83,7 @@ if (dataFiles.length === 0) throw new Error('[perf] no built JSON data packs wer
 if (mediaFiles.length === 0) throw new Error('[perf] no built offline media assets were found in dist/data/images')
 
 const initialGzip = gzipBytes([indexPath, ...entryAssets])
+const appShellGzip = gzipBytes(appShellFiles)
 const dataRaw = bytes(dataFiles)
 const mediaRaw = bytes(mediaFiles)
 const offlineFiles = Array.from(new Set([...dataFiles, ...mediaFiles, ...appShellFiles]))
@@ -90,6 +92,7 @@ const distRaw = bytes(files)
 
 const checks = [
   ['initial app shell gzip', initialGzip, BUDGETS.initialGzipBytes],
+  ['app shell + lazy assets gzip', appShellGzip, BUDGETS.appShellGzipBytes],
   ['JSON data packs', dataRaw, BUDGETS.dataRawBytes],
   ['offline media', mediaRaw, BUDGETS.mediaRawBytes],
   ['offline cache payload', offlineRaw, BUDGETS.offlineRawBytes],

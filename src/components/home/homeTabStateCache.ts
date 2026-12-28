@@ -11,6 +11,7 @@ export interface KpTabStateSnapshot {
   sort: KpSortMode
   openChapterKeys: string[] | undefined
   filteredVisibleCount: number
+  selectedKpIds?: number[]
 }
 
 export interface SearchTabStateSnapshot {

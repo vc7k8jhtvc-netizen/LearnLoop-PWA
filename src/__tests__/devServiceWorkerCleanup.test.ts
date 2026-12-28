@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanupDevServiceWorker, type DevSessionStorageLike } from '../lib/devServiceWorkerCleanup'
 
 function createSessionStorage(initial: Record<string, string> = {}): DevSessionStorageLike {
@@ -11,6 +11,10 @@ function createSessionStorage(initial: Record<string, string> = {}): DevSessionS
 }
 
 describe('cleanupDevServiceWorker', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('does nothing outside development', async () => {
     const unregister = vi.fn(async () => true)
     const getRegistrations = vi.fn(async () => [{ unregister }])
@@ -121,5 +125,67 @@ describe('cleanupDevServiceWorker', () => {
 
     expect(storage.getItem('learnloop:dev-sw-cleanup-reload')).toBeNull()
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('falls back to an in-memory guard when sessionStorage throws and does not reload repeatedly', async () => {
+    const throwingStorage: DevSessionStorageLike = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('blocked')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    }
+    const reload = vi.fn()
+    const options = {
+      enabled: true,
+      serviceWorker: { controller: {}, getRegistrations: async () => [{ unregister: async () => true }] },
+      cacheStorage: { keys: async () => [], delete: async () => true },
+      sessionStorage: throwingStorage,
+      reload,
+    }
+
+    await expect(cleanupDevServiceWorker(options)).resolves.toBe(true)
+    expect(reload).toHaveBeenCalledTimes(1)
+    await expect(cleanupDevServiceWorker(options)).resolves.toBe(false)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses window.name as a reload guard when sessionStorage is unavailable', async () => {
+    const throwingStorage: DevSessionStorageLike = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('blocked')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    }
+    const fakeWindow = { name: 'existing-name' }
+    vi.stubGlobal('window', fakeWindow)
+    const reload = vi.fn()
+    const options = {
+      enabled: true,
+      serviceWorker: { controller: {}, getRegistrations: async () => [{ unregister: async () => true }] },
+      cacheStorage: { keys: async () => [], delete: async () => true },
+      sessionStorage: throwingStorage,
+      reload,
+    }
+
+    await expect(cleanupDevServiceWorker(options)).resolves.toBe(true)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(fakeWindow.name).toContain('learnloop-dev-sw-cleanup-reload')
+    expect(fakeWindow.name).toContain('existing-name')
+
+    // Simulates the reloaded page: same window.name survives, sessionStorage still throws.
+    await expect(cleanupDevServiceWorker(options)).resolves.toBe(false)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(fakeWindow.name).not.toContain('learnloop-dev-sw-cleanup-reload')
+    expect(fakeWindow.name).toContain('existing-name')
   })
 })

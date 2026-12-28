@@ -11,6 +11,7 @@ import {
   clearProgressRecordsUpTo,
   cloneProgress,
   mergeProgress,
+  mergeProgressWithTombstoneProtection,
 } from './merge'
 import {
   GitHubSyncError,
@@ -48,6 +49,7 @@ export {
   getSyncRetryAfterMs,
   isMissingSha422Conflict,
   isRetryableSyncError,
+  mergeProgressWithTombstoneProtection,
   preserveNewerLocalRunsAgainstTombstones,
   promotePostClearLocalRecords,
 }
@@ -109,8 +111,7 @@ export async function syncWithGitHub(
         merged = clearProgressRecords(mergeProgress(local, remoteState.progress), options.clearOptions, now).progress
       }
     } else {
-      const preservedLocal = preserveNewerLocalRunsAgainstTombstones(local, remoteState.progress)
-      merged = mergeProgress(preservedLocal, remoteState.progress)
+      merged = mergeProgressWithTombstoneProtection(local, remoteState.progress)
     }
 
     if (options?.clearOptions && operationId && !alreadyApplied) {

@@ -309,6 +309,9 @@ describe('UX improvements — grid filtering, tab cache, and routes', () => {
     })
     expect(Object.keys(base).sort()).toEqual(['all', 'flagged', 'notes', 'wrong'])
 
+    expect(base.all).toBe(3)
+    expect(base.wrong).toBe(1)
+
     const ext = computeExtendedGridCounts({
       questions: [q1, q2, q3],
       noteDraft: '',
@@ -319,6 +322,7 @@ describe('UX improvements — grid filtering, tab cache, and routes', () => {
     expect(ext.pending).toBe(1)
     expect(ext.flagged).toBe(1)
     expect(ext.notes).toBe(1)
+    expect(ext.wrong).toBe(1)
 
     const wrongIndices = computeFilteredQuestionIndices({
       questions: [q1, q2, q3],
@@ -327,12 +331,98 @@ describe('UX improvements — grid filtering, tab cache, and routes', () => {
       activeRun,
       settledByQid: new Map<number, SettledItem>(),
     })
-    expect(wrongIndices).toEqual([0, 2])
-    expect(resolveSteppedQuestionIndex(wrongIndices, 0, 'next')).toBe(2)
+    // q3 is a pending subjective answer, not a wrong item.
+    expect(wrongIndices).toEqual([0])
+    expect(resolveSteppedQuestionIndex(wrongIndices, 0, 'next')).toBeNull()
     expect(resolveSteppedQuestionIndex(wrongIndices, 2, 'prev')).toBe(0)
-    expect(resolveSteppedQuestionIndex(wrongIndices, 1, 'next')).toBe(2)
+    expect(resolveSteppedQuestionIndex(wrongIndices, 1, 'next')).toBeNull()
     expect(resolveSteppedQuestionIndex(wrongIndices, 1, 'prev')).toBe(0)
-    expect(resolveSteppedQuestionIndex(wrongIndices, 2, 'next')).toBeNull()
+    expect(resolveSteppedQuestionIndex(wrongIndices, 0, 'prev')).toBeNull()
+  })
+
+  it('excludes skipped and pending settled items from grid wrong counts and filtering', () => {
+    const pack = makeSampleSubjectPack()
+    const [q1, q2, q3, q4] = pack.questions
+    const settledByQid = new Map<number, SettledItem>([
+      [
+        q1.id,
+        {
+          questionId: q1.id,
+          canonicalId: q1.canonicalId,
+          questionType: q1.type,
+          selected: ['B'],
+          correctOptionIds: q1.correctOptionIds,
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      [
+        q2.id,
+        {
+          questionId: q2.id,
+          canonicalId: q2.canonicalId,
+          questionType: q2.type,
+          selected: ['A'],
+          correctOptionIds: q2.correctOptionIds,
+          outcome: 'omission',
+          earnedScore: 1,
+          maxScore: 2,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      [
+        q3.id,
+        {
+          questionId: q3.id,
+          canonicalId: q3.canonicalId,
+          questionType: q3.type,
+          selected: [],
+          correctOptionIds: [],
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          gradingStatus: 'pending',
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      [
+        q4.id,
+        {
+          questionId: q4.id,
+          canonicalId: q4.canonicalId,
+          questionType: q4.type,
+          selected: [],
+          correctOptionIds: q4.correctOptionIds,
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+    ])
+    const ext = computeExtendedGridCounts({
+      questions: [q1, q2, q3, q4],
+      noteDraft: '',
+      settledByQid,
+    })
+    expect(ext.wrong).toBe(2)
+    expect(ext.pending).toBe(1)
+    expect(ext.unanswered).toBe(1)
+    expect(ext.all).toBe(4)
+
+    const wrongIndices = computeFilteredQuestionIndices({
+      questions: [q1, q2, q3, q4],
+      noteDraft: '',
+      gridFilter: 'wrong',
+      settledByQid,
+    })
+    expect(wrongIndices).toEqual([0, 1])
   })
 
   it('round-trips homeTabStateCache and settings section hash routes', () => {
@@ -344,6 +434,7 @@ describe('UX improvements — grid filtering, tab cache, and routes', () => {
       sort: 'order',
       openChapterKeys: ['c1', 'c2'],
       filteredVisibleCount: 40,
+      selectedKpIds: [10, 11],
     })
     setSearchTabState('fire_technical', {
       query: '疏散',
@@ -366,6 +457,7 @@ describe('UX improvements — grid filtering, tab cache, and routes', () => {
     setAnnualTabState('fire_technical', { expandedYear: '2026' })
 
     expect(getKpTabState('fire_technical')?.openChapterKeys).toEqual(['c1', 'c2'])
+    expect(getKpTabState('fire_technical')?.selectedKpIds).toEqual([10, 11])
     expect(getSearchTabState('fire_technical')?.query).toBe('疏散')
     expect(getBankTabState('fire_technical')?.filter).toBe('due_review')
     expect(getAnnualTabState('fire_technical')?.expandedYear).toBe('2026')
@@ -637,8 +729,65 @@ describe('UX improvements — component behaviors', () => {
     expect(dom.container.querySelector('.optExcludeBtn')).toBeNull()
   })
 
-  it('filters and paginates HistoryView records', () => {
-    const pack = makeSampleSubjectPack()
+  it('supports right-click exclusion for objective untimed options and respects blocked states', () => {
+    const onToggleOption = vi.fn()
+    const onToggleExclude = vi.fn()
+    const baseProps = {
+      questionId: 102,
+      questionType: 'multiple_choice' as const,
+      displayedOptions: [{ originalId: 'A', displayLetter: 'A', option: { id: 'A', text: '选项 A' } }],
+      selected: [],
+      excluded: [],
+      isRevealed: false,
+      shuffleOptions: false,
+      effectiveCorrectOptionIds: ['A'],
+      resetTapToken: 0,
+      onToggleOption,
+      onToggleExclude,
+      onCancelAutoAdvance: vi.fn(),
+      onLightboxOpenChange: vi.fn(),
+    }
+    renderComponent(h(QuestionOptionList, baseProps), dom.container)
+    const option = dom.container.querySelector('button.optBtn')!
+    const contextEvent = new MiniEvent('contextmenu', { bubbles: true, cancelable: true })
+    option.dispatchEvent(contextEvent)
+    expect(contextEvent.defaultPrevented).toBe(true)
+    expect(onToggleExclude).toHaveBeenCalledTimes(1)
+    expect(onToggleExclude).toHaveBeenCalledWith('A')
+    expect(onToggleOption).not.toHaveBeenCalled()
+
+    renderComponent(h(QuestionOptionList, { ...baseProps, isTimedRun: true }), dom.container)
+    const timedOption = dom.container.querySelector('button.optBtn')!
+    const timedEvent = new MiniEvent('contextmenu', { bubbles: true, cancelable: true })
+    timedOption.dispatchEvent(timedEvent)
+    expect(timedEvent.defaultPrevented).toBe(true)
+    expect(onToggleExclude).toHaveBeenCalledTimes(1)
+
+    renderComponent(h(QuestionOptionList, { ...baseProps, isRevealed: true }), dom.container)
+    const revealedOption = dom.container.querySelector('button.optBtn')!
+    const revealedEvent = new MiniEvent('contextmenu', { bubbles: true, cancelable: true })
+    revealedOption.dispatchEvent(revealedEvent)
+    expect(revealedOption.disabled).toBe(true)
+    expect(onToggleExclude).toHaveBeenCalledTimes(1)
+  })
+
+  it('filters and paginates HistoryView records and excludes hidden fire packs without fire history', () => {
+    const basePack = makeSampleSubjectPack()
+    const pack = {
+      ...basePack,
+      subject: {
+        ...basePack.subject,
+        code: 'other_safety',
+        name: '安全生产专业实务（其他安全）',
+        shortName: '其他安全',
+        exam: '中级注册安全工程师',
+      },
+      knowledgePoints: basePack.knowledgePoints.map((kp) => ({ ...kp, group: '其他安全实务篇' })),
+    }
+    const hiddenFirePack = {
+      ...basePack,
+      knowledgePoints: basePack.knowledgePoints.map((kp) => ({ ...kp, group: '消防给水与灭火设施篇' })),
+    }
     const settledRuns: Record<string, SettledRun> = {}
     for (let i = 0; i < 24; i += 1) {
       const id = `r-${i}`
@@ -650,7 +799,20 @@ describe('UX improvements — component behaviors', () => {
         scopeKind: i === 23 ? 'annual' : 'kp',
         mode: 'exam',
         questionIds: [pack.questions[0].id],
-        items: [],
+        items: [
+          {
+            questionId: pack.questions[0].id,
+            canonicalId: pack.questions[0].canonicalId,
+            questionType: 'single_choice',
+            selected: ['A'],
+            correctOptionIds: ['A'],
+            outcome: 'correct',
+            earnedScore: 1,
+            maxScore: 1,
+            note: '',
+            noteUpdatedAt: 0,
+          },
+        ],
         totalScore: 1,
         maxScore: 1,
         correctCount: 1,
@@ -668,7 +830,7 @@ describe('UX improvements — component behaviors', () => {
         subjects: [
           {
             code: pack.subject.code,
-            exam: '一级注册消防工程师',
+            exam: '中级注册安全工程师',
             name: pack.subject.name,
             shortName: pack.subject.shortName,
             file: 'f.json',
@@ -679,7 +841,7 @@ describe('UX improvements — component behaviors', () => {
             years: ['2026'],
           },
         ],
-        packs: { [pack.subject.code]: pack },
+        packs: { [pack.subject.code]: pack, fire_technical: hiddenFirePack },
         progress,
         commitProgress: vi.fn(),
         onOpenSettledRun: vi.fn(),
@@ -690,11 +852,112 @@ describe('UX improvements — component behaviors', () => {
     )
     expect(dom.container.querySelectorAll('.historyCard').length).toBe(20)
     expect(dom.container.textContent).toContain('加载更多（剩余 4 条）')
+    expect(dom.container.textContent).toContain('全部科目 (24)')
+    expect(dom.container.textContent).not.toContain('消防给水与灭火设施篇')
+    expect(dom.container.textContent).toContain('其他安全实务篇')
 
     const searchInput = dom.container.querySelector('.historySearchInput')!
     searchInput.value = '特殊查找'
     searchInput.dispatchEvent(new MiniEvent('input', { bubbles: true }))
     expect(dom.container.querySelectorAll('.historyCard').length).toBe(1)
+  })
+
+  it('keeps historical fire runs, chips, and part mastery aligned only for fire subjects with records', () => {
+    const basePack = makeSampleSubjectPack()
+    const visiblePack = {
+      ...basePack,
+      subject: {
+        ...basePack.subject,
+        code: 'other_safety',
+        name: '安全生产专业实务（其他安全）',
+        shortName: '其他安全',
+        exam: '中级注册安全工程师',
+      },
+      knowledgePoints: basePack.knowledgePoints.map((kp) => ({ ...kp, group: '其他安全实务篇' })),
+    }
+    const fireTechnicalPack = {
+      ...basePack,
+      knowledgePoints: basePack.knowledgePoints.map((kp) => ({ ...kp, group: '消防给水与灭火设施篇' })),
+    }
+    const fireComprehensivePack = {
+      ...basePack,
+      subject: { ...basePack.subject, code: 'fire_comprehensive', name: '消防安全技术综合能力', shortName: '综合能力' },
+      knowledgePoints: basePack.knowledgePoints.map((kp) => ({ ...kp, group: '消防综合能力篇' })),
+    }
+    const makeRun = (id: string, subjectCode: string, title: string) => ({
+      id,
+      subjectCode,
+      title,
+      subtitle: '共 1 题',
+      scopeKind: 'kp' as const,
+      mode: 'exam' as const,
+      questionIds: [basePack.questions[0].id],
+      items: [
+        {
+          questionId: basePack.questions[0].id,
+          canonicalId: basePack.questions[0].canonicalId,
+          questionType: 'single_choice' as const,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct' as const,
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    })
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        'current-run': makeRun('current-run', 'other_safety', '其他安全练习'),
+        'fire-run': makeRun('fire-run', 'fire_technical', '历史消防练习'),
+      },
+    }
+    renderComponent(
+      h(HistoryView, {
+        subjects: [
+          {
+            code: 'other_safety',
+            exam: '中级注册安全工程师',
+            name: visiblePack.subject.name,
+            shortName: visiblePack.subject.shortName,
+            file: 'f.json',
+            sha: '000000000000',
+            questionCount: 3,
+            eligibleCount: 3,
+            kpCount: 2,
+            years: ['2026'],
+          },
+        ],
+        packs: {
+          other_safety: visiblePack,
+          fire_technical: fireTechnicalPack,
+          fire_comprehensive: fireComprehensivePack,
+        },
+        progress,
+        commitProgress: vi.fn(),
+        onOpenSettledRun: vi.fn(),
+        onGoStudy: vi.fn(),
+        onNotify: vi.fn(),
+      }),
+      dom.container,
+    )
+    expect(dom.container.textContent).toContain('历史消防练习')
+    expect(dom.container.textContent).toContain('全部科目 (2)')
+    expect(dom.container.textContent).toContain('技术实务')
+    expect(dom.container.textContent).toContain('消防给水与灭火设施篇')
+    expect(dom.container.textContent).toContain('其他安全实务篇')
+    expect(dom.container.textContent).not.toContain('消防综合能力篇')
   })
 
   it('toggles secret input visibility in sync & AI cards and renders SettingsView return banner', async () => {

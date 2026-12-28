@@ -36,6 +36,7 @@ interface PracticeWorkspaceProps {
   linkedKps: KnowledgePoint[]
   autoAdvancePending: boolean
   settledMixedCount: number
+  hasAnsweredSubjective?: boolean
   settledOverviewCollapsed: boolean
   onToggleSettledOverview: () => void
   reportTitleRef: RefObject<HTMLHeadingElement>
@@ -60,6 +61,7 @@ export function PracticeWorkspace({
   linkedKps,
   autoAdvancePending,
   settledMixedCount,
+  hasAnsweredSubjective = true,
   settledOverviewCollapsed,
   onToggleSettledOverview,
   reportTitleRef,
@@ -142,6 +144,7 @@ export function PracticeWorkspace({
               flaggedCount={flaggedCount}
               pendingCount={pendingCount}
               hasSubjectiveQuestions={hasSubjectiveQuestions}
+              hasAnsweredSubjective={hasAnsweredSubjective}
               onJumpToFirstPending={pendingCount > 0 ? onJumpToFirstPending : undefined}
               onOpenAiImport={hasSubjectiveQuestions ? onOpenAiImport : undefined}
               onRetestWrongFromRun={onRetestWrongFromRun}
@@ -183,6 +186,7 @@ export function PracticeWorkspace({
               onOpenAiAssistant={onOpenAiAssistant}
               onUpdateSubjectiveGrade={onUpdateSubjectiveGrade}
               onOpenAiImport={currentQuestion.type === 'short_answer' ? onOpenAiImport : undefined}
+              hasAnsweredSubjective={hasAnsweredSubjective}
               otherPendingCount={otherPendingCount}
               onJumpNextPending={onJumpNextPending}
               onStartKpPractice={onStartKpPractice}

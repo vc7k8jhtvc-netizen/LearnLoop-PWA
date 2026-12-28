@@ -41,22 +41,113 @@ const RANGE_SOURCE = `${SIGNED_NUMBER_SOURCE}(?:\\s*[~～\\-—]\\s*${SIGNED_NUM
 const PURE_NUMERIC_CELL_RE = new RegExp(`^[≤≥＜＞<>约]?\\s*${RANGE_SOURCE}(?:\\s*(?:%|％))?$`)
 
 const FOUR_DIGIT_YEAR_RE = /^(?:19|20)\d{2}$/
-const YEAR_RANGE_RE = /^(?:19|20)\d{2}\s*[~～\-—]\s*(?:19|20)\d{2}$/
+const YEAR_RANGE_RE = /^(?:19|20)\d{2}\s*年?\s*[~～\-—]\s*(?:19|20)\d{2}\s*年?$/
 const CALENDAR_DATE_RE =
   /(?:\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?(?:\s*\d{1,2}\s*[时点]\s*\d{1,2}\s*分?)?)/g
-const SERIAL_COLUMN_RE = /^(?:序号|编号|序)$/
+const SERIAL_COLUMN_RE = /^(?:序号|编号|序|标准号|标准编号|规范号|规范编号|图集号|条文号|条款号)$/
+const YEAR_COLUMN_RE = /年份|年度|^年$/
 const AREA_HEADER_RE = /面积|㎡|m[²2]|平方米/i
 
-const UNIT_SOURCE =
-  '(?:℃|%|％|MPa|kPa|Pa|m/s²|m／s²|m/s|m／s|L/\\(min[·.]m[²2]\\)|L/min|L/s|kW|mW|kV|W|V|kN|N|kg|t|mA|㎡|m[²³23]|mm|cm|km|min|m|h|s|dB|小时|分钟|平方米|立方米|毫米|兆帕|万元|度|倍|层|人|具|只|台|套|座|处|次|年|月|日|天|周|秒|米|升|元)'
+const CHINESE_UNITS = [
+  '小时',
+  '分钟',
+  '平方米',
+  '立方米',
+  '毫米',
+  '兆帕',
+  '万元',
+  '个',
+  '块',
+  '张',
+  '间',
+  '路',
+  '条',
+  '名',
+  '把',
+  '瓶',
+  '支',
+  '辆',
+  '艘',
+  '架',
+  '组',
+  '批',
+  '页',
+  '卷',
+  '栋',
+  '室',
+  '层',
+  '人',
+  '具',
+  '只',
+  '台',
+  '套',
+  '座',
+  '处',
+  '次',
+  '项',
+  '度',
+  '倍',
+  '年',
+  '月',
+  '日',
+  '天',
+  '周',
+  '秒',
+  '米',
+  '升',
+  '元',
+] as const
+const CHINESE_UNIT_SET: ReadonlySet<string> = new Set(CHINESE_UNITS)
+const CHINESE_UNIT_SOURCE = `(?:${CHINESE_UNITS.join('|')})`
+const ASCII_UNIT_SOURCE =
+  '(?:L/\\(min[·.]m[²2]\\)|L/\\(s[·.]m[²2]\\)|m[²³23]/h|m[²³23]/min|m[²³23]/s|t/h|kg/h|L/h|kg/m[²³23]|g/m[²³23]|mg/m[²³23]|mg/L|g/L|L/min|L/s|m/s²|m/s|℃|%|MPa|kPa|Pa|kW|mW|kV|mA|kN|kg|mm|cm|km|min|lx|dB|㎡|m[²³23]|h|d|m|s|t|W|V|N|L|g)'
+const UNIT_SOURCE = `(?:${ASCII_UNIT_SOURCE}|${CHINESE_UNIT_SOURCE})`
+const PAREN_COUNT_SOURCE = `\\(\\s*${RANGE_SOURCE}\\s*\\)\\s*${UNIT_SOURCE}`
+
+const HEADER_ASCII_UNIT_TOKEN_RE = new RegExp(`(?:^|[^A-Za-z0-9])${ASCII_UNIT_SOURCE}(?=$|[^A-Za-z0-9])`, 'i')
+const TRAILING_ASCII_UNIT_RE = new RegExp(`(?:^|[^A-Za-z0-9])${ASCII_UNIT_SOURCE}$`, 'i')
+const TRAILING_SLASH_CHINESE_UNIT_RE = new RegExp(`/\\s*${CHINESE_UNIT_SOURCE}$`)
+const BRACKET_TRAILING_CHINESE_UNIT_RE = new RegExp(`(?:^|[:/,、\\s])${CHINESE_UNIT_SOURCE}$`)
+const BRACKET_CONTENT_RE = /[[(]([^[\]()]*)[\])]/g
 
 const PARAMETER_RE = new RegExp(
-  `(?:[≤≥＜＞<>]\\s*${RANGE_SOURCE}(?:\\s*${UNIT_SOURCE})?|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE})(?![A-Za-z／/])`,
-  'g',
+  `(?:${PAREN_COUNT_SOURCE}|[≤≥＜＞<>]\\s*${RANGE_SOURCE}(?:\\s*${UNIT_SOURCE})?|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE})(?![A-Za-z/])`,
+  'gi',
 )
 
+/** Normalizes full-width ASCII variants to ASCII while preserving UTF-16 length/index alignment. */
+function normalizeForMatch(text: string): string {
+  let out = ''
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    out += code >= 0xff01 && code <= 0xff5e ? String.fromCharCode(code - 0xfee0) : text[i]
+  }
+  return out
+}
+
 function isAreaColumn(columnHeader?: string): boolean {
-  return Boolean(columnHeader && AREA_HEADER_RE.test(columnHeader.trim()))
+  return Boolean(columnHeader && AREA_HEADER_RE.test(normalizeForMatch(columnHeader).trim()))
+}
+
+function headerDeclaresExplicitUnit(columnHeader?: string): boolean {
+  if (!columnHeader) return false
+  const header = normalizeForMatch(columnHeader).trim()
+  if (!header || YEAR_COLUMN_RE.test(header) || SERIAL_COLUMN_RE.test(header)) return false
+  BRACKET_CONTENT_RE.lastIndex = 0
+  let bracketMatch: RegExpExecArray | null
+  while ((bracketMatch = BRACKET_CONTENT_RE.exec(header)) !== null) {
+    const content = bracketMatch[1].trim()
+    if (!content) continue
+    if (
+      CHINESE_UNIT_SET.has(content) ||
+      BRACKET_TRAILING_CHINESE_UNIT_RE.test(content) ||
+      HEADER_ASCII_UNIT_TOKEN_RE.test(content)
+    ) {
+      return true
+    }
+  }
+  if (TRAILING_ASCII_UNIT_RE.test(header)) return true
+  return TRAILING_SLASH_CHINESE_UNIT_RE.test(header)
 }
 
 function isStandardCodePrefix(cellText: string, start: number): boolean {
@@ -72,14 +163,17 @@ function isStandardCodePrefix(cellText: string, start: number): boolean {
  */
 export function splitMaskableTableCell(cellText: string, columnHeader = ''): TableMaskSegment[] {
   if (!cellText) return []
-  if (cellText.length > MAX_MASK_CELL_LENGTH || SERIAL_COLUMN_RE.test(columnHeader.trim())) {
+  const headerForMatch = normalizeForMatch(columnHeader).trim()
+  if (cellText.length > MAX_MASK_CELL_LENGTH || SERIAL_COLUMN_RE.test(headerForMatch)) {
     return [{ text: cellText, masked: false }]
   }
-  const trimmed = cellText.trim()
+  const normalized = normalizeForMatch(cellText)
+  const trimmed = normalized.trim()
   if (!trimmed) return [{ text: cellText, masked: false }]
   if (YEAR_RANGE_RE.test(trimmed)) return [{ text: cellText, masked: false }]
 
-  const isYear = FOUR_DIGIT_YEAR_RE.test(trimmed) && !isAreaColumn(columnHeader)
+  const headerHasUnit = headerDeclaresExplicitUnit(columnHeader)
+  const isYear = FOUR_DIGIT_YEAR_RE.test(trimmed) && !isAreaColumn(columnHeader) && !headerHasUnit
   if (PURE_NUMERIC_CELL_RE.test(trimmed) && !isYear) {
     return [{ text: cellText, masked: true }]
   }
@@ -87,7 +181,7 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
   CALENDAR_DATE_RE.lastIndex = 0
   const dateSpans: Array<[number, number]> = []
   let dateMatch: RegExpExecArray | null
-  while ((dateMatch = CALENDAR_DATE_RE.exec(cellText)) !== null) {
+  while ((dateMatch = CALENDAR_DATE_RE.exec(normalized)) !== null) {
     dateSpans.push([dateMatch.index, dateMatch.index + dateMatch[0].length])
   }
 
@@ -96,18 +190,19 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
   PARAMETER_RE.lastIndex = 0
   let match: RegExpExecArray | null
 
-  while ((match = PARAMETER_RE.exec(cellText)) !== null) {
+  while ((match = PARAMETER_RE.exec(normalized)) !== null) {
     const start = match.index
-    const matchedText = match[0]
-    const end = start + matchedText.length
-    const prevChar = start > 0 ? cellText[start - 1] : ''
-    const nextChar = end < cellText.length ? cellText[end] : ''
+    const matchedNormalized = match[0]
+    const end = start + matchedNormalized.length
+    const prevChar = start > 0 ? normalized[start - 1] : ''
+    const nextChar = end < normalized.length ? normalized[end] : ''
     if (
       dateSpans.some(([from, to]) => start < to && end > from) ||
-      isStandardCodePrefix(cellText, start) ||
-      (/[A-Za-z]/.test(prevChar) && !/^[≤≥＜＞<>]/.test(matchedText)) ||
+      isStandardCodePrefix(normalized, start) ||
+      (/[A-Za-z]/.test(prevChar) && !/^[≤≥＜＞<>]/.test(matchedNormalized)) ||
       prevChar === '第' ||
-      (matchedText.endsWith('年') && FOUR_DIGIT_YEAR_RE.test(matchedText.slice(0, -1).trim())) ||
+      (matchedNormalized.endsWith('年') && FOUR_DIGIT_YEAR_RE.test(matchedNormalized.slice(0, -1).trim())) ||
+      YEAR_RANGE_RE.test(matchedNormalized.trim()) ||
       nextChar === '号'
     ) {
       continue
@@ -116,7 +211,7 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
     if (start > cursor) {
       segments.push({ text: cellText.slice(cursor, start), masked: false })
     }
-    segments.push({ text: matchedText, masked: true })
+    segments.push({ text: cellText.slice(start, end), masked: true })
     cursor = end
   }
 

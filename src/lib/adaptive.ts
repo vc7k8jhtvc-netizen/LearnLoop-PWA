@@ -3,6 +3,7 @@ import type {
   KnowledgePointAdaptiveStat,
   Question,
   QuestionOutcome,
+  SettledItem,
   SettledRun,
   SubjectPack,
   SyncableProgress,
@@ -144,6 +145,13 @@ function allAvailableQuestionsValidated(
   return true
 }
 
+function outcomeSeverity(outcome: QuestionOutcome): number {
+  if (outcome === 'wrong') return 3
+  if (outcome === 'omission') return 2
+  if (outcome === 'correct') return 1
+  return 0
+}
+
 /**
  * Derives knowledge-point-level spaced repetition state from all settled
  * objective-question runs. The original result snapshots remain untouched;
@@ -194,9 +202,16 @@ export function buildKnowledgePointAdaptiveStats(
     })
 
   for (const run of runs) {
-    // Due state is evaluated once per KP per run so later questions in the same review batch
+    // Evaluate due state once per KP per run so later questions in the same review batch
     // are not blocked when an earlier non-advancing answer updates nextReviewAt.
     const dueAtRunStartByKp = new Map<number, boolean>()
+    type RunEntry = {
+      item: SettledItem
+      canonicalId: number
+      outcome: QuestionOutcome
+    }
+    const entriesByKp = new Map<number, RunEntry[]>()
+
     for (const item of run.items) {
       const question = questionById.get(item.questionId) ?? questionByCanonical.get(item.canonicalId)
       if (question?.isolated) continue
@@ -219,16 +234,7 @@ export function buildKnowledgePointAdaptiveStats(
         continue
       }
 
-      let isDueAtAttempt = dueAtRunStartByKp.get(kpId)
-      if (isDueAtAttempt === undefined) {
-        isDueAtAttempt = stat.nextReviewAt === undefined || run.settledAt >= stat.nextReviewAt
-        dueAtRunStartByKp.set(kpId, isDueAtAttempt)
-      }
-
       const canonicalId = question ? question.canonicalId : item.canonicalId
-      const lastSeen = stat.lastSeenAtByQuestion[canonicalId]
-      if (lastSeen === undefined || run.settledAt > lastSeen) stat.lastSeenAtByQuestion[canonicalId] = run.settledAt
-
       // Subjective items are never re-scored against objective answer keys;
       // >=60% advances validation as 'correct', 50%-59.9% steps back as 'omission', <50% resets as 'wrong'.
       const outcome: QuestionOutcome = isSubj
@@ -236,55 +242,107 @@ export function buildKnowledgePointAdaptiveStats(
         : question
           ? scoreQuestion(question, item.selected).outcome
           : item.outcome
-      stat.attemptCount += 1
-      if (!stat.answeredCanonicalIds.includes(canonicalId)) {
-        stat.answeredCanonicalIds.push(canonicalId)
+      let entries = entriesByKp.get(kpId)
+      if (!entries) {
+        entries = []
+        entriesByKp.set(kpId, entries)
       }
-      stat.distinctAnswered = stat.answeredCanonicalIds.length
-      stat.latestOutcome = outcome
-      stat.latestOutcomeByQuestion[canonicalId] = outcome
+      entries.push({ item, canonicalId, outcome })
+    }
+
+    // Aggregate all answers for the same (run, KP) pair in a deterministic order so
+    // item ordering within a settled run cannot change scheduling results.
+    for (const [kpId, rawEntries] of entriesByKp) {
+      const stat = stats.get(kpId)
+      if (!stat) continue
+      const entries = [...rawEntries].sort(
+        (a, b) => a.canonicalId - b.canonicalId || a.item.questionId - b.item.questionId,
+      )
+      const outcomeByCanonicalInRun = new Map<number, QuestionOutcome>()
+      let runLatestOutcome: QuestionOutcome | undefined
+
+      for (const entry of entries) {
+        const { canonicalId, outcome } = entry
+        const lastSeen = stat.lastSeenAtByQuestion[canonicalId]
+        if (lastSeen === undefined || run.settledAt > lastSeen) stat.lastSeenAtByQuestion[canonicalId] = run.settledAt
+
+        stat.attemptCount += 1
+        if (!stat.answeredCanonicalIds.includes(canonicalId)) {
+          stat.answeredCanonicalIds.push(canonicalId)
+        }
+        stat.distinctAnswered = stat.answeredCanonicalIds.length
+        if (outcome === 'wrong') stat.wrongCount += 1
+        else if (outcome === 'omission') stat.omissionCount += 1
+
+        const existingRunOutcome = outcomeByCanonicalInRun.get(canonicalId)
+        if (existingRunOutcome === undefined || outcomeSeverity(outcome) > outcomeSeverity(existingRunOutcome)) {
+          outcomeByCanonicalInRun.set(canonicalId, outcome)
+        }
+        if (runLatestOutcome === undefined || outcomeSeverity(outcome) > outcomeSeverity(runLatestOutcome)) {
+          runLatestOutcome = outcome
+        }
+      }
+      for (const [canonicalId, outcome] of outcomeByCanonicalInRun) {
+        stat.latestOutcomeByQuestion[canonicalId] = outcome
+      }
+      stat.latestOutcome = runLatestOutcome
       stat.latestAt = run.settledAt
 
-      if (outcome === 'wrong') {
-        stat.wrongCount += 1
-        resetValidation(stat, run.settledAt, canonicalId)
+      const wrongEntries = entries.filter((entry) => entry.outcome === 'wrong')
+      if (wrongEntries.length > 0) {
+        // Same-run adverse answers apply at most one reset, using the worst (wrong) tier.
+        const representative = wrongEntries[wrongEntries.length - 1]
+        resetValidation(stat, run.settledAt, representative.canonicalId)
         continue
       }
-      if (outcome === 'omission') {
-        stat.omissionCount += 1
-        downgradeValidationOnOmission(stat, run.settledAt, canonicalId)
+      const omissionEntries = entries.filter((entry) => entry.outcome === 'omission')
+      if (omissionEntries.length > 0) {
+        const representative = omissionEntries[omissionEntries.length - 1]
+        downgradeValidationOnOmission(stat, run.settledAt, representative.canonicalId)
         continue
       }
 
+      const correctEntries = entries.filter((entry) => entry.outcome === 'correct')
+      if (correctEntries.length === 0) continue
+
+      let isDueAtAttempt = dueAtRunStartByKp.get(kpId)
+      if (isDueAtAttempt === undefined) {
+        isDueAtAttempt = stat.nextReviewAt === undefined || run.settledAt >= stat.nextReviewAt
+        dueAtRunStartByKp.set(kpId, isDueAtAttempt)
+      }
       const dayKey = beijingDayKey(run.settledAt)
-      const lastWrongAt = stat.lastWrongAt
-      if (lastWrongAt === undefined && stat.validationSteps === 0) {
-        stat.validationQuestionIds = [canonicalId]
-        advanceValidation(stat, run.settledAt, dayKey)
-        continue
-      }
-      if (lastWrongAt !== undefined && run.settledAt <= lastWrongAt) continue
 
-      const isValidationDay = isDueAtAttempt && dayKey !== stat.lastValidationDay
-      if (isValidationDay) {
-        const alreadyValidated = stat.validationQuestionIds.includes(canonicalId)
-        if (
-          !alreadyValidated ||
-          allAvailableQuestionsValidated(availableCanonicalsByKp.get(kpId), stat.validationQuestionIds)
-        ) {
-          if (alreadyValidated) stat.validationQuestionIds = []
-          stat.validationQuestionIds.push(canonicalId)
+      for (const entry of correctEntries) {
+        const canonicalId = entry.canonicalId
+        const lastWrongAt = stat.lastWrongAt
+        if (lastWrongAt === undefined && stat.validationSteps === 0) {
+          stat.validationQuestionIds = [canonicalId]
           advanceValidation(stat, run.settledAt, dayKey)
           continue
         }
-      }
+        if (lastWrongAt !== undefined && run.settledAt <= lastWrongAt) continue
 
-      // Repeating a question without advancing schedules a cross-day check.
-      if (
-        (lastWrongAt !== undefined || isValidationDay) &&
-        (stat.nextReviewAt === undefined || stat.nextReviewAt <= run.settledAt)
-      ) {
-        stat.nextReviewAt = run.settledAt + DAY_MS + 1
+        const isValidationDay = isDueAtAttempt && dayKey !== stat.lastValidationDay
+        if (isValidationDay) {
+          const alreadyValidated = stat.validationQuestionIds.includes(canonicalId)
+          if (
+            !alreadyValidated ||
+            allAvailableQuestionsValidated(availableCanonicalsByKp.get(kpId), stat.validationQuestionIds)
+          ) {
+            if (alreadyValidated) stat.validationQuestionIds = []
+            stat.validationQuestionIds.push(canonicalId)
+            advanceValidation(stat, run.settledAt, dayKey)
+            continue
+          }
+        }
+
+        // Repeating a question without advancing schedules a cross-day check.
+        if (
+          (lastWrongAt !== undefined || isValidationDay) &&
+          (stat.nextReviewAt === undefined || stat.nextReviewAt <= run.settledAt)
+        ) {
+          stat.nextReviewAt = run.settledAt + DAY_MS + 1
+        }
       }
     }
   }

@@ -18,6 +18,7 @@ interface SubjectiveRubricPanelProps {
   aiComment?: string
   onUpdateGrade: (payload: SubjectiveGradePayload) => void
   onOpenAiImport?: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
+  hasAnsweredSubjective?: boolean
   otherPendingCount?: number
   onJumpNextPending?: () => void
 }
@@ -44,6 +45,7 @@ export function SubjectiveRubricPanel({
   aiComment,
   onUpdateGrade,
   onOpenAiImport,
+  hasAnsweredSubjective = true,
   otherPendingCount = 0,
   onJumpNextPending,
 }: SubjectiveRubricPanelProps) {
@@ -168,9 +170,7 @@ export function SubjectiveRubricPanel({
             >
               <div className="rubricItemCopy">
                 <div className="rubricItemMeta">
-                  <span className="rubricItemId">
-                    {idx + 1}. {item.id}
-                  </span>
+                  <span className="rubricItemId">要点 {idx + 1}</span>
                   <span className="rubricItemPts">{formatNum(item.score)} 分</span>
                 </div>
                 <p className="rubricItemText">{item.text}</p>
@@ -179,7 +179,7 @@ export function SubjectiveRubricPanel({
               <div
                 className="rubricHitSegment"
                 role="group"
-                aria-label={`要点 ${item.id} 评分（${formatNum(item.score)}分）`}
+                aria-label={`要点 ${idx + 1} 评分（${formatNum(item.score)}分）`}
               >
                 {HIT_OPTIONS.map((opt) => {
                   const active = currentHit === opt.value
@@ -237,7 +237,12 @@ export function SubjectiveRubricPanel({
               下一道待评题（剩 {otherPendingCount} 题）
             </button>
           )}
-          {onOpenAiImport && (
+          {onOpenAiImport && !hasAnsweredSubjective && (
+            <span className="rubricAiHint" role="note">
+              先作答主观题后再使用 AI 批改
+            </span>
+          )}
+          {onOpenAiImport && hasAnsweredSubjective && (
             <>
               <button
                 type="button"

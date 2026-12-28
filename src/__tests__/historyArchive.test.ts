@@ -10,7 +10,13 @@ import {
   selectRunsToArchive,
 } from '../lib/historyArchive'
 import { MAX_ENCRYPT_PLAINTEXT_BYTES, SYNC_PAYLOAD_WARN_BYTES } from '../lib/crypto'
-import { createEmptyProgress, mergeProgress, restoreProgressFromBackup, sanitizeProgressWithReport } from '../lib/merge'
+import {
+  clearProgressRecords,
+  createEmptyProgress,
+  mergeProgress,
+  restoreProgressFromBackup,
+  sanitizeProgressWithReport,
+} from '../lib/merge'
 
 import { parseImportedBackupWithReport } from '../lib/storageRecovery'
 import type { SettledRun, SyncableProgress } from '../types'
@@ -339,5 +345,46 @@ describe('historyArchive retention & size health', () => {
     expect(pruned.progress.settledRuns.r_prune).toBeUndefined()
     expect(pruned.progress.restoredRunIds?.r_prune).toBeUndefined()
     expect(pruned.progress.restoredRunIds?.r_other).toBe(2000)
+  })
+
+  it('restores archive-referenced notes that were cleared after archive export while preserving newer local notes', () => {
+    const progress = createEmptyProgress()
+    progress.updatedAt = 2000
+    progress.settledRuns.r_note = makeSettledRun('r_note', 1000)
+    progress.questionNotes['903662'] = { canonicalId: 903662, text: '归档原始笔记', updatedAt: 1000 }
+    const exported = buildSettledRunArchive(progress, { kind: 'keep_latest', keepCount: 0 }, 2000)
+    const cleared = clearProgressRecords(exported.prunedProgress, { includeNotes: true }, 3000).progress
+    expect(cleared.questionNotes['903662']?.text).toBe('')
+    expect(cleared.questionNotes['903662']?.updatedAt).toBeGreaterThanOrEqual(3000)
+
+    const restored = restoreHistoryArchive(cleared, exported.archive.progress, 4000)
+    expect(restored.progress.settledRuns.r_note).toBeDefined()
+    expect(restored.progress.questionNotes['903662']?.text).toBe('归档原始笔记')
+    expect(restored.progress.questionNotes['903662']?.updatedAt).toBeGreaterThan(
+      cleared.questionNotes['903662']!.updatedAt,
+    )
+    expect(restored.progress.questionNotes['903662']?.updatedAt).toBeLessThan(4000)
+
+    // A newer non-empty local note must win over the archived copy.
+    const locallyEdited = structuredClone(cleared)
+    locallyEdited.questionNotes['903662'] = {
+      canonicalId: 903662,
+      text: '清除后本地更新笔记',
+      updatedAt: 5000,
+    }
+    const preserved = restoreHistoryArchive(locallyEdited, exported.archive.progress, 6000)
+    expect(preserved.progress.questionNotes['903662']?.text).toBe('清除后本地更新笔记')
+    expect(preserved.progress.questionNotes['903662']?.updatedAt).toBe(5000)
+  })
+
+  it('imports missing archive runs without minting restoration markers on a clean device', () => {
+    const source = createEmptyProgress()
+    source.updatedAt = 2000
+    source.settledRuns.r_clean = makeSettledRun('r_clean', 1000)
+    const exported = buildSettledRunArchive(source, { kind: 'keep_latest', keepCount: 0 }, 2000)
+    const restored = restoreHistoryArchive(createEmptyProgress(), exported.archive.progress, 5000)
+    expect(Object.keys(restored.progress.settledRuns)).toEqual(['r_clean'])
+    expect(restored.progress.restoredRunIds).toBeUndefined()
+    expect(restored.progress.settledRuns.r_clean?.updatedAt).toBe(1000)
   })
 })

@@ -498,4 +498,105 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(lectureRes.ok).toBe(false)
     expect(lectureRes.stderr).toContain('讲义包格式无效')
   })
+
+  it('rejects notice-answer conflicts, malformed acceptedAnswerSets, and duplicate question ids across subjects', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+    const manifestBase = {
+      schemaVersion: 1,
+      updatedAt: '2026-11-30',
+      subjects: [
+        {
+          code: 'fire_technical',
+          name: '消防安全技术实务',
+          shortName: '技术实务',
+          exam: '一级注册消防工程师',
+          file: 'data/fire_technical.json',
+          sha: '000000000000',
+          questionCount: 2,
+          eligibleCount: 2,
+          kpCount: 1,
+          years: ['2026', '2025'],
+        },
+      ],
+    }
+    const writePack = (pack: SubjectPack) => {
+      fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(pack, null, 2) + '\n')
+      fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(manifestBase, null, 2) + '\n')
+    }
+
+    const noticeConflict = makeSamplePack()
+    noticeConflict.questions[0] = {
+      ...noticeConflict.questions[0],
+      notice: { level: 'verification_pending', label: '规范已更新', detail: '按现行规范答案应为B。' },
+    }
+    writePack(noticeConflict)
+    const noticeRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(noticeRes.ok).toBe(false)
+    expect(noticeRes.stderr).toContain('notice 明确推荐答案')
+
+    const badAccepted = makeSamplePack()
+    badAccepted.questions[0] = { ...badAccepted.questions[0], acceptedAnswerSets: [['A'], ['A']] }
+    writePack(badAccepted)
+    const acceptedRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(acceptedRes.ok).toBe(false)
+    expect(acceptedRes.stderr).toContain('重复备选答案集合')
+
+    const emptyAccepted = makeSamplePack()
+    emptyAccepted.questions[0] = { ...emptyAccepted.questions[0], acceptedAnswerSets: [] }
+    writePack(emptyAccepted)
+    const emptyAcceptedRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(emptyAcceptedRes.ok).toBe(false)
+    expect(emptyAcceptedRes.stderr).toContain('必须为非空数组')
+
+    const first = makeSamplePack()
+    const second = makeSamplePack({
+      subject: {
+        code: 'other_safety',
+        name: '安全生产专业实务（其他安全）',
+        shortName: '其他安全',
+        exam: '中级注册安全工程师',
+      },
+      questions: [
+        {
+          ...makeSamplePack().questions[0],
+          canonicalId: 201,
+          sourceKey: 'os|2026|1',
+        },
+        {
+          ...makeSamplePack().questions[1],
+          id: 202,
+          canonicalId: 202,
+          sourceKey: 'os|2025|1',
+        },
+      ],
+    })
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(first, null, 2) + '\n')
+    fs.writeFileSync(path.join(dataDir, 'other_safety.json'), JSON.stringify(second, null, 2) + '\n')
+    fs.writeFileSync(
+      path.join(dataDir, 'manifest.json'),
+      JSON.stringify(
+        {
+          ...manifestBase,
+          subjects: [
+            manifestBase.subjects[0],
+            {
+              ...manifestBase.subjects[0],
+              code: 'other_safety',
+              name: '安全生产专业实务（其他安全）',
+              shortName: '其他安全',
+              exam: '中级注册安全工程师',
+              file: 'data/other_safety.json',
+            },
+          ],
+        },
+        null,
+        2,
+      ) + '\n',
+    )
+    const duplicateRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(duplicateRes.ok).toBe(false)
+    expect(duplicateRes.stderr).toContain('重复题目 id 101')
+  })
 })

@@ -52,6 +52,20 @@ export function scrollPracticeQuestionIntoView(pane: HTMLDivElement | null, ques
 }
 
 /**
+ * Decides whether a settled review question should be scrolled into view:
+ * desktop split view follows real question navigation (not the initial overview),
+ * while mobile also follows explicit collapse-to-question actions.
+ */
+export function shouldScrollSettledQuestionIntoView(params: {
+  isDesktop: boolean
+  questionChanged: boolean
+  settledOverviewCollapsed: boolean
+}): boolean {
+  if (params.isDesktop) return params.questionChanged
+  return params.questionChanged || params.settledOverviewCollapsed
+}
+
+/**
  * Detects iOS soft keyboard via visualViewport (ignoring pinch-zoom) so the mobile dock steps out of the way.
  */
 export function useSoftKeyboardOpen(): boolean {

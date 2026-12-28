@@ -260,13 +260,31 @@ describe('App & practice hooks with MiniDOM', () => {
     const pack2: SubjectPack = {
       ...pack1,
       subject: {
+        code: 'other_safety',
+        name: '其他安全',
+        shortName: '其他安全',
+        exam: '一级注册消防工程师',
+      },
+    }
+    const pack3: SubjectPack = {
+      ...pack1,
+      subject: {
+        code: 'other_safety_mock',
+        name: '其他安全模拟',
+        shortName: '其他安全模拟',
+        exam: '一级注册消防工程师',
+      },
+    }
+    const pack4: SubjectPack = {
+      ...pack1,
+      subject: {
         code: 'fire_comprehensive',
         name: '消防安全技术综合能力',
         shortName: '综合能力',
         exam: '一级注册消防工程师',
       },
     }
-    const pack3: SubjectPack = {
+    const pack5: SubjectPack = {
       ...pack1,
       subject: {
         code: 'fire_case',
@@ -278,6 +296,8 @@ describe('App & practice hooks with MiniDOM', () => {
     const pack1Json = JSON.stringify(pack1)
     const pack2Json = JSON.stringify(pack2)
     const pack3Json = JSON.stringify(pack3)
+    const pack4Json = JSON.stringify(pack4)
+    const pack5Json = JSON.stringify(pack5)
 
     const sub1: ManifestSubject = {
       code: 'fire_technical',
@@ -293,35 +313,53 @@ describe('App & practice hooks with MiniDOM', () => {
     }
     const sub2: ManifestSubject = {
       ...sub1,
-      code: 'fire_comprehensive',
+      code: 'other_safety',
       name: pack2.subject.name,
       shortName: pack2.subject.shortName,
-      file: 'data/fire_comprehensive.json',
+      file: 'data/other_safety.json',
       sha: shortSha256(pack2Json),
     }
     const sub3: ManifestSubject = {
       ...sub1,
-      code: 'fire_case',
+      code: 'other_safety_mock',
       name: pack3.subject.name,
       shortName: pack3.subject.shortName,
-      file: 'data/fire_case.json',
+      file: 'data/other_safety_mock.json',
       sha: shortSha256(pack3Json),
+    }
+    const sub4: ManifestSubject = {
+      ...sub1,
+      code: 'fire_comprehensive',
+      name: pack4.subject.name,
+      shortName: pack4.subject.shortName,
+      file: 'data/fire_comprehensive.json',
+      sha: shortSha256(pack4Json),
+    }
+    const sub5: ManifestSubject = {
+      ...sub1,
+      code: 'fire_case',
+      name: pack5.subject.name,
+      shortName: pack5.subject.shortName,
+      file: 'data/fire_case.json',
+      sha: shortSha256(pack5Json),
     }
 
     const manifest: PackManifest = {
       schemaVersion: 1,
       updatedAt: '2026-12-07',
-      subjects: [sub1, sub2, sub3],
+      subjects: [sub1, sub2, sub3, sub4, sub5],
     }
 
     let failSub2 = true
     let resolveDeferredSub3: ((res: Response) => void) | null = null
     let deferSub3 = false
+    const requestedUrls: string[] = []
 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string | URL) => {
         const url = String(input)
+        requestedUrls.push(url)
         if (url.includes('manifest.json')) {
           return new Response(JSON.stringify(manifest), {
             status: 200,
@@ -334,20 +372,32 @@ describe('App & practice hooks with MiniDOM', () => {
             headers: { 'content-type': 'application/json' },
           })
         }
-        if (url.includes('fire_comprehensive.json')) {
-          if (failSub2) return new Response('unavailable', { status: 503 })
-          return new Response(pack2Json, {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          })
-        }
-        if (url.includes('fire_case.json')) {
+        if (url.includes('other_safety_mock.json')) {
           if (deferSub3) {
             return await new Promise<Response>((resolve) => {
               resolveDeferredSub3 = resolve
             })
           }
           return new Response(pack3Json, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('other_safety.json')) {
+          if (failSub2) return new Response('unavailable', { status: 503 })
+          return new Response(pack2Json, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('fire_comprehensive.json')) {
+          return new Response(pack4Json, {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('fire_case.json')) {
+          return new Response(pack5Json, {
             status: 200,
             headers: { 'content-type': 'application/json' },
           })
@@ -400,6 +450,8 @@ describe('App & practice hooks with MiniDOM', () => {
       throw new Error('SW disabled')
     })
     vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      connection: { saveData: false, effectiveType: '4g', type: 'wifi' },
       serviceWorker: {
         controller: null,
         getRegistration: getRegB,
@@ -417,29 +469,34 @@ describe('App & practice hooks with MiniDOM', () => {
 
     await waitUntil(() => Boolean(hookB.result.current.packs.fire_technical) && getRegB.mock.calls.length > 0)
 
-    // Idle preload fires after 1200ms setTimeout: sub2 fails silently, sub3 succeeds
+    // Idle preload fires after 1200ms setTimeout: visible other_safety fails silently,
+    // other_safety_mock succeeds, and hidden fire subjects are never prefetched.
     await vi.advanceTimersByTimeAsync(1200)
     await waitUntil(
       () =>
-        Boolean(hookB.result.current.packErrors.fire_comprehensive) && Boolean(hookB.result.current.packs.fire_case),
+        Boolean(hookB.result.current.packErrors.other_safety) && Boolean(hookB.result.current.packs.other_safety_mock),
     )
     expect(notifyB).not.toHaveBeenCalled()
+    expect(hookB.result.current.packs.fire_comprehensive).toBeUndefined()
+    expect(hookB.result.current.packs.fire_case).toBeUndefined()
+    expect(requestedUrls.some((u) => u.includes('fire_comprehensive'))).toBe(false)
+    expect(requestedUrls.some((u) => u.includes('fire_case'))).toBe(false)
 
     // Cache hit returns existing pack immediately
     const cached = await hookB.result.current.loadSingleSubject(sub1)
     expect(cached).toBe(hookB.result.current.packs.fire_technical)
 
     // Non-silent active failure calls notify when subject matches currentSubjectCodeRef
-    codeRefB.current = 'fire_comprehensive'
+    codeRefB.current = 'other_safety'
     await hookB.result.current.loadSingleSubject(sub2)
     expect(notifyB).toHaveBeenCalledWith(expect.stringContaining('HTTP 503'), 'error')
 
     // handleRetrySubject clears pack cache and succeeds when server recovers
     failSub2 = false
-    hookB.result.current.handleRetrySubject('fire_comprehensive')
-    await waitUntil(() => Boolean(hookB.result.current.packs.fire_comprehensive))
-    expect(hookB.result.current.packErrors.fire_comprehensive).toBeUndefined()
-    expect(hookB.result.current.packs.fire_comprehensive?.questions).toHaveLength(4)
+    hookB.result.current.handleRetrySubject('other_safety')
+    await waitUntil(() => Boolean(hookB.result.current.packs.other_safety))
+    expect(hookB.result.current.packErrors.other_safety).toBeUndefined()
+    expect(hookB.result.current.packs.other_safety?.questions).toHaveLength(4)
     hookB.unmount()
 
     // Scenario C: concurrent loadSingleSubject for an uncached subject dedupes in-flight call -> returns null
@@ -503,10 +560,111 @@ describe('App & practice hooks with MiniDOM', () => {
     )
     await waitUntil(() => Boolean(hookD.result.current.packs.fire_technical))
     await vi.advanceTimersByTimeAsync(5000)
+    expect(hookD.result.current.packs.other_safety).toBeUndefined()
+    expect(hookD.result.current.packs.other_safety_mock).toBeUndefined()
     expect(hookD.result.current.packs.fire_comprehensive).toBeUndefined()
     expect(hookD.result.current.packs.fire_case).toBeUndefined()
-    expect(loadedUrlsD.some((u) => u.includes('fire_comprehensive'))).toBe(false)
+    expect(loadedUrlsD.some((u) => u.includes('other_safety'))).toBe(false)
     hookD.unmount()
+  })
+
+  it('does not idle-prefetch hidden fire subjects when a visible subject is current', async () => {
+    const realSetTimeout = globalThis.setTimeout
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const packBase = makeSampleSubjectPack()
+    const visiblePack: SubjectPack = {
+      ...packBase,
+      subject: {
+        code: 'other_safety',
+        name: '其他安全',
+        shortName: '其他安全',
+        exam: '一级注册消防工程师',
+      },
+    }
+    const hiddenCodes = ['fire_technical', 'fire_comprehensive', 'fire_case'] as const
+    const hiddenPacks = Object.fromEntries(
+      hiddenCodes.map((code) => [
+        code,
+        {
+          ...packBase,
+          subject: { code, name: code, shortName: code, exam: '一级注册消防工程师' },
+        } as SubjectPack,
+      ]),
+    ) as Record<(typeof hiddenCodes)[number], SubjectPack>
+    const visibleJson = JSON.stringify(visiblePack)
+    const makeSub = (code: string, json: string, file: string): ManifestSubject => ({
+      code,
+      name: code,
+      shortName: code,
+      exam: '一级注册消防工程师',
+      file,
+      sha: shortSha256(json),
+      questionCount: packBase.questions.length,
+      eligibleCount: 3,
+      kpCount: packBase.knowledgePoints.length,
+      years: packBase.years,
+    })
+    const manifest: PackManifest = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-07',
+      subjects: [
+        makeSub('other_safety', visibleJson, 'data/other_safety.json'),
+        ...hiddenCodes.map((code) => makeSub(code, JSON.stringify(hiddenPacks[code]), `data/${code}.json`)),
+      ],
+    }
+    const requested: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        requested.push(url)
+        if (url.includes('manifest.json')) {
+          return new Response(JSON.stringify(manifest), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (url.includes('other_safety.json')) {
+          return new Response(visibleJson, { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        return new Response(visibleJson, { status: 200, headers: { 'content-type': 'application/json' } })
+      }),
+    )
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      connection: { saveData: false, effectiveType: '4g', type: 'wifi' },
+      serviceWorker: {
+        controller: null,
+        getRegistration: vi.fn(async () => undefined),
+      },
+    })
+    clearPackCache()
+    const hook = renderHook(
+      (props) => useSubjectPacks(props),
+      {
+        currentSubjectCodeRef: { current: 'other_safety' },
+        setCurrentSubjectCode: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+    const waitUntil = async (predicate: () => boolean, timeoutMs = 1500) => {
+      const start = Date.now()
+      while (!predicate()) {
+        if (Date.now() - start > timeoutMs) {
+          throw new Error('Timed out waiting for async condition in useSubjectPacks hidden-subject test')
+        }
+        await new Promise<void>((resolve) => realSetTimeout(resolve, 2))
+      }
+    }
+    await waitUntil(() => Boolean(hook.result.current.packs.other_safety))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(hook.result.current.packs.other_safety).toBeDefined()
+    for (const code of hiddenCodes) {
+      expect(hook.result.current.packs[code]).toBeUndefined()
+      expect(requested.some((u) => u.includes(`/${code}.json`))).toBe(false)
+    }
+    hook.unmount()
   })
 
   it('debounces, flushes, and protects note edits via useDebouncedNote', () => {
@@ -967,6 +1125,38 @@ describe('App & practice hooks with MiniDOM', () => {
     cloudRes.current.onExternalProgressReset()
     cloudRes.current.onExitPractice()
     unmountCloud()
+  })
+
+  it('requires a valid sync target before reporting syncConnected or loading the cloud runtime', async () => {
+    const syncCreds = { githubToken: 'github_pat_hook_test', syncPassphrase: 'SyncHookPassphrase#2026' }
+    const progressRef = { current: createEmptyProgress() }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS, githubPath: '../escape.json' } as LocalSettings }
+    const notify = vi.fn()
+    const props = {
+      progressRef,
+      settingsRef,
+      syncCreds,
+      syncCredsRef: { current: syncCreds },
+      hydrated: true,
+      persistSettingsOnly: async () => true,
+      setProgress: vi.fn(),
+      reconcileActiveRouteAfterMerge: vi.fn(),
+      notify,
+    }
+    const { result, rerender, unmount } = renderHook((p) => useCloudSync(p), props, dom)
+    await flushMicrotasks()
+    expect(result.current.syncTargetValid).toBe(false)
+    expect(result.current.syncConnected).toBe(false)
+    expect(result.current.syncVisualState).toBe('disconnected')
+    expect(cloudSyncRuntimeMock.methods.start).not.toHaveBeenCalled()
+
+    settingsRef.current = { ...DEFAULT_LOCAL_SETTINGS }
+    rerender(props)
+    await flushMicrotasks()
+    expect(result.current.syncTargetValid).toBe(true)
+    expect(result.current.syncConnected).toBe(true)
+    expect(cloudSyncRuntimeMock.methods.start).toHaveBeenCalledOnce()
+    unmount()
   })
 
   it('loads the cloud runtime once and forwards sync state and lifecycle actions', async () => {

@@ -18,16 +18,56 @@ export interface DevSessionStorageLike {
   removeItem: (key: string) => void
 }
 
+export interface DevWindowNameLike {
+  name?: string
+}
+
 export interface CleanupDevServiceWorkerOptions {
   enabled: boolean
   serviceWorker?: DevServiceWorkerContainerLike | null
   cacheStorage?: DevCacheStorageLike | null
   sessionStorage?: DevSessionStorageLike | null
+  window?: DevWindowNameLike | null
   reload?: () => void
 }
 
 const DEV_SW_RELOAD_KEY = 'learnloop:dev-sw-cleanup-reload'
+const DEV_SW_RELOAD_NAME_TOKEN = 'learnloop-dev-sw-cleanup-reload'
 const APP_CACHE_PREFIX = 'learnloop-pwa-'
+
+// Fallback markers for privacy modes where sessionStorage throws. Module memory
+// catches repeated same-document boot attempts and window.name survives a reload.
+const memoryGuardTargets = new WeakSet<object>()
+let globalMemoryGuard = false
+
+function hasOwnMemoryGuard(target: object | null): boolean {
+  return target ? memoryGuardTargets.has(target) : globalMemoryGuard
+}
+
+function setMemoryGuard(target: object | null): void {
+  if (target) memoryGuardTargets.add(target)
+  else globalMemoryGuard = true
+}
+
+function clearMemoryGuard(target: object | null): void {
+  if (target) memoryGuardTargets.delete(target)
+  else globalMemoryGuard = false
+}
+
+function getMemoryGuardTarget(options: CleanupDevServiceWorkerOptions): object | null {
+  if (options.sessionStorage && typeof options.sessionStorage === 'object') return options.sessionStorage
+  const win = getWindowNameTarget(options)
+  return win ?? null
+}
+
+function getWindowNameTarget(options: CleanupDevServiceWorkerOptions): DevWindowNameLike | null {
+  if (options.window !== undefined) return options.window
+  try {
+    return typeof window !== 'undefined' ? (window as unknown as DevWindowNameLike) : null
+  } catch {
+    return null
+  }
+}
 
 function safeSessionGet(storage: DevSessionStorageLike | null | undefined, key: string): string | null {
   try {
@@ -37,11 +77,14 @@ function safeSessionGet(storage: DevSessionStorageLike | null | undefined, key: 
   }
 }
 
-function safeSessionSet(storage: DevSessionStorageLike | null | undefined, key: string, value: string): void {
+function safeSessionSet(storage: DevSessionStorageLike | null | undefined, key: string, value: string): boolean {
   try {
-    storage?.setItem(key, value)
+    if (!storage) return false
+    storage.setItem(key, value)
+    return true
   } catch {
-    // Ignore privacy-mode storage failures; the controller guard still prevents loops.
+    // Ignore privacy-mode storage failures; window.name / memory guards take over.
+    return false
   }
 }
 
@@ -50,6 +93,53 @@ function safeSessionRemove(storage: DevSessionStorageLike | null | undefined, ke
     storage?.removeItem(key)
   } catch {
     // Ignore privacy-mode storage failures.
+  }
+}
+
+function hasWindowReloadMarker(win: DevWindowNameLike | null): boolean {
+  try {
+    if (!win || typeof win.name !== 'string') return false
+    return win.name.split(/\s+/).includes(DEV_SW_RELOAD_NAME_TOKEN)
+  } catch {
+    return false
+  }
+}
+
+function setWindowReloadMarker(win: DevWindowNameLike | null): boolean {
+  try {
+    if (!win) return false
+    const current = typeof win.name === 'string' ? win.name : ''
+    if (current.split(/\s+/).includes(DEV_SW_RELOAD_NAME_TOKEN)) return true
+    win.name = current ? `${current} ${DEV_SW_RELOAD_NAME_TOKEN}` : DEV_SW_RELOAD_NAME_TOKEN
+    return typeof win.name === 'string' && win.name.split(/\s+/).includes(DEV_SW_RELOAD_NAME_TOKEN)
+  } catch {
+    return false
+  }
+}
+
+function clearWindowReloadMarker(win: DevWindowNameLike | null): void {
+  try {
+    if (!win || typeof win.name !== 'string') return
+    win.name = win.name
+      .split(/\s+/)
+      .filter((token) => token && token !== DEV_SW_RELOAD_NAME_TOKEN)
+      .join(' ')
+  } catch {
+    // Ignore window.name write failures.
+  }
+}
+
+function clearReloadGuards(options: CleanupDevServiceWorkerOptions): void {
+  safeSessionRemove(options.sessionStorage, DEV_SW_RELOAD_KEY)
+  clearWindowReloadMarker(getWindowNameTarget(options))
+  clearMemoryGuard(getMemoryGuardTarget(options))
+}
+
+function markReloadGuards(options: CleanupDevServiceWorkerOptions): void {
+  const sessionMarked = safeSessionSet(options.sessionStorage, DEV_SW_RELOAD_KEY, '1')
+  const windowMarked = setWindowReloadMarker(getWindowNameTarget(options))
+  if (!sessionMarked && !windowMarked) {
+    setMemoryGuard(getMemoryGuardTarget(options))
   }
 }
 
@@ -77,23 +167,27 @@ export async function cleanupDevServiceWorker(options: CleanupDevServiceWorkerOp
   }
 
   if (registrations.length === 0 && !hasController) {
-    safeSessionRemove(options.sessionStorage, DEV_SW_RELOAD_KEY)
+    clearReloadGuards(options)
     return false
   }
 
   await Promise.allSettled(registrations.map((registration) => Promise.resolve(registration.unregister())))
 
   if (!hasController) {
-    safeSessionRemove(options.sessionStorage, DEV_SW_RELOAD_KEY)
+    clearReloadGuards(options)
     return false
   }
 
-  if (safeSessionGet(options.sessionStorage, DEV_SW_RELOAD_KEY) === '1') {
-    safeSessionRemove(options.sessionStorage, DEV_SW_RELOAD_KEY)
+  if (
+    safeSessionGet(options.sessionStorage, DEV_SW_RELOAD_KEY) === '1' ||
+    hasWindowReloadMarker(getWindowNameTarget(options)) ||
+    hasOwnMemoryGuard(getMemoryGuardTarget(options))
+  ) {
+    clearReloadGuards(options)
     return false
   }
 
-  safeSessionSet(options.sessionStorage, DEV_SW_RELOAD_KEY, '1')
+  markReloadGuards(options)
   options.reload?.()
   return true
 }

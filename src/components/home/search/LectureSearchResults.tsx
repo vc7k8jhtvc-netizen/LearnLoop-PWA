@@ -2,9 +2,30 @@ import { getLectureSearchSnippet, type LectureSearchScope } from '../../../lib/s
 import type { ManifestSubject, RunScopeKind } from '../../../types'
 import { AlertTriangleIcon, BookOpenIcon, BookmarkIcon, PlayIcon, RefreshIcon } from '../../Icons'
 import type { LectureOpenRequest } from '../../LectureDrawer'
-import { LECTURE_KIND_LABELS, renderSearchHighlighted, type CrossSubjectLectureHit } from './searchShared'
+import {
+  getLectureSearchExamples,
+  LECTURE_KIND_LABELS,
+  renderSearchHighlighted,
+  type CrossSubjectLectureHit,
+} from './searchShared'
+
+export function getLectureSearchEmptyCopy(subjectCode: string, lectureCount?: number, tableCount?: number): string {
+  const exampleText = getLectureSearchExamples(subjectCode)
+    .map((example) => `「${example}」`)
+    .join('')
+  const scopeText =
+    lectureCount !== undefined && lectureCount > 0
+      ? tableCount !== undefined && tableCount > 0
+        ? `可离线速查 ${lectureCount} 讲 2026 精讲正文与 ${tableCount} 张规范表格`
+        : `可离线速查 ${lectureCount} 讲 2026 精讲正文`
+      : '可离线速查 2026 精讲正文与规范表格'
+  return `输入规范参数或系统关键词（如${exampleText}），${scopeText}，并一键跳至对应页码。`
+}
 
 interface Props {
+  subjectCode?: string
+  lectureCount?: number
+  tableCount?: number
   searchTokens: readonly string[]
   activeQuery: string
   lectureScope: LectureSearchScope
@@ -32,6 +53,9 @@ interface Props {
 }
 
 export function LectureSearchResults({
+  subjectCode = 'fire_technical',
+  lectureCount,
+  tableCount,
   searchTokens,
   activeQuery,
   lectureScope,
@@ -74,8 +98,7 @@ export function LectureSearchResults({
   if (searchTokens.length === 0) {
     return (
       <div className="emptyState" style={{ marginTop: 14 }}>
-        输入规范参数或系统关键词（如「防火间距 12」「高位消防水箱」「稳压泵」），可离线速查 348 讲 2026 精讲正文与 901
-        张规范表格，并一键跳至对应页码。
+        {getLectureSearchEmptyCopy(subjectCode, lectureCount, tableCount)}
       </div>
     )
   }

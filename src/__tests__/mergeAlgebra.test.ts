@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ActiveRun, DraftItem, RubricHitState, SettledItem, SettledRun, SyncableProgress } from '../types'
 import { mergeProgress } from '../lib/merge/mergeCore'
+import { mergeProgressWithTombstoneProtection } from '../lib/merge/tombstoneProtection'
 import { canonicalProgressFingerprint } from '../lib/merge/fingerprint'
 import {
   sanitizeProgressWithReport,
@@ -444,7 +445,69 @@ describe('merge algebra regression', () => {
     expect(failures).toEqual([])
   })
 
-  it('uses timestamped abandon-active markers across clean backup restore and newer abandon (H4-1)', () => {
+  it('preserves newer live runs symmetrically against an older tombstone in both merge directions', () => {
+    const tombstoneSide = base({ deletedRunIds: { r: 300, draft: 300 } })
+    const settledRun: SettledRun = { ...settled('r', 200), updatedAt: 500 }
+    const newerSide = base({
+      settledRuns: { r: settledRun },
+      activeRuns: { draft: active('draft', 500) },
+    })
+
+    const forward = mergeProgressWithTombstoneProtection(tombstoneSide, newerSide)
+    const backward = mergeProgressWithTombstoneProtection(newerSide, tombstoneSide)
+    expect(fp(forward)).toBe(fp(backward))
+    expect(forward.settledRuns.r).toEqual(settledRun)
+    expect(forward.restoredRunIds?.r).toBe(301)
+    expect(Object.values(forward.activeRuns)).toHaveLength(1)
+    expect(Object.values(forward.activeRuns)[0]?.id).not.toBe('draft')
+    expect(forward.activeRuns.draft).toBeUndefined()
+  })
+
+  it('restores ordinary backups without current-time authority so newer remote edits survive sync', () => {
+    const backup = base({
+      updatedAt: 100,
+      settledRuns: { r: settled('r', 200) },
+      activeRuns: { draft: active('draft', 100) },
+      questionNotes: { '1001': { canonicalId: 1001, text: '旧备份笔记', updatedAt: 100 } },
+      starredQuestions: { '1001': { canonicalId: 1001, starred: true, updatedAt: 100 } },
+    })
+    const restored = restoreProgressFromBackup(base({}), backup, 5000).progress
+    expect(restored.restoredRunIds).toBeUndefined()
+    expect(restored.activeRuns.draft?.backupRestoreAt).toBeUndefined()
+    expect(restored.settledRuns.r?.updatedAt).toBe(200)
+    expect(restored.questionNotes['1001']?.updatedAt).toBe(100)
+    expect(restored.starredQuestions?.['1001']?.updatedAt).toBe(100)
+    expect(restored.updatedAt).toBeLessThan(5000)
+
+    const remoteEdited = base({
+      updatedAt: 6000,
+      settledRuns: {
+        r: {
+          ...settled('r', 200),
+          updatedAt: 6000,
+          items: [{ ...settled('r', 200).items[0], reviewNote: 'B 新复盘', reviewNoteUpdatedAt: 6000 }],
+        },
+      },
+      activeRuns: {
+        draft: {
+          ...active('draft', 6000),
+          drafts: { 1: { selected: ['A'], excluded: [], note: 'B 新草稿', updatedAt: 6000 } },
+        },
+      },
+      questionNotes: { '1001': { canonicalId: 1001, text: 'B 新笔记', updatedAt: 6000 } },
+      starredQuestions: { '1001': { canonicalId: 1001, starred: false, updatedAt: 6000 } },
+    })
+
+    const left = mergeProgressWithTombstoneProtection(restored, remoteEdited)
+    const right = mergeProgressWithTombstoneProtection(remoteEdited, restored)
+    expect(fp(left)).toBe(fp(right))
+    expect(left.settledRuns.r?.items[0].reviewNote).toBe('B 新复盘')
+    expect(left.activeRuns.draft?.drafts[1]?.note).toBe('B 新草稿')
+    expect(left.questionNotes['1001']?.text).toBe('B 新笔记')
+    expect(left.starredQuestions?.['1001']?.starred).toBe(false)
+  })
+
+  it('keeps clean backup restore marker-free while reviving explicit restores over local abandonment (H4-1)', () => {
     const empty = {
       schemaVersion: 2 as const,
       updatedAt: 1000,
@@ -478,15 +541,31 @@ describe('merge algebra regression', () => {
     const abandonedOld = abandonActiveRun(withActive, 'r1', 200)
     expect(getAbandonedActiveAt(abandonedOld.appliedCloudClears, 'r1')).toBe(200)
 
-    // Clean device restores backup with backupRestoreAt = 500; merging older abandon keeps single 'r1'
+    // Clean device imports an ordinary backup without fabricating restore authority.
     const cleanRestored = restoreProgressFromBackup(empty, backup, 500)
-    expect(cleanRestored.progress.activeRuns.r1?.backupRestoreAt).toBe(500)
+    expect(cleanRestored.progress.activeRuns.r1?.backupRestoreAt).toBeUndefined()
+    expect(cleanRestored.progress.restoredRunIds).toBeUndefined()
     const mergedWithOldAbandon = mergeProgress(cleanRestored.progress, abandonedOld)
-    expect(mergedWithOldAbandon.activeRuns.r1).toBeDefined()
-    expect(Object.keys(mergedWithOldAbandon.activeRuns)).toEqual(['r1'])
+    // Abandonment at 200 is newer than the imported draft (updatedAt 150).
+    expect(mergedWithOldAbandon.activeRuns.r1).toBeUndefined()
 
-    const abandonedNew = abandonActiveRun(mergedWithOldAbandon, 'r1', 900)
-    expect(abandonedNew.activeRuns.r1).toBeUndefined()
+    // Explicit restore over a device that already applied abandonment revives under a fresh id.
+    const revived = restoreProgressFromBackup(abandonedOld, backup, 500)
+    expect(revived.restoredActiveCount).toBe(1)
+    expect(revived.progress.activeRuns.r1).toBeUndefined()
+    const revivedId = Object.keys(revived.progress.activeRuns)[0]
+    expect(revivedId).toBeTruthy()
+    const mergedWithAbandon = mergeProgress(abandonedOld, revived.progress)
+    const survivingId = Object.keys(mergedWithAbandon.activeRuns)[0]
+    expect(survivingId).toBeTruthy()
+    expect(survivingId).not.toBe('r1')
+
+    const abandonedNew = abandonActiveRun(
+      { ...mergedWithAbandon, activeRuns: { [survivingId]: mergedWithAbandon.activeRuns[survivingId] } },
+      survivingId,
+      900,
+    )
+    expect(abandonedNew.activeRuns[survivingId]).toBeUndefined()
   })
 
   it('drops stale subjective grade when winning textAnswer changes and resolves currentIndex independently (H4-2, H4-3)', () => {

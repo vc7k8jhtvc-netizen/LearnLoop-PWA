@@ -168,64 +168,37 @@ function isBlockStarter(lines: string[], index: number): boolean {
   return isTableStart(lines, index)
 }
 
-interface LinkScanBounds {
-  noCloseBracketAfter: number
-  noCloseParenAfter: number
+function buildDelimiterMatches(input: string, openChar: string, closeChar: string): Int32Array {
+  const matches = new Int32Array(input.length).fill(-1)
+  const stack: number[] = []
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]
+    if (ch === '\\') {
+      i += 1
+      continue
+    }
+    if (ch === openChar) {
+      stack.push(i)
+    } else if (ch === closeChar && stack.length > 0) {
+      const open = stack.pop()!
+      matches[open] = i
+    }
+  }
+  return matches
 }
 
 function parseLinkAt(
   input: string,
   start: number,
-  bounds: LinkScanBounds,
+  bracketMatches: Int32Array,
+  parenMatches: Int32Array,
 ): { label: string; href: string; end: number } | null {
-  if (start >= bounds.noCloseBracketAfter) return null
-  let depth = 0
-  let labelEnd = -1
-  let seenCloseBracket = false
-  for (let i = start; i < input.length; i += 1) {
-    if (input[i] === '\\') {
-      i += 1
-      continue
-    }
-    if (input[i] === '[') depth += 1
-    else if (input[i] === ']') {
-      seenCloseBracket = true
-      depth -= 1
-      if (depth === 0) {
-        labelEnd = i
-        break
-      }
-    }
-  }
-  if (labelEnd < 0) {
-    if (!seenCloseBracket) bounds.noCloseBracketAfter = Math.min(bounds.noCloseBracketAfter, start)
-    return null
-  }
-  if (input[labelEnd + 1] !== '(') return null
-  if (labelEnd + 1 >= bounds.noCloseParenAfter) return null
-
-  let parenDepth = 0
-  let targetEnd = -1
-  let seenCloseParen = false
-  for (let i = labelEnd + 2; i < input.length; i += 1) {
-    if (input[i] === '\\') {
-      i += 1
-      continue
-    }
-    if (input[i] === '(') parenDepth += 1
-    else if (input[i] === ')') {
-      seenCloseParen = true
-      if (parenDepth === 0) {
-        targetEnd = i
-        break
-      }
-      parenDepth -= 1
-    }
-  }
-  if (targetEnd < 0) {
-    if (!seenCloseParen) bounds.noCloseParenAfter = Math.min(bounds.noCloseParenAfter, labelEnd + 1)
-    return null
-  }
+  const labelEnd = start < bracketMatches.length ? bracketMatches[start] : -1
+  if (labelEnd < 0) return null
+  const openParen = labelEnd + 1
+  if (input[openParen] !== '(') return null
+  const targetEnd = openParen < parenMatches.length ? parenMatches[openParen] : -1
+  if (targetEnd < 0) return null
 
   let target = input.slice(labelEnd + 2, targetEnd).trim()
   if (target.startsWith('<')) {
@@ -278,29 +251,62 @@ function findUnescaped(input: string, start: number, delimiter: string): number 
   return -1
 }
 
-function matchDollarMath(input: string, start: number): { text: string; end: number } | null {
+interface MathScanCache {
+  /** Positions below this bound already failed to find any valid closing `$` on their line. */
+  noSingleCloseBefore: number
+}
+
+const INLINE_MATH_SIGNAL_RE = /[A-Za-z\\^_=+\-*/<>()[\]{}|×÷·±∓≤≥≈≠≡√∑∫π]/
+
+function hasUnescapedDollar(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '\\') {
+      i += 1
+      continue
+    }
+    if (text[i] === '$') return true
+  }
+  return false
+}
+
+type DollarMathMatch = { kind: 'math'; text: string; end: number } | { kind: 'text'; end: number }
+
+function matchDollarMath(input: string, start: number, cache: MathScanCache): DollarMathMatch | null {
   if (input.startsWith('$$', start)) {
     const close = findUnescaped(input, start + 2, '$$')
     if (close > start + 2) {
       const text = input.slice(start + 2, close).trim()
-      if (text) return { text, end: close + 2 }
+      if (text) return { kind: 'math', text, end: close + 2 }
     }
     return null
   }
+  if (start < cache.noSingleCloseBefore) return null
   if (start + 1 >= input.length || /\s/.test(input[start + 1])) return null
+  let lineEnd = input.length
   for (let j = start + 1; j < input.length; j += 1) {
     const ch = input[j]
-    if (ch === '\n') return null
+    if (ch === '\n') {
+      lineEnd = j
+      break
+    }
     if (ch === '\\') {
       j += 1
       continue
     }
     if (ch !== '$') continue
-    if (/\s/.test(input[j - 1])) continue
+    const after = input[j + 1] ?? ''
+    // Pandoc-style currency guard: closing `$` cannot be preceded by whitespace or followed by a digit.
+    if (/\s/.test(input[j - 1]) || (after >= '0' && after <= '9')) continue
     const text = input.slice(start + 1, j).trim()
     if (!text) return null
-    return { text, end: j + 1 }
+    if (hasUnescapedDollar(text)) return null
+    if (/^\d/.test(text) && !INLINE_MATH_SIGNAL_RE.test(text)) {
+      // Swallow the whole currency-like span so its closing `$` cannot open later math.
+      return { kind: 'text', end: j + 1 }
+    }
+    return { kind: 'math', text, end: j + 1 }
   }
+  cache.noSingleCloseBefore = Math.max(cache.noSingleCloseBefore, lineEnd)
   return null
 }
 
@@ -323,10 +329,9 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
   if (depth > MAX_INLINE_DEPTH) return [{ type: 'text', text: input }]
 
   const out: MarkdownInline[] = []
-  const linkBounds: LinkScanBounds = {
-    noCloseBracketAfter: input.length,
-    noCloseParenAfter: input.length,
-  }
+  const mathScan: MathScanCache = { noSingleCloseBefore: 0 }
+  let bracketMatches: Int32Array | null = null
+  let parenMatches: Int32Array | null = null
   let buffer = ''
   const flushText = () => {
     if (!buffer) return
@@ -364,8 +369,13 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
     }
 
     if (ch === '$') {
-      const math = matchDollarMath(input, i)
+      const math = matchDollarMath(input, i, mathScan)
       if (math) {
+        if (math.kind === 'text') {
+          buffer += input.slice(i, math.end)
+          i = math.end
+          continue
+        }
         pushNode({ type: 'math', text: math.text })
         i = math.end
         continue
@@ -438,7 +448,9 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
     }
 
     if (!inLink && ch === '[') {
-      const link = parseLinkAt(input, i, linkBounds)
+      if (!bracketMatches) bracketMatches = buildDelimiterMatches(input, '[', ']')
+      if (!parenMatches) parenMatches = buildDelimiterMatches(input, '(', ')')
+      const link = parseLinkAt(input, i, bracketMatches, parenMatches)
       if (link) {
         pushNode({ type: 'link', href: link.href, children: parseInline(link.label, depth + 1, true) })
         i = link.end

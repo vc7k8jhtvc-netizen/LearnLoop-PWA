@@ -1,0 +1,98 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installUnsavedClickGuard } from '../lib/unsavedFormGuard'
+
+describe('installUnsavedClickGuard', () => {
+  const originalDocument = (globalThis as { document?: unknown }).document
+  const originalWindow = (globalThis as { window?: unknown }).window
+  const originalElement = (globalThis as { Element?: unknown }).Element
+
+  afterEach(() => {
+    ;(globalThis as { document?: unknown }).document = originalDocument
+    ;(globalThis as { window?: unknown }).window = originalWindow
+    ;(globalThis as { Element?: unknown }).Element = originalElement
+  })
+
+  function setup(confirmResult: boolean) {
+    class FakeElement {
+      dialog = false
+      button = false
+      insideRoot = false
+      closest(selector: string) {
+        if (selector.includes('dialog')) return this.dialog ? this : null
+        if (selector.includes('button')) return this.button ? this : null
+        return null
+      }
+    }
+    const listeners = new Map<string, (event: unknown) => void>()
+    const root = {
+      contains: (target: unknown) => (target as { insideRoot?: boolean }).insideRoot === true,
+    } as unknown as Element
+    ;(globalThis as { Element?: unknown }).Element = FakeElement
+    ;(globalThis as { document?: unknown }).document = {
+      addEventListener: (type: string, handler: (event: unknown) => void) => listeners.set(type, handler),
+      removeEventListener: (type: string) => listeners.delete(type),
+    }
+    const confirm = vi.fn(() => confirmResult)
+    ;(globalThis as { window?: unknown }).window = { confirm }
+    const cleanup = installUnsavedClickGuard(
+      () => true,
+      () => root,
+    )
+    const click = (target: FakeElement) => {
+      const event = { target, preventDefault: vi.fn(), stopPropagation: vi.fn() }
+      listeners.get('click')?.(event)
+      return event
+    }
+    return { cleanup, confirm, click, FakeElement }
+  }
+
+  it('is a no-op without document', () => {
+    ;(globalThis as { document?: unknown }).document = undefined
+    expect(() =>
+      installUnsavedClickGuard(
+        () => true,
+        () => null,
+      )(),
+    ).not.toThrow()
+  })
+
+  it('asks before leaving when dirty and cancels navigation on decline', () => {
+    const { click, confirm, cleanup, FakeElement } = setup(false)
+    const target = new FakeElement()
+    target.button = true
+    const event = click(target)
+    expect(confirm).toHaveBeenCalledWith('当前有未保存的修改，确定离开吗？')
+    expect(event.preventDefault).toHaveBeenCalled()
+    expect(event.stopPropagation).toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('allows navigation when the user confirms', () => {
+    const { click, confirm, cleanup, FakeElement } = setup(true)
+    const target = new FakeElement()
+    target.button = true
+    const event = click(target)
+    expect(confirm).toHaveBeenCalled()
+    expect(event.preventDefault).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('ignores clicks inside the owning card, non-navigation areas and dialogs', () => {
+    const { click, confirm, cleanup, FakeElement } = setup(false)
+    const inside = new FakeElement()
+    inside.button = true
+    inside.insideRoot = true
+    click(inside)
+
+    const plain = new FakeElement()
+    click(plain)
+
+    const inDialog = new FakeElement()
+    inDialog.button = true
+    inDialog.dialog = true
+    click(inDialog)
+
+    expect(confirm).not.toHaveBeenCalled()
+    cleanup()
+  })
+})

@@ -6,7 +6,7 @@ import {
   type SearchTypeFilter,
 } from '../../../lib/search'
 import { PlayIcon, SearchIcon, XIcon } from '../../Icons'
-import type { CrossSubjectSearchHit, SearchTargetMode } from './searchShared'
+import { getLectureSearchExamples, type CrossSubjectSearchHit, type SearchTargetMode } from './searchShared'
 
 interface SubjectMatchGroup {
   shortName: string
@@ -89,6 +89,9 @@ export function SearchControlsPanel({
   onChangeLectureScope,
   onStartSearchPractice,
 }: Props) {
+  const lectureExamples = getLectureSearchExamples(subjectCode)
+  const lectureExampleText =
+    subjectCode === 'other_safety' ? lectureExamples.slice(0, 2).join('、') : lectureExamples[0]
   return (
     <div className="sectionCard bankHeaderCard">
       <div className="searchField">
@@ -101,9 +104,7 @@ export function SearchControlsPanel({
           onInput={(e) => onQueryInput((e.target as HTMLInputElement).value)}
           placeholder={
             searchTarget === 'lectures'
-              ? subjectCode === 'other_safety'
-                ? '搜考点关键词、题干或解析…'
-                : '搜 2026 精讲正文、规范表格或随堂例题，如：防火间距 12…'
+              ? `搜 2026 精讲正文、规范表格或随堂例题，如：${lectureExampleText}…`
               : hasCaseMaterials
                 ? `搜案例背景、题干、选项、参考答案、解析或笔记，如：${getSearchKeywordExample(subjectCode)}…`
                 : `搜题干、选项、解析或笔记，支持空格多词如：${getSearchKeywordExample(subjectCode)}…`
@@ -116,20 +117,22 @@ export function SearchControlsPanel({
         )}
       </div>
 
-      <div className="searchHotChips" role="group" aria-label="常用考点关键词">
-        <span className="searchHotLabel">高频考点：</span>
-        {getHotSearchKeywords(subjectCode).map((kw) => (
-          <button
-            key={kw}
-            type="button"
-            aria-pressed={searchQuery.trim() === kw}
-            className={`pillTab${searchQuery.trim() === kw ? ' active' : ''}`}
-            onClick={() => onSelectHotKeyword(kw)}
-          >
-            {kw}
-          </button>
-        ))}
-      </div>
+      {!searchQuery.trim() && (
+        <div className="searchHotChips" role="group" aria-label="常用考点关键词">
+          <span className="searchHotLabel">高频考点：</span>
+          {getHotSearchKeywords(subjectCode).map((kw) => (
+            <button
+              key={kw}
+              type="button"
+              aria-pressed={searchQuery.trim() === kw}
+              className={`pillTab${searchQuery.trim() === kw ? ' active' : ''}`}
+              onClick={() => onSelectHotKeyword(kw)}
+            >
+              {kw}
+            </button>
+          ))}
+        </div>
+      )}
 
       {(canSearchLectures || canCrossSearch) && (
         <div className="searchFilterControls searchTargetRow">

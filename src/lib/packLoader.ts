@@ -1,5 +1,6 @@
 import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 import {
+  isAnswerSetSizeValid,
   isSafeDataImagePath,
   isSafeRelativeDataPath as isSafeRelativePackPath,
   isValidHalfStepScore,
@@ -18,7 +19,7 @@ import {
   seedDataCache,
   setManifestDataStamp,
 } from './packCache'
-import { normalizeAcceptedAnswerSets } from './scoring'
+import { normalizeOptionIds } from './scoring'
 
 export { computeShortSha256, getManifestDataStamp, normalizeLineEndingsToLfBytes }
 
@@ -151,6 +152,9 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
   }
 
   let eligibleCount = 0
+  const seenQuestionIds = new Set<number>()
+  const seenCanonicalIds = new Set<number>()
+  const seenSourceKeys = new Set<string>()
   for (const q of pack.questions) {
     const isShortAnswer = q?.type === 'short_answer'
     const validCaseRef = q?.caseId === undefined || (typeof q.caseId === 'string' && caseMaterialIds.has(q.caseId))
@@ -248,6 +252,8 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         q.canonicalId > 0 &&
         Number.isSafeInteger(q.questionNo) &&
         q.questionNo > 0 &&
+        typeof q.sourceKey === 'string' &&
+        q.sourceKey.trim().length > 0 &&
         typeof q.year === 'string' &&
         (q.paperKey === undefined || (typeof q.paperKey === 'string' && q.paperKey.trim().length > 0)) &&
         (q.paperLabel === undefined || (typeof q.paperLabel === 'string' && q.paperLabel.trim().length > 0)) &&
@@ -269,10 +275,44 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         validLectureRef,
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
     )
-    if (q.acceptedAnswerSets !== undefined) {
-      const accepted = normalizeAcceptedAnswerSets(q.type, q.acceptedAnswerSets, optionIds ?? undefined)
-      if (accepted.length) q.acceptedAnswerSets = accepted
-      else delete q.acceptedAnswerSets
+    assertPackCondition(!seenQuestionIds.has(q.id), `题库包存在重复题目 id：${q.id}`)
+    seenQuestionIds.add(q.id)
+    assertPackCondition(!seenCanonicalIds.has(q.canonicalId), `题库包存在重复 canonicalId：${q.canonicalId}`)
+    seenCanonicalIds.add(q.canonicalId)
+    assertPackCondition(!seenSourceKeys.has(q.sourceKey), `题库包存在重复 sourceKey：${q.sourceKey}`)
+    seenSourceKeys.add(q.sourceKey)
+    const rawAccepted = q.acceptedAnswerSets
+    if (rawAccepted !== undefined) {
+      assertPackCondition(
+        Array.isArray(rawAccepted) && rawAccepted.length > 0,
+        `题库包题目 ${q.id} 的 acceptedAnswerSets 必须为非空数组`,
+      )
+      const normalizedSets: string[][] = []
+      for (const rawSet of rawAccepted) {
+        assertPackCondition(
+          Array.isArray(rawSet) && rawSet.length > 0,
+          `题库包题目 ${q.id} 的 acceptedAnswerSets 包含空集合或非法项`,
+        )
+        assertPackCondition(
+          rawSet.every((id) => typeof id === 'string' && id.trim().length > 0),
+          `题库包题目 ${q.id} 的 acceptedAnswerSets 包含非法选项`,
+        )
+        const normalized = normalizeOptionIds(rawSet)
+        assertPackCondition(
+          normalized.length === rawSet.length,
+          `题库包题目 ${q.id} 的 acceptedAnswerSets 包含重复选项`,
+        )
+        assertPackCondition(
+          normalized.every((id) => Boolean(optionIds?.has(id))),
+          `题库包题目 ${q.id} 的 acceptedAnswerSets 包含不存在的选项`,
+        )
+        assertPackCondition(
+          isAnswerSetSizeValid(q.type, normalized.length),
+          `题库包题目 ${q.id} 的 acceptedAnswerSets 选项数量无效`,
+        )
+        normalizedSets.push(normalized)
+      }
+      q.acceptedAnswerSets = normalizedSets
     }
     if (!q.isolated) eligibleCount += 1
   }

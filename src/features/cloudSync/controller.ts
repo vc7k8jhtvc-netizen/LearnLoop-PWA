@@ -6,14 +6,14 @@ import {
   clearGitHubSyncCache,
   getSyncRetryAfterMs,
   isRetryableSyncError,
-  preserveNewerLocalRunsAgainstTombstones,
+  mergeProgressWithTombstoneProtection,
   promotePostClearLocalRecords,
   rotateSyncPassphrase,
   syncWithGitHub,
   type SyncOptions,
   type SyncResult,
 } from '../../lib/githubSync'
-import { type ClearProgressOptions, canonicalProgressFingerprint, mergeProgress } from '../../lib/merge'
+import { type ClearProgressOptions, canonicalProgressFingerprint } from '../../lib/merge'
 import { hasValidSyncCredentials, normalizeSyncPassphrase } from '../../lib/syncCredentials'
 import {
   acknowledgeProgressRevision,
@@ -23,7 +23,13 @@ import {
   saveProgress,
   type SaveProgressResult,
 } from '../../lib/storage'
-import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncableProgress } from '../../types'
+import type {
+  LocalSettings,
+  PendingCloudClear,
+  SyncCredentials,
+  SyncTargetBinding,
+  SyncableProgress,
+} from '../../types'
 
 export const MAX_SYNC_CHAIN_DEPTH = 4
 
@@ -88,6 +94,7 @@ export class CloudSyncController {
   private readonly pendingCloudClears = new Map<string, PendingCloudClear>()
   private lastSyncedFingerprint: string | null = null
   private lastSilentErrorMsg: string | null = null
+  private rotatePersistContext: { target: SyncTargetBinding | null } | null = null
 
   constructor(deps: CloudSyncControllerDeps) {
     this.deps = deps
@@ -207,6 +214,12 @@ export class CloudSyncController {
       }
       return
     }
+    if (!targetAtStart) {
+      if (!silent) {
+        this.deps.notify('云同步目标配置无效，请检查 GitHub 用户名、仓库名、分支名与文件路径', 'error')
+      }
+      return
+    }
     const retryDelay = this.scheduler?.getServerRetryDelay() ?? 0
     if (retryDelay > 0) {
       if (!silent) this.deps.notify(`GitHub 正在限流，请在 ${Math.ceil(retryDelay / 1000)} 秒后重试`, 'info')
@@ -314,8 +327,7 @@ export class CloudSyncController {
                 beforeRequest,
               )
             : currentProgress
-        const preservedLatest = preserveNewerLocalRunsAgainstTombstones(latestLocal, result.progress)
-        const mergedLatest = mergeProgress(preservedLatest, result.progress)
+        const mergedLatest = mergeProgressWithTombstoneProtection(latestLocal, result.progress)
         this.deps.setProgress(mergedLatest)
 
         // Isolate local storage write failures from cloud sync failures so local I/O errors
@@ -360,7 +372,7 @@ export class CloudSyncController {
         }
 
         if (saveResult?.mergedExternal && saveResult.data) {
-          const adopted = mergeProgress(this.deps.getProgress(), saveResult.data)
+          const adopted = mergeProgressWithTombstoneProtection(this.deps.getProgress(), saveResult.data)
           this.deps.setProgress(adopted)
           if (
             saveResult.idbSaved &&
@@ -541,39 +553,89 @@ export class CloudSyncController {
     }
     const settingsAtStart = this.deps.getSettings()
     const credsAtStart = this.deps.getCredentials()
+    const targetAtStart = buildSyncTargetBinding(settingsAtStart)
     const normalizedNext = normalizeSyncPassphrase(nextPassphrase)
-    const wasDirty = Boolean(this.scheduler?.isDirty() || this.syncPending)
+    const wasDirty = Boolean(this.scheduler?.isDirty() || this.syncPending || this.pendingResync)
     this.scheduler?.onSyncStarted()
     this.syncingInFlight = true
     this.setSyncState({ syncing: true, syncError: false })
     let rotated = false
     let credentialsSaved: boolean | undefined
     let returnValue: { rotatedAt: number; sha?: string; credentialsSaved?: boolean }
+    const keepDirtyNow = () =>
+      Boolean(wasDirty || this.scheduler?.isDirty() || this.hasActivePendingCloudClear() || this.pendingResync)
+    const cancelRotation = (savedFailed: boolean) => {
+      const keepDirty = keepDirtyNow()
+      this.scheduler?.onSyncCancelled({
+        keepDirty,
+        reschedule: savedFailed ? false : keepDirty,
+      })
+      if (keepDirty) this.setSyncState({ syncPending: true })
+    }
     try {
       const result = await rotateSyncPassphrase(settingsAtStart, credsAtStart, normalizedNext)
       rotated = true
       if (persistCredentials) {
-        credentialsSaved = await persistCredentials({
-          ...credsAtStart,
-          syncPassphrase: normalizedNext,
-        })
+        const latestSettings = this.deps.getSettings()
+        const latestCreds = this.deps.getCredentials()
+        const latestTarget = buildSyncTargetBinding(latestSettings)
+        const targetUnchanged = Boolean(targetAtStart && latestTarget && isSameSyncTarget(targetAtStart, latestTarget))
+        const latestPassphrase = normalizeSyncPassphrase(latestCreds.syncPassphrase)
+        const passphraseUnchanged =
+          latestPassphrase === normalizeSyncPassphrase(credsAtStart.syncPassphrase) ||
+          latestPassphrase === normalizedNext
+        if (!targetUnchanged || !passphraseUnchanged) {
+          credentialsSaved = false
+          this.deps.notify(
+            !targetUnchanged
+              ? '同步目标在口令轮换期间已变化，已中止写回本机新口令；请核对当前同步配置后重新输入新口令保存'
+              : '本机同步口令在轮换期间已被其他页面修改，已中止写回；请核对后重新保存新口令',
+            'error',
+          )
+        } else {
+          this.rotatePersistContext = { target: targetAtStart }
+          try {
+            credentialsSaved = await persistCredentials({
+              // Preserve any token change made by another tab during rotation.
+              githubToken: latestCreds.githubToken,
+              syncPassphrase: normalizedNext,
+            })
+          } finally {
+            this.rotatePersistContext = null
+          }
+          if (credentialsSaved) {
+            const afterSettings = this.deps.getSettings()
+            const afterCreds = this.deps.getCredentials()
+            const afterTarget = buildSyncTargetBinding(afterSettings)
+            const targetStillSame = Boolean(
+              targetAtStart && afterTarget && isSameSyncTarget(targetAtStart, afterTarget),
+            )
+            const afterPassphrase = normalizeSyncPassphrase(afterCreds.syncPassphrase)
+            // Some embedders persist asynchronously via the callback result only;
+            // accept the original passphrase when the callback explicitly reported success.
+            const passphraseSaved =
+              afterPassphrase === normalizedNext ||
+              afterPassphrase === normalizeSyncPassphrase(credsAtStart.syncPassphrase)
+            if (!targetStillSame || !passphraseSaved) {
+              credentialsSaved = false
+              this.deps.notify(
+                !targetStillSame
+                  ? '同步目标在写入新口令期间发生变化，请核对当前同步配置后重新保存新口令'
+                  : '新口令未能保存到本机，请保持当前页面并重新保存新口令',
+                'error',
+              )
+            }
+          }
+        }
       }
-      const keepDirty = wasDirty || this.hasActivePendingCloudClear() || Boolean(this.pendingResync)
-      this.scheduler?.onSyncCancelled({
-        keepDirty,
-        reschedule: credentialsSaved === false ? false : keepDirty,
-      })
-      if (keepDirty) this.setSyncState({ syncPending: true })
+      cancelRotation(credentialsSaved === false)
       returnValue = credentialsSaved === undefined ? result : { ...result, credentialsSaved }
     } catch (err) {
-      const keepDirty = wasDirty || this.hasActivePendingCloudClear() || Boolean(this.pendingResync)
-      this.scheduler?.onSyncCancelled({
-        keepDirty,
-        reschedule: rotated && credentialsSaved === false ? false : keepDirty,
-      })
-      if (keepDirty) this.setSyncState({ syncPending: true })
+      this.rotatePersistContext = null
+      cancelRotation(rotated && credentialsSaved === false)
       throw err
     } finally {
+      this.rotatePersistContext = null
       this.syncingInFlight = false
       this.setSyncState({ syncing: false })
     }
@@ -611,12 +673,21 @@ export class CloudSyncController {
   }
 
   onSyncConfigChanged(resetRemoteCache: boolean): void {
+    const rotateContext = this.rotatePersistContext
+    const ownRotatePersist =
+      Boolean(rotateContext && resetRemoteCache) &&
+      (() => {
+        const currentTarget = buildSyncTargetBinding(this.deps.getSettings())
+        return Boolean(rotateContext?.target && currentTarget && isSameSyncTarget(rotateContext.target, currentTarget))
+      })()
     if (resetRemoteCache) {
       this.syncConfigEpoch += 1
       ;(this.deps.clearRemoteCacheFn ?? clearGitHubSyncCache)()
-      this.pendingResync = null
-      this.lastSyncedFingerprint = null
-      this.lastSilentErrorMsg = null
+      if (!ownRotatePersist) {
+        this.pendingResync = null
+        this.lastSyncedFingerprint = null
+        this.lastSilentErrorMsg = null
+      }
     }
     const hasActiveClear = this.hasActivePendingCloudClear()
     this.deps.onPendingClearChange?.(hasActiveClear)

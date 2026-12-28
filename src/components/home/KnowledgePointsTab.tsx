@@ -15,6 +15,34 @@ import { KnowledgePointChapterList } from './KnowledgePointChapterList'
 import { KnowledgePointControls, type KpFilterMode, type KpSortMode } from './KnowledgePointControls'
 import { KnowledgePointRow } from './KnowledgePointRow'
 
+/**
+ * Keeps only cached selections that still exist in this pack and have at least one eligible question,
+ * so stale IDs from older packs/subjects never inflate the selection bar.
+ */
+export function sanitizeSelectedKpIds(
+  cachedIds: readonly number[] | undefined,
+  pack: SubjectPack,
+  eligibleQuestions: readonly Question[],
+): number[] {
+  if (!cachedIds || cachedIds.length === 0) return []
+  const knownIds = new Set(pack.knowledgePoints.map((kp) => kp.id))
+  const playableIds = new Set<number>()
+  for (const question of eligibleQuestions) {
+    if (question.isolated) continue
+    for (const kpId of question.kpIds) playableIds.add(kpId)
+  }
+  const seen = new Set<number>()
+  const next: number[] = []
+  for (const rawId of cachedIds) {
+    if (typeof rawId !== 'number' || !Number.isFinite(rawId)) continue
+    const id = Math.floor(rawId)
+    if (seen.has(id) || !knownIds.has(id) || !playableIds.has(id)) continue
+    seen.add(id)
+    next.push(id)
+  }
+  return next
+}
+
 interface Props {
   pack: SubjectPack
   eligibleQuestions: Question[]
@@ -46,7 +74,9 @@ export function KnowledgePointsTab({
   const [kpGroup, setKpGroup] = useState<string>(initialCache?.group ?? '全部')
   const [kpFilter, setKpFilter] = useState<KpFilterMode>(initialCache?.filter ?? 'all')
   const [kpSort, setKpSort] = useState<KpSortMode>(initialCache?.sort ?? 'order')
-  const [selectedKpIds, setSelectedKpIds] = useState<number[]>([])
+  const [selectedKpIds, setSelectedKpIds] = useState<number[]>(() =>
+    sanitizeSelectedKpIds(initialCache?.selectedKpIds, pack, eligibleQuestions),
+  )
   const [openChapterKeys, setOpenChapterKeys] = useState<string[] | undefined>(initialCache?.openChapterKeys)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
   const [filteredVisibleCount, setFilteredVisibleCount] = useState(initialCache?.filteredVisibleCount ?? 20)
@@ -86,8 +116,9 @@ export function KnowledgePointsTab({
       sort: kpSort,
       openChapterKeys,
       filteredVisibleCount,
+      selectedKpIds,
     })
-  }, [pack.subject.code, kpSearch, kpGroup, kpFilter, kpSort, openChapterKeys, filteredVisibleCount])
+  }, [pack.subject.code, kpSearch, kpGroup, kpFilter, kpSort, openChapterKeys, filteredVisibleCount, selectedKpIds])
 
   const kpSummaries = useMemo(() => buildKpSummaries(pack, stats), [pack, stats])
 
@@ -458,11 +489,11 @@ export function KnowledgePointsTab({
       )}
 
       {selectedKpIds.length > 0 && (
-        <div className="stickySelectionBar">
-          <div className="stickySelectionInfo">
+        <div className="stickySelectionBar" role="region" aria-label="已选考点批量开练">
+          <div className="stickySelectionInfo" aria-live="polite">
             已选 <b>{selectedKpIds.length}</b> 个考点 · 共 <b>{selectedKpQuestions.length}</b> 题
           </div>
-          <div className="stickySelectionActions">
+          <div className="stickySelectionActions" role="group" aria-label="已选考点操作">
             <button type="button" className="btn sm ghost" onClick={() => setSelectedKpIds([])}>
               清空
             </button>

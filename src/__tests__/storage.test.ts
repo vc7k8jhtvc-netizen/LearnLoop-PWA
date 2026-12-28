@@ -36,6 +36,7 @@ import {
   subscribeProgressChanges,
 } from '../lib/storage'
 import { exportRawStorageSnapshot, parseImportedBackupWithReport } from '../lib/storageRecovery'
+import { loadSettingsWithHandlers } from '../lib/storageSettings'
 import type { PendingCloudClear, SyncableProgress } from '../types'
 
 function createMockLocalStorage() {
@@ -273,6 +274,52 @@ describe('storage security and durability', () => {
     expect(migratedCreds.githubToken).toBe('github_pat_legacy_idb')
   })
 
+  it('never re-imports a legacy githubToken after migration even when scrubbing settings failed and credentials were cleared', async () => {
+    const mockIdb = createMockIndexedDb()
+    mockIdb._rawStore.set('settings-v1', {
+      githubOwner: 'vc7k8jhtvc-netizen',
+      githubRepo: 'LearnLoop-PWA',
+      githubBranch: 'sync',
+      githubPath: 'progress.json',
+      githubToken: 'github_pat_legacy_retry',
+      autoSyncOnSubmit: true,
+      defaultMode: 'study',
+      theme: 'dark',
+    })
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+    const observeRevision = vi.fn()
+    const saveSyncCredentialsMock = vi.fn(async () => {})
+    const failingScrub = vi.fn(async () => {
+      throw new Error('settings scrub failed')
+    })
+
+    await loadSettingsWithHandlers({
+      observeRevision,
+      saveSyncCredentials: saveSyncCredentialsMock,
+      enqueueSettingsScrub: failingScrub,
+    })
+    expect(saveSyncCredentialsMock).toHaveBeenCalledTimes(1)
+    expect(saveSyncCredentialsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ githubToken: 'github_pat_legacy_retry' }),
+    )
+    expect(failingScrub).toHaveBeenCalledTimes(1)
+    // Scrubbing failed, so the raw legacy document still carries the old token.
+    expect(JSON.stringify(mockIdb._rawStore.get('settings-v1'))).toContain('github_pat_legacy_retry')
+
+    // Simulate the user clearing the migrated credentials before a later launch retries the scrub.
+    mockIdb._rawStore.delete('sync-creds-v1')
+    const retrySaveSync = vi.fn(async () => {})
+    const retryScrub = vi.fn(async () => {})
+    await loadSettingsWithHandlers({
+      observeRevision,
+      saveSyncCredentials: retrySaveSync,
+      enqueueSettingsScrub: retryScrub,
+    })
+    expect(retrySaveSync).not.toHaveBeenCalled()
+    expect(retryScrub).toHaveBeenCalledTimes(1)
+    expect(await loadSyncCredentials()).toEqual({ githubToken: '', syncPassphrase: '' })
+  })
+
   it('persists a sync settings and credentials bundle through one IndexedDB transaction', async () => {
     const mockIdb = createMockIndexedDb()
     vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
@@ -300,6 +347,126 @@ describe('storage security and durability', () => {
     expect(mockLs.getItem(THEME_LOCAL_KEY)).toBe('dark')
     expect(JSON.stringify(mockLs._dump())).not.toContain('github_pat_bundle')
     expect(JSON.stringify(mockLs._dump())).not.toContain('bundle-passphrase')
+  })
+
+  it('broadcasts both settings and credentials keys after atomic bundle saves for sibling tabs', async () => {
+    const channels = new Set<MockBroadcastChannel>()
+    class MockBroadcastChannel {
+      name: string
+      onmessage: ((event: MessageEvent) => void) | null = null
+      closed = false
+      constructor(name: string) {
+        this.name = name
+        channels.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && !ch.closed && ch.name === this.name) {
+            ch.onmessage?.({ data } as MessageEvent)
+          }
+        }
+      }
+      close() {
+        this.closed = true
+        channels.delete(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel)
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+
+    const received: Array<{ key: string; revision: number }> = []
+    const sibling = new MockBroadcastChannel('learnloop-progress-sync')
+    sibling.onmessage = (event) => {
+      const msg = event.data as { type?: string; key?: string; revision?: number }
+      if (msg.type === 'storage-updated' && msg.key && typeof msg.revision === 'number') {
+        received.push({ key: msg.key, revision: msg.revision })
+      }
+    }
+    try {
+      await saveSettingsWithCredentials(
+        { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'Repo-Broadcast' },
+        { githubToken: 'github_pat_broadcast', syncPassphrase: 'broadcast-passphrase' },
+      )
+      expect(received.map((item) => item.key)).toEqual(['settings-v1', 'sync-creds-v1'])
+      expect(received[0].revision).toBeGreaterThan(0)
+      expect(received[1].revision).toBeGreaterThan(0)
+    } finally {
+      sibling.close()
+    }
+  })
+
+  it('observes and broadcasts settings revisions when the bundle save falls back to localStorage', async () => {
+    const channels = new Set<MockBroadcastChannel>()
+    class MockBroadcastChannel {
+      name: string
+      onmessage: ((event: MessageEvent) => void) | null = null
+      closed = false
+      constructor(name: string) {
+        this.name = name
+        channels.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && !ch.closed && ch.name === this.name) {
+            ch.onmessage?.({ data } as MessageEvent)
+          }
+        }
+      }
+      close() {
+        this.closed = true
+        channels.delete(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel)
+    const securityErr = Object.assign(new Error('Access denied'), { name: 'SecurityError' })
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const req = {
+          result: null,
+          error: securityErr,
+          onupgradeneeded: null as (() => void) | null,
+          onsuccess: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onblocked: null as (() => void) | null,
+        }
+        queueMicrotask(() => req.onerror?.())
+        return req
+      },
+    } as unknown as IDBFactory)
+    mockLs.setItem(
+      SETTINGS_PREFS_LOCAL_KEY,
+      JSON.stringify({
+        __v: 1,
+        revision: 5,
+        savedAt: 1000,
+        data: { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'Repo-Mirror' },
+      }),
+    )
+    await loadSettings()
+    const received: Array<{ key: string; revision: number }> = []
+    const sibling = new MockBroadcastChannel('learnloop-progress-sync')
+    sibling.onmessage = (event) => {
+      const msg = event.data as { type?: string; key?: string; revision?: number }
+      if (msg.type === 'storage-updated' && msg.key && typeof msg.revision === 'number') {
+        received.push({ key: msg.key, revision: msg.revision })
+      }
+    }
+    try {
+      await saveSettingsWithCredentials(
+        { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'Repo-Fallback' },
+        { githubToken: '', syncPassphrase: '' },
+      )
+      const written = JSON.parse(mockLs.getItem(SETTINGS_PREFS_LOCAL_KEY) ?? '{}') as {
+        revision?: number
+        data?: { githubRepo?: string }
+      }
+      expect(written.data?.githubRepo).toBe('Repo-Fallback')
+      expect(written.revision).toBeGreaterThan(5)
+      expect(received).toEqual([{ key: 'settings-v1', revision: written.revision }])
+    } finally {
+      sibling.close()
+    }
   })
 
   it('serializes coalesced progress writes with monotonic revisions and reloads latest snapshot', async () => {

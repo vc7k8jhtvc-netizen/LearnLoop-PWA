@@ -44,11 +44,12 @@ vi.mock('../lib/swRegister', () => ({
 import { useAppHydration } from '../components/app/useAppHydration'
 import { useAppSubjectStats } from '../components/app/useAppSubjectStats'
 import { useSwLifecycle } from '../components/app/useSwLifecycle'
+import { useHashRoute } from '../hooks/useHashRoute'
 import { createEmptyProgress } from '../lib/merge'
 import { buildSettledRunFromActive } from '../lib/runBuilder'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { ActiveRun } from '../types'
-import { type MiniDomHandle, flushMicrotasks, installMiniDom, renderHook } from './helpers/miniDom'
+import { MiniEvent, type MiniDomHandle, flushMicrotasks, installMiniDom, renderHook } from './helpers/miniDom'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
 describe('App state hooks', () => {
@@ -240,5 +241,80 @@ describe('App state hooks', () => {
 
     hook.unmount()
     expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('records push origin in history state and reports safe back targets across replace/back', () => {
+    const locationObj = dom.window.location as { hash: string }
+    locationObj.hash = '#/home'
+    const entries: Array<{ url: string; state: unknown }> = [{ url: '#/home', state: null }]
+    let index = 0
+    const historyMock = {
+      get state() {
+        return entries[index]?.state ?? null
+      },
+      pushState(state: unknown, _title: string, url?: string | URL | null) {
+        const nextUrl = typeof url === 'string' ? url : ''
+        entries.splice(index + 1)
+        entries.push({ url: nextUrl, state })
+        index = entries.length - 1
+        locationObj.hash = nextUrl
+      },
+      replaceState(state: unknown, _title: string, url?: string | URL | null) {
+        const nextUrl = typeof url === 'string' ? url : entries[index].url
+        entries[index] = { url: nextUrl, state }
+        locationObj.hash = nextUrl
+      },
+      back() {
+        if (index <= 0) return
+        index -= 1
+        locationObj.hash = entries[index].url
+        dom.document.windowTarget.dispatchEvent(new MiniEvent('popstate'))
+      },
+    }
+    dom.window.history = historyMock
+    const hook = renderHook(() => useHashRoute(), undefined, dom)
+    const practiceRoute = { view: 'practice' as const, runId: 'r1', settled: false }
+
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(false)
+    hook.result.current.navigateRoute(practiceRoute)
+    expect(entries.map((entry) => entry.url)).toEqual(['#/home', '#/practice/r1'])
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+    expect(hook.result.current.canGoBackTo({ view: 'history' })).toBe(false)
+
+    // Settling replaces the practice entry but keeps the original push origin.
+    hook.result.current.navigateRoute({ view: 'practice', runId: 'r1', settled: true }, { replace: true })
+    expect(entries.map((entry) => entry.url)).toEqual(['#/home', '#/practice/r1/settled'])
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+
+    historyMock.back()
+    expect(hook.result.current.route).toEqual({ view: 'home' })
+    hook.unmount()
+  })
+
+  it('treats direct deep links without persisted app history state as unsafe to back into', () => {
+    const locationObj = dom.window.location as { hash: string }
+    locationObj.hash = '#/practice/deep-link'
+    dom.window.history = {
+      state: null,
+      pushState: vi.fn(),
+      replaceState: vi.fn(),
+      back: vi.fn(),
+    }
+    const hook = renderHook(() => useHashRoute(), undefined, dom)
+    expect(hook.result.current.route).toEqual({ view: 'practice', runId: 'deep-link', settled: false })
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(false)
+    hook.unmount()
+  })
+
+  it('resets window scroll and scrolling element to the top', async () => {
+    const { resetWindowScrollToTop } = await import('../App')
+    const scrollTo = vi.fn()
+    dom.window.scrollTo = scrollTo
+    const scrollingElement = dom.document.createElement('div')
+    ;(scrollingElement as unknown as { scrollTop: number }).scrollTop = 600
+    Object.defineProperty(dom.document, 'scrollingElement', { configurable: true, value: scrollingElement })
+    resetWindowScrollToTop()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' })
+    expect((scrollingElement as unknown as { scrollTop: number }).scrollTop).toBe(0)
   })
 })

@@ -1,11 +1,13 @@
 import type { FontScale, LocalSettings, SyncCredentials, SyncTargetBinding, ThemeMode } from '../types'
 import {
   idbGetRaw,
+  idbPutRaw,
   readLocalStorageRaw,
   readLocalStorageString,
   removeLocalStorageItem,
   unwrapEnvelope,
   writeLocalStorageRaw,
+  writeLocalStorageString,
 } from './idbClient'
 
 export const SETTINGS_KEY = 'settings-v1'
@@ -15,6 +17,8 @@ export const AI_CONFIG_KEY = 'ai-config-v1'
 export const THEME_LOCAL_KEY = 'learnloop:theme'
 export const LEGACY_SETTINGS_LOCAL_KEY = 'learnloop:settings-v1'
 export const SETTINGS_PREFS_LOCAL_KEY = 'learnloop:prefs-v1'
+const LEGACY_SECRET_MIGRATION_KEY = 'learnloop:legacy-secret-migrated-v1'
+const LEGACY_SECRET_MIGRATION_IDB_KEY = 'legacy-secret-migrated-v1'
 
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   githubOwner: 'vc7k8jhtvc-netizen',
@@ -183,6 +187,23 @@ export async function loadSettingsWithHandlers(handlers: {
   enqueueSettingsScrub: (settings: LocalSettings) => Promise<void>
 }): Promise<LocalSettings> {
   let migratedTheme: ThemeMode | undefined
+  const hasLegacySecretMigrationMarker = async (): Promise<boolean> => {
+    if (readLocalStorageString(LEGACY_SECRET_MIGRATION_KEY) === '1') return true
+    try {
+      const raw = await idbGetRaw(LEGACY_SECRET_MIGRATION_IDB_KEY)
+      return Boolean(raw && typeof raw === 'object' && (raw as { migrated?: unknown }).migrated === true)
+    } catch {
+      return false
+    }
+  }
+  const markLegacySecretMigrated = async (): Promise<void> => {
+    writeLocalStorageString(LEGACY_SECRET_MIGRATION_KEY, '1')
+    try {
+      await idbPutRaw(LEGACY_SECRET_MIGRATION_IDB_KEY, { __v: 1, migrated: true, migratedAt: Date.now() })
+    } catch {
+      // The localStorage marker still prevents re-import when IDB is unavailable.
+    }
+  }
 
   // Purge legacy localStorage settings blob that could previously hold githubToken
   const legacyRaw = readLocalStorageString(LEGACY_SETTINGS_LOCAL_KEY)
@@ -222,7 +243,7 @@ export async function loadSettingsWithHandlers(handlers: {
         rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)
 
       let migratedOk = true
-      if (legacyToken) {
+      if (legacyToken && !(await hasLegacySecretMigrationMarker())) {
         try {
           const credsRaw = await idbGetRaw(SYNC_CREDS_KEY)
           const credsUnwrapped = unwrapEnvelope<unknown>(credsRaw)
@@ -238,6 +259,9 @@ export async function loadSettingsWithHandlers(handlers: {
               syncPassphrase: existingCreds.syncPassphrase,
             })
           }
+          // One-shot marker: even if scrubbing settings-v1 fails below, later
+          // launches must never resurrect a legacy token the user later clears.
+          await markLegacySecretMigrated()
         } catch {
           migratedOk = false
         }

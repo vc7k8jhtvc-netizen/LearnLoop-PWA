@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
+import { isSubjectEntryVisible, selectVisibleSubjects } from '../lib/examFocus'
 import { clearPackCache, loadManifest, loadSubjectPack } from '../lib/packLoader'
 import { shouldAutoPrecacheBulkAssets } from '../lib/networkPolicy'
 import { getSwStatus, hasInstallingServiceWorker, registerAppServiceWorker, subscribeSwStatus } from '../lib/swRegister'
@@ -185,7 +186,11 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
       await waitForSwReadyOrFail()
       if (cancelled || !manifest) return
 
-      const remaining = manifest.subjects.filter((s) => s.code !== primarySubject?.code)
+      // Only warm visible learning subjects in the background; hidden fire subjects
+      // keep their packs available for on-demand history/practice loading.
+      const remaining = manifest.subjects.filter(
+        (s) => s.code !== primarySubject?.code && isSubjectEntryVisible(s.code),
+      )
       if (remaining.length === 0 || !shouldAutoPrecacheBulkAssets()) return
 
       let shouldDelayForInstallingSw = false
@@ -265,7 +270,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
   )
 
   const ensureAllSubjectsLoaded = useCallback(() => {
-    for (const sub of subjects) {
+    for (const sub of selectVisibleSubjects(subjects)) {
       if (!packsRef.current[sub.code] && !loadingSubjectsRef.current[sub.code]) {
         void loadSingleSubject(sub, { silentError: true })
       }

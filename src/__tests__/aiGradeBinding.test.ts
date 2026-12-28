@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { AI_DEEPSEEK_GRADING_USER_TEMPLATE } from '../lib/aiPrompts'
 import { computeAnswerDigest, matchesAiGradeBinding, type AiGradeBinding } from '../lib/aiGradeBinding'
 import { buildAiGradingSchemaSnippet, findMissingAiGradeQuestionIds, parseAiGradePayload } from '../lib/aiGradeImport'
 import { buildReviewPrompt, PROMPT_PRESETS, type ReviewEntry } from '../lib/prompt'
@@ -126,6 +127,110 @@ describe('AI grading receipt binding', () => {
     const missingRes = parseAiGradePayload(missingDigest, questions, binding)
     expect(missingRes.items).toEqual([])
     expect(missingRes.errors.some((e) => e.includes('answerDigest'))).toBe(true)
+  })
+
+  it('prefers a binding-matched receipt when later old or template candidates are also present', () => {
+    const validPayload = {
+      runId: binding.runId,
+      grades: [
+        {
+          questionId: 910025,
+          answerDigest: binding.answerDigests.get(910025),
+          rubricScores: { r1: 1, r2: 0.5 },
+          comment: '有效回执',
+        },
+      ],
+    }
+    const oldPayload = {
+      runId: 'run-previous-1',
+      grades: [
+        {
+          questionId: 910025,
+          answerDigest: binding.answerDigests.get(910025),
+          rubricScores: { r1: 0 },
+          comment: '旧轮次回执',
+        },
+      ],
+    }
+    const promptTemplatePayload = {
+      runId: '本轮 runId',
+      grades: [
+        {
+          questionId: 910025,
+          answerDigest: '题目块中的 answerDigest',
+          rubricScores: { r1: 1, r2: 0.5 },
+          comment: '命中点与遗漏点',
+        },
+      ],
+    }
+    const schemaTemplate = buildAiGradingSchemaSnippet(questions, binding)
+    const noisy = [
+      'AI 判分如下：',
+      '```json',
+      JSON.stringify(validPayload),
+      '```',
+      '',
+      '旧回执：',
+      '```json',
+      JSON.stringify(oldPayload),
+      '```',
+      '',
+      '```json',
+      JSON.stringify(promptTemplatePayload),
+      '```',
+      '',
+      schemaTemplate,
+      '',
+      AI_DEEPSEEK_GRADING_USER_TEMPLATE,
+    ].join('\n')
+    const parsed = parseAiGradePayload(noisy, questions, binding)
+    expect(parsed.errors).toEqual([])
+    expect(parsed.items).toHaveLength(1)
+    expect(parsed.items[0]).toMatchObject({
+      questionId: 910025,
+      runId: binding.runId,
+      answerDigest: binding.answerDigests.get(910025),
+      computedScore: 3,
+      comment: '有效回执',
+    })
+  })
+
+  it('keeps scanning candidates after a binding failure and reports the mismatch when none matches', () => {
+    const oldPayload = {
+      runId: 'run-previous-1',
+      grades: [
+        {
+          questionId: 910025,
+          answerDigest: binding.answerDigests.get(910025),
+          rubricScores: { r1: 1 },
+          comment: '旧轮次回执',
+        },
+      ],
+    }
+    const staleDigestPayload = {
+      runId: binding.runId,
+      grades: [
+        {
+          questionId: 910025,
+          answerDigest: computeAnswerDigest('修改前作答'),
+          rubricScores: { r1: 1 },
+          comment: '旧作答回执',
+        },
+      ],
+    }
+    const input = [
+      '先贴了旧轮次：',
+      '```json',
+      JSON.stringify(oldPayload),
+      '```',
+      '还有旧作答：',
+      '```json',
+      JSON.stringify(staleDigestPayload),
+      '```',
+    ].join('\n')
+    const parsed = parseAiGradePayload(input, questions, binding)
+    expect(parsed.items).toEqual([])
+    expect(parsed.errors.some((err) => err.includes('runId') || err.includes('answerDigest'))).toBe(true)
   })
 
   it('builds schema snippets with concrete binding fields and embeds them in grading prompts', () => {

@@ -5,6 +5,7 @@ import type { CloudSyncState } from '../features/cloudSync/controller'
 import type { CloudSyncRuntime } from '../features/cloudSync/runtime'
 import type { ClearProgressOptions } from '../lib/merge'
 import { hasValidSyncCredentials } from '../lib/syncCredentials'
+import { buildSyncTargetBinding } from '../lib/storageSettings'
 import { getSyncVisualMeta } from '../lib/syncVisual'
 import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncVisualState, SyncableProgress } from '../types'
 
@@ -148,7 +149,8 @@ export function useCloudSync({
     runtimeRef.current?.hydratePendingCloudClear(intent)
   }, [])
 
-  const syncConnected = hasValidSyncCredentials(syncCreds)
+  const syncTargetValid = Boolean(buildSyncTargetBinding(settingsRef.current))
+  const syncConnected = hasValidSyncCredentials(syncCreds) && syncTargetValid
   const shouldLoadRuntime = hydrated && (syncConnected || hasPendingCloudClear)
 
   useEffect(() => {
@@ -190,6 +192,15 @@ export function useCloudSync({
         if (!silent) latestCallbacksRef.current.onMissingCredentials?.()
         return
       }
+      if (!buildSyncTargetBinding(settingsRef.current)) {
+        if (!silent) {
+          latestCallbacksRef.current.notify(
+            '云同步目标配置无效，请检查 GitHub 用户名、仓库名、分支名与文件路径',
+            'error',
+          )
+        }
+        return
+      }
       try {
         const runtime = await ensureRuntime()
         await runtime.runSync(silent, allowPlaintextMigration, chainDepth, trigger)
@@ -197,7 +208,7 @@ export function useCloudSync({
         latestCallbacksRef.current.notify(error instanceof Error ? error.message : '云同步模块加载失败', 'error')
       }
     },
-    [ensureRuntime, syncCredsRef],
+    [ensureRuntime, settingsRef, syncCredsRef],
   )
 
   const onLocalProgressMutated = useCallback(
@@ -281,6 +292,7 @@ export function useCloudSync({
     syncError: syncState.syncError,
     hasPendingCloudClear,
     syncConnected,
+    syncTargetValid,
     syncVisualState,
     syncMeta,
     runSync,

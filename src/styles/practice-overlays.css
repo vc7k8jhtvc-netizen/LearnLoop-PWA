@@ -457,13 +457,13 @@
 
   .summarySheet {
     width: 100%;
-    max-height: calc(100vh - 24px - var(--safe-top) - var(--safe-bottom));
+    max-height: min(100%, calc(100vh - 24px - var(--safe-top) - var(--safe-bottom)));
     border-radius: var(--radius-lg);
   }
 
   @supports (height: 100dvh) {
     .summarySheet {
-      max-height: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom));
+      max-height: min(100%, calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom)));
     }
   }
 
@@ -507,7 +507,7 @@
 .qGridBtn {
   position: relative;
   height: 36px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
   background: var(--surface-soft-subtle);
   color: var(--ink-secondary);
@@ -522,26 +522,34 @@
 }
 
 .qGridBtn.answered {
-  border-color: var(--brand-solid);
-  background: var(--brand-solid);
+  border: 2px solid var(--brand-solid);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 55%), var(--brand-solid);
   color: var(--solid-ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
 }
 
 .qGridBtn.correct {
-  border-color: var(--correct-border);
-  background: var(--correct-bg);
+  border: 2px solid var(--correct);
+  background-color: var(--correct-bg);
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--correct-border) 4px 5px);
   color: var(--correct);
 }
 
 .qGridBtn.omission {
-  border-color: var(--omission-border);
-  background: var(--omission-bg);
+  border: 2px dashed var(--omission);
+  background-color: var(--omission-bg);
+  background-image: radial-gradient(var(--omission-border) 1px, transparent 1.2px);
+  background-size: 6px 6px;
   color: var(--omission);
 }
 
 .qGridBtn.wrong {
-  border-color: var(--wrong-border);
-  background: var(--wrong-bg);
+  border: 3px double var(--wrong);
+  background-color: var(--wrong-bg);
+  background-image: repeating-linear-gradient(45deg, transparent 0 4px, var(--wrong-border) 4px 5px);
   color: var(--wrong);
 }
 
@@ -561,23 +569,25 @@
 .qGridBtn.hasNote::after {
   content: '';
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 5px;
-  height: 5px;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--note-dot);
+  border: 1.5px solid var(--marker-ring);
 }
 
 .qGridBtn.flagged::before {
   content: '';
   position: absolute;
-  bottom: 4px;
-  right: 4px;
-  width: 5px;
-  height: 5px;
+  bottom: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--wrong);
+  border: 1.5px solid var(--marker-ring);
 }
 
 /* Practice Timer Pill, Flag/Star Actions, and Interactive KP Drill */

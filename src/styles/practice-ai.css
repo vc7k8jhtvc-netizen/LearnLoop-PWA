@@ -169,12 +169,12 @@
   width: min(720px, 100%);
   height: min(86vh, 820px);
   height: min(86dvh, 820px);
-  max-height: calc(100vh - 32px - var(--safe-top) - var(--safe-bottom));
+  max-height: min(100%, calc(100vh - 32px - var(--safe-top) - var(--safe-bottom)));
 }
 
 @supports (height: 100dvh) {
   .aiAssistantSheet {
-    max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
+    max-height: min(100%, calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)));
   }
 }
 
@@ -561,6 +561,13 @@
   .aiAssistantSheet {
     height: 92vh;
     height: 92dvh;
+    max-height: min(100%, calc(100vh - 24px - var(--safe-top) - var(--safe-bottom)));
+  }
+
+  @supports (height: 100dvh) {
+    .aiAssistantSheet {
+      max-height: min(100%, calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom)));
+    }
   }
 
   .aiAssistantComposer {

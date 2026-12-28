@@ -15,7 +15,7 @@ import {
   writeLocalStorageRaw,
 } from './idbClient'
 import { canonicalProgressFingerprint } from './merge/fingerprint'
-import { mergeProgress } from './merge/mergeCore'
+import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
 import { createEmptyProgress } from './progressSanitize'
 import {
   PROGRESS_KEY,
@@ -24,6 +24,7 @@ import {
   type ProgressChangeKind,
   TAB_INSTANCE_ID,
   broadcastProgressReset,
+  broadcastStorageUpdated,
   closeBroadcastChannelForTests,
   newestResetGeneration,
   readLocalResetGeneration,
@@ -147,7 +148,7 @@ export async function loadProgressWithRevision(): Promise<{
     idbProgress && mirrorProgress
       ? canonicalProgressFingerprint(idbProgress) === canonicalProgressFingerprint(mirrorProgress)
         ? idbProgress
-        : mergeProgress(idbProgress, mirrorProgress)
+        : mergeProgressWithTombstoneProtection(idbProgress, mirrorProgress)
       : (idbProgress ?? mirrorProgress ?? createEmptyProgress())
   return { progress, idbRevision: idb && idbProgress ? idb.revision : null }
 }
@@ -182,7 +183,7 @@ export function flushProgressMirrorSync(progress: SyncableProgress): boolean {
   ) {
     const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
     if (existingLocalProgress) {
-      effectiveProgress = mergeProgress(existingLocalProgress, progress)
+      effectiveProgress = mergeProgressWithTombstoneProtection(existingLocalProgress, progress)
     }
     nextRevision = Math.max(existingLocal.revision + 1, nextRevision)
     observeRevision(PROGRESS_KEY, nextRevision)
@@ -290,7 +291,11 @@ export async function saveSettingsWithCredentials(
           savedAt,
           data: cleanSettings,
         } satisfies StorageEnvelope<LocalSettings>)
-        if (localSaved) return
+        if (localSaved) {
+          observeRevision(SETTINGS_KEY, settingsRevision)
+          broadcastStorageUpdated(SETTINGS_KEY, settingsRevision)
+          return
+        }
       }
       const detail = err instanceof Error && err.message ? `：${err.message}` : ''
       throw new Error(`当前浏览器 IndexedDB 不可用，无法原子保存同步配置与本机密钥，原有配置保持不变${detail}`, {
@@ -307,6 +312,8 @@ export async function saveSettingsWithCredentials(
       savedAt,
       data: cleanSettings,
     } satisfies StorageEnvelope<LocalSettings>)
+    broadcastStorageUpdated(SETTINGS_KEY, settingsRevision)
+    broadcastStorageUpdated(SYNC_CREDS_KEY, credsRevision)
   })
 }
 

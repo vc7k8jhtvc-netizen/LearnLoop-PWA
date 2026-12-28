@@ -1,4 +1,4 @@
-import type { SettledRun, SyncableProgress } from '../types'
+import type { QuestionNoteRecord, SettledRun, SyncableProgress } from '../types'
 import { cloneProgress, mergeProgress, stableJson } from './merge'
 import { mergeSettledRun } from './merge/crdtRuns'
 import { getOwn, hasSubjectiveProgressData, isSafeObjectKey } from './progressSanitize'
@@ -102,29 +102,28 @@ export function restoreHistoryArchive(
     }
   }
 
-  let restoredAt = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
-  for (const runId of revivedIds) {
-    const run = getOwn(archived.settledRuns, runId)
-    const currentDeletedAt = getOwn(current.deletedRunIds, runId) ?? 0
-    const currentRestoredAt = getOwn(current.restoredRunIds, runId) ?? 0
-    const archivedDeletedAt = getOwn(archived.deletedRunIds, runId) ?? 0
-    const archivedRestoredAt = getOwn(archived.restoredRunIds, runId) ?? 0
-    restoredAt = Math.max(
-      restoredAt,
-      currentDeletedAt + 1,
-      currentRestoredAt + 1,
-      archivedDeletedAt + 1,
-      archivedRestoredAt + 1,
-      (run && Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
-    )
-  }
-
+  const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
   const clonedArchived = cloneProgress(archived)
   const restorationMarkers: Record<string, number> = {}
   const settledToRestore: Record<string, SettledRun> = {}
   for (const runId of revivedIds) {
-    restorationMarkers[runId] = restoredAt
     const run = getOwn(clonedArchived.settledRuns, runId)
+    const currentDeletedAt = getOwn(current.deletedRunIds, runId) ?? 0
+    const currentRestoredAt = getOwn(current.restoredRunIds, runId) ?? 0
+    const archivedDeletedAt = getOwn(archived.deletedRunIds, runId) ?? 0
+    const archivedRestoredAt = getOwn(archived.restoredRunIds, runId) ?? 0
+    // Only locally tombstoned runs need a restoration marker to outrank the
+    // deletion. Plain missing runs join the merge with their original
+    // timestamps so other devices' newer edits are not overwritten.
+    if (currentDeletedAt > 0) {
+      restorationMarkers[runId] = Math.max(
+        currentDeletedAt + 1,
+        currentRestoredAt + 1,
+        archivedDeletedAt + 1,
+        archivedRestoredAt + 1,
+        (run && Number.isFinite(run.updatedAt) ? run.updatedAt : 0) + 1,
+      )
+    }
     if (run) settledToRestore[runId] = run
   }
   for (const runId of liveMergeIds) {
@@ -135,24 +134,40 @@ export function restoreHistoryArchive(
     const currentRestoredAt = getOwn(current.restoredRunIds, runId) ?? 0
     if (currentRestoredAt > 0) restorationMarkers[runId] = currentRestoredAt
   }
+  const restoredNotes: Record<string, QuestionNoteRecord> = {}
+  for (const key of Object.keys(clonedArchived.questionNotes || {}).filter(isSafeObjectKey)) {
+    const source = getOwn(clonedArchived.questionNotes, key)
+    if (!source || !source.text.trim()) continue
+    const existing = getOwn(current.questionNotes, key)
+    if (!existing) {
+      restoredNotes[key] = { ...source }
+    } else if (!existing.text.trim()) {
+      // The note was cleared after the archive was exported: lift the archived
+      // note just above the current clearing tombstone so LWW restores it.
+      restoredNotes[key] = {
+        ...source,
+        updatedAt: Math.max(source.updatedAt, existing.updatedAt + 1),
+      }
+    } else if (source.updatedAt > existing.updatedAt) {
+      // Keep a newer non-empty local note untouched; only older archived notes lose.
+      restoredNotes[key] = { ...source }
+    }
+  }
   const restorationSnapshot: SyncableProgress = {
     schemaVersion: hasSubjectiveProgressData({}, settledToRestore) ? 2 : 1,
-    updatedAt: Math.max(clonedArchived.updatedAt || 0, restoredAt),
+    updatedAt: Math.max(clonedArchived.updatedAt || 0, ...Object.values(restorationMarkers)),
     activeRuns: {},
     settledRuns: settledToRestore,
     deletedRunIds: {},
     ...(Object.keys(restorationMarkers).length > 0 ? { restoredRunIds: restorationMarkers } : {}),
-    questionNotes: clonedArchived.questionNotes,
+    questionNotes: restoredNotes,
   }
 
   const merged = mergeProgress(current, restorationSnapshot)
   return {
-    progress: {
-      ...merged,
-      updatedAt: Math.max(merged.updatedAt || 0, restoredAt),
-    },
+    progress: merged,
     restoredRunIds,
     restoredCount: restoredRunIds.length,
-    restoredAt,
+    restoredAt: effectiveNow,
   }
 }

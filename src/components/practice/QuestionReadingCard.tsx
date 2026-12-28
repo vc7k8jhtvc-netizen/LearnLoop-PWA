@@ -206,6 +206,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
             isRevealed={isRevealed}
             shuffleOptions={shuffleOptions}
             instantCheckSingleChoice={Boolean(!isSettled && activeRun?.mode === 'study' && instantCheckSingleChoice)}
+            isTimedRun={Boolean(run.timerLimitSec && run.timerLimitSec > 0)}
             effectiveCorrectOptionIds={effectiveCorrectOptionIds}
             effectiveAcceptedAnswerSets={effectiveAcceptedAnswerSets}
             resetTapToken={resetTapToken}

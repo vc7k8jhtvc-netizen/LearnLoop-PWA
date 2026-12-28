@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildHistorySummary } from '../lib/historyDiagnostics'
+import { buildHistoryDiagnostics, buildHistorySummary } from '../lib/historyDiagnostics'
 import type { SettledItem, SettledRun } from '../types'
 
 function makeItem(overrides: Partial<SettledItem> = {}): SettledItem {
@@ -206,6 +206,67 @@ describe('buildHistorySummary', () => {
     ])
     expect(summary).toMatchObject({ hasGradedScore: false, passRatePct: null, pendingRunCount: 1, gradedRunCount: 0 })
     expect(summary.recentRuns[0].pct).toBeNull()
+  })
+
+  it('includes skipped objective items in diagnostics type totals without treating them as answered', () => {
+    const run = makeRun({
+      id: 'skip-type-diagnostics',
+      items: [
+        makeItem({
+          questionId: 1,
+          canonicalId: 1,
+          questionType: 'single_choice',
+          selected: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+        }),
+        makeItem({
+          questionId: 2,
+          canonicalId: 2,
+          questionType: 'single_choice',
+          selected: [],
+          outcome: 'skipped',
+          earnedScore: 0,
+        }),
+        makeItem({
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'multiple_choice',
+          selected: [],
+          correctOptionIds: ['A', 'B'],
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 2,
+        }),
+        makeItem({
+          questionId: 4,
+          canonicalId: 4,
+          questionType: 'indefinite_choice',
+          selected: [],
+          outcome: 'skipped',
+          earnedScore: 0,
+        }),
+      ],
+    })
+    const diagnostics = buildHistoryDiagnostics([run], {}, 'all')
+    expect(diagnostics.typeBreakdown).toMatchObject({
+      singleTotal: 2,
+      singleCorrect: 1,
+      singleWrongOrSkipped: 1,
+      singlePct: 50,
+      singleWrongPct: 50,
+      multiTotal: 1,
+      multiCorrect: 0,
+      multiOmission: 0,
+      multiWrongOrSkipped: 1,
+      multiWrongPct: 100,
+      indefiniteTotal: 1,
+      indefiniteCorrect: 0,
+      indefiniteOmission: 0,
+      indefiniteWrongOrSkipped: 1,
+      indefiniteWrongPct: 100,
+    })
+    expect(diagnostics.avgSecPerQuestion).toBeNull()
   })
 
   it('caps recentRuns to the latest 8 runs in ascending chronological order', () => {

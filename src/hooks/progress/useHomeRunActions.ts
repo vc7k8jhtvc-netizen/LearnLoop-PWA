@@ -63,7 +63,7 @@ export function useHomeRunActions({
       }
       const run = built.run
       if (!run) return
-      if (progressRef && run.scopeKind !== 'mock' && !settingsRef.current.shuffleQuestions) {
+      if (progressRef && run.scopeKind !== 'mock') {
         const existing = Object.values(progressRef.current.activeRuns)
           .filter(
             (candidate) =>
@@ -71,6 +71,9 @@ export function useHomeRunActions({
               candidate.scopeKind === run.scopeKind &&
               candidate.title === run.title &&
               candidate.mode === run.mode &&
+              Boolean(candidate.shuffleQuestions) === Boolean(run.shuffleQuestions) &&
+              Boolean(candidate.shuffleOptions) === Boolean(run.shuffleOptions) &&
+              (candidate.timerLimitSec ?? 0) === (run.timerLimitSec ?? 0) &&
               hasSameQuestionSet(candidate.questionIds, run.questionIds),
           )
           .sort((a, b) => b.updatedAt - a.updatedAt)[0]

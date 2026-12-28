@@ -24,7 +24,7 @@ describe('440px 截图复核修正守卫', () => {
   const tokensCss = read('src/styles/tokens.css')
 
   it('讲义篇标题相对视口吸顶，不在被裁切的列表卡片内下移', () => {
-    expect(rule(homeCss, '.kpList')).toContain('overflow: clip;')
+    expect(rule(homeCss, '.kpList')).toContain('overflow: visible;')
     const heading = rule(homeCss, '.kpPartHeading')
     expect(heading).toContain('position: sticky;')
     expect(heading).toContain('max(8px, var(--safe-top))')

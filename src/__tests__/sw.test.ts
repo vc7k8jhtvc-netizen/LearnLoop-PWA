@@ -34,6 +34,7 @@ function createMockSwHarness(
     buildAssets?: string[]
     shellHashes?: Record<string, string>
     sharedCacheStore?: Map<string, Map<string, Response>>
+    dataAssets?: string[]
     navigator?: {
       userAgent?: string
       connection?: {
@@ -53,7 +54,7 @@ function createMockSwHarness(
     .replace(/__BUILD_STAMP__/g, buildStamp)
     .replace(/__DATA_STAMP__/g, dataStamp)
     .replace(/__MEDIA_STAMP__/g, mediaStamp)
-    .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(['./data/fire_technical.json']))
+    .replace(/\/\*__DATA_ASSETS__\*\/\s*\[\]/g, () => JSON.stringify(opts?.dataAssets ?? ['./data/other_safety.json']))
     .replace(/\/\*__DATA_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.dataHashes ?? {}))
     .replace(/\/\*__MEDIA_ASSETS__\*\/\s*\[\]/g, JSON.stringify(mediaAssets))
     .replace(/\/\*__MEDIA_HASHES__\*\/\s*\{\}/g, JSON.stringify(opts?.mediaHashes ?? {}))
@@ -293,7 +294,7 @@ describe('service worker and CSP security configuration', () => {
       if (failNetwork) {
         throw new Error('Offline network error')
       }
-      if (req.url.endsWith('/data/fire_technical.json')) {
+      if (req.url.endsWith('/data/other_safety.json')) {
         return new Response(JSON.stringify({ version: packVersion }), { status: 200 })
       }
       if (req.url.endsWith('/data/manifest.json')) {
@@ -344,7 +345,7 @@ describe('service worker and CSP security configuration', () => {
 
     // Explicit cache: 'reload' bypasses cache and updates the cached pack
     const reloadedPack = await harness.dispatchFetch({
-      url: `${harness.baseHref}data/fire_technical.json`,
+      url: `${harness.baseHref}data/other_safety.json`,
       cache: 'reload',
     })
     expect(await reloadedPack?.text()).toContain('v2')
@@ -375,7 +376,7 @@ describe('service worker and CSP security configuration', () => {
     const baseHref = 'https://example.github.io/LearnLoop-PWA/'
     sharedStore.set(
       'learnloop-pwa-data-seeded123',
-      new Map([[`${baseHref}data/fire_technical.json`, new Response('{"preseeded":true}', { status: 200 })]]),
+      new Map([[`${baseHref}data/other_safety.json`, new Response('{"preseeded":true}', { status: 200 })]]),
     )
 
     const harness = createMockSwHarness(
@@ -388,11 +389,11 @@ describe('service worker and CSP security configuration', () => {
 
     await harness.dispatchLifecycle('install')
     // Install stays lightweight and only fetches manifest.json (not multi-MB data packs)
-    expect(fetchedUrls).not.toContain(`${baseHref}data/fire_technical.json`)
+    expect(fetchedUrls).not.toContain(`${baseHref}data/other_safety.json`)
     expect(fetchedUrls).toContain(`${baseHref}data/manifest.json`)
     // Activate warms remaining data packs while reusing already-seeded entries
     await harness.dispatchLifecycle('activate')
-    expect(fetchedUrls).not.toContain(`${baseHref}data/fire_technical.json`)
+    expect(fetchedUrls).not.toContain(`${baseHref}data/other_safety.json`)
   })
 
   it('shares an in-flight precache download with a controlled page reading the same pack', async () => {
@@ -402,14 +403,14 @@ describe('service worker and CSP security configuration', () => {
     const network = new Promise<void>((resolve) => (releaseDownload = resolve))
     let packRequests = 0
     const harness = createMockSwHarness(async (req) => {
-      if (req.url.endsWith('/data/fire_technical.json')) {
+      if (req.url.endsWith('/data/other_safety.json')) {
         packRequests += 1
         markStarted()
         await network
       }
       return new Response('{"version":1}', { status: 200 })
     })
-    const url = `${harness.baseHref}data/fire_technical.json`
+    const url = `${harness.baseHref}data/other_safety.json`
 
     await harness.dispatchLifecycle('install')
     const precaching = harness.dispatchLifecycle('activate')
@@ -505,7 +506,7 @@ describe('service worker and CSP security configuration', () => {
     expect(harness.cacheStore.get('learnloop-pwa-20261129000000-abc123456789')?.has(opaqueUrl)).toBe(false)
 
     // EVICT_DATA_CACHE deletes target entry from DATA_CACHE_NAME
-    const packUrl = `${harness.baseHref}data/fire_technical.json`
+    const packUrl = `${harness.baseHref}data/other_safety.json`
     expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(true)
     await harness.dispatchMessage({ type: 'EVICT_DATA_CACHE', url: packUrl, stamp: 'old-release' })
     expect(harness.cacheStore.get('learnloop-pwa-data-abc123456789')?.has(packUrl)).toBe(true)
@@ -601,11 +602,11 @@ describe('service worker and CSP security configuration', () => {
     await v1.dispatchLifecycle('activate')
 
     const v2 = createMockSwHarness(
-      async (req) => new Response('{}', { status: req.url.endsWith('fire_technical.json') ? 503 : 200 }),
+      async (req) => new Response('{}', { status: req.url.endsWith('other_safety.json') ? 503 : 200 }),
       { dataStamp: 'new', sharedCacheStore },
     )
     await expect(v2.dispatchLifecycle('install')).rejects.toThrow(/Precache rejected/)
-    expect(sharedCacheStore.get('learnloop-pwa-data-old')?.has(v1.baseHref + 'data/fire_technical.json')).toBe(true)
+    expect(sharedCacheStore.get('learnloop-pwa-data-old')?.has(v1.baseHref + 'data/other_safety.json')).toBe(true)
   })
 
   it('keeps the active shell when a new release receives another version of index.html', async () => {
@@ -637,7 +638,7 @@ describe('service worker and CSP security configuration', () => {
     let version = 'v1'
     const sharedStore = new Map<string, Map<string, Response>>()
     const fetcher = async (req: Request) => {
-      if (req.url.endsWith('/data/manifest.json') || req.url.endsWith('/data/fire_technical.json')) {
+      if (req.url.endsWith('/data/manifest.json') || req.url.endsWith('/data/other_safety.json')) {
         return new Response(JSON.stringify({ version }), { status: 200 })
       }
       return new Response(`asset-${version}`, { status: 200 })
@@ -697,7 +698,7 @@ describe('service worker and CSP security configuration', () => {
     let failNetwork = false
     let fetchCount = 0
     const sharedStore = new Map<string, Map<string, Response>>()
-    const imageAsset = './data/images/fire_technical/q1.webp'
+    const imageAsset = './data/images/other_safety/q1.webp'
     const mediaHashes = { [imageAsset]: fullSha256(imageBody) }
 
     const fetcher = async (req: Request) => {
@@ -706,7 +707,7 @@ describe('service worker and CSP security configuration', () => {
         if (failNetwork) throw new Error('Offline')
         return new Response(imageBody, { status: 200, headers: { 'Content-Type': 'image/webp' } })
       }
-      if (req.url.endsWith('/data/manifest.json') || req.url.endsWith('/data/fire_technical.json')) {
+      if (req.url.endsWith('/data/manifest.json') || req.url.endsWith('/data/other_safety.json')) {
         return new Response('{}', { status: 200 })
       }
       return new Response('shell', { status: 200 })
@@ -723,8 +724,8 @@ describe('service worker and CSP security configuration', () => {
     await v1.dispatchLifecycle('install')
     await v1.dispatchLifecycle('activate')
 
-    const imgUrl = `${v1.baseHref}data/images/fire_technical/q1.webp`
-    const missImgUrl = `${v1.baseHref}data/images/fire_technical/missing.webp`
+    const imgUrl = `${v1.baseHref}data/images/other_safety/q1.webp`
+    const missImgUrl = `${v1.baseHref}data/images/other_safety/missing.webp`
 
     // First fetch populates MEDIA_CACHE_NAME
     const res1 = await v1.dispatchFetch({ url: imgUrl })
@@ -752,7 +753,7 @@ describe('service worker and CSP security configuration', () => {
     expect(sharedStore.has('learnloop-pwa-data-d1')).toBe(true)
     expect(sharedStore.get('learnloop-pwa-media-m1')?.has(imgUrl)).toBe(true)
     const oldPageData = await v2.dispatchFetch({
-      url: `${v2.baseHref}data/fire_technical.json`,
+      url: `${v2.baseHref}data/other_safety.json`,
       clientId: 'old-page',
       headers: { 'X-LearnLoop-Data-Stamp': 'd1' },
     })
@@ -776,7 +777,7 @@ describe('service worker and CSP security configuration', () => {
 
   it('defers automatic full-media precache on cellular/mobile first visits but supports an explicit user request', async () => {
     let imageFetchCount = 0
-    const mediaAsset = './data/images/fire_technical/q1.webp'
+    const mediaAsset = './data/images/other_safety/q1.webp'
     const mediaHashes = { [mediaAsset]: fullSha256('image') }
     const fetcher = async (req: Request) => {
       if (req.url.includes('/data/images/')) {
@@ -808,7 +809,7 @@ describe('service worker and CSP security configuration', () => {
     ])
     expect(imageFetchCount).toBe(1)
     expect(
-      harness.cacheStore.get('learnloop-pwa-media-v1')?.has(`${harness.baseHref}data/images/fire_technical/q1.webp`),
+      harness.cacheStore.get('learnloop-pwa-media-v1')?.has(`${harness.baseHref}data/images/other_safety/q1.webp`),
     ).toBe(true)
   })
 
@@ -822,7 +823,7 @@ describe('service worker and CSP security configuration', () => {
       if (req.url.endsWith('/data/manifest.json')) {
         return new Response(JSON.stringify({ release: releaseTag }), { status: 200 })
       }
-      if (req.url.endsWith('/data/fire_technical.json')) {
+      if (req.url.endsWith('/data/other_safety.json')) {
         return new Response(JSON.stringify({ packRelease: releaseTag }), { status: 200 })
       }
       const pathname = new URL(req.url).pathname
@@ -873,14 +874,14 @@ describe('service worker and CSP security configuration', () => {
 
     // While v1 is still active, navigation and data requests must BOTH stay on v1 (never mixing v2 HTML with v1 data)
     const activeV1Nav = await v1.dispatchFetch({ url: `${v1.baseHref}`, mode: 'navigate' })
-    const activeV1Data = await v1.dispatchFetch({ url: `${v1.baseHref}data/fire_technical.json` })
+    const activeV1Data = await v1.dispatchFetch({ url: `${v1.baseHref}data/other_safety.json` })
     expect(await activeV1Nav?.text()).toContain('v1')
     expect(await activeV1Data?.text()).toContain('v1')
 
     // Even going offline before v2 activates serves consistent v1 shell + v1 data
     offline = true
     const offlineV1Nav = await v1.dispatchFetch({ url: `${v1.baseHref}`, mode: 'navigate' })
-    const offlineV1Data = await v1.dispatchFetch({ url: `${v1.baseHref}data/fire_technical.json` })
+    const offlineV1Data = await v1.dispatchFetch({ url: `${v1.baseHref}data/other_safety.json` })
     expect(await offlineV1Nav?.text()).toContain('v1')
     expect(await offlineV1Data?.text()).toContain('v1')
 
@@ -891,11 +892,11 @@ describe('service worker and CSP security configuration', () => {
     expect(await oldEntry?.text()).toContain('v1')
     const oldManifest = await v2.dispatchFetch({ url: `${v2.baseHref}data/manifest.json`, clientId: 'old-page' })
     expect(await oldManifest?.text()).toContain('v1')
-    const oldPack = await v2.dispatchFetch({ url: `${v2.baseHref}data/fire_technical.json`, clientId: 'old-page' })
+    const oldPack = await v2.dispatchFetch({ url: `${v2.baseHref}data/other_safety.json`, clientId: 'old-page' })
     expect(await oldPack?.text()).toContain('v1')
 
     const offlineV2Nav = await v2.dispatchFetch({ url: `${v2.baseHref}`, mode: 'navigate' })
-    const offlineV2Data = await v2.dispatchFetch({ url: `${v2.baseHref}data/fire_technical.json` })
+    const offlineV2Data = await v2.dispatchFetch({ url: `${v2.baseHref}data/other_safety.json` })
     expect(await offlineV2Nav?.text()).toContain('v2')
     expect(await offlineV2Data?.text()).toContain('v2')
   })
@@ -953,7 +954,7 @@ describe('service worker and CSP security configuration', () => {
     })
     expect(await oldChunk?.text()).toContain('v1')
     const oldPack = await v3.dispatchFetch({
-      url: `${v3.baseHref}data/fire_technical.json`,
+      url: `${v3.baseHref}data/other_safety.json`,
       clientId: 'deferred-v1-page',
       headers: { 'X-LearnLoop-Data-Stamp': 'data_v1' },
     })
@@ -963,7 +964,7 @@ describe('service worker and CSP security configuration', () => {
   it('defers media precache until an idle message and limits network concurrency', async () => {
     const mediaAssets = Array.from(
       { length: 8 },
-      (_, index) => './data/images/fire_technical/precache-' + index + '.webp',
+      (_, index) => './data/images/other_safety/precache-' + index + '.webp',
     )
     const mediaHashes = Object.fromEntries(mediaAssets.map((asset) => [asset, fullSha256('media')]))
     let active = 0
@@ -1004,7 +1005,7 @@ describe('service worker and CSP security configuration', () => {
     let packFetches = 0
     const harness = createMockSwHarness(
       async (req) => {
-        if (req.url.endsWith('fire_technical.json')) packFetches += 1
+        if (req.url.endsWith('other_safety.json')) packFetches += 1
         return new Response('{}', { status: 200 })
       },
       {
@@ -1153,7 +1154,7 @@ describe('service worker and CSP security configuration', () => {
         if (pathname.endsWith('/data/manifest.json')) {
           return new Response(manifestJson, { status: 200, headers: { 'Content-Type': 'application/json' } })
         }
-        if (pathname.endsWith('/data/fire_technical.json')) {
+        if (pathname.endsWith('/data/other_safety.json')) {
           return new Response(tamperPack ? '{"tampered":true}' : packJson, {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
@@ -1184,7 +1185,7 @@ describe('service worker and CSP security configuration', () => {
         buildAssets: ['./assets/index.js'],
         dataHashes: {
           './data/manifest.json': fullSha256(manifestJson),
-          './data/fire_technical.json': fullSha256(packJson),
+          './data/other_safety.json': fullSha256(packJson),
         },
         shellHashes: {
           './': fullSha256(htmlBody),
@@ -1220,7 +1221,7 @@ describe('service worker and CSP security configuration', () => {
     // Tampered data pack on reload fails 64-hex integrity check
     tamperPack = true
     const tampered = await harness.dispatchFetch({
-      url: `${harness.baseHref}data/fire_technical.json`,
+      url: `${harness.baseHref}data/other_safety.json`,
       cache: 'reload',
     })
     expect(tampered?.status).toBe(503)
@@ -1239,11 +1240,162 @@ describe('service worker and CSP security configuration', () => {
 
     // Stale X-LearnLoop-Data-Stamp header whose cache is gone yields 409 + X-LearnLoop-Stamp-Mismatch: 1
     const staleStampRes = await harness.dispatchFetch({
-      url: `${harness.baseHref}data/fire_technical.json`,
+      url: `${harness.baseHref}data/other_safety.json`,
       headers: { 'X-LearnLoop-Data-Stamp': 'evictedstamp' },
     })
     expect(staleStampRes?.status).toBe(409)
     expect(staleStampRes?.headers.get('X-LearnLoop-Stamp-Mismatch')).toBe('1')
+  })
+
+  it('does not re-download packs when an upgrade runs on cellular or Save-Data', async () => {
+    const sharedStore = new Map<string, Map<string, Response>>()
+    const fetched: string[] = []
+    const makeHarness = (dataStamp: string, cellular: boolean) =>
+      createMockSwHarness(
+        async (req) => {
+          fetched.push(req.url)
+          if (req.url.endsWith('/data/manifest.json')) {
+            return new Response(JSON.stringify({ dataStamp }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          }
+          if (req.url.endsWith('/data/other_safety.json')) {
+            return new Response('{"pack":true}', {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          }
+          return new Response('shell', { status: 200 })
+        },
+        {
+          dataStamp,
+          sharedCacheStore: sharedStore,
+          navigator: cellular
+            ? {
+                userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
+                connection: { type: 'cellular', effectiveType: '4g', saveData: true },
+              }
+            : undefined,
+        },
+      )
+
+    const v1 = makeHarness('cellulardata1', false)
+    await v1.dispatchLifecycle('install')
+    await v1.dispatchLifecycle('activate')
+    expect(fetched.filter((u) => u.endsWith('/data/other_safety.json'))).toHaveLength(1)
+
+    fetched.length = 0
+    const v2 = makeHarness('cellulardata2', true)
+    await v2.dispatchLifecycle('install')
+    await v2.dispatchLifecycle('activate')
+    expect(fetched.filter((u) => u.endsWith('/data/manifest.json'))).toHaveLength(1)
+    expect(fetched.filter((u) => u.endsWith('/data/other_safety.json'))).toHaveLength(0)
+    const newDataCache = sharedStore.get('learnloop-pwa-data-cellulardata2')
+    expect(newDataCache?.has(`${v2.baseHref}data/manifest.json`)).toBe(true)
+    expect(newDataCache?.has(`${v2.baseHref}data/other_safety.json`)).toBe(false)
+    // Previous release cache stays available for already-open pages.
+    expect(sharedStore.get('learnloop-pwa-data-cellulardata1')?.has(`${v2.baseHref}data/other_safety.json`)).toBe(true)
+  })
+
+  it('falls back to the network online for media paths removed from the current release and returns 503 offline', async () => {
+    let offline = false
+    const visibleImage = './data/images/other_safety/q1.webp'
+    const harness = createMockSwHarness(
+      async (req) => {
+        if (req.url.includes('/data/images/other_safety/removed.webp')) {
+          if (offline) throw new Error('Offline')
+          return new Response('legacy-image-online', {
+            status: 200,
+            headers: { 'Content-Type': 'image/webp' },
+          })
+        }
+        if (req.url.includes('/data/images/')) {
+          return new Response('visible-image', {
+            status: 200,
+            headers: { 'Content-Type': 'image/webp' },
+          })
+        }
+        if (req.url.endsWith('.json')) {
+          return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        mediaAssets: [visibleImage],
+        mediaHashes: { [visibleImage]: fullSha256('visible-image') },
+      },
+    )
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    const removedUrl = `${harness.baseHref}data/images/other_safety/removed.webp`
+    const online = await harness.dispatchFetch({ url: removedUrl })
+    expect(online?.status).toBe(200)
+    expect(await online?.text()).toBe('legacy-image-online')
+
+    offline = true
+    const offlineRes = await harness.dispatchFetch({ url: removedUrl })
+    expect(offlineRes?.status).toBe(503)
+  })
+
+  it('never background-prefetches hidden fire subject data packs or media on WiFi', async () => {
+    const fetched: string[] = []
+    const imageBody = 'img'
+    const allMediaAssets = [
+      './data/images/other_safety/v.webp',
+      './data/images/fire_technical/v.webp',
+      './data/images/fire_comprehensive/v.webp',
+      './data/images/fire_case/v.webp',
+    ]
+    const mediaHashes = Object.fromEntries(allMediaAssets.map((asset) => [asset, fullSha256(imageBody)]))
+    const allDataAssets = [
+      './data/other_safety.json',
+      './data/other_safety_lectures.json',
+      './data/fire_technical.json',
+      './data/fire_technical_lectures.json',
+      './data/fire_comprehensive.json',
+      './data/fire_case.json',
+    ]
+    const harness = createMockSwHarness(
+      async (req) => {
+        const url = req.url
+        fetched.push(url)
+        if (url.includes('/data/images/')) {
+          return new Response(imageBody, { status: 200, headers: { 'Content-Type': 'image/webp' } })
+        }
+        if (url.endsWith('.json')) {
+          return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        dataAssets: allDataAssets,
+        mediaAssets: allMediaAssets,
+        mediaHashes,
+        navigator: {
+          userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+          connection: { type: 'wifi', effectiveType: '4g', saveData: false },
+        },
+      },
+    )
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+    await harness.dispatchMessage({ type: 'AUTO_PRECACHE_MEDIA' })
+
+    expect(fetched.some((url) => url.endsWith('/data/other_safety.json'))).toBe(true)
+    expect(fetched.some((url) => url.endsWith('/data/other_safety_lectures.json'))).toBe(true)
+    expect(fetched.some((url) => url.endsWith('/data/images/other_safety/v.webp'))).toBe(true)
+    for (const hidden of ['fire_technical', 'fire_comprehensive', 'fire_case']) {
+      expect(fetched.some((url) => url.includes(`/${hidden}`))).toBe(false)
+    }
+
+    const statuses: unknown[] = []
+    await harness.dispatchMessage(
+      { type: 'GET_MEDIA_CACHE_STATUS' },
+      { postMessage: (value: unknown) => statuses.push(value) },
+    )
+    expect(statuses).toEqual([{ cached: 1, total: 1, caching: false }])
   })
 
   it('clears previousDataByClient on 409 and guards upgrade data/media migration and installing navigation (H6, M10, M11, M12, L7)', () => {

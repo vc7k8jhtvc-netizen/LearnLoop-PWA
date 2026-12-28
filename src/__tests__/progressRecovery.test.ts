@@ -101,14 +101,22 @@ describe('explicit recovery and divergent submissions', () => {
     expect(restoreProgressFromBackup(loaded, read(backup), 500).skippedActiveCount).toBe(1)
     expect(mergeProgress(cleared, backup).activeRuns).toEqual({})
   })
-  it('retains explicitly imported work when abandonment arrives on the next sync', () => {
+  it('keeps clean imports marker-free and revives explicit restores over local abandonment', () => {
     const cleared = abandonActiveRun(backup, 'run', 300)
     const fresh = read(restoreProgressFromBackup(snapshot(), read(backup), 400).progress)
+    expect(fresh.activeRuns.run?.backupRestoreAt).toBeUndefined()
     const joined = read(mergeProgress(fresh, cleared))
-    expect(Object.values(joined.activeRuns).map((r) => r.drafts[910025].textAnswer)).toEqual(['甲'])
+    // The imported draft (updatedAt 200) is older than the abandonment marker (300).
+    expect(joined.activeRuns).toEqual({})
     expect(mergeProgress(cleared, fresh)).toEqual(joined)
     expect(mergeProgress(joined, fresh)).toEqual(joined)
     expect(Object.keys(mergeProgress(fresh, backup).activeRuns)).toHaveLength(1)
+
+    // Explicit restore on the device that already applied abandonment revives it under a fresh id.
+    const restoredOverAbandon = read(restoreProgressFromBackup(cleared, read(backup), 400).progress)
+    expect(restoredOverAbandon.activeRuns.run).toBeUndefined()
+    const revivedJoined = read(mergeProgress(restoredOverAbandon, cleared))
+    expect(Object.values(revivedJoined.activeRuns).map((r) => r.drafts[910025].textAnswer)).toEqual(['甲'])
     const removed = abandonActiveRun(fresh, 'run', 500)
     expect(mergeProgress(removed, fresh).activeRuns).toEqual({})
   })
@@ -119,7 +127,7 @@ describe('explicit recovery and divergent submissions', () => {
     revived.restoredRunIds!.unrelated = 800
     revived.appliedCloudClears = { other: true }
     const fresh = restoreProgressFromBackup(snapshot(), read(revived), 500).progress
-    expect(fresh.restoredRunIds).toEqual({ run: 400 })
+    expect(fresh.restoredRunIds).toEqual({ run: 301 })
     expect(fresh.appliedCloudClears).toBeUndefined()
     const joined = read(mergeProgress(old, fresh))
     expect(joined.settledRuns.run).toBeDefined()

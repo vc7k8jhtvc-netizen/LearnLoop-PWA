@@ -7,6 +7,7 @@ import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
 import { FOCUS_SUBJECT_CODE, resolveFocusSubjectCode, selectVisibleSubjects } from './lib/examFocus'
 import { resolveSettingsReturnRoute } from './lib/settingsReturnRoute'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
+import type { PracticeReturnSnapshot } from './components/practice/usePracticeUiState'
 import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useHomeRunActions } from './hooks/progress/useHomeRunActions'
@@ -35,6 +36,20 @@ const SettingsView = lazy(() => import('./components/SettingsView').then((m) => 
 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
 
+interface SettingsReturnTarget {
+  route: AppRoute
+  snapshot: PracticeReturnSnapshot | null
+}
+
+export function resetWindowScrollToTop(): void {
+  if (typeof window === 'undefined') return
+  if (typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }
+  const scrollingEl = typeof document !== 'undefined' ? document.scrollingElement : null
+  if (scrollingEl && typeof scrollingEl.scrollTop === 'number') scrollingEl.scrollTop = 0
+}
+
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>(FOCUS_SUBJECT_CODE)
   const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
@@ -43,8 +58,9 @@ export function App() {
   const [jumpToPendingRunId, setJumpToPendingRunId] = useState<string | null>(null)
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
   const [hydrated, setHydrated] = useState(false)
+  const [practiceRestoreSnapshot, setPracticeRestoreSnapshot] = useState<PracticeReturnSnapshot | null>(null)
 
-  const { route, routeRef, navigateRoute } = useHashRoute()
+  const { route, routeRef, navigateRoute, canGoBackTo } = useHashRoute()
   const { toast, notify } = useToast()
   const {
     dialog: plaintextMigrationDialog,
@@ -56,7 +72,9 @@ export function App() {
   hydratedRef.current = hydrated
   const prevRouteRef = useRef(route)
   const practiceReturnRouteRef = useRef<AppRoute>({ view: 'home' })
-  const settingsReturnRouteRef = useRef<AppRoute | null>(null)
+  const settingsReturnRouteRef = useRef<SettingsReturnTarget | null>(null)
+  const pendingPracticeRestoreRef = useRef<PracticeReturnSnapshot | null>(null)
+  const prevScrollViewRef = useRef(route.view)
   const prevViewForSettingsReturnRef = useRef(route.view)
   const tableDrillSessionRef = useRef<TableDrillSessionState | null>(null)
   const handledPristineExitRunRef = useRef<string | null>(null)
@@ -194,15 +212,42 @@ export function App() {
     }
   }, [route, onExitPractice])
 
-  // Forget the practice return target once Settings is left through any other path,
-  // so a later visit never offers a stale “返回刚才的练习” shortcut.
+  // Reset window scroll when switching top-level views (Practice keeps its own pane; Settings returns restore below).
+  useEffect(() => {
+    const prevView = prevScrollViewRef.current
+    prevScrollViewRef.current = route.view
+    if (prevView === route.view) return
+    if (route.view === 'practice' && pendingPracticeRestoreRef.current) return
+    resetWindowScrollToTop()
+  }, [route.view])
+
+  useEffect(() => {
+    if (route.view !== 'practice' && pendingPracticeRestoreRef.current) {
+      pendingPracticeRestoreRef.current = null
+      setPracticeRestoreSnapshot(null)
+    }
+  }, [route.view])
+
+  // Forget the practice return target once Settings is left; browser back to the same practice
+  // still restores its saved question/overview/scroll snapshot, while other paths clear it.
   useEffect(() => {
     const prevView = prevViewForSettingsReturnRef.current
     prevViewForSettingsReturnRef.current = route.view
     if (prevView === 'settings' && route.view !== 'settings') {
+      const entry = settingsReturnRouteRef.current
       settingsReturnRouteRef.current = null
+      if (
+        route.view === 'practice' &&
+        entry?.snapshot &&
+        entry.route.view === 'practice' &&
+        entry.route.runId === route.runId &&
+        !pendingPracticeRestoreRef.current
+      ) {
+        pendingPracticeRestoreRef.current = entry.snapshot
+        setPracticeRestoreSnapshot(entry.snapshot)
+      }
     }
-  }, [route.view])
+  }, [route])
 
   const practiceSettled = route.view === 'practice' && route.settled
   const pageTitle =
@@ -223,15 +268,17 @@ export function App() {
     const prevView = prevRouteViewRef.current
     prevRouteViewRef.current = route.view
     if (prevView === route.view) return
+    // Settled reports move focus to their own report heading inside PracticeView.
+    if (route.view === 'practice' && route.settled) return
     // Same-view tabs and settings sections manage focus themselves; only top-level view changes move focus here.
     const frame = requestAnimationFrame(() => {
-      const heading = document.querySelector<HTMLElement>('.pageTitle, .homeHero h1, main h1')
+      const heading = document.querySelector<HTMLElement>('.pageTitle, .homeHero h1, .practiceBarTitle h1, main h1')
       if (!heading) return
       if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
       heading.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
-  }, [route.view])
+  }, [route])
 
   // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
   useAppHydration({
@@ -335,6 +382,34 @@ export function App() {
     },
     [navigateRoute, routeRef],
   )
+
+  const navigateBackOrReplace = useCallback(
+    (target: AppRoute) => {
+      if (canGoBackTo(target)) {
+        window.history.back()
+        return
+      }
+      navigateRoute(target, { replace: true })
+    },
+    [canGoBackTo, navigateRoute],
+  )
+
+  const handleConsumePracticeRestore = useCallback(() => {
+    pendingPracticeRestoreRef.current = null
+    setPracticeRestoreSnapshot(null)
+  }, [])
+
+  const handleReturnToPractice = useCallback(() => {
+    const entry = settingsReturnRouteRef.current
+    if (!entry) return
+    const target = resolveSettingsReturnRoute(entry.route, progressRef.current)
+    const snapshot = entry.snapshot ?? {}
+    settingsReturnRouteRef.current = null
+    if (!target || target.view !== 'practice') return
+    pendingPracticeRestoreRef.current = snapshot
+    setPracticeRestoreSnapshot(snapshot)
+    navigateBackOrReplace(target)
+  }, [navigateBackOrReplace])
 
   const { handleStartRun, handleAbandonRun, handleAbandonRuns } = useHomeRunActions({
     currentSubjectCode,
@@ -574,7 +649,7 @@ export function App() {
   const toastNode = <AppToast toast={toast} />
 
   const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
-  const settingsReturnRoute = resolveSettingsReturnRoute(settingsReturnRouteRef.current, progress)
+  const settingsReturnRoute = resolveSettingsReturnRoute(settingsReturnRouteRef.current?.route ?? null, progress)
   const missingPackMsg = packErrors[practiceSubjectCode] ?? null
   const loadingPracticePack = !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
 
@@ -613,6 +688,8 @@ export function App() {
               lectureOpen={Boolean(lectureReq)}
               initialJumpToPending={Boolean(practiceSettledRun && jumpToPendingRunId === practiceSettledRun.id)}
               onConsumeInitialJumpToPending={() => setJumpToPendingRunId(null)}
+              restoreSnapshot={practiceRestoreSnapshot}
+              onConsumeRestoreSnapshot={handleConsumePracticeRestore}
               commitProgress={commitProgress}
               setCurrentSubjectCode={setCurrentSubjectCode}
               onNavigateToPractice={handleNavigateToPractice}
@@ -630,12 +707,12 @@ export function App() {
                 setLectureReturnToDrill(false)
                 setLectureReq(req)
               }}
-              onOpenSettings={(section) => {
-                settingsReturnRouteRef.current = routeRef.current
+              onOpenSettings={(section, snapshot) => {
+                settingsReturnRouteRef.current = { route: routeRef.current, snapshot: snapshot ?? null }
                 navigateRoute({ view: 'settings', section: section ?? 'ai' })
               }}
               onExit={() => {
-                navigateRoute(practiceReturnRouteRef.current, { replace: true })
+                navigateBackOrReplace(practiceReturnRouteRef.current)
               }}
               onNotify={notify}
             />
@@ -800,15 +877,7 @@ export function App() {
                     : '返回刚才的练习'
                   : undefined
               }
-              onReturnToPractice={
-                settingsReturnRoute?.view === 'practice'
-                  ? () => {
-                      const target = resolveSettingsReturnRoute(settingsReturnRouteRef.current, progressRef.current)
-                      settingsReturnRouteRef.current = null
-                      if (target) navigateRoute(target, { replace: true })
-                    }
-                  : undefined
-              }
+              onReturnToPractice={settingsReturnRoute?.view === 'practice' ? handleReturnToPractice : undefined}
               settings={settings}
               syncCredentials={syncCreds}
               progress={progress}

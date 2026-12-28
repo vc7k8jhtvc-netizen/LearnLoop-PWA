@@ -537,3 +537,131 @@ textarea.noteTextarea:focus {
     display: none;
   }
 }
+
+/* Shared inline detail, highlight, and subject tag styles (used by WrongBankTab, FullTextSearchTab, HistoryView & LectureDrawer) */
+.searchExpandPanel {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.searchExpandOptions {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: calc(var(--fs-sm) * var(--reading-scale, 1));
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.searchExpandOpt b {
+  color: var(--ink);
+  margin-right: 4px;
+}
+
+.searchExpandAns {
+  font-size: var(--fs-sm);
+  color: var(--correct);
+  font-weight: 600;
+}
+
+.searchExpandExp {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: calc(var(--fs-sm) * var(--reading-scale, 1));
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.searchExpandPanel .searchNoticePanel {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+}
+
+.searchExpandPanel .searchNoticePanel svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--omission);
+}
+
+.searchExpandPanel .stemImages {
+  margin-top: 0;
+}
+
+.searchExpandExp .explanationImages {
+  margin-top: 8px;
+}
+
+.searchExpandOpt .optImage {
+  margin-top: 6px;
+}
+
+.searchCaseMaterialTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.searchExpandRefAns {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ai-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft-subtle);
+  font-family: var(--font-serif);
+  font-size: calc(var(--fs-md) * var(--reading-scale));
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.searchExpandLectureRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.searchHitMark {
+  background: var(--highlight-bg);
+  color: var(--highlight-ink);
+  border-radius: 3px;
+  font-weight: 600;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.bankSubjectTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  border: 1px solid var(--teal-border);
+  color: var(--teal);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}

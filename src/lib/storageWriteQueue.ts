@@ -14,7 +14,7 @@ import {
   writeLocalStorageRaw,
   writeLocalStorageString,
 } from './idbClient'
-import { mergeProgress } from './merge/mergeCore'
+import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
 import { sanitizeProgressWithReport } from './progressSanitize'
 import {
   PROGRESS_KEY,
@@ -239,7 +239,7 @@ async function idbPutProgressMerged(
             if (shouldMerge && existingUnwrapped) {
               const existingProgress = sanitizeProgressSnapshot(existingUnwrapped.data)
               if (existingProgress) {
-                finalData = mergeProgress(existingProgress, progress)
+                finalData = mergeProgressWithTombstoneProtection(existingProgress, progress)
                 mergedExternal = true
               }
             }
@@ -254,7 +254,7 @@ async function idbPutProgressMerged(
             ) {
               const mirrorProgress = sanitizeProgressSnapshot(mirror.data)
               if (mirrorProgress) {
-                finalData = mergeProgress(finalData, mirrorProgress)
+                finalData = mergeProgressWithTombstoneProtection(finalData, mirrorProgress)
                 mergedExternal = true
               }
             }
@@ -416,7 +416,10 @@ async function flushWriteQueue(): Promise<void> {
             ) {
               const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
               if (existingLocalProgress) {
-                effectiveValue = mergeProgress(existingLocalProgress, effectiveValue as SyncableProgress)
+                effectiveValue = mergeProgressWithTombstoneProtection(
+                  existingLocalProgress,
+                  effectiveValue as SyncableProgress,
+                )
                 mergedExternal = true
               }
               revision = Math.max(existingLocal.revision + 1, revision)

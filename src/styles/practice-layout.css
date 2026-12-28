@@ -159,7 +159,7 @@
 
 .practiceProgressLine {
   height: 4px;
-  background: rgba(78, 96, 123, 0.12);
+  background: var(--line);
 }
 
 .practiceProgressLine > i {

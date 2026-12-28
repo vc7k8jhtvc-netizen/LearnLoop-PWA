@@ -5,11 +5,15 @@ import {
   isValidSyncPassphrase,
   normalizeSyncPassphrase,
 } from '../../lib/syncCredentials'
+import { buildSyncTargetBinding } from '../../lib/storageSettings'
+import { installUnsavedClickGuard } from '../../lib/unsavedFormGuard'
 import type { LocalSettings, SyncCredentials, SyncVisualState } from '../../types'
 import { ActionDialog } from '../ActionDialog'
 import { CloudIcon, EyeIcon, EyeOffIcon, RefreshIcon } from '../Icons'
 import { PassphraseRotationPanel } from './PassphraseRotationPanel'
 import { SyncRepoAdvancedSection, type SyncConfigForm } from './SyncRepoAdvancedSection'
+
+const SYNC_FORM_DRAFT_KEY = 'learnloop:cloud-sync-draft-v1'
 
 function pickSyncForm(settings: LocalSettings): SyncConfigForm {
   return {
@@ -19,6 +23,84 @@ function pickSyncForm(settings: LocalSettings): SyncConfigForm {
     githubPath: settings.githubPath,
     autoSyncOnSubmit: settings.autoSyncOnSubmit,
   }
+}
+
+function getSyncDraftStorage(): Storage | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return (window as unknown as { sessionStorage?: Storage }).sessionStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+function readSyncFormDraft(): Partial<SyncConfigForm> | null {
+  const storage = getSyncDraftStorage()
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(SYNC_FORM_DRAFT_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const record = parsed as Record<string, unknown>
+    const draft: Partial<SyncConfigForm> = {}
+    for (const [key, value] of Object.entries(record)) {
+      if (
+        (key === 'githubOwner' || key === 'githubRepo' || key === 'githubBranch' || key === 'githubPath') &&
+        typeof value === 'string'
+      ) {
+        draft[key] = value.slice(0, 300)
+      } else if (key === 'autoSyncOnSubmit' && typeof value === 'boolean') {
+        draft.autoSyncOnSubmit = value
+      }
+    }
+    return Object.keys(draft).length > 0 ? draft : null
+  } catch {
+    return null
+  }
+}
+
+function writeSyncFormDraft(form: SyncConfigForm): void {
+  const storage = getSyncDraftStorage()
+  if (!storage) return
+  try {
+    // Only non-sensitive target fields are drafted; Token and passphrase never
+    // enter sessionStorage/localStorage.
+    storage.setItem(SYNC_FORM_DRAFT_KEY, JSON.stringify(form))
+  } catch {
+    // Ignore quota/private-mode storage failures; the form still works in memory.
+  }
+}
+
+function clearSyncFormDraft(): void {
+  const storage = getSyncDraftStorage()
+  if (!storage) return
+  try {
+    storage.removeItem(SYNC_FORM_DRAFT_KEY)
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+function resolveInitialSyncForm(settings: LocalSettings): { form: SyncConfigForm; dirty: boolean } {
+  const base = pickSyncForm(settings)
+  const draft = readSyncFormDraft()
+  if (!draft) return { form: base, dirty: false }
+  const form: SyncConfigForm = {
+    ...base,
+    ...(draft.githubOwner !== undefined ? { githubOwner: draft.githubOwner } : {}),
+    ...(draft.githubRepo !== undefined ? { githubRepo: draft.githubRepo } : {}),
+    ...(draft.githubBranch !== undefined ? { githubBranch: draft.githubBranch } : {}),
+    ...(draft.githubPath !== undefined ? { githubPath: draft.githubPath } : {}),
+    ...(draft.autoSyncOnSubmit !== undefined ? { autoSyncOnSubmit: draft.autoSyncOnSubmit } : {}),
+  }
+  const dirty =
+    form.githubOwner !== base.githubOwner ||
+    form.githubRepo !== base.githubRepo ||
+    form.githubBranch !== base.githubBranch ||
+    form.githubPath !== base.githubPath ||
+    form.autoSyncOnSubmit !== base.autoSyncOnSubmit
+  return { form, dirty }
 }
 
 interface Props {
@@ -52,13 +134,19 @@ export function CloudSyncSettingsCard({
   onRotatePassphrase,
   onNotify,
 }: Props) {
-  const [syncForm, setSyncForm] = useState<SyncConfigForm>(() => pickSyncForm(settings))
-  const [syncDirty, setSyncDirty] = useState(false)
-  const syncDirtyRef = useRef(false)
+  const initialSyncStateRef = useRef<{ form: SyncConfigForm; dirty: boolean } | null>(null)
+  if (!initialSyncStateRef.current) {
+    initialSyncStateRef.current = resolveInitialSyncForm(settings)
+  }
+  const [syncForm, setSyncForm] = useState<SyncConfigForm>(initialSyncStateRef.current.form)
+  const [syncDirty, setSyncDirty] = useState(initialSyncStateRef.current.dirty)
+  const syncDirtyRef = useRef(initialSyncStateRef.current.dirty)
+  const [targetError, setTargetError] = useState<string | null>(null)
   const saveConfigBtnRef = useRef<HTMLButtonElement | null>(null)
   const [credForm, setCredForm] = useState<SyncCredentials>(syncCredentials)
   const [credDirty, setCredDirty] = useState(false)
   const credDirtyRef = useRef(false)
+  const sectionRef = useRef<HTMLElement | null>(null)
 
   const [testing, setTesting] = useState(false)
   const testMountedRef = useRef(true)
@@ -99,11 +187,40 @@ export function CloudSyncSettingsCard({
     }
   }, [syncCredentials])
 
+  const syncTargetValid = Boolean(buildSyncTargetBinding(settings))
   const syncUnlocked =
-    syncCredentials.githubToken.trim().length > 0 && isValidSyncPassphrase(syncCredentials.syncPassphrase)
+    syncTargetValid &&
+    syncCredentials.githubToken.trim().length > 0 &&
+    isValidSyncPassphrase(syncCredentials.syncPassphrase)
   const draftPassphraseValid = isValidSyncPassphrase(credForm.syncPassphrase)
   const draftPassphraseStrength = assessSyncPassphraseStrength(credForm.syncPassphrase)
   const hasUnsavedChanges = syncDirty || credDirty
+
+  useEffect(() => {
+    if (syncDirty) {
+      writeSyncFormDraft(syncForm)
+    } else {
+      clearSyncFormDraft()
+    }
+  }, [syncDirty, syncForm])
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    const removeClickGuard = installUnsavedClickGuard(
+      () => true,
+      () => sectionRef.current,
+    )
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+      removeClickGuard()
+    }
+  }, [hasUnsavedChanges])
 
   function buildNormalizedSyncPatch(): SyncConfigForm {
     return {
@@ -117,6 +234,14 @@ export function CloudSyncSettingsCard({
 
   async function handleSaveSyncSettings(): Promise<boolean> {
     const patch = buildNormalizedSyncPatch()
+    if (!buildSyncTargetBinding({ ...settings, ...patch })) {
+      const msg =
+        '同步目标配置无效：请检查 GitHub 用户名（仅字母、数字与连字符）、仓库名、分支名与文件路径（禁止空段、.、..、反斜杠或控制字符）'
+      setTargetError(msg)
+      onNotify(msg, 'error')
+      return false
+    }
+    setTargetError(null)
     if (credForm.syncPassphrase.length > 0 && !draftPassphraseValid) {
       onNotify(`同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, 'error')
       return false
@@ -133,6 +258,7 @@ export function CloudSyncSettingsCard({
     setCredForm(cleanCreds)
     markSyncDirty(false)
     markCredDirty(false)
+    clearSyncFormDraft()
 
     if (cleanCreds.githubToken && cleanCreds.syncPassphrase) {
       onNotify('配置与加密密钥已保存到本机 IndexedDB，后续无需重复输入', 'success')
@@ -255,7 +381,13 @@ export function CloudSyncSettingsCard({
   }
 
   return (
-    <section id="settings-sync" className="sectionCard" tabIndex={-1} aria-labelledby="sync-settings-title">
+    <section
+      id="settings-sync"
+      ref={sectionRef}
+      className="sectionCard"
+      tabIndex={-1}
+      aria-labelledby="sync-settings-title"
+    >
       <div className="sectionHeadRow">
         <div className="sectionTitleWithIcon">
           <CloudIcon size={18} />
@@ -449,6 +581,13 @@ export function CloudSyncSettingsCard({
         )}
       </div>
 
+      {targetError && (
+        <div className="securityCallout" role="alert">
+          <strong>无法保存：</strong>
+          {targetError}
+        </div>
+      )}
+
       {showRotation && (
         <PassphraseRotationPanel
           rotationNext={rotationNext}
@@ -472,6 +611,7 @@ export function CloudSyncSettingsCard({
         syncVisualState={syncVisualState}
         syncForm={syncForm}
         onChangeField={(patch) => {
+          setTargetError(null)
           markSyncDirty(true)
           setSyncForm((prev) => ({ ...prev, ...patch }))
         }}

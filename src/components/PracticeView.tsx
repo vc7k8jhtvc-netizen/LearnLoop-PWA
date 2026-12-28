@@ -30,11 +30,12 @@ import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
 import { usePracticeContextValue } from './practice/usePracticeContextValue'
 import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
 import { usePracticePromptActions } from './practice/usePracticePromptActions'
-import { usePracticeUiState } from './practice/usePracticeUiState'
+import { usePracticeUiState, type PracticeReturnSnapshot } from './practice/usePracticeUiState'
 import { usePracticeViewActions } from './practice/usePracticeViewActions'
 import {
   scrollPracticePaneToTop,
   scrollPracticeQuestionIntoView,
+  shouldScrollSettledQuestionIntoView,
   useIsDesktop,
   useSoftKeyboardOpen,
 } from './practice/usePracticeOverlays'
@@ -62,6 +63,8 @@ interface Props {
   lectureOpen?: boolean
   initialJumpToPending?: boolean
   onConsumeInitialJumpToPending?: () => void
+  restoreSnapshot?: PracticeReturnSnapshot | null
+  onConsumeRestoreSnapshot?: () => void
   commitProgress: (
     updater: (prev: SyncableProgress) => SyncableProgress,
     opts?: { urgentSync?: boolean; reason?: 'submit' | 'exit_practice' },
@@ -76,7 +79,7 @@ interface Props {
   onStartRun?: (opts: StartRunOptions) => void
   onAbandonPristineRun?: (runId: string) => void
   onOpenLecture?: (req: LectureOpenRequest) => void
-  onOpenSettings?: (section?: SettingsSectionId) => void
+  onOpenSettings?: (section?: SettingsSectionId, snapshot?: PracticeReturnSnapshot) => void
   onExit: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -102,6 +105,8 @@ export function PracticeView({
   lectureOpen = false,
   initialJumpToPending = false,
   onConsumeInitialJumpToPending,
+  restoreSnapshot = null,
+  onConsumeRestoreSnapshot,
   commitProgress,
   setCurrentSubjectCode,
   onNavigateToPractice,
@@ -183,6 +188,8 @@ export function PracticeView({
     isSettled: Boolean(settledRun),
     isDesktop,
     cancelAutoAdvanceRef,
+    initialSettledIdx: restoreSnapshot?.settledIdx,
+    initialSettledOverviewCollapsed: restoreSnapshot?.settledOverviewCollapsed,
   })
 
   const reportTitleRef = useRef<HTMLHeadingElement | null>(null)
@@ -190,6 +197,9 @@ export function PracticeView({
   const questionFocusWithinRef = useRef(false)
   const summaryTriggerRef = useRef<HTMLElement | null>(null)
   const timerRef = useRef<PracticeTimerHandle | null>(null)
+  const initialRestoreSnapshotRef = useRef(restoreSnapshot)
+  const consumedRestoreSnapshotRef = useRef<PracticeReturnSnapshot | null>(null)
+  const suppressRestoreQuestionScrollIdRef = useRef<number | null>(null)
 
   const derived = usePracticeDerivedState({
     pack,
@@ -311,6 +321,8 @@ export function PracticeView({
       }),
     [isSettled, questions, settledRun, answerTextByQid],
   )
+  // AI grading/import is only meaningful once at least one subjective answer has actual text.
+  const hasAnsweredSubjective = aiGradingQuestions.length > 0
 
   const gridNoteDraft = gridFilter === 'notes' ? noteDraft : ''
   const filteredIndices = useMemo(
@@ -380,9 +392,84 @@ export function PracticeView({
   const settledRunId = settledRun?.id
   useEffect(() => {
     if (!settledRunId) return
-    const frame = requestAnimationFrame(() => reportTitleRef.current?.focus())
+    const frame = requestAnimationFrame(() => reportTitleRef.current?.focus({ preventScroll: true }))
     return () => cancelAnimationFrame(frame)
   }, [settledRunId])
+
+  const settledIdxRef = useRef(settledIdx)
+  settledIdxRef.current = settledIdx
+  const settledOverviewCollapsedRef = useRef(settledOverviewCollapsed)
+  settledOverviewCollapsedRef.current = settledOverviewCollapsed
+  const currentIndexRef = useRef(currentIndex)
+  currentIndexRef.current = currentIndex
+  const questionsRef = useRef(questions)
+  questionsRef.current = questions
+  const activeRunRef = useRef(activeRun)
+  activeRunRef.current = activeRun
+  const onChangeIndexRef = useRef(onChangeIndex)
+  onChangeIndexRef.current = onChangeIndex
+  const consumeRestoreSnapshotRef = useRef(onConsumeRestoreSnapshot)
+  consumeRestoreSnapshotRef.current = onConsumeRestoreSnapshot
+
+  // Restore question index, overview collapse state, and scroll position after returning from Settings.
+  useEffect(() => {
+    if (!restoreSnapshot || consumedRestoreSnapshotRef.current === restoreSnapshot) return
+    consumedRestoreSnapshotRef.current = restoreSnapshot
+    const restoreQuestions = questionsRef.current
+    const maxIdx = Math.max(0, restoreQuestions.length - 1)
+    let changedQuestionIndex = false
+    let restoredQuestionId = restoreQuestions[currentIndexRef.current]?.id
+    if (isSettled) {
+      const rawIdx = restoreSnapshot.settledIdx
+      if (typeof rawIdx === 'number' && Number.isFinite(rawIdx)) {
+        const nextIdx = Math.max(0, Math.min(maxIdx, Math.floor(rawIdx)))
+        if (nextIdx !== settledIdxRef.current) {
+          restoredQuestionId = restoreQuestions[nextIdx]?.id ?? restoredQuestionId
+          changedQuestionIndex = true
+          setSettledIdx(nextIdx)
+        }
+      }
+      if (typeof restoreSnapshot.settledOverviewCollapsed === 'boolean') {
+        if (restoreSnapshot.settledOverviewCollapsed !== settledOverviewCollapsedRef.current) {
+          changedQuestionIndex = true
+          setSettledOverviewCollapsed(restoreSnapshot.settledOverviewCollapsed)
+        }
+      }
+    } else {
+      const currentActiveRun = activeRunRef.current
+      const rawIdx = restoreSnapshot.currentIndex
+      if (currentActiveRun && typeof rawIdx === 'number' && Number.isFinite(rawIdx)) {
+        const nextIdx = Math.max(0, Math.min(maxIdx, Math.floor(rawIdx)))
+        if (nextIdx !== currentIndexRef.current) {
+          const targetQuestion = restoreQuestions[nextIdx]
+          if (targetQuestion) {
+            const runIndex = currentActiveRun.questionIds.indexOf(targetQuestion.id)
+            if (runIndex >= 0) {
+              restoredQuestionId = targetQuestion.id
+              changedQuestionIndex = true
+              onChangeIndexRef.current(currentActiveRun.id, runIndex)
+            }
+          }
+        }
+      }
+    }
+    if (changedQuestionIndex && restoredQuestionId !== undefined) {
+      // The restore frame below sets the exact saved scroll position; avoid a competing question scroll.
+      suppressRestoreQuestionScrollIdRef.current = restoredQuestionId
+    }
+    const frame = requestAnimationFrame(() => {
+      const pane = readingPaneRef.current
+      const paneTop = restoreSnapshot.readingPaneScrollTop ?? 0
+      if (pane) {
+        if (typeof pane.scrollTo === 'function') pane.scrollTo({ top: paneTop, behavior: 'auto' })
+        else pane.scrollTop = paneTop
+      }
+      const windowTop = restoreSnapshot.windowScrollY ?? 0
+      if (typeof window.scrollTo === 'function') window.scrollTo({ top: windowTop, behavior: 'auto' })
+      consumeRestoreSnapshotRef.current?.()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [restoreSnapshot, isSettled, setSettledIdx, setSettledOverviewCollapsed])
 
   const hasHigherModalOpen =
     drawerOpen ||
@@ -395,18 +482,35 @@ export function PracticeView({
     lectureOpen
 
   const prevCaseIdRef = useRef<string | undefined>(activeCaseMaterial?.id)
+  const prevQuestionIdRef = useRef<number | undefined>(currentQuestion?.id)
+  const firstQuestionScrollEffectRef = useRef(true)
 
-  // Cancel pending auto-advance and keep the new question in view. In settled mobile review,
-  // collapse the long report first so question navigation does not bounce back to the overview.
+  // Cancel pending auto-advance and keep the new question in view. Settled desktop review follows
+  // explicit question navigation to the question card, while the initial overview stays at the top.
   useEffect(() => {
     cancelAutoAdvance()
     const currentCaseId = activeCaseMaterial?.id
     const sameMobileCase = !isDesktop && Boolean(currentCaseId) && prevCaseIdRef.current === currentCaseId
+    const questionChanged = prevQuestionIdRef.current !== currentQuestion?.id
+    const suppressRestoreScroll = suppressRestoreQuestionScrollIdRef.current === currentQuestion?.id
+    suppressRestoreQuestionScrollIdRef.current = null
+    const isFirstEffect = firstQuestionScrollEffectRef.current
+    firstQuestionScrollEffectRef.current = false
     const restoreQuestionFocus = questionFocusWithinRef.current
     prevCaseIdRef.current = currentCaseId
+    prevQuestionIdRef.current = currentQuestion?.id
     const frame = requestAnimationFrame(() => {
+      if (suppressRestoreScroll || (isFirstEffect && initialRestoreSnapshotRef.current)) {
+        if (restoreQuestionFocus && !isSettled) {
+          const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard')
+          questionEl?.focus({ preventScroll: true })
+        }
+        return
+      }
       const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard') ?? null
-      if ((isSettled && !isDesktop && settledOverviewCollapsed) || (!isSettled && sameMobileCase)) {
+      const shouldRevealSettledQuestion =
+        isSettled && shouldScrollSettledQuestionIntoView({ isDesktop, questionChanged, settledOverviewCollapsed })
+      if (shouldRevealSettledQuestion || (!isSettled && sameMobileCase)) {
         scrollPracticeQuestionIntoView(readingPaneRef.current, questionEl)
         if (isSettled || restoreQuestionFocus) questionEl?.focus({ preventScroll: true })
         return
@@ -421,8 +525,14 @@ export function PracticeView({
   useEffect(() => {
     const changed = prevRevealedRef.current !== isRevealed
     prevRevealedRef.current = isRevealed
-    if (!changed || !questionFocusWithinRef.current) return
+    if (!changed) return
     const frame = requestAnimationFrame(() => {
+      const resultEl = readingPaneRef.current?.querySelector<HTMLElement>('.resultPanel .resultVerdict')
+      if (resultEl) {
+        resultEl.focus({ preventScroll: true })
+        return
+      }
+      if (!questionFocusWithinRef.current) return
       const questionEl = readingPaneRef.current?.querySelector<HTMLElement>('.questionCard')
       questionEl?.focus({ preventScroll: true })
     })
@@ -430,6 +540,20 @@ export function PracticeView({
   }, [isRevealed])
 
   const hasCurrentQuestion = Boolean(currentQuestion)
+  const handleOpenSettingsWithSnapshot = useCallback(
+    (section?: SettingsSectionId) => {
+      const pane = readingPaneRef.current
+      onOpenSettings?.(section, {
+        settledIdx,
+        currentIndex,
+        settledOverviewCollapsed,
+        windowScrollY:
+          typeof window !== 'undefined' && typeof window.scrollY === 'number' ? Math.max(0, window.scrollY) : 0,
+        readingPaneScrollTop: pane?.scrollTop ?? 0,
+      })
+    },
+    [onOpenSettings, settledIdx, currentIndex, settledOverviewCollapsed],
+  )
   const handleNoteChange = useCallback(
     (value: string, immediate = false) => {
       if (!hasCurrentQuestion) return
@@ -507,7 +631,7 @@ export function PracticeView({
     onSubmitRun,
     onStartRun,
     onAbandonPristineRun,
-    onOpenSettings,
+    onOpenSettings: onOpenSettings ? handleOpenSettingsWithSnapshot : undefined,
     onExit,
     onNotify,
     setSettledIdx,
@@ -770,6 +894,7 @@ export function PracticeView({
             linkedKps={linkedKps}
             autoAdvancePending={autoAdvancePending}
             settledMixedCount={settledMixedCount}
+            hasAnsweredSubjective={hasAnsweredSubjective}
             settledOverviewCollapsed={settledOverviewCollapsed}
             onToggleSettledOverview={() => setSettledOverviewCollapsed((collapsed) => !collapsed)}
             reportTitleRef={reportTitleRef}

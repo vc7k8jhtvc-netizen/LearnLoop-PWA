@@ -54,6 +54,19 @@ interface Props {
 
 const LIST_PAGE_LIMIT = 40
 
+export function getTableDrillCopy(subjectCode: string): { subtitle: string; searchPlaceholder: string } {
+  if (subjectCode === 'other_safety') {
+    return {
+      subtitle: '点击蓝色虚线芯片逐项揭晓规范参数与限值，支持收藏高频表与随机抽背。',
+      searchPlaceholder: '搜表名、讲次或关键词，如：有限空间、粉尘防爆、动火作业、特种设备…',
+    }
+  }
+  return {
+    subtitle: '点击蓝色虚线芯片逐项揭晓消防规范数值，支持收藏高频表与随机抽背。',
+    searchPlaceholder: '搜表名、讲次或关键词，如：防火间距、耐火极限、喷头…',
+  }
+}
+
 /**
  * Dedicated norm-table numeric cloze drill drawer aggregating all maskable
  * structured fire-code tables across the current subject's offline lecture pack.
@@ -70,6 +83,7 @@ export function TableDrillDrawer({
   onClose,
 }: Props) {
   const matchedInit = initialState && initialState.subjectCode === subject.code ? initialState : null
+  const drillCopy = getTableDrillCopy(subject.code)
   const sheetRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const [lecturePack, setLecturePack] = useState<SubjectLecturePack | null>(null)
@@ -246,7 +260,7 @@ export function TableDrillDrawer({
             <h2 id="table-drill-title" className="lectureSheetTitle">
               高频规范表格 · 数字挖空自测
             </h2>
-            <div className="lectureChapterSub">点击蓝色虚线芯片逐项揭晓消防规范数值，支持收藏高频表与随机抽背。</div>
+            <div className="lectureChapterSub">{drillCopy.subtitle}</div>
           </div>
           <button
             type="button"
@@ -269,7 +283,7 @@ export function TableDrillDrawer({
                 aria-label="搜索规范表名称或参数关键词"
                 value={query}
                 onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-                placeholder="搜表名、讲次或关键词，如：防火间距、耐火极限、喷头…"
+                placeholder={drillCopy.searchPlaceholder}
               />
               {query && (
                 <button

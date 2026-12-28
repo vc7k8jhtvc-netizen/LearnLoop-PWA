@@ -84,19 +84,29 @@ describe('audit batch 5 regressions', () => {
     }
     const backup: SyncableProgress = {
       ...createEmptyProgress(),
-      activeRuns: { 'draft-1': draft },
-      settledRuns: { 'settled-1': makeSettled('settled-1', [1]) },
+      activeRuns: { 'draft-1': { ...draft, updatedAt: 400 } },
+      settledRuns: { 'settled-1': { ...makeSettled('settled-1', [1]), updatedAt: 400 } },
     }
     const restored = restoreProgressFromBackup(createEmptyProgress(), backup, 500).progress
     const remote: SyncableProgress = {
       ...createEmptyProgress(),
       deletedRunIds: { 'draft-1': 300, 'settled-1': 300 },
     }
-    expect(mergeProgress(restored, remote).settledRuns['settled-1']).toBeDefined()
+    // Backup restores keep original timestamps: only runs newer than the tombstone survive protection.
     const preserved = preserveNewerLocalRunsAgainstTombstones(restored, remote)
+    expect(preserved.restoredRunIds?.['settled-1']).toBe(301)
     const merged = mergeProgress(preserved, remote)
+    expect(merged.settledRuns['settled-1']).toBeDefined()
     expect(Object.values(merged.activeRuns)).toHaveLength(1)
     expect(Object.values(merged.activeRuns)[0]?.id).not.toBe('draft-1')
+
+    const olderBackup: SyncableProgress = {
+      ...createEmptyProgress(),
+      activeRuns: { 'draft-1': draft },
+      settledRuns: { 'settled-1': makeSettled('settled-1', [1]) },
+    }
+    const restoredOlder = restoreProgressFromBackup(createEmptyProgress(), olderBackup, 500).progress
+    expect(mergeProgress(restoredOlder, remote).settledRuns['settled-1']).toBeUndefined()
   })
 
   it('splits multiple 2022 sittings and never counts a partial run as a full paper', () => {

@@ -115,6 +115,7 @@ export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = 
               annotation={isSettledEditor ? currentSettledItem?.mistakeAnnotation : currentDraft?.mistakeAnnotation}
               idSuffix={idSuffix}
               flushKey={`${runId}:${questionId}`}
+              subjectCode={run.subjectCode}
               onSave={(reasons, annotationNote) =>
                 onUpdateMistakeAnnotation(runId, questionId, reasons, annotationNote, isSettledEditor)
               }

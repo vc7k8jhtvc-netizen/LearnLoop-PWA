@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MutableRef } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState, type MutableRef } from 'preact/hooks'
 import type { AiAssistantMode } from './AiAssistantModal'
 import type { GridFilter } from './QuestionGridPanel'
 
@@ -19,11 +19,33 @@ interface UsePracticeUiStateParams {
   isSettled: boolean
   isDesktop: boolean
   cancelAutoAdvanceRef: MutableRef<() => void>
+  initialSettledIdx?: number
+  initialSettledOverviewCollapsed?: boolean
 }
 
-export function usePracticeUiState({ runId, isSettled, isDesktop, cancelAutoAdvanceRef }: UsePracticeUiStateParams) {
-  const [settledIdx, setSettledIdx] = useState(0)
-  const [settledOverviewCollapsed, setSettledOverviewCollapsed] = useState(false)
+/** UI position snapshot restored after returning from the Settings view. */
+export interface PracticeReturnSnapshot {
+  settledIdx?: number
+  currentIndex?: number
+  settledOverviewCollapsed?: boolean
+  windowScrollY?: number
+  readingPaneScrollTop?: number
+}
+
+export function usePracticeUiState({
+  runId,
+  isSettled,
+  isDesktop,
+  cancelAutoAdvanceRef,
+  initialSettledIdx,
+  initialSettledOverviewCollapsed,
+}: UsePracticeUiStateParams) {
+  const [settledIdx, setSettledIdx] = useState(() =>
+    typeof initialSettledIdx === 'number' && Number.isFinite(initialSettledIdx)
+      ? Math.max(0, Math.floor(initialSettledIdx))
+      : 0,
+  )
+  const [settledOverviewCollapsed, setSettledOverviewCollapsed] = useState(Boolean(initialSettledOverviewCollapsed))
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [caseDrawerOpen, setCaseDrawerOpen] = useState(false)
   const [caseLightboxOpen, setCaseLightboxOpen] = useState(false)
@@ -45,8 +67,12 @@ export function usePracticeUiState({ runId, isSettled, isDesktop, cancelAutoAdva
     if (isDesktop && drawerOpen) setDrawerOpen(false)
   }, [drawerOpen, isDesktop])
 
+  const resetKeyRef = useRef(`${runId}:${isSettled}`)
   useEffect(() => {
     cancelAutoAdvanceRef.current()
+    const nextKey = `${runId}:${isSettled}`
+    if (resetKeyRef.current === nextKey) return
+    resetKeyRef.current = nextKey
     setSettledIdx(0)
     setSettledOverviewCollapsed(false)
     setGridFilter('all')

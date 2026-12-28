@@ -552,8 +552,33 @@ describe('buildReviewPrompt', () => {
     })
     expect(prompt).toContain(`answerDigest：\`${expectedDigest}\``)
 
-    // Answers that exceed the per-answer cap would previously be clipped while
-    // still binding the full-answer digest; grading must fail closed instead.
+    // Answers up to the raised batch grading cap may be sent in full while
+    // still binding the digest to the complete submitted answer.
+    const answer21k = '答'.repeat(21_000)
+    const withinCap = buildReviewPrompt({
+      subjectName: '消防安全案例分析',
+      runTitle: '2026年真题',
+      entries: [
+        {
+          index: 0,
+          question,
+          selected: [],
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 4,
+          gradingStatus: 'pending',
+          textAnswer: answer21k,
+          note: '',
+        },
+      ],
+      kpById: new Map(),
+      gradingRunId: 'run-digest',
+    })
+    expect(withinCap).toContain(answer21k)
+    expect(withinCap).toContain(`answerDigest：\`${computeAnswerDigest(answer21k)}\``)
+
+    // Answers beyond the per-question cap still fail closed with actionable guidance
+    // for settled runs where the submitted answer can no longer be edited.
     expect(() =>
       buildReviewPrompt({
         subjectName: '消防安全案例分析',
@@ -567,7 +592,7 @@ describe('buildReviewPrompt', () => {
             earnedScore: 0,
             maxScore: 4,
             gradingStatus: 'pending',
-            textAnswer: '答'.repeat(21_000),
+            textAnswer: '答'.repeat(50_000),
             note: '',
           },
         ],
@@ -575,6 +600,27 @@ describe('buildReviewPrompt', () => {
         gradingRunId: 'run-digest',
       }),
     ).toThrow(/截断/)
+    expect(() =>
+      buildReviewPrompt({
+        subjectName: '消防安全案例分析',
+        runTitle: '2026年真题',
+        entries: [
+          {
+            index: 0,
+            question,
+            selected: [],
+            outcome: 'wrong',
+            earnedScore: 0,
+            maxScore: 4,
+            gradingStatus: 'pending',
+            textAnswer: '答'.repeat(50_000),
+            note: '',
+          },
+        ],
+        kpById: new Map(),
+        gradingRunId: 'run-digest',
+      }),
+    ).toThrow(/已交卷作答不可修改.*分批批改或手动自评/)
 
     const crowdedEntries = Array.from({ length: 120 }, (_, index) => ({
       index,
@@ -601,7 +647,7 @@ describe('buildReviewPrompt', () => {
         kpById: new Map(),
         gradingRunId: 'run-crowd',
       }),
-    ).toThrow()
+    ).toThrow(/已交卷作答不可修改.*分批批改或手动自评/)
   })
 
   it('fails closed when fixed question metadata alone exceeds the grading prompt budget', () => {
@@ -645,6 +691,45 @@ describe('buildReviewPrompt', () => {
         kpById: new Map(),
         gradingRunId: 'run-meta',
       }),
-    ).toThrow(/安全预算/)
+    ).toThrow(/安全预算.*已交卷作答不可修改.*分批批改或手动自评/)
+  })
+
+  it('shows 待自评 for short_answer entries without an explicit gradingStatus', () => {
+    const question: Question = {
+      id: 923_001,
+      canonicalId: 923_001,
+      sourceKey: 'fire-case|2026:pending-status',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '简述防火分区检查要点。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '按规范核对。',
+      maxScore: 4,
+      rubric: [{ id: 'r1', text: '要点', score: 4 }],
+      explanation: '依据规范。',
+      kpIds: [],
+    }
+    const prompt = buildReviewPrompt({
+      subjectName: '消防安全案例分析',
+      runTitle: '学习模式单题',
+      entries: [
+        {
+          index: 0,
+          question,
+          selected: [],
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          textAnswer: '我的作答',
+          note: '',
+        },
+      ],
+      kpById: new Map(),
+    })
+    expect(prompt).toContain('**当前评分状态**：待自评')
+    expect(prompt).not.toContain('**当前评分状态**：0/4分')
   })
 })
