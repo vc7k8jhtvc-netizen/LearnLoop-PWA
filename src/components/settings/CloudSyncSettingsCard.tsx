@@ -399,9 +399,7 @@ export function CloudSyncSettingsCard({
           {syncUnlocked ? '已开启加密同步' : '仅本地存储'}
         </span>
       </div>
-      <p className="sectionSub">
-        学习记录经客户端加密后同步到你的 GitHub 仓库；Token 与口令仅存本机，不随备份导出。
-      </p>
+      <p className="sectionSub">学习记录经客户端加密后同步到你的 GitHub 仓库；Token 与口令仅存本机，不随备份导出。</p>
 
       <div className="fieldGrid2">
         <div className="fieldGroup">
@@ -609,8 +607,8 @@ export function CloudSyncSettingsCard({
         <summary>安全提示</summary>
         <ul>
           <li>
-            若公开仓库曾同步过明文 <code>sync/progress.json</code>，Git 历史仍可看到旧数据；建议重建{' '}
-            <code>sync</code> 分支并轮换 PAT，PAT 仅授予该仓库最小权限。
+            若公开仓库曾同步过明文 <code>sync/progress.json</code>，Git 历史仍可看到旧数据；建议重建 <code>sync</code>{' '}
+            分支并轮换 PAT，PAT 仅授予该仓库最小权限。
           </li>
           <li>导出进度备份与 Markdown 文件为明文，不加密。</li>
         </ul>
