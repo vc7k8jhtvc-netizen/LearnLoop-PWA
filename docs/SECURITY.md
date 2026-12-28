@@ -1,6 +1,6 @@
 # 安全模型与已知边界
 
-说明 LearnLoop-PWA 的本地存储、云同步与托管层安全边界，重点记录 **GitHub PAT、同步口令与 AI API Key 以明文存于 IndexedDB** 这一有意接受的风险。
+说明 LearnLoop-PWA 的本地存储、云同步与托管层安全边界，重点记录 **GitHub PAT、同步口令、AI 模型 Key 与搜索 Key 以明文存于 IndexedDB** 这一有意接受的风险。
 
 ## 1. 数据分层
 
@@ -10,7 +10,7 @@
 | 学习进度退出镜像 | `localStorage['learnloop:progress-v1']` | 是 | 是 | 仅用于页面隐藏、崩溃恢复与无库降级 |
 | 主题、字号、同步仓库等偏好 | IndexedDB + `localStorage` | 是 | 部分 | 不含 PAT、口令或 AI Key |
 | GitHub PAT 与同步口令 | IndexedDB `sync-creds-v1` | **是** | **否** | 不写 `localStorage`，不入备份或云端 |
-| AI 渠道配置与 API Key | IndexedDB `ai-config-v1` | **是** | **否** | 不写 `localStorage`，不入备份或云端 |
+| AI 渠道配置、模型 Key 与搜索 Key | IndexedDB `ai-config-v1` | **是** | **否** | 不写 `localStorage`，不入备份或云端；搜索 Key 可独立填写 |
 | 云端 `progress.json` | GitHub `sync` 分支或自定义私有仓库 | 否 | 不适用 | PBKDF2-SHA256 + AES-256-GCM 加密，大载荷用 v2 Gzip |
 | 导出的 JSON 备份 / Markdown 手册 | 用户指定路径 | 是 | 不适用 | 含笔记与学习记录，需自行妥善保存 |
 
@@ -19,7 +19,7 @@
 ### 受信任
 
 - 当前设备浏览器运行时、同源应用代码与用户主动安装的浏览器/系统更新。
-- 用户配置的 GitHub 账户、Fine-grained PAT 与第三方 AI 渠道（含 OpenCode Go / Console；调用时相关题目、作答、笔记直连该渠道）。
+- 用户配置的 GitHub 账户、Fine-grained PAT、第三方 AI 渠道（含 OpenCode Go / Console 与 DeepSeek Search API；调用时相关题目、作答、笔记与搜索摘要会发往对应服务）以及用户自行部署的 OpenCode 同源中转 Worker。
 
 ### 不受信任
 
@@ -30,18 +30,18 @@
 
 ## 3. 已知残余风险
 
-1. **同源脚本、恶意扩展或本机 Profile 泄露可读取 IndexedDB**。CSP 与无 `innerHTML` 仅降低 XSS 风险，IndexedDB 不是硬件安全区；明文保存的 PAT、同步口令与 AI Key 会一并暴露。
+1. **同源脚本、恶意扩展或本机 Profile 泄露可读取 IndexedDB**。CSP 与无 `innerHTML` 仅降低 XSS 风险，IndexedDB 不是硬件安全区；明文保存的 PAT、同步口令、模型 Key 与搜索 Key 会一并暴露。
 2. **Meta CSP 不是响应头 CSP**。GitHub Pages 不支持自定义 `Content-Security-Policy`、`X-Frame-Options` 或 `frame-ancestors`；首屏脚本检测 iframe 阻断交互只是缓解，不能替代响应头强制保护。
 3. **本地备份与导出默认为明文**；**同步口令丢失不可恢复**（无服务端恢复密钥）。
 4. **默认仓库与同步分支公开**。虽文件内容为密文，但提交时间、大小等元数据可见；高隐私需求请改用私有仓库。
-5. **AI 直连与联网搜索会将学习内容发往第三方**。触发调用时题干、作答、笔记与解析通过 HTTPS 直连所选渠道；DeepSeek 自主联网时检索词与必要上下文由其服务端处理并增加 token 消耗。
+5. **AI 调用与联网搜索会将学习内容发往第三方**。触发调用时题干、作答、笔记与解析通过 HTTPS 发往所选模型渠道；模型请求联网检索时，检索词会发往 DeepSeek Search API，返回的公开网页摘要会随原问题发送给当前模型渠道；为 OpenCode 启用同源中转时还会经过用户自己部署的 Worker。
 6. **AI 输出不可完全信任**。可能受提示注入影响或给出错误规范条文，应用不会据此自动改分，主观题批改仍须用户预览确认。
 
 ## 4. 现有缓解措施
 
 - **加密同步**：口令至少 8 字符，PBKDF2-HMAC-SHA256 迭代 600,000 次；AES-256-GCM 使用随机 salt/IV 并绑定 AAD；限制加解密与解压体积，拒绝远端明文降级。
-- **凭证与 AI 隔离**：PAT、口令与 AI Key 不写 `localStorage`、不入导出/同步；AI Base URL 须同时匹配 CSP 白名单与当前所选渠道预设 origin，请求使用 `Authorization` 头、`credentials: 'omit'`、`no-referrer`，错误脱敏 Key；OpenCode 仅附加随机会话 ID `x-opencode-session`，`opencode.json/jsonc` 导入只在本机内存解析且不自动保存或上传。
-- **AI 搜索与回填**：仅 DeepSeek 讲解/错因归纳/追问声明服务端 `deepseek_web_search`（不强制搜索，无新增浏览器直连域名）；引用来源默认隐藏，开启后仅渲染经 http(s) 校验的 `noopener noreferrer nofollow` 链接；`server_tool_calls` 仅驻留内存。自动批改回执强制校验本轮绑定并需人工预览确认。
+- **凭证与 AI 隔离**：PAT、口令与模型/搜索 Key 不写 `localStorage`、不入导出/同步；AI Base URL 须同时匹配 CSP 白名单与当前所选渠道预设 origin，请求使用 `Authorization` 头、`credentials: 'omit'`、`no-referrer`，错误脱敏 Key；OpenCode 仅附加随机会话 ID `x-opencode-session`，`opencode.json/jsonc` 导入只在本机内存解析且不自动保存或上传。启用 OpenCode 中转时，构建仅将精确 HTTPS Worker 源注入 `connect-src`，Worker 只接受允许来源、固定转发官方 Chat Completions 路径且不记录或存储 Key；独立搜索只调用固定 DeepSeek Search API，搜索结果仅驻留请求内存。
+- **AI 搜索与回填**：联网搜索为独立开关，由模型通过受限文本协议按需请求，客户端固定调用 DeepSeek Search API 且只向模型注入有长度上限的公开摘要；引用来源默认隐藏，开启后仅渲染经 http(s) 校验的 `noopener noreferrer nofollow` 链接；搜索结果仅驻留请求内存。自动批改回执强制校验本轮绑定并需人工预览确认。
 - **页面与缓存安全**：禁用 `style-src 'unsafe-inline'` 与动态脚本执行；首屏检测 iframe 并通过 `hidden` + `inert` 阻断；SW 校验 64 位 SHA-256、规范路径与 MIME，数据戳失配返回 `409` 单次重载自愈；题库/讲义加载强制校对 manifest 中 12 位 SHA-256，缺少 Web Crypto 时 fail-closed 拒绝缓存；Markdown 导出消毒 HTML 与危险协议链接。
 
 ## 5. 运维与事件响应
@@ -54,4 +54,4 @@
 
 不防御已被完全控制的浏览器、操作系统、设备、恶意扩展或被窃取的 GitHub 账户，不提供服务端密钥托管与找回。
 
-**最近复核：2026-12-25**
+**最近复核：2026-12-28**

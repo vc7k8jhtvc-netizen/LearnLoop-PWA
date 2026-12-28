@@ -3,20 +3,15 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS, clipAiText } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
-import {
-  AiRequestError,
-  createAiSessionId,
-  getAiAssistantMaxTokens,
-  requestAiChat,
-  type AiCitation,
-} from '../../lib/aiClient'
+import { AiRequestError, createAiSessionId, getAiAssistantMaxTokens, type AiCitation } from '../../lib/aiClient'
+import { requestAiChatWithSearch } from '../../lib/aiWebSearch'
 import { getAiProviderPreset, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
 import { uniqueCitations } from './AiAssistantCitations'
 import { AiAssistantConversation } from './AiAssistantConversation'
 import type { AiAssistantMode, AssistantResponseMeta, ChatTurn, ModeError, PendingFollowUp } from './aiAssistantTypes'
 export type { AiAssistantMode } from './aiAssistantTypes'
-import { XIcon } from '../Icons'
+import { SearchIcon, XIcon } from '../Icons'
 import '../../styles/practice-ai.css'
 
 export interface AiAssistantSessionSnapshot {
@@ -24,6 +19,7 @@ export interface AiAssistantSessionSnapshot {
   initialMeta: Partial<Record<AiAssistantMode, AssistantResponseMeta>>
   threads: Partial<Record<AiAssistantMode, ChatTurn[]>>
   modelLabel: string
+  webSearchEnabled?: boolean
   openCodeSessionIds?: Partial<Record<AiAssistantMode, string>>
 }
 
@@ -52,9 +48,9 @@ function formatReplyForCopy(text: string, citations: AiCitation[] | undefined): 
 /**
  * Direct-to-provider AI assistant dialog for single-question explanation,
  * mistake diagnosis, and follow-up chat. Uses the user's locally stored
- * OpenAI-compatible config; DeepSeek tutor requests declare the server-side
- * web search tool and let the model decide whether to search. All AI responses
- * stay transient in component state.
+ * OpenAI-compatible config. The standalone web-search switch lets any model
+ * request a DeepSeek Search lookup only when it decides verification is needed.
+ * All AI responses stay transient in component state.
  */
 export function AiAssistantModal({
   open,
@@ -87,6 +83,7 @@ export function AiAssistantModal({
   const [followUpDrafts, setFollowUpDrafts] = useState<Partial<Record<AiAssistantMode, string>>>({})
   const [modelLabel, setModelLabel] = useState(() => initialSession?.modelLabel ?? '')
   const [showCitations, setShowCitations] = useState(false)
+  const [webSearchEnabled, setWebSearchEnabled] = useState(() => Boolean(initialSession?.webSearchEnabled))
   const dialogRef = useRef<HTMLElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -102,6 +99,7 @@ export function AiAssistantModal({
     ...(initialSession?.openCodeSessionIds ?? {}),
   })
   const openModeReadyRef = useRef(false)
+  const webSearchPreferenceRef = useRef<boolean | null>(initialSession?.webSearchEnabled ?? null)
   const autoRequestModeRef = useRef<AiAssistantMode | null>(null)
 
   function getOpenCodeSessionId(targetMode: AiAssistantMode): string {
@@ -128,9 +126,10 @@ export function AiAssistantModal({
       initialMeta,
       threads,
       modelLabel,
+      ...(webSearchPreferenceRef.current !== null ? { webSearchEnabled: webSearchPreferenceRef.current } : {}),
       openCodeSessionIds: { ...openCodeSessionIdsRef.current },
     })
-  }, [sessionKey, onSessionChange, initialResults, initialMeta, threads, modelLabel])
+  }, [sessionKey, onSessionChange, initialResults, initialMeta, threads, modelLabel, webSearchEnabled])
 
   useEffect(() => {
     if (open) {
@@ -145,7 +144,8 @@ export function AiAssistantModal({
       let cancelled = false
       void loadAiConfig().then((config) => {
         if (cancelled) return
-        setShowCitations(config.provider === 'deepseek' && Boolean(config.showCitations))
+        setShowCitations(Boolean(config.showCitations))
+        if (webSearchPreferenceRef.current === null) setWebSearchEnabled(Boolean(config.webSearchEnabled))
       })
       return () => {
         cancelled = true
@@ -205,11 +205,13 @@ export function AiAssistantModal({
         }))
         return
       }
-      setShowCitations(config.provider === 'deepseek' && Boolean(config.showCitations))
+      const useWebSearch = webSearchPreferenceRef.current ?? Boolean(config.webSearchEnabled)
+      setWebSearchEnabled(useWebSearch)
+      setShowCitations(Boolean(config.showCitations))
       setModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
       const prompt = await buildPrompt(targetMode)
       if (seq !== seqRef.current || controller.signal.aborted) return
-      const res = await requestAiChat(
+      const res = await requestAiChatWithSearch(
         config,
         [
           { role: 'system', content: AI_TUTOR_SYSTEM_PROMPT },
@@ -218,7 +220,7 @@ export function AiAssistantModal({
         {
           maxTokens: getAiAssistantMaxTokens(config.provider, config.reasoningEffort),
           ...(config.provider === 'deepseek' ? {} : { temperature: 0.3 }),
-          webSearch: config.provider === 'deepseek',
+          webSearch: useWebSearch,
           ...(config.provider === 'opencode' ? { sessionId: getOpenCodeSessionId(targetMode) } : {}),
           signal: controller.signal,
         },
@@ -230,7 +232,6 @@ export function AiAssistantModal({
         ...prev,
         [targetMode]: {
           ...(res.citations ? { citations: res.citations } : {}),
-          ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
           webSearchUsed: Boolean(res.webSearchUsed),
         },
       }))
@@ -283,7 +284,9 @@ export function AiAssistantModal({
         }))
         return
       }
-      setShowCitations(config.provider === 'deepseek' && Boolean(config.showCitations))
+      const useWebSearch = webSearchPreferenceRef.current ?? Boolean(config.webSearchEnabled)
+      setWebSearchEnabled(useWebSearch)
+      setShowCitations(Boolean(config.showCitations))
       setModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
       let initialPrompt = initialPromptRef.current[targetMode]
       if (!initialPrompt) {
@@ -291,20 +294,19 @@ export function AiAssistantModal({
         if (seq !== seqRef.current || controller.signal.aborted) return
         initialPromptRef.current[targetMode] = initialPrompt
       }
-      const res = await requestAiChat(
+      const res = await requestAiChatWithSearch(
         config,
         buildAiFollowUpMessages({
           systemPrompt: AI_TUTOR_SYSTEM_PROMPT,
           initialPrompt,
           initialAnswer,
-          initialServerToolCalls: initialMeta[targetMode]?.serverToolCalls,
           history,
           question,
         }),
         {
           maxTokens: getAiAssistantMaxTokens(config.provider, config.reasoningEffort),
           ...(config.provider === 'deepseek' ? {} : { temperature: 0.3 }),
-          webSearch: config.provider === 'deepseek',
+          webSearch: useWebSearch,
           ...(config.provider === 'opencode' ? { sessionId: getOpenCodeSessionId(targetMode) } : {}),
           signal: controller.signal,
         },
@@ -317,7 +319,6 @@ export function AiAssistantModal({
           role: 'assistant',
           content: res.text,
           ...(res.citations ? { citations: res.citations } : {}),
-          ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
           webSearchUsed: Boolean(res.webSearchUsed),
         },
       ]
@@ -373,7 +374,10 @@ export function AiAssistantModal({
   const latestAssistantTurn = chatTurns.filter((turn) => turn.role === 'assistant').at(-1)
   const latestReply = latestAssistantTurn?.content ?? initialResult
   const latestCitations = latestAssistantTurn ? latestAssistantTurn.citations : currentMeta?.citations
-  const webSearchCapable = modelLabel.startsWith('DeepSeek')
+  function handleToggleWebSearch(checked: boolean) {
+    webSearchPreferenceRef.current = checked
+    setWebSearchEnabled(checked)
+  }
 
   function handleFollowUpInput(value: string) {
     setFollowUpDrafts((prev) => ({ ...prev, [mode]: value }))
@@ -453,11 +457,30 @@ export function AiAssistantModal({
             <p id="ai-assistant-desc" className="summaryIntro">
               {questionLabel}
               。内容由你配置的模型渠道生成，仅供参考，请以现行规范与教材为准；题干、作答与笔记会直接发送至该渠道，回复后可继续追问。
-              {webSearchCapable &&
+              {webSearchEnabled &&
                 (showCitations
-                  ? ' DeepSeek 会在需要时自主联网检索，参考来源会列在回复下方。'
-                  : ' DeepSeek 会在需要时自主联网检索，参考来源默认不展示（可在「设置 → AI 助手」开启）。')}
+                  ? ' 联网搜索已开启：模型会按需请求 DeepSeek Search 检索，参考来源会列在回复下方。'
+                  : ' 联网搜索已开启：模型会按需请求 DeepSeek Search 检索，参考来源默认不展示（可在「设置 → AI 助手」开启）。')}
             </p>
+            <label className="checkboxRow aiAssistantSearchToggle" htmlFor="ai-assistant-web-search">
+              <input
+                id="ai-assistant-web-search"
+                type="checkbox"
+                checked={webSearchEnabled}
+                disabled={loading}
+                onChange={(e) => handleToggleWebSearch((e.target as HTMLInputElement).checked)}
+              />
+              <span className="checkboxText">
+                <strong>
+                  <SearchIcon size={12} /> 联网搜索
+                </strong>
+                <small>
+                  {webSearchEnabled
+                    ? '仅当模型判断需要核实现行规范或最新信息时才发起搜索。'
+                    : '关闭后，本次会话的所有模型请求都不会触发联网搜索。'}
+                </small>
+              </span>
+            </label>
             <div className="pillTabs aiAssistantTabs" role="group" aria-label="AI 任务类型">
               <button
                 type="button"
@@ -495,6 +518,7 @@ export function AiAssistantModal({
               currentMeta={currentMeta}
               modelLabel={modelLabel}
               showCitations={showCitations}
+              webSearchEnabled={webSearchEnabled}
               chatTurns={chatTurns}
               pendingFollowUpText={pendingForMode}
               followUpDraft={followUpDraft}

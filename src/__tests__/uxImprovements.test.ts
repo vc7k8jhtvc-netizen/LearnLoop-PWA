@@ -74,6 +74,8 @@ const VALID_AI_CONFIG = {
   reasoningEffort: 'none' as const,
   temperature: 0.2,
   showCitations: false,
+  webSearchEnabled: false,
+  searchApiKey: '',
 }
 
 function makeActiveRun(overrides?: Partial<ActiveRun>): ActiveRun {

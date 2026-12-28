@@ -874,7 +874,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
     await expect(page.locator('.toast')).toContainText('已解析 OpenCode 配置')
     await expect(page.locator('#ai-provider')).toHaveValue('opencode')
-    await expect(page.locator('#ai-base-url')).toHaveValue('https://opencode.ai/inference/go/v1')
+    await expect(page.locator('#ai-base-url')).toHaveValue('https://opencode.ai/inference/go/openai/v1')
     await expect(page.locator('#ai-model')).toHaveValue('deepseek-v4.1-flash')
     await expect(page.locator('#ai-api-key')).toHaveValue('sk-opencode-e2e-key')
     await expect(page.locator('#opencode-config-file')).toHaveAttribute('type', 'file')

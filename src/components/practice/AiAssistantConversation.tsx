@@ -13,6 +13,7 @@ interface Props {
   currentMeta?: AssistantResponseMeta
   modelLabel: string
   showCitations: boolean
+  webSearchEnabled: boolean
   chatTurns: ChatTurn[]
   pendingFollowUpText?: string | null
   followUpDraft: string
@@ -31,6 +32,7 @@ export function AiAssistantConversation({
   currentMeta,
   modelLabel,
   showCitations,
+  webSearchEnabled,
   chatTurns,
   pendingFollowUpText,
   followUpDraft,
@@ -44,8 +46,8 @@ export function AiAssistantConversation({
         <div className="aiAssistantLoading" role="status">
           <span className="aiAssistantSpinner" aria-hidden="true" />
           <span>
-            {modelLabel.startsWith('DeepSeek')
-              ? 'AI 正在分析本题，必要时会自动联网检索，通常需要几秒到数十秒…'
+            {webSearchEnabled
+              ? 'AI 正在判断是否需要联网核实，并按需检索，通常需要几秒到数十秒…'
               : 'AI 正在分析本题，通常需要几秒到数十秒…'}
           </span>
         </div>
@@ -133,11 +135,7 @@ export function AiAssistantConversation({
           <div className="aiAssistantUserMessage aiAssistantPendingMessage">{pendingFollowUpText}</div>
           <div className="aiAssistantLoading" role="status">
             <span className="aiAssistantSpinner" aria-hidden="true" />
-            <span>
-              {modelLabel.startsWith('DeepSeek')
-                ? 'AI 正在思考你的追问，必要时会自动联网检索…'
-                : 'AI 正在思考你的追问…'}
-            </span>
+            <span>{webSearchEnabled ? 'AI 正在判断是否需要联网核实，并按需检索…' : 'AI 正在思考你的追问…'}</span>
           </div>
         </>
       )}

@@ -10,7 +10,6 @@ export interface ModeError {
 
 export interface AssistantResponseMeta {
   citations?: AiCitation[]
-  serverToolCalls?: unknown[]
   webSearchUsed?: boolean
 }
 

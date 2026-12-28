@@ -131,6 +131,8 @@ jobs:
         run: npm run test:coverage
 
       - name: Build PWA
+        env:
+          VITE_OPENCODE_RELAY_ORIGIN: ${{ vars.VITE_OPENCODE_RELAY_ORIGIN }}
         run: npx vite build
 
       - name: Check offline performance budget

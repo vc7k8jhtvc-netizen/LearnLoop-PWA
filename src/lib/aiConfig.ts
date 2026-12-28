@@ -1,6 +1,7 @@
 import { hasIndexedDb, idbGetRaw, unwrapEnvelope } from './idbClient'
 import { AI_CONFIG_KEY } from './storageSettings'
 import { DELETE_SENTINEL, enqueueWrite, observeRevision } from './storageWriteQueue'
+import { OPENCODE_GO_BASE_URL, canonicalizeOpenCodeBaseUrl } from './openCodeEndpoint'
 
 export { AI_CONFIG_KEY }
 
@@ -25,6 +26,7 @@ export const AI_REASONING_EFFORT_OPTIONS: readonly AiReasoningEffortOption[] = [
 export const DEFAULT_AI_REASONING_EFFORT: AiReasoningEffort = 'high'
 export const DEFAULT_AI_TEMPERATURE = 0.3
 export const DEFAULT_AI_SHOW_CITATIONS = false
+export const DEFAULT_AI_WEB_SEARCH_ENABLED = false
 const MIN_AI_TEMPERATURE = 0
 const MAX_AI_TEMPERATURE = 2
 
@@ -48,6 +50,10 @@ export interface AiConfig {
   temperature: number
   /** Whether replies list server-returned web citations; off by default. */
   showCitations: boolean
+  /** Standalone search capability; the model requests a search only when needed. */
+  webSearchEnabled: boolean
+  /** Dedicated DeepSeek Search API key; DeepSeek models fall back to apiKey when blank. */
+  searchApiKey: string
 }
 
 /**
@@ -65,9 +71,9 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
   {
     id: 'opencode',
     label: 'OpenCode（Go / Console）',
-    baseUrl: 'https://opencode.ai/inference/go/v1',
+    baseUrl: OPENCODE_GO_BASE_URL,
     defaultModel: 'deepseek-v4.1-flash',
-    hint: 'OpenCode Go / Console 的 OpenAI 兼容接口；Go 默认 /inference/go/v1，Console 可改为 /inference/openai/v1（旧 /zen/... 路径兼容），请求自动携带稳定会话头',
+    hint: 'OpenCode Go 的 OpenAI 兼容接口；官方协议不返回浏览器所需的 CORS 预检，需通过同源中转 Worker 或改用其他直连渠道。Go / Console 地址会自动规范化并携带稳定会话头',
   },
   {
     id: 'qwen',
@@ -140,6 +146,8 @@ export function createEmptyAiConfig(providerId: AiProviderId = DEFAULT_AI_PROVID
     reasoningEffort: DEFAULT_AI_REASONING_EFFORT,
     temperature: DEFAULT_AI_TEMPERATURE,
     showCitations: DEFAULT_AI_SHOW_CITATIONS,
+    webSearchEnabled: providerId === 'deepseek',
+    searchApiKey: '',
   }
 }
 
@@ -237,8 +245,9 @@ export function sanitizeAiConfig(raw: unknown, opts?: SanitizeAiConfigOptions): 
   if (obj.provider !== undefined && !isKnownAiProviderId(obj.provider)) return createEmptyAiConfig()
   const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
   const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
-  let baseUrl =
-    normalizedUrl && isAiBaseUrlAllowedForProvider(preset.id, normalizedUrl) ? normalizedUrl : preset.baseUrl
+  const canonicalUrl =
+    preset.id === 'opencode' && normalizedUrl ? canonicalizeOpenCodeBaseUrl(normalizedUrl) : normalizedUrl
+  let baseUrl = canonicalUrl && isAiBaseUrlAllowedForProvider(preset.id, canonicalUrl) ? canonicalUrl : preset.baseUrl
   let model = typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : preset.defaultModel
   if (preset.id === 'deepseek' && opts?.migrateLegacyDeepSeek !== false) {
     if (baseUrl === LEGACY_DEEPSEEK_BASE_URL) baseUrl = preset.baseUrl
@@ -248,6 +257,8 @@ export function sanitizeAiConfig(raw: unknown, opts?: SanitizeAiConfigOptions): 
   const reasoningEffort = normalizeReasoningEffort(obj.reasoningEffort, DEFAULT_AI_REASONING_EFFORT)
   const temperature = sanitizeTemperature(obj.temperature)
   const showCitations = typeof obj.showCitations === 'boolean' ? obj.showCitations : DEFAULT_AI_SHOW_CITATIONS
+  const webSearchEnabled = typeof obj.webSearchEnabled === 'boolean' ? obj.webSearchEnabled : preset.id === 'deepseek'
+  const searchApiKey = typeof obj.searchApiKey === 'string' ? obj.searchApiKey.trim().slice(0, 512) : ''
   return {
     provider: preset.id,
     baseUrl,
@@ -256,6 +267,8 @@ export function sanitizeAiConfig(raw: unknown, opts?: SanitizeAiConfigOptions): 
     reasoningEffort,
     temperature,
     showCitations,
+    webSearchEnabled,
+    searchApiKey,
   }
 }
 
@@ -268,8 +281,11 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
   }
   const preset = getAiProviderPreset(typeof obj.provider === 'string' ? obj.provider : undefined)
   const apiKey = typeof obj.apiKey === 'string' ? obj.apiKey.trim() : ''
+  const searchApiKey = typeof obj.searchApiKey === 'string' ? obj.searchApiKey.trim() : ''
   const model = typeof obj.model === 'string' ? obj.model.trim() : ''
-  const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
+  const rawNormalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
+  const normalizedUrl =
+    preset.id === 'opencode' && rawNormalizedUrl ? canonicalizeOpenCodeBaseUrl(rawNormalizedUrl) : rawNormalizedUrl
   const rawReasoningEffort = obj.reasoningEffort
   const reasoningEffort =
     rawReasoningEffort === undefined || rawReasoningEffort === null
@@ -285,15 +301,26 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
       : typeof obj.showCitations === 'boolean'
         ? obj.showCitations
         : null
+  const webSearchEnabled =
+    obj.webSearchEnabled === undefined || obj.webSearchEnabled === null
+      ? DEFAULT_AI_WEB_SEARCH_ENABLED
+      : typeof obj.webSearchEnabled === 'boolean'
+        ? obj.webSearchEnabled
+        : null
 
   if (!apiKey) return { ok: false, error: '请填写 API Key' }
   if (apiKey.length > 512) return { ok: false, error: 'API Key 过长，请检查是否粘贴了多余内容' }
   if (!/^[\x21-\x7e]+$/.test(apiKey)) {
     return { ok: false, error: 'API Key 包含空格、换行或非 ASCII 字符，请重新粘贴' }
   }
+  if (searchApiKey.length > 512) return { ok: false, error: '搜索 API Key 过长，请检查是否粘贴了多余内容' }
+  if (searchApiKey && !/^[\x21-\x7e]+$/.test(searchApiKey)) {
+    return { ok: false, error: '搜索 API Key 包含空格、换行或非 ASCII 字符，请重新粘贴' }
+  }
   if (!reasoningEffort) return { ok: false, error: '思考深度档位无效，请重新选择' }
   if (!temperature.ok) return { ok: false, error: '模型温度必须在 0 到 2 之间' }
   if (showCitations === null) return { ok: false, error: '参考来源显示设置无效，请重新切换开关' }
+  if (webSearchEnabled === null) return { ok: false, error: '联网搜索开关状态无效，请重新切换开关' }
   if (!model) return { ok: false, error: '请填写模型名称' }
   if (model.length > 120) return { ok: false, error: '模型名称过长' }
   if (!normalizedUrl) {
@@ -319,6 +346,8 @@ export function validateAiConfig(raw: unknown): AiConfigValidation {
       reasoningEffort,
       temperature: temperature.value,
       showCitations,
+      webSearchEnabled,
+      searchApiKey,
     },
   }
 }

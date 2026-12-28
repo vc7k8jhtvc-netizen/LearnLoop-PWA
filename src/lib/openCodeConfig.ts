@@ -3,20 +3,21 @@ import {
   DEFAULT_AI_REASONING_EFFORT,
   DEFAULT_AI_SHOW_CITATIONS,
   DEFAULT_AI_TEMPERATURE,
+  DEFAULT_AI_WEB_SEARCH_ENABLED,
   getAiProviderPreset,
   normalizeAiBaseUrl,
   validateAiConfig,
   type AiConfig,
   type AiProviderId,
 } from './aiConfig'
+import { OPENCODE_CONSOLE_BASE_URL, OPENCODE_GO_BASE_URL } from './openCodeEndpoint'
 
 export const MAX_OPENCODE_CONFIG_CHARS = 64 * 1024
 
-const OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go/v1'
-const OPENCODE_CONSOLE_BASE_URL = 'https://opencode.ai/inference/openai/v1'
-
 type JsonRecord = Record<string, unknown>
-type ImportPreferences = Pick<AiConfig, 'reasoningEffort' | 'temperature' | 'showCitations'>
+type ImportPreferences = Partial<
+  Pick<AiConfig, 'reasoningEffort' | 'temperature' | 'showCitations' | 'webSearchEnabled' | 'searchApiKey'>
+>
 
 export type OpenCodeConfigImportResult =
   | {
@@ -354,6 +355,8 @@ export function parseOpenCodeConfig(rawText: string, preferences?: ImportPrefere
     reasoningEffort: preferences?.reasoningEffort ?? DEFAULT_AI_REASONING_EFFORT,
     temperature: preferences?.temperature ?? DEFAULT_AI_TEMPERATURE,
     showCitations: preferences?.showCitations ?? DEFAULT_AI_SHOW_CITATIONS,
+    webSearchEnabled: preferences?.webSearchEnabled ?? DEFAULT_AI_WEB_SEARCH_ENABLED,
+    searchApiKey: preferences?.searchApiKey ?? '',
   })
   if (!validation.ok) return { ok: false, error: validation.error }
 
