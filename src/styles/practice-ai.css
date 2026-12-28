@@ -467,6 +467,22 @@
   text-underline-offset: 2px;
 }
 
+.aiMarkdownMath sub,
+.aiMarkdownMath sup {
+  line-height: 0;
+}
+
+.aiMarkdownMathDisplay {
+  margin: 0.75em 0;
+  padding: 0.5em 0.75em;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  text-align: center;
+  white-space: pre-wrap;
+}
+
 .aiAssistantSources {
   margin-top: 12px;
   padding-top: 10px;

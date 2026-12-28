@@ -1,3 +1,5 @@
+import { hasRawLatexSignal } from './latex'
+
 export type MarkdownInline =
   | { type: 'text'; text: string }
   | { type: 'break' }
@@ -6,6 +8,7 @@ export type MarkdownInline =
   | { type: 'strike'; children: MarkdownInline[] }
   | { type: 'code'; text: string }
   | { type: 'link'; href: string; children: MarkdownInline[] }
+  | { type: 'math'; text: string; raw?: boolean }
 
 export type MarkdownBlock =
   | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; children: MarkdownInline[] }
@@ -15,6 +18,7 @@ export type MarkdownBlock =
   | { type: 'blockquote'; children: MarkdownBlock[] }
   | { type: 'hr' }
   | { type: 'table'; headers: MarkdownInline[][]; rows: MarkdownInline[][][] }
+  | { type: 'math'; text: string }
 
 export interface MarkdownListItem {
   children: MarkdownBlock[]
@@ -263,6 +267,57 @@ function findClosingDelimiter(input: string, from: number, delimiter: string, ch
   return -1
 }
 
+function findUnescaped(input: string, start: number, delimiter: string): number {
+  let index = input.indexOf(delimiter, start)
+  while (index !== -1) {
+    let backslashes = 0
+    for (let k = index - 1; k >= start && input[k] === '\\'; k -= 1) backslashes += 1
+    if (backslashes % 2 === 0) return index
+    index = input.indexOf(delimiter, index + 1)
+  }
+  return -1
+}
+
+function matchDollarMath(input: string, start: number): { text: string; end: number } | null {
+  if (input.startsWith('$$', start)) {
+    const close = findUnescaped(input, start + 2, '$$')
+    if (close > start + 2) {
+      const text = input.slice(start + 2, close).trim()
+      if (text) return { text, end: close + 2 }
+    }
+    return null
+  }
+  if (start + 1 >= input.length || /\s/.test(input[start + 1])) return null
+  for (let j = start + 1; j < input.length; j += 1) {
+    const ch = input[j]
+    if (ch === '\n') return null
+    if (ch === '\\') {
+      j += 1
+      continue
+    }
+    if (ch !== '$') continue
+    if (/\s/.test(input[j - 1])) continue
+    const text = input.slice(start + 1, j).trim()
+    if (!text) return null
+    return { text, end: j + 1 }
+  }
+  return null
+}
+
+function applyRawLatex(nodes: MarkdownInline[]): MarkdownInline[] {
+  const out: MarkdownInline[] = []
+  for (const node of nodes) {
+    if (node.type === 'text') {
+      out.push(hasRawLatexSignal(node.text) ? { type: 'math', text: node.text, raw: true } : node)
+    } else if (node.type === 'strong' || node.type === 'emphasis' || node.type === 'strike' || node.type === 'link') {
+      out.push({ ...node, children: applyRawLatex(node.children) })
+    } else {
+      out.push(node)
+    }
+  }
+  return out
+}
+
 function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[] {
   if (!input) return []
   if (depth > MAX_INLINE_DEPTH) return [{ type: 'text', text: input }]
@@ -288,6 +343,34 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
   let i = 0
   while (i < input.length) {
     const ch = input[i]
+
+    if (ch === '\\' && i + 1 < input.length) {
+      const next = input[i + 1]
+      if (next === '(' || next === '[') {
+        const close = findUnescaped(input, i + 2, next === '(' ? '\\)' : '\\]')
+        if (close !== -1) {
+          const text = input.slice(i + 2, close).trim()
+          if (text) {
+            pushNode({ type: 'math', text })
+            i = close + 2
+            continue
+          }
+        }
+      } else if (next === '$') {
+        buffer += '$'
+        i += 2
+        continue
+      }
+    }
+
+    if (ch === '$') {
+      const math = matchDollarMath(input, i)
+      if (math) {
+        pushNode({ type: 'math', text: math.text })
+        i = math.end
+        continue
+      }
+    }
 
     if (ch === '\\' && i + 1 < input.length && ESCAPABLE_RE.test(input[i + 1])) {
       buffer += input[i + 1]
@@ -380,7 +463,38 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
   }
 
   flushText()
-  return out
+  return depth === 0 ? applyRawLatex(out) : out
+}
+
+function matchMathBlock(lines: string[], index: number): { text: string; next: number } | null {
+  const trimmed = lines[index].trim()
+  const open = trimmed.startsWith('$$') ? '$$' : trimmed.startsWith('\\[') ? '\\[' : null
+  if (!open) return null
+  const close = open === '$$' ? '$$' : '\\]'
+  const afterOpen = trimmed.slice(open.length)
+  const sameLine = afterOpen.indexOf(close)
+  if (sameLine !== -1) {
+    if (afterOpen.slice(sameLine + close.length).trim()) return null
+    const text = afterOpen.slice(0, sameLine).trim()
+    return text ? { text, next: index + 1 } : null
+  }
+  const collected: string[] = []
+  if (afterOpen.trim()) collected.push(afterOpen.trim())
+  let j = index + 1
+  while (j < lines.length) {
+    const line = lines[j]
+    const closeIndex = line.indexOf(close)
+    if (closeIndex !== -1) {
+      if (line.slice(closeIndex + close.length).trim()) return null
+      const before = line.slice(0, closeIndex).trim()
+      if (before) collected.push(before)
+      const text = collected.join('\n').trim()
+      return text ? { text, next: j + 1 } : null
+    }
+    collected.push(line)
+    j += 1
+  }
+  return null
 }
 
 function parseList(
@@ -479,6 +593,13 @@ function parseBlocks(lines: string[], depth: number): MarkdownBlock[] {
     const line = lines[i]
     if (!line.trim()) {
       i += 1
+      continue
+    }
+
+    const mathBlock = matchMathBlock(lines, i)
+    if (mathBlock) {
+      blocks.push({ type: 'math', text: mathBlock.text })
+      i = mathBlock.next
       continue
     }
 

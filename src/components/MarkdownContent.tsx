@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { memo } from 'preact/compat'
 import { useMemo } from 'preact/hooks'
+import { parseLatex, type LatexRun } from '../lib/latex'
 import { parseMarkdown, type MarkdownBlock, type MarkdownInline } from '../lib/markdown'
 
 const HEADING_TAGS = {
@@ -12,6 +13,15 @@ const HEADING_TAGS = {
   6: 'h6',
 } as const
 
+function renderLatexRuns(runs: LatexRun[], keyPrefix: string): ComponentChildren[] {
+  return runs.map((run, index) => {
+    const key = `${keyPrefix}-${index}`
+    if (run.type === 'text') return run.text
+    const Tag = run.type
+    return <Tag key={key}>{renderLatexRuns(run.children, key)}</Tag>
+  })
+}
+
 function renderInline(nodes: MarkdownInline[], keyPrefix: string): ComponentChildren[] {
   return nodes.map((node, index) => {
     const key = `${keyPrefix}-${index}`
@@ -20,6 +30,12 @@ function renderInline(nodes: MarkdownInline[], keyPrefix: string): ComponentChil
         return node.text
       case 'break':
         return <br key={key} />
+      case 'math':
+        return (
+          <span key={key} className="aiMarkdownMath">
+            {renderLatexRuns(parseLatex(node.text, { raw: node.raw === true }), key)}
+          </span>
+        )
       case 'code':
         return (
           <code key={key} className="aiMarkdownInlineCode">
@@ -78,6 +94,12 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, headingOffset 
         return <blockquote key={key}>{renderBlocks(block.children, key, headingOffset)}</blockquote>
       case 'hr':
         return <hr key={key} />
+      case 'math':
+        return (
+          <div key={key} className="aiMarkdownMath aiMarkdownMathDisplay">
+            {renderLatexRuns(parseLatex(block.text), key)}
+          </div>
+        )
       case 'table':
         return (
           <div key={key} className="aiMarkdownTableWrap" role="region" aria-label="AI 回复表格" tabIndex={0}>

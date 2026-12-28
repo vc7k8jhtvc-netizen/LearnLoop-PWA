@@ -49,6 +49,7 @@ import {
   buildAiFollowUpMessages,
   buildAiQuestionPrompt,
 } from '../lib/aiPrompts'
+import { parseLatex } from '../lib/latex'
 import { parseMarkdown, sanitizeMarkdownHref } from '../lib/markdown'
 import type { ReviewEntry } from '../lib/prompt'
 import type { KnowledgePoint, Question } from '../types'
@@ -798,6 +799,7 @@ describe('AI prompt construction', () => {
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('自行决定是否请求检索')
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('联网搜索返回的网页内容')
     expect(AI_TUTOR_SYSTEM_PROMPT).toContain('不要编造条文号、数据、链接或来源')
+    expect(AI_TUTOR_SYSTEM_PROMPT).toContain('不要输出 LaTeX 命令')
     expect(AI_GRADING_SYSTEM_PROMPT).toContain('runId')
     expect(AI_GRADING_SYSTEM_PROMPT).toContain('answerDigest')
     expect(AI_DEEPSEEK_GRADING_SYSTEM_PROMPT).toContain('每个题目块')
@@ -1532,6 +1534,79 @@ describe('AI Markdown rendering', () => {
       renderComponent(h(MarkdownContent, { text: '# 章节标题', headingOffset: 2 }), dom.container)
       expect(dom.container.querySelector('h3')?.textContent).toBe('章节标题')
       expect(dom.container.querySelector('h1')).toBeNull()
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('converts common LaTeX fragments into readable Unicode math runs', () => {
+    const flatten = (runs: ReturnType<typeof parseLatex>): string =>
+      runs
+        .map((run) =>
+          run.type === 'text'
+            ? run.text
+            : run.type === 'sub'
+              ? `_{${flatten(run.children)}}`
+              : `^{${flatten(run.children)}}`,
+        )
+        .join('')
+    expect(flatten(parseLatex('R_{串}=R_A \\times R_B', { raw: true }))).toBe('R_{串}=R_{A} × R_{B}')
+    expect(flatten(parseLatex('\\frac{R_A R_B}{R_A R_B + R_C R_D}'))).toBe('(R_{A} R_{B})/(R_{A} R_{B} + R_{C} R_{D})')
+    expect(flatten(parseLatex('\\sqrt{x^2 + y^2} \\le \\frac{a}{b}'))).toBe('√(x^{2} + y^{2}) ≤ a/b')
+    expect(flatten(parseLatex('90^\\circ \\pm 5^{\\circ} \\alpha'))).toBe('90° ± 5° α')
+    expect(flatten(parseLatex('P(M)=1-(1-R_1)(1-R_2) \\approx 0.99', { raw: true }))).toBe(
+      'P(M)=1-(1-R_{1})(1-R_{2}) ≈ 0.99',
+    )
+    expect(flatten(parseLatex('file_name and C:\\Users', { raw: true }))).toBe('file_name and C:\\Users')
+    expect(flatten(parseLatex('\\text{串联} \\left( x \\right)'))).toBe('串联 ( x )')
+  })
+
+  it('parses inline/display dollar and backslash math while keeping currency as text', () => {
+    const blocks = parseMarkdown(
+      [
+        '串联公式 $R_{串}=R_A \\times R_B$ 与 \\(x^2\\)',
+        '',
+        '$$',
+        '\\frac{a}{b} = R',
+        '$$',
+        '',
+        '价格 $100 和 $200 不变。',
+        '',
+        '直接写作 R_{串}=R_A \\times R_B',
+      ].join(NL),
+    )
+    expect(blocks[0]).toMatchObject({ type: 'paragraph' })
+    const first = blocks[0]
+    if (first.type !== 'paragraph') throw new Error('expected paragraph')
+    expect(first.children.filter((node) => node.type === 'math')).toHaveLength(2)
+    expect(blocks[1]).toMatchObject({ type: 'math', text: '\\frac{a}{b} = R' })
+    const currency = blocks[2]
+    expect(currency).toMatchObject({ type: 'paragraph' })
+    if (currency.type !== 'paragraph') throw new Error('expected paragraph')
+    expect(currency.children.some((node) => node.type === 'math')).toBe(false)
+    expect(currency.children.some((node) => node.type === 'text' && node.text.includes('$100'))).toBe(true)
+    const rawMath = blocks[3]
+    expect(rawMath).toMatchObject({ type: 'paragraph' })
+    if (rawMath.type !== 'paragraph') throw new Error('expected paragraph')
+    expect(rawMath.children).toEqual([{ type: 'math', text: '直接写作 R_{串}=R_A \\times R_B', raw: true }])
+  })
+
+  it('renders LaTeX formulas as sub/sup DOM instead of raw commands', () => {
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(MarkdownContent, {
+          text: ['可靠度 (R_{串}=R_A \\times R_B)，且 $\\frac{a}{b}$', '', '$$\\sqrt{x^2}$$'].join(NL),
+        }),
+        dom.container,
+      )
+      expect(dom.container.querySelector('sub')?.textContent).toBe('串')
+      expect(dom.container.querySelector('sup')?.textContent).toBe('2')
+      expect(dom.container.textContent).toContain('×')
+      expect(dom.container.textContent).toContain('√')
+      expect(dom.container.querySelector('.aiMarkdownMathDisplay')).not.toBeNull()
+      expect(dom.container.textContent).not.toContain('\\times')
+      expect(dom.container.textContent).not.toContain('_{')
     } finally {
       dom.teardown()
     }
