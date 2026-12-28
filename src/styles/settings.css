@@ -67,7 +67,7 @@
 }
 
 .settingsSections > section {
-  scroll-margin-top: 8px;
+  scroll-margin-top: 28px;
 }
 
 .settingsSections > section:focus {
