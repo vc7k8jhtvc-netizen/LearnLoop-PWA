@@ -560,7 +560,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'large')
 
     await expect(page.getByRole('textbox', { name: 'AI 复盘提示词模板' })).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'AI 助手（直连模型）' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'AI 助手（DeepSeek）' })).toBeVisible()
     await expect(page.getByRole('button', { name: '导出复习手册 (.md)' })).toBeVisible()
   })
 

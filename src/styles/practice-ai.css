@@ -192,17 +192,6 @@
   margin-top: 2px;
 }
 
-.aiAssistantSearchToggle {
-  margin: 8px 0 2px;
-  align-items: flex-start;
-}
-
-.aiAssistantSearchToggle .checkboxText strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .aiAssistantBody {
   display: flex;
   flex: 1 1 auto;

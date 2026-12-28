@@ -1,4 +1,4 @@
-import { buildReviewPrompt, buildSettledReviewEntry, PROMPT_PRESETS, type ReviewEntry } from '../../lib/prompt'
+import { buildReviewPrompt, buildSettledReviewEntry, type ReviewEntry } from '../../lib/prompt'
 import { AI_DEEPSEEK_GRADING_USER_TEMPLATE } from '../../lib/aiPrompts'
 import { getQuestionMaxScore, scoreQuestion, scoreSubjectiveQuestion } from '../../lib/scoring'
 import type { DisplayedOption } from '../../lib/shuffle'
@@ -170,7 +170,6 @@ export interface BuildSubjectiveGradingPromptParams extends Omit<CollectPractice
   kpById: Map<number, KnowledgePoint>
   caseMaterials?: readonly CaseMaterial[]
   runId: string
-  directJson?: boolean
 }
 
 /** Builds the direct AI subjective-grading prompt with runId/answerDigest binding. */
@@ -180,7 +179,6 @@ export function buildSubjectiveGradingPromptText({
   kpById,
   caseMaterials,
   runId,
-  directJson = false,
   ...params
 }: BuildSubjectiveGradingPromptParams): {
   prompt: string
@@ -192,9 +190,7 @@ export function buildSubjectiveGradingPromptText({
     scope: 'subjective_grading',
   })
   if (entries.length === 0) return null
-  const template = directJson
-    ? AI_DEEPSEEK_GRADING_USER_TEMPLATE
-    : PROMPT_PRESETS.find((preset) => preset.id === 'case_grading')?.text
+  const template = AI_DEEPSEEK_GRADING_USER_TEMPLATE
   return {
     prompt: buildReviewPrompt({
       subjectName,

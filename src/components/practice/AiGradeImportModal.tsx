@@ -9,8 +9,8 @@ import {
   type ParsedAiGradeItem,
 } from '../../lib/aiGradeImport'
 import { AiRequestError, getAiGradingMaxTokens, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
-import { getAiProviderPreset, isAiConfigReady, loadAiConfig, type AiProviderId } from '../../lib/aiConfig'
-import { buildAiDeepSeekGradingSystemPrompt, buildAiGradingSystemPrompt } from '../../lib/aiPrompts'
+import { AI_PROVIDER_LABEL, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
+import { buildAiDeepSeekGradingSystemPrompt } from '../../lib/aiPrompts'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
@@ -28,7 +28,7 @@ interface AiGradeImportModalProps {
   triggerEl: HTMLElement | null
   onClose: () => void
   onApply: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
-  onBuildGradingPrompt?: (provider: AiProviderId) => Promise<{ prompt: string; expectedQuestionIds: number[] }>
+  onBuildGradingPrompt?: () => Promise<{ prompt: string; expectedQuestionIds: number[] }>
   onOpenSettings?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
@@ -148,29 +148,23 @@ export function AiGradeImportModal({
       if (seq !== aiSeqRef.current || runIdRef.current !== startedRunId) return
       if (!isAiConfigReady(config)) {
         setAiError({
-          message: '尚未配置 AI 助手。请先在「设置 → AI 助手」选择渠道、填写模型名称与 API Key。',
+          message: '尚未配置 AI 助手。请先在「设置 → AI 助手」填写模型名称与 API Key。',
           code: 'not_configured',
         })
         return
       }
-      setAiModelLabel(`${getAiProviderPreset(config.provider).label} · ${config.model}`)
-      const { prompt, expectedQuestionIds } = await onBuildGradingPrompt(config.provider)
+      setAiModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
+      const { prompt, expectedQuestionIds } = await onBuildGradingPrompt()
       if (seq !== aiSeqRef.current || controller.signal.aborted || runIdRef.current !== startedRunId) return
-      const isDeepSeek = config.provider === 'deepseek'
       const res = await requestAiChat(
         config,
         [
-          {
-            role: 'system',
-            content: isDeepSeek
-              ? buildAiDeepSeekGradingSystemPrompt(subjectName)
-              : buildAiGradingSystemPrompt(subjectName),
-          },
+          { role: 'system', content: buildAiDeepSeekGradingSystemPrompt(subjectName) },
           { role: 'user', content: prompt },
         ],
         {
-          maxTokens: getAiGradingMaxTokens(config.provider, expectedQuestionIds.length, config.reasoningEffort),
-          ...(isDeepSeek ? { responseFormat: { type: 'json_object' as const } } : { temperature: 0.1 }),
+          maxTokens: getAiGradingMaxTokens(expectedQuestionIds.length, config.reasoningEffort),
+          responseFormat: { type: 'json_object' as const },
           signal: controller.signal,
         },
       )

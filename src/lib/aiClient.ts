@@ -3,18 +3,22 @@ import {
   normalizeAiBaseUrl,
   validateAiConfig,
   type AiConfig,
-  type AiProviderId,
   type AiReasoningEffort,
 } from './aiConfig'
-import { getOpenCodeRelayOrigin, resolveOpenCodeRequestBaseUrl } from './openCodeEndpoint'
-import { AiRequestError } from './aiError'
-
-export { AiRequestError, type AiRequestErrorCode } from './aiError'
-import { AI_MAX_INPUT_CHARS, AI_MAX_REQUEST_BODY_CHARS } from './aiBudget'
+import {
+  AI_MAX_INPUT_CHARS,
+  AI_MAX_REQUEST_BODY_CHARS,
+  AI_MAX_TOOL_STATE_CHARS,
+  serializedCharLength,
+} from './aiBudget'
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
+  /** DeepSeek server-side tool state that must be returned unchanged in later turns. */
+  serverToolCalls?: unknown[]
+  /** Raw DeepSeek wire alias accepted when replaying a provider response. */
+  server_tool_calls?: unknown[]
 }
 
 export interface AiCitation {
@@ -29,6 +33,7 @@ export interface AiChatResult {
   model: string
   finishReason?: string
   citations?: AiCitation[]
+  serverToolCalls?: unknown[]
   webSearchUsed?: boolean
   usage?: {
     promptTokens?: number
@@ -37,14 +42,40 @@ export interface AiChatResult {
   }
 }
 
+export type AiRequestErrorCode =
+  | 'not_configured'
+  | 'invalid_config'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'rate_limited'
+  | 'insufficient_quota'
+  | 'timeout'
+  | 'aborted'
+  | 'network'
+  | 'http'
+  | 'bad_response'
+  | 'input_too_large'
+
+export class AiRequestError extends Error {
+  readonly code: AiRequestErrorCode
+  readonly status?: number
+
+  constructor(code: AiRequestErrorCode, message: string, status?: number) {
+    super(message)
+    this.name = 'AiRequestError'
+    this.code = code
+    this.status = status
+  }
+}
+
 export interface AiChatOptions {
   maxTokens?: number
   temperature?: number
   reasoningEffort?: AiReasoningEffort
   responseFormat?: { type: 'json_object' }
-
-  /** Stable per-conversation identifier forwarded to OpenCode Go / Console. */
-  sessionId?: string
+  /** Declares DeepSeek's server-side web tool; the model decides whether to search. */
+  webSearch?: boolean
   /** Allows non-empty truncated replies (used only for minimal connection probes). */
   allowTruncated?: boolean
   timeoutMs?: number
@@ -59,44 +90,23 @@ const MAX_AI_ERROR_BYTES = 64 * 1024
 const MAX_AI_TEXT_CHARS = 200_000
 const MAX_AI_CITATIONS = 50
 
-export function createAiSessionId(): string {
-  const uuid = globalThis.crypto?.randomUUID?.()
-  if (uuid) return `ses_${uuid}`
-  const random = Math.random().toString(36).slice(2, 12)
-  return `ses_${Date.now().toString(36)}_${random}`
+export function getAiRequestTimeoutMs(reasoningEffort?: AiReasoningEffort, webSearch = false): number {
+  let timeoutMs = DEFAULT_TIMEOUT_MS
+  if (reasoningEffort === 'max') timeoutMs = 180_000
+  else if (reasoningEffort === 'high') timeoutMs = 120_000
+  else if (reasoningEffort === 'low') timeoutMs = 60_000
+  return webSearch ? timeoutMs + 60_000 : timeoutMs
 }
 
-function resolveOpenCodeSessionId(raw: unknown): string {
-  const candidate = typeof raw === 'string' ? raw.trim() : ''
-  return /^[A-Za-z0-9._:-]{8,128}$/.test(candidate) ? candidate : createAiSessionId()
-}
-
-export function getAiRequestTimeoutMs(reasoningEffort?: AiReasoningEffort): number {
-  if (reasoningEffort === 'max') return 180_000
-  if (reasoningEffort === 'high') return 120_000
-  if (reasoningEffort === 'low') return 60_000
-  return DEFAULT_TIMEOUT_MS
-}
-
-export function getAiAssistantMaxTokens(provider: AiProviderId, reasoningEffort: AiReasoningEffort): number {
-  if (provider !== 'deepseek') return 1400
+export function getAiAssistantMaxTokens(reasoningEffort: AiReasoningEffort): number {
   if (reasoningEffort === 'max') return 16_384
   if (reasoningEffort === 'high') return 8_192
   if (reasoningEffort === 'low') return 4_096
   return 1400
 }
 
-export function getAiGradingMaxTokens(
-  provider: AiProviderId,
-  questionCount: number,
-  reasoningEffort?: AiReasoningEffort,
-): number {
+export function getAiGradingMaxTokens(questionCount: number, reasoningEffort?: AiReasoningEffort): number {
   const count = Number.isFinite(questionCount) ? Math.max(1, Math.floor(questionCount)) : 1
-  if (provider !== 'deepseek') {
-    // Other OpenAI-compatible providers receive a per-question budget, capped conservatively
-    // because their model context/output limits vary and are user-configurable.
-    return Math.min(8_192, Math.max(1_800, 800 + count * 400))
-  }
   const multiplier = reasoningEffort === 'max' ? 2 : reasoningEffort === 'high' ? 1.5 : 1
   const cap = reasoningEffort === 'max' ? 131_072 : reasoningEffort === 'high' ? 65_536 : 32_768
   const floor = reasoningEffort === 'max' ? 4_096 : reasoningEffort === 'high' ? 3_072 : 2_048
@@ -206,6 +216,8 @@ interface ExtractedChatResponse {
   text: string
   finishReason?: string
   citations?: AiCitation[]
+  serverToolCalls?: unknown[]
+  webSearchUsed?: boolean
 }
 
 function sanitizeCitationUrl(raw: unknown): string | null {
@@ -258,12 +270,35 @@ function parseCitations(raw: unknown): AiCitation[] {
   return citations
 }
 
+function detectWebSearchUsed(serverToolCalls: unknown[] | undefined): boolean {
+  if (!serverToolCalls) return false
+  for (const step of serverToolCalls) {
+    if (!step || typeof step !== 'object') continue
+    const rawCalls = (step as { calls?: unknown }).calls
+    const calls = Array.isArray(rawCalls) ? rawCalls : [step]
+    for (const call of calls) {
+      if (!call || typeof call !== 'object') continue
+      const { type, kind } = call as { type?: unknown; kind?: unknown }
+      if (
+        type === 'deepseek_web_search' ||
+        kind === 'search' ||
+        kind === 'deep_search' ||
+        kind === 'image_search' ||
+        kind === 'deep_image_search'
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 function extractContent(payload: unknown): ExtractedChatResponse {
   if (!payload || typeof payload !== 'object') return { text: '' }
   const choices = (payload as { choices?: unknown }).choices
   if (!Array.isArray(choices) || choices.length === 0) return { text: '' }
   const first = choices[0] as {
-    message?: { content?: unknown; annotations?: unknown }
+    message?: { content?: unknown; annotations?: unknown; server_tool_calls?: unknown }
     text?: unknown
     finish_reason?: unknown
   }
@@ -287,12 +322,20 @@ function extractContent(payload: unknown): ExtractedChatResponse {
   if (text.length > MAX_AI_TEXT_CHARS) {
     text = text.slice(0, MAX_AI_TEXT_CHARS)
   }
-
+  const rawServerToolCalls = first?.message?.server_tool_calls
+  const candidateTools = Array.isArray(rawServerToolCalls) ? rawServerToolCalls : undefined
+  const webSearchUsed = detectWebSearchUsed(candidateTools)
+  const serverToolCalls =
+    candidateTools && candidateTools.length > 0 && serializedCharLength(candidateTools) <= AI_MAX_TOOL_STATE_CHARS
+      ? candidateTools
+      : undefined
   const citations = parseCitations(first?.message?.annotations)
   return {
     text,
     ...(finishReason ? { finishReason } : {}),
     ...(citations.length > 0 ? { citations } : {}),
+    ...(serverToolCalls ? { serverToolCalls } : {}),
+    ...(webSearchUsed ? { webSearchUsed: true } : {}),
   }
 }
 
@@ -309,31 +352,47 @@ export async function requestAiChat(
   if (!isAiConfigReady(config)) {
     throw new AiRequestError('not_configured', '尚未配置 AI 助手，请先在「设置 → AI 助手」填写 API Key 与模型。')
   }
-  const normalizedBaseUrl = normalizeAiBaseUrl(config.baseUrl)
-  if (!normalizedBaseUrl) {
+  const baseUrl = normalizeAiBaseUrl(config.baseUrl)
+  if (!baseUrl) {
     throw new AiRequestError('invalid_config', '接口地址无效，请检查 Base URL 设置。')
   }
-  const baseUrl = config.provider === 'opencode' ? resolveOpenCodeRequestBaseUrl(normalizedBaseUrl) : normalizedBaseUrl
   const apiKey = config.apiKey.trim()
   const modelName = config.model.trim()
   if (messages.length === 0) {
     throw new AiRequestError('invalid_config', '缺少要发送给 AI 的内容')
   }
 
-  const isDeepSeek = config.provider === 'deepseek'
-  const reasoningEffort = opts?.reasoningEffort ?? (isDeepSeek ? config.reasoningEffort : undefined)
+  const webSearchEnabled = Boolean(opts?.webSearch)
+  if (webSearchEnabled && opts?.responseFormat) {
+    throw new AiRequestError('invalid_config', '联网搜索仅支持文本输出，不能与 JSON 输出模式同时使用。')
+  }
+  const reasoningEffort = opts?.reasoningEffort ?? config.reasoningEffort
   const thinkingEnabled = Boolean(reasoningEffort && reasoningEffort !== 'none')
-  const temperature = opts?.temperature ?? (isDeepSeek ? config.temperature : 0.2)
-  const timeoutMs = opts?.timeoutMs ?? getAiRequestTimeoutMs(reasoningEffort)
+  const temperature = opts?.temperature ?? config.temperature
+  const timeoutMs = opts?.timeoutMs ?? getAiRequestTimeoutMs(reasoningEffort, webSearchEnabled)
   const fetchImpl = opts?.fetchImpl ?? fetch
-  const requestMessages = messages.map(({ role, content }) => ({ role, content }))
+  const requestMessages = messages.map(({ role, content, serverToolCalls, server_tool_calls }) => {
+    const toolState = serverToolCalls ?? server_tool_calls
+    return {
+      role,
+      content,
+      ...(webSearchEnabled && Array.isArray(toolState) && toolState.length > 0 ? { server_tool_calls: toolState } : {}),
+    }
+  })
   const requestBody = {
     model: modelName,
     messages: requestMessages,
     ...(opts?.temperature !== undefined || !thinkingEnabled ? { temperature } : {}),
     max_tokens: opts?.maxTokens ?? 1200,
     ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
-    ...(opts?.responseFormat ? { response_format: opts.responseFormat } : {}),
+    ...(opts?.responseFormat && !webSearchEnabled ? { response_format: opts.responseFormat } : {}),
+    ...(webSearchEnabled
+      ? {
+          tools: [{ type: 'deepseek_web_search' }],
+          thinking: { type: thinkingEnabled ? 'enabled' : 'disabled' },
+          safety_check: { level: 'high' },
+        }
+      : {}),
     stream: false,
   }
   const serializedBody = JSON.stringify(requestBody)
@@ -362,7 +421,6 @@ export async function requestAiChat(
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        ...(config.provider === 'opencode' ? { 'x-opencode-session': resolveOpenCodeSessionId(opts?.sessionId) } : {}),
       },
       body: serializedBody,
       signal: controller.signal,
@@ -399,14 +457,6 @@ export async function requestAiChat(
     if (externalSignal?.aborted || controller.signal.aborted) {
       throw new AiRequestError('aborted', '已取消 AI 请求。')
     }
-    if (config.provider === 'opencode') {
-      throw new AiRequestError(
-        'network',
-        getOpenCodeRelayOrigin()
-          ? '无法连接 OpenCode 中转服务，请检查 Worker 地址、允许来源和网络后重试。'
-          : 'OpenCode Go / Console 官方接口不允许浏览器跨域直连（CORS 预检失败），这不是 API Key 无效。请按 README 部署同源中转 Worker，或改用其他直连渠道。',
-      )
-    }
     throw new AiRequestError('network', '无法连接模型渠道，请检查网络、接口地址是否正确，或该渠道是否允许浏览器直连。')
   } finally {
     clearTimeout(timer)
@@ -440,6 +490,8 @@ export async function requestAiChat(
       typeof (payload as { model?: unknown }).model === 'string' ? (payload as { model: string }).model : modelName,
     ...(extracted.finishReason ? { finishReason: extracted.finishReason } : {}),
     ...(extracted.citations ? { citations: extracted.citations } : {}),
+    ...(extracted.serverToolCalls ? { serverToolCalls: extracted.serverToolCalls } : {}),
+    ...(webSearchEnabled ? { webSearchUsed: Boolean(extracted.webSearchUsed) } : {}),
     ...(usage ? { usage } : {}),
   }
 }
@@ -457,7 +509,7 @@ export async function testAiConnection(input: unknown, opts?: { signal?: AbortSi
     maxTokens: 32,
     temperature: 0,
     allowTruncated: true,
-    ...(validation.config.provider === 'deepseek' ? { reasoningEffort: 'none' as const } : {}),
+    reasoningEffort: 'none' as const,
     timeoutMs: 20_000,
     signal: opts?.signal,
   })

@@ -97,7 +97,6 @@ describe('AI grading target scope', () => {
     const qById = new Map(pack.questions.map((question) => [question.id, question]))
     const kpById = new Map(pack.knowledgePoints.map((kp) => [kp.id, kp]))
     const built = buildPracticeSubjectiveGradingPrompt({
-      provider: 'openai',
       subjectName: pack.subject.name,
       runTitle: settledRun.title,
       kpById,

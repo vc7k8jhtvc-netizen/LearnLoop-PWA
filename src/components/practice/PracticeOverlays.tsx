@@ -1,5 +1,4 @@
 import { Suspense, lazy } from 'preact/compat'
-import type { AiProviderId } from '../../lib/aiConfig'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
 import type { Question } from '../../types'
 import type { AiAssistantMode, AiAssistantSessionSnapshot } from './AiAssistantModal'
@@ -29,7 +28,7 @@ interface PracticeOverlaysProps {
   onAppendAiReplyToNote?: (text: string) => void
   onCloseAiImport: () => void
   onApplyAiGrades: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
-  onBuildGradingPrompt: (provider: AiProviderId) => Promise<{ prompt: string; expectedQuestionIds: number[] }>
+  onBuildGradingPrompt: () => Promise<{ prompt: string; expectedQuestionIds: number[] }>
   buildSingleAiPrompt: (mode: AiAssistantMode) => Promise<string>
   onCloseAiAssistant: () => void
   onOpenSettingsFromModal?: () => void

@@ -12,6 +12,7 @@ export const AI_MAX_SYSTEM_PROMPT_CHARS = 1_500
 export const AI_MAX_INITIAL_ANSWER_CHARS = 11_000
 export const AI_MAX_FOLLOW_UP_HISTORY_MESSAGES = 12
 export const AI_MAX_FOLLOW_UP_HISTORY_CHARS = 9_000
+export const AI_MAX_TOOL_STATE_CHARS = 6_000
 
 /** UTF-16-length-bounded truncation that never splits a surrogate pair. */
 export function clipAiText(text: string, maxChars: number): string {

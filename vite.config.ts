@@ -1,11 +1,10 @@
 /// <reference types="vitest/config" />
-import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import preact from '@preact/preset-vite'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { isSafeRelativeDataPath } from './src/lib/dataContract.mjs'
-import { normalizeOpenCodeRelayOrigin } from './src/lib/openCodeEndpoint.ts'
 
 export function collectManifestDataAssets(rootDir: string): string[] {
   const manifestPath = path.join(rootDir, 'data', 'manifest.json')
@@ -304,41 +303,6 @@ function stampServiceWorker(): Plugin {
   }
 }
 
-export function resolveOpenCodeRelayCspOrigin(raw: string | undefined): string | null {
-  return normalizeOpenCodeRelayOrigin(raw, false)
-}
-
-export function injectOpenCodeRelayCsp(html: string, origin: string | null): string {
-  if (!origin) return html
-  const marker = "connect-src 'self'"
-  const start = html.indexOf(marker)
-  if (start < 0) throw new Error('index.html CSP is missing connect-src')
-  const end = html.indexOf(';', start)
-  if (end < 0) throw new Error('index.html CSP connect-src is missing a terminator')
-  const directive = html.slice(start, end)
-  if (directive.split(/\s+/).includes(origin)) return html
-  return `${html.slice(0, end)} ${origin}${html.slice(end)}`
-}
-
-function openCodeRelayCspPlugin(): Plugin {
-  let relayOrigin: string | null = null
-  return {
-    name: 'inject-opencode-relay-csp',
-    configResolved(config) {
-      const env = loadEnv(config.mode, config.root, '')
-      const raw = env.VITE_OPENCODE_RELAY_ORIGIN
-      relayOrigin = resolveOpenCodeRelayCspOrigin(raw)
-      if (raw && !relayOrigin) {
-        throw new Error(
-          'VITE_OPENCODE_RELAY_ORIGIN must be an HTTPS origin without a path, query string, credentials, or fragment',
-        )
-      }
-    },
-    transformIndexHtml(html) {
-      return injectOpenCodeRelayCsp(html, relayOrigin)
-    },
-  }
-}
 const pkgJson = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')) as {
   version?: string
 }
@@ -353,7 +317,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __OFFLINE_MEDIA__: JSON.stringify({ cacheName: mediaCacheName, paths: mediaPaths }),
   },
-  plugins: [preact(), openCodeRelayCspPlugin(), stampServiceWorker()],
+  plugins: [preact(), stampServiceWorker()],
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     maxWorkers: 4,

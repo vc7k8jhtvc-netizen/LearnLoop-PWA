@@ -844,42 +844,33 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await expect(page.getByText('归档恢复回归卷').first()).toBeVisible()
   })
 
-  test('settings OpenCode config import fills provider, base URL, model, and key locally without network access', async ({
+  test('settings AI card exposes only DeepSeek fields and saves the key locally without network access', async ({
     page,
   }) => {
-    const openCodeRequests: string[] = []
+    const aiRequests: string[] = []
     page.on('request', (request) => {
-      if (request.url().includes('opencode.ai')) openCodeRequests.push(request.url())
+      if (request.url().includes('api.deepseek.com')) aiRequests.push(request.url())
     })
 
     await page.goto('/#/settings')
     await expect(page.getByRole('heading', { name: '学习偏好与设置' })).toBeVisible()
-    const toggle = page.getByRole('button', { name: '从 OpenCode 配置导入' })
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(page.locator('#opencode-config-text')).toHaveCount(0)
+    await expect(page.locator('#ai-model')).toHaveValue('deepseek-flash')
+    await expect(page.locator('#ai-reasoning-effort')).toHaveValue('max')
+    await expect(page.locator('#ai-provider')).toHaveCount(0)
+    await expect(page.locator('#ai-base-url')).toHaveCount(0)
+    await expect(page.locator('#ai-web-search-enabled')).toHaveCount(0)
+    await expect(page.locator('#ai-search-api-key')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '从 OpenCode 配置导入' })).toHaveCount(0)
 
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await page.locator('#opencode-config-text').fill(
-      JSON.stringify({
-        model: 'opencode-go/deepseek-v4.1-flash',
-        providers: {
-          'opencode-go': {
-            settings: { apiKey: 'sk-opencode-e2e-key' },
-          },
-        },
-      }),
-    )
-    await page.getByRole('button', { name: '解析并填入', exact: true }).click()
-
-    await expect(page.locator('.toast')).toContainText('已解析 OpenCode 配置')
-    await expect(page.locator('#ai-provider')).toHaveValue('opencode')
-    await expect(page.locator('#ai-base-url')).toHaveValue('https://opencode.ai/inference/go/openai/v1')
-    await expect(page.locator('#ai-model')).toHaveValue('deepseek-v4.1-flash')
-    await expect(page.locator('#ai-api-key')).toHaveValue('sk-opencode-e2e-key')
-    await expect(page.locator('#opencode-config-file')).toHaveAttribute('type', 'file')
+    await page.locator('#ai-api-key').fill('sk-deepseek-e2e-key')
+    await page.getByRole('button', { name: '保存 AI 配置', exact: true }).click()
+    await expect(page.locator('.toast')).toContainText('AI 助手配置已保存')
+    await page.reload()
+    await expect(page.locator('#ai-api-key')).toHaveValue('sk-deepseek-e2e-key')
+    await expect(page.locator('#ai-model')).toHaveValue('deepseek-flash')
+    await expect(page.locator('#ai-reasoning-effort')).toHaveValue('max')
     await expectNoAxeViolations(page)
-    expect(openCodeRequests).toEqual([])
+    expect(aiRequests).toEqual([])
   })
 
   test('14. Two-release Service Worker upgrade keeps shell and data consistent through update and offline cold start', async ({

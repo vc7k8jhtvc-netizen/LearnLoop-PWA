@@ -1,5 +1,4 @@
 import { buildAiQuestionPrompt } from '../../lib/aiPrompts'
-import type { AiProviderId } from '../../lib/aiConfig'
 import type { CaseMaterial, KnowledgePoint } from '../../types'
 import {
   type CollectPracticeReviewParams,
@@ -40,7 +39,6 @@ export function buildPracticeSingleAiPrompt({
 }
 
 export interface PracticeGradingPromptParams {
-  provider: AiProviderId
   subjectName: string
   runTitle: string
   kpById: Map<number, KnowledgePoint>
@@ -50,7 +48,6 @@ export interface PracticeGradingPromptParams {
 }
 
 export function buildPracticeSubjectiveGradingPrompt({
-  provider,
   subjectName,
   runTitle,
   kpById,
@@ -65,7 +62,6 @@ export function buildPracticeSubjectiveGradingPrompt({
     kpById,
     caseMaterials,
     runId,
-    directJson: provider === 'deepseek',
   })
   if (!built) throw new Error('当前没有可提交判分的主观题')
   return { prompt: built.prompt, expectedQuestionIds: built.expectedQuestionIds }

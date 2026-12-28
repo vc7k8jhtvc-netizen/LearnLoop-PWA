@@ -1,5 +1,4 @@
 import { useCallback } from 'preact/hooks'
-import type { AiProviderId } from '../../lib/aiConfig'
 import type { DisplayedOption } from '../../lib/shuffle'
 import type {
   ActiveRun,
@@ -65,76 +64,72 @@ export function usePracticePromptActions({
   textAnswerDraft,
   flushNote,
 }: UsePracticePromptActionsParams) {
-  const buildGradingPrompt = useCallback(
-    async (provider: AiProviderId): Promise<{ prompt: string; expectedQuestionIds: number[] }> => {
-      flushNote()
-      const flushedAnnotation = flushMistakeAnnotation(`${run.id}:${currentQuestion.id}`)
-      const currentSettledItemForReview =
-        flushedAnnotation && currentSettledItem
-          ? { ...currentSettledItem, mistakeAnnotation: flushedAnnotation }
-          : currentSettledItem
-      const settledRunForReview =
-        flushedAnnotation && settledRun
-          ? {
-              ...settledRun,
-              items: settledRun.items.map((item) =>
-                item.questionId === currentQuestion.id ? { ...item, mistakeAnnotation: flushedAnnotation } : item,
-              ),
-            }
-          : settledRun
-      const { buildPracticeSubjectiveGradingPrompt } = await import('./practicePromptBuilders')
-      return buildPracticeSubjectiveGradingPrompt({
-        provider,
-        subjectName: pack.subject.name,
-        runTitle: run.title,
-        kpById,
-        caseMaterials: pack.caseMaterials,
-        runId: run.id,
-        review: {
-          currentQuestion,
-          currentIndex,
-          isSettled,
-          currentDraft,
-          currentSettledItem: currentSettledItemForReview,
-          settledRun: settledRunForReview,
-          activeDrafts: activeRun?.drafts,
-          questions,
-          shuffleOptions: Boolean(run.shuffleOptions),
-          displayedOptions,
-          currentSelected,
-          currentScore,
-          currentFlagged,
-          noteDraft,
-          stats,
-          qById,
-        },
-      })
-    },
-    [
-      activeRun?.drafts,
-      currentDraft,
-      currentFlagged,
-      currentIndex,
-      currentQuestion,
-      currentSelected,
-      currentScore,
-      currentSettledItem,
-      displayedOptions,
-      flushNote,
-      isSettled,
+  const buildGradingPrompt = useCallback(async (): Promise<{ prompt: string; expectedQuestionIds: number[] }> => {
+    flushNote()
+    const flushedAnnotation = flushMistakeAnnotation(`${run.id}:${currentQuestion.id}`)
+    const currentSettledItemForReview =
+      flushedAnnotation && currentSettledItem
+        ? { ...currentSettledItem, mistakeAnnotation: flushedAnnotation }
+        : currentSettledItem
+    const settledRunForReview =
+      flushedAnnotation && settledRun
+        ? {
+            ...settledRun,
+            items: settledRun.items.map((item) =>
+              item.questionId === currentQuestion.id ? { ...item, mistakeAnnotation: flushedAnnotation } : item,
+            ),
+          }
+        : settledRun
+    const { buildPracticeSubjectiveGradingPrompt } = await import('./practicePromptBuilders')
+    return buildPracticeSubjectiveGradingPrompt({
+      subjectName: pack.subject.name,
+      runTitle: run.title,
       kpById,
-      noteDraft,
-      pack.caseMaterials,
-      pack.subject.name,
-      qById,
-      questions,
-      run.id,
-      run.shuffleOptions,
-      run.title,
-      settledRun,
-      stats,
-    ],
-  )
+      caseMaterials: pack.caseMaterials,
+      runId: run.id,
+      review: {
+        currentQuestion,
+        currentIndex,
+        isSettled,
+        currentDraft,
+        currentSettledItem: currentSettledItemForReview,
+        settledRun: settledRunForReview,
+        activeDrafts: activeRun?.drafts,
+        questions,
+        shuffleOptions: Boolean(run.shuffleOptions),
+        displayedOptions,
+        currentSelected,
+        currentScore,
+        currentFlagged,
+        noteDraft,
+        stats,
+        qById,
+      },
+    })
+  }, [
+    activeRun?.drafts,
+    currentDraft,
+    currentFlagged,
+    currentIndex,
+    currentQuestion,
+    currentSelected,
+    currentScore,
+    currentSettledItem,
+    displayedOptions,
+    flushNote,
+    isSettled,
+    kpById,
+    noteDraft,
+    pack.caseMaterials,
+    pack.subject.name,
+    qById,
+    questions,
+    run.id,
+    run.shuffleOptions,
+    run.title,
+    settledRun,
+    stats,
+  ])
 
   const buildSingleAiPrompt = useCallback(
     async (mode: AiAssistantMode): Promise<string> => {

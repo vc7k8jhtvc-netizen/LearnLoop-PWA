@@ -12,15 +12,15 @@
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
 | 题库与讲义 | 注册类真题 1,751 题（0 隔离、135 张 WebP 配图）+ 2026 精讲讲义 348 讲（消防 269 讲 / 890 表 / 732 例题；注安其他安全 79 讲 / 21 表 / 91 例题）：消防实务 600 题（`6bb14abb2b97` / 讲义 `bffd56618f6a`）、消防综合 600 题（`eb4f4bba4138` / 讲义 `e9a596c16b30`）、消防案例 247 题（`e7be52eec52a` / 讲义 `6068edc56e2e`）、注安其他安全 304 题（`982a119686e2` / 讲义 `7ea1f374c29d`，100 讲义考点；2022 年 10/11 月分卷） |
-| 自动化测试 | Vitest 67 文件 / 697 用例（全局覆盖率门禁 80/65/80/85）；Playwright + axe-core 35 条 E2E（CI 双端跑 Chromium + WebKit 共 70 项） |
+| 自动化测试 | Vitest 64 文件 / 675 用例（全局覆盖率门禁 80/65/80/85）；Playwright + axe-core 35 条 E2E（CI 双端跑 Chromium + WebKit 共 70 项） |
 
 ---
 
 ## 关键架构决策（长期红线）
 
-1. **纯静态离线优先与 BYOK AI**：无独立后端，AI 默认直连 8 家 OpenAI 兼容渠道；OpenCode 因上游缺少浏览器 CORS，仅在可选同源 Worker 中转下启用。联网搜索拆为独立开关，由模型按需请求 DeepSeek Search API 并将摘要交回当前模型，搜索结果不落盘；回执强制绑定 `runId`/`answerDigest`，`finish_reason=length` 判失败。
+1. **纯静态离线优先与 BYOK AI**：无独立后端，AI 助手仅支持 DeepSeek（默认 `deepseek-flash`、思考深度 `max`），讲解/追问声明服务端 `deepseek_web_search` 由模型按需联网检索，搜索结果不落盘；回执强制绑定 `runId`/`answerDigest`，`finish_reason=length` 判失败。
 2. **数据校验与按需加载**：题库与讲义强制 LF/无 BOM，由 `manifest.json` 联合校验 12 位 SHA-256、分卷 `paperKey`、配图白名单/具体替代文本与 `linkedQuestionId`↔`lectureRef` 双向关联；首屏仅加载当前科题库，其余科目与讲义懒加载。
-3. **端到端加密同步与凭证隔离**：云同步使用客户端 PBKDF2（600,000 次）+ AES-256-GCM（v2 自动 Gzip+AAD）并默认拒绝远端明文；同步凭证与 AI 模型/搜索 Key 仅存 IndexedDB 专用键、不入导出与云端，普通改口令前验证远端、云清除保留墓碑后更新且显式备份恢复使用新标识，完整安全边界见 [SECURITY.md](./SECURITY.md)。
+3. **端到端加密同步与凭证隔离**：云同步使用客户端 PBKDF2（600,000 次）+ AES-256-GCM（v2 自动 Gzip+AAD）并默认拒绝远端明文；同步凭证与 AI API Key 仅存 IndexedDB 专用键、不入导出与云端，普通改口令前验证远端、云清除保留墓碑后更新且显式备份恢复使用新标识，完整安全边界见 [SECURITY.md](./SECURITY.md)。
 4. **本地持久化与崩溃恢复**：IndexedDB 与同代次 `localStorage` 退出镜像合并读取，设置/凭证经串行写队列与单事务落盘；`ErrorBoundary` 必须先成功导出快照并二次确认才允许清空恢复。
 5. **样式体系与响应式断点**：Liquid Glass 浮层 + 高遮罩实体阅读卡，三态主题达 WCAG 2.2 AA；零 `@layer` 兼容 Safari 15.4+，主断点 `960px`（`<768px` 底栏、`44px` 触控热区），视图 CSS 按需懒加载，确认框统一 `ActionDialog`。
 6. **确定性 CRDT 合并**：`merge.ts` 对草稿、主观评分、复盘批注与 `settledRuns` 墓碑执行可交换、可结合、幂等的 LWW 合并；带 `restoredRunIds` 的恢复快照对同名卷内容具权威性。
@@ -33,10 +33,10 @@
 
 ## 迭代记录
 
-### 2026-12-28 09:08（UTC+8） · OpenCode Go 中转、独立联网搜索与 AI 公式渲染
+### 2026-12-28 09:08（UTC+8） · AI 助手简化为 DeepSeek 原生联网搜索与公式渲染
 
-- 修正 OpenCode Go 官方端点并自动迁移旧地址；新增可选同源 Worker 中转与精确 CSP 注入，明确区分浏览器 CORS 拦截与 API Key 错误。
-- 联网搜索拆为独立开关与 DeepSeek Search Key，采用模型自主请求协议并由任意 Chat Completions 模型消费检索摘要；设置页与 AI 弹窗均可开关，旧 DeepSeek 配置继承搜索能力。AI 回复新增轻量 LaTeX 渲染（上下标、`\times`/`\frac`/`\sqrt` 及 `$...$`）并在提示词中要求公式优先用 Unicode 纯文本，修复原始 LaTeX 泄漏。
+- AI 助手仅保留 DeepSeek 通道（默认 `deepseek-flash`、思考深度 `max`），讲解/追问恢复原生 `deepseek_web_search` 按需检索；移除 OpenCode 及多模型渠道、中转 Worker、独立搜索模块/搜索 Key 与对应 UI、CSP、E2E，旧非 DeepSeek 配置自动丢弃密钥。
+- AI 回复新增轻量 LaTeX 渲染（上下标、`\times`/`\frac`/`\sqrt` 及 `$...$`）并在提示词中要求公式优先用 Unicode 纯文本，修复原始 LaTeX 泄漏。
 
 ### 2026-12-26 13:47（UTC+8） · 全量深度审计修复与注安法规复核
 

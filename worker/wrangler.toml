@@ -1,7 +1,0 @@
-name = "learnloop-opencode-relay"
-main = "src/index.ts"
-compatibility_date = "2026-12-28"
-
-[vars]
-UPSTREAM_SITE = "https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/"
-ALLOWED_ORIGINS = "https://vc7k8jhtvc-netizen.github.io"

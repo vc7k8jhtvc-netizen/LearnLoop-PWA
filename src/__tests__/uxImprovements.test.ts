@@ -67,15 +67,12 @@ vi.mock('../lib/idbClient', async () => {
 })
 
 const VALID_AI_CONFIG = {
-  provider: 'deepseek' as const,
   baseUrl: 'https://api.deepseek.com',
   model: 'deepseek-chat',
   apiKey: 'sk-test-secret-1234',
   reasoningEffort: 'none' as const,
   temperature: 0.2,
   showCitations: false,
-  webSearchEnabled: false,
-  searchApiKey: '',
 }
 
 function makeActiveRun(overrides?: Partial<ActiveRun>): ActiveRun {
@@ -757,29 +754,21 @@ describe('UX improvements — component behaviors', () => {
     expect(dom.container.querySelector('#ai-api-key')!.getAttribute('type')).toBe('text')
   })
 
-  it('keeps the OpenCode import panel unmounted while collapsed and toggles it accessibly', async () => {
+  it('keeps the simplified DeepSeek-only AI settings form without removed channel controls', async () => {
     renderComponent(h(AiAssistantSettingsCard, { onNotify: vi.fn() }), dom.container)
     await flushMicrotasks()
-    const toggle = dom.container.querySelector('.openCodeImportSummary')!
-    expect(toggle.textContent?.trim()).toBe('从 OpenCode 配置导入')
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(toggle.getAttribute('aria-controls')).toBe('openCodeImportBody')
-    // 折叠时不挂载表单控件：WebKit 会冻结隐藏子树里的透明度过渡，导致动画永不结束
+    expect(dom.container.querySelector('#ai-model')).toBeTruthy()
+    expect(dom.container.querySelector('#ai-api-key')).toBeTruthy()
+    expect(dom.container.querySelector('#ai-reasoning-effort')).toBeTruthy()
+    expect(dom.container.querySelector('#ai-temperature')).toBeTruthy()
+    expect(dom.container.querySelector('#ai-show-citations')).toBeTruthy()
+    expect(dom.container.querySelector('#ai-provider')).toBeNull()
+    expect(dom.container.querySelector('#ai-base-url')).toBeNull()
+    expect(dom.container.querySelector('#ai-web-search-enabled')).toBeNull()
+    expect(dom.container.querySelector('#ai-search-api-key')).toBeNull()
+    expect(dom.container.querySelector('.openCodeImportSummary')).toBeNull()
     expect(dom.container.querySelector('#opencode-config-text')).toBeNull()
-    expect(dom.container.querySelector('#opencode-config-file')).toBeNull()
-
-    toggle.click()
-    await flushMicrotasks()
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(dom.container.querySelector('#openCodeImportBody #opencode-config-text')).toBeTruthy()
-    const fileInput = dom.container.querySelector('#opencode-config-file')
-    expect(fileInput?.getAttribute('type')).toBe('file')
-    expect(fileInput?.getAttribute('aria-hidden')).toBe('true')
-
-    toggle.click()
-    await flushMicrotasks()
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(dom.container.querySelector('#opencode-config-text')).toBeNull()
+    expect(dom.container.textContent).toContain('DeepSeek')
   })
 
   it('guards .gridFilterCount against opacity dimming that breaks WCAG AA contrast', () => {

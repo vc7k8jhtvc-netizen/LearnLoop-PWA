@@ -144,7 +144,7 @@ describe('PracticeView decomposed state hooks', () => {
     expect(singlePrompt).toContain('简答题题干')
     expect(singlePrompt).toContain('我的思路')
 
-    const grading = await hook.result.current.buildGradingPrompt('deepseek')
+    const grading = await hook.result.current.buildGradingPrompt()
     expect(grading.expectedQuestionIds).toEqual([question.id])
     expect(grading.prompt).toContain('run-prompt')
     expect(grading.prompt).toContain('answerDigest')
@@ -216,7 +216,7 @@ describe('PracticeView decomposed state hooks', () => {
       dom,
     )
     const flushedSingle = await settledHook.result.current.buildSingleAiPrompt('mistake')
-    const flushedGrading = await settledHook.result.current.buildGradingPrompt('deepseek')
+    const flushedGrading = await settledHook.result.current.buildGradingPrompt()
     expect(flushNoteSpy).toHaveBeenCalledTimes(2)
     expect(flushedSingle).toContain('刚刚补录的错因')
     expect(flushedGrading.prompt).toContain('刚刚补录的错因')

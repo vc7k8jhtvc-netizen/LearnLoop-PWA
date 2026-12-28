@@ -134,7 +134,7 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, headingOffset 
 }
 
 /**
- * Safely renders the Markdown subset returned by AI providers as Preact nodes.
+ * Safely renders the Markdown subset returned by AI replies as Preact nodes.
  * Raw HTML is never interpreted and links are restricted to http(s)/mailto.
  */
 export const MarkdownContent = memo(function MarkdownContent({

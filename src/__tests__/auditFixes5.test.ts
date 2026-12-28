@@ -197,16 +197,24 @@ describe('audit batch 5 regressions', () => {
     expect(prompt).toContain('甲'.repeat(15000))
   })
 
-  it('drops keys when an unknown AI provider is loaded', () => {
-    const config = sanitizeAiConfig({
-      provider: 'unknown-vendor',
-      baseUrl: 'https://api.example.com/v1',
-      model: 'model-x',
-      apiKey: 'secret-key',
-    })
-    expect(config.provider).toBe('deepseek')
-    expect(config.apiKey).toBe('')
-    expect(isAiConfigReady(config)).toBe(false)
+  it('drops keys when a removed AI provider is loaded', () => {
+    for (const provider of ['unknown-vendor', 'opencode', 'openai']) {
+      const config = sanitizeAiConfig({
+        provider,
+        baseUrl: 'https://api.example.com/v1',
+        model: 'model-x',
+        apiKey: 'secret-key',
+      })
+      expect(config).toEqual({
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-flash',
+        apiKey: '',
+        reasoningEffort: 'max',
+        temperature: 0.3,
+        showCitations: false,
+      })
+      expect(isAiConfigReady(config)).toBe(false)
+    }
   })
 
   it('never masks calendar dates or year ranges and includes canonical answers in scoring', () => {
