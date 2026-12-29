@@ -35,7 +35,7 @@
 
 ### 2026-12-29 08:56（UTC+8） · Dependabot 检查时间固定为北京时间每月 1 日 10:00
 
-- `.github/dependabot.yml` 三个生态的 `schedule` 增加 `time: "10:00"` 与 `timezone: Asia/Shanghai`，替代默认 UTC 随机时刻，改为每月 1 日北京时间 10:00 检查依赖更新。
+- `.github/dependabot.yml` 三个生态的 `schedule` 增加 `time: "10:00"` 与 `timezone: Asia/Shanghai`，替代默认 UTC 随机时刻，改为每月 1 日北京时间 10:00 检查依赖更新；并按 Prettier 规范使用单引号，修复部署流水线 `format:check` 失败。
 
 ### 2026-12-28 19:15（UTC+8） · 设置页文案与信息层级精简
 
