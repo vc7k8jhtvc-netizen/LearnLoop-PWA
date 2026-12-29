@@ -935,7 +935,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     const v2DataStamp = v2ManifestFullSha.slice(0, 12)
 
     const v1SwRaw = await fs.readFile(path.join(v1Dir, 'sw.js'), 'utf-8')
-    const buildStampMatch = v1SwRaw.match(/learnloop-pwa-([a-f0-9]+)-[a-f0-9]+/)
+    const buildStampMatch = v1SwRaw.match(/const CACHE_NAME = `\$\{CACHE_PREFIX\}([a-f0-9]+)-[a-f0-9]+`/)
     expect(buildStampMatch?.[1]).toBeTruthy()
     const v1BuildStamp = buildStampMatch![1]
     const v2BuildStamp = crypto

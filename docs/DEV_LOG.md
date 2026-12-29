@@ -35,7 +35,7 @@
 
 ### 2026-12-29 19:35（UTC+8） · 工程性审查整改（三批：正确性、结构与测试门禁）
 
-- 正确性与门禁：修复单符号 Huffman gzip 拒解、Markdown 转义/代码段与表格列解析漂移（表格拆分收敛到 `markdown.ts`），补考点列表 key 与按 `examConfig.fullScore` 判定整卷；移除不可达进度 hook 与 v1 pending-clear 写入路径，抽 `historyMaintenance`/缓存命名/主题色单源；云同步 `lastSyncedAt` 失败隔离并透传链式 trigger；miniDom 不支持的属性操作符抛错，WebKit 补跑 409 冲突用例；性能预算外置 `perf-budget.json`，auto-version 无变更跳过部署、deploy 统一 `npm run build` 入口。
+- 正确性与门禁：修复单符号 Huffman gzip 拒解、Markdown 转义/代码段与表格列解析漂移（表格拆分收敛到 `markdown.ts`），补考点列表 key 与按 `examConfig.fullScore` 判定整卷；移除不可达进度 hook 与 v1 pending-clear 写入路径，抽 `historyMaintenance`/缓存命名/主题色单源；云同步 `lastSyncedAt` 失败隔离并透传链式 trigger；miniDom 不支持的属性操作符抛错，WebKit 补跑 409 冲突用例；性能预算外置 `perf-budget.json`，auto-version 无变更跳过部署、deploy 统一 `npm run build` 入口；同步修正 SW 升级 E2E 对模板化 `CACHE_NAME` 的构建戳解析。
 - 结构与测试：练习 Context 拆为运行/笔记/作答草稿三上下文；SW 可见科目、网络策略与缓存前缀改由构建期单源注入并把缓存辅助拆到 `public/sw-cache.js`；同步目标校验统一到 `storageSettings`；口令轮换在远端换钥后始终落盘新口令；拆出 `types/`、`vite-plugins/swStamp.ts`、`vitest.config.ts`、`promptPresets.ts`、`swOfflineProbe.ts`、`pendingClearRegistry.ts`、`syncRunPlan.ts`、`storageProgressMerge.ts`、`adaptiveCore/adaptiveCopy`、`aiGradeRepair.ts`、`validateActive.ts`、`latexTables.ts`、`markdownLinks/markdownTable.ts`；合并笔记/作答防抖为 `useDebouncedDraft`，动画/搜索标签改用 `useDebouncedValue`，收敛非规范 CSS 断点并加守卫；批次测试改为领域 case 模块并入聚合测试入口，源码守卫移入 `scripts/check-source-guards.mjs`，Python 共享工具抽到 `scripts/lib/pdf_extract.py` 并以事务写入替代逐文件写入。
 
 ### 2026-12-29 17:10（UTC+8） · Dependabot 检查时间固定、部署 CI 竞态与 apt 依赖安装加固
