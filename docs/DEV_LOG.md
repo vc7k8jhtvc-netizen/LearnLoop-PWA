@@ -33,11 +33,12 @@
 
 ## 迭代记录
 
-### 2026-12-29 09:26（UTC+8） · Dependabot 检查时间固定、部署 CI 竞态与标准引用修复
+### 2026-12-29 17:10（UTC+8） · Dependabot 检查时间固定、部署 CI 竞态与 apt 依赖安装加固
 
 - `.github/dependabot.yml` 三个生态的 `schedule` 增加 `time: "10:00"` 与 `timezone: Asia/Shanghai`，替代默认 UTC 随机时刻，改为每月 1 日北京时间 10:00 检查依赖更新；并按 Prettier 规范使用单引号，修复部署流水线 `format:check` 失败。
 - 修复 WebKit 部署 CI 偶发失败：题图/解析配图懒加载按钮补 `24px` 最小触控尺寸，避免未加载时 2px 按钮触发 axe `target-size` 违规；AI 偏好草稿断言改为 `expect.poll` 等待渲染后 effect 落盘，并补最小触控尺寸样式守卫单测。
 - 联网核验 29 个讲义专属孤立考点后，统一讲义对现行 `GB/T 33000-2025` 的引用，并为保留的历史例题标注旧标准已废止，避免把旧一级要素答案当作现行口径。
+- 加固 `deploy.yml` Playwright apt 依赖安装：镜像慢导致 `install-deps` 两次 `timeout` 退出 124 时，兜底改用 `archive.ubuntu.com` 单镜像（不再回落慢的 azure 镜像）并把重试预算从 300s 放宽到 420s。
 
 ### 2026-12-28 19:15（UTC+8） · 设置页文案与信息层级精简
 

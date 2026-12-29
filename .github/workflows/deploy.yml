@@ -198,17 +198,17 @@ jobs:
           npx playwright install ${{ matrix.browser }}
           printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts >/dev/null
           if ! sudo env "PATH=$PATH" timeout --kill-after=15 240 npx playwright install-deps ${{ matrix.browser }}; then
-            echo "::warning::Playwright apt dependency install stalled or failed; switching to fallback Ubuntu mirrors and retrying."
+            echo "::warning::Playwright apt dependency install stalled or failed; switching to archive.ubuntu.com and retrying."
             sudo dpkg --configure -a || true
             if [ -f /etc/apt/apt-mirrors.txt ]; then
-              printf 'https://archive.ubuntu.com/ubuntu/\nhttps://azure.archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
+              printf 'https://archive.ubuntu.com/ubuntu/\n' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
             fi
             for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
               if [ -f "$f" ]; then
-                sudo sed -i -E 's#https?://[^/]*ec2\.archive\.ubuntu\.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' "$f"
+                sudo sed -i -E 's#https?://[^/]*archive\.ubuntu\.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' "$f"
               fi
             done
-            sudo env "PATH=$PATH" timeout --kill-after=15 300 npx playwright install-deps ${{ matrix.browser }}
+            sudo env "PATH=$PATH" timeout --kill-after=15 420 npx playwright install-deps ${{ matrix.browser }}
           fi
 
       - name: Run E2E and accessibility tests (${{ matrix.browser }})
