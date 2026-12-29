@@ -123,6 +123,9 @@ describe('other safety real question pack', () => {
     expect(examples.every((block) => block.text.includes('【答案】'))).toBe(true)
     expect(examples.filter((block) => block.linkedQuestionId !== undefined)).toHaveLength(9)
     expect(lectureRaw).not.toMatch(/中中级级|注注册册|安安全全|颜颜色色|有有限限空空间间/)
+    expect(lectureRaw).not.toContain('GB/T 33000）')
+    expect(lectureRaw).not.toContain('规范GB/T 33000《')
+    expect(lectureRaw).toContain('GB/T 33000-2025')
 
     const colorTable = tables.find((block) => block.page === 21)?.table
     expect(colorTable?.rows.some((row) => row.cells.some((cell) => cell.text === '黄色'))).toBe(true)

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-28",
+  "updatedAt": "2026-12-29",
   "subjects": [
     {
       "code": "fire_technical",
@@ -97,7 +97,7 @@
         "2020"
       ],
       "lectureFile": "data/other_safety_lectures.json",
-      "lectureSha": "4cfbaed99797"
+      "lectureSha": "b66960963bd2"
     }
   ]
 }
