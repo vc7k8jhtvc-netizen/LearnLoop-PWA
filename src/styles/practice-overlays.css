@@ -252,7 +252,7 @@
   gap: 8px;
 }
 
-@media (min-width: 560px) {
+@media (min-width: 768px) {
   .summaryStats {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

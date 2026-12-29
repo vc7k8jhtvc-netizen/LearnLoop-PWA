@@ -1,4 +1,5 @@
 import type { LectureBlock, LectureEntry, LectureTableData } from '../../types'
+import { splitMarkdownTableRow } from '../markdown'
 import { buildSnippetAround, tokenizeSearchQuery } from './common'
 
 export type LectureSearchScope = 'all' | 'tables' | 'content' | 'examples'
@@ -69,10 +70,7 @@ function formatTableBlockForSnippet(text: string): string {
     // Drop Markdown table separator lines such as `| --- | :---: |`
     if (/^\|?[\s:\-|]+\|?$/.test(trimmed) && trimmed.includes('-')) continue
     if (trimmed.includes('|')) {
-      const cells = trimmed
-        .split('|')
-        .map((c) => c.trim())
-        .filter((c) => c && c !== '—' && c !== '-')
+      const cells = splitMarkdownTableRow(trimmed).filter((c) => c && c !== '—' && c !== '-')
       if (cells.length > 0) {
         cleanedLines.push(cells.join(' · '))
       }

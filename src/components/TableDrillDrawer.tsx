@@ -1,8 +1,9 @@
 import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { useExitTransition } from '../hooks/useExitTransition'
+import { useLecturePack } from '../hooks/useLecturePack'
 import { useFocusTrap } from '../hooks/useFocusTrap'
-import { loadSubjectLecturePack } from '../lib/lecturePackLoader'
 import { clearPackCache } from '../lib/packLoader'
 import {
   collectTableCategories,
@@ -10,7 +11,7 @@ import {
   filterMaskableTables,
   pickRandomTableId,
 } from '../lib/tableDrill'
-import type { ManifestSubject, SubjectLecturePack, SubjectPack } from '../types'
+import type { ManifestSubject, SubjectPack } from '../types'
 import { ExplanationText } from './ExplanationText'
 import {
   BookOpenIcon,
@@ -86,14 +87,15 @@ export function TableDrillDrawer({
   const drillCopy = getTableDrillCopy(subject.code)
   const sheetRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const [lecturePack, setLecturePack] = useState<SubjectLecturePack | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [reloadNonce, setReloadNonce] = useState(0)
+  const { lecturePack, loading, error } = useLecturePack(subject, reloadNonce, {
+    missingFileMessage: '当前科目暂无配套离线讲义包',
+    errorFallbackMessage: '离线讲义包加载失败',
+  })
 
   const [category, setCategory] = useState(matchedInit?.category ?? '全部')
   const [query, setQuery] = useState(matchedInit?.query ?? '')
-  const [debouncedQuery, setDebouncedQuery] = useState(matchedInit?.query ?? '')
+  const debouncedQuery = useDebouncedValue(query, 130)
   const [starredOnly, setStarredOnly] = useState(matchedInit?.starredOnly ?? false)
   const [viewMode, setViewMode] = useState<'drill' | 'list'>(matchedInit?.viewMode ?? 'drill')
   const [activeId, setActiveId] = useState<string | null>(matchedInit?.activeId ?? null)
@@ -122,36 +124,6 @@ export function TableDrillDrawer({
     triggerEl: triggerEl ?? null,
   })
 
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError(null)
-    const file = subject.lectureFile
-    if (!file) {
-      setError('当前科目暂无配套离线讲义包')
-      setLoading(false)
-      return
-    }
-    loadSubjectLecturePack(file, {
-      sha: subject.lectureSha,
-      subjectCode: subject.code,
-      shortName: subject.shortName,
-    })
-      .then((loaded) => {
-        if (cancelled) return
-        setLecturePack(loaded)
-        setLoading(false)
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setError(err instanceof Error ? err.message : '离线讲义包加载失败')
-        setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [subject, reloadNonce])
-
   const starredSet = useMemo(() => new Set(starredTableIds), [starredTableIds])
 
   const allEntries = useMemo(() => {
@@ -165,15 +137,6 @@ export function TableDrillDrawer({
   )
 
   const categories = useMemo(() => collectTableCategories(allEntries), [allEntries])
-
-  useEffect(() => {
-    if (!query.trim()) {
-      setDebouncedQuery('')
-      return
-    }
-    const timer = window.setTimeout(() => setDebouncedQuery(query), 130)
-    return () => window.clearTimeout(timer)
-  }, [query])
 
   const filteredEntries = useMemo(
     () => filterMaskableTables(allEntries, { category, starredOnly, starredSet, query: debouncedQuery }),
@@ -292,7 +255,6 @@ export function TableDrillDrawer({
                   aria-label="清空规范表搜索"
                   onClick={() => {
                     setQuery('')
-                    setDebouncedQuery('')
                   }}
                 >
                   <XIcon size={12} />
@@ -377,7 +339,6 @@ export function TableDrillDrawer({
                   onClick={() => {
                     setStarredOnly(false)
                     setQuery('')
-                    setDebouncedQuery('')
                     setCategory('全部')
                   }}
                 >

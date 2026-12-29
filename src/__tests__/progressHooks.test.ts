@@ -1,13 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useHomeRunActions } from '../hooks/progress/useHomeRunActions'
-import { useProgressActions } from '../hooks/useProgressActions'
+import { usePracticeRunActions } from '../hooks/progress/usePracticeRunActions'
+import type { UseProgressActionsOptions } from '../hooks/progress/shared'
+import { useStarActions } from '../hooks/progress/useStarActions'
+import { useSubjectiveReviewActions } from '../hooks/progress/useSubjectiveReviewActions'
 import { computeAnswerDigest } from '../lib/aiGradeBinding'
 import { parseAiGradePayload } from '../lib/aiGradeImport'
-import { createEmptyProgress, mergeProgress, stableJson } from '../lib/merge'
+import {
+  applyArchiveSettledRuns,
+  applyHistoryArchiveRestore,
+  applyImportedProgress,
+  pruneSettledRun,
+  retestWrongFromRun,
+} from '../lib/historyMaintenance'
+import { abandonActiveRun, clearProgressRecords, createEmptyProgress, mergeProgress, stableJson } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { ActiveRun, LocalSettings, SubjectPack, SyncableProgress } from '../types'
 import { type MiniDomHandle, installMiniDom, renderHook } from './helpers/miniDom'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
+
+/** Mirrors the production composition of practice-run, star, and subjective-review hooks. */
+function useComposedProgressActions(options: UseProgressActionsOptions) {
+  const runActions = usePracticeRunActions(options)
+  const starActions = useStarActions({ commitProgress: options.commitProgress, notify: options.notify })
+  const subjectiveReviewActions = useSubjectiveReviewActions({
+    packsRef: options.packsRef,
+    commitProgress: options.commitProgress,
+    notify: options.notify,
+  })
+  return { ...runActions, ...starActions, ...subjectiveReviewActions }
+}
 
 describe('Progress action hooks with MiniDOM', () => {
   let dom: MiniDomHandle
@@ -36,7 +58,7 @@ describe('Progress action hooks with MiniDOM', () => {
     })
 
     const { result, unmount } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,
@@ -173,16 +195,19 @@ describe('Progress action hooks with MiniDOM', () => {
       true,
     )
     result.current.handleApplyAiGrades(runId, parsedAi.items, true, { appendCommentToNote: true })
-    result.current.handleRetestWrongFromRun(progressRef.current.settledRuns[runId])
+    retestWrongFromRun(progressRef.current.settledRuns[runId], packsRef.current, {
+      notify,
+      startRun: (opts) => result.current.handleStartRun(opts),
+    })
     expect(onNavigateToPractice).toHaveBeenCalledTimes(3)
     const retestRunId = onNavigateToPractice.mock.calls[2][0] as string
-    result.current.handleAbandonRun(retestRunId)
+    progressRef.current = abandonActiveRun(progressRef.current, retestRunId)
     expect(progressRef.current.activeRuns[retestRunId]).toBeUndefined()
 
     // Import backup, restore archive, archive settled runs, clear records, delete
     const importedSnap = createEmptyProgress()
     importedSnap.questionNotes['99'] = { canonicalId: 99, text: '导入笔记', updatedAt: 123 }
-    const restoreReport = result.current.handleImportProgress(importedSnap)
+    const restoreReport = applyImportedProgress(commitProgress, importedSnap)
     expect(restoreReport.importedNoteCount).toBe(1)
 
     const archiveSnap = createEmptyProgress()
@@ -192,18 +217,22 @@ describe('Progress action hooks with MiniDOM', () => {
       settledAt: 500,
       updatedAt: 500,
     }
-    expect(result.current.handleRestoreHistoryArchive(archiveSnap)).toBe(1)
+    expect(applyHistoryArchiveRestore(commitProgress, archiveSnap, { silent: true })).toBe(1)
     expect(
-      result.current.handleArchiveSettledRuns({ [runId]: stableJson(progressRef.current.settledRuns[runId]) }, 9999),
+      applyArchiveSettledRuns(commitProgress, { [runId]: stableJson(progressRef.current.settledRuns[runId]) }, 9999),
     ).toBe(1)
 
-    result.current.handleDeleteSettledRun('arch_1')
+    pruneSettledRun(commitProgress, 'arch_1')
     expect(progressRef.current.settledRuns['arch_1']).toBeUndefined()
 
     result.current.handleToggleStar(2)
     result.current.handleToggleStarTable('fire_technical:t9')
-    const cleared = result.current.handleClearLearningRecords({ includeNotes: true, includeStarred: true }, 99_999)
-    expect(cleared.changed).toBe(true)
+    let cleared: ReturnType<typeof clearProgressRecords> | null = null
+    commitProgress((prev) => {
+      cleared = clearProgressRecords(prev, { includeNotes: true, includeStarred: true }, 99_999)
+      return cleared.changed ? cleared.progress : prev
+    })
+    expect(cleared!.changed).toBe(true)
     expect(progressRef.current.starredTables?.['fire_technical:t9']?.starred).toBe(false)
 
     unmount()
@@ -248,7 +277,7 @@ describe('Progress action hooks with MiniDOM', () => {
     })
 
     const { result, unmount } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,
@@ -303,7 +332,7 @@ describe('Progress action hooks with MiniDOM', () => {
     })
 
     const { result, unmount } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,
@@ -363,7 +392,7 @@ describe('Progress action hooks with MiniDOM', () => {
       progressRef.current = updater(progressRef.current)
     })
     const { result } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,
@@ -469,7 +498,7 @@ describe('Progress action hooks with MiniDOM', () => {
       progressRef.current = updater(progressRef.current)
     })
     const { result, unmount } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,
@@ -565,7 +594,7 @@ describe('Progress action hooks with MiniDOM', () => {
       progressRef.current = updater(progressRef.current)
     })
     const { result, unmount } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,
@@ -669,7 +698,7 @@ describe('Progress action hooks with MiniDOM', () => {
       progressRef.current = updater(progressRef.current)
     })
     const { result, unmount } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,
@@ -866,7 +895,7 @@ describe('Progress action hooks with MiniDOM', () => {
       progressRef.current = updater(progressRef.current)
     })
     const { result, unmount } = renderHook(
-      (props) => useProgressActions(props),
+      (props) => useComposedProgressActions(props),
       {
         currentSubjectCode: 'fire_technical',
         packsRef,

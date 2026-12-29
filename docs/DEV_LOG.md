@@ -12,7 +12,7 @@
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
 | 题库与讲义 | 注册类真题 1,751 题（0 隔离、135 张 WebP 配图）+ 2026 精讲讲义 348 讲（消防 269 讲 / 890 表 / 755 例题；注安其他安全 79 讲 / 21 表 / 91 例题）：消防实务 600 题（`acb3438d2fa9` / 讲义 `6e5960e7c48e`）、消防综合 600 题（`6a5a29941dba` / 讲义 `c4aa8b051312`）、消防案例 247 题（`07d342a5193e` / 讲义 `7e276400451b`）、注安其他安全 304 题（`eacb75633a27` / 讲义 `b66960963bd2`，100 讲义考点；2022 年 10/11 月分卷） |
-| 自动化测试 | Vitest 68 文件 / 776 用例（覆盖率统计 `src/**/*.{ts,tsx}`，全局门禁 73/64/64/76）；Playwright + axe-core 54 条 E2E（Chromium 全量 54 + WebKit 关键路径 20，共 74 项） |
+| 自动化测试 | Vitest 63 文件 / 778 用例（覆盖率统计 `src/**/*.{ts,tsx}`，全局门禁 73/64/64/76）；Playwright + axe-core 54 条 E2E（Chromium 全量 54 + WebKit 关键路径，含 409 冲突恢复） |
 
 ---
 
@@ -24,14 +24,19 @@
 4. **本地持久化与崩溃恢复**：IndexedDB 与同代次 `localStorage` 退出镜像合并读取，设置/凭证经串行写队列与单事务落盘；`ErrorBoundary` 必须先成功导出快照并二次确认才允许清空恢复。
 5. **样式体系与响应式断点**：Liquid Glass 浮层 + 高遮罩实体阅读卡，三态主题达 WCAG 2.2 AA；零 `@layer` 兼容 Safari 15.4+，主断点 `960px`（`<768px` 底栏、`44px` 触控热区），视图 CSS 按需懒加载，确认框统一 `ActionDialog`。
 6. **确定性 CRDT 合并**：`merge.ts` 对草稿、主观评分、复盘批注与 `settledRuns` 墓碑执行可交换、可结合、幂等的 LWW 合并；普通备份导入保留原始时间戳参与 CRDT，恢复标记仅在对抗墓碑/清除时产生，合并入口双向保护墓碑冲突。
-7. **三桶版本化 SW 与自愈**：构建期注入 64 位 SHA-256 摘要表，SW 执行 fail-closed 与 MIME 校验；跨版本数据戳失配返回 `409` 后客户端去 stamp 重取一次并校对 manifest SHA，不符时提示刷新页面；升级与旧媒体清理遵循网络门控并在在线时回退网络。
+7. **三桶版本化 SW 与自愈**：构建期注入 64 位 SHA-256 摘要表、可见科目与批量预缓存策略，SW 执行 fail-closed 与 MIME 校验；跨版本数据戳失配返回 `409` 后客户端去 stamp 重取一次并校对 manifest SHA，不符时提示刷新页面；升级与旧媒体清理遵循网络门控并在在线时回退网络。
 8. **判分、计时与自适应**：本地覆盖单选/多选/案例不定项（少选 0.5 封顶 1.5）/主观三态自评；计时器基于单调时钟切后台自动暂停；切换练习模式或修改主观题作答会清空旧自评状态，自适应按知识点 1/3/7/14/30 天跨天变式验证并同轮按最不利结果聚合（隔离题与待评题不计入）。
 9. **纯 Hash 路由与首页顺序**：使用纯 Hash 路由保护 `./data/*` 相对路径与子路径部署；首页学习方式固定为「跟随讲义 / 历年真题 / 错题笔记 / 全库检索」（默认跟随讲义）。
-10. **自动发布与 CI 门禁**：`bump-version.mjs` 按 Conventional Commits 自动同步版本与本日志基线，升版前执行 lint/单测/构建校验；`deploy.yml` 以 `npm ci --ignore-scripts` 安装并执行安全审计、静态/题库/版本校验、限并发覆盖率（统计全部 `src/**/*.{ts,tsx}`）、构建预算及零重试 Chromium 全量 + WebKit 关键路径 + axe E2E 后部署 Pages。Chromium 覆盖全部用例，WebKit 聚焦真触摸/DPR3 的 440×956 移动基线、SW/离线、主题无障碍、AI 与同步安全，Actions 固定 40 位 SHA。
+10. **自动发布与 CI 门禁**：`bump-version.mjs` 按 Conventional Commits 自动同步版本与本日志基线，升版前执行 lint/单测（构建由 deploy 统一以 `npm run build` 执行，无版本变更不触发部署）；`deploy.yml` 以 `npm ci --ignore-scripts` 安装并执行安全审计、静态/题库/版本校验、限并发覆盖率（统计全部 `src/**/*.{ts,tsx}`）、构建预算及零重试 Chromium 全量 + WebKit 关键路径 + axe E2E 后部署 Pages。Chromium 覆盖全部用例，WebKit 聚焦真触摸/DPR3 的 440×956 移动基线、SW/离线、主题无障碍、AI 与同步安全，Actions 固定 40 位 SHA。
 
 ---
 
 ## 迭代记录
+
+### 2026-12-29 19:35（UTC+8） · 工程性审查整改（三批：正确性、结构与测试门禁）
+
+- 正确性与门禁：修复单符号 Huffman gzip 拒解、Markdown 转义/代码段与表格列解析漂移（表格拆分收敛到 `markdown.ts`），补考点列表 key 与按 `examConfig.fullScore` 判定整卷；移除不可达进度 hook 与 v1 pending-clear 写入路径，抽 `historyMaintenance`/缓存命名/主题色单源；云同步 `lastSyncedAt` 失败隔离并透传链式 trigger；miniDom 不支持的属性操作符抛错，WebKit 补跑 409 冲突用例；性能预算外置 `perf-budget.json`，auto-version 无变更跳过部署、deploy 统一 `npm run build` 入口。
+- 结构与测试：练习 Context 拆为运行/笔记/作答草稿三上下文；SW 可见科目、网络策略与缓存前缀改由构建期单源注入并把缓存辅助拆到 `public/sw-cache.js`；同步目标校验统一到 `storageSettings`；口令轮换在远端换钥后始终落盘新口令；拆出 `types/`、`vite-plugins/swStamp.ts`、`vitest.config.ts`、`promptPresets.ts`、`swOfflineProbe.ts`、`pendingClearRegistry.ts`、`syncRunPlan.ts`、`storageProgressMerge.ts`、`adaptiveCore/adaptiveCopy`、`aiGradeRepair.ts`、`validateActive.ts`、`latexTables.ts`、`markdownLinks/markdownTable.ts`；合并笔记/作答防抖为 `useDebouncedDraft`，动画/搜索标签改用 `useDebouncedValue`，收敛非规范 CSS 断点并加守卫；批次测试改为领域 case 模块并入聚合测试入口，源码守卫移入 `scripts/check-source-guards.mjs`，Python 共享工具抽到 `scripts/lib/pdf_extract.py` 并以事务写入替代逐文件写入。
 
 ### 2026-12-29 17:10（UTC+8） · Dependabot 检查时间固定、部署 CI 竞态与 apt 依赖安装加固
 
@@ -79,8 +84,3 @@
 ### 2026-12-22 · 更新第23号令法规复核提示
 
 - 两科题库补充第23号令生效日期、条文变化与旧题答案适用范围提示，并同步更新 manifest 摘要。
-
-### 2026-12-21 15:30（UTC+8） · 文档彻底瘦身
-
-- 删除 `docs/DEV_LOG_ARCHIVE.md`（历史记录保留在 `git log`），精简 `README.md`、`DEV_LOG.md` 与 `SECURITY.md` 的冗余表述和实现细节。
-- 更新 `AGENTS.md`，将日志归档机制改为超 10 条或 100 行直接裁剪最旧条目，防止再次膨胀。

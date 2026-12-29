@@ -37,15 +37,15 @@ function buildTrendDiagnostics(
     if (/(多选|客观案例|主观案例|不定项|未做|错题)/.test(run.title)) return false
     const pack = packs[run.subjectCode]
     const examConfig = pack?.examConfig
+    const fullScore = examConfig?.fullScore ?? 120
     const isCasePack = examConfig?.mockPolicy === 'case_3_3' || (pack?.caseMaterials?.length ?? 0) > 0
     const isOtherSafety = examConfig?.mockPolicy === 'other_safety_100'
     if (run.scopeKind === 'mock') {
-      const fullScore = examConfig?.fullScore ?? 120
       if (Math.abs(run.maxScore - fullScore) > 1e-6) return false
       const minQuestionCount = isOtherSafety ? 30 : isCasePack ? 35 : 100
       return run.questionIds.length >= minQuestionCount
     }
-    if (run.maxScore !== 120) return false
+    if (Math.abs(run.maxScore - fullScore) > 1e-6) return false
     return run.questionIds.length >= (isCasePack ? 35 : 100)
   }
   const complete = scopedRuns.filter((run) => !run.items.some((item) => item.gradingStatus === 'pending'))

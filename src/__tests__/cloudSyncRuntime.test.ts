@@ -265,7 +265,7 @@ describe('CloudSyncRuntime', () => {
     runtime.dispose()
   })
 
-  it('re-reads the latest token before writing rotated credentials and aborts when the target changes', async () => {
+  it('re-reads the latest token before writing rotated credentials and still saves the passphrase after a target change', async () => {
     let progress = createEmptyProgress()
     let credentials: SyncCredentials = {
       githubToken: 'github_pat_old',
@@ -346,7 +346,8 @@ describe('CloudSyncRuntime', () => {
       syncPassphrase: 'RotatedPass#2026',
     })
 
-    // Scenario 2: another tab changes the sync target before rotation finishes writing back.
+    // Scenario 2: another tab changes the sync target before rotation finishes.
+    // The remote file is already re-encrypted with the new passphrase, so it must still be saved locally.
     const persistTarget = vi.fn(async (next: SyncCredentials) => {
       credentials = next
       return true
@@ -357,10 +358,13 @@ describe('CloudSyncRuntime', () => {
     settings = { ...settings, githubRepo: 'Other-Repo' }
     getGates.shift()?.()
     const targetResult = await targetRotate
-    expect(targetResult.credentialsSaved).toBe(false)
-    expect(persistTarget).not.toHaveBeenCalled()
-    expect(credentials.syncPassphrase).toBe('RotatedPass#2026')
-    expect(notify).toHaveBeenCalledWith(expect.stringContaining('同步目标'), 'error')
+    expect(targetResult.credentialsSaved).toBe(true)
+    expect(persistTarget).toHaveBeenCalledWith({
+      githubToken: 'github_pat_new',
+      syncPassphrase: 'NextRotated#2026',
+    })
+    expect(credentials.syncPassphrase).toBe('NextRotated#2026')
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('同步目标'), 'info')
     runtime.dispose()
   })
 })

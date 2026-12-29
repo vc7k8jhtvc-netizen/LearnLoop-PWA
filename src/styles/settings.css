@@ -75,7 +75,7 @@
   outline-offset: 2px;
 }
 
-@media (min-width: 680px) {
+@media (min-width: 768px) {
   .settingsNav {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -107,7 +107,7 @@
   }
 }
 
-@media (min-width: 1120px) {
+@media (min-width: 1200px) {
   .settingsLayout {
     grid-template-columns: 164px minmax(0, 1fr);
     gap: 20px;
@@ -534,7 +534,7 @@
   margin-top: 14px;
 }
 
-@media (min-width: 680px) {
+@media (min-width: 768px) {
   .dataStatsRow {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

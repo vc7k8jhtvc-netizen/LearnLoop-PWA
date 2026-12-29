@@ -1,3 +1,5 @@
+import { APP_CACHE_PREFIX } from './cacheNames'
+
 export interface DevServiceWorkerRegistrationLike {
   unregister: () => Promise<boolean> | boolean
 }
@@ -33,7 +35,6 @@ export interface CleanupDevServiceWorkerOptions {
 
 const DEV_SW_RELOAD_KEY = 'learnloop:dev-sw-cleanup-reload'
 const DEV_SW_RELOAD_NAME_TOKEN = 'learnloop-dev-sw-cleanup-reload'
-const APP_CACHE_PREFIX = 'learnloop-pwa-'
 
 // Fallback markers for privacy modes where sessionStorage throws. Module memory
 // catches repeated same-document boot attempts and window.name survives a reload.

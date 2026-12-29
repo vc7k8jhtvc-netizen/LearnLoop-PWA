@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import type { SubjectiveGradeUpdate } from '../../hooks/useProgressActions'
+import type { SubjectiveGradeUpdate } from '../../hooks/progress/shared'
 import {
   formatCorrectAnswer,
   isSubjectiveQuestion,

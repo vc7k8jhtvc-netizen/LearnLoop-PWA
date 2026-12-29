@@ -3,12 +3,11 @@
  * and offline question media) should run automatically on the current connection.
  */
 export function shouldAutoPrecacheBulkAssets(): boolean {
-  const nav =
-    typeof navigator !== 'undefined'
-      ? (navigator as Navigator & {
-          connection?: { saveData?: boolean; type?: string; effectiveType?: string }
-        })
-      : undefined
+  const nav = (
+    globalThis as {
+      navigator?: Navigator & { connection?: { saveData?: boolean; type?: string; effectiveType?: string } }
+    }
+  ).navigator
   const connection = nav?.connection
   const mobileUserAgent = typeof nav?.userAgent === 'string' && /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent)
 

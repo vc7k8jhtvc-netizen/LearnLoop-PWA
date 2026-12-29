@@ -308,3 +308,23 @@ describe('lecture table layout guards', () => {
     expect(css).toMatch(/\.explanationTable th,\s*\.explanationTable td\s*\{[^}]*overflow-wrap:\s*break-word/)
   })
 })
+
+describe('question bank explanation image alt text', () => {
+  it('provides alt text for every explanation image in the fire question banks', () => {
+    for (const file of ['fire_technical.json', 'fire_comprehensive.json']) {
+      const json = JSON.parse(fs.readFileSync(path.join(DATA_DIR, file), 'utf8')) as {
+        questions: Array<{
+          sourceLabel: string
+          explanationImagePaths?: string[]
+          explanationImageAltTexts?: string[]
+        }>
+      }
+      for (const q of json.questions) {
+        const paths = q.explanationImagePaths ?? []
+        if (paths.length === 0) continue
+        expect(q.explanationImageAltTexts?.length, q.sourceLabel).toBe(paths.length)
+        expect(q.explanationImageAltTexts?.every((alt) => alt.trim().length > 0)).toBe(true)
+      }
+    }
+  })
+})

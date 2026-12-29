@@ -41,10 +41,6 @@ export function roundToHalf(value: number): number {
   return Math.round(value * 2) / 2 || 0
 }
 
-export function isChoiceQuestionType(type: QuestionType): boolean {
-  return type === 'single_choice' || type === 'multiple_choice' || type === 'indefinite_choice'
-}
-
 export function isMultiSelectQuestionType(type: QuestionType): boolean {
   return type === 'multiple_choice' || type === 'indefinite_choice'
 }

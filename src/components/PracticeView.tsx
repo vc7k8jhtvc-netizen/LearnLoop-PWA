@@ -18,9 +18,15 @@ import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
 import type { SettingsSectionId } from '../hooks/useHashRoute'
 import { usePracticeSessionActions } from '../hooks/progress/usePracticeSessionActions'
 import type { ProgressSaveState } from '../hooks/useProgressPersistence'
-import type { StartRunOptions } from '../hooks/useProgressActions'
+import type { StartRunOptions } from '../hooks/progress/shared'
 import type { LectureOpenRequest } from './LectureDrawer'
-import { PracticeNoteProvider, PracticeProvider, type PracticeNoteContextValue } from './practice/PracticeContext'
+import {
+  PracticeDraftProvider,
+  PracticeNoteProvider,
+  PracticeProvider,
+  type PracticeDraftContextValue,
+  type PracticeNoteContextValue,
+} from './practice/PracticeContext'
 import { PracticeOverlays } from './practice/PracticeOverlays'
 import { PracticeWorkspace } from './practice/PracticeWorkspace'
 import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
@@ -765,8 +771,6 @@ export function PracticeView({
     displayedOptions,
     currentSelected,
     currentExcluded,
-    currentTextAnswer,
-    textAnswerDraft,
     currentFlagged,
     currentStarred,
     effectiveCorrectOptionIds,
@@ -776,7 +780,6 @@ export function PracticeView({
     effectiveUnansweredCount,
     pendingCount,
     flaggedCount,
-    noteCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,
     effectiveProgressAnswered,
@@ -796,7 +799,6 @@ export function PracticeView({
     isDesktop,
     sidePaneOpen,
     isSidePaneOverlay,
-    hasSidePaneIndicator,
     autoAdvanceOnCorrect,
     instantCheckSingleChoice,
     autoAdvancePending,
@@ -813,7 +815,6 @@ export function PracticeView({
     onToggleAutoAdvance,
     onToggleInstantCheckSingleChoice,
     cancelAutoAdvance,
-    flushTextAnswer,
     onUpdateRunTimer,
     onSyncNow,
     onFlushPracticeEdits: flushPracticeEdits,
@@ -822,7 +823,6 @@ export function PracticeView({
     onToggleOption: handleToggleOption,
     onToggleExclude,
     onUpdateSubjectiveGrade,
-    commitDebouncedTextInput,
     setSummaryOpen,
     setDrawerOpen,
     setSidePanePref,
@@ -851,6 +851,8 @@ export function PracticeView({
       noteDirty,
       saveState,
       prevSavedNote,
+      noteCount,
+      hasSidePaneIndicator,
       onNoteChange: handleNoteChange,
       onFlushNote: flushNote,
       onUpdateMistakeAnnotation,
@@ -861,9 +863,33 @@ export function PracticeView({
       noteDirty,
       saveState,
       prevSavedNote,
+      noteCount,
+      hasSidePaneIndicator,
       handleNoteChange,
       flushNote,
       onUpdateMistakeAnnotation,
+    ],
+  )
+
+  const practiceDraftContextValue: PracticeDraftContextValue = useMemo(
+    () => ({
+      textAnswer: isSettled ? currentTextAnswer : textAnswerDraft,
+      onChangeTextAnswer: (value) => {
+        if (!activeRun || !currentQuestion) return
+        cancelAutoAdvance()
+        commitDebouncedTextInput(value)
+      },
+      onBlurTextAnswer: flushTextAnswer,
+    }),
+    [
+      isSettled,
+      currentTextAnswer,
+      textAnswerDraft,
+      activeRun,
+      currentQuestion,
+      cancelAutoAdvance,
+      commitDebouncedTextInput,
+      flushTextAnswer,
     ],
   )
 
@@ -884,68 +910,70 @@ export function PracticeView({
 
   return (
     <PracticeProvider value={practiceContextValue}>
-      <PracticeNoteProvider value={practiceNoteContextValue}>
-        <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
-          <PracticeWorkspace
-            pack={pack}
-            stats={stats}
-            settledRun={settledRun}
-            currentScore={currentScore}
-            linkedKps={linkedKps}
-            autoAdvancePending={autoAdvancePending}
-            settledMixedCount={settledMixedCount}
-            hasAnsweredSubjective={hasAnsweredSubjective}
-            settledOverviewCollapsed={settledOverviewCollapsed}
-            onToggleSettledOverview={() => setSettledOverviewCollapsed((collapsed) => !collapsed)}
-            reportTitleRef={reportTitleRef}
-            readingPaneRef={readingPaneRef}
-            isDesktop={isDesktop}
-            onOpenAiAssistant={handleOpenAiAssistant}
-            onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
-            onOpenLecture={onOpenLecture}
-            onJumpToFirstPending={handleJumpToFirstPending}
-            onRetestWrongFromRun={onRetestWrongFromRun}
-            setCaseLightboxOpen={setCaseLightboxOpen}
-            setCaseDrawerOpen={setCaseDrawerOpen}
-            onQuestionFocusWithinChange={(inside) => {
-              questionFocusWithinRef.current = inside
-            }}
-          />
+      <PracticeDraftProvider value={practiceDraftContextValue}>
+        <PracticeNoteProvider value={practiceNoteContextValue}>
+          <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
+            <PracticeWorkspace
+              pack={pack}
+              stats={stats}
+              settledRun={settledRun}
+              currentScore={currentScore}
+              linkedKps={linkedKps}
+              autoAdvancePending={autoAdvancePending}
+              settledMixedCount={settledMixedCount}
+              hasAnsweredSubjective={hasAnsweredSubjective}
+              settledOverviewCollapsed={settledOverviewCollapsed}
+              onToggleSettledOverview={() => setSettledOverviewCollapsed((collapsed) => !collapsed)}
+              reportTitleRef={reportTitleRef}
+              readingPaneRef={readingPaneRef}
+              isDesktop={isDesktop}
+              onOpenAiAssistant={handleOpenAiAssistant}
+              onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
+              onOpenLecture={onOpenLecture}
+              onJumpToFirstPending={handleJumpToFirstPending}
+              onRetestWrongFromRun={onRetestWrongFromRun}
+              setCaseLightboxOpen={setCaseLightboxOpen}
+              setCaseDrawerOpen={setCaseDrawerOpen}
+              onQuestionFocusWithinChange={(inside) => {
+                questionFocusWithinRef.current = inside
+              }}
+            />
 
-          <PracticeOverlays
-            runId={run.id}
-            subjectName={pack.subject.name}
-            isSettled={isSettled}
-            questions={aiGradingQuestions}
-            allRunQuestions={questions}
-            answerTextByQid={answerTextByQid}
-            currentScoreByQid={currentScoreByQid}
-            currentQuestionId={currentQuestion.id}
-            currentQuestionSourceLabel={currentQuestion.sourceLabel}
-            currentIndex={currentIndex}
-            hasSubjectiveQuestions={hasSubjectiveQuestions}
-            aiImportState={aiImportState}
-            aiAssistantMounted={aiAssistantMounted}
-            aiAssistantState={aiAssistantState}
-            aiSessionKey={aiSessionKey}
-            aiInitialSession={aiSessionCacheRef.current.get(aiSessionKey)}
-            onAiSessionChange={handleAiSessionChange}
-            onAppendAiReplyToNote={handleAppendAiReplyToNote}
-            onCloseAiImport={() => setAiImportState({ open: false, triggerEl: null })}
-            onApplyAiGrades={(items, opts) => {
-              flushNote()
-              flushTextAnswer()
-              onApplyAiGrades(run.id, items, isSettled, opts)
-            }}
-            onBuildGradingPrompt={buildGradingPrompt}
-            buildSingleAiPrompt={buildSingleAiPrompt}
-            getSingleAiPromptImageSources={getSingleAiPromptImageSources}
-            onCloseAiAssistant={handleCloseAiAssistant}
-            onOpenSettingsFromModal={onOpenSettings ? handleOpenSettingsFromModal : undefined}
-            onNotify={onNotify}
-          />
-        </div>
-      </PracticeNoteProvider>
+            <PracticeOverlays
+              runId={run.id}
+              subjectName={pack.subject.name}
+              isSettled={isSettled}
+              questions={aiGradingQuestions}
+              allRunQuestions={questions}
+              answerTextByQid={answerTextByQid}
+              currentScoreByQid={currentScoreByQid}
+              currentQuestionId={currentQuestion.id}
+              currentQuestionSourceLabel={currentQuestion.sourceLabel}
+              currentIndex={currentIndex}
+              hasSubjectiveQuestions={hasSubjectiveQuestions}
+              aiImportState={aiImportState}
+              aiAssistantMounted={aiAssistantMounted}
+              aiAssistantState={aiAssistantState}
+              aiSessionKey={aiSessionKey}
+              aiInitialSession={aiSessionCacheRef.current.get(aiSessionKey)}
+              onAiSessionChange={handleAiSessionChange}
+              onAppendAiReplyToNote={handleAppendAiReplyToNote}
+              onCloseAiImport={() => setAiImportState({ open: false, triggerEl: null })}
+              onApplyAiGrades={(items, opts) => {
+                flushNote()
+                flushTextAnswer()
+                onApplyAiGrades(run.id, items, isSettled, opts)
+              }}
+              onBuildGradingPrompt={buildGradingPrompt}
+              buildSingleAiPrompt={buildSingleAiPrompt}
+              getSingleAiPromptImageSources={getSingleAiPromptImageSources}
+              onCloseAiAssistant={handleCloseAiAssistant}
+              onOpenSettingsFromModal={onOpenSettings ? handleOpenSettingsFromModal : undefined}
+              onNotify={onNotify}
+            />
+          </div>
+        </PracticeNoteProvider>
+      </PracticeDraftProvider>
     </PracticeProvider>
   )
 }

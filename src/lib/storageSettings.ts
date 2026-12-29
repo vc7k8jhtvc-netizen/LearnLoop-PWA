@@ -154,6 +154,24 @@ export function buildSyncTargetBinding(
   }
 }
 
+export type SyncTargetSettings = Pick<LocalSettings, 'githubOwner' | 'githubRepo' | 'githubBranch' | 'githubPath'>
+
+/**
+ * Compares two raw sync-target settings using the same normalization as
+ * `buildSyncTargetBinding`, falling back to trimmed text while a target is invalid/incomplete.
+ */
+export function isSameSyncTargetSettings(a: SyncTargetSettings, b: SyncTargetSettings): boolean {
+  const targetA = buildSyncTargetBinding(a)
+  const targetB = buildSyncTargetBinding(b)
+  if (targetA && targetB) return isSameSyncTarget(targetA, targetB)
+  return (
+    a.githubOwner.trim() === b.githubOwner.trim() &&
+    a.githubRepo.trim() === b.githubRepo.trim() &&
+    a.githubBranch.trim() === b.githubBranch.trim() &&
+    a.githubPath.trim() === b.githubPath.trim()
+  )
+}
+
 /** Returns true when two sync target bindings refer to the same remote file. */
 export function isSameSyncTarget(a: SyncTargetBinding, b: SyncTargetBinding): boolean {
   return (

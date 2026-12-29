@@ -23,7 +23,7 @@ import {
   sanitizeProgressWithReport,
 } from '../merge'
 import { formatBeijingTimestamp } from '../dateTime'
-import { normalizeStrictSyncPath } from '../storage'
+import { buildSyncTargetBinding, normalizeStrictSyncPath } from '../storageSettings'
 import {
   GitHubSyncError,
   RemoteDroppedRecordsError,
@@ -238,12 +238,18 @@ export function validateSyncConfig(
   if (!branch || !settings.githubPath.trim()) {
     throw new GitHubSyncError('请先填写同步分支名和文件路径', { retryable: false })
   }
-  if (
-    branch.includes('\\') ||
-    /[\x00-\x20\x7f~^:?*[\]]/.test(branch) ||
-    branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
-  ) {
-    throw new GitHubSyncError('GitHub 分支名包含非法路径字符', { retryable: false })
+  if (!buildSyncTargetBinding(settings)) {
+    if (
+      branch.includes('\\') ||
+      /[\x00-\x20\x7f~^:?*[\]]/.test(branch) ||
+      branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
+    ) {
+      throw new GitHubSyncError('GitHub 分支名包含非法路径字符', { retryable: false })
+    }
+    throw new GitHubSyncError(
+      '同步文件路径无效，请使用合法相对路径（禁止包含 .、..、空段、反斜杠或控制字符，如 progress.json）',
+      { retryable: false },
+    )
   }
   encodeBranchRefPath(settings.githubBranch)
   normalizeGitHubPath(settings.githubPath)

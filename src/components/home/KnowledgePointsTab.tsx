@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import type {
   CanonicalQuestionStat,
   KnowledgePoint,
@@ -70,7 +71,7 @@ export function KnowledgePointsTab({
 }: Props) {
   const initialCache = getKpTabState(pack.subject.code)
   const [kpSearch, setKpSearch] = useState(initialCache?.search ?? '')
-  const [debouncedKpSearch, setDebouncedKpSearch] = useState(initialCache?.search ?? '')
+  const debouncedKpSearch = useDebouncedValue(kpSearch, 130)
   const [kpGroup, setKpGroup] = useState<string>(initialCache?.group ?? '全部')
   const [kpFilter, setKpFilter] = useState<KpFilterMode>(initialCache?.filter ?? 'all')
   const [kpSort, setKpSort] = useState<KpSortMode>(initialCache?.sort ?? 'order')
@@ -89,15 +90,6 @@ export function KnowledgePointsTab({
   useEffect(() => {
     return () => onSelectionCountChange(0)
   }, [onSelectionCountChange])
-
-  useEffect(() => {
-    if (!kpSearch.trim()) {
-      setDebouncedKpSearch('')
-      return
-    }
-    const timer = window.setTimeout(() => setDebouncedKpSearch(kpSearch), 130)
-    return () => window.clearTimeout(timer)
-  }, [kpSearch])
 
   useEffect(() => {
     if (skipInitialResetRef.current) {
@@ -400,6 +392,7 @@ export function KnowledgePointsTab({
 
   const renderKpRow = (kp: KnowledgePoint) => (
     <KnowledgePointRow
+      key={kp.id}
       kp={kp}
       summary={kpSummaries.get(kp.id)}
       adaptive={adaptiveStats.get(kp.id)}
@@ -416,11 +409,9 @@ export function KnowledgePointsTab({
         search={kpSearch}
         onSearchChange={(value) => {
           setKpSearch(value)
-          if (!value.trim()) setDebouncedKpSearch('')
         }}
         onClearSearch={() => {
           setKpSearch('')
-          setDebouncedKpSearch('')
         }}
         onOpenTableDrill={onOpenTableDrill}
         starredTableCount={starredTableCount}

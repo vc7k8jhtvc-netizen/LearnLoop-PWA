@@ -11,16 +11,24 @@ function shaFor(n: number): string {
 }
 
 test.describe('Cloud sync conflict recovery with live Service Worker', () => {
-  test('retries a 409 upload, re-fetches and merges the concurrent remote note, and keeps sync green', async ({
+  test('retries a 409 upload, re-fetches and merges the concurrent remote note, and keeps sync green @webkit', async ({
     page,
     context,
     browserName,
   }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Playwright WebKit does not intercept cross-origin context.route mocks while a Service Worker controls the page',
-    )
     test.setTimeout(90_000)
+    // Playwright WebKit does not intercept cross-origin context.route mocks while a Service Worker
+    // controls the page, so on WebKit we disable SW registration and still exercise the 409 flow.
+    const swControlled = browserName !== 'webkit'
+    if (!swControlled) {
+      await context.addInitScript(() => {
+        if (!navigator.serviceWorker) return
+        Object.defineProperty(navigator.serviceWorker, 'register', {
+          configurable: true,
+          value: () => Promise.reject(new Error('Service Worker disabled for WebKit conflict interception test')),
+        })
+      })
+    }
 
     let remoteContent = ''
     let remoteSha = ''
@@ -132,8 +140,10 @@ test.describe('Cloud sync conflict recovery with live Service Worker', () => {
 
     await page.goto('/')
     await expectLectureTabReady(page)
-    await waitForSwAndAllPacksCached(page)
-    expect(await page.evaluate(() => Boolean(navigator.serviceWorker?.controller))).toBe(true)
+    if (swControlled) {
+      await waitForSwAndAllPacksCached(page)
+      expect(await page.evaluate(() => Boolean(navigator.serviceWorker?.controller))).toBe(true)
+    }
 
     // 1. Configure sync credentials -> startup auto-sync creates the encrypted remote file.
     await clickMainNavigation(page, '设置')
@@ -201,7 +211,9 @@ test.describe('Cloud sync conflict recovery with live Service Worker', () => {
     await expect(page.locator('#settings-sync .statusPill')).toHaveText('已开启加密同步')
     await expect(page.locator('.syncMetaFooter b')).not.toHaveText('尚未同步')
     await expect(page.locator('.syncMetaFooter')).not.toContainText('上次同步未完成')
-    expect(await page.evaluate(() => Boolean(navigator.serviceWorker?.controller))).toBe(true)
+    if (swControlled) {
+      expect(await page.evaluate(() => Boolean(navigator.serviceWorker?.controller))).toBe(true)
+    }
   })
 
   test('blocks saving an invalid sync target with a role=alert error and keeps secrets out of web storage @webkit', async ({

@@ -251,7 +251,6 @@ describe('PracticeView decomposed state hooks', () => {
     const onToggleOption = vi.fn()
     const onToggleExclude = vi.fn()
     const cancelAutoAdvance = vi.fn()
-    const commitDebouncedTextInput = vi.fn()
     const onUpdateSubjectiveGrade = vi.fn()
     const hook = renderHook(
       () =>
@@ -271,8 +270,6 @@ describe('PracticeView decomposed state hooks', () => {
           displayedOptions: [],
           currentSelected: ['A'],
           currentExcluded: [],
-          currentTextAnswer: '',
-          textAnswerDraft: '',
           currentFlagged: false,
           currentStarred: false,
           effectiveCorrectOptionIds: ['A'],
@@ -281,7 +278,6 @@ describe('PracticeView decomposed state hooks', () => {
           effectiveUnansweredCount: 0,
           pendingCount: 0,
           flaggedCount: 0,
-          noteCount: 0,
           wrongOrSkipCount: 0,
           hasSubjectiveQuestions: false,
           effectiveProgressAnswered: 1,
@@ -301,14 +297,12 @@ describe('PracticeView decomposed state hooks', () => {
           isDesktop: true,
           sidePaneOpen: true,
           isSidePaneOverlay: false,
-          hasSidePaneIndicator: false,
           autoAdvanceOnCorrect: false,
           disableCharacterShortcuts: false,
           onToggleFlag,
           onToggleStar,
           onToggleAutoAdvance: vi.fn(),
           cancelAutoAdvance,
-          flushTextAnswer: vi.fn(),
           onUpdateRunTimer: vi.fn(),
           onSyncNow: vi.fn(),
           onFlushPracticeEdits: vi.fn(),
@@ -317,7 +311,6 @@ describe('PracticeView decomposed state hooks', () => {
           onToggleOption,
           onToggleExclude,
           onUpdateSubjectiveGrade,
-          commitDebouncedTextInput,
           setSummaryOpen,
           setDrawerOpen,
           setSidePanePref,
@@ -347,9 +340,6 @@ describe('PracticeView decomposed state hooks', () => {
     expect(onToggleOption).toHaveBeenCalledWith(activeRun.id, question.id, question.type, 'A')
     ctx.onToggleExclude('B')
     expect(onToggleExclude).toHaveBeenCalledWith(activeRun.id, question.id, 'B', undefined)
-    ctx.onChangeTextAnswer('答案')
-    expect(cancelAutoAdvance).toHaveBeenCalled()
-    expect(commitDebouncedTextInput).toHaveBeenCalledWith('答案')
     ctx.onUpdateSubjectiveGrade({ rubricScores: {}, gradingStatus: 'self' })
     expect(onUpdateSubjectiveGrade).toHaveBeenCalledWith(activeRun.id, question.id, expect.any(Object), false)
     ctx.onOpenDrawer()

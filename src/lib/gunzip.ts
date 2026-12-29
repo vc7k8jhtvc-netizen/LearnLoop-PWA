@@ -81,7 +81,9 @@ function buildHuffmanTree(
   // Over-subscribed trees are rejected above. Incomplete trees are malformed too,
   // except the single one-bit code allowed by RFC 1951 and the code-length tree
   // (CODES), whose unused leaves are permitted by zlib/puff decoders.
-  if (left > 0 && !allowIncompleteCodes && !(nonZero === 1 && left === 1)) {
+  // RFC 1951 allows a single one-bit symbol (incomplete tree whose only code is
+  // length 1), so the leftover-leaf check must key off the longest code length.
+  if (left > 0 && !allowIncompleteCodes && !(nonZero === 1 && counts[1] === 1)) {
     throw new Error(CORRUPT_GZIP_ERR)
   }
 

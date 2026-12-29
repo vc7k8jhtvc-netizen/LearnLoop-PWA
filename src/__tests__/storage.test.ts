@@ -6,38 +6,37 @@ import { createEmptyProgress } from '../lib/merge'
 import {
   DEFAULT_LOCAL_SETTINGS,
   LEGACY_SETTINGS_LOCAL_KEY,
-  PENDING_CLOUD_CLEAR_LOCAL_KEY,
   PROGRESS_RESET_SIGNAL_KEY,
   SETTINGS_PREFS_LOCAL_KEY,
   THEME_LOCAL_KEY,
   acknowledgeCloudClearOperation,
   buildSyncTargetBinding,
-  clearPendingCloudClear,
-  clearSyncCredentials,
   flushProgressMirrorSync,
   isSameSyncTarget,
   loadCloudClearOperations,
-  loadPendingCloudClear,
   loadProgress,
   loadSettings,
   loadSyncCredentials,
-  mergePendingCloudClear,
   normalizeThemeMode,
   resetProgressStorage,
   resetStorageStateForTests,
-  sanitizePendingCloudClear,
   sanitizeSettingsForStorage,
   saveCloudClearOperation,
-  savePendingCloudClear,
   saveProgress,
   saveSettings,
   saveSettingsWithCredentials,
   saveSyncCredentials,
   subscribeProgressChanges,
 } from '../lib/storage'
+import {
+  PENDING_CLOUD_CLEAR_KEY,
+  PENDING_CLOUD_CLEAR_LOCAL_KEY,
+  mergePendingCloudClear,
+  sanitizePendingCloudClear,
+} from '../lib/storageCloudClear'
 import { exportRawStorageSnapshot, parseImportedBackupWithReport } from '../lib/storageRecovery'
 import { loadSettingsWithHandlers } from '../lib/storageSettings'
-import type { PendingCloudClear, SyncableProgress } from '../types'
+import type { SyncableProgress } from '../types'
 
 function createMockLocalStorage() {
   const store = new Map<string, string>()
@@ -246,7 +245,7 @@ describe('storage security and durability', () => {
       syncPassphrase: 'my-secret-passphrase',
     })
 
-    await clearSyncCredentials()
+    await saveSyncCredentials({ githubToken: '', syncPassphrase: '' })
     const afterClear = await loadSyncCredentials()
     expect(afterClear).toEqual({ githubToken: '', syncPassphrase: '' })
   })
@@ -588,8 +587,7 @@ describe('storage security and durability', () => {
       }),
     ).rejects.toThrow(/IndexedDB/)
 
-    // Clearing or saving empty credentials must not fail when IndexedDB is unavailable
-    await expect(clearSyncCredentials()).resolves.toBeUndefined()
+    // Saving empty credentials must not fail when IndexedDB is unavailable
     await expect(saveSyncCredentials({ githubToken: '', syncPassphrase: '' })).resolves.toBeUndefined()
   })
 
@@ -772,7 +770,7 @@ describe('storage security and durability', () => {
       },
     } as unknown as IDBFactory)
 
-    await expect(clearSyncCredentials()).rejects.toThrow(/IndexedDB/)
+    await expect(saveSyncCredentials({ githubToken: '', syncPassphrase: '' })).rejects.toThrow(/IndexedDB/)
     await expect(
       saveSyncCredentials({ githubToken: 'github_pat_blocked', syncPassphrase: 'Password#2026' }),
     ).rejects.toThrow(/IndexedDB/)
@@ -1307,7 +1305,7 @@ describe('storage security and durability', () => {
     ).toThrow(/不包含可导入/)
   })
 
-  it('persists, merges, sanitizes, falls back, and clears target-bound PendingCloudClear intents', async () => {
+  it('reads legacy v1 PendingCloudClear intents across IDB/localStorage and merges/sanitizes them', async () => {
     const localStorageMock = createMockLocalStorage()
     const mockIdb = createMockIndexedDb()
     vi.stubGlobal('localStorage', localStorageMock)
@@ -1340,13 +1338,16 @@ describe('storage security and durability', () => {
       includeStarred: false,
       requestedAt: 10_000,
     }
-    await savePendingCloudClear(intentA)
-    expect(await loadPendingCloudClear()).toEqual(intentA)
-    expect(localStorageMock.getItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)).toBeTruthy()
+    mockIdb._rawStore.set(PENDING_CLOUD_CLEAR_KEY, { __v: 1, revision: 1, savedAt: 10_000, data: intentA })
+    expect(await loadCloudClearOperations()).toEqual([intentA])
 
     // Falls back to localStorage mirror when IndexedDB becomes unavailable
+    localStorageMock.setItem(
+      PENDING_CLOUD_CLEAR_LOCAL_KEY,
+      JSON.stringify({ __v: 1, revision: 2, savedAt: 10_000, data: intentA }),
+    )
     vi.stubGlobal('indexedDB', undefined)
-    expect(await loadPendingCloudClear()).toEqual(intentA)
+    expect(await loadCloudClearOperations()).toEqual([intentA])
 
     // Picks newer revision across IDB and localStorage
     vi.stubGlobal('indexedDB', mockIdb)
@@ -1364,9 +1365,10 @@ describe('storage security and durability', () => {
         },
       }),
     )
-    const newer = await loadPendingCloudClear()
-    expect(newer?.includeStarred).toBe(true)
-    expect(newer?.requestedAt).toBe(20_000)
+    const newer = await loadCloudClearOperations()
+    expect(newer).toHaveLength(1)
+    expect(newer[0]?.includeStarred).toBe(true)
+    expect(newer[0]?.requestedAt).toBe(20_000)
 
     // Merging same target accumulates flags; different target replaces
     const mergedSame = mergePendingCloudClear(intentA, {
@@ -1400,19 +1402,6 @@ describe('storage security and durability', () => {
 
     // Invalid payloads are rejected safely
     expect(sanitizePendingCloudClear({ target: { owner: 'a' } })).toBeNull()
-    await expect(
-      savePendingCloudClear({
-        target: { owner: '', repo: 'r', branch: 'b', path: 'p' },
-        includeNotes: false,
-        includeStarred: false,
-        requestedAt: 1000,
-      }),
-    ).rejects.toThrow(/无效/)
-
-    // Clearing removes both IDB and localStorage entries
-    await clearPendingCloudClear()
-    expect(await loadPendingCloudClear()).toBeNull()
-    expect(localStorageMock.getItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)).toBeNull()
   })
 
   it('does not let a delayed older IndexedDB write overwrite a newer pagehide localStorage mirror', async () => {
@@ -1527,29 +1516,6 @@ describe('storage security and durability', () => {
     expect(await loadCloudClearOperations()).toEqual([second, other])
     vi.stubGlobal('indexedDB', undefined)
     expect(await loadCloudClearOperations()).toEqual([second, other])
-  })
-
-  it('rejects PendingCloudClear deletion unless both IndexedDB and localStorage removal succeed', async () => {
-    const localStorageMock = createMockLocalStorage()
-    const mockIdb = createMockIndexedDb()
-    vi.stubGlobal('localStorage', localStorageMock)
-    vi.stubGlobal('indexedDB', mockIdb)
-    const intent: PendingCloudClear = {
-      target: buildSyncTargetBinding(DEFAULT_LOCAL_SETTINGS)!,
-      includeNotes: true,
-      includeStarred: false,
-      requestedAt: 5000,
-    }
-    await savePendingCloudClear(intent)
-
-    const originalRemove = localStorageMock.removeItem
-    localStorageMock.removeItem = (key: string) => {
-      if (key === PENDING_CLOUD_CLEAR_LOCAL_KEY) throw new Error('localStorage blocked')
-      originalRemove(key)
-    }
-
-    await expect(clearPendingCloudClear()).rejects.toThrow(/无法将学习数据保存|存储/)
-    expect(localStorageMock.getItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)).not.toBeNull()
   })
 
   it('throws recovery export instead of creating an empty backup when IDB is unreadable and no mirror exists', async () => {

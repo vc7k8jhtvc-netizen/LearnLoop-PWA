@@ -4,7 +4,7 @@ export interface AiGradeBinding {
 }
 
 /** Normalizes line endings/trailing whitespace so formatting-only edits don't invalidate receipts. */
-export function normalizeAnswerForDigest(raw: string | undefined): string {
+function normalizeAnswerForDigest(raw: string | undefined): string {
   return (raw ?? '')
     .replace(/\r\n?/g, '\n')
     .split('\n')

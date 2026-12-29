@@ -316,6 +316,43 @@ describe('client-side progress encryption', () => {
     expect(() => gunzipWithLimit(bigGz, 512)).toThrow(/安全限制/)
   })
 
+  it('accepts RFC 1951 single-symbol dynamic Huffman trees with a one-bit code', () => {
+    const bits: number[] = []
+    const writeBits = (value: number, count: number) => {
+      for (let i = 0; i < count; i += 1) bits.push((value >>> i) & 1)
+    }
+    const writeCode = (code: number, length: number) => {
+      for (let i = length - 1; i >= 0; i -= 1) bits.push((code >>> i) & 1)
+    }
+    writeBits(1, 1) // BFINAL
+    writeBits(2, 2) // BTYPE = dynamic Huffman
+    writeBits(0, 5) // HLIT = 257 lit/len symbols
+    writeBits(0, 5) // HDIST = 1 distance symbol
+    writeBits(14, 4) // HCLEN = 18 code-length entries
+    // CL order: [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
+    // lengths: symbol 18 -> 1 bit, symbols 0 and 1 -> 2 bits, rest unused
+    for (const len of [0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]) writeBits(len, 3)
+    writeCode(0, 1) // code-length symbol 18
+    writeBits(127, 7) // repeat 138 zeros
+    writeCode(0, 1) // symbol 18
+    writeBits(107, 7) // repeat 118 zeros -> 256 unused literal lengths
+    writeCode(3, 2) // lit/len symbol 256 (EOB) has code length 1
+    writeCode(2, 2) // distance symbol 0 has code length 0 (empty distance tree)
+    writeCode(0, 1) // single code bit 0 decodes as EOB
+    while (bits.length % 8 !== 0) bits.push(0)
+    const deflate = Buffer.alloc(bits.length / 8)
+    for (let i = 0; i < bits.length; i += 8) {
+      let byte = 0
+      for (let b = 0; b < 8; b += 1) byte |= bits[i + b] << b
+      deflate[i / 8] = byte
+    }
+    const header = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0, 0x03])
+    const trailer = Buffer.alloc(8) // CRC32(empty) = 0, ISIZE = 0
+    const gzip = Buffer.concat([header, deflate, trailer])
+    expect(zlib.gunzipSync(gzip).length).toBe(0)
+    expect(gunzipWithLimit(new Uint8Array(gzip), 1024).length).toBe(0)
+  })
+
   it('rejects oversized plaintext payloads before encryption with actionable archive guidance and formats byte sizes', async () => {
     expect(formatByteSize(512)).toBe('512 B')
     expect(formatByteSize(2048)).toBe('2.0 KB')

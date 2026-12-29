@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildActiveRun } from '../hooks/progress/activeRunBuilder'
+import { buildSettledRunFromActive } from '../lib/runBuilder'
 import { useHomeRunActions } from '../hooks/progress/useHomeRunActions'
 import { usePracticeRunActions } from '../hooks/progress/usePracticeRunActions'
 import { createEmptyProgress } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { LocalSettings, SubjectPack, SyncableProgress } from '../types'
 import { type MiniDomHandle, installMiniDom, renderHook } from './helpers/miniDom'
-import { makeSampleSubjectPack } from './helpers/testPackFixture'
+import { makeActiveRun, makeSampleSubjectPack } from './helpers/testPackFixture'
 
 describe('shared active-run builder', () => {
   it('filters isolated/missing ids, normalizes subtitle counts, and reports skipped questions', () => {
@@ -227,5 +228,18 @@ describe('run creation hooks', () => {
       questionIds: [1],
     })
     expect(harness.notify).toHaveBeenCalledWith(expect.stringContaining('本次实练 1 题'), 'info', 4500)
+  })
+})
+
+describe('settled run question deduplication', () => {
+  it('deduplicates repeated question IDs before settling an active run', () => {
+    const pack = makeSampleSubjectPack()
+    const active = makeActiveRun({
+      id: 'run-dedupe',
+      questionIds: [1, 1, 2, 2],
+    })
+    const result = buildSettledRunFromActive(active, pack, createEmptyProgress().questionNotes, { now: 2000 })
+    expect(result.missingQuestionIds).toEqual([])
+    expect(result.settled?.items.map((entry) => entry.questionId)).toEqual([1, 2])
   })
 })

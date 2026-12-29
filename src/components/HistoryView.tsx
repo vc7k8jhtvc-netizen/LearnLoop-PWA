@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { formatBeijingDateTime } from '../lib/dateTime'
 import { isSubjectEntryVisible } from '../lib/examFocus'
-import { pruneSettledRuns } from '../lib/historyArchiveOps'
-import { filterEligibleQuestionIds, formatSkippedQuestionsNotice } from '../lib/runEligibility'
+import { pruneSettledRun, retestWrongFromRun } from '../lib/historyMaintenance'
 import {
   buildHistoryDiagnostics,
   buildHistorySummary,
@@ -12,7 +11,7 @@ import {
 } from '../lib/historyDiagnostics'
 import { formatDurationHuman } from '../lib/stats'
 import { displayScorePercent, pendingScore, isSubjectiveSettledItem } from '../lib/scoring'
-import type { StartRunOptions } from '../hooks/useProgressActions'
+import type { StartRunOptions } from '../hooks/progress/shared'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
 import { HistoryDiagnosticsPanel } from './history/HistoryDiagnosticsPanel'
@@ -51,7 +50,7 @@ export function HistoryView({
 }: Props) {
   const onDeleteRun = useCallback(
     (runId: string) => {
-      commitProgress((prev) => pruneSettledRuns(prev, [runId]).progress)
+      pruneSettledRun(commitProgress, runId)
       onNotify('已删除该条练习记录', 'info')
     },
     [commitProgress, onNotify],
@@ -59,39 +58,7 @@ export function HistoryView({
 
   const onRetestWrongFromRun = useCallback(
     (run: SettledRun) => {
-      const wrongIds = run.items
-        .filter((it) => it.outcome !== 'correct' && it.gradingStatus !== 'pending')
-        .map((it) => it.questionId)
-      if (wrongIds.length === 0) {
-        const hasPending = run.items.some((it) => it.gradingStatus === 'pending')
-        onNotify(hasPending ? '请先完成待评主观题自评后再重练错题' : '本轮已全部答对', 'info')
-        return
-      }
-      const pack = packs[run.subjectCode]
-      if (!pack) {
-        onNotify('该科目题库尚未加载，请先返回学习页重试加载后再重练', 'error')
-        return
-      }
-      const { eligibleIds, isolatedIds, missingIds } = filterEligibleQuestionIds(pack, wrongIds)
-      if (eligibleIds.length === 0) {
-        onNotify('本轮错题均已被隔离或从当前题库移除，暂无可重练题目', 'info')
-        return
-      }
-      if (isolatedIds.length > 0 || missingIds.length > 0) {
-        onNotify(
-          formatSkippedQuestionsNotice(isolatedIds.length, missingIds.length, eligibleIds.length, '将重练其余'),
-          'info',
-          4500,
-        )
-      }
-      onStartRun?.({
-        subjectCode: run.subjectCode,
-        title: `错题重练 · ${run.title}`,
-        subtitle: `${pack.subject.shortName} · 共 ${eligibleIds.length} 题`,
-        scopeKind: 'retest',
-        questionIds: eligibleIds,
-        suppressValidationNotice: true,
-      })
+      retestWrongFromRun(run, packs, { notify: onNotify, startRun: onStartRun })
     },
     [onNotify, onStartRun, packs],
   )

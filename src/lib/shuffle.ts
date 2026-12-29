@@ -9,7 +9,7 @@ export interface DisplayedOption {
 }
 
 /** Computes deterministic 32-bit FNV-1a hash for a string seed. */
-export function hashSeed(seed: string): number {
+function hashSeed(seed: string): number {
   let h = 0x811c9dc5
   for (let i = 0; i < seed.length; i++) {
     h ^= seed.charCodeAt(i)
@@ -19,7 +19,7 @@ export function hashSeed(seed: string): number {
 }
 
 /** Creates a deterministic Mulberry32 PRNG producing floats in [0, 1). */
-export function createSeededRng(seed: string): () => number {
+function createSeededRng(seed: string): () => number {
   let a = hashSeed(seed)
   return () => {
     a = (a + 0x6d2b79f5) | 0

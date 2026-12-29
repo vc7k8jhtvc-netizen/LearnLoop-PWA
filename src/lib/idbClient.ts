@@ -1,5 +1,5 @@
-export const DB_NAME = 'learnloop-pwa-db'
-export const DB_VERSION = 1
+const DB_NAME = 'learnloop-pwa-db'
+const DB_VERSION = 1
 export const STORE_NAME = 'kv'
 
 export interface StorageEnvelope<T> {
@@ -61,7 +61,7 @@ export function hasIndexedDb(): boolean {
   return typeof indexedDB !== 'undefined'
 }
 
-export function openDb(): Promise<IDBDatabase> {
+function openDb(): Promise<IDBDatabase> {
   if (!hasIndexedDb()) {
     return Promise.reject(new Error('IndexedDB unavailable'))
   }

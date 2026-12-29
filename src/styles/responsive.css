@@ -88,7 +88,7 @@
 }
 
 /* Home dashboard density and long-list browsing */
-@media (min-width: 768px) and (max-width: 1100px) {
+@media (min-width: 768px) and (max-width: 1199px) {
   .heroFocusHeadline {
     font-size: clamp(1.35rem, 2.5vw, 1.75rem);
   }

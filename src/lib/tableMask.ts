@@ -1,4 +1,5 @@
 import type { LectureBlock, LectureTableCell, LectureTableData, LectureTableRow } from '../types'
+import { splitMarkdownTableRow } from './markdown'
 
 export interface TableMaskSegment {
   text: string
@@ -385,11 +386,6 @@ function countMaskableResolvedCells(resolved: ResolvedStructuredTable): number {
   return maskableCount
 }
 
-function splitMarkdownTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
-  return trimmed.split('|').map((cell) => cell.trim())
-}
-
 type ExplanationBlock = { kind: 'text'; text: string } | { kind: 'table'; headers: string[]; rows: string[][] }
 
 export function parseExplanationBlocks(text: string): ExplanationBlock[] {
@@ -407,17 +403,18 @@ export function parseExplanationBlocks(text: string): ExplanationBlock[] {
     const separator = lines[i + 1]
     if (!lines[i].includes('|') || !separator.includes('|')) continue
     const separatorCells = splitMarkdownTableRow(separator)
+    const headers = splitMarkdownTableRow(lines[i])
+    if (separatorCells.length !== headers.length) continue
     if (!separatorCells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue
     appendText(i)
-    const headers = splitMarkdownTableRow(lines[i])
     if (headers.length > MAX_TABLE_COLUMNS) return plain
     const rows: string[][] = []
     let end = i + 2
     while (end < lines.length && lines[end].includes('|')) {
-      const row = splitMarkdownTableRow(lines[end++])
+      const row = splitMarkdownTableRow(lines[end++]).slice(0, headers.length)
       while (row.length < headers.length) row.push('')
       cellCount += row.length
-      if (row.length > MAX_TABLE_COLUMNS || cellCount > MAX_TABLE_GRID_CELLS) return plain
+      if (cellCount > MAX_TABLE_GRID_CELLS) return plain
       rows.push(row)
     }
     blocks.push({ kind: 'table', headers, rows })

@@ -7,8 +7,7 @@
   python scripts/extract-other-safety-lectures.py \
     --pdf /path/to/1-76.pdf \
     --pack public/data/other_safety.json \
-    --output public/data/other_safety_lectures.json \
-    --manifest public/data/manifest.json --force
+    --output public/data/other_safety_lectures.json --force
 """
 
 from __future__ import annotations
@@ -25,6 +24,9 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Iterable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from pdf_extract import atomic_write_lf, normalize_newlines, replace_files_atomically  # noqa: E402
 
 import pdfplumber
 from pdfplumber.utils import extract_text
@@ -147,10 +149,6 @@ class TableItem:
 
 
 Item = LineItem | TableItem
-
-
-def normalize_newlines(text: str) -> str:
-    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def clean_inline(text: str) -> str:
@@ -424,24 +422,6 @@ def append_example_line(current: str, line: str) -> str:
         return current + "\n" + line
     return join_text(current, line)
 
-def is_strong_break(text: str) -> bool:
-    return bool(STRONG_BREAK_RE.match(text))
-
-
-def new_block_reason(text: str) -> bool:
-    return bool(
-        EXAMPLE_START_RE.match(text)
-        or NOTE_START_RE.match(text)
-        or STRONG_BREAK_RE.match(text)
-        or LIST_START_RE.match(text)
-        or ANSWER_LINE_RE.match(text)
-    )
-
-
-def append_example_line(current: str, line: str) -> str:
-    if OPTION_LINE_RE.match(line) or ANSWER_LINE_RE.match(line):
-        return current + "\n" + line
-    return join_text(current, line)
 
 
 def build_blocks(items: list[Item], lecture_kp_id: int, lecture_title: str) -> tuple[list[dict[str, Any]], list[str], int, int]:
@@ -964,24 +944,11 @@ def map_questions(pack: dict[str, Any], lectures: list[dict[str, Any]]) -> tuple
     return len(verbatim_map), topic_count
 
 
-def atomic_write_lf(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(normalize_newlines(text))
-        os.replace(tmp_name, path)
-    finally:
-        if os.path.exists(tmp_name):
-            os.unlink(tmp_name)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description="抽取 2026 注安其他安全 PDF 讲义并同步题目锚点")
     parser.add_argument("--pdf", type=Path, required=True, help="其他安全讲义 PDF 路径")
     parser.add_argument("--pack", type=Path, default=Path("public/data/other_safety.json"))
     parser.add_argument("--output", type=Path, default=Path("public/data/other_safety_lectures.json"))
-    parser.add_argument("--manifest", type=Path, default=Path("public/data/manifest.json"))
     parser.add_argument("--dry-run", action="store_true", help="仅抽取统计，不回写文件")
     parser.add_argument("--force", action="store_true", help="显式确认覆盖已有输出")
     args = parser.parse_args()
@@ -989,7 +956,7 @@ def main() -> int:
     if not args.pdf.is_file():
         print(f"[ERROR] 未找到 PDF: {args.pdf}", file=sys.stderr)
         return 1
-    targets = [args.output, args.pack, args.manifest]
+    targets = [args.output, args.pack]
     existing = [str(path) for path in targets if path.exists()]
     if not args.dry_run and existing and not args.force:
         print("[ERROR] 目标文件已存在，请传入 --force 确认覆盖: " + ", ".join(existing), file=sys.stderr)
@@ -1014,13 +981,6 @@ def main() -> int:
         "lectures": lectures,
     }
 
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    subject = next((item for item in manifest.get("subjects", []) if item.get("code") == "other_safety"), None)
-    if subject is None:
-        print("[ERROR] manifest.json 中未找到 other_safety", file=sys.stderr)
-        return 1
-    subject["lectureFile"] = "data/other_safety_lectures.json"
-
     print(
         f"lectures={len(lectures)} sections={section_count} tables={table_count} examples={example_count} "
         f"verbatim={verbatim_count} topic={topic_count} kps={len(pack['knowledgePoints'])}"
@@ -1033,9 +993,13 @@ def main() -> int:
     print("questions_per_lecture:", " ".join(f"{lec['lessonNo']}:{per_lecture[lec['kpId']]}" for lec in lectures if per_lecture[lec["kpId"]]))
 
     if not args.dry_run:
-        atomic_write_lf(args.output, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
-        atomic_write_lf(args.pack, json.dumps(pack, ensure_ascii=False, indent=2) + "\n")
-        atomic_write_lf(args.manifest, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        replace_files_atomically(
+            [
+                (args.output, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n"),
+                (args.pack, json.dumps(pack, ensure_ascii=False, indent=2) + "\n"),
+            ]
+        )
+        print("已写入讲义包与题库；请运行 npm run data:sync 更新 manifest.json 校验值")
     return 0
 
 

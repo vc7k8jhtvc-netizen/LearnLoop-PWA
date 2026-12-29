@@ -1,0 +1,8 @@
+{
+  "initialGzipBytes": 102400,
+  "appShellGzipBytes": 786432,
+  "dataRawBytes": 8912896,
+  "mediaRawBytes": 3145728,
+  "offlineRawBytes": 11534336,
+  "distRawBytes": 12582912
+}

@@ -27,6 +27,8 @@ from typing import Any
 import unicodedata
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR / "lib"))
+from pdf_extract import atomic_write_lf  # noqa: E402
 
 
 def _load_table_helpers():
@@ -1220,18 +1222,6 @@ def remap_questions_and_link_examples(
     }
 
 
-def write_text_atomic_lf(target: Path, content: str) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dir = Path(tempfile.mkdtemp(prefix=".learnloop-", dir=target.parent))
-    try:
-        tmp_file = tmp_dir / target.name
-        tmp_file.write_text(content, encoding="utf-8", newline="\n")
-        os.replace(tmp_file, target)
-    finally:
-        if tmp_dir.exists():
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-
-
 def build_clean_kp917_table_251() -> dict[str, Any]:
     """重建表 2-5-1（厂房层数与每个防火分区最大允许建筑面积，15×7 标准矩形网格）。"""
     rows = [
@@ -1560,8 +1550,8 @@ def main() -> int:
             f"zero_kps={len(zero_kps)}"
         )
         if not args.dry_run:
-            write_text_atomic_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
-            write_text_atomic_lf(args.case_json, json.dumps(case_pack, ensure_ascii=False, indent=2) + "\n")
+            atomic_write_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
+            atomic_write_lf(args.case_json, json.dumps(case_pack, ensure_ascii=False, indent=2) + "\n")
         return 0
 
     if not args.pdf or (not args.pdf.is_file() and not (args.cache and args.cache.is_file())):
@@ -1598,8 +1588,8 @@ def main() -> int:
     print("zero_question_kps:", zero_kps)
 
     if not args.dry_run:
-        write_text_atomic_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
-        write_text_atomic_lf(args.case_json, json.dumps(remapped_case, ensure_ascii=False, indent=2) + "\n")
+        atomic_write_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
+        atomic_write_lf(args.case_json, json.dumps(remapped_case, ensure_ascii=False, indent=2) + "\n")
     return 0
 
 

@@ -236,4 +236,21 @@ describe('lecture integration helpers', () => {
       }
     }
   })
+
+  it('keeps matching table blocks visible when table search scope is restored', () => {
+    const section: LectureSection = {
+      id: 'sec1',
+      title: '规范表',
+      pageStart: 10,
+      pageEnd: 10,
+      blocks: [
+        { kind: 'heading', page: 10, text: '参数表' },
+        { kind: 'table', page: 10, text: '| 项目 | 数值 |\n| 关键词 | 54m |' },
+        { kind: 'text', page: 10, text: '普通段落' },
+      ],
+    }
+    const filtered = filterSectionBlocksForSearch(section, ['关键词'], '', 'tables')
+    expect(filtered.visibleBlocks.map((entry) => entry.blk.kind)).toEqual(['heading', 'table'])
+    expect(filtered.visibleBlocks.some((entry) => entry.blk.text === '普通段落')).toBe(false)
+  })
 })

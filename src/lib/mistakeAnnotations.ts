@@ -12,18 +12,12 @@ export const MISTAKE_REASON_OPTIONS: ReadonlyArray<{ value: MistakeReason; label
 
 const MISTAKE_REASON_LABELS = new Map(MISTAKE_REASON_OPTIONS.map((option) => [option.value, option.label]))
 
-const MISTAKE_REASON_SHORTS = new Map(MISTAKE_REASON_OPTIONS.map((option) => [option.value, option.short]))
-
 export function isMistakeReason(value: unknown): value is MistakeReason {
   return typeof value === 'string' && MISTAKE_REASON_LABELS.has(value as MistakeReason)
 }
 
 export function getMistakeReasonLabel(reason: MistakeReason): string {
   return MISTAKE_REASON_LABELS.get(reason) ?? reason
-}
-
-export function getMistakeReasonShortLabel(reason: MistakeReason): string {
-  return MISTAKE_REASON_SHORTS.get(reason) ?? reason
 }
 
 export function formatMistakeReasons(reasons: readonly MistakeReason[]): string {

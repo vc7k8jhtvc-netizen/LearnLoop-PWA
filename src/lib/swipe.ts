@@ -1,8 +1,8 @@
-export const SWIPE_MIN_DISTANCE_PX = 64
+const SWIPE_MIN_DISTANCE_PX = 64
 export const SWIPE_MAX_DURATION_MS = 700
 export const SWIPE_HORIZONTAL_RATIO = 1.5
 export const SWIPE_MIN_SLOW_VELOCITY_PX_PER_MS = 0.18
-export const SWIPE_LONG_DISTANCE_PX = 100
+const SWIPE_LONG_DISTANCE_PX = 100
 
 /**
  * Evaluates a completed touch gesture to decide whether it represents a deliberate

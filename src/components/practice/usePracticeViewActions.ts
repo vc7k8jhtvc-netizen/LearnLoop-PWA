@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type MutableRef } from 'preact/hooks'
 import { isPristineActiveRun } from '../../hooks/progress/activeRunMutations'
 import type { OptionTap } from '../../hooks/progress/shared'
-import type { StartRunOptions } from '../../hooks/useProgressActions'
+import type { StartRunOptions } from '../../hooks/progress/shared'
 import type { SettingsSectionId } from '../../hooks/useHashRoute'
 import { isSubjectiveQuestion, scoreQuestion } from '../../lib/scoring'
 import { appendAiReplyToNote } from '../../lib/aiNote'

@@ -1,5 +1,4 @@
-import { selectVisibleSubjects } from './examFocus'
-import { getManifestDataStamp, loadManifest } from './packLoader'
+import { hasOfflineData } from './swOfflineProbe'
 
 export type SwStatus =
   | { state: 'idle' }
@@ -142,7 +141,7 @@ export function hasInstallingServiceWorker(): boolean {
   return Boolean(activeRegistration?.installing)
 }
 
-export function activateWaitingServiceWorker(): boolean {
+function activateWaitingServiceWorker(): boolean {
   const waiting = activeRegistration?.waiting
   if (waiting && typeof waiting.postMessage === 'function') {
     waiting.postMessage({ type: 'SKIP_WAITING' })
@@ -158,37 +157,6 @@ export function getActiveSwWorker(): SwWorkerLike | null {
       ? (navigator.serviceWorker.controller as SwWorkerLike | null)
       : null
   return controller ?? (activeRegistration?.active as SwWorkerLike | null) ?? null
-}
-
-async function hasOfflineData(): Promise<boolean> {
-  if (typeof caches === 'undefined' || typeof document === 'undefined') return false
-  try {
-    const manifest = await loadManifest()
-    const stamp = getManifestDataStamp()
-    const cacheName = `learnloop-pwa-data-${stamp}`
-    if (!stamp || !(await caches.has(cacheName))) return false
-    const shellRe = new RegExp(`^learnloop-pwa-[a-f0-9]{12}-${stamp}$`)
-    const shellName = (await caches.keys())
-      .slice()
-      .reverse()
-      .find((name) => shellRe.test(name))
-    if (!shellName) return false
-    const shell = await caches.open(shellName)
-    if (!(await shell.match(new URL('index.html', document.baseURI).href, { ignoreVary: true }))) return false
-    const cache = await caches.open(cacheName)
-    const paths = [
-      'data/manifest.json',
-      ...selectVisibleSubjects(manifest.subjects).flatMap(({ file, lectureFile }) =>
-        lectureFile ? [file, lectureFile] : [file],
-      ),
-    ]
-    const hits = await Promise.all(
-      paths.map((path) => cache.match(new URL(path, document.baseURI).href, { ignoreVary: true })),
-    )
-    return hits.every(Boolean)
-  } catch {
-    return false
-  }
 }
 
 /** Explicitly precaches all subject and lecture packs via the active Service Worker. */

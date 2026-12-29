@@ -1,6 +1,6 @@
 import { createContext, type RefObject } from 'preact'
 import { useContext, type MutableRef } from 'preact/hooks'
-import type { OptionTap, SubjectiveGradeUpdate } from '../../hooks/useProgressActions'
+import type { OptionTap, SubjectiveGradeUpdate } from '../../hooks/progress/shared'
 import type { ProgressSaveState } from '../../hooks/useProgressPersistence'
 import type { SyncVisualMeta } from '../../lib/autoSync'
 import type { DisplayedOption } from '../../lib/shuffle'
@@ -41,7 +41,6 @@ export interface PracticeContextValue {
   displayedOptions: DisplayedOption[]
   selected: string[]
   excluded: string[]
-  textAnswer: string
   flagged: boolean
   starred: boolean
   effectiveCorrectOptionIds: string[]
@@ -51,7 +50,6 @@ export interface PracticeContextValue {
   unansweredCount: number
   pendingCount: number
   flaggedCount: number
-  noteCount: number
   wrongOrSkipCount: number
   hasSubjectiveQuestions: boolean
   progressAnswered: number
@@ -71,7 +69,6 @@ export interface PracticeContextValue {
   showSidePaneToggle: boolean
   sidePaneOpen: boolean
   isSidePaneOverlay: boolean
-  hasSidePaneIndicator: boolean
   autoAdvanceOnCorrect: boolean
   instantCheckSingleChoice: boolean
   autoAdvancePending: boolean
@@ -102,8 +99,6 @@ export interface PracticeContextValue {
   onToggleStar: () => void
   onToggleOption: (optionId: string) => OptionTap | undefined
   onToggleExclude: (optionId: string, tap?: OptionTap) => void
-  onChangeTextAnswer: (value: string) => void
-  onBlurTextAnswer: () => void
   onUpdateSubjectiveGrade: (update: SubjectiveGradeUpdate) => void
   onOpenAiImport: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
   onCheckCurrentInStudyMode: () => void
@@ -130,6 +125,8 @@ export interface PracticeNoteContextValue {
   noteDirty: boolean
   saveState: ProgressSaveState
   prevSavedNote: string
+  noteCount: number
+  hasSidePaneIndicator: boolean
   onNoteChange: (value: string, immediate?: boolean) => void
   onFlushNote: () => void
   onUpdateMistakeAnnotation: (
@@ -141,11 +138,20 @@ export interface PracticeNoteContextValue {
   ) => void
 }
 
+/** High-frequency subjective answer draft, isolated so typing does not rerender the run context. */
+export interface PracticeDraftContextValue {
+  textAnswer: string
+  onChangeTextAnswer: (value: string) => void
+  onBlurTextAnswer: () => void
+}
+
 const PracticeContext = createContext<PracticeContextValue | null>(null)
 const PracticeNoteContext = createContext<PracticeNoteContextValue | null>(null)
+const PracticeDraftContext = createContext<PracticeDraftContextValue | null>(null)
 
 export const PracticeProvider = PracticeContext.Provider
 export const PracticeNoteProvider = PracticeNoteContext.Provider
+export const PracticeDraftProvider = PracticeDraftContext.Provider
 
 export function usePracticeContext(): PracticeContextValue {
   const ctx = useContext(PracticeContext)
@@ -159,6 +165,14 @@ export function usePracticeNoteContext(): PracticeNoteContextValue {
   const ctx = useContext(PracticeNoteContext)
   if (!ctx) {
     throw new Error('usePracticeNoteContext must be used inside PracticeNoteProvider')
+  }
+  return ctx
+}
+
+export function usePracticeDraftContext(): PracticeDraftContextValue {
+  const ctx = useContext(PracticeDraftContext)
+  if (!ctx) {
+    throw new Error('usePracticeDraftContext must be used inside PracticeDraftProvider')
   }
   return ctx
 }

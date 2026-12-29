@@ -36,9 +36,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ['public/sw.js'],
+    // sw.js and sw-cache.js share one Service Worker global scope via importScripts.
+    files: ['public/sw.js', 'public/sw-cache.js'],
     languageOptions: {
       globals: globals.serviceworker,
+    },
+    rules: {
+      'no-undef': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
     },
   },
   {

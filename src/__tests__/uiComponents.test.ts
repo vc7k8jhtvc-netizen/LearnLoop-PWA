@@ -1586,7 +1586,9 @@ describe('UI/UX remediation fixes', () => {
     )
     expect(dom.container.textContent).toContain('多选题（共 5 题）')
     expect(dom.container.textContent).not.toContain('单选题')
-    expect(dom.container.querySelector('[aria-label^="单选题"]')).toBeNull()
+    const ariaLabels = dom.container.querySelectorAll('[aria-label]').map((el) => el.getAttribute('aria-label') ?? '')
+    expect(ariaLabels.length).toBeGreaterThan(0)
+    expect(ariaLabels.some((label) => label.startsWith('单选题'))).toBe(false)
 
     renderComponent(
       h(TypeBreakdownCard, {

@@ -1,7 +1,7 @@
 import type { RefObject } from 'preact'
 import { useMemo } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
-import type { OptionTap, SubjectiveGradeUpdate } from '../../hooks/useProgressActions'
+import type { OptionTap, SubjectiveGradeUpdate } from '../../hooks/progress/shared'
 import type { SyncVisualMeta } from '../../lib/autoSync'
 import type { DisplayedOption } from '../../lib/shuffle'
 import type {
@@ -41,8 +41,6 @@ export interface UsePracticeContextValueParams {
   displayedOptions: DisplayedOption[]
   currentSelected: string[]
   currentExcluded: string[]
-  currentTextAnswer: string
-  textAnswerDraft: string
   currentFlagged: boolean
   currentStarred: boolean
   effectiveCorrectOptionIds: string[]
@@ -52,7 +50,6 @@ export interface UsePracticeContextValueParams {
   effectiveUnansweredCount: number
   pendingCount: number
   flaggedCount: number
-  noteCount: number
   wrongOrSkipCount: number
   hasSubjectiveQuestions: boolean
   effectiveProgressAnswered: number
@@ -72,7 +69,6 @@ export interface UsePracticeContextValueParams {
   isDesktop: boolean
   sidePaneOpen: boolean
   isSidePaneOverlay: boolean
-  hasSidePaneIndicator: boolean
   autoAdvanceOnCorrect: boolean
   instantCheckSingleChoice?: boolean
   autoAdvancePending?: boolean
@@ -89,7 +85,6 @@ export interface UsePracticeContextValueParams {
   onToggleAutoAdvance?: () => void
   onToggleInstantCheckSingleChoice?: () => void
   cancelAutoAdvance: () => void
-  flushTextAnswer: () => void
   onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
   onSyncNow?: () => void
   onFlushPracticeEdits: () => void
@@ -108,7 +103,6 @@ export interface UsePracticeContextValueParams {
     update: SubjectiveGradeUpdate,
     isSettled: boolean,
   ) => void
-  commitDebouncedTextInput: (value: string) => void
   setSummaryOpen: (open: boolean) => void
   setDrawerOpen: (open: boolean) => void
   setSidePanePref: (open: boolean) => void
@@ -155,8 +149,6 @@ export function usePracticeContextValue({
   displayedOptions,
   currentSelected,
   currentExcluded,
-  currentTextAnswer,
-  textAnswerDraft,
   currentFlagged,
   currentStarred,
   effectiveCorrectOptionIds,
@@ -166,7 +158,6 @@ export function usePracticeContextValue({
   effectiveUnansweredCount,
   pendingCount,
   flaggedCount,
-  noteCount,
   wrongOrSkipCount,
   hasSubjectiveQuestions,
   effectiveProgressAnswered,
@@ -186,7 +177,6 @@ export function usePracticeContextValue({
   isDesktop,
   sidePaneOpen,
   isSidePaneOverlay,
-  hasSidePaneIndicator,
   autoAdvanceOnCorrect,
   instantCheckSingleChoice = false,
   autoAdvancePending = false,
@@ -203,7 +193,6 @@ export function usePracticeContextValue({
   onToggleAutoAdvance,
   onToggleInstantCheckSingleChoice,
   cancelAutoAdvance,
-  flushTextAnswer,
   onUpdateRunTimer,
   onSyncNow,
   onFlushPracticeEdits,
@@ -212,7 +201,6 @@ export function usePracticeContextValue({
   onToggleOption,
   onToggleExclude,
   onUpdateSubjectiveGrade,
-  commitDebouncedTextInput,
   setSummaryOpen,
   setDrawerOpen,
   setSidePanePref,
@@ -259,7 +247,6 @@ export function usePracticeContextValue({
       displayedOptions,
       selected: currentSelected,
       excluded: currentExcluded,
-      textAnswer: isSettled ? currentTextAnswer : textAnswerDraft,
       flagged: currentFlagged,
       starred: currentStarred,
       effectiveCorrectOptionIds,
@@ -269,7 +256,6 @@ export function usePracticeContextValue({
       unansweredCount: effectiveUnansweredCount,
       pendingCount,
       flaggedCount,
-      noteCount,
       wrongOrSkipCount,
       hasSubjectiveQuestions,
       progressAnswered: effectiveProgressAnswered,
@@ -289,7 +275,6 @@ export function usePracticeContextValue({
       showSidePaneToggle: isDesktop,
       sidePaneOpen,
       isSidePaneOverlay,
-      hasSidePaneIndicator,
       autoAdvanceOnCorrect,
       instantCheckSingleChoice,
       autoAdvancePending,
@@ -330,12 +315,6 @@ export function usePracticeContextValue({
         if (!activeRun || !currentQuestion || currentQuestion.type === 'short_answer') return
         onToggleExclude(activeRun.id, currentQuestion.id, optId, override)
       },
-      onChangeTextAnswer: (value) => {
-        if (!activeRun || !currentQuestion) return
-        cancelAutoAdvance()
-        commitDebouncedTextInput(value)
-      },
-      onBlurTextAnswer: flushTextAnswer,
       onUpdateSubjectiveGrade: (update) => {
         onUpdateSubjectiveGrade(run.id, currentQuestion.id, update, isSettled)
       },
@@ -381,8 +360,6 @@ export function usePracticeContextValue({
     displayedOptions,
     currentSelected,
     currentExcluded,
-    currentTextAnswer,
-    textAnswerDraft,
     currentFlagged,
     currentStarred,
     effectiveCorrectOptionIds,
@@ -392,7 +369,6 @@ export function usePracticeContextValue({
     effectiveUnansweredCount,
     pendingCount,
     flaggedCount,
-    noteCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,
     effectiveProgressAnswered,
@@ -412,7 +388,6 @@ export function usePracticeContextValue({
     isDesktop,
     sidePaneOpen,
     isSidePaneOverlay,
-    hasSidePaneIndicator,
     autoAdvanceOnCorrect,
     instantCheckSingleChoice,
     autoAdvancePending,
@@ -429,7 +404,6 @@ export function usePracticeContextValue({
     onToggleAutoAdvance,
     onToggleInstantCheckSingleChoice,
     cancelAutoAdvance,
-    flushTextAnswer,
     onUpdateRunTimer,
     onSyncNow,
     onFlushPracticeEdits,
@@ -438,7 +412,6 @@ export function usePracticeContextValue({
     onToggleOption,
     onToggleExclude,
     onUpdateSubjectiveGrade,
-    commitDebouncedTextInput,
     setSummaryOpen,
     setDrawerOpen,
     setSidePanePref,

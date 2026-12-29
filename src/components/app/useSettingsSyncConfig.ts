@@ -12,21 +12,18 @@ import {
 } from '../../lib/storage'
 import { normalizeSyncPassphrase } from '../../lib/syncCredentials'
 import { subscribeStorageUpdates } from '../../lib/storageBroadcast'
-import { AI_CONFIG_KEY, SETTINGS_KEY, SYNC_CREDS_KEY } from '../../lib/storageSettings'
+import {
+  AI_CONFIG_KEY,
+  SETTINGS_KEY,
+  SYNC_CREDS_KEY,
+  buildSyncTargetBinding,
+  isSameSyncTargetSettings,
+} from '../../lib/storageSettings'
 
 interface UseSettingsSyncConfigParams {
   hydratedRef: { current: boolean }
   onSyncConfigChangedRef: { current: (targetChanged: boolean) => void }
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
-}
-
-function sameSyncTarget(a: LocalSettings, b: LocalSettings): boolean {
-  return (
-    a.githubOwner.trim() === b.githubOwner.trim() &&
-    a.githubRepo.trim() === b.githubRepo.trim() &&
-    a.githubBranch.trim() === b.githubBranch.trim() &&
-    a.githubPath.trim() === b.githubPath.trim()
-  )
 }
 
 function sameSyncCredentials(a: SyncCredentials, b: SyncCredentials): boolean {
@@ -93,7 +90,7 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
             const prevCreds = syncCredsRef.current
             adoptSettings(nextSettings)
             adoptSyncCreds(nextCreds)
-            if (!sameSyncTarget(prevSettings, nextSettings) || !sameSyncCredentials(prevCreds, nextCreds)) {
+            if (!isSameSyncTargetSettings(prevSettings, nextSettings) || !sameSyncCredentials(prevCreds, nextCreds)) {
               onSyncConfigChangedRef.current(true)
             } else if (prevSettings.autoSyncOnSubmit !== nextSettings.autoSyncOnSubmit) {
               onSyncConfigChangedRef.current(false)
@@ -141,11 +138,7 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
     async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)): Promise<boolean> => {
       const { ok, prev, next } = await persistSettingsWithSnapshot(updater)
       if (!ok) return false
-      const targetChanged =
-        prev.githubOwner.trim() !== next.githubOwner.trim() ||
-        prev.githubRepo.trim() !== next.githubRepo.trim() ||
-        prev.githubBranch.trim() !== next.githubBranch.trim() ||
-        prev.githubPath.trim() !== next.githubPath.trim()
+      const targetChanged = !isSameSyncTargetSettings(prev, next)
       if (targetChanged || prev.autoSyncOnSubmit !== next.autoSyncOnSubmit) {
         onSyncConfigChangedRef.current(targetChanged)
       }
@@ -175,12 +168,7 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
         }
         const previousPassphrase = normalizeSyncPassphrase(prevCreds.syncPassphrase)
         const nextPassphrase = normalizeSyncPassphrase(cleanCreds.syncPassphrase)
-        const canVerifyTarget =
-          cleanCreds.githubToken.length > 0 &&
-          cleanSettings.githubOwner.trim().length > 0 &&
-          cleanSettings.githubRepo.trim().length > 0 &&
-          cleanSettings.githubBranch.trim().length > 0 &&
-          cleanSettings.githubPath.trim().length > 0
+        const canVerifyTarget = cleanCreds.githubToken.length > 0 && Boolean(buildSyncTargetBinding(cleanSettings))
         if (
           canVerifyTarget &&
           previousPassphrase.length > 0 &&

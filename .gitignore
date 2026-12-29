@@ -9,6 +9,3 @@ coverage/
 .playwright-mcp/
 playwright-report
 test-results
-worker/
-.wrangler/
-.dev.vars

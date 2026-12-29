@@ -1,4 +1,9 @@
 import { hasRawLatexSignal } from './latex'
+import { buildDelimiterMatches, findUnescaped, parseLinkAt, sanitizeMarkdownHref } from './markdownLinks'
+import { isTableStart, splitMarkdownTableRow } from './markdownTable'
+
+export { sanitizeMarkdownHref } from './markdownLinks'
+export { splitMarkdownTableRow } from './markdownTable'
 
 export type MarkdownInline =
   | { type: 'text'; text: string }
@@ -27,29 +32,12 @@ export interface MarkdownListItem {
 const MAX_BLOCK_DEPTH = 8
 const MAX_INLINE_DEPTH = 8
 const ESCAPABLE_RE = /[\\`*_{}[\]()#+\-.!>~|]/
-const SAFE_LINK_PROTOCOL_RE = /^(?:https?:\/\/|mailto:)/i
 
 interface ListMarker {
   indent: number
   ordered: boolean
   start: number
   content: string
-}
-
-/** Allows only explicit http(s)/mailto links without credentials; everything else renders as plain text. */
-export function sanitizeMarkdownHref(raw: string): string | null {
-  const trimmed = raw.trim()
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed) || !SAFE_LINK_PROTOCOL_RE.test(trimmed)) return null
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
-      if (parsed.username || parsed.password) return null
-      return parsed.href
-    }
-  } catch {
-    return null
-  }
-  return null
 }
 
 function countIndent(line: string): number {
@@ -122,44 +110,6 @@ function matchListMarker(line: string): ListMarker | null {
   }
 }
 
-function splitTableRow(line: string): string[] {
-  let source = line.trim()
-  if (source.startsWith('|')) source = source.slice(1)
-  if (source.endsWith('|') && !source.endsWith('\\|')) source = source.slice(0, -1)
-  const cells: string[] = []
-  let cell = ''
-  for (let i = 0; i < source.length; i += 1) {
-    const ch = source[i]
-    if (ch === '\\' && source[i + 1] === '|') {
-      cell += '|'
-      i += 1
-      continue
-    }
-    if (ch === '|') {
-      cells.push(cell.trim())
-      cell = ''
-      continue
-    }
-    cell += ch
-  }
-  cells.push(cell.trim())
-  return cells
-}
-
-function isTableStart(lines: string[], index: number): boolean {
-  if (index + 1 >= lines.length) return false
-  const header = lines[index]
-  const separator = lines[index + 1]
-  if (!header.includes('|') || !separator.includes('|')) return false
-  const headers = splitTableRow(header)
-  const separators = splitTableRow(separator)
-  return (
-    headers.length > 0 &&
-    separators.length === headers.length &&
-    separators.every((cell) => /^:?-{2,}:?$/.test(cell.trim()))
-  )
-}
-
 function isBlockStarter(lines: string[], index: number): boolean {
   const line = lines[index]
   if (matchFence(line) || matchHeading(line) || isHorizontalRule(line) || isBlockquoteLine(line)) return true
@@ -168,85 +118,39 @@ function isBlockStarter(lines: string[], index: number): boolean {
   return isTableStart(lines, index)
 }
 
-function buildDelimiterMatches(input: string, openChar: string, closeChar: string): Int32Array {
-  const matches = new Int32Array(input.length).fill(-1)
-  const stack: number[] = []
-  for (let i = 0; i < input.length; i += 1) {
+function findClosingDelimiter(input: string, from: number, delimiter: string, char: string, length: number): number {
+  let i = from
+  while (i < input.length) {
     const ch = input[i]
     if (ch === '\\') {
-      i += 1
+      i += 2
       continue
     }
-    if (ch === openChar) {
-      stack.push(i)
-    } else if (ch === closeChar && stack.length > 0) {
-      const open = stack.pop()!
-      matches[open] = i
+    if (ch === '`') {
+      let run = 1
+      while (input[i + run] === '`') run += 1
+      const close = input.indexOf('`'.repeat(run), i + run)
+      i = close === -1 ? i + run : close + run
+      continue
     }
-  }
-  return matches
-}
-
-function parseLinkAt(
-  input: string,
-  start: number,
-  bracketMatches: Int32Array,
-  parenMatches: Int32Array,
-): { label: string; href: string; end: number } | null {
-  const labelEnd = start < bracketMatches.length ? bracketMatches[start] : -1
-  if (labelEnd < 0) return null
-  const openParen = labelEnd + 1
-  if (input[openParen] !== '(') return null
-  const targetEnd = openParen < parenMatches.length ? parenMatches[openParen] : -1
-  if (targetEnd < 0) return null
-
-  let target = input.slice(labelEnd + 2, targetEnd).trim()
-  if (target.startsWith('<')) {
-    const angle = /^<([^>]+)>/.exec(target)
-    if (!angle) return null
-    target = angle[1].trim()
-  } else {
-    const spaceIndex = target.search(/\s/)
-    if (spaceIndex >= 0) target = target.slice(0, spaceIndex)
-  }
-  target = target.replace(/\\([()\\])/g, '$1')
-  const href = sanitizeMarkdownHref(target)
-  if (!href) return null
-  return {
-    label: input.slice(start + 1, labelEnd),
-    href,
-    end: targetEnd + 1,
-  }
-}
-
-function findClosingDelimiter(input: string, from: number, delimiter: string, char: string, length: number): number {
-  let index = input.indexOf(delimiter, from)
-  while (index !== -1) {
-    if (index > from) {
-      const after = index + length < input.length ? input[index + length] : ''
-      const before = input[index - 1] ?? ''
-      if (char === '_' && /[A-Za-z0-9]/.test(before) && /[A-Za-z0-9]/.test(after)) {
-        index = input.indexOf(delimiter, index + length)
-        continue
+    if (input.startsWith(delimiter, i)) {
+      if (i > from) {
+        const after = i + length < input.length ? input[i + length] : ''
+        const before = input[i - 1] ?? ''
+        if (char === '_' && /[A-Za-z0-9]/.test(before) && /[A-Za-z0-9]/.test(after)) {
+          i += length
+          continue
+        }
+        if (char === '*' && length === 1 && (before === '*' || after === '*')) {
+          i += 1
+          continue
+        }
+        return i
       }
-      if (char === '*' && length === 1 && (before === '*' || after === '*')) {
-        index = input.indexOf(delimiter, index + 1)
-        continue
-      }
-      return index
+      i += length
+      continue
     }
-    index = input.indexOf(delimiter, index + length)
-  }
-  return -1
-}
-
-function findUnescaped(input: string, start: number, delimiter: string): number {
-  let index = input.indexOf(delimiter, start)
-  while (index !== -1) {
-    let backslashes = 0
-    for (let k = index - 1; k >= start && input[k] === '\\'; k -= 1) backslashes += 1
-    if (backslashes % 2 === 0) return index
-    index = input.indexOf(delimiter, index + 1)
+    i += 1
   }
   return -1
 }
@@ -657,11 +561,11 @@ function parseBlocks(lines: string[], depth: number): MarkdownBlock[] {
     }
 
     if (isTableStart(lines, i)) {
-      const headers = splitTableRow(lines[i]).map((cell) => parseInline(cell, depth))
+      const headers = splitMarkdownTableRow(lines[i]).map((cell) => parseInline(cell, depth))
       const rows: MarkdownInline[][][] = []
       i += 2
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
-        const cells = splitTableRow(lines[i]).slice(0, headers.length)
+        const cells = splitMarkdownTableRow(lines[i]).slice(0, headers.length)
         while (cells.length < headers.length) cells.push('')
         rows.push(cells.map((cell) => parseInline(cell, depth)))
         i += 1

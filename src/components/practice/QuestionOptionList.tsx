@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { OptionTap } from '../../hooks/useProgressActions'
+import type { OptionTap } from '../../hooks/progress/shared'
 import type { DisplayedOption } from '../../lib/shuffle'
 import type { Question } from '../../types'
 import { isSafeDataImagePath } from '../../lib/dataContract.mjs'

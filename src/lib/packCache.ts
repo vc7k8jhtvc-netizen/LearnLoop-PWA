@@ -1,6 +1,5 @@
 import { isSafeRelativeDataPath as isSafeRelativePackPath } from './dataContract.mjs'
-
-const DATA_CACHE_PREFIX = 'learnloop-pwa-data-'
+import { dataCacheName } from './cacheNames'
 
 let manifestDataStamp: string | null = null
 let cacheEpoch = 0
@@ -129,7 +128,7 @@ export async function fetchPackBuffer(
   return buffer
 }
 
-export async function readFromDataCache(url: string, stamp: string | null): Promise<ArrayBuffer | null> {
+async function readFromDataCache(url: string, stamp: string | null): Promise<ArrayBuffer | null> {
   if (!stamp || typeof caches === 'undefined' || typeof caches.open !== 'function') {
     return null
   }
@@ -140,7 +139,7 @@ export async function readFromDataCache(url: string, stamp: string | null): Prom
   if (!baseUrl) return null
   try {
     const fullUrl = new URL(url, baseUrl).href
-    const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
+    const cache = await caches.open(dataCacheName(stamp))
     const hit = await cache.match(fullUrl, { ignoreVary: true })
     return hit ? await hit.arrayBuffer() : null
   } catch {
@@ -168,7 +167,7 @@ export async function deleteFromDataCache(url: string, stamp: string | null): Pr
 
   if (stamp && typeof caches !== 'undefined' && typeof caches.open === 'function' && baseUrl) {
     try {
-      const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
+      const cache = await caches.open(dataCacheName(stamp))
       await cache.delete(fullUrl, { ignoreVary: true })
     } catch {
       // Best-effort eviction
@@ -189,7 +188,7 @@ export async function seedDataCache(
   if (!baseUrl) return
   try {
     const fullUrl = new URL(url, baseUrl).href
-    const cache = await caches.open(`${DATA_CACHE_PREFIX}${stamp}`)
+    const cache = await caches.open(dataCacheName(stamp))
     if (!forceOverwrite) {
       const existing = await cache.match(fullUrl, { ignoreVary: true })
       if (existing) return

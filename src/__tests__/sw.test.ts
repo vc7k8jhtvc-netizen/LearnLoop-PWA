@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
+import { APP_CACHE_PREFIX } from '../lib/cacheNames'
+import { shouldAutoPrecacheBulkAssets } from '../lib/networkPolicy'
 import {
   collectManifestDataAssets,
   computeAppShellBuildStamp,
@@ -33,6 +35,7 @@ function createMockSwHarness(
     dataHashes?: Record<string, string>
     buildAssets?: string[]
     shellHashes?: Record<string, string>
+    visibleSubjectCodes?: string[]
     sharedCacheStore?: Map<string, Map<string, Response>>
     dataAssets?: string[]
     navigator?: {
@@ -49,8 +52,15 @@ function createMockSwHarness(
   const dataStamp = opts?.dataStamp ?? 'abc123456789'
   const mediaStamp = opts?.mediaStamp ?? 'v1'
   const mediaAssets = opts?.mediaAssets ?? []
+  const swCacheSource = fs.readFileSync(path.join(ROOT_DIR, 'public/sw-cache.js'), 'utf-8')
   const swSource = fs
     .readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
+    .replace("importScripts('./sw-cache.js')", () => swCacheSource)
+    .replace(/\/\*__CACHE_PREFIX__\*\/\s*'[^']*'/, () => `'${APP_CACHE_PREFIX}'`)
+    .replace(/\/\*__VISIBLE_SUBJECT_CODES__\*\/\s*\[\]/, () =>
+      JSON.stringify(opts?.visibleSubjectCodes ?? ['other_safety']),
+    )
+    .replace(/\/\*__NETWORK_POLICY_FN__\*\/\s*\(\)\s*=>\s*true/, () => `(${shouldAutoPrecacheBulkAssets.toString()})`)
     .replace(/__BUILD_STAMP__/g, buildStamp)
     .replace(/__DATA_STAMP__/g, dataStamp)
     .replace(/__MEDIA_STAMP__/g, mediaStamp)
@@ -141,6 +151,7 @@ function createMockSwHarness(
 
   const sandbox = {
     self: selfMock,
+    navigator: selfMock.navigator,
     caches: cachesMock,
     fetch: async (reqOrUrl: string | Request, init?: RequestInit) => {
       const req = typeof reqOrUrl === 'string' ? new SandboxRequest(resolveKey(reqOrUrl)) : reqOrUrl
@@ -255,8 +266,11 @@ function createMockSwHarness(
 
 describe('service worker and CSP security configuration', () => {
   it('scopes cache cleanup strictly to learnloop-pwa- prefix and avoids hardcoded pack filenames', () => {
-    const swText = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
-    expect(swText).toContain("const CACHE_PREFIX = 'learnloop-pwa-'")
+    const swText =
+      fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8') +
+      '\n' +
+      fs.readFileSync(path.join(ROOT_DIR, 'public/sw-cache.js'), 'utf-8')
+    expect(swText).toMatch(/const CACHE_PREFIX = \/\*__CACHE_PREFIX__\*\/ 'learnloop-pwa-'/)
     expect(swText).toContain('k.startsWith(CACHE_PREFIX)')
     expect(swText).toContain('k !== CACHE_NAME')
     expect(swText).toContain('k !== DATA_CACHE_NAME')
@@ -1399,7 +1413,10 @@ describe('service worker and CSP security configuration', () => {
   })
 
   it('clears previousDataByClient on 409 and guards upgrade data/media migration and installing navigation (H6, M10, M11, M12, L7)', () => {
-    const swSource = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
+    const swSource =
+      fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8') +
+      '\n' +
+      fs.readFileSync(path.join(ROOT_DIR, 'public/sw-cache.js'), 'utf-8')
     expect(swSource).toContain('ignoreBOM: false')
     expect(swSource).toContain('precacheUpgradedDataPacks')
     expect(swSource).toContain('migrateMatchingMediaAssets')

@@ -403,7 +403,12 @@ function matchesSimpleSelector(el: MiniElement, simple: string): boolean {
     if (eqIdx === -1) {
       if (!el.hasAttribute(body)) return false
     } else {
-      const attrName = body.slice(0, eqIdx).trim()
+      const rawName = body.slice(0, eqIdx).trim()
+      const operator = rawName[rawName.length - 1]
+      if (operator === '^' || operator === '$' || operator === '*' || operator === '~' || operator === '|') {
+        throw new Error(`miniDom does not support the "${operator}=" attribute selector operator: [${body}]`)
+      }
+      const attrName = rawName
       let expected = body.slice(eqIdx + 1).trim()
       if (
         (expected.startsWith('"') && expected.endsWith('"')) ||

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import type { SubjectPack } from '../../types'
+import type { ActiveRun, Question, SettledRun, SubjectPack } from '../../types'
 
 export function shortSha256(text: string): string {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12)
@@ -132,5 +132,71 @@ export function makeSampleSubjectPack(): SubjectPack {
         notice: { level: 'substantive_issue', label: '核验中', detail: '题干待校准' },
       },
     ],
+  }
+}
+
+export function makeQuestion(overrides: Partial<Question> = {}): Question {
+  const id = overrides.id ?? overrides.canonicalId ?? 1
+  return {
+    id,
+    canonicalId: overrides.canonicalId ?? id,
+    sourceKey: `test-${id}`,
+    year: '2026',
+    questionNo: id,
+    sourceLabel: `2026年·第${id}题`,
+    type: 'single_choice',
+    stem: `测试题干 ${id}`,
+    options: [
+      { id: 'A', text: '选项A' },
+      { id: 'B', text: '选项B' },
+      { id: 'C', text: '选项C' },
+      { id: 'D', text: '选项D' },
+    ],
+    correctOptionIds: ['A'],
+    explanation: '解析',
+    kpIds: [],
+    maxScore: 1,
+    ...overrides,
+  }
+}
+
+export function makeActiveRun(overrides: Partial<ActiveRun> = {}): ActiveRun {
+  return {
+    id: 'run-test',
+    subjectCode: 'fire_technical',
+    title: '测试练习',
+    subtitle: '共 1 题',
+    scopeKind: 'kp',
+    mode: 'study',
+    questionIds: [1],
+    currentIndex: 0,
+    currentIndexUpdatedAt: 1000,
+    drafts: {},
+    createdAt: 1000,
+    updatedAt: 1000,
+    ...overrides,
+  }
+}
+
+export function makeSettledRun(overrides: Partial<SettledRun> = {}): SettledRun {
+  return {
+    id: 'settled-test',
+    subjectCode: 'fire_technical',
+    title: '测试成绩',
+    subtitle: '共 1 题',
+    scopeKind: 'kp',
+    mode: 'study',
+    questionIds: [1],
+    items: [],
+    totalScore: 0,
+    maxScore: 1,
+    correctCount: 0,
+    omissionCount: 0,
+    wrongCount: 0,
+    skippedCount: 0,
+    startedAt: 1000,
+    settledAt: 2000,
+    updatedAt: 2000,
+    ...overrides,
   }
 }

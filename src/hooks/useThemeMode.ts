@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { LocalSettings, ResolvedTheme, ThemeMode } from '../types'
+import { DARK_THEME_COLOR, LIGHT_THEME_COLOR } from '../lib/themeColors'
 
 interface UseThemeModeOptions {
   themeSetting: ThemeMode | undefined
@@ -40,7 +41,7 @@ export function useThemeMode({ themeSetting, fontScale, onUpdateTheme }: UseThem
   useEffect(() => {
     if (typeof document === 'undefined') return
     document.documentElement.dataset.theme = theme
-    const themeColor = theme === 'dark' ? '#070a10' : '#eef4fc'
+    const themeColor = theme === 'dark' ? DARK_THEME_COLOR : LIGHT_THEME_COLOR
     document.querySelectorAll('meta[name="theme-color"]').forEach((metaTheme) => {
       metaTheme.setAttribute('content', themeColor)
     })

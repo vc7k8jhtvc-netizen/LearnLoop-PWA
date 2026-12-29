@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'preact/hooks'
-import { pruneSettledRuns, restoreHistoryArchive } from '../lib/historyArchiveOps'
-import { type ClearProgressOptions, type RestoreProgressReport, restoreProgressFromBackup } from '../lib/merge'
+import { applyArchiveSettledRuns, applyHistoryArchiveRestore, applyImportedProgress } from '../lib/historyMaintenance'
+import type { ClearProgressOptions, RestoreProgressReport } from '../lib/merge'
 import type { SwStatus } from '../lib/swRegister'
 import type {
   LocalSettings,
@@ -101,51 +101,19 @@ export function SettingsView({
   }, [initialSection])
 
   const onImportProgress = useCallback(
-    (imported: SyncableProgress): RestoreProgressReport => {
-      let report: RestoreProgressReport | null = null
-      commitProgress((prev) => {
-        report = restoreProgressFromBackup(prev, imported)
-        return report.progress
-      })
-      if (!report) {
-        throw new Error('导入进度失败，请重试')
-      }
-      return report
-    },
+    (imported: SyncableProgress): RestoreProgressReport => applyImportedProgress(commitProgress, imported),
     [commitProgress],
   )
 
   const onRestoreHistoryArchive = useCallback(
-    (imported: SyncableProgress, opts?: { silent?: boolean }): number => {
-      let restoredCount = 0
-      commitProgress((prev) => {
-        const restored = restoreHistoryArchive(prev, imported)
-        restoredCount = restored.restoredCount
-        return restoredCount > 0 ? restored.progress : prev
-      })
-      if (!opts?.silent) {
-        onNotify(
-          restoredCount > 0
-            ? `已从历史归档恢复 ${restoredCount} 轮记录，并将恢复状态同步到云端合并逻辑`
-            : '归档中没有可恢复的历史轮次',
-          restoredCount > 0 ? 'success' : 'info',
-        )
-      }
-      return restoredCount
-    },
+    (imported: SyncableProgress, opts?: { silent?: boolean }): number =>
+      applyHistoryArchiveRestore(commitProgress, imported, { silent: opts?.silent, notify: onNotify }),
     [commitProgress, onNotify],
   )
 
   const onArchiveSettledRuns = useCallback(
-    (runFingerprints: Readonly<Record<string, string>>, now = Date.now()): number => {
-      let prunedCount = 0
-      commitProgress((prev) => {
-        const res = pruneSettledRuns(prev, Object.keys(runFingerprints), now, runFingerprints)
-        prunedCount = res.prunedCount
-        return prunedCount > 0 ? res.progress : prev
-      })
-      return prunedCount
-    },
+    (runFingerprints: Readonly<Record<string, string>>, now = Date.now()): number =>
+      applyArchiveSettledRuns(commitProgress, runFingerprints, now),
     [commitProgress],
   )
 

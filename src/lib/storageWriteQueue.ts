@@ -1,21 +1,27 @@
-import type { LocalSettings, PendingCloudClear, SyncableProgress } from '../types'
+import type { LocalSettings, SyncableProgress } from '../types'
+import { ProgressResetError } from './storageErrors'
 import {
-  STORE_NAME,
+  idbPutProgressMerged,
+  parseEnvelopeFromString,
+  rememberKnownMirror,
+  resetKnownMirrorCache,
+  sanitizeProgressSnapshot,
+} from './storageProgressMerge'
+
+export { sanitizeProgressSnapshot } from './storageProgressMerge'
+import {
   type StorageEnvelope,
   getResetGeneration,
   hasIndexedDb,
   idbDeleteRaw,
   idbPutRaw,
-  isIdbUnavailableError,
   readLocalStorageString,
   removeLocalStorageItem,
   unwrapEnvelope,
-  withDbRetry,
   writeLocalStorageRaw,
   writeLocalStorageString,
 } from './idbClient'
 import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
-import { sanitizeProgressWithReport } from './progressSanitize'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -26,7 +32,6 @@ import {
   newestResetGeneration,
   readLocalResetGeneration,
 } from './storageBroadcast'
-import { PENDING_CLOUD_CLEAR_KEY, PENDING_CLOUD_CLEAR_LOCAL_KEY, sanitizePendingCloudClear } from './storageCloudClear'
 import {
   AI_CONFIG_KEY,
   SETTINGS_KEY,
@@ -37,6 +42,7 @@ import {
   sanitizeSettingsForStorage,
 } from './storageSettings'
 
+export { ProgressResetError } from './storageErrors'
 export const DELETE_SENTINEL = Symbol('delete')
 
 export interface SaveProgressResult {
@@ -53,12 +59,6 @@ interface PendingWrite {
   generation?: string
   resolve: (res: SaveProgressResult) => void
   reject: (err: Error) => void
-}
-
-export class ProgressResetError extends Error {
-  constructor() {
-    super('本地进度已在另一个页面重置，已取消旧的待写入任务')
-  }
 }
 
 const revisionsByKey = new Map<string, number>()
@@ -78,7 +78,6 @@ const queuedOps: QueuedOp[] = []
 let writeLoopRunning = false
 let progressWriteInFlight = false
 let activeResetPromise: Promise<void> | null = null
-let lastKnownMirror: { raw: string; envelope: ReturnType<typeof unwrapEnvelope<unknown>> } | null = null
 
 function hasQueuedWriteForKey(key: string): boolean {
   return queuedOps.some((op) => op.kind === 'write' && op.key === key)
@@ -137,7 +136,7 @@ export function cancelPendingProgressWrites(): void {
   appliedProgressRevision = 0
   hasAppliedProgressRevision = false
   progressWriteInFlight = false
-  lastKnownMirror = null
+  resetKnownMirrorCache()
   const cancelErr = new Error('本地进度已重置，已取消待写入任务')
   for (let i = queuedOps.length - 1; i >= 0; i -= 1) {
     const op = queuedOps[i]
@@ -146,157 +145,6 @@ export function cancelPendingProgressWrites(): void {
       for (const item of op.batch) item.reject(cancelErr)
     }
   }
-}
-
-export function sanitizeProgressSnapshot(raw: unknown): SyncableProgress | null {
-  try {
-    return sanitizeProgressWithReport(raw).progress
-  } catch {
-    return null
-  }
-}
-
-interface IdbPutProgressResult {
-  data: SyncableProgress
-  revision: number
-  savedAt: number
-  mergedExternal: boolean
-  mirrorRaw: string | null
-  mirrorRevision?: number
-  mirrorWriteId?: string
-}
-
-function parseEnvelopeFromString(raw: string | null): ReturnType<typeof unwrapEnvelope<unknown>> {
-  if (!raw) return null
-  if (lastKnownMirror && lastKnownMirror.raw === raw) {
-    return lastKnownMirror.envelope
-  }
-  try {
-    const parsed = unwrapEnvelope<unknown>(JSON.parse(raw))
-    lastKnownMirror = { raw, envelope: parsed }
-    return parsed
-  } catch {
-    return null
-  }
-}
-
-async function idbPutProgressMerged(
-  progress: SyncableProgress,
-  baseAppliedRev: number,
-  hasApplied: boolean,
-  minNextRev: number,
-  generation?: string,
-): Promise<IdbPutProgressResult> {
-  if (!hasIndexedDb()) {
-    throw new Error('IndexedDB unavailable')
-  }
-  return withDbRetry(
-    (db) =>
-      new Promise<IdbPutProgressResult>((resolve, reject) => {
-        let settled = false
-        let putSucceeded = false
-        let txCompleted = false
-        let resolvedPayload: IdbPutProgressResult | null = null
-
-        const fail = (err: Error) => {
-          if (settled) return
-          settled = true
-          reject(err)
-        }
-
-        const maybeFinish = () => {
-          if (settled || !putSucceeded || !txCompleted || !resolvedPayload) return
-          settled = true
-          resolve(resolvedPayload)
-        }
-
-        const tx = db.transaction(STORE_NAME, 'readwrite')
-        const store = tx.objectStore(STORE_NAME)
-
-        tx.oncomplete = () => {
-          txCompleted = true
-          maybeFinish()
-        }
-        tx.onerror = () => fail(tx.error ?? new Error('IndexedDB write failed'))
-        tx.onabort = () => fail(tx.error ?? new Error('IndexedDB write aborted'))
-
-        const getReq = store.get(PROGRESS_KEY)
-        getReq.onerror = () => fail(getReq.error ?? new Error('IndexedDB read failed'))
-        getReq.onsuccess = () => {
-          try {
-            const existing = unwrapEnvelope<unknown>(getReq.result)
-            const idbGeneration = getResetGeneration(existing?.resetGeneration)
-            if (newestResetGeneration(idbGeneration, readLocalResetGeneration()) !== generation) {
-              fail(new ProgressResetError())
-              return
-            }
-            const existingUnwrapped = idbGeneration === generation ? existing : null
-            let finalData = progress
-            let mergedExternal = false
-            const shouldMerge = Boolean(
-              existingUnwrapped && (!hasApplied || existingUnwrapped.revision > baseAppliedRev),
-            )
-            if (shouldMerge && existingUnwrapped) {
-              const existingProgress = sanitizeProgressSnapshot(existingUnwrapped.data)
-              if (existingProgress) {
-                finalData = mergeProgressWithTombstoneProtection(existingProgress, progress)
-                mergedExternal = true
-              }
-            }
-            const mirrorRaw = readLocalStorageString(PROGRESS_LOCAL_KEY)
-            const mirrorSnapshot = parseEnvelopeFromString(mirrorRaw)
-            const mirror = getResetGeneration(mirrorSnapshot?.resetGeneration) === generation ? mirrorSnapshot : null
-            if (
-              mirror &&
-              (mirror.mirrorWriteId ||
-                ((!hasApplied || mirror.revision > baseAppliedRev) &&
-                  mirror.revision >= (existingUnwrapped?.revision ?? 0)))
-            ) {
-              const mirrorProgress = sanitizeProgressSnapshot(mirror.data)
-              if (mirrorProgress) {
-                finalData = mergeProgressWithTombstoneProtection(finalData, mirrorProgress)
-                mergedExternal = true
-              }
-            }
-            const finalRevision = Math.max(
-              (existingUnwrapped?.revision ?? 0) + 1,
-              (mirror?.revision ?? 0) + 1,
-              minNextRev,
-            )
-            const savedAt = Date.now()
-            const envelope: StorageEnvelope<SyncableProgress> = {
-              __v: 1,
-              revision: finalRevision,
-              savedAt,
-              data: finalData,
-              ...(generation ? { resetGeneration: generation } : {}),
-            }
-            resolvedPayload = {
-              data: finalData,
-              revision: finalRevision,
-              savedAt,
-              mergedExternal,
-              mirrorRaw,
-              mirrorRevision: mirror?.revision,
-              mirrorWriteId: mirror?.mirrorWriteId,
-            }
-            const putReq = store.put(envelope, PROGRESS_KEY)
-            putReq.onsuccess = () => {
-              putSucceeded = true
-              maybeFinish()
-            }
-            putReq.onerror = () => fail(putReq.error ?? new Error('IndexedDB write failed'))
-          } catch (err) {
-            try {
-              tx.abort()
-            } catch {
-              // Ignore abort failure
-            }
-            fail(err instanceof Error ? err : new Error('IndexedDB merge write failed'))
-          }
-        }
-      }),
-  )
 }
 
 async function flushWriteQueue(): Promise<void> {
@@ -400,12 +248,10 @@ async function flushWriteQueue(): Promise<void> {
         continue
       }
 
-      const idbUnavailable = isIdbUnavailableError(idbError)
-
       if (key === PROGRESS_KEY) {
         if (isDelete) {
           localSaved = removeLocalStorageItem(PROGRESS_LOCAL_KEY)
-          lastKnownMirror = null
+          resetKnownMirrorCache()
         } else {
           if (!idbSaved) {
             const existingLocal = parseEnvelopeFromString(readLocalStorageString(PROGRESS_LOCAL_KEY))
@@ -456,16 +302,16 @@ async function flushWriteQueue(): Promise<void> {
             localSaved = writeLocalStorageString(PROGRESS_LOCAL_KEY, serialized)
             if (localSaved) {
               try {
-                lastKnownMirror = { raw: serialized, envelope: unwrapEnvelope<unknown>(JSON.parse(serialized)) }
+                rememberKnownMirror(serialized, unwrapEnvelope<unknown>(JSON.parse(serialized)))
               } catch {
-                lastKnownMirror = null
+                resetKnownMirrorCache()
               }
             }
           }
           // Purge stale oversized localStorage mirror when IDB succeeds but localStorage hits quota
           if (idbSaved && attemptedLocalMirrorWrite && !localSaved) {
             removeLocalStorageItem(PROGRESS_LOCAL_KEY)
-            lastKnownMirror = null
+            resetKnownMirrorCache()
           }
         }
       } else if (key === SETTINGS_KEY && !isDelete) {
@@ -479,21 +325,6 @@ async function flushWriteQueue(): Promise<void> {
           data: settings,
         }
         localSaved = writeLocalStorageRaw(SETTINGS_PREFS_LOCAL_KEY, envelope)
-      } else if (key === PENDING_CLOUD_CLEAR_KEY) {
-        if (isDelete) {
-          localSaved = removeLocalStorageItem(PENDING_CLOUD_CLEAR_LOCAL_KEY)
-        } else {
-          const intent = sanitizePendingCloudClear(latest.value)
-          if (intent) {
-            const envelope: StorageEnvelope<PendingCloudClear> = {
-              __v: 1,
-              revision,
-              savedAt: effectiveSavedAt,
-              data: intent,
-            }
-            localSaved = writeLocalStorageRaw(PENDING_CLOUD_CLEAR_LOCAL_KEY, envelope)
-          }
-        }
       }
       // SYNC_CREDS_KEY and AI_CONFIG_KEY are strictly IndexedDB-only and NEVER written to localStorage
 
@@ -504,15 +335,11 @@ async function flushWriteQueue(): Promise<void> {
             : idbSaved || localSaved
           : key === SETTINGS_KEY
             ? idbSaved || localSaved
-            : key === PENDING_CLOUD_CLEAR_KEY
+            : key === SYNC_CREDS_KEY || key === AI_CONFIG_KEY
               ? isDelete
-                ? (idbSaved || idbUnavailable) && localSaved
-                : idbSaved || localSaved
-              : key === SYNC_CREDS_KEY || key === AI_CONFIG_KEY
-                ? isDelete
-                  ? idbSaved || !hasIndexedDb()
-                  : idbSaved
+                ? idbSaved || !hasIndexedDb()
                 : idbSaved
+              : idbSaved
 
       if (!succeeded) {
         const detail =
@@ -618,5 +445,5 @@ export function resetWriteQueueStateForTests(): void {
   writeLoopRunning = false
   progressWriteInFlight = false
   activeResetPromise = null
-  lastKnownMirror = null
+  resetKnownMirrorCache()
 }

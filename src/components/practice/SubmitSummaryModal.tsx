@@ -4,7 +4,7 @@ import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { getQuestionTypeLabel, isDraftAnswered, isSubjectiveQuestion } from '../../lib/scoring'
 import { buildDisplayedOptions, formatDisplayedAnswerIds } from '../../lib/shuffle'
 import { FlagIcon, XIcon } from '../Icons'
-import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
+import { usePracticeContext, usePracticeDraftContext, usePracticeNoteContext } from './PracticeContext'
 
 type SummaryFilter = 'all' | 'unanswered' | 'flagged'
 
@@ -16,18 +16,17 @@ export function SubmitSummaryModal() {
     questions,
     missingQuestionCount,
     currentQuestion,
-    textAnswer,
     answeredCount,
     unansweredCount,
     flaggedCount,
-    noteCount,
     summaryTriggerEl: triggerEl,
     summaryFallbackRestoreRef: fallbackRestoreRef,
     onCloseSummary: onClose,
     onEditQuestionFromSummary: onEditQuestion,
     onConfirmSubmit,
   } = usePracticeContext()
-  const { noteDraft } = usePracticeNoteContext()
+  const { noteDraft, noteCount } = usePracticeNoteContext()
+  const { textAnswer } = usePracticeDraftContext()
   const currentQuestionId = currentQuestion.id
   const summarySheetRef = useRef<HTMLDivElement | null>(null)
   const summaryCloseBtnRef = useRef<HTMLButtonElement | null>(null)

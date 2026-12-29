@@ -30,6 +30,9 @@ import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from pdf_extract import replace_files_atomically  # noqa: E402
 from typing import Any
 
 KEY_VALUE_LABELS = {
@@ -601,32 +604,7 @@ def prepare_lecture_pack(code: str, pack_path: Path, pdf_path: Path) -> tuple[di
 
 
 def replace_prepared_packs(replacements: list[tuple[Path, str]]) -> None:
-    staged: list[tuple[Path, Path, Path]] = []
-    replaced: list[tuple[Path, Path]] = []
-    retained: set[Path] = set()
-    try:
-        for target, content in replacements:
-            directory = Path(tempfile.mkdtemp(prefix=".learnloop-", dir=target.parent))
-            backup = directory / "original"
-            replacement = directory / "replacement"
-            staged.append((target, backup, replacement))
-            shutil.copy2(target, backup)
-            replacement.write_text(content, encoding="utf-8", newline="\n")
-        for target, backup, replacement in staged:
-            os.replace(replacement, target)
-            replaced.append((target, backup))
-    except BaseException:
-        for target, backup in reversed(replaced):
-            try:
-                os.replace(backup, target)
-            except OSError as error:
-                retained.add(backup.parent)
-                print(f"[ERROR] 恢复 {target} 失败，请从 {backup} 恢复: {error}", file=sys.stderr)
-        raise
-    finally:
-        for _, backup, _ in staged:
-            if backup.parent not in retained:
-                shutil.rmtree(backup.parent)
+    replace_files_atomically(replacements)
 
 
 def main() -> int:

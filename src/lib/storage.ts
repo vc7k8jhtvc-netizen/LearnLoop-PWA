@@ -32,13 +32,9 @@ import {
 } from './storageBroadcast'
 import {
   PENDING_CLOUD_CLEAR_KEY,
-  PENDING_CLOUD_CLEAR_LOCAL_KEY,
   acknowledgeCloudClearOperation,
   getCloudClearOperationId,
   loadCloudClearOperationsWithObserver,
-  loadPendingCloudClearWithObserver,
-  mergePendingCloudClear,
-  sanitizePendingCloudClear,
   saveCloudClearOperation,
 } from './storageCloudClear'
 import {
@@ -81,7 +77,6 @@ import {
 export {
   DEFAULT_LOCAL_SETTINGS,
   LEGACY_SETTINGS_LOCAL_KEY,
-  PENDING_CLOUD_CLEAR_LOCAL_KEY,
   PROGRESS_RESET_SIGNAL_KEY,
   SETTINGS_PREFS_LOCAL_KEY,
   THEME_LOCAL_KEY,
@@ -94,10 +89,8 @@ export {
   getProgressResetGeneration,
   hasPendingProgressWrite,
   isSameSyncTarget,
-  mergePendingCloudClear,
   normalizeStrictSyncPath,
   normalizeThemeMode,
-  sanitizePendingCloudClear,
   sanitizeSettingsForStorage,
   saveCloudClearOperation,
 }
@@ -315,26 +308,6 @@ export async function saveSettingsWithCredentials(
     broadcastStorageUpdated(SETTINGS_KEY, settingsRevision)
     broadcastStorageUpdated(SYNC_CREDS_KEY, credsRevision)
   })
-}
-
-export async function clearSyncCredentials(): Promise<void> {
-  await enqueueWrite(SYNC_CREDS_KEY, DELETE_SENTINEL)
-}
-
-export async function loadPendingCloudClear(): Promise<PendingCloudClear | null> {
-  return loadPendingCloudClearWithObserver((revision) => observeRevision(PENDING_CLOUD_CLEAR_KEY, revision))
-}
-
-export async function savePendingCloudClear(intent: PendingCloudClear): Promise<void> {
-  const clean = sanitizePendingCloudClear(intent)
-  if (!clean) {
-    throw new Error('无效的待清除云端同步意图')
-  }
-  await enqueueWrite(PENDING_CLOUD_CLEAR_KEY, clean)
-}
-
-export async function clearPendingCloudClear(): Promise<void> {
-  await enqueueWrite(PENDING_CLOUD_CLEAR_KEY, DELETE_SENTINEL)
 }
 
 export async function loadCloudClearOperations(): Promise<PendingCloudClear[]> {

@@ -168,7 +168,7 @@ describe('2026-12-02 deep audit regression tests', () => {
 
   it('version-stamps media cache and supports media precaching in sw.js', () => {
     const sw = fs.readFileSync(path.join(ROOT_DIR, 'public/sw.js'), 'utf-8')
-    expect(sw).toContain('learnloop-pwa-media-__MEDIA_STAMP__')
+    expect(sw).toContain('media-__MEDIA_STAMP__')
     expect(sw).toContain('/*__MEDIA_ASSETS__*/ []')
     expect(sw).toContain("type === 'PRECACHE_MEDIA'")
   })

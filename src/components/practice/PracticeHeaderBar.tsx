@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { memo } from 'preact/compat'
 import { handleGlassPointerLeave, handleGlassPointerMove } from '../AppShellChrome'
 import { ChevronLeftIcon, CloudIcon, CloudOffIcon, GridIcon, MoonIcon, RefreshIcon, SunIcon } from '../Icons'
-import { usePracticeContext } from './PracticeContext'
+import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
 import { PracticeTimerButton } from './PracticeTimerButton'
 import { formatScoreValue } from './SettledOverviewCard'
 
@@ -20,7 +20,6 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
     answeredCount,
     unansweredCount,
     flaggedCount,
-    noteCount,
     progressAnswered,
     progressPct,
     theme,
@@ -38,10 +37,10 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
     onSubmitClick,
     showSidePaneToggle,
     sidePaneOpen,
-    hasSidePaneIndicator,
     onToggleSidePane,
     onNotify,
   } = usePracticeContext()
+  const { noteCount, hasSidePaneIndicator } = usePracticeNoteContext()
   const questionsLength = questions.length
   const titleRef = useRef<HTMLHeadingElement | null>(null)
 

@@ -107,7 +107,7 @@ export function normalizeAiBaseUrl(raw: unknown): string | null {
   return `${parsed.origin}${cleanPath}`
 }
 
-export function isAllowedAiBaseUrl(raw: unknown): boolean {
+function isAllowedAiBaseUrl(raw: unknown): boolean {
   const normalized = normalizeAiBaseUrl(raw)
   if (!normalized) return false
   return AI_ALLOWED_ORIGINS.includes(new URL(normalized).origin)

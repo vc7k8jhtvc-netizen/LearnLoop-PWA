@@ -1,20 +1,14 @@
 import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useExitTransition } from '../hooks/useExitTransition'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { useLecturePack } from '../hooks/useLecturePack'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { countMaskableLectureTableBlock } from '../lib/tableMask'
-import { loadSubjectLecturePack } from '../lib/lecturePackLoader'
 import { clearPackCache } from '../lib/packLoader'
 import { tokenizeSearchQuery } from '../lib/search/common'
 import type { LectureSearchScope } from '../lib/search/lectureSearch'
-import type {
-  CanonicalQuestionStat,
-  KnowledgePoint,
-  LectureEntry,
-  ManifestSubject,
-  SubjectLecturePack,
-  SubjectPack,
-} from '../types'
+import type { CanonicalQuestionStat, KnowledgePoint, LectureEntry, ManifestSubject, SubjectPack } from '../types'
 import {
   BookOpenIcon,
   BookmarkIcon,
@@ -77,14 +71,15 @@ export function LectureDrawer({
   onStartKpPractice,
   onStartQuestionPractice,
 }: Props) {
-  const [lecturePack, setLecturePack] = useState<SubjectLecturePack | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
   const [reloadNonce, setReloadNonce] = useState(0)
+  const { lecturePack, loading, error } = useLecturePack(subject, reloadNonce, {
+    missingFileMessage: '当前科目暂未配置离线讲义数据包。',
+    errorFallbackMessage: '讲义内容加载失败',
+  })
 
   const [activeKpId, setActiveKpId] = useState(request.kpId)
   const [searchQuery, setSearchQuery] = useState(request.initialSearchQuery ?? '')
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(request.initialSearchQuery ?? '')
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 130)
   const [searchScope, setSearchScope] = useState<LectureSearchScope>(request.initialSearchScope ?? 'all')
   const [expandAllExamples, setExpandAllExamples] = useState(false)
   const [expandedExamples, setExpandedExamples] = useState<Record<string, boolean>>({})
@@ -114,7 +109,6 @@ export function LectureDrawer({
     setActiveKpId(request.kpId)
     const initQuery = request.initialSearchQuery ?? ''
     setSearchQuery(initQuery)
-    setDebouncedSearchQuery(initQuery)
     setSearchScope(request.initialSearchScope ?? 'all')
     setExpandAllExamples(false)
     setExpandedExamples({})
@@ -131,39 +125,6 @@ export function LectureDrawer({
     request.initialSearchScope,
     resetExitTransition,
   ])
-
-  // Load lecture pack on demand with SHA verification
-  useEffect(() => {
-    let cancelled = false
-    const file = subject?.lectureFile
-    if (!file) {
-      setLecturePack(null)
-      setLoading(false)
-      setError('当前科目暂未配置离线讲义数据包。')
-      return
-    }
-    setLecturePack(null)
-    setLoading(true)
-    setError(null)
-    void loadSubjectLecturePack(file, {
-      sha: subject.lectureSha,
-      subjectCode: subject.code,
-      shortName: subject.shortName,
-    })
-      .then((loaded) => {
-        if (cancelled) return
-        setLecturePack(loaded)
-        setLoading(false)
-      })
-      .catch((err) => {
-        if (cancelled) return
-        setError(err instanceof Error ? err.message : '讲义内容加载失败')
-        setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [subject?.code, subject?.lectureFile, subject?.lectureSha, subject?.shortName, reloadNonce])
 
   const lectureIndex = useMemo(() => {
     if (!lecturePack) return -1
@@ -210,15 +171,6 @@ export function LectureDrawer({
     }
     return map
   }, [pack])
-
-  useEffect(() => {
-    if (!searchQuery.trim()) {
-      setDebouncedSearchQuery('')
-      return
-    }
-    const timer = window.setTimeout(() => setDebouncedSearchQuery(searchQuery), 130)
-    return () => window.clearTimeout(timer)
-  }, [searchQuery])
 
   const isTargetLecture = activeKpId === request.kpId
   const searchTokens = useMemo(() => tokenizeSearchQuery(debouncedSearchQuery), [debouncedSearchQuery])
@@ -339,7 +291,6 @@ export function LectureDrawer({
   function handleSwitchLecture(targetKpId: number) {
     setActiveKpId(targetKpId)
     setSearchQuery('')
-    setDebouncedSearchQuery('')
     setSearchScope('all')
     setExpandAllExamples(false)
     setExpandedExamples({})
@@ -355,7 +306,6 @@ export function LectureDrawer({
     const el = findSection()
     if (!el && searchTokens.length > 0) {
       setSearchQuery('')
-      setDebouncedSearchQuery('')
       requestAnimationFrame(() => {
         const revealed = findSection()
         if (revealed && typeof revealed.scrollIntoView === 'function') {
@@ -476,7 +426,6 @@ export function LectureDrawer({
                   aria-label="清空讲义内搜索"
                   onClick={() => {
                     setSearchQuery('')
-                    setDebouncedSearchQuery('')
                   }}
                 >
                   <XIcon size={13} />
@@ -565,7 +514,6 @@ export function LectureDrawer({
                 className="btn sm soft"
                 onClick={() => {
                   setSearchQuery('')
-                  setDebouncedSearchQuery('')
                 }}
               >
                 查看本讲全文
@@ -595,7 +543,6 @@ export function LectureDrawer({
               onDisableTableMask={() => setMaskTableNumbers(false)}
               onClearSearch={() => {
                 setSearchQuery('')
-                setDebouncedSearchQuery('')
               }}
               onClose={onClose}
               onStartQuestionPractice={inPractice ? undefined : onStartQuestionPractice}
