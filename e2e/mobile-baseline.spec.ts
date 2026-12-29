@@ -27,7 +27,7 @@ async function openHome(page: Page) {
   await expect(page.locator('.kpChapterName').first()).toBeVisible()
 }
 
-test.describe('Mobile baseline 440x956 touch walkthrough', () => {
+test.describe('Mobile baseline 440x956 touch walkthrough @webkit', () => {
   test('home first screen keeps the first chapter and a lecture row above the bottom tab bar', async ({ browser }) => {
     await withMobilePage(browser, async (page) => {
       await openHome(page)

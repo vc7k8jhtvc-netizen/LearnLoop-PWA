@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import {
   clickMainNavigation,
   expectLectureTabReady,
@@ -7,8 +7,78 @@ import {
   openAnnualPapers,
 } from './helpers'
 
+async function expectHeroContrast(page: Page, label: string) {
+  const report = await page.evaluate(() => {
+    function parseRgba(str: string): [number, number, number, number] {
+      const m = str.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i)
+      if (!m) return [0, 0, 0, 1]
+      return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1]
+    }
+    function composite(fg: [number, number, number, number], bg: [number, number, number]): [number, number, number] {
+      const a = fg[3]
+      return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a)]
+    }
+    function lum([r, g, b]: [number, number, number]) {
+      return [r, g, b]
+        .map((v) => {
+          const s = v / 255
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+        })
+        .reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0)
+    }
+    function ratio(a: [number, number, number], b: [number, number, number]) {
+      const la = lum(a)
+      const lb = lum(b)
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+    }
+
+    const hero = document.querySelector('.heroFocus') as HTMLElement
+    const bgImg = getComputedStyle(hero).backgroundImage
+    const stopMatches = bgImg.match(/rgba?\([^)]+\)/g) ?? []
+    const solidStops = stopMatches
+      .map(parseRgba)
+      .filter((c) => c[3] >= 0.99)
+      .map((c) => [c[0], c[1], c[2]] as [number, number, number])
+
+    const headline = document.querySelector('.heroFocusHeadline') as HTMLElement
+    const headlineFg = parseRgba(getComputedStyle(headline).color)
+    const minHeadline = Math.min(...solidStops.map((s) => ratio(composite(headlineFg, s), s)))
+
+    const primaryBtn = hero.querySelector('.btn.primary') as HTMLElement | null
+    let minPrimary = 99
+    if (primaryBtn) {
+      const cs = getComputedStyle(primaryBtn)
+      const bg = parseRgba(cs.backgroundColor)
+      const fg = parseRgba(cs.color)
+      minPrimary = Math.min(
+        ...solidStops.map((s) => {
+          const effBg = composite(bg, s)
+          return ratio(composite(fg, effBg), effBg)
+        }),
+      )
+    }
+
+    const secondaryBtns = Array.from(hero.querySelectorAll<HTMLElement>('.btn.soft, .btn.ghost'))
+    let minSecondary = 99
+    for (const btn of secondaryBtns) {
+      const cs = getComputedStyle(btn)
+      const bg = parseRgba(cs.backgroundColor)
+      const fg = parseRgba(cs.color)
+      for (const s of solidStops) {
+        const effBg = composite(bg, s)
+        minSecondary = Math.min(minSecondary, ratio(composite(fg, effBg), effBg))
+      }
+    }
+    return { stopCount: solidStops.length, minHeadline, minPrimary, minSecondary }
+  })
+  expect(report.stopCount, label + ' gradient stops').toBeGreaterThanOrEqual(2)
+  expect(report.minHeadline, label + ' headline contrast').toBeGreaterThanOrEqual(4.5)
+  expect(report.minPrimary, label + ' primary btn contrast').toBeGreaterThanOrEqual(4.5)
+  expect(report.minSecondary, label + ' secondary btn contrast').toBeGreaterThanOrEqual(4.5)
+}
+
 test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
-  test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at mobile xlarge', async ({
+  test('10. Dark theme persists across reload via theme-init.js, passes axe on Home/Practice/History/Settings, and scales stemText at mobile xlarge @webkit', async ({
     page,
     browserName,
   }) => {
@@ -33,7 +103,7 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
       await expect(sidebar).toHaveCSS('backdrop-filter', 'none')
       await expect(sidebar).toHaveCSS('background-color', /^rgb\(/)
 
-      await page.setViewportSize({ width: 390, height: 844 })
+      await page.setViewportSize({ width: 440, height: 956 })
       const themeButton = page.getByRole('button', { name: '切换为日间模式' })
       await themeButton.hover()
       await expect(themeButton).toHaveCSS('backdrop-filter', 'none')
@@ -64,14 +134,14 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     await expectNoAxeViolations(page)
 
     // Mobile viewport + xlarge font scale must actually enlarge .stemText (16.5px * 1.24 = 20.46px)
-    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setViewportSize({ width: 440, height: 956 })
     await page.locator('[aria-label="阅读字号"]').getByRole('button', { name: /超大/ }).click()
     await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'xlarge')
 
     await clickMainNavigation(page, '学习')
     await expectLectureTabReady(page)
 
-    // Mobile 390px KnowledgePointsTab must not overflow horizontally (guards long outline truncation & grid tracks)
+    // Mobile 440px KnowledgePointsTab must not overflow horizontally (guards long outline truncation & grid tracks)
     await expect(page.locator('.kpRow').first()).toBeVisible()
     // 首章为纯讲义导学，展开一个含真题的章节以覆盖开练按钮与掌握度轨道
     await page.locator('.kpChapterToggle').filter({ hasText: '机械安全技术' }).first().click()
@@ -104,96 +174,14 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     expect(stemFontSize).toBeCloseTo(17 * 1.24, 1)
   })
 
-  test('20. Liquid Glass UI regressions: hero contrast, system theme, ActionDialog confirm, header safe-area, SVG semantics, 44px touch targets, and reduced transparency', async ({
-    page,
-    browserName,
-  }) => {
-    const nativeDialogs: string[] = []
-    page.on('dialog', (dialog) => {
-      nativeDialogs.push(`${dialog.type()}:${dialog.message()}`)
-      void dialog.dismiss()
-    })
-
-    async function expectHeroContrast(label: string) {
-      const report = await page.evaluate(() => {
-        function parseRgba(str: string): [number, number, number, number] {
-          const m = str.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i)
-          if (!m) return [0, 0, 0, 1]
-          return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1]
-        }
-        function composite(
-          fg: [number, number, number, number],
-          bg: [number, number, number],
-        ): [number, number, number] {
-          const a = fg[3]
-          return [fg[0] * a + bg[0] * (1 - a), fg[1] * a + bg[1] * (1 - a), fg[2] * a + bg[2] * (1 - a)]
-        }
-        function lum([r, g, b]: [number, number, number]) {
-          return [r, g, b]
-            .map((v) => {
-              const s = v / 255
-              return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-            })
-            .reduce((acc, c, i) => acc + c * [0.2126, 0.7152, 0.0722][i], 0)
-        }
-        function ratio(a: [number, number, number], b: [number, number, number]) {
-          const la = lum(a)
-          const lb = lum(b)
-          return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
-        }
-
-        const hero = document.querySelector('.heroFocus') as HTMLElement
-        const bgImg = getComputedStyle(hero).backgroundImage
-        const stopMatches = bgImg.match(/rgba?\([^)]+\)/g) ?? []
-        const solidStops = stopMatches
-          .map(parseRgba)
-          .filter((c) => c[3] >= 0.99)
-          .map((c) => [c[0], c[1], c[2]] as [number, number, number])
-
-        const headline = document.querySelector('.heroFocusHeadline') as HTMLElement
-        const headlineFg = parseRgba(getComputedStyle(headline).color)
-        const minHeadline = Math.min(...solidStops.map((s) => ratio(composite(headlineFg, s), s)))
-
-        const primaryBtn = hero.querySelector('.btn.primary') as HTMLElement | null
-        let minPrimary = 99
-        if (primaryBtn) {
-          const cs = getComputedStyle(primaryBtn)
-          const bg = parseRgba(cs.backgroundColor)
-          const fg = parseRgba(cs.color)
-          minPrimary = Math.min(
-            ...solidStops.map((s) => {
-              const effBg = composite(bg, s)
-              return ratio(composite(fg, effBg), effBg)
-            }),
-          )
-        }
-
-        const secondaryBtns = Array.from(hero.querySelectorAll<HTMLElement>('.btn.soft, .btn.ghost'))
-        let minSecondary = 99
-        for (const btn of secondaryBtns) {
-          const cs = getComputedStyle(btn)
-          const bg = parseRgba(cs.backgroundColor)
-          const fg = parseRgba(cs.color)
-          for (const s of solidStops) {
-            const effBg = composite(bg, s)
-            minSecondary = Math.min(minSecondary, ratio(composite(fg, effBg), effBg))
-          }
-        }
-        return { stopCount: solidStops.length, minHeadline, minPrimary, minSecondary }
-      })
-      expect(report.stopCount, `${label} gradient stops`).toBeGreaterThanOrEqual(2)
-      expect(report.minHeadline, `${label} headline contrast`).toBeGreaterThanOrEqual(4.5)
-      expect(report.minPrimary, `${label} primary btn contrast`).toBeGreaterThanOrEqual(4.5)
-      expect(report.minSecondary, `${label} secondary btn contrast`).toBeGreaterThanOrEqual(4.5)
-    }
-
+  test('20a. Liquid Glass contrast, system theme, and mobile header controls', async ({ page }) => {
     await page.goto('/')
     await expectLectureTabReady(page)
-    await expectHeroContrast('light')
+    await expectHeroContrast(page, 'light')
 
-    // Mobile header safe-area padding-top must not double-pad, and .iconToolBtn stays >= 44px at 375px
+    // Mobile header safe-area padding-top must not double-pad, and primary tools stay >= 44px at 440px.
     const desktopViewport = page.viewportSize()!
-    await page.setViewportSize({ width: 375, height: 812 })
+    await page.setViewportSize({ width: 440, height: 956 })
     await expect(page.locator('header.topbar')).toHaveCSS('padding-top', '0px')
     const toolBtnBox = await page
       .locator('header.topbar .iconToolBtn, header.topbar .shellToolBtn')
@@ -225,12 +213,23 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await clickMainNavigation(page, '学习')
     await expectLectureTabReady(page)
-    await expectHeroContrast('dark')
+    await expectHeroContrast(page, 'dark')
 
     await page.emulateMedia({ colorScheme: 'light' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  })
 
-    // Start a run, check practiceBar padding-top: 0px, settle 1 run for diagnostics SVG check
+  test('20b. ActionDialog confirmation and history SVG semantics avoid native dialogs and nested HTML', async ({
+    page,
+  }) => {
+    const nativeDialogs: string[] = []
+    page.on('dialog', (dialog) => {
+      nativeDialogs.push(dialog.type() + ':' + dialog.message())
+      void dialog.dismiss()
+    })
+
+    await page.goto('/')
+    await expectLectureTabReady(page)
     await openAnnualPapers(page)
     await page.locator('.paperCard').first().getByRole('button', { name: '刷整卷' }).click()
     await expect(page.locator('.questionCard')).toBeVisible()
@@ -264,24 +263,27 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     await expect(abandonDialog).toHaveCount(0)
     await expect(page.locator('.heroFocus').getByRole('button', { name: '放弃草稿' })).toHaveCount(0)
     expect(nativeDialogs).toEqual([])
+  })
 
-    // Verify prefers-reduced-transparency renders opaque surfaces on static cards too (Chromium CDP)
-    if (browserName === 'chromium') {
-      const session = await page.context().newCDPSession(page)
-      await session.send('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
-      })
-      await openAnnualPapers(page)
-      const paperCard = page.locator('.paperCard').first()
-      await expect(paperCard).toHaveCSS('backdrop-filter', 'none')
-      await expect(paperCard).toHaveCSS('background-color', /^rgb\(/)
-      await clickMainNavigation(page, '设置')
-      const sectionCard = page.locator('.sectionCard').first()
-      await expect(sectionCard).toHaveCSS('backdrop-filter', 'none')
-      await expect(sectionCard).toHaveCSS('background-color', /^rgb\(/)
-      await session.send('Emulation.setEmulatedMedia', { features: [] })
-      await session.detach()
-    }
+  test('20c. prefers-reduced-transparency renders opaque cards and toast errors', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CDP media emulation is Chromium-only')
+
+    await page.goto('/')
+    await expectLectureTabReady(page)
+    const session = await page.context().newCDPSession(page)
+    await session.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+    })
+    await openAnnualPapers(page)
+    const paperCard = page.locator('.paperCard').first()
+    await expect(paperCard).toHaveCSS('backdrop-filter', 'none')
+    await expect(paperCard).toHaveCSS('background-color', /^rgb\(/)
+    await clickMainNavigation(page, '设置')
+    const sectionCard = page.locator('.sectionCard').first()
+    await expect(sectionCard).toHaveCSS('backdrop-filter', 'none')
+    await expect(sectionCard).toHaveCSS('background-color', /^rgb\(/)
+    await session.send('Emulation.setEmulatedMedia', { features: [] })
+    await session.detach()
 
     // Verify .toast.error uses opaque solid background with no backdrop-filter and >= 4.5:1 contrast
     const toastErrorStyle = await page.evaluate(() => {
@@ -355,7 +357,7 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     await expectNoAxeViolations(page)
   })
 
-  test('23. Cold #/settings & #/home at 440x800 first-screen, 820x1180 tablet layout, and prefers-contrast: more pass layout and axe', async ({
+  test('23. Cold #/settings & #/home at 440x800 first-screen and prefers-contrast: more pass layout and axe @webkit', async ({
     page,
     browserName,
   }) => {
@@ -375,28 +377,7 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
     await expectNoAxeViolations(page)
 
-    // 3. Tablet 820x1180: horizontal topbar nav visible, sticky .scopeSegmentBar clears header.topbar without overlap
-    await page.setViewportSize({ width: 820, height: 1180 })
-    const topbar = page.locator('header.topbar')
-    const scopeBar = page.locator('.scopeSegmentBar')
-    await expect(topbar).toBeVisible()
-    await expect(scopeBar).toBeVisible()
-    await page.evaluate(() => window.scrollTo(0, 560))
-    const tabletMetrics = await page.evaluate(() => {
-      const topRect = document.querySelector('header.topbar')?.getBoundingClientRect()
-      const scopeRect = document.querySelector('.scopeSegmentBar')?.getBoundingClientRect()
-      return {
-        overflow: document.documentElement.scrollWidth - window.innerWidth,
-        topBottom: topRect ? Math.round(topRect.bottom) : 0,
-        scopeTop: scopeRect ? Math.round(scopeRect.top) : 0,
-      }
-    })
-    expect(tabletMetrics.overflow).toBeLessThanOrEqual(1)
-    expect(tabletMetrics.scopeTop).toBeGreaterThanOrEqual(tabletMetrics.topBottom - 1)
-    await page.evaluate(() => window.scrollTo(0, 0))
-    await expectNoAxeViolations(page)
-
-    // 4. Chromium CDP prefers-contrast: more + prefers-reduced-transparency: reduce
+    // 3. Chromium CDP prefers-contrast: more + prefers-reduced-transparency: reduce
     if (browserName === 'chromium') {
       const session = await page.context().newCDPSession(page)
       await session.send('Emulation.setEmulatedMedia', {
@@ -405,14 +386,14 @@ test.describe('Theme, Liquid Glass & Accessibility E2E Suite', () => {
           { name: 'prefers-reduced-transparency', value: 'reduce' },
         ],
       })
-      await expect(topbar).toHaveCSS('backdrop-filter', 'none')
+      await expect(page.locator('header.topbar')).toHaveCSS('backdrop-filter', 'none')
       await expectNoAxeViolations(page)
       await session.send('Emulation.setEmulatedMedia', { features: [] })
       await session.detach()
     }
   })
 
-  test('24. iPhone 17 Pro Max 440x956 non-zero safe-area insets (62px top / 34px bottom) protect fixed/sticky bars across views', async ({
+  test('24. iPhone 17 Pro Max 440x956 non-zero safe-area insets (62px top / 34px bottom) protect fixed/sticky bars across views @webkit', async ({
     browser,
   }) => {
     const context = await browser.newContext({

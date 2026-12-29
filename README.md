@@ -42,7 +42,7 @@ npm run version:check
 npm run scripts:check
 ```
 
-修改 `public/data/*.json` 后请运行 `npm run data:sync` 并核对 `manifest.json`。全量 Chromium / WebKit + axe-core E2E 回归由 GitHub Actions CI 自动执行。
+修改 `public/data/*.json` 后请运行 `npm run data:sync` 并核对 `manifest.json`。GitHub Actions CI 自动执行全量 Chromium、关键路径 WebKit 与 axe-core E2E 回归后部署 Pages。
 
 ## 文档
 

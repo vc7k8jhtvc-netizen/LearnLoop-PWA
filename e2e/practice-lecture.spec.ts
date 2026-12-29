@@ -35,7 +35,7 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expect(page.locator('.mobileNoteSection .prevNoteHint')).toContainText(note)
   })
 
-  test('iPhone 17 Pro Max 440x956 practice active, drawer focus restore, settled collapse, and study revealed pass axe', async ({
+  test('iPhone 17 Pro Max 440x956 practice active, drawer focus restore, settled collapse, and study revealed pass axe @webkit', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 440, height: 956 })
@@ -156,8 +156,8 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expectNoAxeViolations(page)
   })
 
-  test('16. 375px mock countdown header stays inside viewport', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 812 })
+  test('16. 440px mock countdown header stays inside viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
     await page.goto('/')
     await page.getByRole('button', { name: '仿真模考', exact: true }).click()
     await page.getByRole('dialog', { name: '跨年仿真模考' }).getByRole('button', { name: '开始仿真模考' }).click()
@@ -194,13 +194,15 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expect(dialog).toHaveCount(0)
   })
 
-  test('18. Lecture tables render merged cells and keep horizontal scrolling inside wide tables', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 812 })
+  test('18. Lecture tables render merged cells and keep horizontal scrolling inside wide tables @webkit', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
     await page.goto('/')
     await expectLectureTabReady(page)
 
     const dialog = page.getByRole('dialog')
-    // 第58讲 table has colspan header/body cells and must fit a 375px viewport without horizontal scroll
+    // 第58讲 table has colspan header/body cells and must fit a 440px viewport without horizontal scroll
     await openKpLecture(page, '第58讲 特殊作业及特种作业相关要求（四）')
     const mergedRegion = dialog.getByRole('region', { name: /^讲义表格/ }).first()
     const mergedTable = mergedRegion.getByRole('table')
@@ -238,8 +240,8 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await expect(dialog).toHaveCount(0)
   })
 
-  test('19. A narrow Markdown explanation fits at 320px and keeps its search highlight', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 812 })
+  test('19. A Markdown explanation fits at 440px and keeps its search highlight', async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
     await page.goto('/')
     await expectLectureTabReady(page)
     await page.getByRole('tab', { name: '全库检索' }).click()

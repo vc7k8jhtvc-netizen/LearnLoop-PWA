@@ -204,7 +204,7 @@ test.describe('Cloud sync conflict recovery with live Service Worker', () => {
     expect(await page.evaluate(() => Boolean(navigator.serviceWorker?.controller))).toBe(true)
   })
 
-  test('blocks saving an invalid sync target with a role=alert error and keeps secrets out of web storage', async ({
+  test('blocks saving an invalid sync target with a role=alert error and keeps secrets out of web storage @webkit', async ({
     page,
   }) => {
     await page.goto('/#/settings?section=sync')

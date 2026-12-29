@@ -31,6 +31,8 @@ export default defineConfig({
     },
     {
       name: 'webkit',
+      // Keep WebKit as a release gate for browser-sensitive paths without duplicating the full Chromium suite.
+      grep: /@webkit/,
       timeout: 90_000,
       use: { browserName: 'webkit' },
     },

@@ -162,7 +162,9 @@ test.describe('other safety case analysis workflow', () => {
     await expect(page.locator('.subjectiveReadonlyText')).toContainText('A1F 有限空间清淤')
   })
 
-  test('subjective exam mode: submit pending banner + AI JSON backfill modal & focus trap', async ({ page }) => {
+  test('subjective exam mode: submit pending banner + AI JSON backfill modal & focus trap @webkit', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 820 })
     await openHome(page)
     await selectPracticeMode(page, 'exam')
@@ -263,10 +265,10 @@ test.describe('other safety case analysis workflow', () => {
     await expect(page.locator('.rubricAiCommentText')).toContainText('要点1表述准确')
   })
 
-  test('mobile (<960px) case background drawer opens, traps Esc, restores focus, and meets 44px touch targets', async ({
+  test('mobile (<960px) case background drawer opens, traps Esc, restores focus, and meets 44px touch targets @webkit', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setViewportSize({ width: 440, height: 956 })
     await openHome(page)
     await selectPracticeMode(page, 'study')
     await openCaseSubset(page, '2026', 'subjective')

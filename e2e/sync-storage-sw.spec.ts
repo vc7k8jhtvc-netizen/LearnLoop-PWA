@@ -31,10 +31,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await expect(embeddedApp.locator('#app')).toBeHidden()
   })
 
-  test('settings backup export/import quarantines inconsistent runs and falls back cleanly without IndexedDB', async ({
-    browser,
-    page,
-  }) => {
+  test('settings backup export/import quarantines inconsistent runs', async ({ page }) => {
     await page.goto('/')
     await expectLectureTabReady(page)
 
@@ -167,7 +164,9 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     expect(accentStyle.valueColor).not.toBe(tileStyle.valueColor)
     await expect(page.getByText('E2E 合法历史记录')).toBeVisible()
     await expect(page.getByText('E2E 畸形作弊记录')).toHaveCount(0)
+  })
 
+  test('falls back cleanly without IndexedDB and keeps secrets out of localStorage', async ({ browser }) => {
     // Fresh context simulating private browsing where IndexedDB throws SecurityError
     const noIdbContext = await browser.newContext({ ignoreHTTPSErrors: true })
     await noIdbContext.addInitScript(() => {
@@ -221,7 +220,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await noIdbContext.close()
   })
 
-  test('supports offline cold reload after Service Worker precache completes', async ({ page, context }) => {
+  test('supports offline cold reload after Service Worker precache completes @webkit', async ({ page, context }) => {
     await page.goto('/')
     await expectLectureTabReady(page)
     await waitForSwAndAllPacksCached(page)
@@ -875,7 +874,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     expect(aiRequests).toEqual([])
   })
 
-  test('14. Two-release Service Worker upgrade keeps shell and data consistent through update and offline cold start', async ({
+  test('14. Two-release Service Worker upgrade keeps shell and data consistent through update and offline cold start @webkit', async ({
     browser,
   }) => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'learnloop-sw-upgrade-'))
@@ -1100,7 +1099,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
     await expect(page.locator('.dataStatChip', { hasText: '题目笔记' }).locator('strong')).toHaveText('0')
   })
 
-  test('16. GitHub Pages subpath (/LearnLoop-PWA/) loads relative assets, data packs, and SW offline cache without root-path 404s', async ({
+  test('16. GitHub Pages subpath (/LearnLoop-PWA/) loads relative assets, data packs, and SW offline cache without root-path 404s @webkit', async ({
     browser,
   }) => {
     const srv = await createHttpsStaticServer({ rootDir: 'dist', port: 0, basePath: '/LearnLoop-PWA/' })

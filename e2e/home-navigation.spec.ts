@@ -102,7 +102,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     }
   })
 
-  test('cold start downloads each question pack at most once and stays quiet on SW success', async ({ browser }) => {
+  test('cold start downloads each question pack at most once and stays quiet on SW success @webkit', async ({
+    browser,
+  }) => {
     const srv = await createHttpsStaticServer({ rootDir: 'dist', port: 0 })
     const isoContext = await browser.newContext({ ignoreHTTPSErrors: true })
     const page = await isoContext.newPage()
@@ -129,9 +131,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     }
   })
 
-  test('supports question/option shuffle, offline full-bank search drill, study auto-advance, and mobile swipe', async ({
-    page,
-  }) => {
+  test('supports question/option shuffle and keeps original answer tags', async ({ page }) => {
     const packRaw = await fs.readFile('public/data/other_safety.json', 'utf-8')
     const packData = JSON.parse(packRaw) as {
       questions: Array<{
@@ -143,15 +143,9 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
         options: Array<{ id: string; text: string }>
       }>
     }
-    const answerByStem = new Map<string, string[]>(packData.questions.map((q) => [q.stem.trim(), q.correctOptionIds]))
-    const optionTextMapByStem = new Map<string, Map<string, string>>(
-      packData.questions.map((q) => [q.stem.trim(), new Map(q.options.map((o) => [o.id, o.text]))]),
-    )
 
     await page.goto('/')
     await openAnnualPapers(page)
-
-    // 1. Enable shuffleQuestions + shuffleOptions and study mode, start paper & verify original tag mapping
     await openHeroPracticePrefs(page)
     await page.getByRole('button', { name: '乱序出题' }).click()
     await page.getByRole('button', { name: '选项洗牌' }).click()
@@ -192,14 +186,26 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
     await expect(page.locator('.optOrigTag')).toHaveCount(optionCount)
     await expect(page.locator('.origAnsHint').first()).toContainText('原卷')
+  })
 
-    // Exit back to home and disable shuffle toggles for predictable search drill assertions
-    await page.locator('button.practiceBackBtn').click()
+  test('supports full-bank search drill and study auto-advance', async ({ page }) => {
+    const packRaw = await fs.readFile('public/data/other_safety.json', 'utf-8')
+    const packData = JSON.parse(packRaw) as {
+      questions: Array<{
+        stem: string
+        correctOptionIds: string[]
+        options: Array<{ id: string; text: string }>
+      }>
+    }
+    const answerByStem = new Map(packData.questions.map((q) => [q.stem.trim(), q.correctOptionIds]))
+    const optionTextMapByStem = new Map<string, Map<string, string>>(
+      packData.questions.map((q) => [q.stem.trim(), new Map(q.options.map((o) => [o.id, o.text]))]),
+    )
+
+    await page.goto('/')
+    await expectLectureTabReady(page)
     await openHeroPracticePrefs(page)
-    await page.getByRole('button', { name: '乱序出题' }).click()
-    await page.getByRole('button', { name: '选项洗牌' }).click()
-
-    // 2. Switch to 全库检索 tab, search, expand answer, and launch a search drill
+    await page.getByRole('button', { name: '逐题看' }).click()
     await page.locator('#home-scope-tab-search').click()
 
     const searchInput = page.getByRole('searchbox', { name: '全题库关键词检索' })
@@ -209,8 +215,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await page.locator('[aria-label="按题型筛选"]').getByRole('button', { name: '单选', exact: true }).click()
     await expect(page.locator('mark.searchHitMark').first()).toContainText('危险化学品')
 
-    const firstExpandBtn = page.getByRole('button', { name: '查看答案与解析' }).first()
-    await firstExpandBtn.click()
+    await page.getByRole('button', { name: '查看答案与解析' }).first().click()
     await expect(page.locator('.searchExpandPanel').first()).toContainText('参考答案')
     await page.evaluate(() => window.scrollTo(0, 0))
     await expectNoAxeViolations(page)
@@ -224,9 +229,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await page.keyboard.press('Shift+A')
     await expect(firstSearchOption).not.toHaveClass(/\bexcluded\b/)
 
-    // 3. Enable study-mode auto-advance on correct: test cancel ("留在本题") then automatic advance
     await page.getByRole('button', { name: '答对自动跳题' }).click()
-
     const selectCorrectForCurrent = async () => {
       const stem = (await page.locator('.stemText').innerText()).trim()
       const correctIds = answerByStem.get(stem) ?? []
@@ -235,7 +238,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       for (const id of correctIds) {
         const byLetter = page
           .locator('.optBtn')
-          .filter({ has: page.locator('.optLetter', { hasText: new RegExp(`^${id}$`) }) })
+          .filter({ has: page.locator('.optLetter', { hasText: new RegExp('^' + id + '$') }) })
         if ((await byLetter.count()) === 1) {
           await byLetter.click()
         } else {
@@ -270,16 +273,30 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await selectCorrectForCurrent()
     await page.locator('.studyCheckWrap').getByRole('button', { name: '核对本题答案' }).click()
     await expect(page.locator('.qOrdinalBadge b')).toHaveText('3', { timeout: 3_000 })
+  })
 
-    // 4. Mobile 412x915 horizontal touch swipe navigation & vertical-scroll immunity
-    await page.setViewportSize({ width: 412, height: 915 })
+  test('supports 440x956 horizontal swipe navigation with vertical-scroll immunity @webkit', async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 956 })
+    await page.goto('/')
+    await expectLectureTabReady(page)
+    await page.getByRole('tab', { name: '全库检索', exact: true }).click()
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('危险化学品')
+    await page.locator('[aria-label="按题型筛选"]').getByRole('button', { name: '单选', exact: true }).click()
+    await expect(page.locator('.bankItem').first()).toBeVisible()
+    await page.getByRole('button', { name: /组卷刷全部/ }).click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+
+    await clickPracticeNext(page)
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('2')
+    await clickPracticeNext(page)
+    await expect(page.locator('.qOrdinalBadge b')).toHaveText('3')
 
     const swipeOnReadingPane = async (dx: number, dy: number) => {
       await page.evaluate(
         ({ dx: deltaX, dy: deltaY }) => {
           const pane = document.querySelector('main.readingPane')
           if (!pane) throw new Error('Missing readingPane')
-          const startX = 240
+          const startX = 220
           const startY = 300
           const mkTouch = (x: number, y: number) => {
             try {
@@ -330,14 +347,12 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await swipeOnReadingPane(-180, 10)
     await expect(page.locator('.qOrdinalBadge b')).toHaveText('3')
 
-    // Verify mobile 4-tab bar passes axe at 412px
     await page.locator('button.practiceBackBtn').click()
+    await expect(page.getByRole('tab', { name: '全库检索', exact: true })).toHaveAttribute('aria-selected', 'true')
     await expectNoAxeViolations(page)
   })
 
-  test('11. v1.3 + v1.4 workflows: mock exam timer, flag/star, KP drill, diagnostics, single-subject search, presets, font scale, and hash back', async ({
-    page,
-  }) => {
+  test('11a. mock exam timer, flag/star, settled report, and history diagnostics', async ({ page }) => {
     await page.goto('/')
     await expectLectureTabReady(page)
     await expect.poll(() => new URL(page.url()).pathname).toBe('/')
@@ -430,7 +445,47 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     expect(new URL(page.url()).pathname).toBe('/')
     expect(new URL(page.url()).hash).toBe('#/home')
 
-    // 5. Home tabs: Annual paper sub-actions toggle, KP sort select, WrongBank 3-way tabs & sub-filters, Cross-subject search
+    // Move the starred-question check into this stateful test so both flows share the same persisted run.
+    await page.locator('#home-scope-tab-bank').click()
+    await page.getByRole('button', { name: '更多细分筛选' }).click()
+    await expect(page.locator('[aria-label="错题细分筛选"]')).toBeVisible()
+    const starredTab = page.locator('[aria-label="错题与笔记筛选"]').getByRole('button', { name: /收藏夹 \(1\)/ })
+    await starredTab.click()
+    await expect(starredTab).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('[aria-label="错题细分筛选"]')).toHaveCount(0)
+    await expect(page.locator('.bankItem')).toHaveCount(1)
+
+    // The pending subjective mock exam cannot feed the score trend; settle an objective drill as well.
+    await page.locator('#home-scope-tab-search').click()
+    await page
+      .locator('[aria-label="检索目标"]')
+      .getByRole('button', { name: /真题题库/ })
+      .click()
+    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('安全')
+    await page.locator('[aria-label="按题型筛选"]').getByRole('button', { name: '单选', exact: true }).click()
+    await page.getByRole('button', { name: '刷前 20 题', exact: true }).click()
+    await expect(page.locator('.questionCard')).toBeVisible()
+    await page.locator('header.practiceBar').getByRole('button', { name: '交卷', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '确认交卷' }).click()
+    await expect(page.locator('.settledOverview')).toBeVisible()
+    await page.locator('button.practiceBackBtn').click()
+    await expect(page.locator('.learningHeroCard')).toBeVisible()
+
+    // 5. History diagnostics SVG + mistake reason profile + axe
+    await clickMainNavigation(page, '记录')
+    await expect(page.locator('[aria-label="做题诊断看板"]')).toBeVisible()
+    await expect(page.locator('svg.trendChartSvg, .trendSingleSummary').first()).toBeVisible()
+    const mistakeDiag = page.locator('[aria-label="错因画像统计"]')
+    await expect(mistakeDiag).toBeVisible()
+    await expect(mistakeDiag).toContainText('概念混淆')
+    await expectNoAxeViolations(page)
+  })
+
+  test('11b. home tabs, lecture search drawer, and settings controls', async ({ page }) => {
+    await page.goto('/')
+    await expectLectureTabReady(page)
+
+    // 1. Annual paper sub-actions toggle, KP sort select, and WrongBank sub-filters
     await openAnnualPapers(page)
     const firstPaperRow = page.locator('.paperCard').first()
     await firstPaperRow.getByRole('button', { name: '展开 2026 年专项入口' }).click()
@@ -475,19 +530,14 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await page.locator('#home-scope-tab-bank').click()
     await page.getByRole('button', { name: '更多细分筛选' }).click()
     await expect(page.locator('[aria-label="错题细分筛选"]')).toBeVisible()
-    const starredTab = page.locator('[aria-label="错题与笔记筛选"]').getByRole('button', { name: /收藏夹 \(1\)/ })
-    await starredTab.click()
-    await expect(starredTab).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('[aria-label="错题细分筛选"]')).toHaveCount(0)
-    await expect(page.locator('.bankItem')).toHaveCount(1)
 
+    // 2. Single-subject search and 2026 lecture search -> LectureDrawer
     await page.locator('#home-scope-tab-search').click()
     // 仅 1 个可见科目时不再提供跨科联查开关
     await expect(page.locator('[aria-label="检索科目范围"]')).toHaveCount(0)
     await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('有限空间')
     await expect(page.locator('.bankItem').first()).toContainText('有限空间')
 
-    // Switch to 2026 offline lecture search, filter tables, and open LectureDrawer
     await page
       .locator('[aria-label="检索目标"]')
       .getByRole('button', { name: /2026 讲义/ })
@@ -530,31 +580,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await page.keyboard.press('Escape')
     await expect(lectureDialog).toBeHidden()
 
-    // 5b. 仿真模考含待自评主观题，不计入得分率走势；补结算一轮纯客观 20 题单选练习以生成走势卡片
-    await page
-      .locator('[aria-label="检索目标"]')
-      .getByRole('button', { name: /真题题库/ })
-      .click()
-    await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('安全')
-    await page.locator('[aria-label="按题型筛选"]').getByRole('button', { name: '单选', exact: true }).click()
-    await page.getByRole('button', { name: '刷前 20 题', exact: true }).click()
-    await expect(page.locator('.questionCard')).toBeVisible()
-    await page.locator('header.practiceBar').getByRole('button', { name: '交卷', exact: true }).click()
-    await page.getByRole('dialog').getByRole('button', { name: '确认交卷' }).click()
-    await expect(page.locator('.settledOverview')).toBeVisible()
-    await page.locator('button.practiceBackBtn').click()
-    await expect(page.locator('.learningHeroCard')).toBeVisible()
-
-    // 6. History diagnostics SVG + mistake reason profile + axe
-    await clickMainNavigation(page, '记录')
-    await expect(page.locator('[aria-label="做题诊断看板"]')).toBeVisible()
-    await expect(page.locator('svg.trendChartSvg, .trendSingleSummary').first()).toBeVisible()
-    const mistakeDiag = page.locator('[aria-label="错因画像统计"]')
-    await expect(mistakeDiag).toBeVisible()
-    await expect(mistakeDiag).toContainText('概念混淆')
-    await expectNoAxeViolations(page)
-
-    // 7. Settings: font scale, AI assistant config, Markdown export buttons
+    // 3. Settings: font scale, AI assistant config, Markdown export buttons
     await clickMainNavigation(page, '设置')
     await page.locator('[aria-label="阅读字号"]').getByRole('button', { name: /较大/ }).click()
     await expect(page.locator('html')).toHaveAttribute('data-font-scale', 'large')

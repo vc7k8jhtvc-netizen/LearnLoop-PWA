@@ -150,7 +150,7 @@ async function openStudyQuestion(page: Page) {
 test.describe('AI assistant (DeepSeek) browser flows', () => {
   test.use({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block' })
 
-  test('explains with markdown/LaTeX, follows up with history, recovers from 500, and keeps the key out of localStorage', async ({
+  test('explains with markdown/LaTeX, follows up with history, recovers from 500, and keeps the key out of localStorage @webkit', async ({
     context,
     page,
   }) => {

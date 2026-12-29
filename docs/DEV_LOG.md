@@ -12,7 +12,7 @@
 | 仓库与部署 | `vc7k8jhtvc-netizen/LearnLoop-PWA`（Public），GitHub Pages：`https://vc7k8jhtvc-netizen.github.io/LearnLoop-PWA/`（`main` 构建部署，`sync` 孤儿分支仅存加密 `progress.json`） |
 | 技术栈 | TypeScript + Vite 8 + Preact 10 + 原生 CSS + IndexedDB + Web Crypto + Service Worker + ESLint 10 + Vitest 5 + Playwright + axe-core |
 | 题库与讲义 | 注册类真题 1,751 题（0 隔离、135 张 WebP 配图）+ 2026 精讲讲义 348 讲（消防 269 讲 / 890 表 / 755 例题；注安其他安全 79 讲 / 21 表 / 91 例题）：消防实务 600 题（`acb3438d2fa9` / 讲义 `6e5960e7c48e`）、消防综合 600 题（`6a5a29941dba` / 讲义 `c4aa8b051312`）、消防案例 247 题（`07d342a5193e` / 讲义 `7e276400451b`）、注安其他安全 304 题（`eacb75633a27` / 讲义 `b66960963bd2`，100 讲义考点；2022 年 10/11 月分卷） |
-| 自动化测试 | Vitest 68 文件 / 776 用例（覆盖率统计 `src/**/*.{ts,tsx}`，全局门禁 73/64/64/76）；Playwright + axe-core 48 条 E2E（CI 双端跑 Chromium + WebKit 共 96 项，WebKit 1 项真实 SW 冲突用例仅 Chromium） |
+| 自动化测试 | Vitest 68 文件 / 776 用例（覆盖率统计 `src/**/*.{ts,tsx}`，全局门禁 73/64/64/76）；Playwright + axe-core 54 条 E2E（Chromium 全量 54 + WebKit 关键路径 20，共 74 项） |
 
 ---
 
@@ -27,7 +27,7 @@
 7. **三桶版本化 SW 与自愈**：构建期注入 64 位 SHA-256 摘要表，SW 执行 fail-closed 与 MIME 校验；跨版本数据戳失配返回 `409` 后客户端去 stamp 重取一次并校对 manifest SHA，不符时提示刷新页面；升级与旧媒体清理遵循网络门控并在在线时回退网络。
 8. **判分、计时与自适应**：本地覆盖单选/多选/案例不定项（少选 0.5 封顶 1.5）/主观三态自评；计时器基于单调时钟切后台自动暂停；切换练习模式或修改主观题作答会清空旧自评状态，自适应按知识点 1/3/7/14/30 天跨天变式验证并同轮按最不利结果聚合（隔离题与待评题不计入）。
 9. **纯 Hash 路由与首页顺序**：使用纯 Hash 路由保护 `./data/*` 相对路径与子路径部署；首页学习方式固定为「跟随讲义 / 历年真题 / 错题笔记 / 全库检索」（默认跟随讲义）。
-10. **自动发布与 CI 门禁**：`bump-version.mjs` 按 Conventional Commits 自动同步版本与本日志基线，升版前执行 lint/单测/构建校验；`deploy.yml` 以 `npm ci --ignore-scripts` 安装并执行安全审计、静态/题库/版本校验、限并发覆盖率（统计全部 `src/**/*.{ts,tsx}`）、构建预算及零重试 Chromium+WebKit+axe 双端 E2E 后部署 Pages，移动基线使用真触摸/DPR3 上下文，Actions 固定 40 位 SHA。
+10. **自动发布与 CI 门禁**：`bump-version.mjs` 按 Conventional Commits 自动同步版本与本日志基线，升版前执行 lint/单测/构建校验；`deploy.yml` 以 `npm ci --ignore-scripts` 安装并执行安全审计、静态/题库/版本校验、限并发覆盖率（统计全部 `src/**/*.{ts,tsx}`）、构建预算及零重试 Chromium 全量 + WebKit 关键路径 + axe E2E 后部署 Pages。Chromium 覆盖全部用例，WebKit 聚焦真触摸/DPR3 的 440×956 移动基线、SW/离线、主题无障碍、AI 与同步安全，Actions 固定 40 位 SHA。
 
 ---
 
@@ -39,6 +39,7 @@
 - 修复 WebKit 部署 CI 偶发失败：题图/解析配图懒加载按钮补 `24px` 最小触控尺寸，避免未加载时 2px 按钮触发 axe `target-size` 违规；AI 偏好草稿断言改为 `expect.poll` 等待渲染后 effect 落盘，并补最小触控尺寸样式守卫单测。
 - 联网核验 29 个讲义专属孤立考点后，统一讲义对现行 `GB/T 33000-2025` 的引用，并为保留的历史例题标注旧标准已废止，避免把旧一级要素答案当作现行口径。
 - 加固 `deploy.yml` Playwright apt 依赖安装：镜像慢导致 `install-deps` 两次 `timeout` 退出 124 时，兜底改用 `archive.ubuntu.com` 单镜像（不再回落慢的 azure 镜像）并把重试预算从 300s 放宽到 420s。
+- 统一 E2E 为 440×956/440×800 移动基线并拆分复合长用例，CI 采用 Chromium 全量 54 项 + WebKit 关键路径 20 项（执行项 96→74），保留 SW/离线、axe、AI 与同步安全门禁的同时降低 WebKit 重复与抖动。
 
 ### 2026-12-28 19:15（UTC+8） · 设置页文案与信息层级精简
 
