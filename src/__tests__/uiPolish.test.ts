@@ -349,6 +349,15 @@ describe('UI polish and CSS integrity guards', () => {
     expect(wrongBankTsx).toContain('bank-advanced-filters')
   })
 
+  it('keeps lazy image trigger buttons at the 24px minimum target size before images load', () => {
+    const sharedContentCss = read('src/styles/shared-content.css')
+    for (const selector of ['.stemImageBtn', '.explanationImageBtn']) {
+      const rule = cssRule(sharedContentCss, selector)
+      expect(rule).toContain('min-width: 24px;')
+      expect(rule).toContain('min-height: 24px;')
+    }
+  })
+
   it('implements optical Liquid Glass bevel rims, spring capsules, and reduced-transparency fallbacks', () => {
     const tokensCss = read('src/styles/tokens.css')
     const baseCss = read('src/styles/base.css')

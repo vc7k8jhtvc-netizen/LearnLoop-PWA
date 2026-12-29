@@ -47,6 +47,8 @@
 .stemImageBtn {
   display: inline-block;
   width: fit-content;
+  min-width: 24px;
+  min-height: 24px;
   max-width: 100%;
   padding: 0;
   border-radius: var(--radius-sm);
@@ -94,6 +96,8 @@
 .explanationImageBtn {
   display: inline-block;
   width: fit-content;
+  min-width: 24px;
+  min-height: 24px;
   max-width: 100%;
   padding: 0;
   border-radius: var(--radius-sm);

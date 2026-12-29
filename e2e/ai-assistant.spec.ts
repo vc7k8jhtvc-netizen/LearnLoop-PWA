@@ -162,8 +162,12 @@ test.describe('AI assistant (DeepSeek) browser flows', () => {
     // Non-sensitive AI preference draft must never contain the API key.
     await page.locator('#ai-reasoning-effort').selectOption('low')
     await expect(page.locator('#settings-ai .settingsDirtyPill')).toBeVisible()
+    // The draft is persisted from a post-render effect, so poll instead of reading
+    // sessionStorage in the same tick the dirty pill appears.
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem('learnloop:ai-config-draft-v1') ?? ''))
+      .toContain('"reasoningEffort":"low"')
     const aiDraft = await page.evaluate(() => sessionStorage.getItem('learnloop:ai-config-draft-v1'))
-    expect(aiDraft).toContain('"reasoningEffort":"low"')
     expect(aiDraft).not.toContain(AI_KEY)
     await page.locator('#ai-reasoning-effort').selectOption('high')
     await expect(page.locator('#settings-ai .settingsDirtyPill')).toHaveCount(0)
