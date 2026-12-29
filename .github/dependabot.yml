@@ -4,6 +4,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+      time: "10:00"
+      timezone: Asia/Shanghai
     open-pull-requests-limit: 5
     ignore:
       - dependency-name: '*'
@@ -28,6 +30,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+      time: "10:00"
+      timezone: Asia/Shanghai
     open-pull-requests-limit: 5
     ignore:
       - dependency-name: '*'
@@ -45,6 +49,8 @@ updates:
     directory: /scripts
     schedule:
       interval: monthly
+      time: "10:00"
+      timezone: Asia/Shanghai
     open-pull-requests-limit: 3
     ignore:
       - dependency-name: '*'
