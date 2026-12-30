@@ -542,13 +542,15 @@ async function collectStandards(items, query, { intervalMs, source, fetchImpl = 
       queried++
     } catch (error) {
       const networkFailure = error?.name === 'TypeError' && /fetch failed/i.test(String(error?.message || ''))
+      const cause = error?.cause
+      const causeText = cause ? `${cause.code || cause.name || ''}${cause.message ? `: ${cause.message}` : ''}` : ''
       if (error?.rateLimited || networkFailure) {
         limited = true
         failures.push({
           source,
           message: error?.rateLimited
             ? `平台访问受限（${error.message}），已查询 ${queried}/${items.length} 项，其余未查询`
-            : `平台连接失败（${error?.message || error}），已查询 ${queried}/${items.length} 项，其余未查询`,
+            : `平台连接失败（${error?.message || error}${causeText ? `，${causeText}` : ''}），已查询 ${queried}/${items.length} 项，其余未查询`,
         })
       } else {
         failures.push({ source, message: `${item.code}：${error?.message || error}` })

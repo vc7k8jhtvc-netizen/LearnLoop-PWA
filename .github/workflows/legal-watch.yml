@@ -42,6 +42,21 @@ jobs:
           LEGAL_WATCH_FULL_STANDARDS: ${{ inputs.full_standards || 'false' }}
         run: node scripts/legal-watch.mjs
 
+      - name: Diagnose source connectivity
+        if: always()
+        continue-on-error: true
+        run: |
+          for url in \
+            https://std.samr.gov.cn/gb/search/gbQueryPage \
+            https://openstd.samr.gov.cn/bzgk/std/ \
+            https://www.samr.gov.cn/ \
+            https://hbba.sacinfo.org.cn/stdList \
+            https://www.mem.gov.cn/fw/flfgbz/fg/fl_6143/ ; do
+            curl -sS -m 20 -o /dev/null \
+              -w "$url -> HTTP %{http_code}, connect %{time_connect}s, tls %{time_appconnect}s, total %{time_total}s, err: %{errormsg}\n" \
+              -A "Mozilla/5.0" "$url" || true
+          done
+
       - name: Upload weekly report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
