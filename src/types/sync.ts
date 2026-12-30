@@ -19,6 +19,8 @@ export interface LocalSettings {
   instantCheckSingleChoice?: boolean
   disableCharacterShortcuts?: boolean
   lastSubjectCode?: string
+  /** 用户在设置中关闭显示的科目代码；未设置或为空表示显示全部科目。 */
+  hiddenSubjectCodes?: string[]
   /** @deprecated Legacy local-only starred table list migrated into SyncableProgress.starredTables. */
   starredTableIds?: string[]
 }

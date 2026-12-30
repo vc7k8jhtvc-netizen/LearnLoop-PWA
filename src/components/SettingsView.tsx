@@ -189,7 +189,12 @@ export function SettingsView({
           ))}
         </nav>
         <div className="settingsSections">
-          <AppearancePreferencesCard settings={settings} onUpdateSettings={onUpdateSettings} onNotify={onNotify} />
+          <AppearancePreferencesCard
+            settings={settings}
+            subjects={subjects}
+            onUpdateSettings={onUpdateSettings}
+            onNotify={onNotify}
+          />
 
           <CloudSyncSettingsCard
             settings={settings}

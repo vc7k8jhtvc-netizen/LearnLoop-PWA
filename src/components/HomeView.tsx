@@ -244,7 +244,7 @@ export function HomeView({
             role="tablist"
             aria-label="选择科目"
             style={{
-              '--subject-cols': Math.max(1, Math.min(subjects.length, 3)),
+              '--subject-cols': Math.max(1, Math.min(subjects.length, 4)),
               '--subject-active': activeSubjectIdx,
             }}
           >

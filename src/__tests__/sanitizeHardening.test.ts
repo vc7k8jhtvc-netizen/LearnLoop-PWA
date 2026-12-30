@@ -540,4 +540,30 @@ describe('promotePostClearLocalRecords hardening', () => {
     })
     expect(invalidType.lastSubjectCode).toBeUndefined()
   })
+
+  it('sanitizes hiddenSubjectCodes (trims, deduplicates, drops invalid entries and omits when empty)', () => {
+    const valid = sanitizeSettingsForStorage({
+      ...DEFAULT_LOCAL_SETTINGS,
+      hiddenSubjectCodes: [
+        ' fire_technical ',
+        'fire_case',
+        'fire_technical',
+        '',
+        '   ',
+        123,
+        'bad code',
+        'x'.repeat(65),
+      ],
+    })
+    expect(valid.hiddenSubjectCodes).toEqual(['fire_technical', 'fire_case'])
+
+    const empty = sanitizeSettingsForStorage({ ...DEFAULT_LOCAL_SETTINGS, hiddenSubjectCodes: ['', 42] })
+    expect('hiddenSubjectCodes' in empty).toBe(false)
+
+    const invalidType = sanitizeSettingsForStorage({
+      ...DEFAULT_LOCAL_SETTINGS,
+      hiddenSubjectCodes: 'fire_case' as unknown as string[],
+    })
+    expect(invalidType.hiddenSubjectCodes).toBeUndefined()
+  })
 })

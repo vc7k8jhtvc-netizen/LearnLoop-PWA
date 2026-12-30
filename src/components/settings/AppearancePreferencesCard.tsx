@@ -1,4 +1,4 @@
-import type { FontScale, LocalSettings, PracticeMode, ThemeMode } from '../../types'
+import type { FontScale, LocalSettings, ManifestSubject, PracticeMode, ThemeMode } from '../../types'
 import { EyeIcon, FileTextIcon, MonitorIcon, MoonIcon, SunIcon } from '../Icons'
 
 const FONT_SCALE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; hint: string }> = [
@@ -9,16 +9,19 @@ const FONT_SCALE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; hint:
 
 interface Props {
   settings: LocalSettings
+  subjects?: ManifestSubject[]
   onUpdateSettings: (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => Promise<boolean>
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
 }
 
 /**
- * Settings section for theme selection, default practice mode,
+ * Settings section for theme selection, subject visibility, default practice mode,
  * shuffle/auto-advance toggles, and reading font scaling.
  */
-export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify }: Props) {
+export function AppearancePreferencesCard({ settings, subjects = [], onUpdateSettings, onNotify }: Props) {
   const currentTheme: ThemeMode = settings.theme === 'dark' || settings.theme === 'light' ? settings.theme : 'system'
+  const hiddenSubjectSet = new Set(settings.hiddenSubjectCodes ?? [])
+  const visibleSubjectCount = subjects.filter((subject) => !hiddenSubjectSet.has(subject.code)).length
 
   function handleSelectTheme(theme: ThemeMode) {
     void onUpdateSettings((prev) => ({ ...prev, theme }))
@@ -29,6 +32,26 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
     if (ok) {
       onNotify(mode === 'study' ? '默认已切换为「逐题即看」模式' : '默认已切换为「模考交卷」模式', 'info')
     }
+  }
+
+  async function handleToggleSubject(subject: ManifestSubject, checked: boolean) {
+    if (!checked && subjects.length > 0 && visibleSubjectCount <= 1) return
+    const ok = await onUpdateSettings((prev) => {
+      const hidden = new Set(prev.hiddenSubjectCodes ?? [])
+      if (checked) hidden.delete(subject.code)
+      else hidden.add(subject.code)
+      // Keep at least one subject visible so the home dashboard always has a subject to show.
+      if (subjects.length > 0 && subjects.every((item) => hidden.has(item.code))) {
+        return prev
+      }
+      const nextHidden = Array.from(hidden).sort()
+      const next: LocalSettings = { ...prev }
+      if (nextHidden.length > 0) next.hiddenSubjectCodes = nextHidden
+      else delete next.hiddenSubjectCodes
+      return next
+    })
+    if (!ok) return
+    onNotify(checked ? `已显示科目「${subject.shortName}」` : `已隐藏科目「${subject.shortName}」`, 'info')
   }
 
   return (
@@ -131,6 +154,40 @@ export function AppearancePreferencesCard({ settings, onUpdateSettings, onNotify
           </button>
         </div>
       </div>
+
+      {subjects.length > 0 && (
+        <div className="prefGroup">
+          <div className="prefLabel" id="subject-visibility-label">
+            显示科目
+          </div>
+          <div className="prefToggleStack" role="group" aria-labelledby="subject-visibility-label">
+            {subjects.map((subject) => {
+              const visible = !hiddenSubjectSet.has(subject.code)
+              const isLastVisible = visible && visibleSubjectCount <= 1
+              return (
+                <label key={subject.code} className="checkboxRow">
+                  <input
+                    type="checkbox"
+                    data-subject-toggle={subject.code}
+                    checked={visible}
+                    disabled={isLastVisible}
+                    onChange={(e) => void handleToggleSubject(subject, (e.target as HTMLInputElement).checked)}
+                  />
+                  <span className="checkboxText">
+                    <strong>{subject.name}</strong>
+                    <small>
+                      {subject.shortName} · {subject.eligibleCount} 题{subject.lectureFile ? ' · 含讲义' : ''}
+                    </small>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+          <p className="sectionSub">
+            取消勾选后不再出现在首页科目切换与全库联查中；已有学习记录仍可在记录页查看，至少保留一个科目。
+          </p>
+        </div>
+      )}
 
       <div className="prefGroup">
         <div className="prefLabel">出题与反馈微调</div>

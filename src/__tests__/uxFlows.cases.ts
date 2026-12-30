@@ -26,6 +26,7 @@ import {
   resolveSteppedQuestionIndex,
 } from '../components/practice/QuestionGridPanel'
 import { SettingsView } from '../components/SettingsView'
+import { AppearancePreferencesCard } from '../components/settings/AppearancePreferencesCard'
 import { CloudSyncSettingsCard } from '../components/settings/CloudSyncSettingsCard'
 import { AiAssistantSettingsCard } from '../components/settings/AiAssistantSettingsCard'
 import { applyChangeRunMode, isPristineActiveRun } from '../hooks/progress/activeRunMutations'
@@ -38,7 +39,16 @@ import { createEmptyProgress } from '../lib/progressSanitize'
 import { buildSettledRunFromActive } from '../lib/runBuilder'
 import { validateActiveRun } from '../lib/sanitize/validateRuns'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
-import type { ActiveRun, CanonicalQuestionStat, DraftItem, SettledItem, SettledRun, SyncableProgress } from '../types'
+import type {
+  ActiveRun,
+  CanonicalQuestionStat,
+  DraftItem,
+  LocalSettings,
+  ManifestSubject,
+  SettledItem,
+  SettledRun,
+  SyncableProgress,
+} from '../types'
 import {
   type MiniDomHandle,
   MiniEvent,
@@ -849,6 +859,7 @@ describe('UX improvements — component behaviors', () => {
           },
         ],
         packs: { [pack.subject.code]: pack, fire_technical: hiddenFirePack },
+        hiddenSubjectCodes: ['fire_technical', 'fire_comprehensive', 'fire_case'],
         progress,
         commitProgress: vi.fn(),
         onOpenSettledRun: vi.fn(),
@@ -951,6 +962,7 @@ describe('UX improvements — component behaviors', () => {
           fire_technical: fireTechnicalPack,
           fire_comprehensive: fireComprehensivePack,
         },
+        hiddenSubjectCodes: ['fire_technical', 'fire_comprehensive', 'fire_case'],
         progress,
         commitProgress: vi.fn(),
         onOpenSettledRun: vi.fn(),
@@ -965,6 +977,81 @@ describe('UX improvements — component behaviors', () => {
     expect(dom.container.textContent).toContain('消防给水与灭火设施篇')
     expect(dom.container.textContent).toContain('其他安全实务篇')
     expect(dom.container.textContent).not.toContain('消防综合能力篇')
+  })
+
+  it('toggles subject visibility in settings and keeps the last visible subject locked', async () => {
+    const subjects: ManifestSubject[] = [
+      {
+        code: 'fire_technical',
+        name: '消防安全技术实务',
+        shortName: '技术实务',
+        exam: '一级注册消防工程师',
+        file: 'data/fire_technical.json',
+        sha: '000000000000',
+        lectureFile: 'data/fire_technical_lectures.json',
+        lectureSha: '111111111111',
+        questionCount: 600,
+        eligibleCount: 600,
+        kpCount: 135,
+        years: ['2026'],
+      },
+      {
+        code: 'other_safety',
+        name: '安全生产专业实务（其他安全）',
+        shortName: '其他安全',
+        exam: '中级注册安全工程师',
+        file: 'data/other_safety.json',
+        sha: '000000000000',
+        questionCount: 304,
+        eligibleCount: 304,
+        kpCount: 100,
+        years: ['2026'],
+      },
+    ]
+    let settings: LocalSettings = { ...DEFAULT_LOCAL_SETTINGS }
+    const onUpdateSettings = vi.fn(async (updater: LocalSettings | ((prev: LocalSettings) => LocalSettings)) => {
+      settings = typeof updater === 'function' ? updater(settings) : updater
+      return true
+    })
+    const onNotify = vi.fn()
+    const render = () =>
+      renderComponent(h(AppearancePreferencesCard, { settings, subjects, onUpdateSettings, onNotify }), dom.container)
+
+    render()
+    expect(dom.container.textContent).toContain('显示科目')
+    expect(dom.container.textContent).toContain('消防安全技术实务')
+    const fireToggle = dom.container.querySelector(
+      'input[data-subject-toggle="fire_technical"]',
+    ) as unknown as HTMLInputElement
+    expect(fireToggle.checked).toBe(true)
+    expect(fireToggle.disabled).toBe(false)
+
+    // Hide one subject: it is stored in hiddenSubjectCodes and the remaining subject locks checked.
+    fireToggle.checked = false
+    fireToggle.dispatchEvent(new MiniEvent('change', { bubbles: true }) as unknown as Event)
+    await flushMicrotasks()
+    expect(settings.hiddenSubjectCodes).toEqual(['fire_technical'])
+    expect(onNotify).toHaveBeenCalledWith('已隐藏科目「技术实务」', 'info')
+
+    render()
+    const lastToggle = dom.container.querySelector(
+      'input[data-subject-toggle="other_safety"]',
+    ) as unknown as HTMLInputElement
+    expect(lastToggle.disabled).toBe(true)
+    lastToggle.checked = false
+    lastToggle.dispatchEvent(new MiniEvent('change', { bubbles: true }) as unknown as Event)
+    await flushMicrotasks()
+    expect(settings.hiddenSubjectCodes).toEqual(['fire_technical'])
+
+    // Re-enable the hidden subject: the setting disappears again instead of persisting an empty list.
+    const hiddenFire = dom.container.querySelector(
+      'input[data-subject-toggle="fire_technical"]',
+    ) as unknown as HTMLInputElement
+    hiddenFire.checked = true
+    hiddenFire.dispatchEvent(new MiniEvent('change', { bubbles: true }) as unknown as Event)
+    await flushMicrotasks()
+    expect('hiddenSubjectCodes' in settings).toBe(false)
+    expect(onNotify).toHaveBeenCalledWith('已显示科目「技术实务」', 'info')
   })
 
   it('toggles secret input visibility in sync & AI cards and renders SettingsView return banner', async () => {

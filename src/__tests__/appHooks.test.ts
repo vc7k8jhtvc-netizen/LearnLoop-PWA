@@ -174,7 +174,7 @@ describe('App & practice hooks with MiniDOM', () => {
     unmount()
   })
 
-  it('only schedules hidden subjects with related progress records on history/settings views (P3-4)', () => {
+  it('only schedules user-hidden subjects with related progress records on history/settings views (P3-4)', () => {
     const subjects: ManifestSubject[] = ['other_safety', 'fire_technical', 'fire_comprehensive', 'fire_case'].map(
       (code) => ({
         code,
@@ -191,6 +191,7 @@ describe('App & practice hooks with MiniDOM', () => {
     )
     const empty = createEmptyProgress()
     expect([...collectHiddenSubjectCodesWithRecords(empty)]).toEqual([])
+    // No subject is hidden by default: history/settings load every subject.
     expect(
       resolveNeededSubjectCodes({
         subjects,
@@ -198,7 +199,16 @@ describe('App & practice hooks with MiniDOM', () => {
         focusedSubjectCode: 'other_safety',
         hiddenRecordSubjectCodes: collectHiddenSubjectCodesWithRecords(empty),
       }),
-    ).toEqual(['other_safety'])
+    ).toEqual(['other_safety', 'fire_technical', 'fire_comprehensive', 'fire_case'])
+    expect(
+      resolveNeededSubjectCodes({
+        subjects,
+        view: 'settings',
+        focusedSubjectCode: 'other_safety',
+        hiddenSubjectCodes: ['fire_comprehensive'],
+        hiddenRecordSubjectCodes: collectHiddenSubjectCodesWithRecords(empty, ['fire_comprehensive']),
+      }),
+    ).toEqual(['other_safety', 'fire_technical', 'fire_case'])
 
     const withRuns: SyncableProgress = createEmptyProgress()
     withRuns.settledRuns.r1 = {
@@ -234,13 +244,16 @@ describe('App & practice hooks with MiniDOM', () => {
       updatedAt: 1,
     }
     withRuns.activeRuns.r3 = { ...withRuns.activeRuns.r2, id: 'r3', subjectCode: 'other_safety' }
-    const hidden = collectHiddenSubjectCodesWithRecords(withRuns)
+    const userHidden = ['fire_technical', 'fire_case', 'fire_comprehensive']
+    expect([...collectHiddenSubjectCodesWithRecords(withRuns)]).toEqual([])
+    const hidden = collectHiddenSubjectCodesWithRecords(withRuns, userHidden)
     expect([...hidden].sort()).toEqual(['fire_case', 'fire_technical'])
     expect(
       resolveNeededSubjectCodes({
         subjects,
         view: 'history',
         focusedSubjectCode: 'other_safety',
+        hiddenSubjectCodes: userHidden,
         hiddenRecordSubjectCodes: hidden,
       }),
     ).toEqual(['other_safety', 'fire_technical', 'fire_case'])
@@ -250,6 +263,7 @@ describe('App & practice hooks with MiniDOM', () => {
         view: 'practice',
         focusedSubjectCode: 'other_safety',
         practiceSubjectCode: 'fire_comprehensive',
+        hiddenSubjectCodes: userHidden,
       }),
     ).toEqual(['other_safety', 'fire_comprehensive'])
     expect(
@@ -552,14 +566,19 @@ describe('App & practice hooks with MiniDOM', () => {
     const codeRefB = { current: 'fire_technical' }
     const hookB = renderHook(
       (props) => useSubjectPacks(props),
-      { currentSubjectCodeRef: codeRefB, setCurrentSubjectCode: setCodeB, notify: notifyB },
+      {
+        currentSubjectCodeRef: codeRefB,
+        setCurrentSubjectCode: setCodeB,
+        notify: notifyB,
+        hiddenSubjectCodes: ['fire_comprehensive', 'fire_case'],
+      },
       dom,
     )
 
     await waitUntil(() => Boolean(hookB.result.current.packs.fire_technical) && getRegB.mock.calls.length > 0)
 
     // Idle preload fires after 1200ms setTimeout: visible other_safety fails silently,
-    // other_safety_mock succeeds, and hidden fire subjects are never prefetched.
+    // other_safety_mock succeeds, and subjects hidden in settings are never prefetched.
     await vi.advanceTimersByTimeAsync(1200)
     await waitUntil(
       () =>
@@ -657,7 +676,7 @@ describe('App & practice hooks with MiniDOM', () => {
     hookD.unmount()
   })
 
-  it('does not idle-prefetch hidden fire subjects when a visible subject is current', async () => {
+  it('does not idle-prefetch user-hidden subjects when another subject is current', async () => {
     const realSetTimeout = globalThis.setTimeout
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const packBase = makeSampleSubjectPack()
@@ -734,6 +753,7 @@ describe('App & practice hooks with MiniDOM', () => {
         currentSubjectCodeRef: { current: 'other_safety' },
         setCurrentSubjectCode: vi.fn(),
         notify: vi.fn(),
+        hiddenSubjectCodes: hiddenCodes,
       },
       dom,
     )

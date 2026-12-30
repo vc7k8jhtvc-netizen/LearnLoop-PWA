@@ -14,8 +14,8 @@ async function openHome(page: Page) {
   await page.goto('./')
   await expect(page.getByRole('tab', { name: '跟随讲义', exact: true })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('heading', { name: FOCUS_SUBJECT_HEADING, exact: true })).toBeVisible({ timeout: 15_000 })
-  // 一消三科学习入口已隐藏，首页默认且仅保留注安《其他安全》
-  await expect(page.locator('.subjectSegBtn')).toHaveCount(0)
+  // 默认展示全部四个科目（含一消三科），首页仍默认聚焦注安《其他安全》
+  await expect(page.locator('.subjectSegBtn')).toHaveCount(4)
 }
 
 async function selectPracticeMode(page: Page, target: 'study' | 'exam') {

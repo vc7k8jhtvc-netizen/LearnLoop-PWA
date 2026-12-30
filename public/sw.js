@@ -27,8 +27,8 @@ const MEDIA_HASHES = /*__MEDIA_HASHES__*/ {}
 const APP_SHELL_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS]))
 const HAS_SHELL_HASHES = Object.keys(SHELL_HASHES).length > 0
 const HAS_DATA_HASHES = Object.keys(DATA_HASHES).length > 0
-// Injected from src/lib/examFocus.ts at build time: hidden fire subjects keep their data for
-// history/records but must never be warmed in the background. Only visible subjects are auto-precached.
+// Injected from src/lib/examFocus.ts at build time (all manifest subjects by default):
+// only subjects listed here are auto-precached in the background.
 const VISIBLE_SUBJECT_CODES = /*__VISIBLE_SUBJECT_CODES__*/ []
 function isVisibleDataAsset(asset) {
   if (typeof asset !== 'string') return false

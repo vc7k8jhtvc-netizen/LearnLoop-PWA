@@ -9,7 +9,7 @@
   display: grid;
   grid-template-columns: repeat(var(--subject-cols, 3), minmax(0, 1fr));
   gap: 4px;
-  width: min(100%, 468px);
+  width: min(100%, 560px);
   padding: 5px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);

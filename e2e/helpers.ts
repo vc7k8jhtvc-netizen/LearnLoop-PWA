@@ -1,6 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
-import { isSubjectEntryVisible } from '../src/lib/examFocus'
 import type { PackManifest } from '../src/types'
 
 async function waitForSettledTransitions(page: Page) {
@@ -84,11 +83,8 @@ export async function waitForSwAndAllPacksCached(page: Page, expectedDataStamp?:
       return { dataKey, subjects }
     }, expectedDataStamp)
     if (!snapshot) return false
-    // Hidden fire subjects keep their packs for on-demand history/practice loading
-    // and are intentionally excluded from background SW precache.
-    const packs = snapshot.subjects
-      .filter((subject) => isSubjectEntryVisible(subject.code))
-      .flatMap(({ file, lectureFile }) => (lectureFile ? [file, lectureFile] : [file]))
+    // Every manifest subject is visible by default and precached in the background.
+    const packs = snapshot.subjects.flatMap(({ file, lectureFile }) => (lectureFile ? [file, lectureFile] : [file]))
     return page.evaluate(
       async ({ dataKey, files }) => {
         const cache = await caches.open(dataKey)

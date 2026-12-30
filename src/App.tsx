@@ -300,6 +300,7 @@ export function App() {
     notify,
   })
 
+  const hiddenSubjectCodes = useMemo(() => new Set(settings.hiddenSubjectCodes ?? []), [settings.hiddenSubjectCodes])
   const {
     subjects,
     packs,
@@ -316,12 +317,15 @@ export function App() {
     currentSubjectCodeRef,
     setCurrentSubjectCode,
     notify,
+    hiddenSubjectCodes,
   })
-
-  const visibleSubjects = useMemo(() => selectVisibleSubjects(subjects), [subjects])
+  const visibleSubjects = useMemo(
+    () => selectVisibleSubjects(subjects, hiddenSubjectCodes),
+    [subjects, hiddenSubjectCodes],
+  )
   const focusedSubjectCode = useMemo(
-    () => resolveFocusSubjectCode(subjects, currentSubjectCode),
-    [subjects, currentSubjectCode],
+    () => resolveFocusSubjectCode(subjects, currentSubjectCode, hiddenSubjectCodes),
+    [subjects, currentSubjectCode, hiddenSubjectCodes],
   )
 
   const userSelectedSubjectRef = useRef(false)
@@ -331,12 +335,16 @@ export function App() {
     if (!hydrated || restoredLastSubjectRef.current || userSelectedSubjectRef.current) return
     if (subjects.length === 0) return
     restoredLastSubjectRef.current = true
-    const nextCode = resolveFocusSubjectCode(subjects, settings.lastSubjectCode ?? currentSubjectCodeRef.current)
+    const nextCode = resolveFocusSubjectCode(
+      subjects,
+      settings.lastSubjectCode ?? currentSubjectCodeRef.current,
+      hiddenSubjectCodes,
+    )
     if (nextCode !== currentSubjectCodeRef.current) {
       currentSubjectCodeRef.current = nextCode
       setCurrentSubjectCode(nextCode)
     }
-  }, [hydrated, settings.lastSubjectCode, subjects])
+  }, [hydrated, settings.lastSubjectCode, subjects, hiddenSubjectCodes])
 
   useEffect(() => {
     if (subjects.length === 0 || focusedSubjectCode === currentSubjectCode) return
@@ -498,8 +506,12 @@ export function App() {
 
   const { activeRuns: progressActiveRuns, settledRuns: progressSettledRuns } = progress
   const hiddenRecordSubjectCodes = useMemo(
-    () => collectHiddenSubjectCodesWithRecords({ activeRuns: progressActiveRuns, settledRuns: progressSettledRuns }),
-    [progressActiveRuns, progressSettledRuns],
+    () =>
+      collectHiddenSubjectCodesWithRecords(
+        { activeRuns: progressActiveRuns, settledRuns: progressSettledRuns },
+        hiddenSubjectCodes,
+      ),
+    [progressActiveRuns, progressSettledRuns, hiddenSubjectCodes],
   )
 
   // On-demand load when user switches subject or enters Practice/History/Settings before idle preload finishes
@@ -511,6 +523,7 @@ export function App() {
       focusedSubjectCode,
       practiceSubjectCode,
       hiddenRecordSubjectCodes,
+      hiddenSubjectCodes,
     })
     for (const code of neededCodes) {
       if (packs[code] || loadingSubjects[code] || packErrors[code]) continue
@@ -526,6 +539,7 @@ export function App() {
     focusedSubjectCode,
     practiceSubjectCode,
     hiddenRecordSubjectCodes,
+    hiddenSubjectCodes,
     route.view,
     packs,
     loadingSubjects,
@@ -857,6 +871,7 @@ export function App() {
           >
             <HistoryView
               subjects={visibleSubjects}
+              hiddenSubjectCodes={settings.hiddenSubjectCodes}
               packs={packs}
               progress={progress}
               statsBySubject={statsBySubject}

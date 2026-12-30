@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
-import { isSubjectEntryVisible, selectVisibleSubjects } from '../lib/examFocus'
+import { type HiddenSubjectCodes, isSubjectEntryVisible, selectVisibleSubjects } from '../lib/examFocus'
 import { clearPackCache, loadManifest, loadSubjectPack } from '../lib/packLoader'
 import { shouldAutoPrecacheBulkAssets } from '../lib/networkPolicy'
 import { getSwStatus, hasInstallingServiceWorker, registerAppServiceWorker, subscribeSwStatus } from '../lib/swRegister'
@@ -10,13 +10,19 @@ export interface UseSubjectPacksOptions {
   currentSubjectCodeRef: MutableRef<string>
   setCurrentSubjectCode: (code: string) => void
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
+  hiddenSubjectCodes?: HiddenSubjectCodes
 }
 
 /**
  * Manages subject manifest loading, active-subject-first pack hydration,
  * Service Worker precache coordination, idle background loading, and deadlock-safe retries.
  */
-export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, notify }: UseSubjectPacksOptions) {
+export function useSubjectPacks({
+  currentSubjectCodeRef,
+  setCurrentSubjectCode,
+  notify,
+  hiddenSubjectCodes,
+}: UseSubjectPacksOptions) {
   const [subjects, setSubjects] = useState<ManifestSubject[]>([])
   const [packs, setPacks] = useState<Record<string, SubjectPack>>({})
   const [loadingManifest, setLoadingManifest] = useState(true)
@@ -32,6 +38,8 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
   packsRef.current = packs
   const loadingSubjectsRef = useRef(loadingSubjects)
   loadingSubjectsRef.current = loadingSubjects
+  const hiddenSubjectCodesRef = useRef<HiddenSubjectCodes | undefined>(hiddenSubjectCodes)
+  hiddenSubjectCodesRef.current = hiddenSubjectCodes
 
   const loadSingleSubject = useCallback(
     async (
@@ -186,11 +194,9 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
       await waitForSwReadyOrFail()
       if (cancelled || !manifest) return
 
-      // Only warm visible learning subjects in the background; hidden fire subjects
-      // keep their packs available for on-demand history/practice loading.
-      const remaining = manifest.subjects.filter(
-        (s) => s.code !== primarySubject?.code && isSubjectEntryVisible(s.code),
-      )
+      // Warm remaining visible subjects in the background; subjects hidden in settings
+      // stay available for on-demand history/practice loading without being prefetched.
+      const remaining = manifest.subjects.filter((s) => s.code !== primarySubject?.code)
       if (remaining.length === 0 || !shouldAutoPrecacheBulkAssets()) return
 
       let shouldDelayForInstallingSw = false
@@ -212,8 +218,11 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
         if (cancelled) return
         scheduleIdle(() => {
           if (cancelled) return
+          // Read the latest hidden-subject setting: hydration may complete after manifest load.
+          const visibleRemaining = remaining.filter((s) => isSubjectEntryVisible(s.code, hiddenSubjectCodesRef.current))
+          if (visibleRemaining.length === 0) return
           void Promise.all(
-            remaining.map((s) => loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled })),
+            visibleRemaining.map((s) => loadSingleSubject(s, { silentError: true, isMounted: () => !cancelled })),
           )
         })
       }
@@ -270,7 +279,7 @@ export function useSubjectPacks({ currentSubjectCodeRef, setCurrentSubjectCode, 
   )
 
   const ensureAllSubjectsLoaded = useCallback(() => {
-    for (const sub of selectVisibleSubjects(subjects)) {
+    for (const sub of selectVisibleSubjects(subjects, hiddenSubjectCodesRef.current)) {
       if (!packsRef.current[sub.code] && !loadingSubjectsRef.current[sub.code]) {
         void loadSingleSubject(sub, { silentError: true })
       }

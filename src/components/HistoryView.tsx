@@ -22,6 +22,7 @@ import '../styles/history.css'
 
 interface Props {
   subjects: ManifestSubject[]
+  hiddenSubjectCodes?: readonly string[]
   packs: Record<string, SubjectPack>
   progress: SyncableProgress
   statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>
@@ -38,6 +39,7 @@ const HISTORY_PAGE_SIZE = 20
 
 export function HistoryView({
   subjects,
+  hiddenSubjectCodes,
   packs,
   progress,
   statsBySubject,
@@ -69,20 +71,23 @@ export function HistoryView({
   const [pendingDelete, setPendingDelete] = useState<{ run: SettledRun; trigger: HTMLButtonElement } | null>(null)
   const pageHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
-  const visibleSubjects = useMemo(() => subjects.filter((sub) => isSubjectEntryVisible(sub.code)), [subjects])
+  const visibleSubjects = useMemo(
+    () => subjects.filter((sub) => isSubjectEntryVisible(sub.code, hiddenSubjectCodes)),
+    [subjects, hiddenSubjectCodes],
+  )
 
-  // Hidden fire subjects only join the history scope when the user actually has historical runs for them.
+  // Subjects hidden in settings only join the history scope when the user actually has historical runs for them.
   const historicalHiddenSubjects = useMemo(() => {
     const seen = new Set<string>()
     const list: Array<{ code: string; shortName: string }> = []
     for (const run of Object.values(progress.settledRuns)) {
       const code = run.subjectCode
-      if (!code || isSubjectEntryVisible(code) || seen.has(code)) continue
+      if (!code || isSubjectEntryVisible(code, hiddenSubjectCodes) || seen.has(code)) continue
       seen.add(code)
       list.push({ code, shortName: packs[code]?.subject.shortName ?? code })
     }
     return list.sort((a, b) => a.code.localeCompare(b.code))
-  }, [progress.settledRuns, packs])
+  }, [progress.settledRuns, packs, hiddenSubjectCodes])
 
   const shownSubjects = useMemo(() => {
     const list: Array<{ code: string; shortName: string }> = visibleSubjects.map((sub) => ({
@@ -93,10 +98,10 @@ export function HistoryView({
       // Before manifest metadata arrives, infer visible subject codes from loaded packs and runs.
       const inferred = new Set<string>()
       for (const code of Object.keys(packs)) {
-        if (isSubjectEntryVisible(code)) inferred.add(code)
+        if (isSubjectEntryVisible(code, hiddenSubjectCodes)) inferred.add(code)
       }
       for (const run of Object.values(progress.settledRuns)) {
-        if (isSubjectEntryVisible(run.subjectCode)) inferred.add(run.subjectCode)
+        if (isSubjectEntryVisible(run.subjectCode, hiddenSubjectCodes)) inferred.add(run.subjectCode)
       }
       for (const code of inferred) {
         list.push({ code, shortName: packs[code]?.subject.shortName ?? code })
@@ -106,7 +111,7 @@ export function HistoryView({
       if (!list.some((sub) => sub.code === hidden.code)) list.push(hidden)
     }
     return list
-  }, [visibleSubjects, packs, progress.settledRuns, historicalHiddenSubjects])
+  }, [visibleSubjects, packs, progress.settledRuns, historicalHiddenSubjects, hiddenSubjectCodes])
 
   const shownSubjectCodes = useMemo(() => new Set(shownSubjects.map((sub) => sub.code)), [shownSubjects])
   const shownPacks = useMemo(() => {

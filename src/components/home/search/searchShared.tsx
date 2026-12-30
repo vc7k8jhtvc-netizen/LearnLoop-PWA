@@ -29,7 +29,7 @@ export type SearchTargetMode = 'questions' | 'lectures'
 export const FIRE_LECTURE_SEARCH_EXAMPLES = ['防火间距 12', '高位消防水箱', '稳压泵'] as const
 export const OTHER_SAFETY_LECTURE_SEARCH_EXAMPLES = ['有限空间', '粉尘防爆', '动火作业', '特种设备'] as const
 
-/** Subject-aware lecture keyword examples without surfacing hidden fire prompts in other-safety UI. */
+/** Subject-aware lecture keyword examples matching the active subject. */
 export function getLectureSearchExamples(subjectCode: string): readonly string[] {
   return subjectCode === 'other_safety' ? OTHER_SAFETY_LECTURE_SEARCH_EXAMPLES : FIRE_LECTURE_SEARCH_EXAMPLES
 }

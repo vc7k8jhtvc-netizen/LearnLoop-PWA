@@ -48,8 +48,8 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
       await page.goto('/')
 
       await expect(page.locator('.topbar')).not.toContainText('一级注册消防工程师')
-      // 一消三科入口隐藏，仅保留当前注安科目，不再渲染科目切换段
-      await expect(page.locator('.subjectSegBtn')).toHaveCount(0)
+      // 默认展示全部四个科目（含一消三科），一消与注安均可自由切换
+      await expect(page.locator('.subjectSegBtn')).toHaveCount(4)
       const scopePanel = page.locator('#home-scope-panel')
       await expect(scopePanel).toHaveCount(1)
       await expect(scopePanel.locator('.errorStateCard')).toBeVisible()
@@ -533,8 +533,8 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
 
     // 2. Single-subject search and 2026 lecture search -> LectureDrawer
     await page.locator('#home-scope-tab-search').click()
-    // 仅 1 个可见科目时不再提供跨科联查开关
-    await expect(page.locator('[aria-label="检索科目范围"]')).toHaveCount(0)
+    // 默认四个科目全部可见，全库检索提供跨科联查开关
+    await expect(page.locator('[aria-label="检索科目范围"]')).toBeVisible()
     await page.getByRole('searchbox', { name: '全题库关键词检索' }).fill('有限空间')
     await expect(page.locator('.bankItem').first()).toContainText('有限空间')
 
@@ -588,6 +588,38 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(page.getByRole('textbox', { name: 'AI 复盘提示词模板' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'AI 助手（DeepSeek）' })).toBeVisible()
     await expect(page.getByRole('button', { name: '导出复习手册 (.md)' })).toBeVisible()
+  })
+
+  test('settings subject visibility toggles hide subjects on home and persist across reload', async ({ page }) => {
+    await page.goto('/')
+    await expectLectureTabReady(page)
+    await expect(page.locator('.subjectSegBtn')).toHaveCount(4)
+    await expect(page.locator('.subjectSegBtn', { hasText: '技术实务' })).toBeVisible()
+
+    await clickMainNavigation(page, '设置')
+    const fireToggle = page.locator('input[data-subject-toggle="fire_technical"]')
+    await expect(fireToggle).toBeChecked()
+    await fireToggle.uncheck()
+    await expect(fireToggle).not.toBeChecked()
+
+    await clickMainNavigation(page, '学习')
+    await expectLectureTabReady(page)
+    await expect(page.locator('.subjectSegBtn')).toHaveCount(3)
+    await expect(page.locator('.subjectSegBtn', { hasText: '技术实务' })).toHaveCount(0)
+
+    await page.reload()
+    await expectLectureTabReady(page)
+    await expect(page.locator('.subjectSegBtn')).toHaveCount(3)
+
+    await clickMainNavigation(page, '设置')
+    const fireToggleAfterReload = page.locator('input[data-subject-toggle="fire_technical"]')
+    await expect(fireToggleAfterReload).not.toBeChecked()
+    await fireToggleAfterReload.check()
+    await expect(fireToggleAfterReload).toBeChecked()
+
+    await clickMainNavigation(page, '学习')
+    await expectLectureTabReady(page)
+    await expect(page.locator('.subjectSegBtn')).toHaveCount(4)
   })
 
   test('21. PWA shortcut tab routing, lecture-only filter, TableDrillDrawer cloze/star/jump, and History part mastery pass axe', async ({

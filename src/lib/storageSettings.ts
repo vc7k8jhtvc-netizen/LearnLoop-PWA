@@ -64,6 +64,18 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
     typeof obj.lastSubjectCode === 'string' && /^[a-z0-9_-]{1,64}$/i.test(obj.lastSubjectCode.trim())
       ? obj.lastSubjectCode.trim()
       : undefined
+  const rawHiddenSubjectCodes = Array.isArray(obj.hiddenSubjectCodes) ? obj.hiddenSubjectCodes : []
+  const hiddenSubjectCodes: string[] = []
+  const seenHiddenSubjectCodes = new Set<string>()
+  for (const item of rawHiddenSubjectCodes) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (!trimmed || trimmed.length > 64 || seenHiddenSubjectCodes.has(trimmed)) continue
+    if (!/^[a-z0-9_-]+$/i.test(trimmed)) continue
+    seenHiddenSubjectCodes.add(trimmed)
+    hiddenSubjectCodes.push(trimmed)
+    if (hiddenSubjectCodes.length >= 32) break
+  }
   return {
     githubOwner:
       typeof obj.githubOwner === 'string' && obj.githubOwner.trim()
@@ -87,6 +99,7 @@ export function sanitizeSettingsForStorage(raw: unknown): LocalSettings {
     theme,
     ...(fontScale ? { fontScale } : {}),
     ...(lastSubjectCode ? { lastSubjectCode } : {}),
+    ...(hiddenSubjectCodes.length > 0 ? { hiddenSubjectCodes } : {}),
     ...(typeof obj.lastSyncedAt === 'number' && Number.isFinite(obj.lastSyncedAt)
       ? { lastSyncedAt: obj.lastSyncedAt }
       : {}),

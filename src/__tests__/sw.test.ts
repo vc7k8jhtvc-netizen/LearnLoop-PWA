@@ -1771,7 +1771,7 @@ describe('service worker and CSP security configuration', () => {
     expect(offlineRes?.status).toBe(503)
   })
 
-  it('never background-prefetches hidden fire subject data packs or media on WiFi', async () => {
+  it('never background-prefetches data packs or media outside the injected visible subject list on WiFi', async () => {
     const fetched: string[] = []
     const imageBody = 'img'
     const allMediaAssets = [
@@ -1818,8 +1818,8 @@ describe('service worker and CSP security configuration', () => {
     expect(fetched.some((url) => url.endsWith('/data/other_safety.json'))).toBe(true)
     expect(fetched.some((url) => url.endsWith('/data/other_safety_lectures.json'))).toBe(true)
     expect(fetched.some((url) => url.endsWith('/data/images/other_safety/v.webp'))).toBe(true)
-    for (const hidden of ['fire_technical', 'fire_comprehensive', 'fire_case']) {
-      expect(fetched.some((url) => url.includes(`/${hidden}`))).toBe(false)
+    for (const excluded of ['fire_technical', 'fire_comprehensive', 'fire_case']) {
+      expect(fetched.some((url) => url.includes(`/${excluded}`))).toBe(false)
     }
 
     const statuses: unknown[] = []

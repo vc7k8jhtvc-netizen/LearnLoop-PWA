@@ -3,23 +3,39 @@ import type { ManifestSubject } from '../types'
 /** 2027 备考周期的首页主学习科目。 */
 export const FOCUS_SUBJECT_CODE = 'other_safety'
 
-const HIDDEN_SUBJECT_CODES = new Set(['fire_technical', 'fire_comprehensive', 'fire_case'])
+/** 用户在设置中选择隐藏的科目代码集合；未设置或空表示显示全部科目。 */
+export type HiddenSubjectCodes = readonly string[] | ReadonlySet<string>
 
-/** 一消三科仅保留题库数据与历史记录，不再出现在学习入口中。 */
-export function isSubjectEntryVisible(subjectCode: string): boolean {
-  return !HIDDEN_SUBJECT_CODES.has(subjectCode)
+function containsSubjectCode(codes: HiddenSubjectCodes | undefined, subjectCode: string): boolean {
+  if (!codes) return false
+  return 'has' in codes ? codes.has(subjectCode) : codes.includes(subjectCode)
 }
 
-export function selectVisibleSubjects(subjects: readonly ManifestSubject[]): ManifestSubject[] {
-  return subjects.filter((subject) => isSubjectEntryVisible(subject.code))
+/** 科目默认全部显示，仅当用户在设置里隐藏该科目时才从学习入口过滤。 */
+export function isSubjectEntryVisible(subjectCode: string, hiddenSubjectCodes?: HiddenSubjectCodes): boolean {
+  return !containsSubjectCode(hiddenSubjectCodes, subjectCode)
+}
+
+export function selectVisibleSubjects(
+  subjects: readonly ManifestSubject[],
+  hiddenSubjectCodes?: HiddenSubjectCodes,
+): ManifestSubject[] {
+  const visible = subjects.filter((subject) => isSubjectEntryVisible(subject.code, hiddenSubjectCodes))
+  // 至少保留一个科目入口，避免异常隐藏配置导致首页没有可用科目。
+  if (visible.length > 0) return visible
+  return subjects.length > 0 ? [subjects[0]] : []
 }
 
 /**
  * Resolves a visible, preferred subject and falls back to next year's focus subject.
- * Hidden fire subjects are never restored as the active learning entry.
+ * Falls back to the first remaining visible subject when the focus subject itself is hidden.
  */
-export function resolveFocusSubjectCode(subjects: readonly ManifestSubject[], preferredCode?: string | null): string {
-  const visible = selectVisibleSubjects(subjects)
+export function resolveFocusSubjectCode(
+  subjects: readonly ManifestSubject[],
+  preferredCode?: string | null,
+  hiddenSubjectCodes?: HiddenSubjectCodes,
+): string {
+  const visible = selectVisibleSubjects(subjects, hiddenSubjectCodes)
   if (preferredCode && visible.some((subject) => subject.code === preferredCode)) {
     return preferredCode
   }
@@ -32,19 +48,23 @@ export function resolveFocusSubjectCode(subjects: readonly ManifestSubject[], pr
 type SubjectRunLike = { subjectCode?: string } | undefined
 
 /**
- * 从学习记录中找出需要加载题库的隐藏科目（仅限用户已有进行中/已结算记录的情况）。
- * 没有相关记录的新用户不应因打开记录或设置页而下载隐藏消防题库。
+ * 从学习记录中找出被用户隐藏、但仍留有进行中/已结算记录的科目，
+ * 以便按需加载题库，保持历史记录与断点续练可用。
  */
-export function collectHiddenSubjectCodesWithRecords(progress: {
-  activeRuns?: Record<string, SubjectRunLike>
-  settledRuns?: Record<string, SubjectRunLike>
-}): Set<string> {
+export function collectHiddenSubjectCodesWithRecords(
+  progress: {
+    activeRuns?: Record<string, SubjectRunLike>
+    settledRuns?: Record<string, SubjectRunLike>
+  },
+  hiddenSubjectCodes?: HiddenSubjectCodes,
+): Set<string> {
   const codes = new Set<string>()
+  if (!hiddenSubjectCodes) return codes
   for (const runs of [progress.activeRuns, progress.settledRuns]) {
     if (!runs) continue
     for (const run of Object.values(runs)) {
       const code = run?.subjectCode
-      if (typeof code === 'string' && code && !isSubjectEntryVisible(code)) {
+      if (typeof code === 'string' && code && !isSubjectEntryVisible(code, hiddenSubjectCodes)) {
         codes.add(code)
       }
     }
@@ -60,11 +80,12 @@ export interface NeededSubjectCodesOptions {
   focusedSubjectCode: string
   practiceSubjectCode?: string
   hiddenRecordSubjectCodes?: ReadonlySet<string>
+  hiddenSubjectCodes?: HiddenSubjectCodes
 }
 
 /**
- * 计算当前视图需要按需加载的科目：练习页只需当前练习科目；记录与设置页加载全部可见科目，
- * 隐藏消防科目仅在 progress 中存在相关记录时才加入，避免无谓下载数 MB 隐藏题库。
+ * 计算当前视图需要按需加载的科目：练习页只需当前练习科目；记录与设置页加载可见科目
+ * 以及被隐藏但存在历史记录的科目；其余可见科目由首页后台空闲预取。
  */
 export function resolveNeededSubjectCodes({
   subjects,
@@ -72,13 +93,14 @@ export function resolveNeededSubjectCodes({
   focusedSubjectCode,
   practiceSubjectCode,
   hiddenRecordSubjectCodes,
+  hiddenSubjectCodes,
 }: NeededSubjectCodesOptions): string[] {
   const needed = new Set<string>([focusedSubjectCode])
   if (view === 'practice') {
     if (practiceSubjectCode) needed.add(practiceSubjectCode)
   } else if (view === 'history' || view === 'settings') {
     for (const subject of subjects) {
-      if (isSubjectEntryVisible(subject.code) || hiddenRecordSubjectCodes?.has(subject.code)) {
+      if (isSubjectEntryVisible(subject.code, hiddenSubjectCodes) || hiddenRecordSubjectCodes?.has(subject.code)) {
         needed.add(subject.code)
       }
     }
