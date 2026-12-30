@@ -1,36 +1,32 @@
 import { lazy, Suspense } from 'preact/compat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme, SyncableProgress } from './types'
+import type { KnowledgePoint, PracticeMode, ResolvedTheme, SyncableProgress } from './types'
 import type { ClearProgressOptions } from './lib/merge/clearRecords'
-import { createEmptyProgress } from './lib/progressSanitize'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
-import {
-  FOCUS_SUBJECT_CODE,
-  collectHiddenSubjectCodesWithRecords,
-  resolveFocusSubjectCode,
-  resolveNeededSubjectCodes,
-  selectVisibleSubjects,
-} from './lib/examFocus'
-import { resolveSettingsReturnRoute } from './lib/settingsReturnRoute'
+import { createEmptyProgress } from './lib/progressSanitize'
+import { FOCUS_SUBJECT_CODE } from './lib/examFocus'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
-import type { PracticeReturnSnapshot } from './components/practice/usePracticeUiState'
 import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useHomeRunActions } from './hooks/progress/useHomeRunActions'
-import { isPristineActiveRun } from './hooks/progress/activeRunMutations'
 import { useStarActions } from './hooks/progress/useStarActions'
 import { useProgressPersistence } from './hooks/useProgressPersistence'
-import { useSubjectPacks } from './hooks/useSubjectPacks'
 import { AppBottomTabBar, AppTopBar, AppUpdateBanner } from './components/AppShellChrome'
 import { HomeView } from './components/HomeView'
 import type { LectureOpenRequest } from './components/LectureDrawer'
 import type { TableDrillSessionState } from './components/TableDrillDrawer'
 import { AppToast, PlaintextMigrationDialog, usePlaintextMigrationDialog, useToast } from './components/app/AppOverlays'
 import { useAppHydration } from './components/app/useAppHydration'
+import { useAppNavigation } from './components/app/useAppNavigation'
+import { useAppPracticeData } from './components/app/useAppPracticeData'
 import { useAppSubjectStats } from './components/app/useAppSubjectStats'
+import { useSubjectPacks } from './hooks/useSubjectPacks'
+import { useAppSubjectFocus } from './components/app/useAppSubjectFocus'
 import { useSettingsSyncConfig } from './components/app/useSettingsSyncConfig'
 import { useSwLifecycle } from './components/app/useSwLifecycle'
 import { RefreshIcon } from './components/Icons'
+
+export { resetWindowScrollToTop } from './components/app/useAppNavigation'
 
 const PracticeView = lazy(() => import('./components/PracticeView').then((m) => ({ default: m.PracticeView })))
 const LectureDrawer = lazy(() => import('./components/LectureDrawer').then((m) => ({ default: m.LectureDrawer })))
@@ -40,22 +36,6 @@ const TableDrillDrawer = lazy(() =>
 const HistoryView = lazy(() => import('./components/HistoryView').then((m) => ({ default: m.HistoryView })))
 const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })))
 
-const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
-
-interface SettingsReturnTarget {
-  route: AppRoute
-  snapshot: PracticeReturnSnapshot | null
-}
-
-export function resetWindowScrollToTop(): void {
-  if (typeof window === 'undefined') return
-  if (typeof window.scrollTo === 'function') {
-    window.scrollTo({ top: 0, behavior: 'auto' })
-  }
-  const scrollingEl = typeof document !== 'undefined' ? document.scrollingElement : null
-  if (scrollingEl && typeof scrollingEl.scrollTop === 'number') scrollingEl.scrollTop = 0
-}
-
 export function App() {
   const [currentSubjectCode, setCurrentSubjectCode] = useState<string>(FOCUS_SUBJECT_CODE)
   const [lectureReq, setLectureReq] = useState<LectureOpenRequest | null>(null)
@@ -64,7 +44,6 @@ export function App() {
   const [jumpToPendingRunId, setJumpToPendingRunId] = useState<string | null>(null)
   const [progress, setProgress] = useState<SyncableProgress>(createEmptyProgress)
   const [hydrated, setHydrated] = useState(false)
-  const [practiceRestoreSnapshot, setPracticeRestoreSnapshot] = useState<PracticeReturnSnapshot | null>(null)
 
   const { route, routeRef, navigateRoute, canGoBackTo } = useHashRoute()
   const { toast, notify } = useToast()
@@ -76,16 +55,8 @@ export function App() {
 
   const hydratedRef = useRef(hydrated)
   hydratedRef.current = hydrated
-  const prevRouteRef = useRef(route)
-  const practiceReturnRouteRef = useRef<AppRoute>({ view: 'home' })
-  const settingsReturnRouteRef = useRef<SettingsReturnTarget | null>(null)
-  const pendingPracticeRestoreRef = useRef<PracticeReturnSnapshot | null>(null)
-  const prevScrollViewRef = useRef(route.view)
-  const prevViewForSettingsReturnRef = useRef(route.view)
   const tableDrillSessionRef = useRef<TableDrillSessionState | null>(null)
-  const handledPristineExitRunRef = useRef<string | null>(null)
   const abandonPristineRunsRef = useRef<(runId: string) => void>(() => {})
-  const prevRouteViewRef = useRef(route.view)
   const currentSubjectCodeRef = useRef(currentSubjectCode)
   currentSubjectCodeRef.current = currentSubjectCode
   const progressRef = useRef(progress)
@@ -197,94 +168,28 @@ export function App() {
     onSaveError: handleProgressSaveError,
   })
 
-  const routeRunId = route.view === 'practice' ? route.runId : null
-  const routeSettled = route.view === 'practice' ? route.settled : null
-  useEffect(() => {
-    setLectureReq(null)
-    setLectureReturnToDrill(false)
-  }, [route.view, routeRunId, routeSettled])
-
-  // Trigger exit-practice sync AFTER PracticeView unmounts and flushes debounced note & timer
-  useEffect(() => {
-    const prev = prevRouteRef.current
-    prevRouteRef.current = route
-    if (prev.view === 'practice' && !prev.settled && route.view !== 'practice') {
-      const run = progressRef.current.activeRuns[prev.runId]
-      if (run && isPristineActiveRun(run) && handledPristineExitRunRef.current !== prev.runId) {
-        abandonPristineRunsRef.current(prev.runId)
-      }
-      handledPristineExitRunRef.current = null
-      onExitPractice()
-    }
-  }, [route, onExitPractice])
-
-  // Reset window scroll when switching top-level views (Practice keeps its own pane; Settings returns restore below).
-  useEffect(() => {
-    const prevView = prevScrollViewRef.current
-    prevScrollViewRef.current = route.view
-    if (prevView === route.view) return
-    if (route.view === 'practice' && pendingPracticeRestoreRef.current) return
-    resetWindowScrollToTop()
-  }, [route.view])
-
-  useEffect(() => {
-    if (route.view !== 'practice' && pendingPracticeRestoreRef.current) {
-      pendingPracticeRestoreRef.current = null
-      setPracticeRestoreSnapshot(null)
-    }
-  }, [route.view])
-
-  // Forget the practice return target once Settings is left; browser back to the same practice
-  // still restores its saved question/overview/scroll snapshot, while other paths clear it.
-  useEffect(() => {
-    const prevView = prevViewForSettingsReturnRef.current
-    prevViewForSettingsReturnRef.current = route.view
-    if (prevView === 'settings' && route.view !== 'settings') {
-      const entry = settingsReturnRouteRef.current
-      settingsReturnRouteRef.current = null
-      if (
-        route.view === 'practice' &&
-        entry?.snapshot &&
-        entry.route.view === 'practice' &&
-        entry.route.runId === route.runId &&
-        !pendingPracticeRestoreRef.current
-      ) {
-        pendingPracticeRestoreRef.current = entry.snapshot
-        setPracticeRestoreSnapshot(entry.snapshot)
-      }
-    }
-  }, [route])
-
-  const practiceSettled = route.view === 'practice' && route.settled
-  const pageTitle =
-    route.view === 'practice'
-      ? practiceSettled
-        ? '成绩报告 - LearnLoop'
-        : '练习 - LearnLoop'
-      : route.view === 'history'
-        ? '学习记录 - LearnLoop'
-        : route.view === 'settings'
-          ? '设置 - LearnLoop'
-          : '学习工作台 - LearnLoop'
-  useEffect(() => {
-    document.title = pageTitle
-  }, [pageTitle])
-
-  useEffect(() => {
-    const prevView = prevRouteViewRef.current
-    prevRouteViewRef.current = route.view
-    if (prevView === route.view) return
-    // Settled reports move focus to their own report heading inside PracticeView.
-    if (route.view === 'practice' && route.settled) return
-    // Same-view tabs and settings sections manage focus themselves; only top-level view changes move focus here.
-    const frame = requestAnimationFrame(() => {
-      const heading = document.querySelector<HTMLElement>('.pageTitle, .homeHero h1, .practiceBarTitle h1, main h1')
-      if (!heading) return
-      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
-      heading.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [route])
+  const {
+    practiceRestoreSnapshot,
+    handleConsumePracticeRestore,
+    handleNavigateToPractice,
+    handleReturnToPractice,
+    handleOpenSettingsFromPractice,
+    handleExitPractice,
+    markPristineRunHandled,
+    settingsReturnRoute,
+  } = useAppNavigation({
+    route,
+    routeRef,
+    navigateRoute,
+    canGoBackTo,
+    progress,
+    progressRef,
+    onExitPractice,
+    abandonPristineRunsRef,
+    setJumpToPendingRunId,
+    setLectureReq,
+    setLectureReturnToDrill,
+  })
 
   // Step 1: Hydrate local storage once on initial mount (decoupled from pack reloads)
   useAppHydration({
@@ -319,47 +224,16 @@ export function App() {
     notify,
     hiddenSubjectCodes,
   })
-  const visibleSubjects = useMemo(
-    () => selectVisibleSubjects(subjects, hiddenSubjectCodes),
-    [subjects, hiddenSubjectCodes],
-  )
-  const focusedSubjectCode = useMemo(
-    () => resolveFocusSubjectCode(subjects, currentSubjectCode, hiddenSubjectCodes),
-    [subjects, currentSubjectCode, hiddenSubjectCodes],
-  )
-
-  const userSelectedSubjectRef = useRef(false)
-  const restoredLastSubjectRef = useRef(false)
-
-  useEffect(() => {
-    if (!hydrated || restoredLastSubjectRef.current || userSelectedSubjectRef.current) return
-    if (subjects.length === 0) return
-    restoredLastSubjectRef.current = true
-    const nextCode = resolveFocusSubjectCode(
-      subjects,
-      settings.lastSubjectCode ?? currentSubjectCodeRef.current,
-      hiddenSubjectCodes,
-    )
-    if (nextCode !== currentSubjectCodeRef.current) {
-      currentSubjectCodeRef.current = nextCode
-      setCurrentSubjectCode(nextCode)
-    }
-  }, [hydrated, settings.lastSubjectCode, subjects, hiddenSubjectCodes])
-
-  useEffect(() => {
-    if (subjects.length === 0 || focusedSubjectCode === currentSubjectCode) return
-    currentSubjectCodeRef.current = focusedSubjectCode
-    setCurrentSubjectCode(focusedSubjectCode)
-  }, [focusedSubjectCode, currentSubjectCode, subjects.length])
-
-  const handleSelectSubject = useCallback(
-    (code: string) => {
-      userSelectedSubjectRef.current = true
-      setCurrentSubjectCode(code)
-      void commitSettings((prev) => (prev.lastSubjectCode === code ? prev : { ...prev, lastSubjectCode: code }))
-    },
-    [commitSettings],
-  )
+  const { visibleSubjects, focusedSubjectCode, handleSelectSubject } = useAppSubjectFocus({
+    subjects,
+    hiddenSubjectCodes,
+    currentSubjectCode,
+    currentSubjectCodeRef,
+    setCurrentSubjectCode,
+    hydrated,
+    lastSubjectCode: settings.lastSubjectCode,
+    commitSettings,
+  })
 
   const handleApplyResolvedTheme = useCallback(
     (nextTheme: ResolvedTheme) => {
@@ -384,47 +258,6 @@ export function App() {
     [navigateRoute],
   )
 
-  const handleNavigateToPractice = useCallback(
-    (runId: string, settled: boolean, opts?: { jumpToPending?: boolean; returnTo?: AppRoute }) => {
-      const current = routeRef.current
-      if (current.view !== 'practice') {
-        practiceReturnRouteRef.current = opts?.returnTo ?? current
-      }
-      setJumpToPendingRunId(opts?.jumpToPending ? runId : null)
-      const isSettlingSameRun = current.view === 'practice' && current.runId === runId && settled
-      navigateRoute({ view: 'practice', runId, settled }, { replace: isSettlingSameRun })
-    },
-    [navigateRoute, routeRef],
-  )
-
-  const navigateBackOrReplace = useCallback(
-    (target: AppRoute) => {
-      if (canGoBackTo(target)) {
-        window.history.back()
-        return
-      }
-      navigateRoute(target, { replace: true })
-    },
-    [canGoBackTo, navigateRoute],
-  )
-
-  const handleConsumePracticeRestore = useCallback(() => {
-    pendingPracticeRestoreRef.current = null
-    setPracticeRestoreSnapshot(null)
-  }, [])
-
-  const handleReturnToPractice = useCallback(() => {
-    const entry = settingsReturnRouteRef.current
-    if (!entry) return
-    const target = resolveSettingsReturnRoute(entry.route, progressRef.current)
-    const snapshot = entry.snapshot ?? {}
-    settingsReturnRouteRef.current = null
-    if (!target || target.view !== 'practice') return
-    pendingPracticeRestoreRef.current = snapshot
-    setPracticeRestoreSnapshot(snapshot)
-    navigateBackOrReplace(target)
-  }, [navigateBackOrReplace])
-
   const { handleStartRun, handleAbandonRun, handleAbandonRuns } = useHomeRunActions({
     currentSubjectCode,
     packsRef,
@@ -435,10 +268,12 @@ export function App() {
     onNavigateToPractice: handleNavigateToPractice,
     notify,
   })
+
   abandonPristineRunsRef.current = (runId) => {
-    handledPristineExitRunRef.current = runId
+    markPristineRunHandled(runId)
     void handleAbandonRuns([runId], { silent: true })
   }
+
   const { handleToggleStar, handleToggleStarTable } = useStarActions({
     commitProgress,
     notify,
@@ -485,67 +320,34 @@ export function App() {
     packs,
   })
 
-  const currentPack = packs[focusedSubjectCode] ?? null
-  const currentStats = statsBySubject[focusedSubjectCode] ?? EMPTY_STATS
-
-  const practiceActiveRun =
-    route.view === 'practice' &&
-    !route.settled &&
-    Object.prototype.hasOwnProperty.call(progress.activeRuns, route.runId)
-      ? progress.activeRuns[route.runId]
-      : undefined
-  const practiceSettledRun =
-    route.view === 'practice' &&
-    route.settled &&
-    Object.prototype.hasOwnProperty.call(progress.settledRuns, route.runId)
-      ? progress.settledRuns[route.runId]
-      : undefined
-  const practiceSubjectCode = practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? focusedSubjectCode
-  const practicePack = packs[practiceSubjectCode] ?? null
-  const practiceStats = statsBySubject[practiceSubjectCode] ?? EMPTY_STATS
-
-  const { activeRuns: progressActiveRuns, settledRuns: progressSettledRuns } = progress
-  const hiddenRecordSubjectCodes = useMemo(
-    () =>
-      collectHiddenSubjectCodesWithRecords(
-        { activeRuns: progressActiveRuns, settledRuns: progressSettledRuns },
-        hiddenSubjectCodes,
-      ),
-    [progressActiveRuns, progressSettledRuns, hiddenSubjectCodes],
-  )
-
-  // On-demand load when user switches subject or enters Practice/History/Settings before idle preload finishes
-  useEffect(() => {
-    if (loadingManifest || initError || subjects.length === 0) return
-    const neededCodes = resolveNeededSubjectCodes({
-      subjects,
-      view: route.view,
-      focusedSubjectCode,
-      practiceSubjectCode,
-      hiddenRecordSubjectCodes,
-      hiddenSubjectCodes,
-    })
-    for (const code of neededCodes) {
-      if (packs[code] || loadingSubjects[code] || packErrors[code]) continue
-      const target = subjects.find((s) => s.code === code)
-      if (target) {
-        void loadSingleSubject(target)
-      }
-    }
-  }, [
+  const {
+    currentSubject,
+    currentPack,
+    currentStats,
+    practiceActiveRun,
+    practiceSettledRun,
+    practiceSubjectCode,
+    practicePack,
+    practiceStats,
+  } = useAppPracticeData({
+    subjects,
+    packs,
+    statsBySubject,
+    visibleSubjects,
+    focusedSubjectCode,
+    route,
+    progress,
+    hiddenSubjectCodes,
     loadingManifest,
     initError,
-    subjects,
-    focusedSubjectCode,
-    practiceSubjectCode,
-    hiddenRecordSubjectCodes,
-    hiddenSubjectCodes,
-    route.view,
-    packs,
     loadingSubjects,
     packErrors,
     loadSingleSubject,
-  ])
+  })
+
+  useEffect(() => {
+    setTableDrillTrigger(undefined)
+  }, [route.view, focusedSubjectCode])
 
   function handleChangePracticeMode(mode: PracticeMode) {
     void commitSettings((prev) => ({ ...prev, defaultMode: mode }))
@@ -566,10 +368,6 @@ export function App() {
   function handleToggleInstantCheckSingleChoice() {
     void commitSettings((prev) => ({ ...prev, instantCheckSingleChoice: !prev.instantCheckSingleChoice }))
   }
-
-  useEffect(() => {
-    setTableDrillTrigger(undefined)
-  }, [route.view, focusedSubjectCode])
 
   function handleStartLectureKpPractice(subjectCode: string, kp: KnowledgePoint) {
     const targetPack = packsRef.current[subjectCode]
@@ -605,7 +403,6 @@ export function App() {
     })
   }
 
-  const currentSubject = visibleSubjects.find((s) => s.code === focusedSubjectCode)
   const starredTableIds = useMemo(
     () =>
       Object.values(progress.starredTables ?? {})
@@ -675,7 +472,7 @@ export function App() {
   const toastNode = <AppToast toast={toast} />
 
   const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
-  const settingsReturnRoute = resolveSettingsReturnRoute(settingsReturnRouteRef.current?.route ?? null, progress)
+
   const missingPackMsg = packErrors[practiceSubjectCode] ?? null
   const loadingPracticePack = !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
 
@@ -725,21 +522,18 @@ export function App() {
               onToggleTheme={handleToggleTheme}
               onToggleStar={handleToggleStar}
               onStartRun={handleStartRun}
+
               onAbandonPristineRun={(runId) => {
-                handledPristineExitRunRef.current = runId
-                handleAbandonRuns([runId], { silent: true })
+                markPristineRunHandled(runId)
+                void handleAbandonRuns([runId], { silent: true })
               }}
               onOpenLecture={(req) => {
                 setLectureReturnToDrill(false)
                 setLectureReq(req)
               }}
-              onOpenSettings={(section, snapshot) => {
-                settingsReturnRouteRef.current = { route: routeRef.current, snapshot: snapshot ?? null }
-                navigateRoute({ view: 'settings', section: section ?? 'ai' })
-              }}
-              onExit={() => {
-                navigateBackOrReplace(practiceReturnRouteRef.current)
-              }}
+              onOpenSettings={handleOpenSettingsFromPractice}
+              onExit={handleExitPractice}
+
               onNotify={notify}
             />
           </Suspense>

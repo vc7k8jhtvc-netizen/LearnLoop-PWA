@@ -771,14 +771,17 @@ describe('UI polish and CSS integrity guards', () => {
 describe('cross-route navigation and practice UX guards', () => {
   it('resets scroll on view changes, uses safe history back on exit/return, and restores practice snapshots', () => {
     const appTsx = read('src/App.tsx')
-    expect(appTsx).toContain('resetWindowScrollToTop()')
-    expect(appTsx).toContain('prevScrollViewRef')
-    expect(appTsx).toContain('.practiceBarTitle h1')
-    expect(appTsx).toContain('canGoBackTo(target)')
-    expect(appTsx).toContain('window.history.back()')
-    expect(appTsx).toContain('navigateRoute(target, { replace: true })')
-    expect(appTsx).not.toContain('navigateRoute(practiceReturnRouteRef.current, { replace: true })')
-    expect(appTsx).toContain('settingsReturnRouteRef.current = { route: routeRef.current, snapshot: snapshot ?? null }')
+    const appNavigationTs = read('src/components/app/useAppNavigation.ts')
+    expect(appNavigationTs).toContain('resetWindowScrollToTop()')
+    expect(appNavigationTs).toContain('prevScrollViewRef')
+    expect(appNavigationTs).toContain('.practiceBarTitle h1')
+    expect(appNavigationTs).toContain('canGoBackTo(target)')
+    expect(appNavigationTs).toContain('window.history.back()')
+    expect(appNavigationTs).toContain('navigateRoute(target, { replace: true })')
+    expect(appNavigationTs).not.toContain('navigateRoute(practiceReturnRouteRef.current, { replace: true })')
+    expect(appNavigationTs).toContain(
+      'settingsReturnRouteRef.current = { route: routeRef.current, snapshot: snapshot ?? null }',
+    )
     expect(appTsx).toContain('restoreSnapshot={practiceRestoreSnapshot}')
     expect(appTsx).toContain('onConsumeRestoreSnapshot={handleConsumePracticeRestore}')
     expect(appTsx).toContain('onReturnToPractice={')
