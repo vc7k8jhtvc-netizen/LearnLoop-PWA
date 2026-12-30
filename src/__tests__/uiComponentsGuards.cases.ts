@@ -7,6 +7,8 @@ import { ExplanationText } from '../components/ExplanationText'
 import { AnnualPapersTab } from '../components/home/AnnualPapersTab'
 import { SearchControlsPanel } from '../components/home/search/SearchControlsPanel'
 import { clearHomeTabStateCacheForTests } from '../components/home/homeTabStateCache'
+import { LectureBlockList } from '../components/lecture/LectureBlockList'
+import type { LectureEntry } from '../types'
 import { type MiniDomHandle, flushMicrotasks, installMiniDom, renderComponent } from './helpers/miniDom'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
@@ -170,5 +172,88 @@ describe('audit regression fixes', () => {
     const css = read('public/frame-blocker.css')
     expect(css).not.toContain('prefers-color-scheme')
     expect(css).toContain("html[data-theme='dark'] #frame-blocker")
+  })
+
+  it('renders lecture heading figures, groups multi-figure blocks, and marks figures as zoomable', async () => {
+    const headingBlock = {
+      kind: 'heading' as const,
+      page: 9,
+      text: '（三）自燃点',
+      imagePaths: ['data/images/fire_technical/lecture_p009_1.webp'],
+      imageAltTexts: ['实验装置剖面图'],
+    }
+    const multiBlock = {
+      kind: 'text' as const,
+      page: 9,
+      text: '多图段落',
+      imagePaths: ['data/images/fire_technical/lecture_p009_2.webp', 'data/images/fire_technical/lecture_p009_3.webp'],
+      imageAltTexts: ['配图一', '配图二'],
+    }
+    const singleBlock = {
+      kind: 'text' as const,
+      page: 10,
+      text: '单图段落',
+      imagePaths: ['data/images/fire_technical/lecture_p010_1.webp'],
+      imageAltTexts: ['配图三'],
+    }
+    const sec = {
+      id: 'sec-1',
+      title: '一、燃烧',
+      pageStart: 9,
+      pageEnd: 10,
+      blocks: [headingBlock, multiBlock, singleBlock],
+    }
+    const lecture: LectureEntry = {
+      kpId: 1,
+      code: 'L01',
+      lessonNo: 1,
+      title: '第01讲 燃烧',
+      chapter: '第一篇',
+      pageStart: 9,
+      pageEnd: 10,
+      outline: [],
+      sections: [sec],
+    }
+    renderComponent(
+      h(LectureBlockList, {
+        lecture,
+        subjectCode: 'fire_technical',
+        isTargetLecture: false,
+        searchTokens: [],
+        searchHitCount: 0,
+        lectureMetaMatched: false,
+        filteredSections: [
+          {
+            sec,
+            sectionTitleHit: false,
+            visibleBlocks: [headingBlock, multiBlock, singleBlock].map((blk, origIndex) => ({
+              blk,
+              origIndex,
+              isSearchMatch: false,
+            })),
+          },
+        ],
+        maskTableNumbers: false,
+        maskableTableCellCount: 0,
+        expandAllExamples: false,
+        expandedExamples: {},
+        revealedAnswers: {},
+        questionMetaById: new Map(),
+        onToggleExample: vi.fn(),
+        onToggleExampleAnswer: vi.fn(),
+        onDisableTableMask: vi.fn(),
+        onClearSearch: vi.fn(),
+        onClose: vi.fn(),
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+
+    const headingWrap = dom.container.querySelector('.lectureHeadingWrap')!
+    expect(headingWrap.querySelector('h4.lectureSubHeading')?.textContent).toContain('自燃点')
+    expect(headingWrap.querySelector('.lectureBlockImages img')?.getAttribute('alt')).toBe('实验装置剖面图')
+    expect(dom.container.querySelectorAll('.lectureBlockImages.multi img')).toHaveLength(2)
+    expect(dom.container.querySelectorAll('.lectureBlockImages:not(.multi) img')).toHaveLength(2)
+    expect(dom.container.querySelectorAll('.lectureImageZoomHint')).toHaveLength(4)
   })
 })

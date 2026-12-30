@@ -124,14 +124,14 @@
   font-family: var(--font-serif);
   font-size: clamp(1.125rem, 3.2vw, 1.5rem);
   font-weight: 700;
-  line-height: 1.4;
+  line-height: 1.35;
   letter-spacing: -0.015em;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 
 .lectureChapterSub {
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: var(--fs-xs);
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -347,8 +347,8 @@
 
 .lectureSection {
   min-width: 0;
-  margin-bottom: 22px;
-  padding-bottom: 18px;
+  margin-bottom: 26px;
+  padding-bottom: 20px;
   border-bottom: 1px dashed var(--line-strong);
 }
 
@@ -377,9 +377,9 @@
   min-width: 0;
   margin: 0;
   font-family: var(--font-serif);
-  font-size: calc(var(--fs-lg) * var(--reading-scale, 1));
+  font-size: calc(1.125rem * var(--reading-scale, 1));
   font-weight: 700;
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--brand);
   overflow-wrap: anywhere;
 }
@@ -395,24 +395,28 @@
 .lectureSectionContent {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lectureHeadingWrap {
   min-width: 0;
 }
 
 .lectureSubHeading {
   margin: 6px 0 0;
   font-family: var(--font-serif);
-  font-size: calc(var(--fs-lg) * var(--reading-scale, 1));
+  font-size: calc(1.0625rem * var(--reading-scale, 1));
   font-weight: 700;
   color: var(--ink);
-  line-height: 1.5;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
 .lecturePara {
   margin: 0;
-  font-size: calc(var(--fs-md) * var(--reading-scale, 1));
-  line-height: 1.82;
+  font-size: calc(15px * var(--reading-scale, 1));
+  line-height: 1.8;
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
 }
@@ -441,12 +445,64 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 讲义配图：默认以紧凑居中缩略图呈现（点击进灯箱放大），避免大面积挤占正文阅读空间 */
 .lectureBlockImages {
-  margin-top: 8px;
+  margin-top: 10px;
+  justify-items: center;
+  gap: 8px;
 }
 
 .lectureBlockImages:empty {
   display: none;
+}
+
+.lectureBlockImages .explanationImageBtn {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  max-width: 100%;
+  overflow: visible;
+}
+
+.lectureBlockImages .explanationImage {
+  max-width: min(100%, 440px);
+  max-height: 280px;
+  margin-inline: auto;
+  border-radius: var(--radius-md);
+}
+
+.lectureBlockImages.multi {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+}
+
+.lectureBlockImages.multi .explanationImageBtn {
+  flex: 0 1 auto;
+  max-width: calc(50% - 4px);
+}
+
+.lectureBlockImages.multi .explanationImage {
+  max-width: 100%;
+  max-height: 150px;
+}
+
+.lectureImageZoomHint {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid var(--surface);
+  background: rgba(11, 17, 29, 0.66);
+  color: var(--solid-ink);
+  box-shadow: 0 2px 6px rgba(7, 13, 24, 0.28);
+  pointer-events: none;
 }
 
 .lectureTableBlock {
@@ -468,8 +524,8 @@
   border: 1px solid var(--omission-border);
   background: var(--omission-bg-soft);
   color: var(--ink-secondary);
-  font-size: var(--fs-sm);
-  line-height: 1.65;
+  font-size: calc(13.5px * var(--reading-scale, 1));
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
@@ -509,7 +565,7 @@
   gap: 6px;
   flex: 1;
   min-width: 0;
-  font-size: calc(var(--fs-md) * var(--reading-scale, 1));
+  font-size: calc(15px * var(--reading-scale, 1));
   line-height: 1.55;
 }
 
@@ -586,8 +642,8 @@
 
 .lectureExampleText {
   margin: 10px 0 0;
-  font-size: calc(var(--fs-md) * var(--reading-scale, 1));
-  line-height: 1.7;
+  font-size: calc(15px * var(--reading-scale, 1));
+  line-height: 1.75;
   color: var(--ink-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -600,9 +656,9 @@
   border: 1px solid var(--correct-border);
   background: var(--correct-bg);
   color: var(--correct);
-  font-size: calc(var(--fs-md) * var(--reading-scale, 1));
+  font-size: calc(15px * var(--reading-scale, 1));
   font-weight: 600;
-  line-height: 1.6;
+  line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -670,7 +726,7 @@
   }
 
   .lectureSheetHeader {
-    padding: calc(14px + var(--safe-top)) max(14px, var(--safe-right)) 12px max(14px, var(--safe-left));
+    padding: calc(10px + var(--safe-top)) max(14px, var(--safe-right)) 10px max(14px, var(--safe-left));
   }
 
   .lectureToolsBar,
@@ -684,7 +740,7 @@
   }
 
   .lectureSheetFooter {
-    padding: 10px max(14px, var(--safe-right)) calc(10px + var(--safe-bottom)) max(14px, var(--safe-left));
+    padding: 8px max(14px, var(--safe-right)) calc(8px + var(--safe-bottom)) max(14px, var(--safe-left));
   }
 }
 
@@ -774,4 +830,68 @@
   background: var(--surface);
   color: var(--ink);
   font-size: var(--fs-xs);
+}
+
+/* 移动端阅读优化：压缩固定栏占位，给正文让出更多可视高度，配图默认缩略居中 */
+@media (max-width: 767px) {
+  .lectureBreadcrumbRow {
+    margin-bottom: 4px;
+  }
+
+  .lectureChapterSub {
+    display: none;
+  }
+
+  .lectureToolsBar {
+    gap: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .lectureSecNav {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .lectureBlockImages .explanationImage {
+    max-width: min(100%, 300px);
+    max-height: 200px;
+  }
+
+  .lectureBlockImages.multi .explanationImage {
+    max-width: 100%;
+    max-height: 140px;
+  }
+
+  .lectureSheetFooter {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding-top: 8px;
+    padding-bottom: calc(8px + var(--safe-bottom));
+  }
+
+  .lectureNavBtns {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .lectureNavBtns > .btn.sm {
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 0 8px;
+  }
+
+  .lectureJumpSelect {
+    flex: 1 1 60px;
+    max-width: none;
+    padding: 0 6px;
+  }
+
+  .lectureSheetFooter > .btn.primary {
+    flex-shrink: 0;
+    padding: 0 11px;
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+  }
 }

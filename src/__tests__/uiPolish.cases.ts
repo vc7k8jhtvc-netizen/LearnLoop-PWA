@@ -358,6 +358,24 @@ describe('UI polish and CSS integrity guards', () => {
     }
   })
 
+  it('keeps lecture reader body text readable, mobile chrome compact, and figures thumbnail-sized', () => {
+    const lectureCss = read('src/styles/lecture.css')
+
+    expect(cssRule(lectureCss, '.lecturePara')).toContain('calc(15px * var(--reading-scale, 1))')
+
+    const figureRule = cssRule(lectureCss, '.lectureBlockImages .explanationImage')
+    expect(figureRule).toContain('max-width: min(100%, 440px)')
+    expect(figureRule).toContain('max-height: 280px')
+
+    const compactIdx = lectureCss.indexOf('@media (max-width: 767px)')
+    expect(compactIdx).toBeGreaterThan(-1)
+    const compactCss = lectureCss.slice(compactIdx)
+    expect(compactCss).toMatch(/\.lectureBlockImages \.explanationImage\s*\{[^}]*max-width: min\(100%, 300px\)/)
+    expect(compactCss).toMatch(/\.lectureBlockImages \.explanationImage\s*\{[^}]*max-height: 200px/)
+    expect(compactCss).toMatch(/\.lectureSheetFooter\s*\{[^}]*flex-wrap: nowrap/)
+    expect(compactCss).toMatch(/\.lectureChapterSub\s*\{[^}]*display: none/)
+  })
+
   it('implements optical Liquid Glass bevel rims, spring capsules, and reduced-transparency fallbacks', () => {
     const tokensCss = read('src/styles/tokens.css')
     const baseCss = read('src/styles/base.css')

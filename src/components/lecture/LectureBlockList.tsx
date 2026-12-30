@@ -3,7 +3,7 @@ import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
 import { splitLectureExampleContent } from '../../lib/lectureLink'
 import type { CanonicalQuestionStat, LectureBlock, LectureEntry, LectureSection } from '../../types'
 import { ExplanationText } from '../ExplanationText'
-import { ChevronDownIcon, EyeIcon, PlayIcon } from '../Icons'
+import { ChevronDownIcon, EyeIcon, PlayIcon, SearchIcon } from '../Icons'
 import { ImageLightbox } from '../ImageLightbox'
 import { OfflineSafeImage } from '../OfflineSafeImage'
 import {
@@ -66,7 +66,7 @@ function LectureBlockImages({ imagePaths, imageAltTexts }: { imagePaths?: string
 
   return (
     <>
-      <div className="explanationImages lectureBlockImages">
+      <div className={`explanationImages lectureBlockImages${validImages.length > 1 ? ' multi' : ''}`}>
         {validImages.map(({ src, idx }) => {
           const altText = imageAltTexts?.[idx]?.trim() || `讲义配图 ${idx + 1}`
           return (
@@ -77,6 +77,11 @@ function LectureBlockImages({ imagePaths, imageAltTexts }: { imagePaths?: string
               buttonClassName="explanationImageBtn"
               imgClassName="explanationImage"
               onZoom={(zoomSrc, zoomAlt, triggerEl) => setZoom({ src: zoomSrc, alt: zoomAlt, triggerEl })}
+              buttonChildren={
+                <span className="lectureImageZoomHint" aria-hidden="true">
+                  <SearchIcon size={11} />
+                </span>
+              }
             />
           )
         })}
@@ -119,10 +124,17 @@ export function LectureBlockList({
     const isTargetPageHit = Boolean(isTargetLecture && targetPage && blk.page === targetPage && showPageBadge)
 
     if (blk.kind === 'heading') {
+      const hasImages = Boolean(blk.imagePaths && blk.imagePaths.length > 0)
       return (
-        <h4 key={blkKey} className="lectureSubHeading" data-lecture-page={showPageBadge ? blk.page : undefined}>
-          {renderLectureHighlighted(blk.text, searchTokens)}
-        </h4>
+        <div
+          key={blkKey}
+          className="lectureHeadingWrap"
+          data-linked-qid={blk.linkedQuestionId}
+          data-lecture-page={showPageBadge ? blk.page : undefined}
+        >
+          <h4 className="lectureSubHeading">{renderLectureHighlighted(blk.text, searchTokens)}</h4>
+          {hasImages && <LectureBlockImages imagePaths={blk.imagePaths} imageAltTexts={blk.imageAltTexts} />}
+        </div>
       )
     }
 
