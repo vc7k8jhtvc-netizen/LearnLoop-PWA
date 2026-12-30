@@ -347,6 +347,68 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
     expect(otherBlock(2042, '判定液氨缓冲罐的安全状况等级').text).toContain('TSG 21-2016')
   })
 
+  it('refreshes stale legal, standard and agency references in other safety lectures', () => {
+    expect(otherBlock(2002, '根据《生产安全事故分类与编码》').text).toContain('GB 6441-2025')
+    expect(otherBlock(2002, '根据《生产安全事故分类与编码》').text).toContain('GB/T 6441-1986')
+    expect(otherBlock(2003, '根据《生产安全事故分类与编码》').text).toContain('原《企业职工伤亡事故分类》已废止')
+    expect(otherBlock(2002, '《安全评价通则》').text).toContain('AQ/T 8001-2007')
+    expect(otherBlock(2002, '《安全评价通则》').text).toContain('AQ/T 8003-2007')
+    expect(allOtherBlocks.filter((block) => block.text.includes('AQ/T 8002-2007'))).toHaveLength(2)
+
+    for (const block of allOtherBlocks.filter((candidate) => candidate.text.includes('GB 3869-1997'))) {
+      expect(block.text).toContain('GBZ 2.2-2007')
+      expect(block.text).toContain('GBZ/T 189.10-2007')
+    }
+
+    expect(otherBlock(2040, '历史依据：原《安全标志》').text).toContain('GB 2894-2025')
+    expect(otherBlock(2040, '现行依据为《安全色和安全标志》').text).toContain('当心坑洞')
+    expect(otherBlock(2053, '必须戴口罩').text).toContain('必须消除静电')
+    expect(allOtherBlocks.some((block) => block.text.includes('应设置提示标志：必须穿防静电鞋'))).toBe(false)
+    expect(allOtherBlocks.some((block) => block.text.includes('应设置指令标志：安全出口'))).toBe(false)
+
+    expect(otherBlock(2053, 'AQ/T 7009-2013').text).toContain('GB/T 33000-2025')
+    expect(otherBlock(2053, '2015年总局令第77号修正').text).toContain('应急管理部门')
+    expect(otherBlock(2045, '应急管理部令第20号').text).toContain('第22号')
+    expect(otherBlock(2066, 'A选项错误：项目已建成').text).toContain('2026年应急管理部令第20号')
+    expect(allOtherBlocks.some((block) => block.text.includes('同一安全评价机构不能同时兼做'))).toBe(false)
+
+    expect(allOtherBlocks.some((block) => block.text.includes('质量技术监督部门'))).toBe(false)
+    expect(otherBlock(2027, '由市级市场监督管理部门').text).toContain('市场监督管理部门')
+    expect(otherBlock(2068, '由省级市场监督管理部门').text).toContain('市场监督管理部门')
+    expect(otherBlock(2070, '市级市场监督管理部门').text).toContain('市场监督管理部门')
+    expect(otherBlock(2076, '机构改革后由市场监督管理部门承担').text).toContain('市场监管总局令第50号')
+    expect(otherBlock(2076, '应由R省市场监督管理部门').text).toContain('市场监管总局令第50号')
+    expect(otherBlock(2070, '原文使用“安全生产监督管理部门”').text).toContain('县级以上人民政府应急管理部门')
+
+    expect(otherBlock(2056, '国务院应急管理部门').text).toContain('应急管理部认定的其他作业')
+    expect(otherBlock(2058, '《特种设备安全管理和作业人员证》').text).toContain('TSG Z6001-2019')
+    expect(otherBlock(2059, '动火安全作业票是动火作业的凭证和依据').text).not.toContain('动火作业许可证')
+    expect(otherBlock(2062, '“临时用电安全作业票”填写规范').text).not.toContain('临时用电作业许可证')
+    expect(otherBlock(2063, '高处安全作业票').text).not.toContain('登高作业许可证')
+    for (const block of allOtherBlocks.filter((candidate) => candidate.text.includes('动火作业许可证'))) {
+      expect(block.text.includes('GB 30871-2022') || block.text.includes('动火安全作业票')).toBe(true)
+    }
+
+    expect(otherBlock(2037, 'AQ 3072-2026').text).toContain('危险化学品重大危险源安全包保责任管理要求')
+    expect(otherBlock(2060, 'CO 时间加权平均容许浓度').text).toContain('20mg/m³')
+    expect(allOtherBlocks.some((block) => block.text.includes('CO职业接触限值10mg/m³'))).toBe(false)
+
+    // 2027 exam-cutoff additions (effective on or before late October 2027)
+    expect(otherBlock(2018, 'GB/T 3787-2026').text).toContain('2027-02-01')
+    expect(otherBlock(2018, 'GB/T 3787-2026').text).toContain('电池包')
+    expect(otherBlock(2030, 'TSG 08-2026').text).toContain('日管控')
+    expect(otherBlock(2037, '中华人民共和国危险化学品安全法').text).toContain('2026-10-29')
+    expect(otherBlock(2037, '中华人民共和国危险化学品安全法').text).toContain('国务院令第851号')
+    expect(otherBlock(2042, 'GB 15499-2025').text).toContain('2027-01-01')
+    expect(otherBlock(2042, 'GB 15499-2025').text).toContain('105日')
+    expect(otherBlock(2047, 'GB 29415-2026').text).toContain('2027-09-01')
+    expect(otherBlock(2047, 'GB 15599-2025').text).toContain('2026-09-01')
+    expect(otherBlock(2047, 'GB 15599-2025').text).toContain('GB/T 47320-2026')
+    expect(otherBlock(2058, '应急管理部令第19号').text).toContain('特种作业操作证有效期6年')
+    expect(otherBlock(2058, '应急管理部令第19号').text).toContain('TSG Z6002-2026')
+    expect(otherBlock(2058, '向（直辖市或设区的市级）市场监督管理部门办理使用登记').text).toContain('办理使用登记')
+  })
+
   it('makes the two mismatched lecture examples explain their stated answers', () => {
     const robot = otherBlock(2074, '指出编程和程序验证中的错误及不当之处')
     expect(robot.text).toContain('【答案】ACE')
@@ -525,5 +587,72 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
     expect(fs.readFileSync(dataPath('fire_case_lectures.json'), 'utf-8')).not.toMatch(
       /14042\/3|1502\/3|2002\/3|7502\/3|10CV2\/3/,
     )
+  })
+
+  it('refreshes stale fire lecture legal and standard references for the late-2027 exam cutoff', () => {
+    const fireCompLectures = loadJson<AuditLectureData>('fire_comprehensive_lectures.json')
+    const fireTechJson = fs.readFileSync(dataPath('fire_technical_lectures.json'), 'utf-8')
+    const fireCompJson = fs.readFileSync(dataPath('fire_comprehensive_lectures.json'), 'utf-8')
+    const fireCaseJson = fs.readFileSync(dataPath('fire_case_lectures.json'), 'utf-8')
+
+    const fireStatsNote = fireLectureBlock(fireTechLectures, 684, '两者适用情形不同')
+    expect(fireStatsNote.text).toContain('生产安全事故报告和调查处理条例')
+    expect(fireStatsNote.text).not.toContain('安全生产管理条例')
+    expect(fireLectureBlock(fireTechLectures, 691, 'GB 8624-2025').text).toContain('2027-01-01')
+    expect(fireTechJson).not.toContain('示例：GB 8624B1')
+    expect(fireLectureBlock(fireTechLectures, 736, 'TSG 23-2021').text).toContain('GB/T 50193-1993')
+    expect(fireLectureBlock(fireTechLectures, 755, 'GB 50444-2008').text).toContain('每月检查一次')
+    expect(fireLectureBlock(fireTechLectures, 755, 'MF/ABCE2C').text).toContain('GB 4351-2023')
+    expect(fireLectureBlock(fireTechLectures, 755, 'MFT50').text).toContain('旧国标')
+    expect(
+      fireTechLectures.lectures
+        .find((l) => l.kpId === 562)
+        ?.sections.flatMap((s) => s.blocks)
+        .some((b) => b.imageAltTexts?.some((t) => t.includes('GB 55037-2022第4.3.17条'))),
+    ).toBe(true)
+    expect(fireTechJson).toContain('GB 55037-2022')
+    expect(fireTechJson).toContain('GB 55036-2022')
+
+    expect(fireLectureBlock(fireCompLectures, 628, '应急管理部令第23号').text).toContain('2027-01-01')
+    expect(fireLectureBlock(fireCompLectures, 628, '注册消防工程师不少于4人').text).toContain('一级')
+    expect(fireLectureBlock(fireCompLectures, 628, '冒用其他消防技术服务机构名义').text).toContain('5万元以下')
+    expect(fireCompJson).not.toContain('注册消防工程师不少于2人，其中一级注册消防工程师不少于1人')
+    expect(fireCompJson).not.toContain('公安部令第14号')
+    expect(fireLectureBlock(fireCompLectures, 647, '中华人民共和国危险化学品安全法').text).toContain('国务院令第851号')
+    expect(fireLectureBlock(fireCompLectures, 647, '2025年修订').text).toContain('治安管理处罚法')
+    expect(
+      fireCompLectures.lectures
+        .flatMap((l) => l.sections.flatMap((s) => s.blocks))
+        .filter((b) => b.text.includes('GB 40248-2026')).length,
+    ).toBeGreaterThanOrEqual(5)
+    expect(fireLectureBlock(fireCompLectures, 591, 'XF/T 3019-2023').text).toContain('2023-10-19')
+    expect(fireCompJson).not.toContain('XF/T3019')
+    expect(fireCompJson).not.toContain('大型商业综合体消防管理规则')
+    expect(fireCompJson).not.toContain('规则（）应急消')
+    expect(fireLectureBlock(fireCompLectures, 650, 'GB 50166-2019').text).toContain('2020-03-01')
+    expect(fireCompJson).not.toContain('施工与验收标准')
+    expect(fireLectureBlock(fireCompLectures, 790, 'GB 51251-2017').text).toContain('GB 51251-2017')
+    expect(fireCompJson).not.toContain('GB51521')
+    expect(fireLectureBlock(fireCompLectures, 786, 'XF 139-2009').text).toContain('175')
+    expect(fireCompJson).toContain('XF 95-2015')
+    expect(fireCompJson).toContain('石油化工企业设计防火标准')
+    expect(fireCompJson).not.toContain('《石油企业设计防火标准》')
+    expect(fireCompJson).toContain('注册消防工程师继续教育实施办法')
+    expect(fireCompJson).toContain('GB 46034-2025')
+    expect(fireCompJson).toContain('GB 35181-2025')
+
+    expect(fireLectureBlock(fireCaseLectures, 923, 'GB 40248-2026').text).toContain('2027-04-01')
+    expect(fireLectureBlock(fireCaseLectures, 962, '未经消防救援机构许可').text).toContain('承诺内容不符')
+    expect(fireCaseJson).not.toContain('公众聚集场所未经消防安全检查')
+    expect(fireLectureBlock(fireCaseLectures, 962, '其他物品的场所与居住场所设置在同一建筑物内').text).toContain(
+      '不符合消防技术标准',
+    )
+    expect(fireLectureBlock(fireCaseLectures, 962, '应急管理部令第23号').text).toContain('2027-01-01')
+    expect(fireCaseJson).not.toContain('消防设施维护保养检测机构未在经其维护保养')
+    expect(fireLectureBlock(fireCaseLectures, 958, 'GB 50151-2021').text).toContain('2021-10-01')
+    expect(fireLectureBlock(fireCaseLectures, 959, '令第5号').text).toContain('2021-08-01')
+    expect(fireLectureBlock(fireCaseLectures, 939, 'TSG 23-2021').text).toContain('2024年第1号修改单')
+    expect(fireLectureBlock(fireCaseLectures, 942, '市场监督管理部门').text).toContain('应急〔2019〕88号')
+    expect(fireLectureBlock(fireCaseLectures, 902, 'GB 50016-2014（2018年版）').text).toContain('建筑分类')
   })
 })
