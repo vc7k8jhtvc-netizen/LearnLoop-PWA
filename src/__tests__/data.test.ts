@@ -304,7 +304,7 @@ describe('question bank and manifest integrity', () => {
     expect(questionTotal).toBe(1751)
     expect(imagePaths.size).toBe(135)
     expect(lectureTotal).toBe(348)
-    expect(tableTotal).toBe(911)
+    expect(tableTotal).toBe(912)
     // 原有 823 道 + 本次将 23 处题干/选项/答案连续 text 块转换为 example 块
     expect(exampleTotal).toBe(846)
     expect(readmeText).toContain(`${questionTotal.toLocaleString('en-US')} 题`)

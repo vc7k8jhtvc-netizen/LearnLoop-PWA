@@ -441,6 +441,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.lectureBlockImages {
+  margin-top: 8px;
+}
+
+.lectureBlockImages:empty {
+  display: none;
+}
+
 .lectureTableBlock {
   display: flex;
   flex-direction: column;

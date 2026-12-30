@@ -12,7 +12,7 @@ const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据�
 const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
 const PLACEHOLDER_EXPLANATION_RE = /^(暂无解析|无解析|待补充|待完善|略|参考答案|见教材|见规范|解析略)[。．.!！]*$/
 const IMAGE_ONLY_EXPLANATION_RE = /^详见下方原卷解析图示\/对照表[。．.!！]*$/
-const GENERIC_IMAGE_ALT_RE = /^(题图|解析配图)\s*\d+$/
+const GENERIC_IMAGE_ALT_RE = /^(题图|解析配图|讲义配图|配图)\s*\d+$/
 const NOTICE_ANSWER_RE = /答案应为\s*([A-E](?:\s*[、,，/和与及]?\s*[A-E])*)/
 const EXAMPLE_OPTION_RE = /(?:^|\n|\s)([A-E])\s*[．.、]\s*/g
 const EXAMPLE_EXPLANATION_END_RE = /[。！？]$/
@@ -331,6 +331,34 @@ function parseExerciseExample(blockText) {
   const answerMatch = answerMarker.match(/^([A-E](?:\s*[、,，]?\s*[A-E])*)/)
   const answerLetters = answerMatch ? [...new Set(answerMatch[1].match(/[A-E]/g) ?? [])].sort().join('') : ''
   return { missingAnswer: false, optionLabels, optionTexts, answerLetters }
+}
+
+export function validateLectureBlockImages(lecturePack, subCode, publicDir) {
+  for (const lecture of lecturePack.lectures) {
+    for (const section of lecture.sections) {
+      for (const block of section.blocks) {
+        if (block.imagePaths === undefined) continue
+        const location = `${subCode}: 讲义 ${lecture.kpId}/${section.id} 内容块`
+        if (!Array.isArray(block.imagePaths)) {
+          throw new Error(`${location} imagePaths 必须为数组`)
+        }
+        for (const imgPath of block.imagePaths) {
+          const resolvedImg = resolveImageInsidePublicDir(publicDir, imgPath, `${location} 配图`)
+          if (!fs.existsSync(resolvedImg) || !fs.statSync(resolvedImg).isFile()) {
+            throw new Error(`${location} 配图文件不存在 (${imgPath})`)
+          }
+        }
+        if (
+          block.imagePaths.length > 0 &&
+          (!Array.isArray(block.imageAltTexts) ||
+            block.imageAltTexts.length < block.imagePaths.length ||
+            block.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
+        ) {
+          throw new Error(`${location} 配图缺少具体替代文本（禁止空值或“配图 N”占位）`)
+        }
+      }
+    }
+  }
 }
 
 export function validateLectureExampleBlocks(lecturePack, pack, subCode) {

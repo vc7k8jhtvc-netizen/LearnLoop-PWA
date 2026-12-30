@@ -140,6 +140,8 @@ export interface LectureBlock {
   text: string
   table?: LectureTableData
   linkedQuestionId?: number
+  imagePaths?: string[]
+  imageAltTexts?: string[]
 }
 
 export interface LectureSection {

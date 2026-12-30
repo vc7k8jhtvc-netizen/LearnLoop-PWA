@@ -1,7 +1,11 @@
+import { useEffect, useState } from 'preact/hooks'
+import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
 import { splitLectureExampleContent } from '../../lib/lectureLink'
 import type { CanonicalQuestionStat, LectureBlock, LectureEntry, LectureSection } from '../../types'
 import { ExplanationText } from '../ExplanationText'
 import { ChevronDownIcon, EyeIcon, PlayIcon } from '../Icons'
+import { ImageLightbox } from '../ImageLightbox'
+import { OfflineSafeImage } from '../OfflineSafeImage'
 import {
   renderLectureHighlighted,
   resolveExampleAnswerVisible,
@@ -46,6 +50,40 @@ interface Props {
   onClearSearch: () => void
   onClose: () => void
   onStartQuestionPractice?: (subjectCode: string, questionId: number) => void
+}
+
+function LectureBlockImages({ imagePaths, imageAltTexts }: { imagePaths?: string[]; imageAltTexts?: string[] }) {
+  const [zoom, setZoom] = useState<{ src: string; alt: string; triggerEl: HTMLElement | null } | null>(null)
+
+  useEffect(() => {
+    setZoom(null)
+  }, [imagePaths])
+
+  const validImages = (imagePaths ?? [])
+    .map((src, idx) => ({ src, idx }))
+    .filter((item) => isSafeDataImagePath(item.src))
+  if (validImages.length === 0) return null
+
+  return (
+    <>
+      <div className="explanationImages lectureBlockImages">
+        {validImages.map(({ src, idx }) => {
+          const altText = imageAltTexts?.[idx]?.trim() || `讲义配图 ${idx + 1}`
+          return (
+            <OfflineSafeImage
+              key={`${src}-${idx}`}
+              src={src}
+              alt={altText}
+              buttonClassName="explanationImageBtn"
+              imgClassName="explanationImage"
+              onZoom={(zoomSrc, zoomAlt, triggerEl) => setZoom({ src: zoomSrc, alt: zoomAlt, triggerEl })}
+            />
+          )
+        })}
+      </div>
+      {zoom && <ImageLightbox src={zoom.src} alt={zoom.alt} triggerEl={zoom.triggerEl} onClose={() => setZoom(null)} />}
+    </>
+  )
 }
 
 export function LectureBlockList({
@@ -97,6 +135,7 @@ export function LectureBlockList({
           data-lecture-page={showPageBadge ? blk.page : undefined}
         >
           {renderLectureHighlighted(blk.text, searchTokens)}
+          <LectureBlockImages imagePaths={blk.imagePaths} imageAltTexts={blk.imageAltTexts} />
         </div>
       )
     }
@@ -116,6 +155,7 @@ export function LectureBlockList({
             highlightTokens={searchTokens}
             maskTableNumbers={maskTableNumbers}
           />
+          <LectureBlockImages imagePaths={blk.imagePaths} imageAltTexts={blk.imageAltTexts} />
         </div>
       )
     }
@@ -143,7 +183,8 @@ export function LectureBlockList({
         isLinkedMatch,
         answerSearchHit,
       })
-      const hasBodyContent = Boolean(body || answer || canPracticeLinked)
+      const hasBlockImages = Boolean(blk.imagePaths && blk.imagePaths.length > 0)
+      const hasBodyContent = Boolean(body || answer || canPracticeLinked || hasBlockImages)
 
       let linkedStatusLabel: string | null = null
       let linkedStatusTone = 'unseen'
@@ -188,6 +229,7 @@ export function LectureBlockList({
           {expanded && hasBodyContent && (
             <div className="lectureExampleBody">
               {body && <p className="lectureExampleText">{renderLectureHighlighted(body, searchTokens)}</p>}
+              <LectureBlockImages imagePaths={blk.imagePaths} imageAltTexts={blk.imageAltTexts} />
               {answer && answerVisible && (
                 <div className="lectureExampleAnswerBox">{renderLectureHighlighted(answer, searchTokens)}</div>
               )}
@@ -226,7 +268,7 @@ export function LectureBlockList({
     }
 
     return (
-      <p
+      <div
         key={blkKey}
         className={`lecturePara${isTargetPageHit ? ' targeted' : ''}${isLinkedMatch ? ' exactMatch' : ''}`}
         data-linked-qid={blk.linkedQuestionId}
@@ -234,7 +276,8 @@ export function LectureBlockList({
       >
         {showPageBadge && <span className="lecturePageMarker">P{blk.page}</span>}
         {renderLectureHighlighted(blk.text, searchTokens)}
-      </p>
+        <LectureBlockImages imagePaths={blk.imagePaths} imageAltTexts={blk.imageAltTexts} />
+      </div>
     )
   }
 

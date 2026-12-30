@@ -367,12 +367,12 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     expect(q903052?.explanation).not.toContain('| 防护却 |')
   })
 
-  it('enforces 100% structured table coverage and quality invariants across all 911 lecture tables', () => {
+  it('enforces 100% structured table coverage and quality invariants across all 912 lecture tables', () => {
     const expectedCounts: Record<string, number> = {
       'fire_technical_lectures.json': 390,
       'fire_comprehensive_lectures.json': 221,
       'fire_case_lectures.json': 279,
-      'other_safety_lectures.json': 21,
+      'other_safety_lectures.json': 22,
     }
     let totalTables = 0
 
@@ -456,7 +456,7 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
       }
       expect(count).toBe(expected)
     }
-    expect(totalTables).toBe(911)
+    expect(totalTables).toBe(912)
 
     // Regression: re-imported other-safety tables must preserve semantic header cells and spans.
     const otherSafety = JSON.parse(

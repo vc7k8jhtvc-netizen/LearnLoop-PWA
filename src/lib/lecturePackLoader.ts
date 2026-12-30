@@ -1,4 +1,5 @@
 import type { SubjectLecturePack } from '../types'
+import { isSafeDataImagePath } from './dataContract.mjs'
 import { assertPackCondition, loadVerifiedJsonPack, registerPackCacheClearer } from './packCache'
 
 const lecturePackCache = new Map<string, SubjectLecturePack>()
@@ -105,7 +106,14 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
               (b.linkedQuestionId === undefined ||
                 (typeof b.linkedQuestionId === 'number' &&
                   Number.isInteger(b.linkedQuestionId) &&
-                  b.linkedQuestionId > 0)),
+                  b.linkedQuestionId > 0)) &&
+              (b.imagePaths === undefined ||
+                (Array.isArray(b.imagePaths) &&
+                  b.imagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)) &&
+                  (b.imagePaths.length === 0 ||
+                    (Array.isArray(b.imageAltTexts) &&
+                      b.imageAltTexts.length >= b.imagePaths.length &&
+                      b.imageAltTexts.every((alt) => typeof alt === 'string' && alt.trim().length > 0))))),
           ),
         `讲义包存在无效小节（kpId=${lec.kpId}）`,
       )

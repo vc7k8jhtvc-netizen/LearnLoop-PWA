@@ -3,6 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { filterSectionBlocksForSearch, resolveExampleAnswerVisible } from '../components/LectureDrawer'
 import { getKnowledgePointCategory, resolveQuestionLectureLink, splitLectureExampleContent } from '../lib/lectureLink'
+import { validateLecturePack } from '../lib/lecturePackLoader'
 import type { KnowledgePoint, LectureSection, Question, SubjectLecturePack, SubjectPack } from '../types'
 
 const ROOT_DIR = path.resolve(__dirname, '../..')
@@ -256,7 +257,14 @@ describe('lecture integration helpers', () => {
 })
 
 describe('other safety and hidden fire lecture data audit fixes', () => {
-  type AuditBlock = { kind: string; page: number; text: string; linkedQuestionId?: number }
+  type AuditBlock = {
+    kind: string
+    page: number
+    text: string
+    linkedQuestionId?: number
+    imagePaths?: string[]
+    imageAltTexts?: string[]
+  }
   type AuditLectureData = {
     lectures: Array<{ kpId: number; sections: Array<{ id: string; blocks: AuditBlock[] }> }>
   }
@@ -387,7 +395,7 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
     }
   })
 
-  it('fills calculation answers and marks missing rupture-disc figures', () => {
+  it('fills calculation answers and restores rupture-disc figures and explanations from the source lecture', () => {
     const workLoss2027 = otherBlock(2027, '工作损失价值：本次事故造成1人死亡')
     expect(workLoss2027.text).toContain('527.34万元')
     expect(workLoss2027.text).toContain('0.0625人/万吨')
@@ -399,14 +407,73 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
     expect(workLoss2070.text).toContain('1485.71万元')
     const discA = otherBlock(2020, '属于反拱型爆破片，凹面朝向压力系统高压侧')
     const discB = otherBlock(2020, '抗疲劳能力强、无爆破碎片可串联安全阀')
-    for (const block of [discA, discB]) {
-      expect(block.kind).toBe('example')
-      expect(block.text).toContain('原讲义此处配有爆破片型式示意图')
-      expect(block.text).toContain('未附图示')
-      expect(block.text).toContain('对照原讲义原图核对')
-    }
+    expect(discA.kind).toBe('example')
+    expect(discB.kind).toBe('example')
+    expect(discA.imagePaths).toEqual(['./data/images/other_safety/lecture_2020_s1_9.webp'])
+    expect(discB.imagePaths).toEqual(['./data/images/other_safety/lecture_2020_s1_10.webp'])
+    expect(discA.imageAltTexts?.[0]).toContain('反拱型')
+    expect(discB.imageAltTexts?.[0]).toContain('正拱型')
+    expect(discA.text).toContain('图示为反拱型爆破片')
+    expect(discB.text).toContain('图示为带交叉刻痕的正拱型爆破片')
+    expect(discA.text).not.toContain('未附图示')
+    expect(discB.text).not.toContain('未附图示')
     expect(discA.text).toContain('【答案】D')
     expect(discB.text).toContain('【答案】D')
+    expect(otherBlock(2018, '属于指针式接地电阻测量仪').imagePaths).toBeUndefined()
+  })
+
+  it('validates lecture block image path and alt text fields at runtime', () => {
+    const makePack = (block: Record<string, unknown>) => ({
+      schemaVersion: 1,
+      subjectCode: 'other_safety',
+      sourceTitle: '测试讲义',
+      lectures: [
+        {
+          kpId: 2020,
+          code: 'test.2020',
+          lessonNo: 17,
+          title: '第17讲 特种设备安全技术（二）',
+          chapter: '专业安全技术',
+          pageStart: 63,
+          pageEnd: 66,
+          outline: ['二、爆破片安全装置'],
+          sections: [
+            {
+              id: 's1',
+              title: '二、爆破片安全装置',
+              pageStart: 63,
+              pageEnd: 66,
+              blocks: [block],
+            },
+          ],
+        },
+      ],
+    })
+    expect(
+      validateLecturePack(
+        makePack({
+          kind: 'text',
+          page: 63,
+          text: '爆破片分类。',
+          imagePaths: ['./data/images/other_safety/lecture_2020_types.webp'],
+          imageAltTexts: ['四种爆破片结构示意图与实物照片'],
+        }),
+        'other_safety',
+      ).lectures,
+    ).toHaveLength(1)
+    expect(() =>
+      validateLecturePack(makePack({ kind: 'text', page: 63, text: 'x', imagePaths: ['../secret.webp'] })),
+    ).toThrow(/无效小节/)
+    expect(() =>
+      validateLecturePack(
+        makePack({
+          kind: 'text',
+          page: 63,
+          text: 'x',
+          imagePaths: ['./data/images/other_safety/lecture_2020_types.webp'],
+        }),
+      ),
+    ).toThrow(/无效小节/)
   })
 
   it('downgrades mismatched verbatim links and restores the historical standard name', () => {

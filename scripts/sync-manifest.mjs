@@ -2,7 +2,12 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveInsidePublicDir, validateAndSummarizePack, validateLectureExampleBlocks } from './lib/packValidator.mjs'
+import {
+  resolveInsidePublicDir,
+  validateAndSummarizePack,
+  validateLectureBlockImages,
+  validateLectureExampleBlocks,
+} from './lib/packValidator.mjs'
 import { writeFilesAtomically } from './write-files-atomically.mjs'
 
 function getBeijingDateString(nowMs = Date.now()) {
@@ -61,7 +66,7 @@ function arraysEqual(a, b) {
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i])
 }
 
-function validateLecturePackLinks(lecturePack, pack, sub) {
+function validateLecturePackLinks(lecturePack, pack, sub, publicDir) {
   if (
     !lecturePack ||
     typeof lecturePack !== 'object' ||
@@ -181,6 +186,7 @@ function validateLecturePackLinks(lecturePack, pack, sub) {
       }
     }
   }
+  validateLectureBlockImages(lecturePack, sub.code, publicDir)
   validateLectureExampleBlocks(lecturePack, pack, sub.code)
 }
 
@@ -315,7 +321,7 @@ export function runSyncManifest(options = {}) {
         packFileUpdated = true
       }
       const lecturePack = JSON.parse(normalizedLectureBytes.toString('utf-8'))
-      validateLecturePackLinks(lecturePack, pack, sub)
+      validateLecturePackLinks(lecturePack, pack, sub, publicDir)
       lectureSha = computeShortSha256(normalizedLectureBytes)
     }
 
