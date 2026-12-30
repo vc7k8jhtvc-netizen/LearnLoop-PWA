@@ -1,5 +1,7 @@
 import {
+  buildVisionUnsupportedMessage,
   isAiConfigReady,
+  modelSupportsVision,
   normalizeAiBaseUrl,
   validateAiConfig,
   type AiConfig,
@@ -206,6 +208,41 @@ async function readErrorDetail(response: Response, apiKey: string): Promise<stri
   } catch {
     return ''
   }
+}
+
+/**
+ * DeepSeek may report failures inside a HTTP 200 JSON body (`{"error": {...}}`).
+ * Convert those into a typed error instead of treating them as an empty reply.
+ */
+function mapBodyError(payload: unknown, apiKey: string): AiRequestError | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
+  const rawError = (payload as { error?: unknown }).error
+  if (rawError === undefined || rawError === null || rawError === '') return null
+  let rawMessage = ''
+  let rawCode = ''
+  if (typeof rawError === 'string') {
+    rawMessage = rawError
+  } else if (typeof rawError === 'object') {
+    const record = rawError as Record<string, unknown>
+    if (typeof record.message === 'string') rawMessage = record.message
+    if (typeof record.code === 'string' || typeof record.code === 'number') rawCode = String(record.code)
+    else if (typeof record.code === 'object' && record.code !== null) rawCode = JSON.stringify(record.code)
+    else if (typeof record.type === 'string') rawCode = record.type
+  }
+  const message = cleanServerMessage(rawMessage, apiKey)
+  const code = cleanServerMessage(rawCode, apiKey)
+  const detail = [code, message].filter(Boolean).join('：')
+  const suffix = detail ? `（${detail}）` : ''
+  if (/insufficient_system_resource|server[_ -]?busy|overloaded/i.test(detail)) {
+    return new AiRequestError('bad_response', `DeepSeek 服务资源暂时不足，未返回完整内容，请稍后重试${suffix}。`)
+  }
+  if (/content[_ -]?filter|safety/i.test(detail)) {
+    return new AiRequestError(
+      'bad_response',
+      `DeepSeek 因内容安全策略拒绝了本次请求，未返回讲解内容；请调整题目或提问内容后重试${suffix}。`,
+    )
+  }
+  return new AiRequestError('bad_response', `DeepSeek 返回了错误，未返回讲解内容，请稍后重试${suffix}。`)
 }
 
 function mapHttpError(status: number, detail: string): AiRequestError {
@@ -422,6 +459,9 @@ export async function requestAiChat(
   const hasImages = requestMessages.some(
     (message) => Array.isArray(message.content) && message.content.some((part) => part.type === 'image_url'),
   )
+  if (hasImages && !modelSupportsVision(modelName)) {
+    throw new AiRequestError('invalid_config', buildVisionUnsupportedMessage(modelName))
+  }
   const maxRequestBodyChars = hasImages ? AI_MAX_IMAGE_REQUEST_BODY_CHARS : AI_MAX_REQUEST_BODY_CHARS
   if (inputChars > AI_MAX_INPUT_CHARS || serializedBody.length > maxRequestBodyChars) {
     throw new AiRequestError(
@@ -492,11 +532,36 @@ export async function requestAiChat(
     externalSignal?.removeEventListener('abort', onExternalAbort)
   }
 
+  const bodyError = mapBodyError(payload, apiKey)
+  if (bodyError) throw bodyError
+
   const extracted = extractContent(payload)
-  if (extracted.finishReason === 'length' && !opts?.allowTruncated) {
+  const finishReason = extracted.finishReason?.toLowerCase()
+  if (finishReason === 'length' && !opts?.allowTruncated) {
     throw new AiRequestError(
       'bad_response',
       '模型输出达到 token 上限，返回内容不完整，请重试；若仍失败，可在「设置 → AI 助手」降低思考深度（批量批改时若已交卷作答不可修改，请分批批改或手动自评，或将单题复制到外部 AI 批改）。',
+    )
+  }
+  if (finishReason === 'content_filter') {
+    throw new AiRequestError(
+      'bad_response',
+      'DeepSeek 因内容安全策略拒绝了本次生成（content_filter），未返回讲解内容；请调整题目或提问内容后重试。',
+    )
+  }
+  if (finishReason === 'insufficient_system_resource') {
+    throw new AiRequestError(
+      'bad_response',
+      'DeepSeek 系统资源暂时不足（insufficient_system_resource），本次回复可能不完整，请稍后重试。',
+    )
+  }
+  if (finishReason === 'aborted') {
+    throw new AiRequestError('bad_response', '模型回复被中断（aborted），内容不完整，请重试。')
+  }
+  if (finishReason && finishReason !== 'stop' && finishReason !== 'length') {
+    throw new AiRequestError(
+      'bad_response',
+      `模型未正常结束响应（${extracted.finishReason}），返回内容可能不完整，请重试。`,
     )
   }
   if (!extracted.text) {

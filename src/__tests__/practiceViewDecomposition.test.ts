@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePracticeContextValue } from '../components/practice/usePracticeContextValue'
+import { usePracticeDerivedState } from '../components/practice/usePracticeDerivedState'
 import { usePracticePromptActions } from '../components/practice/usePracticePromptActions'
 import { usePracticeUiState } from '../components/practice/usePracticeUiState'
+import { createEmptyProgress } from '../lib/progressSanitize'
 import { getSyncVisualMeta } from '../lib/syncVisual'
 import type { ActiveRun, DraftItem, MistakeAnnotation, SettledRun } from '../types'
 import { type MiniDomHandle, flushMicrotasks, installMiniDom, renderHook } from './helpers/miniDom'
@@ -61,6 +63,76 @@ describe('PracticeView decomposed state hooks', () => {
     expect(hook.result.current.aiImportState.open).toBe(false)
     expect(hook.result.current.aiAssistantMounted).toBe(false)
     expect(hook.result.current.questionTransitionDir).toBeNull()
+  })
+
+  it('uses saved earned/max scores for settled subjective questions after rubric revisions (P3-8)', () => {
+    const basePack = makeSampleSubjectPack()
+    const revisedQuestion = {
+      ...basePack.questions[2],
+      id: 910030,
+      canonicalId: 910030,
+    }
+    const pack = {
+      ...basePack,
+      questions: basePack.questions.map((q, idx) => (idx === 2 ? revisedQuestion : q)),
+    }
+    const settledRun: SettledRun = {
+      id: 'settled-910030',
+      subjectCode: pack.subject.code,
+      title: '改版前记录',
+      subtitle: '1 题',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [910030],
+      items: [
+        {
+          questionId: 910030,
+          canonicalId: 910030,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '改版前作答',
+          gradingStatus: 'self',
+          rubricScores: { r1: 1 },
+          outcome: 'correct',
+          earnedScore: 4,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 4,
+      maxScore: 4,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const hook = renderHook(
+      () =>
+        usePracticeDerivedState({
+          pack,
+          settledRun,
+          progress: createEmptyProgress(),
+          stats: new Map(),
+          settledIdx: 0,
+        }),
+      {},
+      dom,
+    )
+
+    // 当前 rubric（r1=2、r2=2）按 {r1:1} 只能重算出 2 分，已交卷记录应保留保存的 4 分。
+    expect(hook.result.current.currentScore).toEqual({
+      outcome: 'correct',
+      earnedScore: 4,
+      maxScore: 4,
+      label: '满分（4/4分）',
+      gradingStatus: 'self',
+    })
+    expect(hook.result.current.currentScoreByQid.get(910030)?.earnedScore).toBe(4)
   })
 
   it('closes the mobile question drawer when the layout becomes desktop', async () => {

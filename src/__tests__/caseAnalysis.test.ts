@@ -36,6 +36,7 @@ import { shuffleQuestionsPreservingCases } from '../lib/shuffle'
 import { buildSubjectStats } from '../lib/stats'
 import type {
   ActiveRun,
+  CanonicalQuestionStat,
   CaseMaterial,
   KnowledgePoint,
   Question,
@@ -118,7 +119,7 @@ describe('parseAiGradePayload Wave 2 tolerances and error cap', () => {
     expect(parsed.errors).toEqual([])
     expect(parsed.items).toHaveLength(2)
     expect(parsed.items[0].questionId).toBe(910001)
-    expect(parsed.items[0].rubricScores).toEqual({ R1: 0.5 })
+    expect(parsed.items[0].rubricScores).toEqual({ R1: 0.5, r2: 0 })
     expect(parsed.items[0].comment).toBe('命中防火墙，遗漏防火门')
     expect(parsed.items[0].warnings.some((w) => w.includes('未涵盖全部评分要点') && w.includes('r2'))).toBe(true)
     expect(parsed.items[1].questionId).toBe(910002)
@@ -670,6 +671,74 @@ describe('case grouping shuffle, run settlement, mock exam, prompt dedup, search
     expect(byCase.get('C1')).toEqual([1, 2, 3])
     expect(byCase.get('C2')).toEqual([4, 5])
     expect(byCase.get('C3')).toEqual([6, 7])
+  })
+
+  it('prefers total weak score before year spread when weak-first mock exam searches case combinations (P3-5)', () => {
+    const makeObjCase = (id: number, caseId: string, year: string): Question => ({
+      ...makeIndefiniteQuestion(id, ['A'], caseId),
+      year,
+      maxScore: 10,
+    })
+    const subjCase: Question = { ...makeRubricQuestion(6, '2025-S1', 10), year: '2025' }
+    const questions: Question[] = [
+      makeObjCase(1, '2026-O1', '2026'),
+      makeObjCase(2, '2026-O2', '2026'),
+      makeObjCase(3, '2026-O3', '2026'),
+      makeObjCase(4, '2025-O1', '2025'),
+      makeObjCase(5, '2024-O1', '2024'),
+      subjCase,
+    ]
+    const weakStat = (canonicalId: number): CanonicalQuestionStat => ({
+      canonicalId,
+      attemptCount: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 1,
+      consecutiveCorrect: 0,
+      reviewStage: 'wrong',
+      isDueForReview: false,
+      latestOutcome: 'wrong',
+      latestSettledAt: 1000,
+      hasWrong: true,
+      hasOmission: false,
+    })
+    const masteredStat = (canonicalId: number): CanonicalQuestionStat => ({
+      canonicalId,
+      attemptCount: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      consecutiveCorrect: 1,
+      reviewStage: 'mastered',
+      isDueForReview: false,
+      latestOutcome: 'correct',
+      latestSettledAt: 1000,
+      hasWrong: false,
+      hasOmission: false,
+    })
+    const stats = new Map<number, CanonicalQuestionStat>([
+      [1, weakStat(1)],
+      [2, weakStat(2)],
+      [3, weakStat(3)],
+      [4, masteredStat(4)],
+      [5, masteredStat(5)],
+      [6, masteredStat(6)],
+    ])
+
+    // 默认最薄弱的 3 个客观案例都来自 2026 年，总分 40 比目标 41 少 1 分。
+    // 其它同分组合可加入 2025/2024 案例提升年份分散度，但薄弱案例更少。
+    for (const seed of ['p35-seed-a', 'p35-seed-b', 'p35-seed-c']) {
+      const picked = buildMockExamQuestions(questions, stats, {
+        strategy: 'weak_first',
+        seed,
+        policy: 'case_3_3',
+        objectiveCaseCount: 3,
+        subjectiveCaseCount: 1,
+        fullScore: 41,
+      })
+      expect(new Set(picked.map((q) => q.caseId))).toEqual(new Set(['2026-O1', '2026-O2', '2026-O3', '2025-S1']))
+      expect(picked.reduce((sum, q) => sum + getQuestionMaxScore(q), 0)).toBe(40)
+    }
   })
 
   it('settles exam-mode short_answer as pending, excludes pending from adaptive/stats until graded', () => {

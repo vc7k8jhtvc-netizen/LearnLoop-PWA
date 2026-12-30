@@ -31,6 +31,7 @@ import {
   normalizeAiBaseUrl,
   sanitizeAiConfig,
   saveAiConfig,
+  updateAiShowCitationsPreference,
   validateAiConfig,
   type AiConfig,
 } from '../lib/aiConfig'
@@ -65,6 +66,13 @@ vi.mock('../lib/idbClient', async () => {
     idbGetRaw: async (key: string) => fakeIdb.get(key),
     idbPutRaw: async (key: string, value: unknown) => {
       fakeIdb.set(key, value)
+    },
+    idbUpdateRaw: async (key: string, update: (current: unknown) => unknown) => {
+      const current = fakeIdb.get(key)
+      const next = update(current)
+      if (next === current) return
+      if (next === undefined) fakeIdb.delete(key)
+      else fakeIdb.set(key, next)
     },
     idbDeleteRaw: async (key: string) => {
       fakeIdb.delete(key)
@@ -254,6 +262,27 @@ describe('AI config validation and persistence', () => {
     expect((await loadAiConfig()).showCitations).toBe(false)
   })
 
+  it('atomically updates showCitations on the freshest config without resurrecting a cleared key', async () => {
+    fakeIdb.delete(AI_CONFIG_KEY)
+    expect(await updateAiShowCitationsPreference(false)).toBeNull()
+    expect(fakeIdb.has(AI_CONFIG_KEY)).toBe(false)
+
+    fakeIdb.set(AI_CONFIG_KEY, {
+      __v: 1,
+      revision: 7,
+      savedAt: 1,
+      data: { ...VALID_CONFIG, apiKey: 'sk-rotated-key', showCitations: true },
+      schemaVersion: 2,
+    })
+    const updated = await updateAiShowCitationsPreference(false)
+    expect(updated).toMatchObject({ apiKey: 'sk-rotated-key', showCitations: false })
+    const raw = fakeIdb.get(AI_CONFIG_KEY) as { revision: number; data: AiConfig; schemaVersion?: number }
+    expect(raw.revision).toBeGreaterThan(7)
+    expect(raw.data.apiKey).toBe('sk-rotated-key')
+    expect(raw.data.showCitations).toBe(false)
+    expect(raw.schemaVersion).toBe(2)
+  })
+
   it('documents that AI credentials stay out of backups and cloud sync', () => {
     const security = fs.readFileSync(path.join(ROOT, 'docs/SECURITY.md'), 'utf-8')
     expect(security).toContain('ai-config-v1')
@@ -341,6 +370,38 @@ describe('AI client request handling', () => {
     )
 
     expect(result.text).toBe('已读取题图')
+  })
+
+  it('blocks image payloads for non-vision models while keeping text-only requests working (issue #42 P3-12)', async () => {
+    const v4Config: AiConfig = { ...VALID_CONFIG, model: 'deepseek-v4-pro' }
+    const fetchMock = vi.fn()
+    await expect(
+      requestAiChat(
+        v4Config,
+        [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: '请分析题目图片' },
+              { type: 'image_url', image_url: { url: 'data:image/webp;base64,AAEC', detail: 'high' } },
+            ],
+          },
+        ],
+        { fetchImpl: fetchMock as unknown as typeof fetch },
+      ),
+    ).rejects.toMatchObject({
+      code: 'invalid_config',
+      message: expect.stringContaining('不支持图片输入'),
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    const textFetch = vi.fn(async () =>
+      jsonResponse({ choices: [{ message: { content: '纯文字讲解' }, finish_reason: 'stop' }] }),
+    )
+    const result = await requestAiChat(v4Config, [{ role: 'user', content: '讲解这道题' }], {
+      fetchImpl: textFetch as unknown as typeof fetch,
+    })
+    expect(result.text).toBe('纯文字讲解')
   })
 
   it('refuses to route a retained key outside DeepSeek', async () => {
@@ -582,6 +643,59 @@ describe('AI client request handling', () => {
           })) as unknown as typeof fetch,
       }),
     ).rejects.toMatchObject({ code: 'bad_response', message: expect.stringContaining('token 上限') })
+
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            choices: [
+              { message: { content: '已经输出一半的讲解正文' }, finish_reason: 'insufficient_system_resource' },
+            ],
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'bad_response', message: expect.stringContaining('系统资源暂时不足') })
+
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            choices: [{ message: { content: '' }, finish_reason: 'content_filter' }],
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      code: 'bad_response',
+      message: expect.stringMatching(/内容安全策略.*拒绝/),
+    })
+
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            choices: [{ message: { content: '半截回复' }, finish_reason: 'aborted' }],
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'bad_response', message: expect.stringContaining('中断') })
+
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            error: { message: 'upstream boom sk-test-secret-key', type: 'server_error' },
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      code: 'bad_response',
+      message: expect.stringMatching(/返回了错误.*\[redacted\]/),
+    })
+
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            error: { code: 'insufficient_system_resource', message: 'busy' },
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'bad_response', message: expect.stringContaining('服务资源暂时不足') })
   })
 
   it('rejects oversized input and serialized tool state before issuing a request', async () => {
@@ -1470,6 +1584,34 @@ describe('AI assistant modal isolation and UX regression guards', () => {
     vi.unstubAllGlobals()
   })
 
+  it('blocks image question explanations before loading images when the model lacks vision (issue #42 P3-12)', async () => {
+    await saveAiConfig({ ...VALID_CONFIG, model: 'deepseek-v4-pro' })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      renderComponent(
+        h(AiAssistantModal, {
+          open: true,
+          initialMode: 'explain',
+          questionLabel: '第 1 题 · 带图题',
+          triggerEl: null,
+          buildPrompt: async () => '原始题目上下文',
+          getPromptImageSources: () => [{ path: './data/images/other_safety/911271-1.webp', label: '图1' }],
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushAllMicrotasks()
+      await flushAllMicrotasks()
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(dom.document.body.textContent).toContain('不支持图片输入')
+    } finally {
+      dom.teardown()
+    }
+  })
+
   const findButton = (text: string) =>
     Array.from(document.body.querySelectorAll('button')).find((button) =>
       button.textContent?.includes(text),
@@ -1961,6 +2103,162 @@ describe('AI settings draft persistence', () => {
       dom.teardown()
     }
   })
+
+  it('never writes back a cleared API key or overwrites a rotated key when toggling citations (issue #42 P2-8)', async () => {
+    await saveAiConfig({ ...VALID_CONFIG, showCitations: true })
+    const dom = installMiniDom()
+    const notify = vi.fn()
+    try {
+      renderComponent(h(AiAssistantSettingsCard, { onNotify: notify }), dom.container)
+      await flushAllMicrotasks()
+      expect((dom.container.querySelector('#ai-api-key') as unknown as HTMLInputElement).value).toBe(
+        'sk-test-secret-key',
+      )
+
+      // Another tab cleared the config without this tab receiving a broadcast.
+      fakeIdb.delete(AI_CONFIG_KEY)
+      const checkbox = dom.container.querySelector('#ai-show-citations') as unknown as HTMLInputElement
+      checkbox.checked = false
+      checkbox.dispatchEvent(new MiniEvent('change', { bubbles: true }) as unknown as Event)
+      await flushAllMicrotasks()
+      expect(fakeIdb.has(AI_CONFIG_KEY)).toBe(false)
+      expect((dom.container.querySelector('#ai-api-key') as unknown as HTMLInputElement).value).toBe('')
+      expect(dom.container.textContent).toContain('未配置')
+
+      // Another tab rotated the key; toggling citations keeps the rotated key intact.
+      fakeIdb.set(AI_CONFIG_KEY, {
+        __v: 1,
+        revision: 9,
+        savedAt: 2,
+        data: { ...VALID_CONFIG, apiKey: 'sk-rotated-key', showCitations: true },
+        schemaVersion: 2,
+      })
+      renderComponent(null, dom.container)
+      await flushAllMicrotasks()
+      renderComponent(h(AiAssistantSettingsCard, { onNotify: notify }), dom.container)
+      await flushAllMicrotasks()
+      const rotatedCheckbox = dom.container.querySelector('#ai-show-citations') as unknown as HTMLInputElement
+      rotatedCheckbox.checked = false
+      rotatedCheckbox.dispatchEvent(new MiniEvent('change', { bubbles: true }) as unknown as Event)
+      await flushAllMicrotasks()
+      const raw = fakeIdb.get(AI_CONFIG_KEY) as { revision: number; data: AiConfig }
+      expect(raw.revision).toBeGreaterThan(9)
+      expect(raw.data.apiKey).toBe('sk-rotated-key')
+      expect(raw.data.showCitations).toBe(false)
+      expect((dom.container.querySelector('#ai-api-key') as unknown as HTMLInputElement).value).toBe('sk-rotated-key')
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('reloads the form when another tab broadcasts an AI config change', async () => {
+    await saveAiConfig({ ...VALID_CONFIG, showCitations: true })
+    const channels = new Set<MockBroadcastChannel>()
+    class MockBroadcastChannel {
+      name: string
+      onmessage: ((event: MessageEvent) => void) | null = null
+      closed = false
+      constructor(name: string) {
+        this.name = name
+        channels.add(this)
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && !ch.closed && ch.name === this.name) {
+            ch.onmessage?.({ data } as MessageEvent)
+          }
+        }
+      }
+      close() {
+        this.closed = true
+        channels.delete(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', MockBroadcastChannel)
+    const dom = installMiniDom()
+    const notify = vi.fn()
+    const external = new MockBroadcastChannel('learnloop-progress-sync')
+    try {
+      renderComponent(h(AiAssistantSettingsCard, { onNotify: notify }), dom.container)
+      await flushAllMicrotasks()
+      expect((dom.container.querySelector('#ai-api-key') as unknown as HTMLInputElement).value).toBe(
+        'sk-test-secret-key',
+      )
+      fakeIdb.delete(AI_CONFIG_KEY)
+      external.postMessage({ type: 'storage-updated', key: AI_CONFIG_KEY, revision: 42, senderId: 'other-tab' })
+      await flushAllMicrotasks()
+      expect((dom.container.querySelector('#ai-api-key') as unknown as HTMLInputElement).value).toBe('')
+      expect(dom.container.textContent).toContain('未配置')
+    } finally {
+      external.close()
+      dom.teardown()
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('AI assistant modal mobile keyboard layout (issue #42 P2-10)', () => {
+  afterEach(() => {
+    fakeIdb.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the privacy disclosure inside the scroll area and shrinks chrome when the keyboard opens', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))),
+    )
+    const dom = installMiniDom()
+    const listeners = new Map<string, Set<() => void>>()
+    const viewport = {
+      scale: 1,
+      height: 800,
+      offsetTop: 0,
+      addEventListener: (type: string, fn: () => void) => {
+        const set = listeners.get(type) ?? new Set<() => void>()
+        set.add(fn)
+        listeners.set(type, set)
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        listeners.get(type)?.delete(fn)
+      },
+    }
+    dom.window.visualViewport = viewport
+    try {
+      renderComponent(
+        h(AiAssistantModal, {
+          open: true,
+          initialMode: 'explain',
+          questionLabel: '第 1 题 · 测试题',
+          triggerEl: null,
+          buildPrompt: async () => '原始题目上下文',
+          onClose: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+        dom.container,
+      )
+      await flushAllMicrotasks()
+      expect(dom.document.body.querySelector('.summaryHead .summaryIntro')).toBeNull()
+      expect(dom.document.body.querySelector('.aiAssistantBody .aiAssistantDisclosure')).not.toBeNull()
+      expect(dom.document.body.querySelector('#ai-assistant-desc')?.textContent).toContain('内容由 DeepSeek 生成')
+      expect(dom.document.body.querySelector('.aiAssistantSheet')!.className).not.toContain('keyboardOpen')
+
+      viewport.height = 420
+      for (const fn of listeners.get('resize') ?? []) fn()
+      await flushAllMicrotasks()
+      expect(dom.document.body.querySelector('.aiAssistantSheet')!.className).toContain('keyboardOpen')
+      const backdrop = dom.document.body.querySelector('.aiImportBackdrop') as unknown as HTMLElement
+      expect(backdrop.className).toContain('keyboardOpen')
+      expect(backdrop.style.height).toBe('420px')
+
+      const css = fs.readFileSync(path.join(ROOT, 'src/styles/practice-ai.css'), 'utf-8')
+      expect(css).toMatch(/\.aiAssistantSheet\.keyboardOpen\s+\.aiAssistantFooter\s*\{[^}]*display:\s*none/)
+      expect(css).toMatch(/\.aiAssistantSheet\.keyboardOpen\s+\.aiAssistantDisclosure[^{]*\{[^}]*display:\s*none/)
+    } finally {
+      dom.teardown()
+    }
+  })
 })
 
 describe('AI Markdown rendering', () => {
@@ -2120,6 +2418,14 @@ describe('AI Markdown rendering', () => {
     expect(flatten(parseLatex('\\frac{R_A R_B}{R_A R_B + R_C R_D}'))).toBe('(R_{A} R_{B})/(R_{A} R_{B} + R_{C} R_{D})')
     expect(flatten(parseLatex('\\sqrt{x^2 + y^2} \\le \\frac{a}{b}'))).toBe('√(x^{2} + y^{2}) ≤ a/b')
     expect(flatten(parseLatex('90^\\circ \\pm 5^{\\circ} \\alpha'))).toBe('90° ± 5° α')
+    expect(flatten(parseLatex('\\frac{1}{2}mv^2'))).toBe('(1/2)mv^{2}')
+    expect(flatten(parseLatex('\\frac{1}{2mv^2}'))).toBe('1/2mv^{2}')
+    expect(flatten(parseLatex('1\\frac{1}{2}'))).toBe('1(1/2)')
+    expect(flatten(parseLatex('\\frac{1}{2}\\pi r^2'))).toBe('(1/2)π r^{2}')
+    expect(flatten(parseLatex('\\frac{1}{2} \\times mv^2'))).toBe('1/2 × mv^{2}')
+    expect(flatten(parseLatex('\\sqrt{2x}'))).toBe('√(2x)')
+    expect(flatten(parseLatex('\\sqrt{x^2}'))).toBe('√(x^{2})')
+    expect(flatten(parseLatex('\\sqrt{x} + \\sqrt{100}'))).toBe('√x + √100')
     expect(flatten(parseLatex('P(M)=1-(1-R_1)(1-R_2) \\approx 0.99', { raw: true }))).toBe(
       'P(M)=1-(1-R_{1})(1-R_{2}) ≈ 0.99',
     )

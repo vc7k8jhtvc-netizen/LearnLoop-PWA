@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
+  AI_CONFIG_KEY,
   AI_DEFAULT_MODEL,
   AI_REASONING_EFFORT_OPTIONS,
   clearAiConfig,
@@ -7,11 +8,13 @@ import {
   isAiConfigReady,
   loadAiConfig,
   saveAiConfig,
+  updateAiShowCitationsPreference,
   validateAiConfig,
   type AiConfig,
   type AiReasoningEffort,
 } from '../../lib/aiConfig'
 import { testAiConnection } from '../../lib/aiClient'
+import { subscribeStorageUpdates } from '../../lib/storageBroadcast'
 import { installUnsavedClickGuard } from '../../lib/unsavedFormGuard'
 import { ActionDialog } from '../ActionDialog'
 import { EyeIcon, EyeOffIcon, SparklesIcon } from '../Icons'
@@ -106,6 +109,16 @@ function applyAiConfigDraft(config: AiConfig, draft: Partial<AiConfigDraft> | nu
   }
 }
 
+function isAiFormDirty(form: AiConfig, saved: AiConfig): boolean {
+  return (
+    form.model.trim() !== saved.model.trim() ||
+    form.apiKey !== saved.apiKey ||
+    form.reasoningEffort !== saved.reasoningEffort ||
+    form.temperature !== saved.temperature ||
+    Boolean(form.showCitations) !== Boolean(saved.showCitations)
+  )
+}
+
 /**
  * Settings section for the built-in DeepSeek AI assistant. The API key lives only in
  * IndexedDB (`ai-config-v1`) and is excluded from localStorage, backups, and cloud sync.
@@ -122,6 +135,10 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   const mountedRef = useRef(true)
   const testAbortRef = useRef<AbortController | null>(null)
   const sectionRef = useRef<HTMLElement | null>(null)
+  const formRef = useRef(form)
+  formRef.current = form
+  const savedConfigRef = useRef(savedConfig)
+  savedConfigRef.current = savedConfig
 
   useEffect(() => {
     mountedRef.current = true
@@ -139,6 +156,28 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       testAbortRef.current = null
     }
   }, [])
+
+  // Refresh from storage when another tab saves or clears the AI config so a
+  // stale form never writes back a removed key.
+  useEffect(() => {
+    if (!loaded) return
+    let cancelled = false
+    const unsubscribe = subscribeStorageUpdates([AI_CONFIG_KEY], () => {
+      void loadAiConfig().then((cfg) => {
+        if (cancelled || !mountedRef.current) return
+        const previousSaved = savedConfigRef.current
+        setSavedConfig(cfg)
+        if (!isAiFormDirty(formRef.current, previousSaved)) {
+          setForm(cfg)
+          clearAiConfigDraft()
+        }
+      })
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [loaded])
 
   const reasoningEffortHint =
     AI_REASONING_EFFORT_OPTIONS.find((option) => option.id === form.reasoningEffort)?.hint ?? ''
@@ -188,18 +227,47 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
 
   async function handleToggleShowCitations(checked: boolean) {
     updateForm({ showCitations: checked })
-    if (configured && !otherFieldsDirty) {
-      try {
-        const saved = await saveAiConfig({ ...savedConfig, showCitations: checked })
+    if (otherFieldsDirty) return
+    let latest: AiConfig
+    try {
+      latest = await loadAiConfig()
+    } catch {
+      return
+    }
+    if (!mountedRef.current) return
+    const currentForm = formRef.current
+    const otherFieldsMatchLatest =
+      currentForm.model.trim() === latest.model.trim() &&
+      currentForm.apiKey === latest.apiKey &&
+      currentForm.reasoningEffort === latest.reasoningEffort &&
+      currentForm.temperature === latest.temperature
+    setSavedConfig(latest)
+    if (!isAiConfigReady(latest) || !otherFieldsMatchLatest) {
+      // Another tab cleared or changed the config; keep the toggle local instead of writing back.
+      if (!isAiConfigReady(latest)) setForm({ ...latest, showCitations: checked })
+      return
+    }
+    try {
+      const saved = await updateAiShowCitationsPreference(checked)
+      if (!mountedRef.current) return
+      if (!saved) {
+        // Config was cleared between the read and the atomic write.
+        const refreshed = await loadAiConfig()
         if (!mountedRef.current) return
-        setForm(saved)
-        setSavedConfig(saved)
-        onNotify('已更新参考来源展示偏好', 'info')
-      } catch (err) {
-        if (!mountedRef.current) return
-        setForm((prev) => ({ ...prev, showCitations: savedConfig.showCitations }))
-        onNotify(err instanceof Error ? err.message : '保存参考来源偏好失败', 'error')
+        setSavedConfig(refreshed)
+        setForm({ ...refreshed, showCitations: checked })
+        return
       }
+      setForm(saved)
+      setSavedConfig(saved)
+      onNotify('已更新参考来源展示偏好', 'info')
+    } catch (err) {
+      if (!mountedRef.current) return
+      const refreshed = await loadAiConfig()
+      if (!mountedRef.current) return
+      setSavedConfig(refreshed)
+      setForm((prev) => ({ ...prev, showCitations: refreshed.showCitations }))
+      onNotify(err instanceof Error ? err.message : '保存参考来源偏好失败', 'error')
     }
   }
 

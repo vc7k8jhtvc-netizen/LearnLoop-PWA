@@ -1,7 +1,7 @@
 import { render } from 'preact'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { cleanupDevServiceWorker } from './lib/devServiceWorkerCleanup'
+import { cleanupDevServiceWorker, readSessionStorageSafely } from './lib/devServiceWorkerCleanup'
 import './styles/app.css'
 
 const PRELOAD_RELOAD_KEY = 'learnloop:preload-reload-at'
@@ -30,14 +30,16 @@ async function bootstrap() {
     return
   }
 
-  const reloading = await cleanupDevServiceWorker({
-    enabled: import.meta.env.DEV,
-    serviceWorker: typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null,
-    cacheStorage: typeof caches !== 'undefined' ? caches : null,
-    sessionStorage: typeof sessionStorage !== 'undefined' ? sessionStorage : null,
-    reload: () => window.location.reload(),
-  })
-  if (reloading) return
+  if (import.meta.env.DEV) {
+    const reloading = await cleanupDevServiceWorker({
+      enabled: true,
+      serviceWorker: typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null,
+      cacheStorage: typeof caches !== 'undefined' ? caches : null,
+      sessionStorage: readSessionStorageSafely(),
+      reload: () => window.location.reload(),
+    })
+    if (reloading) return
+  }
 
   const rootEl = document.getElementById('app')
   if (!rootEl) return

@@ -35,7 +35,9 @@ jobs:
       contents: write
     concurrency:
       group: auto-version-main
-      cancel-in-progress: true
+      # Never cancel an in-flight bump: a cancelled run skips its Deploy handoff and
+      # could leave the previous release online when main already has a release commit.
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

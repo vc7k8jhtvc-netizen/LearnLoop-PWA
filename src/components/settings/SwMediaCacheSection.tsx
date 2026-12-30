@@ -34,7 +34,7 @@ export function SwStatusCallouts({ swStatus, onRetrySw, onApplySwUpdate }: SwSta
       {swStatus.state === 'update_available' && (
         <div className="securityCallout updateCallout" role="status">
           <strong>发现新版本离线缓存：</strong>
-          后台已准备好最新应用、题库与讲义。
+          后台已准备好最新应用，已缓存过的题库与讲义也已同步更新。
           {onApplySwUpdate && (
             <div className="settingsActions" style={{ marginTop: 10 }}>
               <button type="button" className="btn sm primary" onClick={onApplySwUpdate}>

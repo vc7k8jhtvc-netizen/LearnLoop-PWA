@@ -3,10 +3,11 @@ import { matchesAiGradeBinding } from '../../lib/aiGradeBinding'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
 import { compareStrings } from '../../lib/merge/fingerprint'
 import { MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
+import { mergeActiveRunNoteIntoCanonicalNote, mergeReviewNoteIntoCanonicalNote } from '../../lib/noteMerge'
 import { sanitizeRubricScores } from '../../lib/progressSanitize'
 import { recomputeSettledRunTotals } from '../../lib/runBuilder'
 import { getQuestionMaxScore, isSubjectiveSettledItem, roundToHalf, scoreSubjectiveQuestion } from '../../lib/scoring'
-import type { DraftItem, MistakeReason, RubricHitState } from '../../types'
+import type { DraftItem, MistakeReason, RubricHitState, RubricItem } from '../../types'
 import {
   type SubjectiveGradeUpdate,
   type UseProgressActionsOptions,
@@ -16,52 +17,25 @@ import {
 
 type SubjectiveReviewDeps = Pick<UseProgressActionsOptions, 'packsRef' | 'commitProgress' | 'notify'>
 
-function nonEmptyRubric(raw: Record<string, RubricHitState> | undefined): Record<string, RubricHitState> | undefined {
+/**
+ * Completes partially-provided rubric hits with explicit 0 values so persisted
+ * snapshots always carry the full rubric shape and stay readable by strict sanitizers.
+ */
+function completeRubricScores(
+  rubric: readonly RubricItem[] | undefined,
+  raw: Record<string, RubricHitState> | undefined,
+): Record<string, RubricHitState> | undefined {
   const clean = sanitizeRubricScores(raw)
-  return clean && Object.keys(clean).length > 0 ? clean : undefined
-}
-
-function mergeReviewNoteIntoCanonicalNote(opts: {
-  existingCanonicalText?: string
-  originalNote: string
-  prevReviewNote?: string
-  nextReviewNote: string
-}): string {
-  const nextReview = opts.nextReviewNote.trim()
-  const prevReview = (opts.prevReviewNote ?? '').trim()
-  const originalNote = opts.originalNote.trim()
-  const existing = (opts.existingCanonicalText ?? '').trim()
-
-  if (!existing || (prevReview && existing === prevReview)) {
-    if (originalNote && nextReview) return `${originalNote}\n[复盘补记] ${nextReview}`
-    return nextReview || originalNote
+  if (!clean || Object.keys(clean).length === 0) return undefined
+  if (!rubric || rubric.length === 0) return clean
+  const completed: Record<string, RubricHitState> = {}
+  for (const item of rubric) {
+    completed[item.id] = Object.prototype.hasOwnProperty.call(clean, item.id) ? clean[item.id] : 0
   }
-
-  if (prevReview) {
-    const suffix = `\n[复盘补记] ${prevReview}`
-    if (existing.endsWith(suffix)) {
-      const base = existing.slice(0, existing.length - suffix.length).trim()
-      if (nextReview) return base ? `${base}\n[复盘补记] ${nextReview}` : nextReview
-      return base || originalNote
-    }
+  for (const [key, value] of Object.entries(clean)) {
+    if (!Object.prototype.hasOwnProperty.call(completed, key)) completed[key] = value
   }
-
-  if (existing === originalNote) {
-    return nextReview ? `${existing}\n[复盘补记] ${nextReview}` : existing
-  }
-
-  if (!nextReview) return existing
-  if (existing.includes(nextReview)) return existing
-  return `${existing}\n[复盘补记] ${nextReview}`
-}
-
-function mergeActiveNoteForAiComment(existingCanonicalText: string | undefined, draftNote: string): string {
-  const canonical = (existingCanonicalText ?? '').trim()
-  const draft = draftNote.trim()
-  if (!canonical) return draft
-  if (!draft || canonical.includes(draft)) return canonical
-  if (draft.includes(canonical)) return draft
-  return `${canonical}\n${draft}`
+  return completed
 }
 
 /**
@@ -81,7 +55,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           const pack = packsRef.current[existing.subjectCode]
           const question = pack?.questions.find((q) => q.id === questionId)
           const maxScore = question ? getQuestionMaxScore(question) : targetItem.maxScore
-          const cleanRubric = nonEmptyRubric(update.rubricScores)
+          const cleanRubric = completeRubricScores(question?.rubric, update.rubricScores)
           const override =
             typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
               ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
@@ -147,7 +121,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const pack = packsRef.current[existingRun.subjectCode]
         const question = pack?.questions.find((q) => q.id === questionId)
         const maxScore = question ? getQuestionMaxScore(question) : 4
-        const cleanRubric = nonEmptyRubric(update.rubricScores)
+        const cleanRubric = completeRubricScores(question?.rubric, update.rubricScores)
         const override =
           typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
             ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
@@ -163,6 +137,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const nextDraft: DraftItem = {
           ...restDraft,
           revealed: true,
+          revealedAt: gradedAt,
           gradingStatus: update.gradingStatus,
           ...(cleanRubric ? { rubricScores: cleanRubric } : {}),
           ...(override !== undefined ? { manualScoreOverride: override } : {}),
@@ -242,7 +217,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               }
               const question = qById.get(it.questionId)
               const maxScore = question ? getQuestionMaxScore(question) : it.maxScore
-              const cleanRubric = nonEmptyRubric(parsed.rubricScores)
+              const cleanRubric = completeRubricScores(question?.rubric, parsed.rubricScores)
               const override =
                 parsed.manualScoreOverride !== undefined
                   ? Math.min(maxScore, Math.max(0, roundToHalf(parsed.manualScoreOverride)))
@@ -358,7 +333,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               rejectedBindingCount += 1
               continue
             }
-            const cleanRubric = nonEmptyRubric(parsed.rubricScores)
+            const cleanRubric = completeRubricScores(question?.rubric, parsed.rubricScores)
             const maxScore = question ? getQuestionMaxScore(question) : parsed.maxScore
             const override =
               parsed.manualScoreOverride !== undefined
@@ -374,8 +349,11 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               const tag = `[AI评语] ${parsed.comment}`
               const cid = question?.canonicalId ?? qid
               const existingCanonical = getOwnRecord(nextNotes, String(cid))
-              const base = mergeActiveNoteForAiComment(existingCanonical?.text, oldDraft.note)
-              if (!base.includes(tag)) {
+              const currentRunNote = oldDraft.note
+              // Keep the draft note scoped to the current run; the canonical note
+              // stores it as a separate `[本轮笔记]` section alongside history.
+              const base = currentRunNote.trim()
+              if (!currentRunNote.includes(tag)) {
                 nextNote = base ? `${base}\n${tag}` : tag
                 nextNoteUpdatedAt = Math.max(
                   gradedAt,
@@ -383,11 +361,15 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
                   (existingCanonical?.updatedAt ?? 0) + 1,
                 )
                 latestTs = Math.max(latestTs, nextNoteUpdatedAt)
-                nextNotes[String(cid)] = { canonicalId: cid, text: nextNote, updatedAt: nextNoteUpdatedAt }
-              } else if (base !== oldDraft.note) {
-                nextNote = base
-                nextNoteUpdatedAt = Math.max(gradedAt, oldDraft.noteUpdatedAt ?? 0, existingCanonical?.updatedAt ?? 0)
-                latestTs = Math.max(latestTs, nextNoteUpdatedAt)
+                nextNotes[String(cid)] = {
+                  canonicalId: cid,
+                  text: mergeActiveRunNoteIntoCanonicalNote({
+                    existingCanonicalText: existingCanonical?.text,
+                    prevRunNote: currentRunNote,
+                    nextRunNote: nextNote,
+                  }),
+                  updatedAt: nextNoteUpdatedAt,
+                }
               }
             }
 
@@ -402,6 +384,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               note: nextNote,
               ...(nextNoteUpdatedAt !== undefined ? { noteUpdatedAt: nextNoteUpdatedAt } : {}),
               revealed: true,
+              revealedAt: gradedAt,
               gradingStatus: 'ai_assisted',
               ...(cleanRubric ? { rubricScores: cleanRubric } : {}),
               ...(override !== undefined ? { manualScoreOverride: override } : {}),

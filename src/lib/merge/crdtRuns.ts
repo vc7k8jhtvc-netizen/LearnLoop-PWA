@@ -67,6 +67,34 @@ function hasDraftGradeBundle(item: DraftItem): boolean {
   )
 }
 
+function isDraftGradeStale(item: DraftItem, modeChangedAt: number): boolean {
+  if (modeChangedAt <= 0 || !hasDraftGradeBundle(item)) return false
+  const stateAt = typeof item.selfGradedAt === 'number' ? item.selfGradedAt : item.updatedAt
+  return stateAt < modeChangedAt
+}
+
+function isRevealedStale(item: DraftItem, modeChangedAt: number): boolean {
+  if (modeChangedAt <= 0 || item.revealed !== true) return false
+  const stateAt = typeof item.revealedAt === 'number' ? item.revealedAt : item.updatedAt
+  return stateAt < modeChangedAt
+}
+
+function stripStaleModeState(item: DraftItem, modeChangedAt: number): DraftItem {
+  const copy = cloneDraftItem(item)
+  if (isRevealedStale(item, modeChangedAt)) {
+    delete copy.revealed
+    delete copy.revealedAt
+  }
+  if (isDraftGradeStale(item, modeChangedAt)) {
+    delete copy.gradingStatus
+    delete copy.rubricScores
+    delete copy.manualScoreOverride
+    delete copy.selfGradedAt
+    delete copy.aiComment
+  }
+  return copy
+}
+
 function resolveNoteTimestamp(item: DraftItem): number {
   if (typeof item.noteUpdatedAt === 'number' && Number.isFinite(item.noteUpdatedAt)) {
     return item.noteUpdatedAt
@@ -81,15 +109,24 @@ function resolveTextAnswerTimestamp(item: DraftItem): number {
   return item.textAnswer !== undefined ? item.updatedAt : 0
 }
 
-export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefined): DraftItem {
-  if (!a) return cloneDraftItem(b!)
-  if (!b) return cloneDraftItem(a)
+export interface MergeDraftItemOptions {
+  /** Mode-switch timestamp: reveal/grading state older than this belongs to a prior mode. */
+  modeChangedAt?: number
+}
+
+export function mergeDraftItem(
+  a: DraftItem | undefined,
+  b: DraftItem | undefined,
+  opts?: MergeDraftItemOptions,
+): DraftItem {
+  const rawCutoff = opts?.modeChangedAt
+  const modeChangedAt = typeof rawCutoff === 'number' && Number.isFinite(rawCutoff) && rawCutoff > 0 ? rawCutoff : 0
+  if (!a) return stripStaleModeState(b!, modeChangedAt)
+  if (!b) return stripStaleModeState(a, modeChangedAt)
 
   let primary: DraftItem
-  let secondary: DraftItem
   if (b.updatedAt !== a.updatedAt) {
     primary = b.updatedAt > a.updatedAt ? b : a
-    secondary = primary === b ? a : b
   } else {
     const cmp = compareStrings(
       stableJson({
@@ -104,7 +141,6 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
       }),
     )
     primary = cmp >= 0 ? b : a
-    secondary = primary === b ? a : b
   }
 
   const noteTsA = resolveNoteTimestamp(a)
@@ -156,8 +192,8 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     selfGradedAt: item.selfGradedAt,
     aiComment: item.aiComment,
   })
-  const canGradeA = hasDraftGradeBundle(a) && matchesWinningText(a)
-  const canGradeB = hasDraftGradeBundle(b) && matchesWinningText(b)
+  const canGradeA = hasDraftGradeBundle(a) && matchesWinningText(a) && !isDraftGradeStale(a, modeChangedAt)
+  const canGradeB = hasDraftGradeBundle(b) && matchesWinningText(b) && !isDraftGradeStale(b, modeChangedAt)
   let gradeWinner: DraftItem | null = null
   if (canGradeA && canGradeB) {
     gradeWinner = compareGradeBundles(buildDraftBundle(b), buildDraftBundle(a)) >= 0 ? b : a
@@ -167,7 +203,12 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     gradeWinner = b
   }
   const winningRubric = gradeWinner ? cloneRubricScores(gradeWinner.rubricScores) : undefined
-  const revealed = Boolean(primary.revealed || secondary.revealed)
+  const freshRevealSources = [a, b].filter((item) => item.revealed === true && !isRevealedStale(item, modeChangedAt))
+  const revealed = freshRevealSources.length > 0
+  const revealedAt =
+    revealed && freshRevealSources.some((item) => typeof item.revealedAt === 'number')
+      ? Math.max(...freshRevealSources.map((item) => item.revealedAt ?? item.updatedAt))
+      : undefined
   const flagged = Boolean(primary.flagged)
   const mergedUpdatedAt = Math.max(a.updatedAt, b.updatedAt)
   // Legacy drafts without explicit note/text timestamps derive them from updatedAt.
@@ -205,6 +246,7 @@ export function mergeDraftItem(a: DraftItem | undefined, b: DraftItem | undefine
     ...(shouldPersistNoteTs ? { noteUpdatedAt: winningNoteTs } : {}),
     ...(mergedMistakeAnnotation ? { mistakeAnnotation: mergedMistakeAnnotation } : {}),
     ...(revealed ? { revealed: true } : {}),
+    ...(revealedAt !== undefined ? { revealedAt } : {}),
     ...(flagged ? { flagged: true } : {}),
     updatedAt: mergedUpdatedAt,
   }
@@ -253,15 +295,18 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     .filter((qid) => allowedQuestionIds.has(qid))
     .sort((x, y) => x - y)
 
+  const mergedModeChangedAt = Math.max(a.modeChangedAt ?? 0, b.modeChangedAt ?? 0)
+  const draftMergeOpts = mergedModeChangedAt > 0 ? { modeChangedAt: mergedModeChangedAt } : undefined
   const drafts: Record<number, DraftItem> = {}
   for (const qid of allDraftKeys) {
     const da = Object.prototype.hasOwnProperty.call(a.drafts, qid) ? a.drafts[qid] : undefined
     const db = Object.prototype.hasOwnProperty.call(b.drafts, qid) ? b.drafts[qid] : undefined
-    drafts[qid] = mergeDraftItem(da, db)
+    drafts[qid] = mergeDraftItem(da, db, draftMergeOpts)
   }
   const mergedElapsed = Math.max(a.elapsedMs ?? 0, b.elapsedMs ?? 0)
   const mergedRun: ActiveRun = {
     ...newer,
+    ...(mergedModeChangedAt > 0 ? { modeChangedAt: mergedModeChangedAt } : {}),
     ...(a.backupRestoreAt || b.backupRestoreAt
       ? { backupRestoreAt: Math.max(a.backupRestoreAt ?? 0, b.backupRestoreAt ?? 0) }
       : {}),

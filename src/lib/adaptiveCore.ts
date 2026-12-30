@@ -75,6 +75,12 @@ export function getPrimaryKnowledgePointId(
   return getPrimaryKnowledgePointIdFromMap(map, question)
 }
 
+/** 薄弱考点只修复当前仍为错选/少选的题目，不能用同考点新题占用冷却名额。 */
+function isWeakRepairQuestion(stat: KnowledgePointAdaptiveStat, canonicalId: number): boolean {
+  const outcome = stat.latestOutcomeByQuestion[canonicalId]
+  return outcome === 'wrong' || outcome === 'omission'
+}
+
 function emptyAdaptiveStat(kpId: number): KnowledgePointAdaptiveStat {
   return {
     kpId,
@@ -444,9 +450,11 @@ export function selectAdaptiveReviewQuestions(
       return []
     }
     const answeredSet = answeredSetByKp.get(kpId)
+    const weakOnly = stat.status === 'weak'
     const sorted = (questionsByKp.get(kpId) ?? [])
       .filter((q) => {
         if (!qById.has(q.id)) return false
+        if (weakOnly && !isWeakRepairQuestion(stat, q.canonicalId)) return false
         const seenAt = stat.lastSeenAtByQuestion[q.canonicalId]
         return seenAt === undefined || nowMs >= seenAt + SAME_QUESTION_COOLDOWN_MS
       })
@@ -544,8 +552,10 @@ export function selectAdaptiveReviewQuestions(
   let latestCoolingSeenAt: number | undefined
   if (questions.length === 0 && weakKps.length + dueKps.length > 0) {
     for (const stat of [...weakKps, ...dueKps]) {
+      const weakOnly = stat.status === 'weak'
       for (const q of questionsByKp.get(stat.kpId) ?? []) {
         if (!qById.has(q.id)) continue
+        if (weakOnly && !isWeakRepairQuestion(stat, q.canonicalId)) continue
         const seenAt = stat.lastSeenAtByQuestion[q.canonicalId]
         if (seenAt === undefined || nowMs >= seenAt + SAME_QUESTION_COOLDOWN_MS) continue
         const unlockAt = seenAt + SAME_QUESTION_COOLDOWN_MS

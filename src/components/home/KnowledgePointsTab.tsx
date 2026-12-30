@@ -348,13 +348,24 @@ export function KnowledgePointsTab({
     }
     const filterSuffix = kpFilter === 'unseen' ? '（未做）' : kpFilter === 'wrong' ? '（错题）' : ''
     const capSuffix = chosen.length < selectedKpQuestions.length ? ` · 精练 ${chosen.length} 题` : ''
+    // Clear selection (live state and cached snapshot) before navigating away so a
+    // remounted homepage tab cannot restore stale selections.
+    setSelectedKpIds([])
+    setKpTabState(pack.subject.code, {
+      search: kpSearch,
+      group: kpGroup,
+      filter: kpFilter,
+      sort: kpSort,
+      openChapterKeys,
+      filteredVisibleCount,
+      selectedKpIds: [],
+    })
     onStartRun({
       title: `讲义多讲专项（已选 ${selectedKpIds.length} 项）${filterSuffix}${capSuffix}`,
       subtitle: `${pack.subject.shortName} · 共 ${chosen.length} 题`,
       scopeKind: 'kp',
       questionIds: chosen.map((q) => q.id),
     })
-    setSelectedKpIds([])
   }
 
   function toggleKpSelection(kpId: number) {

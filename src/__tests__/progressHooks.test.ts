@@ -13,7 +13,14 @@ import {
   pruneSettledRun,
   retestWrongFromRun,
 } from '../lib/historyMaintenance'
-import { abandonActiveRun, clearProgressRecords, createEmptyProgress, mergeProgress, stableJson } from '../lib/merge'
+import {
+  abandonActiveRun,
+  clearProgressRecords,
+  createEmptyProgress,
+  mergeProgress,
+  sanitizeProgressWithReport,
+  stableJson,
+} from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type { ActiveRun, LocalSettings, SubjectPack, SyncableProgress } from '../types'
 import { type MiniDomHandle, installMiniDom, renderHook } from './helpers/miniDom'
@@ -622,9 +629,11 @@ describe('Progress action hooks with MiniDOM', () => {
     })
     const afterAi = progressRef.current.activeRuns['run-note-merge'].drafts[3]
     expect(afterAi.note).toContain('旧笔记')
-    expect(afterAi.note).toContain('其他标签页更新')
     expect(afterAi.note).toContain('[AI评语] 新评语')
-    expect(progressRef.current.questionNotes['3']?.text).toBe(afterAi.note)
+    expect(afterAi.note).not.toContain('其他标签页更新')
+    const canonicalNote = progressRef.current.questionNotes['3']?.text ?? ''
+    expect(canonicalNote).toContain('旧笔记\n其他标签页更新')
+    expect(canonicalNote).toContain('[本轮笔记] 旧笔记\n[AI评语] 新评语')
     expect(afterAi.aiComment).toBe('新评语')
 
     // Manual grading (no aiComment passed) must not keep the stale AI comment.
@@ -937,6 +946,159 @@ describe('Progress action hooks with MiniDOM', () => {
     expect(regraded.earnedScore).toBe(0)
     expect(regraded.aiComment).toBe('重新批改')
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('已成功回填 1 道主观题 AI 评分'), 'success')
+    unmount()
+  })
+
+  it('preserves historical notes while editing or clearing the active run note section', () => {
+    const pack = makeSampleSubjectPack()
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const runId = 'note-history-run'
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      questionNotes: { '3': { canonicalId: 3, text: '历史笔记', updatedAt: 100 } },
+      activeRuns: {
+        [runId]: {
+          id: runId,
+          subjectCode: pack.subject.code,
+          title: '历史笔记保护',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'exam',
+          questionIds: [3],
+          currentIndex: 0,
+          drafts: {},
+          createdAt: 10,
+          updatedAt: 100,
+        },
+      },
+    }
+    const progressRef = { current: progress }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result, unmount } = renderHook(
+      (props) => useComposedProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+
+    result.current.handleUpdateDraft(runId, 3, { note: '本轮思路' })
+    expect(progressRef.current.activeRuns[runId].drafts[3].note).toBe('本轮思路')
+    expect(progressRef.current.questionNotes['3']?.text).toBe('历史笔记\n[本轮笔记] 本轮思路')
+
+    result.current.handleUpdateDraft(runId, 3, { note: '本轮修改' })
+    expect(progressRef.current.activeRuns[runId].drafts[3].note).toBe('本轮修改')
+    expect(progressRef.current.questionNotes['3']?.text).toBe('历史笔记\n[本轮笔记] 本轮修改')
+
+    result.current.handleUpdateDraft(runId, 3, { note: '' })
+    expect(progressRef.current.activeRuns[runId].drafts[3].note).toBe('')
+    expect(progressRef.current.questionNotes['3']?.text).toBe('历史笔记')
+
+    result.current.handleUpdateDraft(runId, 3, { note: '第二轮' })
+    result.current.handleSubmitRun(runId, 1000)
+    expect(progressRef.current.settledRuns[runId].items[0].note).toBe('第二轮')
+    expect(progressRef.current.questionNotes['3']?.text).toBe('历史笔记\n[本轮笔记] 第二轮')
+
+    result.current.handleUpdateSettledReviewNote(runId, 3, 3, '复盘A')
+    expect(progressRef.current.questionNotes['3']?.text).toBe('历史笔记\n[本轮笔记] 第二轮\n[复盘补记] 复盘A')
+    result.current.handleUpdateSettledReviewNote(runId, 3, 3, '复盘B')
+    expect(progressRef.current.questionNotes['3']?.text).toBe('历史笔记\n[本轮笔记] 第二轮\n[复盘补记] 复盘B')
+    result.current.handleUpdateSettledReviewNote(runId, 3, 3, '')
+    expect(progressRef.current.questionNotes['3']?.text).toBe('历史笔记\n[本轮笔记] 第二轮')
+    unmount()
+  })
+
+  it('completes missing rubric points on self-grade, AI backfill, and settlement', () => {
+    const pack = makeSampleSubjectPack()
+    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
+    const runId = 'rubric-fill-run'
+    const progressRef = {
+      current: {
+        ...createEmptyProgress(),
+        schemaVersion: 2,
+        activeRuns: {
+          [runId]: {
+            id: runId,
+            subjectCode: pack.subject.code,
+            title: '要点补零',
+            subtitle: '共 1 题',
+            scopeKind: 'kp',
+            mode: 'study',
+            questionIds: [3],
+            currentIndex: 0,
+            drafts: {
+              3: {
+                selected: [],
+                excluded: [],
+                note: '',
+                textAnswer: '仅答第一要点',
+                textAnswerUpdatedAt: 100,
+                updatedAt: 100,
+              },
+            },
+            createdAt: 10,
+            updatedAt: 100,
+          },
+        },
+      } as SyncableProgress,
+    }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
+      progressRef.current = updater(progressRef.current)
+    })
+    const { result, unmount } = renderHook(
+      (props) => useComposedProgressActions(props),
+      {
+        currentSubjectCode: 'fire_technical',
+        packsRef,
+        progressRef,
+        settingsRef,
+        commitProgress,
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        notify: vi.fn(),
+      },
+      dom,
+    )
+
+    result.current.handleUpdateSubjectiveGrade(runId, 3, {
+      rubricScores: { r1: 1 },
+      gradingStatus: 'self',
+    })
+    expect(progressRef.current.activeRuns[runId].drafts[3].rubricScores).toEqual({ r1: 1, r2: 0 })
+
+    result.current.handleApplyAiGrades(
+      runId,
+      [
+        {
+          questionId: 3,
+          sourceLabel: '2025年·第3题',
+          maxScore: 4,
+          rubricScores: { r1: 1 },
+          computedScore: 2,
+          warnings: [],
+        },
+      ],
+      false,
+    )
+    expect(progressRef.current.activeRuns[runId].drafts[3].rubricScores).toEqual({ r1: 1, r2: 0 })
+
+    result.current.handleSubmitRun(runId, 1000)
+    const settledItem = progressRef.current.settledRuns[runId].items[0]
+    expect(settledItem.rubricScores).toEqual({ r1: 1, r2: 0 })
+    expect(settledItem.earnedScore).toBe(2)
+    expect(sanitizeProgressWithReport(progressRef.current).progress.settledRuns[runId]).toBeDefined()
     unmount()
   })
 })

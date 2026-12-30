@@ -371,6 +371,17 @@ export function parseAiGradePayload(
       const missingIds = rubric.filter((r) => !(r.id in cleanRubricScores)).map((r) => r.id)
       itemWarnings.push(`未涵盖全部评分要点（缺少 ${missingIds.join('、')}，未填项按 0 分计）`)
     }
+    if (
+      rubric.length > 0 &&
+      Object.keys(cleanRubricScores).length > 0 &&
+      Object.keys(cleanRubricScores).length < rubric.length
+    ) {
+      // Persist explicit 0 hits for omitted rubric items so settled snapshots keep
+      // the complete rubric shape and survive strict sanitization on reload.
+      for (const r of rubric) {
+        if (!Object.prototype.hasOwnProperty.call(cleanRubricScores, r.id)) cleanRubricScores[r.id] = 0
+      }
+    }
 
     const scored = scoreSubjectiveQuestion({
       rubric,

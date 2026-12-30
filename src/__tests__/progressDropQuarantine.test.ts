@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createEmptyProgress } from '../lib/merge'
+import { PROGRESS_LOCAL_KEY } from '../lib/storageBroadcast'
+import { loadProgress, resetStorageStateForTests } from '../lib/storage'
+import {
+  PROGRESS_DROP_QUARANTINE_LOCAL_KEY,
+  resetProgressDropNoticeForTests,
+  takeProgressDropNotice,
+} from '../lib/progressDropQuarantine'
+
+function createMockLocalStorage() {
+  const store = new Map<string, string>()
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value))
+    },
+    removeItem: (key: string) => {
+      store.delete(key)
+    },
+    clear: () => store.clear(),
+    key: (index: number) => Array.from(store.keys())[index] ?? null,
+    get length() {
+      return store.size
+    },
+  }
+}
+
+describe('local dropped progress quarantine', () => {
+  let storage: ReturnType<typeof createMockLocalStorage>
+
+  beforeEach(() => {
+    storage = createMockLocalStorage()
+    vi.stubGlobal('localStorage', storage)
+    vi.stubGlobal('indexedDB', undefined)
+    resetStorageStateForTests()
+    resetProgressDropNoticeForTests()
+  })
+
+  afterEach(() => {
+    resetStorageStateForTests()
+    resetProgressDropNoticeForTests()
+    vi.unstubAllGlobals()
+  })
+
+  it('preserves raw dropped runs before overwriting and exposes a user notice', async () => {
+    const invalidSettledRun = {
+      id: 'broken-run',
+      subjectCode: 'fire_case',
+      title: '损坏的轮次',
+      subtitle: '',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [1],
+      items: [{ questionId: 1 }],
+      totalScore: 0,
+      maxScore: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 1,
+      skippedCount: 0,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 200,
+    }
+    const raw = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      updatedAt: 1000,
+      questionNotes: { '1': { canonicalId: 1, text: '正常笔记', updatedAt: 1000 } },
+      settledRuns: { 'broken-run': invalidSettledRun },
+    }
+    storage.setItem(PROGRESS_LOCAL_KEY, JSON.stringify({ __v: 1, revision: 1, savedAt: 1000, data: raw }))
+
+    const loaded = await loadProgress()
+    expect(Object.keys(loaded.settledRuns)).toEqual([])
+    expect(loaded.questionNotes['1']?.text).toBe('正常笔记')
+
+    const notice = takeProgressDropNotice()
+    expect(notice).toMatchObject({ droppedSettledRuns: 1, droppedActiveRuns: 0, droppedTotal: 1 })
+    expect(notice?.savedTo).toBe('localStorage')
+    expect(takeProgressDropNotice()).toBeNull()
+
+    const quarantined = JSON.parse(storage.getItem(PROGRESS_DROP_QUARANTINE_LOCAL_KEY) ?? '{}') as {
+      droppedTotal?: number
+      runs?: Array<{ kind: string; runId: string; raw: unknown }>
+    }
+    expect(quarantined.droppedTotal).toBe(1)
+    expect(quarantined.runs).toHaveLength(1)
+    expect(quarantined.runs?.[0]).toMatchObject({
+      kind: 'settled',
+      runId: 'broken-run',
+      raw: invalidSettledRun,
+    })
+  })
+
+  it('reads back legacy partial all-1 rubric runs without dropping or quarantining them', async () => {
+    const legacyRun = {
+      id: 'legacy-911026',
+      subjectCode: 'other_safety',
+      title: '其他安全主观题',
+      subtitle: '共 1 题',
+      scopeKind: 'annual',
+      mode: 'study',
+      questionIds: [911026],
+      items: [
+        {
+          questionId: 911026,
+          canonicalId: 911026,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '只命中第一要点',
+          gradingStatus: 'ai_assisted',
+          rubricScores: { r1: 1 },
+          outcome: 'omission',
+          earnedScore: 3,
+          maxScore: 6,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 3,
+      maxScore: 6,
+      correctCount: 0,
+      omissionCount: 1,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 200,
+    }
+    const raw = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      updatedAt: 1000,
+      settledRuns: { 'legacy-911026': legacyRun },
+    }
+    storage.setItem(PROGRESS_LOCAL_KEY, JSON.stringify({ __v: 1, revision: 1, savedAt: 1000, data: raw }))
+
+    const loaded = await loadProgress()
+    expect(loaded.settledRuns['legacy-911026']?.items[0]).toMatchObject({
+      rubricScores: { r1: 1 },
+      earnedScore: 3,
+      maxScore: 6,
+    })
+    expect(takeProgressDropNotice()).toBeNull()
+  })
+})

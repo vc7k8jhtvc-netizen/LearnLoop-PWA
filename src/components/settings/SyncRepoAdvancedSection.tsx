@@ -71,7 +71,9 @@ export function SyncRepoAdvancedSection({
         <div className="helpBox">
           <strong>4 步配置端到端加密同步：</strong>
           <br />
-          1. 建议在 GitHub 新建私有仓库专门存放同步数据；如继续使用公开分支，数据会经本地 AES-256-GCM 加密后上传。
+          1. 建议在 GitHub 新建私有仓库专门存放同步数据；新建后请先初始化仓库（创建首个提交或
+          README）并创建同步分支（默认 <code>sync</code>），空仓库无法读取分支。如继续使用公开分支，数据会经本地
+          AES-256-GCM 加密后上传。
           <br />
           2. GitHub → Settings → Developer settings → Personal access tokens → <code>Fine-grained tokens</code> →
           Repository access 选择 <code>Only select repositories</code> → 仅勾选{' '}

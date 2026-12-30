@@ -60,6 +60,13 @@ vi.mock('../lib/idbClient', async () => {
     idbPutRaw: async (key: string, value: unknown) => {
       fakeIdb.set(key, value)
     },
+    idbUpdateRaw: async (key: string, update: (current: unknown) => unknown) => {
+      const current = fakeIdb.get(key)
+      const next = update(current)
+      if (next === current) return
+      if (next === undefined) fakeIdb.delete(key)
+      else fakeIdb.set(key, next)
+    },
     idbDeleteRaw: async (key: string) => {
       fakeIdb.delete(key)
     },

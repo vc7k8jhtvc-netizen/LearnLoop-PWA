@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { applyChangeRunMode, applyChangeTextAnswer, applyDraftPatch } from '../hooks/progress/activeRunMutations'
-import { createEmptyProgress } from '../lib/merge'
-import { mergeProgress } from '../lib/merge/mergeCore'
+import {
+  applyChangeRunMode,
+  applyChangeTextAnswer,
+  applyDraftPatch,
+  applyUpdateRunTimer,
+} from '../hooks/progress/activeRunMutations'
+import {
+  abandonActiveRun,
+  createEmptyProgress,
+  mergeProgress,
+  preserveNewerLocalRunsAgainstTombstones,
+} from '../lib/merge'
+import { mergeProgress as mergeCoreProgress } from '../lib/merge/mergeCore'
+import { getAbandonedActiveAt } from '../lib/progressSanitize'
 import { buildSettledRunFromActive } from '../lib/runBuilder'
+import { validateActiveRun } from '../lib/sanitize/validateActive'
+import { validateSettledRun } from '../lib/sanitize/validateRuns'
 import type { ActiveRun, SettledRun, SyncableProgress } from '../types'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
@@ -232,5 +245,134 @@ describe('run mode switching and stale subjective grades', () => {
       outcome: 'skipped',
       earnedScore: 0,
     })
+  })
+
+  it('discards stale reveal and grading state from a peer after a mode switch', () => {
+    const study = makeGradedStudyRun()
+    const studyProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      activeRuns: { [runId]: study },
+    }
+    const examined = applyChangeRunMode(studyProgress, runId, 'exam', 200)
+    expect(examined.activeRuns[runId].mode).toBe('exam')
+    expect(examined.activeRuns[runId].modeChangedAt).toBe(200)
+    expect(validateActiveRun(runId, examined.activeRuns[runId])?.modeChangedAt).toBe(200)
+
+    const mergedAB = mergeProgress(examined, studyProgress)
+    const mergedBA = mergeProgress(studyProgress, examined)
+    expect(mergedAB).toEqual(mergedBA)
+    const mergedDraft = mergedAB.activeRuns[runId].drafts[questionId]
+    expect(mergedAB.activeRuns[runId].mode).toBe('exam')
+    expect(mergedAB.activeRuns[runId].modeChangedAt).toBe(200)
+    expect(mergedDraft).toMatchObject({ textAnswer: '完整作答', note: '保留笔记', flagged: true })
+    expect(mergedDraft).not.toHaveProperty('revealed')
+    expect(mergedDraft).not.toHaveProperty('revealedAt')
+    expect(mergedDraft).not.toHaveProperty('gradingStatus')
+    expect(mergedDraft).not.toHaveProperty('rubricScores')
+    expect(mergedDraft).not.toHaveProperty('manualScoreOverride')
+    expect(mergedDraft).not.toHaveProperty('selfGradedAt')
+    expect(mergedDraft).not.toHaveProperty('aiComment')
+
+    const switchedBack = applyChangeRunMode(examined, runId, 'study', 300)
+    const mergedBack = mergeProgress(switchedBack, studyProgress)
+    expect(mergedBack.activeRuns[runId].mode).toBe('study')
+    expect(mergedBack.activeRuns[runId].modeChangedAt).toBe(300)
+    expect(mergedBack.activeRuns[runId].drafts[questionId]).not.toHaveProperty('gradingStatus')
+    expect(mergedBack.activeRuns[runId].drafts[questionId]).not.toHaveProperty('revealed')
+    expect(mergeProgress(mergeProgress(examined, studyProgress), switchedBack)).toEqual(
+      mergeProgress(examined, mergeProgress(studyProgress, switchedBack)),
+    )
+
+    // A fresh reveal after the switch survives merging with the stale peer.
+    const freshReveal = applyDraftPatch(
+      examined,
+      { [pack.subject.code]: pack },
+      runId,
+      questionId,
+      { revealed: true },
+      220,
+    )
+    const mergedFresh = mergeProgress(freshReveal, studyProgress)
+    expect(mergedFresh.activeRuns[runId].drafts[questionId]).toMatchObject({ revealed: true, revealedAt: 220 })
+  })
+
+  it('keeps timer-only ticks from advancing versions and sets abandonment after the abandoned draft version', () => {
+    const run: ActiveRun = {
+      ...makeGradedStudyRun(),
+      drafts: {
+        [questionId]: {
+          ...makeGradedStudyRun().drafts[questionId],
+          updatedAt: 500,
+        },
+      },
+      updatedAt: 500,
+    }
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      updatedAt: 500,
+      activeRuns: { [runId]: run },
+    }
+
+    const ticked = applyUpdateRunTimer(progress, runId, { elapsedMs: 60_000 }, 900)
+    expect(ticked.activeRuns[runId].elapsedMs).toBe(60_000)
+    expect(ticked.activeRuns[runId].updatedAt).toBe(500)
+
+    // Slow-clock abandonment still lands after the draft's own version.
+    const abandoned = abandonActiveRun(ticked, runId, 100)
+    const abandonedAt = getAbandonedActiveAt(abandoned.appliedCloudClears, runId)
+    expect(abandonedAt).toBeGreaterThan(500)
+    const preserved = preserveNewerLocalRunsAgainstTombstones(
+      { ...createEmptyProgress(), activeRuns: { [runId]: run } },
+      abandoned,
+    )
+    expect(Object.keys(preserved.activeRuns)).toEqual([runId])
+    expect(mergeCoreProgress({ ...createEmptyProgress(), activeRuns: { [runId]: run } }, abandoned).activeRuns).toEqual(
+      {},
+    )
+  })
+
+  it('fills missing rubric points when settling a study-mode graded draft', () => {
+    const pack = makeSampleSubjectPack()
+    const auditRun: ActiveRun = {
+      ...makeGradedStudyRun(),
+      drafts: {
+        [questionId]: {
+          selected: [],
+          excluded: [],
+          note: '',
+          textAnswer: '仅答第一要点',
+          textAnswerUpdatedAt: 100,
+          gradingStatus: 'self',
+          rubricScores: { r1: 1 },
+          selfGradedAt: 120,
+          revealed: true,
+          revealedAt: 120,
+          updatedAt: 120,
+        },
+      },
+    }
+    const { settled } = buildSettledRunFromActive(auditRun, pack, {}, { now: 500 })
+    expect(settled?.items[0].rubricScores).toEqual({ r1: 1, r2: 0 })
+    expect(settled?.items[0].earnedScore).toBe(2)
+    expect(validateSettledRun(auditRun.id, JSON.parse(JSON.stringify(settled)))).not.toBeNull()
+  })
+
+  it('does not mint fresh draft ids from legacy timestamp-less abandonment markers', () => {
+    const peer: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      activeRuns: {
+        [runId]: makeGradedStudyRun(),
+      },
+    }
+    const legacyRemote: SyncableProgress = {
+      ...createEmptyProgress(),
+      appliedCloudClears: { [`abandon-active:${runId}`]: true },
+    }
+    const preserved = preserveNewerLocalRunsAgainstTombstones(peer, legacyRemote)
+    expect(preserved).toBe(peer)
+    expect(Object.keys(mergeCoreProgress(peer, legacyRemote).activeRuns)).toEqual([])
   })
 })

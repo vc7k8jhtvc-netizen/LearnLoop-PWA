@@ -291,6 +291,46 @@ describe('packLoader validation and integrity recovery', () => {
     await expect(loadSubjectPack(expectedSubject.file, expectedSubject)).rejects.toThrow(/完整性校验失败/)
   })
 
+  it('retries once with cache reload when HTTP cache serves a 200 HTML/MIME-poisoned pack (P2-5)', async () => {
+    const validText = JSON.stringify(makeValidPack())
+    const expectedSha = await shortSha256(validText)
+    const expectedSubject: ManifestSubject = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: expectedSha,
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL, init?: RequestInit) => {
+        calls += 1
+        if (calls === 1) {
+          return new Response('<!doctype html><html><body>stale cache page</body></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          })
+        }
+        expect(init?.cache).toBe('reload')
+        return new Response(validText, {
+          status: 200,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        })
+      }),
+    )
+
+    const pack = await loadSubjectPack(expectedSubject.file, expectedSubject)
+    expect(calls).toBe(2)
+    expect(pack.subject.code).toBe('fire_technical')
+  })
+
   it('evicts DATA_CACHE_NAME and notifies SW controller on SHA mismatch even when cachedBuf is null', async () => {
     const staleText = JSON.stringify({ ...makeValidPack(), baseline: 'poisoned' })
     const expectedSubject: ManifestSubject = {

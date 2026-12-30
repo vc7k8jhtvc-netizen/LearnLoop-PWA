@@ -97,24 +97,24 @@ export function buildMockExamQuestions(
     }
 
     const sortCaseInternal = (qs: Question[]) => [...qs].sort((a, b) => a.questionNo - b.questionNo || a.id - b.id)
+    const scoreCaseWeakness = (qs: Question[]) => {
+      let total = 0
+      for (const q of qs) {
+        const st = stats.get(q.canonicalId)
+        const idx = getWeakBucketIndex(st?.reviewStage, Boolean(st?.isDueForReview))
+        total += idx === 0 ? 4 : idx === 1 ? 3 : idx === 2 ? 2 : idx === 3 ? 1 : 0
+      }
+      return qs.length > 0 ? total / qs.length : 0
+    }
     const prepareEntries = (caseMap: Map<string, Question[]>, seed: string) => {
       const entries = Array.from(caseMap.entries()).map(([caseId, qs]) => {
         const sorted = sortCaseInternal(qs)
         const points = sorted.reduce((sum, q) => sum + getQuestionMaxScore(q), 0)
-        return { caseId, year: sorted[0]?.year ?? '', qs: sorted, points }
+        return { caseId, year: sorted[0]?.year ?? '', qs: sorted, points, weakScore: scoreCaseWeakness(sorted) }
       })
       let ordered = shuffleWithSeed(entries, seed)
       if (opts.strategy === 'weak_first') {
-        const scoreCase = (qs: Question[]) => {
-          let total = 0
-          for (const q of qs) {
-            const st = stats.get(q.canonicalId)
-            const idx = getWeakBucketIndex(st?.reviewStage, Boolean(st?.isDueForReview))
-            total += idx === 0 ? 4 : idx === 1 ? 3 : idx === 2 ? 2 : idx === 3 ? 1 : 0
-          }
-          return qs.length > 0 ? total / qs.length : 0
-        }
-        ordered = [...ordered].sort((a, b) => scoreCase(b.qs) - scoreCase(a.qs))
+        ordered = [...ordered].sort((a, b) => b.weakScore - a.weakScore)
       }
       return ordered
     }
@@ -178,22 +178,40 @@ export function buildMockExamQuestions(
 
     const objCombos = buildCombos(objOrdered, objCaseTarget)
     const subjCombos = buildCombos(subjOrdered, subjCaseTarget)
+    const weakFirst = opts.strategy === 'weak_first'
+    const comboWeakScore = (entries: typeof objOrdered) => entries.reduce((sum, entry) => sum + entry.weakScore, 0)
+    const maxWeakScore =
+      objOrdered.slice(0, objCaseTarget).reduce((sum, entry) => sum + entry.weakScore, 0) +
+      subjOrdered.slice(0, subjCaseTarget).reduce((sum, entry) => sum + entry.weakScore, 0)
     let bestObj = defaultObj
     let bestSubj = defaultSubj
     let bestDiff = Math.abs(defaultCaseTotal - caseTargetScore)
     let bestDistinctYears = new Set([...defaultObj, ...defaultSubj].map((e) => e.year)).size
+    let bestWeakScore = comboWeakScore([...defaultObj, ...defaultSubj])
     for (const oc of objCombos) {
       const oPts = oc.reduce((sum, e) => sum + e.points, 0)
+      const oWeak = comboWeakScore(oc)
       for (const sc of subjCombos) {
         const total = oPts + sc.reduce((sum, e) => sum + e.points, 0)
         const diff = Math.abs(total - caseTargetScore)
         const distinctYears = new Set([...oc, ...sc].map((e) => e.year)).size
-        if (diff + 1e-6 < bestDiff || (Math.abs(diff - bestDiff) < 1e-6 && distinctYears > bestDistinctYears)) {
+        const weakScore = oWeak + comboWeakScore(sc)
+        const sameDiff = Math.abs(diff - bestDiff) < 1e-6
+        const betterTie = weakFirst
+          ? weakScore > bestWeakScore + 1e-9 ||
+            (Math.abs(weakScore - bestWeakScore) <= 1e-9 && distinctYears > bestDistinctYears)
+          : distinctYears > bestDistinctYears
+        if (diff + 1e-6 < bestDiff || (sameDiff && betterTie)) {
           bestDiff = diff
           bestDistinctYears = distinctYears
+          bestWeakScore = weakScore
           bestObj = oc
           bestSubj = sc
-          if (bestDiff < 1e-6 && distinctYears >= objCaseTarget + subjCaseTarget) {
+          if (
+            bestDiff < 1e-6 &&
+            distinctYears >= objCaseTarget + subjCaseTarget &&
+            (!weakFirst || bestWeakScore >= maxWeakScore - 1e-9)
+          ) {
             return [...standaloneSingles, ...bestObj.flatMap((e) => e.qs), ...bestSubj.flatMap((e) => e.qs)]
           }
         }

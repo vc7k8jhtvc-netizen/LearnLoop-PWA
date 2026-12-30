@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { hasMistakeAnnotationContent } from '../lib/mistakeAnnotations'
 import {
@@ -12,7 +14,7 @@ import {
   stripDuplicateReferenceAnswer,
 } from '../lib/scoring'
 import { buildDisplayedOptions, formatDisplayedCorrectAnswer } from '../lib/shuffle'
-import type { MistakeReason } from '../types'
+import type { MistakeReason, Question } from '../types'
 
 describe('scoreAnswer', () => {
   it('scores single choice correctly including acceptedAnswerSets', () => {
@@ -258,5 +260,40 @@ describe('classifyAnswer', () => {
     expect(stripDuplicateReferenceAnswer('应设两个安全出口。', '依据建规 5.5.8 条设置防烟楼梯间。')).toBe(
       '依据建规 5.5.8 条设置防烟楼梯间。',
     )
+  })
+
+  it('strips 参考答案要点 prefixes with full/half-width parentheses, ellipsis variants, and trailing punctuation (P3-6)', () => {
+    expect(
+      stripDuplicateReferenceAnswer(
+        '要点A\n要点B',
+        '参考答案要点（参考估分 4 分，按要点 0 / 0.5 / 1 三态自评）：\n要点A\n要点B',
+      ),
+    ).toBe('')
+    expect(stripDuplicateReferenceAnswer('要点A', '参考答案要点(参考估分 4 分…)：要点A')).toBe('')
+    expect(
+      stripDuplicateReferenceAnswer(
+        '要点A',
+        '参考答案要点（原卷分值 6 分，按要点 0/0.5/1 三态自评）：要点A\n解析：补充依据',
+      ),
+    ).toBe('补充依据')
+    expect(
+      stripDuplicateReferenceAnswer('应设两个安全出口；', '参考答案要点（参考估分 4 分……）：应设两个安全出口'),
+    ).toBe('')
+  })
+
+  it('removes duplicated reference answers from all 104 real other_safety subjective explanations (P3-6)', () => {
+    const file = path.resolve(__dirname, '../../public/data/other_safety.json')
+    const pack = JSON.parse(fs.readFileSync(file, 'utf-8')) as { questions: Question[] }
+    const subjective = pack.questions.filter((q) => q.type === 'short_answer')
+    expect(subjective).toHaveLength(104)
+    let fullyDeduped = 0
+    for (const q of subjective) {
+      const reference = (q.referenceAnswer ?? '').trim()
+      const cleaned = stripDuplicateReferenceAnswer(q.referenceAnswer, q.explanation)
+      expect(cleaned, `question ${q.id}`).not.toContain(reference)
+      expect(cleaned, `question ${q.id}`).not.toMatch(/^参考答案要点[（(]/)
+      if (cleaned === '') fullyDeduped += 1
+    }
+    expect(fullyDeduped).toBeGreaterThanOrEqual(100)
   })
 })

@@ -132,15 +132,33 @@ export function usePracticeDerivedState({
   const currentScore = useMemo(() => {
     if (!currentQuestion || !isRevealed) return null
     if (isSubjectiveQuestion(currentQuestion)) {
-      const maxScore =
-        isSettled && currentSettledItem ? currentSettledItem.maxScore : getQuestionMaxScore(currentQuestion)
-      const rubricScores = isSettled ? currentSettledItem?.rubricScores : currentDraft?.rubricScores
-      const manualScoreOverride = isSettled
-        ? currentSettledItem?.manualScoreOverride
-        : currentDraft?.manualScoreOverride
-      const gradingStatus = isSettled
-        ? (currentSettledItem?.gradingStatus ?? 'pending')
-        : (currentDraft?.gradingStatus ?? 'pending')
+      if (isSettled && currentSettledItem) {
+        // 已交卷主观题以保存的分数快照为准，避免题库评分要点改版后单题分数与总分不一致。
+        const gradingStatus =
+          currentSettledItem.gradingStatus ?? (currentSettledItem.outcome === 'skipped' ? 'pending' : 'self')
+        const earnedScore = currentSettledItem.earnedScore
+        const maxScore = currentSettledItem.maxScore
+        const outcome = gradingStatus === 'pending' ? 'skipped' : currentSettledItem.outcome
+        const label =
+          gradingStatus === 'pending' || outcome === 'skipped'
+            ? '待自评'
+            : outcome === 'correct'
+              ? `满分（${earnedScore}/${maxScore}分）`
+              : outcome === 'omission'
+                ? `部分得分（${earnedScore}/${maxScore}分）`
+                : `未得分（0/${maxScore}分）`
+        return {
+          outcome,
+          earnedScore,
+          maxScore,
+          label,
+          gradingStatus,
+        }
+      }
+      const maxScore = getQuestionMaxScore(currentQuestion)
+      const rubricScores = currentDraft?.rubricScores
+      const manualScoreOverride = currentDraft?.manualScoreOverride
+      const gradingStatus = currentDraft?.gradingStatus ?? 'pending'
       const subj = scoreSubjectiveQuestion({
         rubric: currentQuestion.rubric,
         maxScore,

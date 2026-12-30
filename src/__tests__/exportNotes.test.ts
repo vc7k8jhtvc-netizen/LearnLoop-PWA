@@ -360,6 +360,172 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(clearedExport.questionCount).toBe(0)
   })
 
+  it('keeps indexed question notes when a review record exists and strips duplicated review segments (P2-7)', () => {
+    const progress = createEmptyProgress()
+    progress.questionNotes['101'] = {
+      canonicalId: 101,
+      text: '旧记录保留的原笔记\n[复盘补记] 新复盘补记',
+      updatedAt: 5000,
+    }
+    progress.settledRuns.r_archived_rewrite = {
+      id: 'r_archived_rewrite',
+      subjectCode: 'fire_technical',
+      title: '新记录',
+      subtitle: '技术实务',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [101],
+      items: [
+        {
+          questionId: 101,
+          canonicalId: 101,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+          reviewNote: '新复盘补记',
+          reviewNoteUpdatedAt: 5000,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 4000,
+      settledAt: 4000,
+      updatedAt: 5000,
+    }
+
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress,
+      scope: 'notes',
+      nowMs: 6000,
+    })
+
+    expect(exported.questionCount).toBe(1)
+    expect(exported.noteCount).toBe(1)
+    expect(exported.markdown).toContain('- **首次提交笔记（只读）**：\n  > 旧记录保留的原笔记')
+    expect(exported.markdown).toContain('- **复盘补记**：\n  > 新复盘补记')
+    expect(exported.markdown.match(/旧记录保留的原笔记/g) ?? []).toHaveLength(1)
+    expect(exported.markdown.match(/- \*\*复盘补记\*\*/g) ?? []).toHaveLength(1)
+    expect(exported.markdown.match(/^ {2}> 新复盘补记$/gm) ?? []).toHaveLength(1)
+    expect(exported.markdown).not.toContain('[复盘补记]')
+  })
+
+  it('exports indexed notes even when the aggregated review record was explicitly cleared (P2-7)', () => {
+    const progress = createEmptyProgress()
+    progress.questionNotes['101'] = {
+      canonicalId: 101,
+      text: '保留的原笔记',
+      updatedAt: 5000,
+    }
+    progress.settledRuns.r_cleared_review = {
+      id: 'r_cleared_review',
+      subjectCode: 'fire_technical',
+      title: '清空复盘',
+      subtitle: '技术实务',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [101],
+      items: [
+        {
+          questionId: 101,
+          canonicalId: 101,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+          reviewNote: '',
+          reviewNoteUpdatedAt: 5000,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 4000,
+      settledAt: 4000,
+      updatedAt: 5000,
+    }
+
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress,
+      scope: 'notes',
+      nowMs: 6000,
+    })
+
+    expect(exported.questionCount).toBe(1)
+    expect(exported.noteCount).toBe(1)
+    expect(exported.markdown).toContain('- **首次提交笔记（只读）**：\n  > 保留的原笔记')
+    expect(exported.markdown).not.toContain('复盘补记')
+    expect(exported.markdown).not.toContain('暂无符合条件的笔记或错题记录')
+  })
+
+  it('prefers newer aggregated first notes over older indexed question notes (P2-7)', () => {
+    const progress = createEmptyProgress()
+    progress.questionNotes['101'] = {
+      canonicalId: 101,
+      text: '过期的索引笔记',
+      updatedAt: 1000,
+    }
+    progress.settledRuns.r_newer_first = {
+      id: 'r_newer_first',
+      subjectCode: 'fire_technical',
+      title: '首次笔记',
+      subtitle: '技术实务',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [101],
+      items: [
+        {
+          questionId: 101,
+          canonicalId: 101,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '较新的首次笔记',
+          noteUpdatedAt: 2000,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1000,
+      settledAt: 1500,
+      updatedAt: 2000,
+    }
+
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: pack },
+      progress,
+      scope: 'notes',
+      nowMs: 3000,
+    })
+
+    expect(exported.markdown).toContain('较新的首次笔记')
+    expect(exported.markdown).not.toContain('过期的索引笔记')
+  })
+
   it('deduplicates case background headers, sanitizes dangerous HTML/links, formats multi-line mistakes as blockquotes, and strips repeated referenceAnswer', () => {
     const casePack: SubjectPack = {
       ...pack,

@@ -1,6 +1,7 @@
 import { useEffect } from 'preact/hooks'
 import type { LocalSettings, PendingCloudClear, SyncCredentials, SyncableProgress } from '../../types'
 import { migrateLegacyStarredTables } from '../../lib/merge/crdtRuns'
+import { takeProgressDropNotice } from '../../lib/progressDropQuarantine'
 import {
   loadCloudClearOperations,
   loadProgress,
@@ -55,6 +56,18 @@ export function useAppHydration({
           loadCloudClearOperations(),
         ])
         if (cancelled) return
+        const dropNotice = takeProgressDropNotice()
+        if (dropNotice) {
+          const parts: string[] = []
+          if (dropNotice.droppedSettledRuns > 0) parts.push(`已交卷 ${dropNotice.droppedSettledRuns} 轮`)
+          if (dropNotice.droppedActiveRuns > 0) parts.push(`进行中 ${dropNotice.droppedActiveRuns} 轮`)
+          const location = dropNotice.savedTo === 'memory' ? '仅保留在本次会话内存中' : '已隔离保留原始数据'
+          notify(
+            `检测到 ${dropNotice.droppedTotal} 条本地记录校验异常（${parts.join('、')}），本次未加载但${location}；原记录未被静默覆盖`,
+            'error',
+            8000,
+          )
+        }
         let initialSettings = storedSettings
         let initialProgress = storedProgress
         if (storedSettings.starredTableIds && storedSettings.starredTableIds.length > 0) {

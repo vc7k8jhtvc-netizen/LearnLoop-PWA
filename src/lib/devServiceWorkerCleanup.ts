@@ -33,6 +33,18 @@ export interface CleanupDevServiceWorkerOptions {
   reload?: () => void
 }
 
+/**
+ * 在浏览器禁止站点存储时，访问 sessionStorage 会抛出 SecurityError。
+ * 这里统一安全读取，避免开发清理参数求值导致启动白屏。
+ */
+export function readSessionStorageSafely(): DevSessionStorageLike | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null
+  } catch {
+    return null
+  }
+}
+
 const DEV_SW_RELOAD_KEY = 'learnloop:dev-sw-cleanup-reload'
 const DEV_SW_RELOAD_NAME_TOKEN = 'learnloop-dev-sw-cleanup-reload'
 

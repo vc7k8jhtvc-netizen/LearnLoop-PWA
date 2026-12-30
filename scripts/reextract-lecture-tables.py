@@ -13,7 +13,8 @@ Usage:
   python3 -m pip install -r scripts/requirements.txt
   python3 scripts/reextract-lecture-tables.py \
     --technical-pdf "/path/to/2026-《消防安全技术实务》教材精讲班-黄明峰-.pdf" \
-    --comprehensive-pdf "/path/to/2026-《消防安全技术综合能力》教材精讲班-黄明峰-.pdf"
+    --comprehensive-pdf "/path/to/2026-《消防安全技术综合能力》教材精讲班-黄明峰-.pdf" \
+    --force
   npm run data:sync
 """
 
@@ -613,6 +614,7 @@ def main() -> int:
     parser.add_argument("--comprehensive-pdf", type=Path, help="《消防安全技术综合能力》2026 教材精讲班 PDF 路径")
     parser.add_argument("--data-dir", type=Path, default=Path("public/data"), help="数据目录（默认 public/data）")
     parser.add_argument("--dry-run", action="store_true", help="仅检测匹配率，不回写 JSON")
+    parser.add_argument("--force", action="store_true", help="显式确认覆盖已有人工校对过的讲义表格")
     args = parser.parse_args()
 
     if not args.technical_pdf and not args.comprehensive_pdf:
@@ -631,6 +633,13 @@ def main() -> int:
         if not pack_path.is_file():
             print(f"[ERROR] 未找到讲义包文件: {pack_path}", file=sys.stderr)
             return 1
+    if not args.dry_run and not args.force:
+        print(
+            "[ERROR] 目标讲义包已存在，重抽会整表覆盖人工校对过的表格。"
+            "\n        请先备份文件并显式传入 --force 确认覆盖，或使用 --dry-run 仅检查匹配率与质量告警。",
+            file=sys.stderr,
+        )
+        return 1
     replacements = []
     for code, pack_path, pdf_path in jobs:
         try:

@@ -1,6 +1,8 @@
 /**
  * Determines whether background bulk precaching (unused subject packs, lecture packs,
  * and offline question media) should run automatically on the current connection.
+ * Upgrade refresh of packs already present in the previous release's cache is handled
+ * separately so previously offline-ready users stay offline-ready after an update.
  */
 export function shouldAutoPrecacheBulkAssets(): boolean {
   const nav = (

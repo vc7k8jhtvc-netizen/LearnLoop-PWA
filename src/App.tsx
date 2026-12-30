@@ -4,7 +4,13 @@ import type { CanonicalQuestionStat, KnowledgePoint, PracticeMode, ResolvedTheme
 import type { ClearProgressOptions } from './lib/merge/clearRecords'
 import { createEmptyProgress } from './lib/progressSanitize'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
-import { FOCUS_SUBJECT_CODE, resolveFocusSubjectCode, selectVisibleSubjects } from './lib/examFocus'
+import {
+  FOCUS_SUBJECT_CODE,
+  collectHiddenSubjectCodesWithRecords,
+  resolveFocusSubjectCode,
+  resolveNeededSubjectCodes,
+  selectVisibleSubjects,
+} from './lib/examFocus'
 import { resolveSettingsReturnRoute } from './lib/settingsReturnRoute'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
 import type { PracticeReturnSnapshot } from './components/practice/usePracticeUiState'
@@ -490,17 +496,22 @@ export function App() {
   const practicePack = packs[practiceSubjectCode] ?? null
   const practiceStats = statsBySubject[practiceSubjectCode] ?? EMPTY_STATS
 
+  const { activeRuns: progressActiveRuns, settledRuns: progressSettledRuns } = progress
+  const hiddenRecordSubjectCodes = useMemo(
+    () => collectHiddenSubjectCodesWithRecords({ activeRuns: progressActiveRuns, settledRuns: progressSettledRuns }),
+    [progressActiveRuns, progressSettledRuns],
+  )
+
   // On-demand load when user switches subject or enters Practice/History/Settings before idle preload finishes
   useEffect(() => {
     if (loadingManifest || initError || subjects.length === 0) return
-    const neededCodes = new Set<string>([focusedSubjectCode])
-    if (route.view === 'practice') {
-      neededCodes.add(practiceSubjectCode)
-    } else if (route.view === 'history' || route.view === 'settings') {
-      for (const sub of subjects) {
-        neededCodes.add(sub.code)
-      }
-    }
+    const neededCodes = resolveNeededSubjectCodes({
+      subjects,
+      view: route.view,
+      focusedSubjectCode,
+      practiceSubjectCode,
+      hiddenRecordSubjectCodes,
+    })
     for (const code of neededCodes) {
       if (packs[code] || loadingSubjects[code] || packErrors[code]) continue
       const target = subjects.find((s) => s.code === code)
@@ -514,6 +525,7 @@ export function App() {
     subjects,
     focusedSubjectCode,
     practiceSubjectCode,
+    hiddenRecordSubjectCodes,
     route.view,
     packs,
     loadingSubjects,

@@ -49,6 +49,12 @@ export {
   sanitizeRubricScores,
 }
 
+export interface DroppedRunSnapshot {
+  kind: 'active' | 'settled'
+  runId: string
+  raw: unknown
+}
+
 export interface SanitizeReport {
   progress: SyncableProgress
   droppedActiveRuns: number
@@ -58,6 +64,8 @@ export interface SanitizeReport {
   droppedRestoredIds: number
   droppedStarred: number
   droppedMeta: number
+  /** Original run payloads dropped during sanitization, preserved for local recovery. */
+  droppedRunSnapshots?: DroppedRunSnapshot[]
 }
 
 const MAX_STARRED_TABLES = 5_000
@@ -82,13 +90,17 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   let droppedRestoredIds = 0
   let droppedStarred = 0
   let droppedMeta = 0
+  const droppedRunSnapshots: DroppedRunSnapshot[] = []
 
   const activeRuns: Record<string, ActiveRun> = {}
   if (isPlainObject(raw.activeRuns)) {
     for (const [key, val] of Object.entries(raw.activeRuns)) {
       const clean = isSafeObjectKey(key) ? validateActiveRun(key, val) : null
       if (clean) activeRuns[key] = clean
-      else droppedActiveRuns += 1
+      else {
+        droppedActiveRuns += 1
+        droppedRunSnapshots.push({ kind: 'active', runId: key, raw: val })
+      }
     }
   } else if (raw.activeRuns !== undefined) {
     droppedActiveRuns += 1
@@ -99,7 +111,10 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     for (const [key, val] of Object.entries(raw.settledRuns)) {
       const clean = isSafeObjectKey(key) ? validateSettledRun(key, val) : null
       if (clean) settledRuns[key] = clean
-      else droppedSettledRuns += 1
+      else {
+        droppedSettledRuns += 1
+        droppedRunSnapshots.push({ kind: 'settled', runId: key, raw: val })
+      }
     }
   } else if (raw.settledRuns !== undefined) {
     droppedSettledRuns += 1
@@ -306,6 +321,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     droppedRestoredIds,
     droppedStarred,
     droppedMeta,
+    ...(droppedRunSnapshots.length > 0 ? { droppedRunSnapshots } : {}),
   }
 }
 

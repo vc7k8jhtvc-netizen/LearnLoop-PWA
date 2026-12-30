@@ -117,7 +117,12 @@ export function AppTopBar({
   return (
     <header className="topbar" onPointerMove={handleGlassPointerMove} onPointerLeave={handleGlassPointerLeave}>
       <div className="topbarInner">
-        <button type="button" className="brandBtn" onClick={() => onNavigate({ view: 'home' })}>
+        <button
+          type="button"
+          className="brandBtn"
+          data-nav-guard={activeView !== 'home' ? '' : undefined}
+          onClick={() => onNavigate({ view: 'home' })}
+        >
           <span className="brandMark" aria-hidden="true">
             <BrandLogoIcon size={22} />
           </span>
@@ -133,6 +138,7 @@ export function AppTopBar({
               key={view}
               type="button"
               className={`desktopNavItem${activeView === view ? ' active' : ''}`}
+              data-nav-guard={activeView === view ? undefined : ''}
               aria-current={activeView === view ? 'page' : undefined}
               onClick={() => onNavigate({ view })}
             >
@@ -229,6 +235,7 @@ export function AppBottomTabBar({ activeView, onNavigate }: BottomTabBarProps) {
             key={view}
             type="button"
             className={`bottomTabItem${activeView === view ? ' active' : ''}`}
+            data-nav-guard={activeView === view ? undefined : ''}
             aria-current={activeView === view ? 'page' : undefined}
             onPointerDown={() => setPressing(true)}
             onPointerUp={() => setPressing(false)}

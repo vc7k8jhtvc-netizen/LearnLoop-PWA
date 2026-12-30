@@ -12,6 +12,7 @@ import { usePracticeTimer } from '../hooks/usePracticeTimer'
 import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
 import { useSubjectPacks } from '../hooks/useSubjectPacks'
 import { useThemeMode } from '../hooks/useThemeMode'
+import { collectHiddenSubjectCodesWithRecords, resolveNeededSubjectCodes } from '../lib/examFocus'
 import { createEmptyProgress } from '../lib/merge'
 import { clearPackCache } from '../lib/packLoader'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
@@ -23,6 +24,7 @@ import type {
   PendingCloudClear,
   ResolvedTheme,
   SubjectPack,
+  SyncableProgress,
   ThemeMode,
 } from '../types'
 import {
@@ -170,6 +172,93 @@ describe('App & practice hooks with MiniDOM', () => {
     dom.document.windowTarget.dispatchEvent(new MiniEvent('hashchange'))
     expect(result.current.route).toEqual({ view: 'history' })
     unmount()
+  })
+
+  it('only schedules hidden subjects with related progress records on history/settings views (P3-4)', () => {
+    const subjects: ManifestSubject[] = ['other_safety', 'fire_technical', 'fire_comprehensive', 'fire_case'].map(
+      (code) => ({
+        code,
+        name: code,
+        shortName: code,
+        exam: '一级注册消防工程师',
+        file: `data/${code}.json`,
+        sha: 'abcdef123456',
+        questionCount: 1,
+        eligibleCount: 1,
+        kpCount: 1,
+        years: ['2026'],
+      }),
+    )
+    const empty = createEmptyProgress()
+    expect([...collectHiddenSubjectCodesWithRecords(empty)]).toEqual([])
+    expect(
+      resolveNeededSubjectCodes({
+        subjects,
+        view: 'settings',
+        focusedSubjectCode: 'other_safety',
+        hiddenRecordSubjectCodes: collectHiddenSubjectCodesWithRecords(empty),
+      }),
+    ).toEqual(['other_safety'])
+
+    const withRuns: SyncableProgress = createEmptyProgress()
+    withRuns.settledRuns.r1 = {
+      id: 'r1',
+      subjectCode: 'fire_technical',
+      title: '旧记录',
+      subtitle: '',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [1],
+      items: [],
+      totalScore: 0,
+      maxScore: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    withRuns.activeRuns.r2 = {
+      id: 'r2',
+      subjectCode: 'fire_case',
+      title: '进行中',
+      subtitle: '',
+      scopeKind: 'kp',
+      mode: 'study',
+      questionIds: [1],
+      currentIndex: 0,
+      drafts: {},
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    withRuns.activeRuns.r3 = { ...withRuns.activeRuns.r2, id: 'r3', subjectCode: 'other_safety' }
+    const hidden = collectHiddenSubjectCodesWithRecords(withRuns)
+    expect([...hidden].sort()).toEqual(['fire_case', 'fire_technical'])
+    expect(
+      resolveNeededSubjectCodes({
+        subjects,
+        view: 'history',
+        focusedSubjectCode: 'other_safety',
+        hiddenRecordSubjectCodes: hidden,
+      }),
+    ).toEqual(['other_safety', 'fire_technical', 'fire_case'])
+    expect(
+      resolveNeededSubjectCodes({
+        subjects,
+        view: 'practice',
+        focusedSubjectCode: 'other_safety',
+        practiceSubjectCode: 'fire_comprehensive',
+      }),
+    ).toEqual(['other_safety', 'fire_comprehensive'])
+    expect(
+      resolveNeededSubjectCodes({
+        subjects,
+        view: 'home',
+        focusedSubjectCode: 'other_safety',
+      }),
+    ).toEqual(['other_safety'])
   })
 
   it('loads manifest and subject packs and retries failures via useSubjectPacks', async () => {

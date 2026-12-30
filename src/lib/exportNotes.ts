@@ -124,6 +124,33 @@ function formatKpHeading(kp: KnowledgePoint | null): string {
   return `${kp.title}${pages}`
 }
 
+const REVIEW_NOTE_SEGMENT_RE = /(?:^|\n)\[复盘补记\][ \t]*/g
+const REVIEW_NOTE_TAG = '[复盘补记]'
+
+function normalizeNoteForCompare(text: string): string {
+  return text.replace(/\s+/g, '')
+}
+
+/**
+ * 应用内的题目索引笔记会把首次笔记与复盘补记合并为「原笔记\n[复盘补记] 补记」。
+ * 导出时拆出原笔记与复盘段落，避免同一段复盘在「首次提交笔记」和「复盘补记」中重复出现。
+ */
+function splitIndexedQuestionNote(text: string): { base: string; review?: string } {
+  const normalized = text.replace(/\r\n/g, '\n').trim()
+  if (!normalized.includes(REVIEW_NOTE_TAG)) return { base: normalized }
+  let lastIndex = -1
+  let lastLength = 0
+  for (const match of normalized.matchAll(REVIEW_NOTE_SEGMENT_RE)) {
+    lastIndex = match.index ?? -1
+    lastLength = match[0].length
+  }
+  if (lastIndex < 0) return { base: normalized }
+  return {
+    base: normalized.slice(0, lastIndex).trim(),
+    review: normalized.slice(lastIndex + lastLength).trim(),
+  }
+}
+
 /**
  * Generates an offline Markdown study handbook organized by Subject -> Lecture Group -> Knowledge Point,
  * containing personal notes, review notes, mistake annotations, official answers/explanations, and mistake status.
@@ -244,10 +271,31 @@ export function buildNotesMarkdownHandbook(opts: {
       seenCanonicals.add(q.canonicalId)
 
       const agg = aggregatedByCanonical.get(q.canonicalId)
-      const indexedQuestionNote = progress.questionNotes[String(q.canonicalId)]?.text?.trim() || ''
-      const firstNote = agg?.firstNote?.text || (!agg?.reviewNote ? indexedQuestionNote : '')
-
-      const reviewNote = agg?.reviewNote?.text ?? ''
+      const indexedNoteRecord = progress.questionNotes[String(q.canonicalId)]
+      const indexedQuestionNote = indexedNoteRecord?.text?.trim() || ''
+      const indexedNoteAt =
+        typeof indexedNoteRecord?.updatedAt === 'number' && Number.isFinite(indexedNoteRecord.updatedAt)
+          ? indexedNoteRecord.updatedAt
+          : undefined
+      const aggLatestAt = Math.max(
+        agg?.firstNote?.at ?? Number.NEGATIVE_INFINITY,
+        agg?.reviewNote?.at ?? Number.NEGATIVE_INFINITY,
+      )
+      const preferIndexedNote =
+        Boolean(indexedQuestionNote) &&
+        (aggLatestAt === Number.NEGATIVE_INFINITY || (indexedNoteAt ?? Number.NEGATIVE_INFINITY) >= aggLatestAt)
+      let firstNote = agg?.firstNote?.text ?? ''
+      let reviewNote = agg?.reviewNote?.text ?? ''
+      if (preferIndexedNote) {
+        const parsed = splitIndexedQuestionNote(indexedQuestionNote)
+        firstNote = parsed.base
+        if (parsed.review !== undefined) {
+          reviewNote = parsed.review || agg?.reviewNote?.text || ''
+        } else if (reviewNote && normalizeNoteForCompare(firstNote) === normalizeNoteForCompare(reviewNote)) {
+          // 索引笔记本身就是复盘补记时只保留复盘段落，避免重复输出。
+          firstNote = ''
+        }
+      }
       const activeAnn = mistakeAnnotationsByCanonical.get(q.canonicalId)
       const mistakeAnnotationText = activeAnn ? formatMistakeAnnotation(activeAnn).trim() : ''
       const hasAnyNote = Boolean(firstNote || reviewNote || mistakeAnnotationText)

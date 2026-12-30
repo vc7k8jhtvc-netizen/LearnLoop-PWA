@@ -1312,6 +1312,424 @@ describe('service worker and CSP security configuration', () => {
     expect(sharedStore.get('learnloop-pwa-data-cellulardata1')?.has(`${v2.baseHref}data/other_safety.json`)).toBe(true)
   })
 
+  it('refreshes previously cached visible and hidden data packs on mobile/Save-Data upgrades so offline packs stay openable (P2-4)', async () => {
+    const baseHref = 'https://example.github.io/LearnLoop-PWA/'
+    const oldBuild = 'oldbuild01'
+    const oldData = 'olddata0001'
+    const newBuild = 'newbuild01'
+    const newData = 'newdata0001'
+    const manifestJson = JSON.stringify({ schemaVersion: 1, subjects: [] })
+    const oldPack = JSON.stringify({ release: 'v1' })
+    const newPack = JSON.stringify({ release: 'v2' })
+    const oldFire = JSON.stringify({ release: 'fire-v1' })
+    const newFire = JSON.stringify({ release: 'fire-v2' })
+    const lectures = JSON.stringify({ lectures: [] })
+    const freshSubject = JSON.stringify({ release: 'not-cached-before' })
+    const dataHashes = {
+      './data/manifest.json': fullSha256(manifestJson),
+      './data/other_safety.json': fullSha256(newPack),
+      './data/other_safety_lectures.json': fullSha256(lectures),
+      './data/fire_technical.json': fullSha256(newFire),
+      './data/other_subject.json': fullSha256(freshSubject),
+    }
+    const sharedStore = new Map<string, Map<string, Response>>()
+    sharedStore.set(
+      `learnloop-pwa-${oldBuild}-${oldData}`,
+      new Map([
+        [
+          `${baseHref}index.html`,
+          new Response('<html>old</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+        ],
+      ]),
+    )
+    sharedStore.set(
+      `learnloop-pwa-data-${oldData}`,
+      new Map([
+        [
+          `${baseHref}data/other_safety.json`,
+          new Response(oldPack, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+        [
+          `${baseHref}data/fire_technical.json`,
+          new Response(oldFire, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+        [
+          `${baseHref}data/other_safety_lectures.json`,
+          new Response(lectures, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+      ]),
+    )
+
+    const fetched: Array<{ pathname: string; cache: RequestCache }> = []
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        fetched.push({ pathname, cache: req.cache })
+        if (pathname.endsWith('/data/manifest.json')) {
+          return new Response(manifestJson, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/other_safety.json')) {
+          return new Response(newPack, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/fire_technical.json')) {
+          return new Response(newFire, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/other_safety_lectures.json')) {
+          return new Response(lectures, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/other_subject.json')) {
+          return new Response(freshSubject, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        buildStamp: newBuild,
+        dataStamp: newData,
+        dataAssets: [
+          './data/other_safety.json',
+          './data/other_safety_lectures.json',
+          './data/fire_technical.json',
+          './data/other_subject.json',
+        ],
+        dataHashes,
+        visibleSubjectCodes: ['other_safety', 'other_subject'],
+        navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+        sharedCacheStore: sharedStore,
+      },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    const packFetches = fetched.filter(
+      (entry) => entry.pathname.includes('/data/') && !entry.pathname.endsWith('/manifest.json'),
+    )
+    const fetchedPaths = packFetches.map((entry) => entry.pathname)
+    expect(fetchedPaths).toContain('/LearnLoop-PWA/data/other_safety.json')
+    expect(fetchedPaths).toContain('/LearnLoop-PWA/data/fire_technical.json')
+    expect(fetchedPaths).not.toContain('/LearnLoop-PWA/data/other_safety_lectures.json')
+    expect(fetchedPaths).not.toContain('/LearnLoop-PWA/data/other_subject.json')
+    expect(packFetches.every((entry) => entry.cache === 'reload')).toBe(true)
+
+    const newDataBucket = sharedStore.get(`learnloop-pwa-data-${newData}`)
+    expect(newDataBucket?.has(`${baseHref}data/manifest.json`)).toBe(true)
+    expect(await newDataBucket?.get(`${baseHref}data/other_safety.json`)?.clone().text()).toBe(newPack)
+    expect(await newDataBucket?.get(`${baseHref}data/fire_technical.json`)?.clone().text()).toBe(newFire)
+    expect(await newDataBucket?.get(`${baseHref}data/other_safety_lectures.json`)?.clone().text()).toBe(lectures)
+    expect(newDataBucket?.has(`${baseHref}data/other_subject.json`)).toBe(false)
+    // 旧版本数据缓存保留给尚未刷新的旧页面
+    expect(sharedStore.has(`learnloop-pwa-data-${oldData}`)).toBe(true)
+
+    const offlineHit = await harness.dispatchFetch({ url: `${baseHref}data/fire_technical.json` })
+    expect(offlineHit?.status).toBe(200)
+    expect(await offlineHit?.text()).toBe(newFire)
+  })
+
+  it('aborts a mobile upgrade install and keeps previous caches when manifest refresh fails (P2-4)', async () => {
+    const baseHref = 'https://example.github.io/LearnLoop-PWA/'
+    const oldBuild = 'oldbuild02'
+    const oldData = 'olddata0002'
+    const newBuild = 'newbuild02'
+    const newData = 'newdata0002'
+    const manifestJson = JSON.stringify({ schemaVersion: 1, subjects: [] })
+    const oldPack = JSON.stringify({ release: 'v1' })
+    const newPack = JSON.stringify({ release: 'v2' })
+    const sharedStore = new Map<string, Map<string, Response>>()
+    sharedStore.set(
+      `learnloop-pwa-${oldBuild}-${oldData}`,
+      new Map([
+        [
+          `${baseHref}index.html`,
+          new Response('<html>old</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+        ],
+      ]),
+    )
+    sharedStore.set(
+      `learnloop-pwa-data-${oldData}`,
+      new Map([
+        [
+          `${baseHref}data/other_safety.json`,
+          new Response(oldPack, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+      ]),
+    )
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        if (pathname.endsWith('/data/manifest.json')) {
+          return new Response('temporary failure', { status: 503 })
+        }
+        if (pathname.endsWith('/data/other_safety.json')) {
+          return new Response(newPack, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        buildStamp: newBuild,
+        dataStamp: newData,
+        dataAssets: ['./data/other_safety.json'],
+        dataHashes: {
+          './data/manifest.json': fullSha256(manifestJson),
+          './data/other_safety.json': fullSha256(newPack),
+        },
+        navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+        sharedCacheStore: sharedStore,
+      },
+    )
+
+    await expect(harness.dispatchLifecycle('install')).rejects.toThrow(/Precache rejected/)
+    expect(sharedStore.has(`learnloop-pwa-data-${oldData}`)).toBe(true)
+    expect(
+      await sharedStore.get(`learnloop-pwa-data-${oldData}`)?.get(`${baseHref}data/other_safety.json`)?.clone().text(),
+    ).toBe(oldPack)
+    expect(sharedStore.has(`learnloop-pwa-${newBuild}-${newData}`)).toBe(false)
+    expect(sharedStore.has(`learnloop-pwa-data-${newData}`)).toBe(false)
+  })
+
+  it('aborts a mobile upgrade install and keeps previous caches when a cached pack cannot be refreshed (P2-4)', async () => {
+    const baseHref = 'https://example.github.io/LearnLoop-PWA/'
+    const oldBuild = 'oldbuild03'
+    const oldData = 'olddata0003'
+    const newBuild = 'newbuild03'
+    const newData = 'newdata0003'
+    const manifestJson = JSON.stringify({ schemaVersion: 1, subjects: [] })
+    const oldPack = JSON.stringify({ release: 'v1' })
+    const newPack = JSON.stringify({ release: 'v2' })
+    const sharedStore = new Map<string, Map<string, Response>>()
+    sharedStore.set(
+      `learnloop-pwa-${oldBuild}-${oldData}`,
+      new Map([
+        [
+          `${baseHref}index.html`,
+          new Response('<html>old</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+        ],
+      ]),
+    )
+    sharedStore.set(
+      `learnloop-pwa-data-${oldData}`,
+      new Map([
+        [
+          `${baseHref}data/other_safety.json`,
+          new Response(oldPack, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+      ]),
+    )
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        if (pathname.endsWith('/data/manifest.json')) {
+          return new Response(manifestJson, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/other_safety.json')) {
+          return new Response('pack unavailable', { status: 503 })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        buildStamp: newBuild,
+        dataStamp: newData,
+        dataAssets: ['./data/other_safety.json'],
+        dataHashes: {
+          './data/manifest.json': fullSha256(manifestJson),
+          './data/other_safety.json': fullSha256(newPack),
+        },
+        navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+        sharedCacheStore: sharedStore,
+      },
+    )
+
+    await expect(harness.dispatchLifecycle('install')).rejects.toThrow(
+      /Precache rejected for \.\/data\/other_safety\.json/,
+    )
+    expect(sharedStore.has(`learnloop-pwa-data-${oldData}`)).toBe(true)
+    expect(
+      await sharedStore.get(`learnloop-pwa-data-${oldData}`)?.get(`${baseHref}data/other_safety.json`)?.clone().text(),
+    ).toBe(oldPack)
+    expect(sharedStore.has(`learnloop-pwa-${newBuild}-${newData}`)).toBe(false)
+    expect(sharedStore.has(`learnloop-pwa-data-${newData}`)).toBe(false)
+  })
+
+  it('retries runtime data fetches with cache reload on hash or MIME mismatch (P2-5)', async () => {
+    const manifestJson = JSON.stringify({ schemaVersion: 1, subjects: [] })
+    const freshPack = JSON.stringify({ release: 'fresh' })
+    const freshLectures = JSON.stringify({ release: 'fresh-lectures' })
+    const stalePack = JSON.stringify({ release: 'stale' })
+    const calls = new Map<string, RequestCache[]>()
+    const record = (key: string, cache: RequestCache) => {
+      const list = calls.get(key) ?? []
+      list.push(cache)
+      calls.set(key, list)
+    }
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        if (pathname.endsWith('/data/manifest.json')) {
+          return new Response(manifestJson, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/other_safety.json')) {
+          record('pack', req.cache)
+          return new Response(req.cache === 'reload' ? freshPack : stalePack, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        if (pathname.endsWith('/data/other_safety_lectures.json')) {
+          record('lectures', req.cache)
+          return req.cache === 'reload'
+            ? new Response(freshLectures, { status: 200, headers: { 'Content-Type': 'application/json' } })
+            : new Response('<!doctype html><html>html poison</html>', {
+                status: 200,
+                headers: { 'Content-Type': 'text/html' },
+              })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        dataStamp: 'datareload01',
+        dataAssets: ['./data/other_safety.json', './data/other_safety_lectures.json'],
+        dataHashes: {
+          './data/manifest.json': fullSha256(manifestJson),
+          './data/other_safety.json': fullSha256(freshPack),
+          './data/other_safety_lectures.json': fullSha256(freshLectures),
+        },
+        navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+      },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+    expect(calls.size).toBe(0)
+
+    const packRes = await harness.dispatchFetch({ url: `${harness.baseHref}data/other_safety.json` })
+    expect(packRes?.status).toBe(200)
+    expect(await packRes?.text()).toBe(freshPack)
+    expect(calls.get('pack')).toEqual(['default', 'reload'])
+
+    const lecturesRes = await harness.dispatchFetch({ url: `${harness.baseHref}data/other_safety_lectures.json` })
+    expect(lecturesRes?.status).toBe(200)
+    expect(await lecturesRes?.text()).toBe(freshLectures)
+    expect(calls.get('lectures')).toEqual(['default', 'reload'])
+
+    const dataBucket = harness.cacheStore.get('learnloop-pwa-data-datareload01')
+    expect(await dataBucket?.get(`${harness.baseHref}data/other_safety.json`)?.clone().text()).toBe(freshPack)
+    expect(await dataBucket?.get(`${harness.baseHref}data/other_safety_lectures.json`)?.clone().text()).toBe(
+      freshLectures,
+    )
+  })
+
+  it('retries runtime media fetches with cache reload on hash or MIME mismatch (P2-5)', async () => {
+    const img1 = './data/images/other_safety/q1.webp'
+    const img2 = './data/images/other_safety/q2.webp'
+    const fresh1 = 'fresh-image-1'
+    const fresh2 = 'fresh-image-2'
+    const calls = new Map<string, RequestCache[]>()
+    const record = (key: string, cache: RequestCache) => {
+      const list = calls.get(key) ?? []
+      list.push(cache)
+      calls.set(key, list)
+    }
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        if (pathname.endsWith('/data/manifest.json')) {
+          return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/images/other_safety/q1.webp')) {
+          record('q1', req.cache)
+          return new Response(req.cache === 'reload' ? fresh1 : 'stale-1', {
+            status: 200,
+            headers: { 'Content-Type': 'image/webp' },
+          })
+        }
+        if (pathname.endsWith('/data/images/other_safety/q2.webp')) {
+          record('q2', req.cache)
+          return req.cache === 'reload'
+            ? new Response(fresh2, { status: 200, headers: { 'Content-Type': 'image/webp' } })
+            : new Response('<html>stale</html>', { status: 200, headers: { 'Content-Type': 'text/html' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        mediaStamp: 'mediareload1',
+        mediaAssets: [img1, img2],
+        mediaHashes: { [img1]: fullSha256(fresh1), [img2]: fullSha256(fresh2) },
+        navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+      },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+    expect(calls.size).toBe(0)
+
+    const res1 = await harness.dispatchFetch({ url: `${harness.baseHref}data/images/other_safety/q1.webp` })
+    expect(res1?.status).toBe(200)
+    expect(await res1?.text()).toBe(fresh1)
+    expect(calls.get('q1')).toEqual(['default', 'reload'])
+
+    const res2 = await harness.dispatchFetch({ url: `${harness.baseHref}data/images/other_safety/q2.webp` })
+    expect(res2?.status).toBe(200)
+    expect(await res2?.text()).toBe(fresh2)
+    expect(calls.get('q2')).toEqual(['default', 'reload'])
+
+    const mediaBucket = harness.cacheStore.get('learnloop-pwa-media-mediareload1')
+    expect(await mediaBucket?.get(`${harness.baseHref}data/images/other_safety/q1.webp`)?.clone().text()).toBe(fresh1)
+    expect(await mediaBucket?.get(`${harness.baseHref}data/images/other_safety/q2.webp`)?.clone().text()).toBe(fresh2)
+  })
+
+  it('retries runtime shell asset fetches with cache reload on hash or MIME mismatch (P2-5)', async () => {
+    const fresh = 'console.log("fresh-shell-asset")'
+    const calls: RequestCache[] = []
+    const shellHashes: Record<string, string> = {}
+    for (const asset of [
+      './',
+      './index.html',
+      './frame-blocker.css',
+      './manifest.webmanifest',
+      './theme-init.js',
+      './icons/icon.svg',
+      './icons/icon-192.png',
+      './icons/apple-touch-icon.png',
+      './assets/index.js',
+    ]) {
+      shellHashes[asset] = fullSha256('shell')
+    }
+    shellHashes['./assets/late-check.js'] = fullSha256(fresh)
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        if (pathname.endsWith('/assets/late-check.js')) {
+          calls.push(req.cache)
+          return req.cache === 'reload'
+            ? new Response(fresh, { status: 200, headers: { 'Content-Type': 'application/javascript' } })
+            : new Response('<!doctype html><html>stale html</html>', {
+                status: 200,
+                headers: { 'Content-Type': 'text/html' },
+              })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        buildAssets: ['./assets/index.js'],
+        shellHashes,
+      },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    const res = await harness.dispatchFetch({ url: `${harness.baseHref}assets/late-check.js` })
+    expect(res?.status).toBe(200)
+    expect(await res?.text()).toBe(fresh)
+    expect(calls).toEqual(['default', 'reload'])
+    expect(
+      await harness.cacheStore
+        .get('learnloop-pwa-20261129000000-abc123456789')
+        ?.get(`${harness.baseHref}assets/late-check.js`)
+        ?.clone()
+        .text(),
+    ).toBe(fresh)
+  })
+
   it('falls back to the network online for media paths removed from the current release and returns 503 offline', async () => {
     let offline = false
     const visibleImage = './data/images/other_safety/q1.webp'

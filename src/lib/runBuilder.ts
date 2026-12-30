@@ -5,7 +5,7 @@ import {
   formatSkippedQuestionsNotice,
   normalizeSubtitleQuestionCount,
 } from './runEligibility'
-import type { ActiveRun, QuestionNoteRecord, SettledItem, SettledRun, SubjectPack } from '../types'
+import type { ActiveRun, QuestionNoteRecord, RubricHitState, SettledItem, SettledRun, SubjectPack } from '../types'
 
 export { type StartRunOptions, filterEligibleQuestionIds, formatSkippedQuestionsNotice, normalizeSubtitleQuestionCount }
 
@@ -82,10 +82,25 @@ export function buildSettledRunFromActive(
       const qMax = getQuestionMaxScore(q)
       const isGradedInStudy =
         active.mode === 'study' && (draft?.gradingStatus === 'self' || draft?.gradingStatus === 'ai_assisted')
+      const rawRubricScores = isGradedInStudy ? draft?.rubricScores : undefined
+      const rubricScores = (() => {
+        if (!rawRubricScores || Object.keys(rawRubricScores).length === 0) return rawRubricScores
+        if (!q.rubric || q.rubric.length === 0) return rawRubricScores
+        const completed: Record<string, RubricHitState> = {}
+        for (const item of q.rubric) {
+          completed[item.id] = Object.prototype.hasOwnProperty.call(rawRubricScores, item.id)
+            ? rawRubricScores[item.id]
+            : 0
+        }
+        for (const [key, value] of Object.entries(rawRubricScores)) {
+          if (!Object.prototype.hasOwnProperty.call(completed, key)) completed[key] = value
+        }
+        return completed
+      })()
       const subRes = scoreSubjectiveQuestion({
         rubric: q.rubric,
         maxScore: qMax,
-        rubricScores: isGradedInStudy ? draft?.rubricScores : undefined,
+        rubricScores,
         manualScoreOverride: isGradedInStudy ? draft?.manualScoreOverride : undefined,
         gradingStatus: isGradedInStudy ? draft.gradingStatus : 'pending',
       })
@@ -97,8 +112,8 @@ export function buildSettledRunFromActive(
         correctOptionIds: [],
         textAnswer: draft?.textAnswer ?? '',
         gradingStatus: subRes.gradingStatus,
-        ...(isGradedInStudy && draft?.rubricScores && Object.keys(draft.rubricScores).length > 0
-          ? { rubricScores: { ...draft.rubricScores } }
+        ...(isGradedInStudy && rubricScores && Object.keys(rubricScores).length > 0
+          ? { rubricScores: { ...rubricScores } }
           : {}),
         ...(isGradedInStudy &&
         typeof draft?.manualScoreOverride === 'number' &&

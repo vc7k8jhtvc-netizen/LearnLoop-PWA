@@ -236,6 +236,48 @@ describe('validateSettledRun hardening', () => {
     expect(validateSettledRun('run-1', settledRaw([legacyItem]))).not.toBeNull()
   })
 
+  it('accepts legacy partial all-1 rubric snapshots while keeping invalid zero-hit boundaries', () => {
+    // Legacy AI receipts only stored hit items; missing rubric items were scored as 0.
+    const legacyPartial = subjectiveItemRaw({
+      gradingStatus: 'ai_assisted',
+      rubricScores: { r1: 1 },
+      outcome: 'omission',
+      earnedScore: 3,
+      maxScore: 6,
+    })
+    const run = validateSettledRun('run-1', settledRaw([legacyPartial], { maxScore: 6, totalScore: 3 }))
+    expect(run?.items[0]).toMatchObject({
+      rubricScores: { r1: 1 },
+      earnedScore: 3,
+      maxScore: 6,
+    })
+
+    const allFullButPartial = subjectiveItemRaw({
+      gradingStatus: 'ai_assisted',
+      rubricScores: { r1: 1, r2: 1 },
+      outcome: 'omission',
+      earnedScore: 2,
+    })
+    expect(validateSettledRun('run-1', settledRaw([allFullButPartial]))).not.toBeNull()
+
+    const zeroEarned = subjectiveItemRaw({
+      gradingStatus: 'ai_assisted',
+      rubricScores: { r1: 1 },
+      outcome: 'wrong',
+      earnedScore: 0,
+    })
+    expect(validateSettledRun('run-1', settledRaw([zeroEarned]))).toBeNull()
+
+    const overMax = subjectiveItemRaw({
+      gradingStatus: 'ai_assisted',
+      rubricScores: { r1: 1 },
+      outcome: 'correct',
+      earnedScore: 4,
+      maxScore: 6,
+    })
+    expect(validateSettledRun('run-1', settledRaw([overMax], { maxScore: 6, totalScore: 4 }))).toBeNull()
+  })
+
   it('drops malformed optional annotations without discarding the item', () => {
     const item = objectiveItemRaw({
       outcome: 'wrong',
@@ -277,18 +319,6 @@ describe('validateSettledRun hardening', () => {
     ],
     ['pendingCount mismatch', () => settledRaw([subjectiveItemRaw()], { pendingCount: 0 })],
     ['out-of-range settledAt', () => settledRaw([objectiveItemRaw()], { settledAt: 8_640_000_000_000_000 })],
-    [
-      'all rubric hits but score not full',
-      () =>
-        settledRaw([
-          subjectiveItemRaw({
-            gradingStatus: 'ai_assisted',
-            rubricScores: { r1: 1, r2: 1 },
-            outcome: 'omission',
-            earnedScore: 2,
-          }),
-        ]),
-    ],
     [
       'zero rubric hits but positive score',
       () =>

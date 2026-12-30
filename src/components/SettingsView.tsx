@@ -152,7 +152,7 @@ export function SettingsView({
     <main className="pageWrap settingsPage">
       {returnToPracticeLabel && onReturnToPractice && (
         <div className="settingsReturnBanner" role="region" aria-label="返回来源练习">
-          <button type="button" className="btn sm soft" onClick={onReturnToPractice}>
+          <button type="button" className="btn sm soft" data-nav-guard="" onClick={onReturnToPractice}>
             <ChevronLeftIcon size={15} />
             <span>{returnToPracticeLabel}</span>
           </button>

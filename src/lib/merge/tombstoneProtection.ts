@@ -33,7 +33,13 @@ export function preserveNewerLocalRunsAgainstTombstones(
   for (const [id, draft] of Object.entries(local.activeRuns)) {
     const deletedAt = getOwn(remoteDeleted, id) ?? 0
     const abandonedAt = getAbandonedActiveAt(remote.appliedCloudClears, id)
-    const cutoff = Math.max(typeof deletedAt === 'number' && Number.isFinite(deletedAt) ? deletedAt : 0, abandonedAt)
+    // Legacy timestamp-less abandonment markers (value 1) only suppress the draft
+    // itself; they must not mint a fresh-ID copy from any newer timestamp.
+    const timedAbandonedAt = abandonedAt > 1 ? abandonedAt : 0
+    const cutoff = Math.max(
+      typeof deletedAt === 'number' && Number.isFinite(deletedAt) ? deletedAt : 0,
+      timedAbandonedAt,
+    )
     if (cutoff <= 0) continue
     const draftVersion = Math.max(draft.updatedAt ?? 0, draft.backupRestoreAt ?? 0)
     if (draftVersion <= cutoff) continue

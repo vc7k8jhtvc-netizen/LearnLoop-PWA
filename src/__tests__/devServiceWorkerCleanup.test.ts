@@ -1,5 +1,11 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanupDevServiceWorker, type DevSessionStorageLike } from '../lib/devServiceWorkerCleanup'
+import {
+  cleanupDevServiceWorker,
+  readSessionStorageSafely,
+  type DevSessionStorageLike,
+} from '../lib/devServiceWorkerCleanup'
 
 function createSessionStorage(initial: Record<string, string> = {}): DevSessionStorageLike {
   const values = new Map(Object.entries(initial))
@@ -13,6 +19,37 @@ function createSessionStorage(initial: Record<string, string> = {}): DevSessionS
 describe('cleanupDevServiceWorker', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('reads sessionStorage safely when storage access throws SecurityError (P3-3)', () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+    try {
+      Object.defineProperty(globalThis, 'sessionStorage', {
+        configurable: true,
+        get() {
+          throw new Error('SecurityError: The operation is insecure.')
+        },
+      })
+      expect(readSessionStorageSafely()).toBeNull()
+      const storage = createSessionStorage()
+      Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: storage })
+      expect(readSessionStorageSafely()).toBe(storage)
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'sessionStorage', originalDescriptor)
+      } else {
+        delete (globalThis as { sessionStorage?: unknown }).sessionStorage
+      }
+    }
+  })
+
+  it('only evaluates development cleanup storage in the DEV branch of main.tsx (P3-3)', () => {
+    const main = fs.readFileSync(path.resolve(__dirname, '../../src/main.tsx'), 'utf-8')
+    expect(main).toContain('if (import.meta.env.DEV) {')
+    const devBranch = main.slice(main.indexOf('if (import.meta.env.DEV) {'))
+    expect(devBranch).toContain('await cleanupDevServiceWorker({')
+    expect(devBranch).toContain('sessionStorage: readSessionStorageSafely()')
+    expect(main).not.toMatch(/sessionStorage:\s*typeof sessionStorage/)
   })
 
   it('does nothing outside development', async () => {

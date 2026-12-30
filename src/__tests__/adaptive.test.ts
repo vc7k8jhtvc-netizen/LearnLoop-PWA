@@ -315,6 +315,91 @@ describe('knowledge-point adaptive scheduling', () => {
     expect(nextDay.weakQuestionCount).toBe(1)
   })
 
+  it('does not replace cooling wrong questions with unseen or already-correct questions in the same weak KP (P2-6)', () => {
+    const q1 = question(1, [11])
+    const q2 = question(2, [11])
+    const q3 = question(3, [11])
+    const p = pack([q1, q2, q3], [kp(11, 'topic')])
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        r1: run('r1', BASE, [item(1, false), item(2, true)]),
+      },
+    }
+
+    // 当前错题全部处于冷却期：同考点未做过的新题与已答对题都不能占用名额。
+    const cooling = selectAdaptiveReviewQuestions(p, progress, p.questions, {
+      limit: 15,
+      nowMs: BASE + 60_000,
+    })
+    expect(cooling.questions).toHaveLength(0)
+    expect(cooling.weakKpCount).toBe(1)
+    expect(cooling.shortfall).toBe(0)
+    expect(cooling.cooldownRemainingMs).toBe(DAY - 60_000)
+    expect(adaptiveReviewEmptyHint(cooling)).toContain('冷却结束后可再次巩固')
+
+    const afterCooldown = selectAdaptiveReviewQuestions(p, progress, p.questions, {
+      limit: 15,
+      nowMs: BASE + DAY,
+    })
+    expect(afterCooldown.questions.map((q) => q.id)).toEqual([1])
+    expect(afterCooldown.weakQuestionCount).toBe(1)
+  })
+
+  it('keeps multi-question weak KPs empty during cooldown instead of dispatching ten fresh questions (P2-6)', () => {
+    const questions = [1, 2, 3, 4, 5].map((id) => question(id, [11]))
+    const p = pack(questions, [kp(11, 'topic')])
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        r1: run('r1', BASE, [item(1, false), item(2, false), item(3, false)]),
+      },
+    }
+
+    const cooling = selectAdaptiveReviewQuestions(p, progress, p.questions, {
+      limit: 15,
+      nowMs: BASE + 60_000,
+    })
+    expect(cooling.questions).toHaveLength(0)
+    expect(cooling.weakKpCount).toBe(1)
+    expect(cooling.shortfall).toBe(0)
+    expect(cooling.cooldownRemainingMs).toBe(DAY - 60_000)
+    expect(adaptiveReviewEmptyHint(cooling)).toContain('冷却结束后可再次巩固')
+
+    // 冷却结束后只派发 3 道错题，未做过的 q4/q5 不会被补入。
+    const ready = selectAdaptiveReviewQuestions(p, progress, p.questions, {
+      limit: 15,
+      nowMs: BASE + DAY,
+    })
+    expect(ready.questions.map((q) => q.id)).toEqual([1, 2, 3])
+    expect(ready.weakQuestionCount).toBe(3)
+  })
+
+  it('unlocks weak wrong questions gradually as each cooldown expires (P2-6)', () => {
+    const questions = [1, 2, 3].map((id) => question(id, [11]))
+    const p = pack(questions, [kp(11, 'topic')])
+    const laterWrongAt = BASE + 12 * 60 * 60 * 1000
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        r1: run('r1', BASE, [item(1, false)]),
+        r2: run('r2', laterWrongAt, [item(2, false)]),
+      },
+    }
+
+    const partial = selectAdaptiveReviewQuestions(p, progress, p.questions, {
+      limit: 15,
+      nowMs: BASE + DAY + 1,
+    })
+    expect(partial.questions.map((q) => q.id)).toEqual([1])
+
+    const allReady = selectAdaptiveReviewQuestions(p, progress, p.questions, {
+      limit: 15,
+      nowMs: laterWrongAt + DAY,
+    })
+    expect(allReady.questions.map((q) => q.id)).toEqual([1, 2])
+  })
+
   it('ignores skipped items for lastSeenAtByQuestion, keys by canonicalId, and falls back to qByCanonical (P1-08)', () => {
     // Question id changed from 100 -> 200 after bank merge, keeping canonicalId = 55
     const mergedQ = question(200, [11], 55)

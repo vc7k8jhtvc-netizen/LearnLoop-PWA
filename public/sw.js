@@ -124,37 +124,68 @@ async function hasExistingAppCaches() {
   }
 }
 
-async function precacheUpgradedDataPacks(existingKeys) {
-  if (shouldAutoPrecacheBulkAssets()) {
-    return precacheDataPacks()
-  }
-  // Upgrades on cellular/Save-Data must not bypass the automatic bulk gate.
-  // Cache only the manifest and migrate unchanged hashed packs from disk-free
-  // previous cache entries instead of re-downloading anything.
-  await precacheDataManifest()
-  const previousShells = getPreviousShellCaches(existingKeys)
-  const previousDataNames = previousShells.map(dataCacheForShell).filter((name) => existingKeys.includes(name))
-  if (previousDataNames.length === 0) return
-  const dataCache = await caches.open(DATA_CACHE_NAME)
-  const validAssets = new Set(VISIBLE_DATA_ASSETS.filter((asset) => Boolean(DATA_HASHES[asset])))
-  if (validAssets.size === 0) return
+async function collectPreviouslyCachedDataAssets(previousDataNames) {
+  const assets = new Set()
   for (const prevName of previousDataNames) {
     try {
       const prevCache = await caches.open(prevName)
       for (const req of await prevCache.keys()) {
         const asset = resolveRelativeAsset(new URL(req.url).pathname)
-        if (!asset || !validAssets.has(asset)) continue
+        if (!asset || !DATA_HASHES[asset]) continue
+        assets.add(asset)
+      }
+    } catch {
+      // 旧数据缓存不可读时忽略，后续按需下载仍会保证完整性
+    }
+  }
+  return assets
+}
+
+async function migrateMatchingDataAssets(previousDataNames, targets) {
+  if (targets.size === 0 || previousDataNames.length === 0) return
+  const dataCache = await caches.open(DATA_CACHE_NAME)
+  for (const prevName of previousDataNames) {
+    let prevCache
+    let requests
+    try {
+      prevCache = await caches.open(prevName)
+      requests = await prevCache.keys()
+    } catch {
+      continue
+    }
+    for (const req of requests) {
+      const asset = resolveRelativeAsset(new URL(req.url).pathname)
+      if (!asset || !targets.has(asset) || !DATA_HASHES[asset]) continue
+      try {
         const existing = await dataCache.match(asset, { ignoreVary: true })
         if (existing && (await matchesDataHash(asset, existing))) continue
         const candidate = await prevCache.match(req, { ignoreVary: true })
         if (candidate && (await matchesDataHash(asset, candidate))) {
           await dataCache.put(asset, candidate.clone())
         }
+      } catch {
+        // 单条迁移失败不影响后续补下载
       }
-    } catch {
-      // Best-effort migration per previous data bucket
     }
   }
+}
+
+async function precacheUpgradedDataPacks(existingKeys) {
+  const allowBulk = shouldAutoPrecacheBulkAssets()
+  const previousShells = getPreviousShellCaches(existingKeys)
+  const previousDataNames = previousShells.map(dataCacheForShell).filter((name) => existingKeys.includes(name))
+  // 移动端/省流量升级不新增预缓存，但必须刷新用户旧版已缓存的题库，避免升级后离线打不开。
+  const requiredAssets = new Set(
+    allowBulk ? VISIBLE_DATA_ASSETS.filter((asset) => Boolean(DATA_HASHES[asset]) || !HAS_DATA_HASHES) : [],
+  )
+  for (const asset of await collectPreviouslyCachedDataAssets(previousDataNames)) {
+    requiredAssets.add(asset)
+  }
+  // manifest 刷新失败会中止安装，让旧版本继续激活以保留可用的离线题库。
+  await precacheDataManifestStrict()
+  if (requiredAssets.size === 0) return
+  await migrateMatchingDataAssets(previousDataNames, requiredAssets)
+  await precacheDataAssets(['./data/manifest.json', ...requiredAssets])
 }
 
 async function migrateMatchingMediaAssets(oldMediaKeys) {
@@ -347,6 +378,13 @@ self.addEventListener('fetch', (event) => {
       )
       return
     }
+    const reloadBypass = forceReload || request.cache === 'reload' || request.cache === 'no-store'
+    const fetchMediaCandidate = async (candidateRequest) => {
+      const res = await fetchWithTimeout(candidateRequest, MEDIA_PRECACHE_TIMEOUT_MS)
+      const cacheable = isCacheableResponse(res, request.url)
+      const integrityValid = cacheable && (await matchesMediaHash(asset, res))
+      return { res, integrityValid }
+    }
     event.respondWith(
       caches.open(MEDIA_CACHE_NAME).then(async (cache) => {
         let cached = await cache.match(request, { ignoreVary: true })
@@ -355,18 +393,21 @@ self.addEventListener('fetch', (event) => {
           await cache.delete(request, { ignoreVary: true })
           cached = undefined
         }
-        return fetchWithTimeout(request, MEDIA_PRECACHE_TIMEOUT_MS)
-          .then(async (res) => {
-            const cacheable = isCacheableResponse(res, request.url)
-            const integrityValid = cacheable && (await matchesMediaHash(asset, res))
-            if (res.status === 200 && !integrityValid) return offlineResponse()
-            if (integrityValid) {
-              const clone = res.clone()
-              event.waitUntil(saveMediaResponse(cache, request, clone))
-            }
-            return res
-          })
-          .catch(() => (forceReload ? offlineResponse() : cached || offlineResponse()))
+        try {
+          let { res, integrityValid } = await fetchMediaCandidate(request)
+          if (res.status === 200 && !integrityValid && !reloadBypass) {
+            // 默认 HTTP 缓存可能返回旧题图，哈希或 MIME 不符时绕过 HTTP 缓存重取一次。
+            ;({ res, integrityValid } = await fetchMediaCandidate(buildReloadRequest(request)))
+          }
+          if (res.status === 200 && !integrityValid) return offlineResponse()
+          if (integrityValid) {
+            const clone = res.clone()
+            event.waitUntil(saveMediaResponse(cache, request, clone))
+          }
+          return res
+        } catch {
+          return forceReload ? offlineResponse() : cached || offlineResponse()
+        }
       }),
     )
     return
@@ -436,25 +477,32 @@ self.addEventListener('fetch', (event) => {
         if (cached) return cached
         const previous = await matchPreviousBuildAsset(url, request, event.clientId)
         if (previous) return previous
-        return fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
-          .then(async (res) => {
-            const asset = resolveRelativeAsset(url.pathname)
-            if (!asset) return res
-            const isKnownShellAsset = Boolean(SHELL_HASHES[asset])
-            if (
-              res.ok &&
-              isKnownShellAsset &&
-              (!isCacheableResponse(res, request.url) || !(await matchesShellHash(asset, res)))
-            ) {
-              return offlineResponse()
-            }
-            if ((!HAS_SHELL_HASHES || isKnownShellAsset) && isCacheableResponse(res, request.url)) {
-              const clone = res.clone()
-              event.waitUntil(cache.put(request, clone).catch(() => {}))
-            }
-            return res
-          })
-          .catch(() => offlineResponse())
+        const asset = resolveRelativeAsset(url.pathname)
+        const isKnownShellAsset = Boolean(asset && SHELL_HASHES[asset])
+        const reloadBypass = request.cache === 'reload' || request.cache === 'no-store'
+        const fetchShellCandidate = async (candidateRequest) => {
+          const res = await fetchWithTimeout(candidateRequest, PRECACHE_TIMEOUT_MS)
+          const cacheable = isCacheableResponse(res, request.url)
+          const valid = !res.ok || !isKnownShellAsset || (cacheable && (await matchesShellHash(asset, res)))
+          return { res, cacheable, valid }
+        }
+        try {
+          let candidate = await fetchShellCandidate(request)
+          if (candidate.res.ok && !candidate.valid && !reloadBypass) {
+            // 默认 HTTP 缓存可能返回旧壳资源，校验失败时绕过 HTTP 缓存重取一次。
+            candidate = await fetchShellCandidate(buildReloadRequest(request))
+          }
+          const { res, cacheable, valid } = candidate
+          if (!asset) return res
+          if (res.ok && isKnownShellAsset && !valid) return offlineResponse()
+          if ((!HAS_SHELL_HASHES || isKnownShellAsset) && cacheable) {
+            const clone = res.clone()
+            event.waitUntil(cache.put(request, clone).catch(() => {}))
+          }
+          return res
+        } catch {
+          return offlineResponse()
+        }
       }),
     ),
   )

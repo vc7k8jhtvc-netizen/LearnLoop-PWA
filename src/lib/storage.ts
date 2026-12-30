@@ -16,7 +16,8 @@ import {
 } from './idbClient'
 import { canonicalProgressFingerprint } from './merge/fingerprint'
 import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
-import { createEmptyProgress } from './progressSanitize'
+import { type SanitizeReport, createEmptyProgress, sanitizeProgressWithReport } from './progressSanitize'
+import { quarantineDroppedProgressRuns } from './progressDropQuarantine'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -134,8 +135,31 @@ export async function loadProgressWithRevision(): Promise<{
   const local = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
   const idb = idbSnapshot && getResetGeneration(idbSnapshot.resetGeneration) === generation ? idbSnapshot : null
   const mirror = local && getResetGeneration(local.resetGeneration) === generation ? local : null
-  const idbProgress = idb && sanitizeProgressSnapshot(idb.data)
-  const mirrorProgress = mirror && sanitizeProgressSnapshot(mirror.data)
+  const sanitizeWithReport = (raw: unknown): SanitizeReport | null => {
+    try {
+      return sanitizeProgressWithReport(raw)
+    } catch {
+      return null
+    }
+  }
+  const idbReport = idb ? sanitizeWithReport(idb.data) : null
+  const mirrorReport = mirror ? sanitizeWithReport(mirror.data) : null
+  const droppedSources: Array<{ source: string; report: SanitizeReport }> = []
+  if (idbReport && idbReport.droppedActiveRuns + idbReport.droppedSettledRuns > 0) {
+    droppedSources.push({ source: 'IndexedDB', report: idbReport })
+  }
+  if (mirrorReport && mirrorReport.droppedActiveRuns + mirrorReport.droppedSettledRuns > 0) {
+    droppedSources.push({ source: '本地镜像', report: mirrorReport })
+  }
+  if (droppedSources.length > 0) {
+    try {
+      await quarantineDroppedProgressRuns(droppedSources)
+    } catch {
+      // Quarantine is a best-effort recovery aid; never block loading valid progress.
+    }
+  }
+  const idbProgress = idbReport?.progress ?? null
+  const mirrorProgress = mirrorReport?.progress ?? null
   observeRevision(PROGRESS_KEY, Math.max(idb?.revision ?? 0, mirror?.revision ?? 0))
   const progress =
     idbProgress && mirrorProgress

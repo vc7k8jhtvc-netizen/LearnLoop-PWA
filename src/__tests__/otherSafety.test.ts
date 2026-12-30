@@ -121,7 +121,7 @@ describe('other safety real question pack', () => {
     expect(tables).toHaveLength(21)
     expect(examples).toHaveLength(91)
     expect(examples.every((block) => block.text.includes('【答案】'))).toBe(true)
-    expect(examples.filter((block) => block.linkedQuestionId !== undefined)).toHaveLength(9)
+    expect(examples.filter((block) => block.linkedQuestionId !== undefined)).toHaveLength(7)
     expect(lectureRaw).not.toMatch(/中中级级|注注册册|安安全全|颜颜色色|有有限限空空间间/)
     expect(lectureRaw).not.toContain('GB/T 33000）')
     expect(lectureRaw).not.toContain('规范GB/T 33000《')
@@ -144,12 +144,12 @@ describe('other safety real question pack', () => {
     ])
 
     const linkedBlocks = blocks.filter((block) => block.linkedQuestionId !== undefined)
-    expect(linkedBlocks).toHaveLength(53)
-    expect(new Set(linkedBlocks.map((block) => block.linkedQuestionId)).size).toBe(53)
+    expect(linkedBlocks).toHaveLength(51)
+    expect(new Set(linkedBlocks.map((block) => block.linkedQuestionId)).size).toBe(51)
     expect(pack.questions.every((question) => question.lectureRef)).toBe(true)
     expect(pack.questions.every((question) => question.lectureRef?.sectionTitle)).toBe(true)
-    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'verbatim')).toHaveLength(53)
-    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'topic')).toHaveLength(251)
+    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'verbatim')).toHaveLength(51)
+    expect(pack.questions.filter((question) => question.lectureRef?.matchType === 'topic')).toHaveLength(253)
     const lectureKpById = new Map(
       pack.knowledgePoints.filter((kp) => kp.group === '2026教材精讲班').map((kp) => [kp.id, kp]),
     )
@@ -467,6 +467,7 @@ describe('other safety real question pack', () => {
       911077: 'GB 51155-2016',
       911078: 'GB 17120-2025',
       911079: 'GB 12557-2024',
+      911084: 'GB/T 13955-2017',
       911090: '水基型灭火剂',
       911097: 'GB 3608-2025',
       911098: 'TSG 31-2025',
@@ -483,11 +484,13 @@ describe('other safety real question pack', () => {
       911142: 'GB 14444-2025',
       911143: '应急管理部令第10号',
       911144: '特种设备安全管理和作业人员证',
+      911146: 'TSG 51-2023',
       911147: '市场监管总局令第50号',
       911149: 'TSG 31-2025',
       911150: 'GB 15603-2022',
       911153: 'GB 2894-2025',
       911154: 'GB 17120-2025',
+      911159: 'GB 50257',
       911162: 'GB/T 21431-2023',
       911166: 'TSG 81-2022',
       911175: 'GB 17120-2025',
@@ -511,6 +514,7 @@ describe('other safety real question pack', () => {
       911231: 'GB 15760-2025',
       911232: 'GB 17120-2025',
       911237: 'GB 15322.3-2019',
+      911242: 'TSG 51-2023',
       911243: 'GB 55034-2022',
       911245: 'GB 15605-2024',
       911247: 'GB 50161-2022',
@@ -528,6 +532,7 @@ describe('other safety real question pack', () => {
       911279: 'GB 12158-2024',
       911280: 'GB/T 6067.1-2010',
       911281: 'TSG 81-2022',
+      911286: '中性线上不应装有熔断器',
       911291: 'GB 6721-2025',
       911292: '应急管理部门',
       911296: 'GB 6441-2025',
@@ -556,6 +561,278 @@ describe('other safety real question pack', () => {
 
     for (const id of [911009, 911019, 911022, 911027, 911032, 911034, 911038, 911168, 911169, 911207]) {
       expect(byId.get(id)?.notice, `current-baseline question ${id} should not be flagged`).toBeUndefined()
+    }
+  })
+
+  it('rebuilds subjective rubrics with full coverage and locks the 14 audited questions', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const subject = manifest.subjects.find((item) => item.code === 'other_safety')!
+    const pack = validateSubjectPack(JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, subject.file), 'utf-8')), subject)
+    const byId = new Map(pack.questions.map((question) => [question.id, question]))
+    const subjective = pack.questions.filter((question) => question.type === 'short_answer')
+    expect(subjective).toHaveLength(104)
+
+    const normalize = (value: string) => value.replace(/[^0-9A-Za-z\u4e00-\u9fff]/g, '')
+    const isSubsequence = (candidate: string, source: string) => {
+      let cursor = 0
+      for (const char of source) {
+        if (char === candidate[cursor]) cursor += 1
+        if (cursor === candidate.length) return true
+      }
+      return candidate.length === 0
+    }
+
+    for (const question of subjective) {
+      const rubric = question.rubric
+      expect(rubric && rubric.length > 0, `${question.id} rubric should not be empty`).toBe(true)
+      expect(
+        rubric!.map((item) => item.id),
+        `${question.id} rubric ids should be consecutive`,
+      ).toEqual(rubric!.map((_, index) => `r${index + 1}`))
+      const sum = rubric!.reduce((total, item) => total + item.score, 0)
+      expect(sum, `${question.id} rubric sum should equal maxScore`).toBe(question.maxScore)
+      for (const item of rubric!) {
+        expect(item.text.trim().length, `${question.id} ${item.id} text should not be empty`).toBeGreaterThanOrEqual(2)
+        expect(item.score, `${question.id} ${item.id} score`).toBeGreaterThan(0)
+        expect(Number.isInteger(item.score * 2), `${question.id} ${item.id} half-point step`).toBe(true)
+        expect(item.text, `${question.id} ${item.id} should not be truncated`).not.toMatch(/…|\.\.\./)
+        expect(item.text, `${question.id} ${item.id} should not score meta commentary`).not.toContain('硬超纲')
+        expect(item.text, `${question.id} ${item.id} should not score meta commentary`).not.toContain('了解即可')
+        expect(
+          isSubsequence(normalize(item.text), normalize(question.referenceAnswer ?? '')),
+          `${question.id} ${item.id} should trace back to the reference answer`,
+        ).toBe(true)
+      }
+    }
+
+    const expectedRubrics: Record<number, { count: number; fragments: string[] }> = {
+      911292: {
+        count: 4,
+        fragments: ['构成重大危险源', '向上风向转移', '交通管制', '喷雾水进行稀释', '应急管理部门报告'],
+      },
+      911147: {
+        count: 4,
+        fragments: ['市场监督管理部门', '事故发生单位概况', '直接经济损失', '事故调查组', '技术鉴定报告'],
+      },
+      911067: { count: 4, fragments: ['直接原因', '防爆工器具', '通风设施', '可燃气体探测器'] },
+      911187: { count: 4, fragments: ['架空敷设', '直埋（穿管）敷设', '电缆沟敷设', '0.7m', '监护人在场'] },
+      911226: { count: 4, fragments: ['安全隐患', '安全出口', '甲级防火门', '不燃材料', '1.0m'] },
+      911106: { count: 4, fragments: ['11.2t', '16.8t', '临界量为10t', '告知牌', '标志标识'] },
+      911218: { count: 4, fragments: ['危险有害因素辨识', '未停止运行', '监护失误', '未及时清点作业工器具'] },
+      911223: {
+        count: 6,
+        fragments: ['检查项目', '检查内容', '检查标准', '检查结果及评价', '检查发现的问题', '有关注意事项'],
+      },
+      911224: { count: 4, fragments: ['地下管线资料', '不得明示或者暗示', '合格承包商', '统一协调、管理'] },
+      911112: { count: 4, fragments: ['夜间作业安全交底', '审核J公司资质', '作业风险分析', '疏散出口'] },
+      911216: { count: 4, fragments: ['瞬时张力检测器', '防止翻转', '纵向撕裂', '漏斗堵塞报警', '消防设施'] },
+      911180: {
+        count: 4,
+        fragments: ['技术缺陷方面', '个人防护用品缺失', '有限空间作业审批手续', '事故应急演练不到位'],
+      },
+      911073: {
+        count: 5,
+        fragments: ['毒性物质', '负压操作', '爆炸极限范围或附近操作', '压力释放', '易燃及化学活泼物质的量和泄漏风险'],
+      },
+      911221: { count: 2, fragments: ['10/5000+10/5000+5/1000+100/5000+5/200+1/50+3/500=0.08<1', '不构成重大危险源'] },
+    }
+    for (const [rawId, expected] of Object.entries(expectedRubrics)) {
+      const question = byId.get(Number(rawId))!
+      expect(question.rubric, `${rawId} rebuilt rubric count`).toHaveLength(expected.count)
+      const joined = question.rubric!.map((item) => item.text).join('\n')
+      for (const fragment of expected.fragments) {
+        expect(joined, `${rawId} rubric should cover ${fragment}`).toContain(fragment)
+      }
+    }
+    const q221 = byId.get(911221)!
+    expect(q221.rubric!.some((item) => /[+]\s*$/.test(item.text))).toBe(false)
+    expect(
+      q221.rubric!.filter((item) => item.text.includes('10/5000+10/5000+5/1000+100/5000+5/200+1/50+3/500=0.08<1')),
+    ).toHaveLength(1)
+
+    expect(
+      byId
+        .get(911034)
+        ?.rubric?.map((item) => item.text)
+        .join(''),
+    ).toContain('伙食费2万元')
+    expect(
+      byId
+        .get(911034)
+        ?.rubric?.map((item) => item.text)
+        .join(''),
+    ).toContain('378万元')
+    expect(
+      byId
+        .get(911108)
+        ?.rubric?.map((item) => item.text)
+        .join(''),
+    ).toContain('防爆疏散指示灯')
+    expect(
+      byId
+        .get(911217)
+        ?.rubric?.map((item) => item.text)
+        .join(''),
+    ).toContain('抢险人员正确佩戴与事故相应的劳动防护用品')
+    expect(
+      byId
+        .get(911064)
+        ?.rubric?.map((item) => item.text)
+        .join(''),
+    ).toContain('面漆间清理地面漆渣，作业期间关闭了通风除尘系统构成重大事故隐患')
+  })
+
+  it('keeps repaired answers, rubrics, notices, formulas, and scenario clarifications consistent', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const subject = manifest.subjects.find((item) => item.code === 'other_safety')!
+    const pack = validateSubjectPack(JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, subject.file), 'utf-8')), subject)
+    const byId = new Map(pack.questions.map((question) => [question.id, question]))
+
+    for (const question of pack.questions) {
+      const texts = [
+        question.stem,
+        question.referenceAnswer ?? '',
+        question.explanation,
+        ...question.options.map((option) => option.text),
+        ...(question.rubric ?? []).map((item) => item.text),
+        question.notice?.label ?? '',
+        question.notice?.detail ?? '',
+      ]
+      for (const text of texts) {
+        expect(text, `${question.id} should not expose internal field name notice`).not.toMatch(/notice/i)
+      }
+    }
+
+    const q154 = byId.get(911154)!
+    expect(q154.options.find((option) => option.id === 'C')?.text).toBe(
+      '通常采用离合器—制动器组合结构，以提高两者间对结合的可能性',
+    )
+    expect(q154.correctOptionIds).toEqual(['D'])
+    expect(q154.explanation).toContain('以减少二者同时结合的可能性')
+
+    const q141 = byId.get(911141)!
+    for (const fragment of [
+      '（1）上下件室：非爆炸危险区域',
+      '（2）前处理室：非爆炸危险区域',
+      '（3）流平室：爆炸危险区域21区',
+      '（4）底漆面漆室：爆炸危险区域1区',
+      '（5）烘干室：爆炸危险区域1区',
+      '（6）调漆室：爆炸危险区域1区',
+    ]) {
+      expect(q141.referenceAnswer).toContain(fragment)
+    }
+    expect(q141.referenceAnswer).not.toContain('应结合现行标准划分')
+    expect(q141.rubric).toHaveLength(3)
+
+    const q254 = byId.get(911254)!
+    expect(q254.referenceAnswer).toContain('未采取通风除尘措施时划为21区')
+    expect(q254.referenceAnswer).toContain('采取通风除尘措施防止爆炸性粉尘环境形成时可降为22区')
+    expect(q254.referenceAnswer).toContain('不可靠密封形式（如人工捆扎）划为22区')
+    expect(q254.referenceAnswer).toContain('软连接不能完全阻隔粉尘释放时划为22区')
+    expect(q254.rubric).toHaveLength(4)
+
+    const q245 = byId.get(911245)!
+    expect(q245.explanation).toContain('泄爆口应尽可能大小均匀且对称分布，以便消除反冲力的影响')
+    expect(q245.explanation).not.toContain('不能简单以对称设置消除反冲力叠加')
+    expect(q245.notice?.detail).toContain('GB 15605-2024')
+    expect(q245.notice?.detail).toContain('对称等面积布置不能保证泄压口同时开启和反冲力抵消')
+
+    const q262 = byId.get(911262)!
+    expect(q262.referenceAnswer).toContain('必须戴口罩')
+    expect(q262.referenceAnswer).not.toContain('必须戴防尘口罩')
+    expect(q262.explanation).not.toContain('必须戴防尘口罩')
+    expect(q262.rubric?.map((item) => item.text).join('')).not.toContain('必须戴防尘口罩')
+    expect(q262.notice?.detail).toContain('GB 2894-2025')
+
+    const q220 = byId.get(911220)!
+    for (const fragment of [
+      '属于其他建设项目',
+      '综合分析，形成书面报告备查',
+      '自行组织审查',
+      '组织对安全设施进行竣工验收',
+      '第九条',
+      '第十六条',
+      '第二十三条',
+    ]) {
+      expect(q220.referenceAnswer).toContain(fragment)
+    }
+    const rubric220 = q220.rubric!.map((item) => item.text).join('')
+    expect(rubric220).not.toContain('安全预评价')
+    expect(rubric220).not.toContain('审查申请')
+    expect(rubric220).not.toContain('试运行')
+    expect(q220.notice?.detail).toContain('第77号')
+    expect(q220.notice?.detail).toContain('普通建设项目程序')
+
+    for (const id of [911159, 911286]) {
+      const question = byId.get(id)!
+      const combined = `${question.explanation}\n${question.notice?.label ?? ''}\n${question.notice?.detail ?? ''}`
+      expect(combined, `${id} should explain both scenarios`).toContain('双极开关')
+      expect(combined, `${id} should explain both scenarios`).toContain('中性线上不应装有熔断器')
+      expect(combined, `${id} should cite GB 50257`).toContain('GB 50257')
+      expect(question.notice?.level).toBe('verification_pending')
+    }
+    expect(byId.get(911159)?.explanation).toContain('相线和中性线上均应装熔断器和双极开关')
+    expect(byId.get(911286)?.explanation).toContain('单相设备的相线和中性线上应装熔断器和双极开关')
+
+    const q004 = byId.get(911004)!
+    expect(q004.explanation).toContain('不得小于3m')
+    expect(q004.explanation).not.toContain('不得小于1m')
+
+    for (const id of [911242, 911146]) {
+      const question = byId.get(id)!
+      expect(question.notice?.label).toBe('检查口径已更新')
+      expect(question.notice?.detail).toContain('TSG 51-2023')
+      expect(question.notice?.detail).toContain('TSG 08-2026')
+      expect(question.explanation).toContain('TSG Q5001-2009')
+    }
+    const q084 = byId.get(911084)!
+    expect(q084.notice?.label).toBe('旧规范要求已删除')
+    expect(q084.notice?.detail).toContain('GB/T 13955-2017')
+    expect(q084.notice?.detail).toContain('告警式')
+
+    const outdatedNoticeIds = [
+      911035, 911010, 911026, 911037, 911069, 911074, 911140, 911141, 911144, 911147, 911150, 911176, 911180, 911220,
+      911237, 911254, 911257, 911291, 911292, 911296, 911299,
+    ]
+    for (const id of outdatedNoticeIds) {
+      const question = byId.get(id)!
+      expect(question.notice?.level, `${id} should carry a verification notice`).toBe('verification_pending')
+      expect(question.notice?.detail, `${id} should state the answer was revised`).toContain('修订')
+      expect(question.notice?.detail, `${id} should not claim the original wording is retained`).not.toContain(
+        '保留原口径',
+      )
+    }
+    const q248 = byId.get(911248)!
+    expect(q248.notice?.detail).toContain('国务院令第851号')
+    expect(q248.notice?.detail).toContain('2026-10-29')
+    expect(q248.notice?.detail).toContain('中华人民共和国危险化学品安全法')
+
+    expect(byId.get(911006)?.explanation).toContain('V²D≤0.64')
+    expect(byId.get(911006)?.explanation).toContain('V²≤（0.64÷0.32），V²≤2')
+    expect(byId.get(911006)?.explanation).not.toContain('V2D')
+    expect(byId.get(911207)?.explanation).toContain('A=10CV^(2/3)')
+    expect(byId.get(911207)?.explanation).not.toContain('CV2/3')
+    expect(byId.get(911176)?.explanation).toContain('附录第三项')
+    expect(byId.get(911176)?.explanation).not.toContain('第十六条第三款')
+
+    const q185 = byId.get(911185)!
+    expect(q185.stem).toContain('《工贸企业重大事故隐患判定标准》')
+    expect(q185.stem).not.toContain('工贸行业重大生产安全事故隐患判定标准》2023版')
+    expect(q185.referenceAnswer).toContain('《工贸企业重大事故隐患判定标准》')
+    expect(q185.notice?.detail).toContain('《工贸企业重大事故隐患判定标准》')
+    const q273 = byId.get(911273)!
+    expect(q273.explanation).toContain('《工贸企业重大事故隐患判定标准》（应急管理部令第10号）')
+    expect(q273.explanation).not.toContain('工贸行业重大生产安全事故隐患判定标准》（2023版）')
+
+    const q244 = byId.get(911244)!
+    expect(q244.explanation).not.toContain('苯类、醇类、醚类')
+    expect(q244.explanation).toContain('醇类（如酒精）能与水互溶')
+    expect(q244.explanation).toContain('可采用“稀释”原理用水灭火')
+
+    const q111 = byId.get(911111)!
+    for (const text of [q111.referenceAnswer, q111.explanation, q111.rubric!.map((item) => item.text).join('')]) {
+      expect(text).toContain('J公司未设置监护人员')
+      expect(text).not.toContain('H公司未设置监护人员')
     }
   })
 })

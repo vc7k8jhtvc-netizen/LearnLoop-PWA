@@ -10,6 +10,7 @@ import type {
   SyncableProgress,
 } from '../types'
 import { isDraftAnswered, isSubjectiveQuestion } from '../lib/scoring'
+import { extractCurrentRunNote, extractHistoricalNote } from '../lib/noteMerge'
 import { getSyncVisualMeta } from '../lib/syncVisual'
 import { useDebouncedNote } from '../hooks/useDebouncedNote'
 import { useDebouncedTextAnswer } from '../hooks/useDebouncedTextAnswer'
@@ -267,6 +268,15 @@ export function PracticeView({
   })
   cancelAutoAdvanceRef.current = cancelAutoAdvance
 
+  const canonicalQuestionNote = currentQuestion
+    ? progress.questionNotes[String(currentQuestion.canonicalId)]?.text
+    : undefined
+  // Active drafts store only the current run's note; legacy snapshots may still
+  // contain the full canonical note, so load just this round's section.
+  const currentRunNoteForEditor = !isSettled
+    ? extractCurrentRunNote(committedNote, canonicalQuestionNote)
+    : committedNote
+
   const {
     noteDraft,
     noteDirty,
@@ -277,7 +287,7 @@ export function PracticeView({
     questionId: currentQuestion?.id,
     canonicalId: currentQuestion?.canonicalId,
     isSettled,
-    committedNote,
+    committedNote: currentRunNoteForEditor,
     onCommitActiveNote: (rId, qId, note) => onUpdateDraft(rId, qId, { note }),
     onCommitSettledReviewNote: onUpdateSettledReviewNote,
   })
@@ -390,10 +400,25 @@ export function PracticeView({
   const prevSavedNote = useMemo(() => {
     // Keep answer-bearing notes out of both note editors until feedback is available.
     if (!currentQuestion || !isRevealed) return ''
-    const saved = progress.questionNotes[String(currentQuestion.canonicalId)]?.text?.trim() ?? ''
-    if (!saved || saved === noteDraft.trim()) return ''
-    return saved
-  }, [currentQuestion, progress.questionNotes, noteDraft, isRevealed])
+    const canonical = progress.questionNotes[String(currentQuestion.canonicalId)]?.text ?? ''
+    if (!canonical.trim()) return ''
+    const currentOriginalNote = isSettled ? (currentSettledItem?.note ?? '') : currentRunNoteForEditor
+    const history = extractHistoricalNote(canonical, {
+      currentRunNote: isSettled ? currentOriginalNote : currentRunNoteForEditor,
+      currentOriginalNote,
+      currentReviewNote: isSettled ? currentRunNoteForEditor : '',
+    })
+    if (!history || history === noteDraft.trim()) return ''
+    return history
+  }, [
+    currentQuestion,
+    progress.questionNotes,
+    noteDraft,
+    isRevealed,
+    isSettled,
+    currentSettledItem?.note,
+    currentRunNoteForEditor,
+  ])
 
   const settledRunId = settledRun?.id
   useEffect(() => {

@@ -106,7 +106,9 @@ export async function syncWithGitHub(
           options.clearRequestedAt,
           scope,
         )
-        merged = mergeProgress(promotedLocal, promotedRemote)
+        // Apply bidirectional tombstone/abandonment protection for tombstones not
+        // created by this clear so newer runs on the other device are not lost.
+        merged = mergeProgressWithTombstoneProtection(promotedLocal, promotedRemote)
       } else {
         merged = clearProgressRecords(mergeProgress(local, remoteState.progress), options.clearOptions, now).progress
       }
@@ -381,6 +383,13 @@ export async function testGitHubConnection(settings: LocalSettings, credentials:
         status: 404,
         retryable: false,
       })
+    }
+    if (branchRes.status === 409) {
+      const branchErrText = await branchRes.text().catch(() => '')
+      throw new GitHubSyncError(
+        `仓库连通正常，但仓库尚为空仓库或分支 "${settings.githubBranch.trim()}" 尚未初始化：请先在 GitHub 初始化仓库（创建首个提交或 README），再创建同步分支 "${settings.githubBranch.trim()}" 后重试${branchErrText ? `（${branchErrText.slice(0, 120)}）` : ''}`,
+        { status: 409, retryable: false },
+      )
     }
     const errText = await branchRes.text().catch(() => '')
     throw createGitHubHttpError(

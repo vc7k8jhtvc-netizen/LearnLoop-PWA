@@ -12,7 +12,13 @@ import {
   type AiMessageContentPart,
 } from '../../lib/aiClient'
 import { loadAiImageParts, type AiImageSource } from '../../lib/aiImages'
-import { AI_PROVIDER_LABEL, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
+import {
+  AI_PROVIDER_LABEL,
+  buildVisionUnsupportedMessage,
+  isAiConfigReady,
+  loadAiConfig,
+  modelSupportsVision,
+} from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
 import { uniqueCitations } from './AiAssistantCitations'
 import { AiAssistantConversation } from './AiAssistantConversation'
@@ -54,10 +60,14 @@ async function prepareAiPrompt(
   prompt: string,
   getPromptImageSources: (() => AiImageSource[]) | undefined,
   signal: AbortSignal,
+  model: string,
 ): Promise<PreparedAiPrompt> {
   if (!getPromptImageSources) return { text: prompt, imageParts: [] }
   const sources = getPromptImageSources()
   if (sources.length === 0) return { text: prompt, imageParts: [] }
+  if (!modelSupportsVision(model)) {
+    throw new AiRequestError('invalid_config', buildVisionUnsupportedMessage(model))
+  }
   try {
     return { text: prompt, imageParts: await loadAiImageParts(sources, signal) }
   } catch (err) {
@@ -259,7 +269,7 @@ export function AiAssistantModal({
       setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
       const prompt = await buildPrompt(targetMode)
       if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
-      const preparedPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal)
+      const preparedPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal, config.model)
       if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
       const res = await requestAiChat(
         config,
@@ -341,9 +351,11 @@ export function AiAssistantModal({
       if (!initialPrompt) {
         const prompt = await buildPrompt(targetMode)
         if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
-        initialPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal)
+        initialPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal, config.model)
         if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
         initialPromptRef.current[targetMode] = initialPrompt
+      } else if (initialPrompt.imageParts.length > 0 && !modelSupportsVision(config.model)) {
+        throw new AiRequestError('invalid_config', buildVisionUnsupportedMessage(config.model))
       }
       const res = await requestAiChat(
         config,
@@ -506,7 +518,7 @@ export function AiAssistantModal({
     <>
       {createPortal(
         <div
-          className="summaryBackdrop aiImportBackdrop"
+          className={`summaryBackdrop aiImportBackdrop${viewportFit ? ' keyboardOpen' : ''}`}
           style={backdropStyle}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose()
@@ -514,7 +526,7 @@ export function AiAssistantModal({
         >
           <section
             ref={dialogRef}
-            className="summarySheet aiAssistantSheet"
+            className={`summarySheet aiAssistantSheet${viewportFit ? ' keyboardOpen' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="ai-assistant-title"
@@ -537,16 +549,6 @@ export function AiAssistantModal({
                     <XIcon size={16} />
                   </button>
                 </div>
-                <p id="ai-assistant-desc" className="summaryIntro">
-                  {questionLabel}
-                  {
-                    '。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准。发送内容包括题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注、历史作答统计、题目关联原图及图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射（显示序号与原卷字母对照），以及关联的共享案例背景全文（最多 5000 字）；以上内容会通过 HTTPS 直连发送至 DeepSeek，回复后可继续追问。'
-                  }
-                  {showCitations
-                    ? ' DeepSeek 会在需要时按需联网检索，参考来源列在回复下方。'
-                    : ' 当前已隐藏参考来源（可在「设置 → AI 助手」开启），DeepSeek 仍会在需要时按需联网检索。'}
-                  {' AI 对话仅在当前页面保留，刷新或离开后会清空，可点「加入本题笔记」保存。'}
-                </p>
                 <div className="pillTabs aiAssistantTabs" role="group" aria-label="AI 任务类型">
                   <button
                     type="button"
@@ -582,6 +584,19 @@ export function AiAssistantModal({
                 aria-label="AI 对话"
                 aria-live="polite"
               >
+                <details className="aiAssistantDisclosure">
+                  <summary>数据发送与隐私说明</summary>
+                  <p id="ai-assistant-desc" className="summaryIntro">
+                    {questionLabel}
+                    {
+                      '。内容由 DeepSeek 生成，仅供参考，请以现行规范与教材为准。发送内容包括题干、选项/评分要点、参考答案与解析、作答、笔记、错因标注、历史作答统计、题目关联原图及图片替代文本、题源/争议提示、关联讲义考点与页码、选项洗牌映射（显示序号与原卷字母对照），以及关联的共享案例背景全文（最多 5000 字）；以上内容会通过 HTTPS 直连发送至 DeepSeek，回复后可继续追问。'
+                    }
+                    {showCitations
+                      ? ' DeepSeek 会在需要时按需联网检索，参考来源列在回复下方。'
+                      : ' 当前已隐藏参考来源（可在「设置 → AI 助手」开启），DeepSeek 仍会在需要时按需联网检索。'}
+                    {' AI 对话仅在当前页面保留，刷新或离开后会清空，可点「加入本题笔记」保存。'}
+                  </p>
+                </details>
                 <AiAssistantConversation
                   mode={mode}
                   loading={loading}

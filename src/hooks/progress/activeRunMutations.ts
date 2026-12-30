@@ -1,5 +1,10 @@
 import { MAX_OTHER_ANSWERS } from '../../lib/progressSanitize'
 import { MAX_TEXT_ANSWER_LEN } from '../../lib/sanitize/validateRuns'
+import {
+  extractCurrentRunNote,
+  mergeActiveRunNoteIntoCanonicalNote,
+  mergeReviewNoteIntoCanonicalNote,
+} from '../../lib/noteMerge'
 import { isMultiSelectQuestionType, isSubjectiveSettledItem, normalizeOptionIds } from '../../lib/scoring'
 import type { DraftItem, QuestionType, SubjectPack, SyncableProgress } from '../../types'
 import { type OptionTap, getOwnRecord, resolveSchemaVersion } from './shared'
@@ -18,6 +23,7 @@ function clampTextAnswer(text: string): string {
 function hasModeBoundDraftFields(draft: DraftItem): boolean {
   return (
     draft.revealed !== undefined ||
+    draft.revealedAt !== undefined ||
     draft.gradingStatus !== undefined ||
     draft.rubricScores !== undefined ||
     draft.manualScoreOverride !== undefined ||
@@ -29,6 +35,7 @@ function hasModeBoundDraftFields(draft: DraftItem): boolean {
 function stripModeBoundDraftFields(draft: DraftItem): DraftItem {
   const {
     revealed: _revealed,
+    revealedAt: _revealedAt,
     rubricScores: _rubricScores,
     manualScoreOverride: _manualScoreOverride,
     gradingStatus: _gradingStatus,
@@ -62,12 +69,18 @@ export function applyDraftPatch(
         (prev.questionNotes[String(cid)]?.updatedAt ?? 0) + 1,
         (settledItem.reviewNoteUpdatedAt ?? 0) + 1,
       )
+      const mergedCanonicalText = mergeReviewNoteIntoCanonicalNote({
+        existingCanonicalText: prev.questionNotes[String(cid)]?.text,
+        originalNote: settledItem.note,
+        prevReviewNote: settledItem.reviewNote,
+        nextReviewNote: patch.note!,
+      })
       return {
         ...prev,
         updatedAt: Math.max(prev.updatedAt, editedAt),
         questionNotes: {
           ...prev.questionNotes,
-          [String(cid)]: { canonicalId: cid, text: patch.note, updatedAt: editedAt },
+          [String(cid)]: { canonicalId: cid, text: mergedCanonicalText, updatedAt: editedAt },
         },
         settledRuns: {
           ...prev.settledRuns,
@@ -121,7 +134,10 @@ export function applyDraftPatch(
     normalizedPatch.textAnswer !== undefined
       ? Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
       : oldDraft.textAnswerUpdatedAt
-  const draftUpdatedAt = answerChanged ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0) : oldDraft.updatedAt
+  const draftUpdatedAt =
+    answerChanged || normalizedPatch.revealed !== undefined
+      ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0)
+      : oldDraft.updatedAt
   const nextDraft: DraftItem = {
     ...baseDraft,
     ...normalizedPatch,
@@ -131,6 +147,8 @@ export function applyDraftPatch(
     noteUpdatedAt: effectiveNoteChanged ? now : oldDraft.noteUpdatedAt,
     updatedAt: draftUpdatedAt,
   }
+  if (normalizedPatch.revealed === true) nextDraft.revealedAt = draftUpdatedAt
+  else if (normalizedPatch.revealed === false) delete nextDraft.revealedAt
   const nextNotes = { ...prev.questionNotes }
   let editedAt = Math.max(now, draftUpdatedAt)
   if (effectiveNoteChanged) {
@@ -143,7 +161,16 @@ export function applyDraftPatch(
       (nextNotes[String(cid)]?.updatedAt ?? 0) + 1,
     )
     nextDraft.noteUpdatedAt = editedAt
-    nextNotes[String(cid)] = { canonicalId: cid, text: normalizedPatch.note!, updatedAt: editedAt }
+    const existingCanonical = nextNotes[String(cid)]
+    nextNotes[String(cid)] = {
+      canonicalId: cid,
+      text: mergeActiveRunNoteIntoCanonicalNote({
+        existingCanonicalText: existingCanonical?.text,
+        prevRunNote: extractCurrentRunNote(oldDraft.note, existingCanonical?.text),
+        nextRunNote: normalizedPatch.note!,
+      }),
+      updatedAt: editedAt,
+    }
   }
   const nextActiveRuns = {
     ...prev.activeRuns,
@@ -356,7 +383,9 @@ export function applyUpdateRunTimer(
     return prev
   }
   const limitChanged = nextLimit !== existingRun.timerLimitSec
-  const updatedAt = limitChanged ? Math.max(now, existingRun.updatedAt + 1) : Math.max(now, existingRun.updatedAt)
+  // Elapsed-time ticks never advance the run version, so peers cannot mistake a
+  // timer heartbeat for newer content and resurrect an abandoned draft.
+  const updatedAt = limitChanged ? Math.max(now, existingRun.updatedAt + 1) : existingRun.updatedAt
   const { timerLimitSec: _oldTimerLimitSec, ...restRun } = existingRun
   return {
     ...prev,
@@ -424,6 +453,7 @@ export function applyChangeTextAnswer(
     selfGradedAt: _oldSelfGradedAt,
     aiComment: _oldAiComment,
     revealed: _oldRevealed,
+    revealedAt: _oldRevealedAt,
     ...restDraft
   } = oldDraft
   const nextActiveRuns = {
@@ -474,7 +504,7 @@ export function applyChangeRunMode(
       nextDrafts[qid] = draft
     }
   }
-  const updatedAt = Math.max(now, existingRun.updatedAt + 1)
+  const updatedAt = Math.max(now, existingRun.updatedAt + 1, (existingRun.modeChangedAt ?? 0) + 1)
   return {
     ...prev,
     updatedAt: Math.max(prev.updatedAt, updatedAt),
@@ -483,6 +513,7 @@ export function applyChangeRunMode(
       [runId]: {
         ...existingRun,
         mode,
+        modeChangedAt: updatedAt,
         ...(draftsChanged ? { drafts: nextDrafts } : {}),
         updatedAt,
       },

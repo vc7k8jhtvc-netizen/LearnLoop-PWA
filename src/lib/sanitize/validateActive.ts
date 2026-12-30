@@ -24,6 +24,7 @@ export function validateDraftItem(raw: unknown): DraftItem | null {
   if (typeof raw.note !== 'string' || !isValidBeijingTimestamp(raw.updatedAt)) return null
   if (raw.noteUpdatedAt !== undefined && !isValidBeijingTimestamp(raw.noteUpdatedAt)) return null
   if (raw.revealed !== undefined && typeof raw.revealed !== 'boolean') return null
+  if (raw.revealedAt !== undefined && !isValidBeijingTimestamp(raw.revealedAt)) return null
   if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
   let textAnswer: string | undefined
@@ -91,6 +92,9 @@ export function validateDraftItem(raw: unknown): DraftItem | null {
     ...(noteUpdatedAt !== undefined ? { noteUpdatedAt } : {}),
     ...(mistakeAnnotation ? { mistakeAnnotation } : {}),
     ...(raw.revealed === true ? { revealed: true } : {}),
+    ...(raw.revealed === true && isValidBeijingTimestamp(raw.revealedAt) && raw.revealedAt > 0
+      ? { revealedAt: raw.revealedAt }
+      : {}),
     ...(raw.flagged === true ? { flagged: true } : {}),
     updatedAt: raw.updatedAt,
   }
@@ -146,6 +150,9 @@ export function validateActiveRun(runKey: string, raw: unknown): ActiveRun | nul
     ...(isFiniteNum(raw.elapsedMs) && raw.elapsedMs > 0 ? { elapsedMs: raw.elapsedMs } : {}),
     ...(isFiniteNum(raw.timerLimitSec) && raw.timerLimitSec >= 0 ? { timerLimitSec: raw.timerLimitSec } : {}),
     mode: raw.mode as PracticeMode,
+    ...(isValidBeijingTimestamp(raw.modeChangedAt) && raw.modeChangedAt > 0
+      ? { modeChangedAt: raw.modeChangedAt }
+      : {}),
     questionIds: [...raw.questionIds],
     currentIndex: raw.currentIndex,
     ...(isValidBeijingTimestamp(raw.currentIndexUpdatedAt) ? { currentIndexUpdatedAt: raw.currentIndexUpdatedAt } : {}),

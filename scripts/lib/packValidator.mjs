@@ -15,6 +15,8 @@ const IMAGE_ONLY_EXPLANATION_RE = /^详见下方原卷解析图示\/对照表[�
 const GENERIC_IMAGE_ALT_RE = /^(题图|解析配图)\s*\d+$/
 const NOTICE_ANSWER_RE = /答案应为\s*([A-E](?:\s*[、,，/和与及]?\s*[A-E])*)/
 const EXAMPLE_OPTION_RE = /(?:^|\n|\s)([A-E])\s*[．.、]\s*/g
+const EXAMPLE_EXPLANATION_END_RE = /[。！？]$/
+const OPTION_COMPARE_IGNORE_RE = /[\s，,。.．、；;：:（）()【】[\]“”"'‘’·\-—_/~～]/g
 
 function hasSpecificImageAlt(value) {
   return typeof value === 'string' && Boolean(value.trim()) && !GENERIC_IMAGE_ALT_RE.test(value.trim())
@@ -297,16 +299,38 @@ function validateNoticeAnswerConsistency(q, subCode) {
   }
 }
 
+function normalizeOptionTextForCompare(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .replace(OPTION_COMPARE_IGNORE_RE, '')
+}
+
+function optionTextsEquivalent(lectureText, questionText) {
+  const left = normalizeOptionTextForCompare(lectureText)
+  const right = normalizeOptionTextForCompare(questionText)
+  if (!left || !right) return left === right
+  return (
+    left === right || left.startsWith(right) || right.startsWith(left) || left.includes(right) || right.includes(left)
+  )
+}
+
 function parseExerciseExample(blockText) {
   const lines = blockText.split('\n')
   const answerIdx = lines.findIndex((line) => /^\s*(?:【答案】|答案[：:])/.test(line))
-  if (answerIdx < 0) return { missingAnswer: true, optionLabels: [], answerLetters: '' }
+  if (answerIdx < 0) return { missingAnswer: true, optionLabels: [], optionTexts: {}, answerLetters: '' }
   const beforeAnswer = lines.slice(0, answerIdx).join('\n')
-  const optionLabels = [...beforeAnswer.matchAll(EXAMPLE_OPTION_RE)].map((m) => m[1])
+  const optionMatches = [...beforeAnswer.matchAll(EXAMPLE_OPTION_RE)]
+  const optionLabels = optionMatches.map((match) => match[1])
+  const optionTexts = {}
+  optionMatches.forEach((match, index) => {
+    const start = match.index + match[0].length
+    const end = index + 1 < optionMatches.length ? optionMatches[index + 1].index : beforeAnswer.length
+    optionTexts[match[1]] = beforeAnswer.slice(start, end).trim()
+  })
   const answerMarker = lines[answerIdx].replace(/^\s*(?:【答案】|答案[：:])\s*/, '')
   const answerMatch = answerMarker.match(/^([A-E](?:\s*[、,，]?\s*[A-E])*)/)
   const answerLetters = answerMatch ? [...new Set(answerMatch[1].match(/[A-E]/g) ?? [])].sort().join('') : ''
-  return { missingAnswer: false, optionLabels, answerLetters }
+  return { missingAnswer: false, optionLabels, optionTexts, answerLetters }
 }
 
 export function validateLectureExampleBlocks(lecturePack, pack, subCode) {
@@ -318,9 +342,21 @@ export function validateLectureExampleBlocks(lecturePack, pack, subCode) {
         if (block.kind !== 'example') continue
         exampleIndex += 1
         const location = `${subCode}: 讲义 ${lecture.kpId}/${section.id} 第 ${exampleIndex} 个随堂例题`
-        const { missingAnswer, optionLabels, answerLetters } = parseExerciseExample(block.text)
+        const { missingAnswer, optionLabels, optionTexts, answerLetters } = parseExerciseExample(block.text)
         if (missingAnswer) {
           throw new Error(`${location}缺少【答案】`)
+        }
+        if (block.text.includes('【解析】')) {
+          const explanation = block.text.slice(block.text.indexOf('【解析】') + '【解析】'.length).trim()
+          if (!explanation) {
+            throw new Error(`${location}【解析】为空`)
+          }
+          if (/[：:]\s*$/.test(explanation)) {
+            throw new Error(`${location}【解析】以冒号结尾，疑似解析续写溢出例题卡片`)
+          }
+          if (!EXAMPLE_EXPLANATION_END_RE.test(explanation)) {
+            throw new Error(`${location}【解析】未以完整句子结尾，疑似解析续写溢出例题卡片`)
+          }
         }
         const hasOptions = optionLabels.length > 0
         if (subCode !== 'fire_case' || hasOptions) {
@@ -347,6 +383,30 @@ export function validateLectureExampleBlocks(lecturePack, pack, subCode) {
             if (answerLetters !== expectedAnswer) {
               throw new Error(
                 `${location}【答案】${answerLetters || '空'} 与题库题目 ${question.id} 答案 ${expectedAnswer} 不一致`,
+              )
+            }
+          }
+          if (question.options.length > 0) {
+            if (!hasOptions) {
+              throw new Error(`${location}关联题目 ${question.id} 但缺少选项`)
+            }
+            const questionOptionsById = new Map(
+              question.options.map((option) => [option.id.trim().toUpperCase(), option.text]),
+            )
+            const questionLabels = [...questionOptionsById.keys()].sort().join('')
+            if (questionLabels !== [...optionLabels].sort().join('')) {
+              throw new Error(`${location}选项字母与题库题目 ${question.id} 不一致`)
+            }
+            const mismatchedLabels = []
+            for (const [label, questionText] of questionOptionsById) {
+              if (!optionTextsEquivalent(optionTexts[label], questionText)) {
+                mismatchedLabels.push(label)
+              }
+            }
+            // 历史例题选项可能与题库存在个别 OCR/字形漂移；多数选项已被整体替换时必须降级为考点关联。
+            if (mismatchedLabels.length >= 2 && mismatchedLabels.length * 2 >= questionOptionsById.size) {
+              throw new Error(
+                `${location}选项文本与题库题目 ${question.id} 不一致（${mismatchedLabels.join('、')}），已替换选项的例题应降级为考点关联`,
               )
             }
           }

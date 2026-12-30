@@ -15,11 +15,18 @@ describe('installUnsavedClickGuard', () => {
   function setup(confirmResult: boolean) {
     class FakeElement {
       dialog = false
-      button = false
+      navGuard = false
+      anchor = false
+      download = false
+      targetBlank = false
       insideRoot = false
       closest(selector: string) {
         if (selector.includes('dialog')) return this.dialog ? this : null
-        if (selector.includes('button')) return this.button ? this : null
+        if (selector.includes('data-nav-guard')) {
+          if (this.navGuard) return this
+          if (this.anchor && !this.download && !this.targetBlank) return this
+          return null
+        }
         return null
       }
     }
@@ -38,8 +45,13 @@ describe('installUnsavedClickGuard', () => {
       () => true,
       () => root,
     )
-    const click = (target: FakeElement) => {
-      const event = { target, preventDefault: vi.fn(), stopPropagation: vi.fn() }
+    const click = (target: FakeElement, opts?: { isTrusted?: boolean }) => {
+      const event = {
+        target,
+        isTrusted: opts?.isTrusted ?? true,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      }
       listeners.get('click')?.(event)
       return event
     }
@@ -59,7 +71,7 @@ describe('installUnsavedClickGuard', () => {
   it('asks before leaving when dirty and cancels navigation on decline', () => {
     const { click, confirm, cleanup, FakeElement } = setup(false)
     const target = new FakeElement()
-    target.button = true
+    target.navGuard = true
     const event = click(target)
     expect(confirm).toHaveBeenCalledWith('当前有未保存的修改，确定离开吗？')
     expect(event.preventDefault).toHaveBeenCalled()
@@ -70,27 +82,48 @@ describe('installUnsavedClickGuard', () => {
   it('allows navigation when the user confirms', () => {
     const { click, confirm, cleanup, FakeElement } = setup(true)
     const target = new FakeElement()
-    target.button = true
+    target.anchor = true
     const event = click(target)
     expect(confirm).toHaveBeenCalled()
     expect(event.preventDefault).not.toHaveBeenCalled()
     cleanup()
   })
 
-  it('ignores clicks inside the owning card, non-navigation areas and dialogs', () => {
+  it('ignores clicks inside the owning card, non-navigation controls and dialogs', () => {
     const { click, confirm, cleanup, FakeElement } = setup(false)
     const inside = new FakeElement()
-    inside.button = true
+    inside.navGuard = true
     inside.insideRoot = true
     click(inside)
 
-    const plain = new FakeElement()
-    click(plain)
+    // Same-page actions such as the theme toggle are plain buttons without nav markers.
+    const samePage = new FakeElement()
+    click(samePage)
 
     const inDialog = new FakeElement()
-    inDialog.button = true
+    inDialog.navGuard = true
     inDialog.dialog = true
     click(inDialog)
+
+    expect(confirm).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('ignores download links, programmatic clicks and new-tab links', () => {
+    const { click, confirm, cleanup, FakeElement } = setup(false)
+    const downloadLink = new FakeElement()
+    downloadLink.anchor = true
+    downloadLink.download = true
+    click(downloadLink)
+
+    const programmatic = new FakeElement()
+    programmatic.navGuard = true
+    click(programmatic, { isTrusted: false })
+
+    const newTab = new FakeElement()
+    newTab.anchor = true
+    newTab.targetBlank = true
+    click(newTab)
 
     expect(confirm).not.toHaveBeenCalled()
     cleanup()

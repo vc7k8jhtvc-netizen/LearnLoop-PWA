@@ -36,6 +36,7 @@ export interface DraftItem {
   noteUpdatedAt?: number
   mistakeAnnotation?: MistakeAnnotation
   revealed?: boolean
+  revealedAt?: number
   flagged?: boolean
   updatedAt: number
 }
@@ -55,6 +56,8 @@ export interface ActiveRun {
   elapsedMs?: number
   timerLimitSec?: number
   mode: PracticeMode
+  /** Timestamp of the latest mode switch; stale reveal/grade state older than this is discarded on merge. */
+  modeChangedAt?: number
   questionIds: number[]
   currentIndex: number
   currentIndexUpdatedAt?: number

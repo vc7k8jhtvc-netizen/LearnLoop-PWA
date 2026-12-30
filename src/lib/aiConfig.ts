@@ -1,6 +1,13 @@
-import { hasIndexedDb, idbGetRaw, unwrapEnvelope } from './idbClient'
+import { hasIndexedDb, idbGetRaw, idbUpdateRaw, unwrapEnvelope, type StorageEnvelope } from './idbClient'
+import { broadcastStorageUpdated } from './storageBroadcast'
 import { AI_CONFIG_KEY } from './storageSettings'
-import { DELETE_SENTINEL, enqueueWrite, observeRevision } from './storageWriteQueue'
+import {
+  DELETE_SENTINEL,
+  bumpRevision,
+  enqueueSerializedWrite,
+  enqueueWrite,
+  observeRevision,
+} from './storageWriteQueue'
 
 export { AI_CONFIG_KEY }
 
@@ -204,6 +211,18 @@ export function isAiConfigReady(config: AiConfig): boolean {
   return Boolean(apiKey && /^[\x21-\x7e]+$/.test(apiKey) && config.model.trim() && isAllowedAiBaseUrl(config.baseUrl))
 }
 
+// DeepSeek models whose documented API does not accept image_url content.
+const NON_VISION_MODELS = new Set(['deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner'])
+
+export function modelSupportsVision(model: string): boolean {
+  return !NON_VISION_MODELS.has(model.trim().toLowerCase())
+}
+
+export function buildVisionUnsupportedMessage(model: string): string {
+  const label = model.trim() || '未知模型'
+  return `当前模型 ${label} 不支持图片输入，无法讲解带图题目；请到「设置 → AI 助手」改用 ${AI_DEFAULT_MODEL} 后重试。`
+}
+
 export async function loadAiConfig(): Promise<AiConfig> {
   try {
     const raw = await idbGetRaw(AI_CONFIG_KEY)
@@ -234,4 +253,43 @@ export async function saveAiConfig(input: AiConfig): Promise<AiConfig> {
 export async function clearAiConfig(): Promise<void> {
   if (!hasIndexedDb()) return
   await enqueueWrite(AI_CONFIG_KEY, DELETE_SENTINEL)
+}
+
+/**
+ * Atomically flips only the `showCitations` preference on the freshest persisted
+ * config inside a single IndexedDB read-modify-write transaction. This prevents a
+ * stale tab from resurrecting a key cleared elsewhere or overwriting a rotated key.
+ * Returns null without writing when the config was cleared or is not usable.
+ */
+export async function updateAiShowCitationsPreference(showCitations: boolean): Promise<AiConfig | null> {
+  if (!hasIndexedDb()) {
+    throw new Error('当前浏览器无法使用 IndexedDB，暂时无法保存参考来源偏好')
+  }
+  return enqueueSerializedWrite(async () => {
+    const result: { config: AiConfig | null; revision: number } = { config: null, revision: 0 }
+    await idbUpdateRaw(AI_CONFIG_KEY, (current) => {
+      const unwrapped = unwrapEnvelope<unknown>(current)
+      if (!unwrapped) return current
+      const isLegacyUnversioned = (unwrapped.schemaVersion ?? 1) < 2
+      const currentConfig = sanitizeAiConfig(unwrapped.data, { migrateLegacyDeepSeek: isLegacyUnversioned })
+      if (!isAiConfigReady(currentConfig)) return current
+      const validation = validateAiConfig({ ...currentConfig, showCitations })
+      if (!validation.ok) throw new Error(validation.error)
+      const nextRevision = Math.max(bumpRevision(AI_CONFIG_KEY), unwrapped.revision + 1)
+      result.config = validation.config
+      result.revision = nextRevision
+      const envelope: StorageEnvelope<AiConfig> = {
+        __v: 1,
+        revision: nextRevision,
+        savedAt: Date.now(),
+        data: validation.config,
+        schemaVersion: 2,
+      }
+      return envelope
+    })
+    if (!result.config) return null
+    observeRevision(AI_CONFIG_KEY, result.revision)
+    broadcastStorageUpdated(AI_CONFIG_KEY, result.revision)
+    return result.config
+  })
 }

@@ -77,12 +77,27 @@ export function shuffleQuestionsPreservingCases(
 }
 
 /**
+ * 部分题目的选项文本自带原始选项字母（例如“选项 A 接线图”），
+ * 乱序后字母与文字会错位，因此这类题目必须保持原始顺序。
+ */
+function hasLetterBoundOptionText(options: readonly QuestionOption[]): boolean {
+  return options.some((option) => {
+    const id = option.id.trim()
+    if (!id) return false
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const text = option.text.trim()
+    if (new RegExp(`(?:^|[\\s（(：:，,。；;])选项\\s*${escaped}(?![A-Za-z0-9])`, 'i').test(text)) return true
+    return new RegExp(`^${escaped}\\s*[.．、)）]`, 'i').test(text)
+  })
+}
+
+/**
  * Builds the displayed option list for a question. When `shuffleSeed` is provided,
  * deterministically shuffles options and reassigns sequential display letters (A, B, C, ...),
  * preserving `originalId` for scoring and sync persistence.
  */
 export function buildDisplayedOptions(options: readonly QuestionOption[], shuffleSeed?: string): DisplayedOption[] {
-  if (!shuffleSeed || options.length <= 1) {
+  if (!shuffleSeed || options.length <= 1 || hasLetterBoundOptionText(options)) {
     return options.map((option) => ({
       option,
       displayLetter: option.id,

@@ -14,5 +14,8 @@ export function useDebouncedValue<T>(value: T, delayMs: number): T {
     const timer = window.setTimeout(() => setDebounced(value), delayMs)
     return () => window.clearTimeout(timer)
   }, [value, delayMs])
+  // Blank values apply during render so dependent DOM (e.g. unfiltered lecture sections)
+  // exists in the same frame as the cleared input, letting scrollIntoView find targets.
+  if (typeof value === 'string' && !value.trim()) return value
   return debounced
 }

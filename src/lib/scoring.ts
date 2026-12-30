@@ -463,9 +463,14 @@ export function splitStemDirections(text: string): StemSegment[] {
   return segments
 }
 
-const REFERENCE_ANSWER_PREFIX_RE = /^(?:【参考答案】|参考答案[:：])\s*/
+const REFERENCE_ANSWER_PREFIX_RE = /^(?:【参考答案】|参考答案(?:要点)?\s*(?:[（(][^）)\n]*[）)])?\s*[:：]?)\s*/
+const REFERENCE_TRAILING_PUNCT_RE = /[。；;，,、.]+$/
 const EXPLANATION_CONTINUATION_PREFIX_RE =
   /^[\s\n]*(?:【(?:参考)?解析】|(?:参考)?解析[:：]|规范依据(?:与拓展解析)?[:：])\s*/
+
+function normalizeReferenceForCompare(text: string): string {
+  return text.replace(/\s+/g, '').replace(REFERENCE_TRAILING_PUNCT_RE, '')
+}
 
 /**
  * Removes duplicated reference-answer text at the start of a subjective question's
@@ -476,7 +481,7 @@ export function stripDuplicateReferenceAnswer(referenceAnswer: string | undefine
   const ref = (referenceAnswer ?? '').replace(/\r\n/g, '\n').trim()
   if (!rawExpl || !ref) return rawExpl
   const normalizedExpl = rawExpl.replace(REFERENCE_ANSWER_PREFIX_RE, '')
-  if (normalizedExpl === ref || normalizedExpl.replace(/\s+/g, '') === ref.replace(/\s+/g, '')) {
+  if (normalizedExpl === ref || normalizeReferenceForCompare(normalizedExpl) === normalizeReferenceForCompare(ref)) {
     return ''
   }
   if (normalizedExpl.startsWith(ref)) {

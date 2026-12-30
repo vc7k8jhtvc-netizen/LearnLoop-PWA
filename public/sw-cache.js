@@ -170,6 +170,15 @@ async function fetchWithTimeout(request, timeoutMs) {
   }
 }
 
+// 默认 HTTP 缓存可能命中旧版本题库或题图，校验失败时绕过一次 HTTP 缓存重新拉取。
+function buildReloadRequest(request) {
+  try {
+    return new Request(request.url, { cache: 'reload' })
+  } catch {
+    return request
+  }
+}
+
 function isDataMediaPath(pathname) {
   try {
     if (self.registration && self.registration.scope) {
@@ -281,16 +290,27 @@ async function matchesMediaHash(asset, response) {
   return Boolean(expected) && (await sha256Hex(await readResponseBuffer(response))) === expected
 }
 
-async function precacheDataManifest() {
+async function precacheDataManifestStrict() {
   const dataCache = await caches.open(DATA_CACHE_NAME)
-  const existing = await dataCache.match('./data/manifest.json', { ignoreVary: true })
-  if (!existing || !(await matchesDataHash('./data/manifest.json', existing))) {
-    try {
-      const res = await fetchForPrecache('./data/manifest.json')
-      if (await matchesDataHash('./data/manifest.json', res)) await dataCache.put('./data/manifest.json', res)
-    } catch {
-      // Best-effort manifest precache; packLoader.ts fetches on demand.
-    }
+  const manifestAsset = './data/manifest.json'
+  const existing = await dataCache.match(manifestAsset, { ignoreVary: true })
+  if (existing && (await matchesDataHash(manifestAsset, existing))) return
+  const res = await fetchForPrecache(manifestAsset)
+  if (!(await matchesDataHash(manifestAsset, res))) {
+    throw new Error(`Precache integrity mismatch for ${manifestAsset}`)
+  }
+  const stored = await dataCache.put(manifestAsset, res).then(
+    () => true,
+    () => false,
+  )
+  if (!stored) throw new Error(`Precache storage failed for ${manifestAsset}`)
+}
+
+async function precacheDataManifest() {
+  try {
+    await precacheDataManifestStrict()
+  } catch {
+    // Best-effort manifest precache; packLoader.ts fetches on demand.
   }
 }
 
@@ -316,19 +336,31 @@ function fetchDataAsset(cache, request, asset, forceReload = false) {
     if (!asset || (HAS_DATA_HASHES && !DATA_HASHES[asset])) {
       throw new Error(`Precache rejected unknown data asset: ${String(asset)}`)
     }
-    const response = await fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
-    const cacheable = isCacheableResponse(response, request.url)
-    if (response.ok && (HAS_DATA_HASHES || DATA_HASHES[asset])) {
-      if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
-      if (!(await matchesDataHash(asset, response))) throw new Error(`Precache integrity mismatch for ${asset}`)
+    const reloadBypass = forceReload || request.cache === 'reload' || request.cache === 'no-store'
+    const validate = async (response) => {
+      const cacheable = isCacheableResponse(response, request.url)
+      if (response.ok && (HAS_DATA_HASHES || DATA_HASHES[asset])) {
+        if (!cacheable) return { cacheable, valid: false, error: new Error(`Precache rejected for ${asset}`) }
+        if (!(await matchesDataHash(asset, response))) {
+          return { cacheable, valid: false, error: new Error(`Precache integrity mismatch for ${asset}`) }
+        }
+      }
+      return { cacheable, valid: true, error: null }
     }
-    const stored = cacheable
+    let response = await fetchWithTimeout(request, PRECACHE_TIMEOUT_MS)
+    let check = await validate(response)
+    if (response.ok && !check.valid && !reloadBypass) {
+      response = await fetchWithTimeout(buildReloadRequest(request), PRECACHE_TIMEOUT_MS)
+      check = await validate(response)
+    }
+    if (response.ok && !check.valid) throw check.error
+    const stored = check.cacheable
       ? cache.put(request, response.clone()).then(
           () => true,
           () => false,
         )
       : Promise.resolve(false)
-    return { response, cacheable, stored }
+    return { response, cacheable: check.cacheable, stored }
   })()
 
   if (!forceReload) {
@@ -340,23 +372,28 @@ function fetchDataAsset(cache, request, asset, forceReload = false) {
   return download
 }
 
+async function precacheDataAssets(assets) {
+  const targets = Array.from(new Set(assets))
+  const dataCache = await caches.open(DATA_CACHE_NAME)
+  const results = await Promise.allSettled(
+    targets.map(async (asset) => {
+      const existing = await dataCache.match(asset, { ignoreVary: true })
+      if (existing && (await matchesDataHash(asset, existing))) return
+      const request = new Request(resolveAssetUrl(asset), { cache: 'reload' })
+      const { cacheable, stored } = await fetchDataAsset(dataCache, request, asset)
+      if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
+      if (!(await stored)) throw new Error(`Precache storage failed for ${asset}`)
+    }),
+  )
+  const failed = results.find((result) => result.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
 function precacheDataPacks() {
   if (dataPrecacheInFlight) return dataPrecacheInFlight
   dataPrecacheInFlight = (async () => {
     const targets = Array.from(new Set(['./data/manifest.json', ...VISIBLE_DATA_ASSETS]))
-    const dataCache = await caches.open(DATA_CACHE_NAME)
-    const results = await Promise.allSettled(
-      targets.map(async (asset) => {
-        const existing = await dataCache.match(asset, { ignoreVary: true })
-        if (existing && (await matchesDataHash(asset, existing))) return
-        const request = new Request(resolveAssetUrl(asset), { cache: 'reload' })
-        const { cacheable, stored } = await fetchDataAsset(dataCache, request, asset)
-        if (!cacheable) throw new Error(`Precache rejected for ${asset}`)
-        if (!(await stored)) throw new Error(`Precache storage failed for ${asset}`)
-      }),
-    )
-    const failed = results.find((result) => result.status === 'rejected')
-    if (failed) throw failed.reason
+    await precacheDataAssets(targets)
   })().finally(() => {
     dataPrecacheInFlight = null
   })

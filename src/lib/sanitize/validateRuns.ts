@@ -88,8 +88,11 @@ function isRubricScoreBundleConsistent(
   if (states.every((state) => state === 0)) return Math.abs(earnedScore) <= SCORE_EPSILON
   const hasFullHit = states.some((state) => state === 1)
   if (hasFullHit && earnedScore <= SCORE_EPSILON) return false
+  // Historical snapshots could store only the hit rubric items (missing items were
+  // treated as 0 on scoring), so an all-1 subset may legitimately yield a partial
+  // score. Keep the full-container bound while allowing non-full positive scores.
   if (states.every((state) => state === 1)) {
-    return Math.abs(earnedScore - maxScore) <= SCORE_EPSILON
+    return Math.abs(earnedScore - maxScore) <= SCORE_EPSILON || earnedScore <= maxScore - 0.5 + SCORE_EPSILON
   }
   return earnedScore <= maxScore - 0.5 + SCORE_EPSILON
 }

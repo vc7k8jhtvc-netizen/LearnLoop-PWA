@@ -334,6 +334,13 @@ export async function fetchRemoteProgress(
         retryable: false,
       })
     }
+    if (refRes.status === 409) {
+      const refErrText = await refRes.text().catch(() => '')
+      throw new GitHubSyncError(
+        `远端仓库尚为空仓库或分支 "${rawBranch}" 尚未初始化：请先在 GitHub 初始化仓库（创建首个提交或 README），再创建同步分支 "${rawBranch}" 后重试${refErrText ? `（${refErrText.slice(0, 120)}）` : ''}`,
+        { status: 409, retryable: false },
+      )
+    }
     if (!refRes.ok) {
       const refErrText = await refRes.text().catch(() => '')
       throw createGitHubHttpError(

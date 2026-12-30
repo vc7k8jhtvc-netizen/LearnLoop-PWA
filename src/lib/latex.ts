@@ -219,6 +219,45 @@ function isAtomicRuns(runs: LatexRun[]): boolean {
   return true
 }
 
+const OPERAND_TEXT_END_RE = /[A-Za-z0-9)\]]$/
+
+/** True when the previous output run ends in an operand that would bind to a following fraction. */
+function endsWithOperand(runs: LatexRun[]): boolean {
+  const last = runs[runs.length - 1]
+  if (!last) return false
+  if (last.type !== 'text') return true
+  return OPERAND_TEXT_END_RE.test(last.text)
+}
+
+const FRACTION_FACTOR_COMMANDS = new Set(['frac', 'dfrac', 'tfrac', 'cfrac', 'sqrt', 'left', 'operatorname'])
+
+/** True when the source at pos starts an operand that would bind to a preceding fraction. */
+function startsWithOperand(src: string, pos: number): boolean {
+  const next = src[pos] ?? ''
+  if (!next || /\s/.test(next)) return false
+  if (isAsciiAlnum(next) || next === '{' || next === '(' || next === '[' || next === '^' || next === '_') {
+    return true
+  }
+  if (next === '\\') {
+    const match = /^\\([A-Za-z]+)/.exec(src.slice(pos))
+    if (!match) return false
+    const cmd = match[1]
+    if (FUNCTIONS.has(cmd) || FRACTION_FACTOR_COMMANDS.has(cmd)) return true
+    const symbol = SYMBOLS[cmd]
+    return Boolean(symbol && /^[\u0370-\u03ff]$/.test(symbol))
+  }
+  return false
+}
+
+/** A radicand keeps `√x` only for a single letter, number or symbol; compound ones get parentheses. */
+function isSimpleRadicand(runs: LatexRun[]): boolean {
+  if (runs.length !== 1) return false
+  const only = runs[0]
+  if (only.type !== 'text') return false
+  if (/^[A-Za-z]$/.test(only.text) || /^\d+(?:\.\d+)?$/.test(only.text)) return true
+  return [...only.text].length === 1 && !NON_ATOMIC_RE.test(only.text)
+}
+
 function readLiteralGroup(state: ParseState): string {
   const { src } = state
   while (state.pos < src.length && /\s/.test(src[state.pos])) state.pos += 1
@@ -394,7 +433,13 @@ function parseCommandBody(state: ParseState, out: LatexRun[]): void {
   if (name === 'frac' || name === 'dfrac' || name === 'tfrac' || name === 'cfrac') {
     const numerator = parseArgument(state)
     const denominator = parseArgument(state)
-    pushFraction(out, numerator, denominator)
+    if (endsWithOperand(out) || startsWithOperand(src, state.pos)) {
+      pushText(out, '(')
+      pushFraction(out, numerator, denominator)
+      pushText(out, ')')
+    } else {
+      pushFraction(out, numerator, denominator)
+    }
     return
   }
   if (name === 'sqrt') {
@@ -408,7 +453,8 @@ function parseCommandBody(state: ParseState, out: LatexRun[]): void {
     }
     const arg = parseArgument(state)
     pushText(out, '√')
-    if (isAtomicRuns(arg)) pushRuns(out, arg)
+    if (arg.length === 0) return
+    if (isSimpleRadicand(arg)) pushRuns(out, arg)
     else {
       pushText(out, '(')
       pushRuns(out, arg)
