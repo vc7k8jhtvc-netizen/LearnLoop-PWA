@@ -128,7 +128,7 @@ describe('other safety real question pack', () => {
     const discTypesBlock = discBlocks.find(
       (block) => block.kind === 'text' && block.text.includes('爆破片按照失效方式及材料分为'),
     )!
-    expect(discTypesBlock.imagePaths).toEqual(['./data/images/other_safety/lecture_2020_types.webp'])
+    expect(discTypesBlock.imagePaths).toEqual(['./data/images/other_safety/lecture_p064_1.webp'])
     expect(discTypesBlock.imageAltTexts?.[0]).toContain('正拱型')
     const discTableBlock = discBlocks.find((block) => block.kind === 'table')!
     expect(discTableBlock.page).toBe(64)
@@ -136,8 +136,8 @@ describe('other safety real question pack', () => {
     expect(discTableBlock.text).toContain('| 反拱型 | 凸面朝向高压侧 | 抗疲劳、无碎片、禁液体介质 |')
     const discExamples = discBlocks.filter((block) => block.kind === 'example')
     expect(discExamples).toHaveLength(2)
-    expect(discExamples[0].imagePaths).toEqual(['./data/images/other_safety/lecture_2020_s1_9.webp'])
-    expect(discExamples[1].imagePaths).toEqual(['./data/images/other_safety/lecture_2020_s1_10.webp'])
+    expect(discExamples[0].imagePaths).toEqual(['./data/images/other_safety/lecture_p064_3.webp'])
+    expect(discExamples[1].imagePaths).toEqual(['./data/images/other_safety/lecture_p065_1.webp'])
     for (const example of discExamples) {
       expect(example.imageAltTexts?.[0]?.trim().length ?? 0).toBeGreaterThan(10)
       expect(example.text).not.toContain('未附图示')
@@ -145,9 +145,9 @@ describe('other safety real question pack', () => {
       expect(example.text).toContain('凸面朝向高压侧')
     }
     for (const rel of [
-      'data/images/other_safety/lecture_2020_types.webp',
-      'data/images/other_safety/lecture_2020_s1_9.webp',
-      'data/images/other_safety/lecture_2020_s1_10.webp',
+      'data/images/other_safety/lecture_p064_1.webp',
+      'data/images/other_safety/lecture_p064_3.webp',
+      'data/images/other_safety/lecture_p065_1.webp',
     ]) {
       expect(fs.existsSync(path.join(PUBLIC_DIR, rel)), rel).toBe(true)
     }

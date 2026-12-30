@@ -21,7 +21,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_technical_lectures.json",
-      "lectureSha": "096c884ac16a"
+      "lectureSha": "b8cd109d0b20"
     },
     {
       "code": "fire_comprehensive",
@@ -42,7 +42,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_comprehensive_lectures.json",
-      "lectureSha": "c4aa8b051312"
+      "lectureSha": "cdd45e2d5daa"
     },
     {
       "code": "fire_case",
@@ -69,7 +69,7 @@
         "2021"
       ],
       "lectureFile": "data/fire_case_lectures.json",
-      "lectureSha": "b043e210376f"
+      "lectureSha": "4b5f283eecc4"
     },
     {
       "code": "other_safety",
@@ -97,7 +97,7 @@
         "2020"
       ],
       "lectureFile": "data/other_safety_lectures.json",
-      "lectureSha": "32c75576083e"
+      "lectureSha": "60085e3c6ff2"
     }
   ]
 }

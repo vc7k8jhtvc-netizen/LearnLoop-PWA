@@ -409,8 +409,8 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
     const discB = otherBlock(2020, '抗疲劳能力强、无爆破碎片可串联安全阀')
     expect(discA.kind).toBe('example')
     expect(discB.kind).toBe('example')
-    expect(discA.imagePaths).toEqual(['./data/images/other_safety/lecture_2020_s1_9.webp'])
-    expect(discB.imagePaths).toEqual(['./data/images/other_safety/lecture_2020_s1_10.webp'])
+    expect(discA.imagePaths).toEqual(['./data/images/other_safety/lecture_p064_3.webp'])
+    expect(discB.imagePaths).toEqual(['./data/images/other_safety/lecture_p065_1.webp'])
     expect(discA.imageAltTexts?.[0]).toContain('反拱型')
     expect(discB.imageAltTexts?.[0]).toContain('正拱型')
     expect(discA.text).toContain('图示为反拱型爆破片')
@@ -455,7 +455,7 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
           kind: 'text',
           page: 63,
           text: '爆破片分类。',
-          imagePaths: ['./data/images/other_safety/lecture_2020_types.webp'],
+          imagePaths: ['./data/images/other_safety/lecture_p064_1.webp'],
           imageAltTexts: ['四种爆破片结构示意图与实物照片'],
         }),
         'other_safety',
@@ -470,7 +470,7 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
           kind: 'text',
           page: 63,
           text: 'x',
-          imagePaths: ['./data/images/other_safety/lecture_2020_types.webp'],
+          imagePaths: ['./data/images/other_safety/lecture_p064_1.webp'],
         }),
       ),
     ).toThrow(/无效小节/)
