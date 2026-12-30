@@ -44,6 +44,8 @@ npm run scripts:check
 
 修改 `public/data/*.json` 后请运行 `npm run data:sync` 并核对 `manifest.json`。GitHub Actions CI 自动执行全量 Chromium、关键路径 WebKit 与 axe-core E2E 回归后部署 Pages。
 
+每周一北京时间 10:00 的 `Legal Update Watch` 工作流（`.github/workflows/legal-watch.yml`）会以国家标准 / 行业标准信息平台与应急管理部法规、部令、标准公告页面为数据源，比对 `scripts/legal-watch-baseline.json` 基线并自动创建 / 更新带 `legal-watch` 标签的 Issue；也可手动触发工作流或在本地运行 `npm run legal:watch -- --dry-run` 预览报告。
+
 ## 文档
 
 - [开发日志](docs/DEV_LOG.md)：当前基线、关键架构决策与近期迭代。

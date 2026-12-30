@@ -1,0 +1,52 @@
+name: Legal Update Watch
+
+on:
+  schedule:
+    # Every Monday 10:00 Asia/Shanghai (UTC+8); GitHub cron is UTC.
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      full_standards:
+        description: 'Query every national standard instead of the weekly 4-batch rotation'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: legal-watch
+  cancel-in-progress: false
+
+jobs:
+  legal-watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Run legal and standard update watch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          LEGAL_WATCH_REPORT: legal-watch-report.md
+          LEGAL_WATCH_FULL_STANDARDS: ${{ inputs.full_standards || 'false' }}
+        run: node scripts/legal-watch.mjs
+
+      - name: Upload weekly report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: legal-watch-report-${{ github.run_attempt }}
+          path: legal-watch-report.md
+          if-no-files-found: ignore
+          retention-days: 30

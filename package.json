@@ -18,6 +18,7 @@
     "data:check": "node scripts/sync-manifest.mjs --check",
     "data:sync": "node scripts/sync-manifest.mjs --write",
     "scripts:check": "node scripts/check-data-scripts.mjs && node scripts/check-source-guards.mjs",
+    "legal:watch": "node scripts/legal-watch.mjs",
     "version:auto": "node scripts/bump-version.mjs --auto",
     "version:patch": "node scripts/bump-version.mjs --patch",
     "version:minor": "node scripts/bump-version.mjs --minor",
