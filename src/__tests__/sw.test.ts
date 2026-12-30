@@ -38,6 +38,7 @@ function createMockSwHarness(
     visibleSubjectCodes?: string[]
     sharedCacheStore?: Map<string, Map<string, Response>>
     dataAssets?: string[]
+    registration?: { installing?: unknown; waiting?: unknown }
     navigator?: {
       userAgent?: string
       connection?: {
@@ -133,6 +134,7 @@ function createMockSwHarness(
     },
     skipWaiting: async () => {},
     clients: { claim: async () => {} },
+    registration: opts?.registration,
   }
 
   // Wrap Request so relative URLs and `cache` init option work reliably across Node versions
@@ -825,6 +827,42 @@ describe('service worker and CSP security configuration', () => {
     expect(
       harness.cacheStore.get('learnloop-pwa-media-v1')?.has(`${harness.baseHref}data/images/other_safety/q1.webp`),
     ).toBe(true)
+  })
+
+  it('stops automatic media warmup once a new Service Worker is installing or waiting', async () => {
+    let imageFetchCount = 0
+    const mediaAssets = ['./data/images/other_safety/q1.webp', './data/images/other_safety/q2.webp']
+    const mediaHashes = {
+      [mediaAssets[0]]: fullSha256('image-1'),
+      [mediaAssets[1]]: fullSha256('image-2'),
+    }
+    const registration: { installing?: unknown; waiting?: unknown } = { installing: null, waiting: null }
+    const harness = createMockSwHarness(
+      async (req) => {
+        if (req.url.includes('/data/images/')) {
+          imageFetchCount += 1
+          const body = req.url.endsWith('q1.webp') ? 'image-1' : 'image-2'
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'image/webp' } })
+        }
+        return new Response('{}', { status: 200 })
+      },
+      { mediaAssets, mediaHashes, registration },
+    )
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    registration.installing = { state: 'installing' }
+    await harness.dispatchMessage({ type: 'AUTO_PRECACHE_MEDIA' })
+    expect(imageFetchCount).toBe(0)
+
+    registration.installing = null
+    registration.waiting = { state: 'installed' }
+    await harness.dispatchMessage({ type: 'AUTO_PRECACHE_MEDIA' })
+    expect(imageFetchCount).toBe(0)
+
+    registration.waiting = null
+    await harness.dispatchMessage({ type: 'AUTO_PRECACHE_MEDIA' })
+    expect(imageFetchCount).toBe(2)
   })
 
   it('keeps app shell and data pack versions release-atomic across sequential deployments and offline boots (Issue #11 P2-8)', async () => {

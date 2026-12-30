@@ -425,6 +425,9 @@ async function downloadMediaAssets() {
   let cursor = 0
   const worker = async () => {
     while (cursor < VISIBLE_MEDIA_ASSETS.length) {
+      // A waiting/installing release must be able to activate immediately: a long media warmup loop
+      // in the active worker starves the new worker's SKIP_WAITING message on large image packs.
+      if (self.registration && (self.registration.installing || self.registration.waiting)) return
       const asset = VISIBLE_MEDIA_ASSETS[cursor++]
       const existing = await mediaCache.match(asset, { ignoreVary: true })
       if (existing && (await matchesMediaHash(asset, existing))) continue
