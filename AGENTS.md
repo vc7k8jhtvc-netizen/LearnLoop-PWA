@@ -1,5 +1,12 @@
 # LearnLoop-PWA 项目协作规则
 
+## 本地运行环境（必须遵守）
+
+- 项目运行环境固定为 Node.js `22.14.0`（见 `.nvmrc`；`package.json` 要求 `>=22.13.0 <23`）。执行 `npm ci`、`npm install`、测试、构建或其他 Node/npm 命令前，必须先核验 `node -v`；版本不符时通过本机版本管理器（如 nvm 的 `nvm use`）切换到 `.nvmrc` 指定版本。
+- 禁止在 Node 22 之外生成或更新 `package-lock.json` 与依赖目录；不得擅自切换 pnpm/yarn，也不得顺手执行 `npm update`、`npm audit fix` 或重写锁文件。只有任务明确要求变更依赖时，才使用 npm 同步更新 `package-lock.json`。
+- `scripts/requirements.txt` 仅供可选的 PDF 数据提取脚本使用。运行相关脚本时优先使用 `uv run --with-requirements scripts/requirements.txt python3 <script>`；不要为此全局安装 Python 包，未明确要求时不要创建 `.venv` 或调整系统 Python。
+- 本机代理、镜像和工具路径属于个人环境配置，不得写入仓库文档、脚本或 CI。
+
 ## 开发日志同步（必须自动执行）
 
 - 每次完成功能迭代、UI/交互改动、题库增改、Bug 修复或架构调整后，以及 `git commit` / `git push` 前，**主动同步更新 `docs/DEV_LOG.md`**。
