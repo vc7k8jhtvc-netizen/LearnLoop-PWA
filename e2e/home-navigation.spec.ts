@@ -503,7 +503,7 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     await expect(lectureTab).toHaveAttribute('aria-selected', 'true')
     const sortSelect = page.locator('select[aria-label="讲义考点排序方式"]')
     await expect(sortSelect).toHaveValue('order')
-    await expect(page.locator('.kpRow').first()).toContainText('第0-4讲')
+    await expect(page.locator('.kpRow').first()).toContainText('第0-2讲')
     await page.getByLabel('搜索讲次或考点关键词').focus()
     await page.keyboard.press('Tab')
     await expect(page.locator('.kpTableDrillBtn')).toBeFocused()
@@ -525,6 +525,11 @@ test.describe('Home, Navigation & Search E2E Suite', () => {
     // Verify textbook part pill filter and exposed zero-question offline lecture rows
     await page.locator('[aria-label="考点课程分类"]').getByRole('button', { name: '导学', exact: true }).click()
     await expect(page.locator('.kpRow.lectureOnlyRow')).toHaveCount(3)
+    await expect(page.locator('.kpRow.lectureOnlyRow')).toHaveText([
+      /第0-2讲 科目导学（三）/,
+      /第0-3讲 科目导学（二）/,
+      /第0-4讲 科目导学（一）/,
+    ])
     await expect(page.locator('.kpRow.lectureOnlyRow').first()).toContainText('暂无近6年真题')
 
     await page.locator('#home-scope-tab-bank').click()

@@ -115,8 +115,12 @@ function validateLectureTableBlock(table: LectureTableLike, blockText: string, l
       if (!isHeaderRow) seenBodyRow = true
     })
   }
-  const { grid, maxCols } = buildLectureTableGrid(table)
   const text = blockText.trim()
+  // Production builds strip redundant Markdown from structured tables to keep data packs small.
+  // Source/data:check still validates the full Markdown before minification; at runtime an empty
+  // text field is therefore valid as long as the structured table itself passed validation above.
+  if (!text) return
+  const { grid, maxCols } = buildLectureTableGrid(table)
   const lines = text.split('\n')
   const firstPipeIndex = lines.findIndex((line) => line.trim().startsWith('|'))
   assertPackCondition(firstPipeIndex >= 0, `${location} markdown 缺少表格内容`)

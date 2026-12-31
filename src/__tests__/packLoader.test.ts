@@ -883,6 +883,9 @@ describe('packLoader validation and integrity recovery', () => {
         table: validTable,
       }
       expect(validateLecturePack(lecturePackWithBlocks([validBlock]), 'fire_technical').lectures).toHaveLength(1)
+      expect(
+        validateLecturePack(lecturePackWithBlocks([{ ...validBlock, text: '' }]), 'fire_technical').lectures,
+      ).toHaveLength(1)
 
       const missingSeparator = {
         ...validBlock,

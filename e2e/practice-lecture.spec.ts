@@ -235,7 +235,9 @@ test.describe('Practice & Lecture Drawer E2E Suite', () => {
     await dialog.getByRole('button', { name: '数字挖空', exact: true }).click()
     const firstChip = wideRegion.getByRole('button', { name: '点击揭晓规范数值' }).first()
     await firstChip.click()
-    await expect(wideRegion.getByRole('button', { name: '隐藏规范数值：1.7', exact: true })).toHaveText('1.7')
+    await expect(wideRegion.getByRole('button', { name: /^隐藏规范数值：1\.7（第 2 行第 2 列「≤10」）$/ })).toHaveText(
+      '1.7',
+    )
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
   })

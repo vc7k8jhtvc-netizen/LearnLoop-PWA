@@ -208,14 +208,14 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
     // Attempt to save secret credentials when IDB is blocked -> explicit error, never stored in localStorage
     await noIdbPage.locator('#gh-token').fill('github_pat_e2e_secret')
-    await noIdbPage.locator('#sync-passphrase').fill('SecretPass#2026')
+    await noIdbPage.locator('#sync-passphrase').fill('MySecretPass#2026')
     await noIdbPage.locator('#settings-sync').getByRole('button', { name: '保存配置' }).click()
     await expect(noIdbPage.locator('.toast')).toContainText('IndexedDB')
     await expect(noIdbPage.locator('.statusPill').first()).toHaveText('仅本地存储')
 
     const lsDump = await noIdbPage.evaluate(() => JSON.stringify(localStorage))
     expect(lsDump).not.toContain('github_pat_e2e_secret')
-    expect(lsDump).not.toContain('SecretPass#2026')
+    expect(lsDump).not.toContain('MySecretPass#2026')
 
     await noIdbContext.close()
   })
@@ -925,7 +925,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       updatedAt: string
       subjects: Array<{ code: string; sha: string }>
     }
-    v2Manifest.updatedAt = '2026-12-01T14:00:00Z'
+    v2Manifest.updatedAt = '2026-12-01'
     for (const sub of v2Manifest.subjects) {
       if (sub.code === 'fire_technical') sub.sha = v2PackSha
     }
