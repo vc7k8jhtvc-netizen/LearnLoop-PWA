@@ -1,6 +1,8 @@
 import { useCallback } from 'preact/hooks'
-import { matchesAiGradeBinding } from '../../lib/aiGradeBinding'
+import { computeAnswerDigest, matchesAiGradeBinding } from '../../lib/aiGradeBinding'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
+import { AI_NOTE_MAX_CHARS } from '../../lib/aiNote'
+import { clipAiText } from '../../lib/aiBudget'
 import { compareStrings } from '../../lib/merge/fingerprint'
 import { MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import { mergeActiveRunNoteIntoCanonicalNote, mergeReviewNoteIntoCanonicalNote } from '../../lib/noteMerge'
@@ -20,6 +22,8 @@ type SubjectiveReviewDeps = Pick<UseProgressActionsOptions, 'packsRef' | 'commit
 /**
  * Completes partially-provided rubric hits with explicit 0 values so persisted
  * snapshots always carry the full rubric shape and stay readable by strict sanitizers.
+ * Unknown rubric keys (e.g. from an older pack version or stale AI receipt) are dropped
+ * against the current rubric whitelist before persistence.
  */
 function completeRubricScores(
   rubric: readonly RubricItem[] | undefined,
@@ -27,15 +31,56 @@ function completeRubricScores(
 ): Record<string, RubricHitState> | undefined {
   const clean = sanitizeRubricScores(raw)
   if (!clean || Object.keys(clean).length === 0) return undefined
-  if (!rubric || rubric.length === 0) return clean
+  if (!rubric || rubric.length === 0) return undefined
   const completed: Record<string, RubricHitState> = {}
   for (const item of rubric) {
     completed[item.id] = Object.prototype.hasOwnProperty.call(clean, item.id) ? clean[item.id] : 0
   }
-  for (const [key, value] of Object.entries(clean)) {
-    if (!Object.prototype.hasOwnProperty.call(completed, key)) completed[key] = value
-  }
   return completed
+}
+
+/** Strict receipt binding: missing runId/answerDigest or an empty answer never passes. */
+function matchesStrictAiGradeBinding(
+  parsed: Pick<ParsedAiGradeItem, 'runId' | 'answerDigest'>,
+  runId: string,
+  currentAnswer: string | undefined,
+): boolean {
+  if (!currentAnswer || currentAnswer.trim().length === 0) return false
+  if (typeof parsed.runId !== 'string' || parsed.runId.trim() !== runId.trim()) return false
+  if (typeof parsed.answerDigest !== 'string') return false
+  if (parsed.answerDigest.trim() !== computeAnswerDigest(currentAnswer)) return false
+  return matchesAiGradeBinding(parsed, runId, currentAnswer)
+}
+
+/**
+ * Appends an `[AI评语]` block to a note while enforcing the shared 12000-char note cap.
+ * Existing note content is kept first; the appended comment is clipped to the remaining budget.
+ */
+function appendAiCommentToNote(baseRaw: string, comment: string): { note: string; truncated: boolean } | null {
+  const base = baseRaw.trim()
+  const tag = `[AI评语] ${comment}`
+  if (base.includes(tag)) return null
+  const full = base ? `${base}\n${tag}` : tag
+  if (full.length <= AI_NOTE_MAX_CHARS) return { note: full, truncated: false }
+  const header = '[AI评语] '
+  const separator = base ? '\n' : ''
+  const available = AI_NOTE_MAX_CHARS - base.length - separator.length - header.length
+  if (available >= 1) {
+    const clippedComment = clipAiText(comment, available)
+    return { note: `${base}${separator}${header}${clippedComment}`, truncated: true }
+  }
+  const noteSuffix = `${header}${clipAiText(comment, 1)}`
+  const maxBase = Math.max(0, AI_NOTE_MAX_CHARS - noteSuffix.length - (base ? 1 : 0))
+  const clippedBase = maxBase > 0 ? clipAiText(base, maxBase) : ''
+  const combined = clippedBase ? `${clippedBase}\n${noteSuffix}` : noteSuffix
+  return { note: clipAiText(combined, AI_NOTE_MAX_CHARS), truncated: true }
+}
+
+function freezeDraftFieldVersions(draft: DraftItem): Pick<DraftItem, 'selectionUpdatedAt' | 'flaggedUpdatedAt'> {
+  return {
+    selectionUpdatedAt: draft.selectionUpdatedAt ?? draft.updatedAt,
+    flaggedUpdatedAt: draft.flaggedUpdatedAt ?? draft.updatedAt,
+  }
 }
 
 /**
@@ -46,6 +91,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
   const handleUpdateSubjectiveGrade = useCallback(
     (runId: string, questionId: number, update: SubjectiveGradeUpdate, isSettled = false) => {
       const now = Date.now()
+      let missingRubricRejected = false
       commitProgress((prev) => {
         if (isSettled) {
           const existing = getOwnRecord(prev.settledRuns, runId)
@@ -55,11 +101,17 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           const pack = packsRef.current[existing.subjectCode]
           const question = pack?.questions.find((q) => q.id === questionId)
           const maxScore = question ? getQuestionMaxScore(question) : targetItem.maxScore
-          const cleanRubric = completeRubricScores(question?.rubric, update.rubricScores)
           const override =
             typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
               ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
               : undefined
+          const hasRubric = Boolean(question?.rubric && question.rubric.length > 0)
+          if (!hasRubric && override === undefined) {
+            // Never silently score a rubric-less/missing subjective item as zero.
+            missingRubricRejected = true
+            return prev
+          }
+          const cleanRubric = completeRubricScores(question?.rubric, update.rubricScores)
           const scored = scoreSubjectiveQuestion({
             rubric: question?.rubric,
             maxScore,
@@ -121,11 +173,16 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const pack = packsRef.current[existingRun.subjectCode]
         const question = pack?.questions.find((q) => q.id === questionId)
         const maxScore = question ? getQuestionMaxScore(question) : 4
-        const cleanRubric = completeRubricScores(question?.rubric, update.rubricScores)
         const override =
           typeof update.manualScoreOverride === 'number' && Number.isFinite(update.manualScoreOverride)
             ? Math.min(maxScore, Math.max(0, roundToHalf(update.manualScoreOverride)))
             : undefined
+        const hasRubric = Boolean(question?.rubric && question.rubric.length > 0)
+        if (!hasRubric && override === undefined) {
+          missingRubricRejected = true
+          return prev
+        }
+        const cleanRubric = completeRubricScores(question?.rubric, update.rubricScores)
         const gradedAt = Math.max(now, (oldDraft.selfGradedAt ?? 0) + 1, oldDraft.updatedAt + 1)
         const {
           manualScoreOverride: _oldOv,
@@ -136,6 +193,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const nextAiComment = update.aiComment?.trim() || undefined
         const nextDraft: DraftItem = {
           ...restDraft,
+          ...freezeDraftFieldVersions(oldDraft),
           revealed: true,
           revealedAt: gradedAt,
           gradingStatus: update.gradingStatus,
@@ -164,8 +222,11 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           activeRuns: nextActiveRuns,
         }
       })
+      if (missingRubricRejected) {
+        notify('题库缺少该题评分细则，无法按要点计分；请填写总分覆盖或稍后重试', 'error')
+      }
     },
-    [commitProgress, packsRef],
+    [commitProgress, notify, packsRef],
   )
 
   const handleApplyAiGrades = useCallback(
@@ -180,6 +241,8 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
       let appliedCount = 0
       let rejectedBindingCount = 0
       let ignoredOutOfScopeCount = 0
+      let missingRubricCount = 0
+      let truncatedNoteCount = 0
       const byQid = new Map(parsedItems.map((it) => [it.questionId, it]))
       const appendComment = Boolean(opts?.appendCommentToNote)
 
@@ -207,21 +270,30 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             const nextItems = existing.items.map((it) => {
               const parsed = byQid.get(it.questionId)
               if (!parsed || !isSubjectiveSettledItem(it)) return it
+              if ((it.textAnswer ?? '').trim().length === 0) {
+                ignoredOutOfScopeCount += 1
+                return it
+              }
               if (restrictToPending && !pendingSubjectiveIds.has(it.questionId)) {
                 ignoredOutOfScopeCount += 1
                 return it
               }
-              if (!matchesAiGradeBinding(parsed, runId, it.textAnswer)) {
+              if (!matchesStrictAiGradeBinding(parsed, runId, it.textAnswer)) {
                 rejectedBindingCount += 1
                 return it
               }
               const question = qById.get(it.questionId)
               const maxScore = question ? getQuestionMaxScore(question) : it.maxScore
-              const cleanRubric = completeRubricScores(question?.rubric, parsed.rubricScores)
               const override =
-                parsed.manualScoreOverride !== undefined
+                parsed.manualScoreOverride !== undefined && Number.isFinite(parsed.manualScoreOverride)
                   ? Math.min(maxScore, Math.max(0, roundToHalf(parsed.manualScoreOverride)))
                   : undefined
+              const hasRubric = Boolean(question?.rubric && question.rubric.length > 0)
+              if (!hasRubric && override === undefined) {
+                missingRubricCount += 1
+                return it
+              }
+              const cleanRubric = completeRubricScores(question?.rubric, parsed.rubricScores)
               const scored = scoreSubjectiveQuestion({
                 rubric: question?.rubric,
                 maxScore,
@@ -242,10 +314,10 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               let nextReviewNote = it.reviewNote
               let nextReviewNoteUpdatedAt = it.reviewNoteUpdatedAt
               if (appendComment && parsed.comment) {
-                const tag = `[AI评语] ${parsed.comment}`
-                const base = (it.reviewNote ?? '').trim()
-                if (!base.includes(tag)) {
-                  nextReviewNote = base ? `${base}\n${tag}` : tag
+                const appended = appendAiCommentToNote(it.reviewNote ?? '', parsed.comment)
+                if (appended) {
+                  if (appended.truncated) truncatedNoteCount += 1
+                  nextReviewNote = appended.note
                   nextReviewNoteUpdatedAt = Math.max(gradedAt, (it.reviewNoteUpdatedAt ?? 0) + 1)
                   latestTs = Math.max(latestTs, nextReviewNoteUpdatedAt)
                   const existingCanonical = getOwnRecord(nextNotes, String(it.canonicalId))
@@ -322,23 +394,34 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             const parsed = byQid.get(qid)
             if (!parsed) continue
             const question = qById.get(qid)
-            if (question && question.type !== 'short_answer') continue
+            if (!question || question.type !== 'short_answer') {
+              ignoredOutOfScopeCount += 1
+              continue
+            }
             const oldDraft = nextDrafts[qid] ?? {
               selected: [],
               excluded: [],
               note: '',
               updatedAt: 0,
             }
-            if (!matchesAiGradeBinding(parsed, runId, oldDraft.textAnswer)) {
+            if ((oldDraft.textAnswer ?? '').trim().length === 0) {
+              ignoredOutOfScopeCount += 1
+              continue
+            }
+            if (!matchesStrictAiGradeBinding(parsed, runId, oldDraft.textAnswer)) {
               rejectedBindingCount += 1
               continue
             }
-            const cleanRubric = completeRubricScores(question?.rubric, parsed.rubricScores)
-            const maxScore = question ? getQuestionMaxScore(question) : parsed.maxScore
+            const hasRubric = Boolean(question.rubric && question.rubric.length > 0)
             const override =
-              parsed.manualScoreOverride !== undefined
-                ? Math.min(maxScore, Math.max(0, roundToHalf(parsed.manualScoreOverride)))
+              parsed.manualScoreOverride !== undefined && Number.isFinite(parsed.manualScoreOverride)
+                ? Math.min(getQuestionMaxScore(question), Math.max(0, roundToHalf(parsed.manualScoreOverride)))
                 : undefined
+            if (!hasRubric && override === undefined) {
+              missingRubricCount += 1
+              continue
+            }
+            const cleanRubric = completeRubricScores(question.rubric, parsed.rubricScores)
             const gradedAt = Math.max(now, (oldDraft.selfGradedAt ?? 0) + 1, oldDraft.updatedAt + 1)
             latestTs = Math.max(latestTs, gradedAt)
             appliedCount += 1
@@ -346,15 +429,15 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             let nextNote = oldDraft.note
             let nextNoteUpdatedAt = oldDraft.noteUpdatedAt
             if (appendComment && parsed.comment) {
-              const tag = `[AI评语] ${parsed.comment}`
-              const cid = question?.canonicalId ?? qid
+              const cid = question.canonicalId
               const existingCanonical = getOwnRecord(nextNotes, String(cid))
               const currentRunNote = oldDraft.note
               // Keep the draft note scoped to the current run; the canonical note
               // stores it as a separate `[本轮笔记]` section alongside history.
-              const base = currentRunNote.trim()
-              if (!currentRunNote.includes(tag)) {
-                nextNote = base ? `${base}\n${tag}` : tag
+              const appended = appendAiCommentToNote(currentRunNote, parsed.comment)
+              if (appended) {
+                if (appended.truncated) truncatedNoteCount += 1
+                nextNote = appended.note
                 nextNoteUpdatedAt = Math.max(
                   gradedAt,
                   (oldDraft.noteUpdatedAt ?? oldDraft.updatedAt ?? 0) + 1,
@@ -381,6 +464,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
             } = oldDraft
             nextDrafts[qid] = {
               ...restDraft,
+              ...freezeDraftFieldVersions(oldDraft),
               note: nextNote,
               ...(nextNoteUpdatedAt !== undefined ? { noteUpdatedAt: nextNoteUpdatedAt } : {}),
               revealed: true,
@@ -416,10 +500,16 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
       )
 
       if (appliedCount > 0) {
-        const ignoredHint = ignoredOutOfScopeCount > 0 ? `，已忽略 ${ignoredOutOfScopeCount} 道非待评题` : ''
-        notify(`已成功回填 ${appliedCount} 道主观题 AI 评分${ignoredHint}`, 'success')
+        const hints: string[] = []
+        if (ignoredOutOfScopeCount > 0) hints.push(`已忽略 ${ignoredOutOfScopeCount} 道非待评题`)
+        if (missingRubricCount > 0) hints.push(`已跳过 ${missingRubricCount} 道缺少评分细则题`)
+        if (truncatedNoteCount > 0) hints.push(`${truncatedNoteCount} 条 AI 评语超过 ${AI_NOTE_MAX_CHARS} 字已截断`)
+        const hint = hints.length > 0 ? `，${hints.join('，')}` : ''
+        notify(`已成功回填 ${appliedCount} 道主观题 AI 评分${hint}`, 'success')
       } else if (rejectedBindingCount > 0) {
         notify('AI 评分回执与当前练习轮次或作答摘要不匹配，未回填任何评分', 'error')
+      } else if (missingRubricCount > 0) {
+        notify(`已跳过 ${missingRubricCount} 道缺少评分细则的主观题，未回填任何评分`, 'error')
       } else if (ignoredOutOfScopeCount > 0) {
         notify('该回执仅包含本轮已评分题；待评题存在时仅允许回填待评主观题', 'info')
       } else {
@@ -526,6 +616,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
                     ...existingRun.drafts,
                     [questionId]: {
                       ...oldDraft,
+                      ...freezeDraftFieldVersions(oldDraft),
                       mistakeAnnotation,
                       updatedAt: editedAt,
                     },

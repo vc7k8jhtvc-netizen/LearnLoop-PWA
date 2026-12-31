@@ -25,7 +25,57 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      !(github.actor == 'github-actions[bot]' && startsWith(github.event.head_commit.message, 'chore(release):')) &&
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      !contains(github.event.head_commit.message, '[ci skip]')
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=moderate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Check data scripts and source guards
+        run: npm run scripts:check
+
+      - name: Check version consistency
+        run: npm run version:check
+
+      - name: Run unit tests with coverage thresholds
+        run: npm run test:coverage
+
+      # Full build gate (data:check + tsc --noEmit + vite build + perf budget) before consuming
+      # a version number. Deploy still runs the browser E2E gate before publishing.
+      - name: Build PWA and check performance budgets
+        run: npm run build
+
   bump-version:
+    needs: [verify]
     if: >-
       github.ref == 'refs/heads/main' &&
       !(github.actor == 'github-actions[bot]' && startsWith(github.event.head_commit.message, 'chore(release):')) &&
@@ -52,17 +102,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies without lifecycle scripts
-        run: npm ci --ignore-scripts
-
-      # Fast gate before consuming a version number. The full build/E2E/perf gate runs in
-      # the Deploy workflow (`npm run build` is the single build entry point).
-      - name: Verify before consuming a version number
-        run: |
-          npm run lint
-          npm test
 
       - name: Bump the current main and record the release commit
         env:

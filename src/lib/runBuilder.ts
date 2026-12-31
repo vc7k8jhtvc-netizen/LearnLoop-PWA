@@ -85,15 +85,15 @@ export function buildSettledRunFromActive(
       const rawRubricScores = isGradedInStudy ? draft?.rubricScores : undefined
       const rubricScores = (() => {
         if (!rawRubricScores || Object.keys(rawRubricScores).length === 0) return rawRubricScores
-        if (!q.rubric || q.rubric.length === 0) return rawRubricScores
+        if (!q.rubric || q.rubric.length === 0) return undefined
         const completed: Record<string, RubricHitState> = {}
         for (const item of q.rubric) {
+          // Only rubric ids present on the current question are persisted; unknown/stale
+          // keys from older pack versions are dropped so strict sanitization agrees with
+          // the score computed from the whitelisted rubric.
           completed[item.id] = Object.prototype.hasOwnProperty.call(rawRubricScores, item.id)
             ? rawRubricScores[item.id]
             : 0
-        }
-        for (const [key, value] of Object.entries(rawRubricScores)) {
-          if (!Object.prototype.hasOwnProperty.call(completed, key)) completed[key] = value
         }
         return completed
       })()

@@ -549,6 +549,7 @@
 
 .lectureExampleToggle {
   width: 100%;
+  min-height: 44px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;

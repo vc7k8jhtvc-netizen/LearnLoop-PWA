@@ -2,6 +2,7 @@ import type { ActiveRun, DraftItem, GradingStatus, PracticeMode, RubricHitState,
 import { isValidHalfStepScore } from '../dataContract.mjs'
 import {
   MAX_AI_COMMENT_LEN,
+  MAX_NOTE_TEXT_LEN,
   MAX_TEXT_ANSWER_LEN,
   VALID_GRADING_STATUSES,
   VALID_MODES,
@@ -21,11 +22,15 @@ import {
 export function validateDraftItem(raw: unknown): DraftItem | null {
   if (!isPlainObject(raw)) return null
   if (!isStringArray(raw.selected) || !isStringArray(raw.excluded)) return null
-  if (typeof raw.note !== 'string' || !isValidBeijingTimestamp(raw.updatedAt)) return null
+  if (typeof raw.note !== 'string' || raw.note.length > MAX_NOTE_TEXT_LEN || !isValidBeijingTimestamp(raw.updatedAt)) {
+    return null
+  }
   if (raw.noteUpdatedAt !== undefined && !isValidBeijingTimestamp(raw.noteUpdatedAt)) return null
   if (raw.revealed !== undefined && typeof raw.revealed !== 'boolean') return null
   if (raw.revealedAt !== undefined && !isValidBeijingTimestamp(raw.revealedAt)) return null
   if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
+  if (raw.selectionUpdatedAt !== undefined && !isValidBeijingTimestamp(raw.selectionUpdatedAt)) return null
+  if (raw.flaggedUpdatedAt !== undefined && !isValidBeijingTimestamp(raw.flaggedUpdatedAt)) return null
 
   let textAnswer: string | undefined
   if (raw.textAnswer !== undefined) {
@@ -96,6 +101,8 @@ export function validateDraftItem(raw: unknown): DraftItem | null {
       ? { revealedAt: raw.revealedAt }
       : {}),
     ...(raw.flagged === true ? { flagged: true } : {}),
+    ...(isValidBeijingTimestamp(raw.selectionUpdatedAt) ? { selectionUpdatedAt: raw.selectionUpdatedAt } : {}),
+    ...(isValidBeijingTimestamp(raw.flaggedUpdatedAt) ? { flaggedUpdatedAt: raw.flaggedUpdatedAt } : {}),
     updatedAt: raw.updatedAt,
   }
 }

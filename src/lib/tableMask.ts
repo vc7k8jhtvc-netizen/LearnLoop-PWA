@@ -100,9 +100,78 @@ const CHINESE_UNITS = [
 ] as const
 const CHINESE_UNIT_SET: ReadonlySet<string> = new Set(CHINESE_UNITS)
 const CHINESE_UNIT_SOURCE = `(?:${CHINESE_UNITS.join('|')})`
-const ASCII_UNIT_SOURCE =
-  '(?:L/\\(min[·.]m[²2]\\)|L/\\(s[·.]m[²2]\\)|m[²³23]/h|m[²³23]/min|m[²³23]/s|t/h|kg/h|L/h|kg/m[²³23]|g/m[²³23]|mg/m[²³23]|mg/L|g/L|L/min|L/s|m/s²|m/s|℃|%|MPa|kPa|Pa|kW|mW|kV|mA|kN|kg|mm|cm|km|min|lx|dB|㎡|m[²³23]|h|d|m|s|t|W|V|N|L|g)'
-const UNIT_SOURCE = `(?:${ASCII_UNIT_SOURCE}|${CHINESE_UNIT_SOURCE})`
+const MUL_SEP_SOURCE = '\\s*[·.]+\\s*'
+// Longest / most specific unit atoms first so compound units are consumed whole:
+// e.g. m³/(m²·h), m²/人, t/m³, m/min, MPa/s, MV·A, 次/h.
+const ASCII_UNIT_ATOMS = [
+  'MV·A',
+  'kV·A',
+  'kW·h',
+  'MV·Ah',
+  'MWh',
+  'GWh',
+  'kWh',
+  'm[²³23]',
+  's[²³23]',
+  '㎡',
+  'MPa',
+  'kPa',
+  'GPa',
+  'kHz',
+  'MHz',
+  'μg',
+  'min',
+  'mm',
+  'cm',
+  'km',
+  'dm',
+  'nm',
+  'μm',
+  'um',
+  'kW',
+  'mW',
+  'MW',
+  'GW',
+  'kV',
+  'mV',
+  'MV',
+  'mA',
+  'kA',
+  'kN',
+  'MN',
+  'kg',
+  'mg',
+  'ug',
+  'mL',
+  'ml',
+  'kJ',
+  'MJ',
+  'dB',
+  'lx',
+  'Hz',
+  '℃',
+  '°C',
+  'Pa',
+  'J',
+  'W',
+  'V',
+  'N',
+  'L',
+  't',
+  'g',
+  'h',
+  'd',
+  's',
+  'm',
+  '%',
+] as const
+const ASCII_ATOM_SOURCE = `(?:${ASCII_UNIT_ATOMS.join('|')})`
+const ASCII_PRODUCT_SOURCE = `${ASCII_ATOM_SOURCE}(?:${MUL_SEP_SOURCE}${ASCII_ATOM_SOURCE})*`
+const ASCII_UNIT_SOURCE = `${ASCII_PRODUCT_SOURCE}(?:\\s*\\/\\s*(?:\\(\\s*${ASCII_PRODUCT_SOURCE}\\s*\\)|${ASCII_PRODUCT_SOURCE}))?`
+const UNIT_ATOM_SOURCE = `(?:${ASCII_ATOM_SOURCE}|${CHINESE_UNIT_SOURCE})`
+const PRODUCT_SOURCE = `${UNIT_ATOM_SOURCE}(?:${MUL_SEP_SOURCE}${UNIT_ATOM_SOURCE})*`
+const DENOM_SOURCE = `(?:\\(\\s*${PRODUCT_SOURCE}\\s*\\)|${PRODUCT_SOURCE})`
+const UNIT_SOURCE = `${PRODUCT_SOURCE}(?:\\s*\\/\\s*${DENOM_SOURCE})?`
 const PAREN_COUNT_SOURCE = `\\(\\s*${RANGE_SOURCE}\\s*\\)\\s*${UNIT_SOURCE}`
 
 const HEADER_ASCII_UNIT_TOKEN_RE = new RegExp(`(?:^|[^A-Za-z0-9])${ASCII_UNIT_SOURCE}(?=$|[^A-Za-z0-9])`, 'i')
@@ -112,7 +181,7 @@ const BRACKET_TRAILING_CHINESE_UNIT_RE = new RegExp(`(?:^|[:/,、\\s])${CHINESE_
 const BRACKET_CONTENT_RE = /[[(]([^[\]()]*)[\])]/g
 
 const PARAMETER_RE = new RegExp(
-  `(?:${PAREN_COUNT_SOURCE}|[≤≥＜＞<>]\\s*${RANGE_SOURCE}(?:\\s*${UNIT_SOURCE})?|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE})(?![A-Za-z/])`,
+  `(?:${PAREN_COUNT_SOURCE}|[≤≥＜＞<>]\\s*${RANGE_SOURCE}(?:\\s*${UNIT_SOURCE})?|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*[~～\\-—]\\s*${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE}|${SIGNED_NUMBER_SOURCE}\\s*${UNIT_SOURCE})(?![A-Za-z/²³])`,
   'gi',
 )
 
@@ -188,6 +257,7 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
 
   const segments: TableMaskSegment[] = []
   let cursor = 0
+  let previousMatchEnd = -1
   PARAMETER_RE.lastIndex = 0
   let match: RegExpExecArray | null
 
@@ -197,10 +267,11 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
     const end = start + matchedNormalized.length
     const prevChar = start > 0 ? normalized[start - 1] : ''
     const nextChar = end < normalized.length ? normalized[end] : ''
+    const continuesPreviousParameter = start === previousMatchEnd
     if (
       dateSpans.some(([from, to]) => start < to && end > from) ||
       isStandardCodePrefix(normalized, start) ||
-      (/[A-Za-z]/.test(prevChar) && !/^[≤≥＜＞<>]/.test(matchedNormalized)) ||
+      (/[A-Za-z]/.test(prevChar) && !continuesPreviousParameter && !/^[≤≥＜＞<>]/.test(matchedNormalized)) ||
       prevChar === '第' ||
       (matchedNormalized.endsWith('年') && FOUR_DIGIT_YEAR_RE.test(matchedNormalized.slice(0, -1).trim())) ||
       YEAR_RANGE_RE.test(matchedNormalized.trim()) ||
@@ -214,6 +285,7 @@ export function splitMaskableTableCell(cellText: string, columnHeader = ''): Tab
     }
     segments.push({ text: cellText.slice(start, end), masked: true })
     cursor = end
+    previousMatchEnd = end
   }
 
   if (segments.length === 0) {

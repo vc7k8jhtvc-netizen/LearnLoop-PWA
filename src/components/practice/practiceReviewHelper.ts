@@ -131,17 +131,23 @@ export function collectPracticeReviewEntries({
       const hasPendingTarget = chosen.some(({ item }) => item.gradingStatus === 'pending')
       scopeLabel = hasPendingTarget ? '待自评主观题（JSON判分）' : '本轮全部主观题（JSON判分）'
     } else if (questions && activeDrafts) {
+      const draftFor = (q: Question): DraftItem | undefined => {
+        const stored = activeDrafts[q.id]
+        if (q.id !== currentQuestion.id) return stored
+        if (!currentDraft) return stored
+        return { ...(stored ?? {}), ...currentDraft }
+      }
       const answerTextByQid = new Map<number, string>()
       for (const q of questions) {
-        const currentAnswer = q.id === currentQuestion.id ? currentDraft?.textAnswer : undefined
-        answerTextByQid.set(q.id, activeDrafts[q.id]?.textAnswer ?? currentAnswer ?? '')
+        const effective = draftFor(q)
+        answerTextByQid.set(q.id, effective?.textAnswer ?? '')
       }
       entries = questions
         .map((q, idx): ReviewEntry | null => {
           if (q.type !== 'short_answer') return null
           const textAnswer = answerTextByQid.get(q.id) ?? ''
           if (!textAnswer.trim()) return null
-          const d = activeDrafts[q.id]
+          const d = draftFor(q)
           const subScore = scoreSubjectiveQuestion({
             rubric: q.rubric,
             maxScore: getQuestionMaxScore(q),
@@ -160,6 +166,8 @@ export function collectPracticeReviewEntries({
             gradingStatus: subScore.gradingStatus,
             ...(d?.rubricScores ? { rubricScores: d.rubricScores } : {}),
             ...(d?.manualScoreOverride !== undefined ? { manualScoreOverride: d.manualScoreOverride } : {}),
+            ...(d?.aiComment ? { aiComment: d.aiComment } : {}),
+            ...(d?.mistakeAnnotation ? { mistakeAnnotation: d.mistakeAnnotation } : {}),
             note: q.id === currentQuestion.id ? noteDraft : (d?.note ?? ''),
             flagged: Boolean(d?.flagged),
             historyStat: stats.get(q.canonicalId),

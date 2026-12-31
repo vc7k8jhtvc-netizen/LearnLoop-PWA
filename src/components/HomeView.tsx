@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'preact/compat'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { HomeTabId } from '../hooks/useHashRoute'
 import { adaptiveReviewEmptyHint } from '../lib/adaptive'
+import { collectRunsOutsideSubjects } from '../lib/examFocus'
 import type { CanonicalQuestionStat, ManifestSubject, PracticeMode, SubjectPack, SyncableProgress } from '../types'
 import { ActionDialog } from './ActionDialog'
 import {
@@ -227,6 +228,11 @@ export function HomeView({
   )
   const primaryActiveRun = activeRuns[0]
   const extraActiveRuns = activeRuns.slice(1)
+  const hiddenActiveRuns = useMemo(
+    () =>
+      collectRunsOutsideSubjects(progress.activeRuns, subjects).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
+    [progress.activeRuns, subjects],
+  )
   const activeAnswered = countActiveAnswered(primaryActiveRun)
   const heroTotalPool = subjectOverview.total || currentSubject?.eligibleCount || 0
 
@@ -280,6 +286,31 @@ export function HomeView({
       </header>
 
       <ExamCountdownBanner />
+
+      {hiddenActiveRuns.length > 0 && (
+        <section className="hiddenDraftBanner" aria-label="已隐藏科目的进行中练习">
+          <div className="hiddenDraftBannerHead">
+            <strong>已隐藏科目还有 {hiddenActiveRuns.length} 份未完成练习</strong>
+            <span>继续练习不会自动恢复显示该科目</span>
+          </div>
+          <div className="hiddenDraftBannerList">
+            {hiddenActiveRuns.map((run) => (
+              <div key={run.id} className="hiddenDraftBannerItem">
+                <div className="hiddenDraftBannerText">
+                  <span className="hiddenDraftBannerTitle">{run.title}</span>
+                  <span className="hiddenDraftBannerMeta">
+                    {packs?.[run.subjectCode ?? '']?.subject.shortName ?? run.subjectCode ?? '已隐藏科目'} · 已答{' '}
+                    {countActiveAnswered(run)} / {run.questionIds.length} 题
+                  </span>
+                </div>
+                <button type="button" className="btn sm primary" onClick={() => onResumeRun(run.id)}>
+                  继续练习
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div
         id="subject-dashboard-panel"

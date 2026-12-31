@@ -186,6 +186,23 @@ export function extractJsonCandidates(input: string): string[] {
   // Single-pass O(n) stack scanner for embedded JSON inside prose (reversed for last block preference)
   const balanced: string[] = []
   const MAX_BALANCED_CANDIDATES = 64
+  const hasGradesField = (text: string) => text.includes('"grades"') || text.includes('“grades”')
+  const retainBalancedCandidate = (slice: string) => {
+    if (balanced.length >= MAX_BALANCED_CANDIDATES) {
+      // Evict the lowest-value candidate (non-grades before grades, then shortest) so a
+      // later partial snippet cannot displace an earlier complete grading receipt.
+      let dropIndex = 0
+      for (let i = 1; i < balanced.length; i += 1) {
+        const current = balanced[i]
+        const kept = balanced[dropIndex]
+        const currentRank = Number(hasGradesField(current)) * 1_000_000 + current.length
+        const keptRank = Number(hasGradesField(kept)) * 1_000_000 + kept.length
+        if (currentRank < keptRank) dropIndex = i
+      }
+      balanced.splice(dropIndex, 1)
+    }
+    balanced.push(slice)
+  }
   const stack: Array<{ close: '}' | ']'; start: number }> = []
   let inString = false
   let escaped = false
@@ -208,14 +225,12 @@ export function extractJsonCandidates(input: string): string[] {
         if (stack.length === 0) {
           const slice = trimmed.slice(top.start, i + 1)
           if (c === '}' || slice.includes('{')) {
-            balanced.push(slice)
-            if (balanced.length > MAX_BALANCED_CANDIDATES) balanced.shift()
+            retainBalancedCandidate(slice)
           }
         } else if (c === '}' && stack.length <= 2) {
           const slice = trimmed.slice(top.start, i + 1)
-          if (slice.includes('"grades"') || slice.includes('“grades”')) {
-            balanced.push(slice)
-            if (balanced.length > MAX_BALANCED_CANDIDATES) balanced.shift()
+          if (hasGradesField(slice)) {
+            retainBalancedCandidate(slice)
           }
         }
       } else {

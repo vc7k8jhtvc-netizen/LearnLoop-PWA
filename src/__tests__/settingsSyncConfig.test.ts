@@ -127,7 +127,7 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     storageMocks.saveSettingsWithCredentials.mockReturnValueOnce(bundleSave.promise)
     const ctx = mountConfig()
     const targetSettings = { ...ctx.result.current.settings, githubRepo: 'Repo-Bundle' }
-    const creds = { githubToken: 'github_pat_bundle', syncPassphrase: 'bundle-passphrase' }
+    const creds = { githubToken: 'github_pat_bundle', syncPassphrase: 'BundleSync#2026!' }
 
     const bundle = ctx.result.current.updateSyncConfigBundle(targetSettings, creds)
     await flushMicrotasks()
@@ -157,7 +157,7 @@ describe('useSettingsSyncConfig persistence coordination', () => {
 
     const ok = await ctx.result.current.updateSyncConfigBundle(
       { ...ctx.result.current.settings, githubRepo: 'Repo-Never-Saved' },
-      { githubToken: 'github_pat_failed', syncPassphrase: 'failed-passphrase' },
+      { githubToken: 'github_pat_failed', syncPassphrase: 'FailedSync#2026!' },
     )
 
     expect(ok).toBe(false)
@@ -195,7 +195,7 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     storageMocks.loadSettings.mockResolvedValue({ ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'Repo-Sibling' })
     storageMocks.loadSyncCredentials.mockResolvedValue({
       githubToken: 'github_pat_sibling',
-      syncPassphrase: 'sibling-passphrase',
+      syncPassphrase: 'SiblingSync#2026!',
     })
     expect(handler).toBeDefined()
     handler?.('sync-creds-v1')
@@ -278,7 +278,7 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     const ctx = mountConfig()
     await ctx.result.current.updateSyncCreds({
       githubToken: 'github_pat_verify',
-      syncPassphrase: 'old-passphrase',
+      syncPassphrase: 'OldSync#2026!',
     })
     const target = {
       ...ctx.result.current.settings,
@@ -291,7 +291,7 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     await expect(
       ctx.result.current.updateSyncConfigBundle(target, {
         githubToken: 'github_pat_verify',
-        syncPassphrase: 'wrong-passphrase',
+        syncPassphrase: 'WrongSync#2026!',
       }),
     ).resolves.toBe(false)
     expect(storageMocks.saveSettingsWithCredentials).not.toHaveBeenCalled()
@@ -301,7 +301,7 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     await expect(
       ctx.result.current.updateSyncConfigBundle(target, {
         githubToken: 'github_pat_verify',
-        syncPassphrase: 'new-passphrase',
+        syncPassphrase: 'NewSync#2026!',
       }),
     ).resolves.toBe(true)
     expect(storageMocks.saveSettingsWithCredentials).toHaveBeenCalledTimes(1)
@@ -314,12 +314,12 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     await expect(
       ctx.result.current.updateSyncCreds({
         githubToken: '  github_pat_clean  ',
-        syncPassphrase: 'clean-passphrase',
+        syncPassphrase: 'CleanSync#2026!',
       }),
     ).resolves.toBe(true)
     expect(ctx.result.current.syncCreds).toEqual({
       githubToken: 'github_pat_clean',
-      syncPassphrase: 'clean-passphrase',
+      syncPassphrase: 'CleanSync#2026!',
     })
     expect(ctx.onSyncConfigChangedRef.current).toHaveBeenCalledWith(true)
 
@@ -327,12 +327,12 @@ describe('useSettingsSyncConfig persistence coordination', () => {
     await expect(
       ctx.result.current.updateSyncCreds({
         githubToken: 'github_pat_failed',
-        syncPassphrase: 'failed-passphrase',
+        syncPassphrase: 'FailedSync#2026!',
       }),
     ).resolves.toBe(false)
     expect(ctx.result.current.syncCreds).toEqual({
       githubToken: 'github_pat_clean',
-      syncPassphrase: 'clean-passphrase',
+      syncPassphrase: 'CleanSync#2026!',
     })
     expect(ctx.notify).toHaveBeenCalledWith('idb blocked', 'error')
   })
@@ -440,5 +440,99 @@ describe('CloudSyncSettingsCard target validation and unsaved drafts', () => {
       { githubToken: 'github_pat_draft_secret', syncPassphrase: '' },
     )
     expect(values.has('learnloop:cloud-sync-draft-v1')).toBe(false)
+  })
+  it('rejects short, weak, and invisible passphrases before saving with explicit feedback', async () => {
+    const ctx = mountCard()
+    const input = dom.container.querySelector('#sync-passphrase') as unknown as {
+      value: string
+      dispatchEvent: (event: unknown) => void
+    }
+    const saveBtn = () =>
+      Array.from(dom.container.querySelectorAll('button')).find((btn) => btn.textContent?.includes('保存配置'))!
+    const setPassphrase = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+    }
+
+    await setPassphrase('short')
+    saveBtn().click()
+    await flushMicrotasks()
+    expect(ctx.onNotify).toHaveBeenLastCalledWith(expect.stringContaining('至少需要 12 个字符'), 'error')
+    expect(ctx.onUpdateSyncConfig).not.toHaveBeenCalled()
+
+    await setPassphrase('Password#2026')
+    saveBtn().click()
+    await flushMicrotasks()
+    expect(ctx.onNotify).toHaveBeenLastCalledWith(expect.stringContaining('弱口令'), 'error')
+    expect(ctx.onUpdateSyncConfig).not.toHaveBeenCalled()
+
+    await setPassphrase('StrongSync#2026\u200b!')
+    saveBtn().click()
+    await flushMicrotasks()
+    expect(ctx.onNotify).toHaveBeenLastCalledWith(expect.stringContaining('不可见'), 'error')
+    expect(ctx.onUpdateSyncConfig).not.toHaveBeenCalled()
+
+    await setPassphrase('StrongSync#2026!')
+    saveBtn().click()
+    await flushMicrotasks()
+    expect(ctx.onUpdateSyncConfig).toHaveBeenCalledWith(expect.objectContaining({ githubRepo: 'LearnLoop-PWA' }), {
+      githubToken: '',
+      syncPassphrase: 'StrongSync#2026!',
+    })
+  })
+
+  it('keeps the rotation confirm disabled for weak/invisible passphrases and accepts a strong matching pair', async () => {
+    const onRotatePassphrase = vi.fn(async () => ({
+      rotatedAt: 1000,
+      sha: 'a'.repeat(40),
+      credentialsSaved: true,
+    }))
+    const ctx = mountCard({
+      syncCredentials: { githubToken: 'github_pat_rotation', syncPassphrase: 'StrongSync#2026!' },
+      onRotatePassphrase,
+    })
+    const rotateBtn = Array.from(dom.container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('轮换加密口令'),
+    )!
+    expect(rotateBtn.disabled).toBe(false)
+    rotateBtn.click()
+    await flushMicrotasks()
+    expect(dom.container.textContent).toContain('至少 12 位')
+
+    const nextInput = dom.container.querySelector('#rotation-passphrase') as unknown as {
+      value: string
+      dispatchEvent: (event: unknown) => void
+    }
+    const confirmInput = dom.container.querySelector('#rotation-confirm') as unknown as {
+      value: string
+      dispatchEvent: (event: unknown) => void
+    }
+    const setInput = async (input: typeof nextInput, value: string) => {
+      input.value = value
+      input.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+    }
+    const confirmBtn = () =>
+      Array.from(dom.container.querySelectorAll('button')).find((btn) => btn.textContent?.includes('确认轮换口令'))!
+
+    await setInput(nextInput, 'Password#2026')
+    await setInput(confirmInput, 'Password#2026')
+    expect(confirmBtn().disabled).toBe(true)
+    expect(dom.container.textContent).toContain('弱口令')
+
+    await setInput(nextInput, 'StrongSync#2026\u200b!')
+    await setInput(confirmInput, 'StrongSync#2026\u200b!')
+    expect(confirmBtn().disabled).toBe(true)
+    expect(dom.container.textContent).toContain('不可见')
+
+    await setInput(nextInput, 'RotatedSync#2026!')
+    await setInput(confirmInput, 'RotatedSync#2026!')
+    expect(confirmBtn().disabled).toBe(false)
+    confirmBtn().click()
+    await flushMicrotasks()
+    await flushMicrotasks()
+    expect(onRotatePassphrase).toHaveBeenCalledWith('RotatedSync#2026!', expect.any(Function))
+    expect(ctx.onNotify).toHaveBeenCalledWith(expect.stringContaining('新口令'), 'success')
   })
 })

@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   MIN_SYNC_PASSPHRASE_LENGTH,
   assessSyncPassphraseStrength,
+  isLegacyCompatibleSyncPassphrase,
   isValidSyncPassphrase,
   normalizeSyncPassphrase,
+  validateSyncPassphrase,
 } from '../../lib/syncCredentials'
+import { clearPendingPassphraseRotation, savePendingPassphraseRotation } from '../../lib/githubSync/pendingRotation'
+import { isIdbUnavailableError } from '../../lib/idbClient'
 import { buildSyncTargetBinding } from '../../lib/storageSettings'
 import { installUnsavedClickGuard } from '../../lib/unsavedFormGuard'
 import type { LocalSettings, SyncCredentials, SyncVisualState } from '../../types'
@@ -192,7 +196,12 @@ export function CloudSyncSettingsCard({
     syncTargetValid &&
     syncCredentials.githubToken.trim().length > 0 &&
     isValidSyncPassphrase(syncCredentials.syncPassphrase)
-  const draftPassphraseValid = isValidSyncPassphrase(credForm.syncPassphrase)
+  // Legacy 8-char passphrases are no longer accepted for new saves/syncs, but users
+  // with existing remote ciphertext must still be able to rotate them from settings.
+  const canRotatePassphrase =
+    syncTargetValid &&
+    syncCredentials.githubToken.trim().length > 0 &&
+    isLegacyCompatibleSyncPassphrase(syncCredentials.syncPassphrase)
   const draftPassphraseStrength = assessSyncPassphraseStrength(credForm.syncPassphrase)
   const hasUnsavedChanges = syncDirty || credDirty
 
@@ -242,9 +251,12 @@ export function CloudSyncSettingsCard({
       return false
     }
     setTargetError(null)
-    if (credForm.syncPassphrase.length > 0 && !draftPassphraseValid) {
-      onNotify(`同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, 'error')
-      return false
+    if (credForm.syncPassphrase.length > 0) {
+      const passphraseValidation = validateSyncPassphrase(credForm.syncPassphrase)
+      if (!passphraseValidation.ok) {
+        onNotify(passphraseValidation.issue.message, 'error')
+        return false
+      }
     }
 
     const cleanCreds: SyncCredentials = {
@@ -254,6 +266,8 @@ export function CloudSyncSettingsCard({
 
     const ok = await onUpdateSyncConfig({ ...settings, ...patch }, cleanCreds)
     if (!ok) return false
+    // A manually saved, verified passphrase supersedes any stale pending rotation marker.
+    await clearPendingPassphraseRotation()
     setSyncForm(patch)
     setCredForm(cleanCreds)
     markSyncDirty(false)
@@ -263,7 +277,7 @@ export function CloudSyncSettingsCard({
     if (cleanCreds.githubToken && cleanCreds.syncPassphrase) {
       onNotify('配置与加密密钥已保存到本机 IndexedDB，后续无需重复输入', 'success')
     } else if (cleanCreds.githubToken) {
-      onNotify('仓库配置与 Token 已保存，请补充至少 8 位加密口令后再执行同步', 'info')
+      onNotify(`仓库配置与 Token 已保存，请补充至少 ${MIN_SYNC_PASSPHRASE_LENGTH} 位强加密口令后再执行同步`, 'info')
     } else {
       onNotify('仓库配置已保存到本机', 'success')
     }
@@ -298,11 +312,12 @@ export function CloudSyncSettingsCard({
   }
 
   async function handleRotatePassphrase() {
-    const next = normalizeSyncPassphrase(rotationNext)
-    if (!isValidSyncPassphrase(next)) {
-      onNotify(`新口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, 'error')
+    const validation = validateSyncPassphrase(rotationNext)
+    if (!validation.ok) {
+      onNotify(`新口令无效：${validation.issue.message}`, 'error')
       return
     }
+    const next = validation.normalized
     if (next !== normalizeSyncPassphrase(rotationConfirm)) {
       onNotify('两次输入的新口令不一致', 'error')
       return
@@ -321,12 +336,43 @@ export function CloudSyncSettingsCard({
                 syncPassphrase: next,
               })
       } else {
-        const { rotateSyncPassphrase } = await import('../../lib/githubSync')
-        await rotateSyncPassphrase(settings, syncCredentials, next)
+        const { rotateSyncPassphrase, isRetryableSyncError } = await import('../../lib/githubSync')
+        const target = buildSyncTargetBinding(settings)
+        let pendingWritten = false
+        if (target) {
+          try {
+            await savePendingPassphraseRotation({
+              version: 1,
+              target,
+              previousPassphrase: syncCredentials.syncPassphrase,
+              nextPassphrase: next,
+              startedAt: Date.now(),
+            })
+            pendingWritten = true
+          } catch (err) {
+            if (!isIdbUnavailableError(err)) {
+              throw new Error(
+                `无法写入本机口令轮换恢复记录，已中止轮换：${err instanceof Error ? err.message : '未知错误'}`,
+                { cause: err },
+              )
+            }
+          }
+        }
+        try {
+          await rotateSyncPassphrase(settings, syncCredentials, next)
+        } catch (err) {
+          if (pendingWritten && !isRetryableSyncError(err)) {
+            await clearPendingPassphraseRotation()
+          }
+          throw err
+        }
         saved = await onUpdateCredentials({
           ...syncCredentials,
           syncPassphrase: next,
         })
+        if (saved) {
+          await clearPendingPassphraseRotation()
+        }
       }
       if (!saved) {
         setCredForm((prev) => ({ ...prev, syncPassphrase: next }))
@@ -352,6 +398,7 @@ export function CloudSyncSettingsCard({
     const empty: SyncCredentials = { githubToken: '', syncPassphrase: '' }
     const ok = await onUpdateCredentials(empty)
     if (ok) {
+      await clearPendingPassphraseRotation()
       setCredForm(empty)
       markCredDirty(false)
       onNotify('已从本机清除 GitHub Token 与加密口令', 'info')
@@ -549,7 +596,7 @@ export function CloudSyncSettingsCard({
         <button
           type="button"
           className="btn ghost"
-          disabled={syncing || rotating || !syncUnlocked || hasUnsavedChanges}
+          disabled={syncing || rotating || !canRotatePassphrase || hasUnsavedChanges}
           onClick={() => setShowRotation((v) => !v)}
           title={hasUnsavedChanges ? '请先保存当前配置再轮换口令' : undefined}
         >

@@ -135,6 +135,13 @@ function generateSelfSignedCert() {
   return { key: privateKey, cert: certPem }
 }
 
+/** Normalize a mount path (e.g. "/app", "app/", "/", "") into "/" or "/app/". */
+export function normalizeBasePath(basePath) {
+  if (basePath == null) return '/'
+  const trimmed = String(basePath).replace(/^\/+|\/+$/g, '')
+  return trimmed === '' ? '/' : `/${trimmed}/`
+}
+
 export async function createHttpsStaticServer(options) {
   let activeRootDir = path.resolve(options.rootDir)
   const host = options.host ?? '127.0.0.1'
@@ -142,7 +149,7 @@ export async function createHttpsStaticServer(options) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new RangeError(`Invalid port: ${String(options.port)} (expected integer 0..65535)`)
   }
-  const normalizedBasePath = options.basePath ? `/${String(options.basePath).replace(/^\/+|\/+$/g, '')}/` : '/'
+  const normalizedBasePath = normalizeBasePath(options.basePath)
   const resolveDir = options.resolveDir
   const { key, cert } = generateSelfSignedCert()
 

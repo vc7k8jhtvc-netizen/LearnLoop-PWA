@@ -6,6 +6,7 @@ import type { CanonicalQuestionStat, KnowledgePoint, RunScopeKind, StarredQuesti
 import { ChevronDownIcon, PlayIcon, StarIcon } from '../../Icons'
 import { ImageLightbox } from '../../ImageLightbox'
 import type { LectureOpenRequest } from '../../LectureDrawer'
+import { QuestionNoticeBadge } from '../../QuestionNoticeBadge'
 import { QuestionInlineDetail } from '../QuestionInlineDetail'
 import { MATCH_FIELD_LABELS, renderSearchHighlighted, type CrossSubjectSearchHit } from './searchShared'
 
@@ -109,6 +110,7 @@ export function QuestionSearchResults({
                   </span>
                   {crossSubject && canCrossSearch && <span className="bankSubjectTag">{match.subjectShortName}</span>}
                   <span className="bankSource">{q.sourceLabel}</span>
+                  {q.notice && <QuestionNoticeBadge notice={q.notice} hint="展开解析查看详细说明" />}
                   <span className="searchMatchBadges">
                     {match.matchedFields.map((field) => (
                       <span key={field} className="searchFieldBadge">

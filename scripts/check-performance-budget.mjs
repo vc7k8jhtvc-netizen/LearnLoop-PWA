@@ -1,23 +1,31 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { fileURLToPath } from 'node:url'
 
 const MIB = 1024 * 1024
 const KIB = 1024
-const DIST_DIR = path.resolve(process.argv[2] ?? 'dist')
-const BUDGET_FILE = path.resolve(process.env.PERF_BUDGET_FILE ?? 'perf-budget.json')
-const BUDGET_KEYS = [
+export const BUDGET_KEYS = Object.freeze([
   'initialGzipBytes',
   'appShellGzipBytes',
+  'swGzipBytes',
   'dataRawBytes',
   'mediaRawBytes',
   'offlineRawBytes',
+  'otherRawBytes',
   'distRawBytes',
-]
+])
 
-// Budgets intentionally keep modest headroom over the current release so a
+const APP_SHELL_ROOT_FILES = new Set([
+  'index.html',
+  'frame-blocker.css',
+  'manifest.webmanifest',
+  'theme-init.js',
+  'sw-cache.js',
+])
+
+// Budgets intentionally keep modest (roughly 5%–15%) headroom over the current release so a
 // content or dependency regression is visible before it becomes a device issue.
-// Override the file for experiments/CI with PERF_BUDGET_FILE.
 function loadBudgets(file) {
   let parsed
   try {
@@ -42,21 +50,95 @@ function loadBudgets(file) {
   return budgets
 }
 
-const BUDGETS = Object.freeze(loadBudgets(BUDGET_FILE))
-
-function walk(dir) {
-  if (!fs.existsSync(dir)) throw new Error(`Performance check requires a built dist directory: ${dir}`)
+export function walkDist(dir) {
+  if (!fs.existsSync(dir)) throw new Error(`[perf] Performance check requires a built dist directory: ${dir}`)
   const files = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name)
-    if (entry.isDirectory()) files.push(...walk(fullPath))
+    if (entry.isDirectory()) files.push(...walkDist(fullPath))
     else if (entry.isFile()) files.push(fullPath)
   }
-  return files
+  return files.sort()
 }
 
-function relative(file) {
-  return path.relative(DIST_DIR, file).split(path.sep).join('/')
+function toRel(distDir, file) {
+  return path.relative(distDir, file).split(path.sep).join('/')
+}
+
+function parseAttributes(source) {
+  const attrs = {}
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g
+  let match
+  while ((match = re.exec(source))) {
+    attrs[match[1].toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? ''
+  }
+  return attrs
+}
+
+/**
+ * Extract every local <script src>/<link href> reference from index.html.
+ * Supports double quotes, single quotes and unquoted attribute values; external and
+ * data: URLs are ignored. `isEntry` marks JS/CSS resources that belong to the initial shell.
+ */
+export function parseHtmlReferences(html) {
+  const references = []
+  const tagRe = /<(script|link)\b([^>]*)>/gi
+  let tagMatch
+  while ((tagMatch = tagRe.exec(String(html ?? '')))) {
+    const tag = tagMatch[1].toLowerCase()
+    const attrs = parseAttributes(tagMatch[2])
+    const rawValue = tag === 'script' ? attrs.src : attrs.href
+    if (!rawValue) continue
+    const value = rawValue.trim()
+    if (!value || value.startsWith('#') || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) continue
+    const pathPart = value.split(/[?#]/, 1)[0]
+    if (!pathPart) continue
+    const rel = pathPart.replace(/^\.\//, '').replace(/^\/+/, '')
+    if (!rel) continue
+    const ext = path.extname(rel).toLowerCase()
+    const relAttr = (attrs.rel || '').toLowerCase()
+    const isEntry =
+      tag === 'script' ||
+      ext === '.js' ||
+      ext === '.css' ||
+      relAttr.split(/\s+/).some((token) => token === 'stylesheet' || token === 'modulepreload')
+    references.push({ tag, rel, raw: value, isEntry })
+  }
+  return references
+}
+
+/** Validate and resolve an index.html reference inside distDir. */
+export function resolveDistReference(distDir, rel) {
+  const root = path.resolve(distDir)
+  const abs = path.resolve(root, rel)
+  if (abs !== root && !abs.startsWith(root + path.sep)) {
+    throw new Error(`[perf] referenced html resource escapes dist: ${rel}`)
+  }
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+    throw new Error(`[perf] referenced html resource is missing in dist: ${rel}`)
+  }
+  return abs
+}
+
+/** Classify every built file into exactly one budget bucket; unknown paths go to `otherFiles`. */
+export function classifyDistFiles(distDir, files) {
+  const buckets = {
+    appShellFiles: [],
+    swFiles: [],
+    dataFiles: [],
+    mediaFiles: [],
+    otherFiles: [],
+  }
+  for (const file of files) {
+    const rel = toRel(distDir, file)
+    if (rel === 'sw.js') buckets.swFiles.push(file)
+    else if (rel.startsWith('data/images/')) buckets.mediaFiles.push(file)
+    else if (rel.startsWith('data/') && rel.endsWith('.json')) buckets.dataFiles.push(file)
+    else if (rel.startsWith('assets/') || rel.startsWith('icons/') || APP_SHELL_ROOT_FILES.has(rel)) {
+      buckets.appShellFiles.push(file)
+    } else buckets.otherFiles.push(file)
+  }
+  return buckets
 }
 
 function bytes(files) {
@@ -77,59 +159,132 @@ function assertWithinBudget(label, actual, budget) {
   }
 }
 
-const files = walk(DIST_DIR)
-const indexPath = path.join(DIST_DIR, 'index.html')
-if (!fs.existsSync(indexPath)) throw new Error('[perf] dist/index.html is missing')
-const indexHtml = fs.readFileSync(indexPath, 'utf8')
-const entryAssets = Array.from(
-  new Set(
-    Array.from(indexHtml.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g))
-      .map((match) => match[1])
-      .filter((ref) => !/^https?:\/\//i.test(ref))
-      .map((ref) => path.resolve(DIST_DIR, ref.replace(/^\.\//, ''))),
-  ),
-)
-for (const assetPath of entryAssets) {
-  if (!fs.existsSync(assetPath) || !fs.statSync(assetPath).isFile()) {
-    throw new Error(`[perf] referenced entry asset is missing in dist: ${relative(assetPath)}`)
+/**
+ * Verify that dist was built from the current package version and carries an injected
+ * Service Worker build stamp. This prevents `perf:check` from silently measuring a stale dist.
+ */
+export function checkDistFreshness({ distDir, packageJsonPath, files = walkDist(distDir) } = {}) {
+  const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'))
+  const version = pkg?.version
+  if (typeof version !== 'string' || version.trim() === '') {
+    throw new Error(`[perf] package.json at ${packageJsonPath} is missing a version string`)
+  }
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const quote = '[\'"`]'
+  const versionLiteral = new RegExp(quote + escaped + quote)
+  const embeddedIn = files
+    .filter((file) => file.endsWith('.js'))
+    .filter((file) => versionLiteral.test(fs.readFileSync(file, 'utf8')))
+    .map((file) => toRel(distDir, file))
+  if (embeddedIn.length === 0) {
+    throw new Error(
+      `[perf] dist is stale or unversioned: package.json version ${version} is not embedded in any dist JS bundle; rebuild with npm run build (or vite build) before perf:check`,
+    )
+  }
+  const swPath = path.join(distDir, 'sw.js')
+  if (!fs.existsSync(swPath)) throw new Error(`[perf] dist/sw.js is missing: ${swPath}`)
+  const swContent = fs.readFileSync(swPath, 'utf8')
+  if (/__BUILD_STAMP__|__DATA_STAMP__|__MEDIA_STAMP__/.test(swContent)) {
+    throw new Error('[perf] dist/sw.js still contains build placeholders; rebuild with vite build')
+  }
+  const stampMatch =
+    swContent.match(/\$\{CACHE_PREFIX\}([0-9a-f]{12})-([0-9a-f]{12})/) ||
+    swContent.match(/learnloop-pwa-([0-9a-f]{12})-([0-9a-f]{12})/)
+  if (!stampMatch) {
+    throw new Error('[perf] dist/sw.js is missing an injected build/data stamp; rebuild with vite build')
+  }
+  return { version, embeddedIn, buildStamp: stampMatch[1], dataStamp: stampMatch[2] }
+}
+
+export function runPerformanceCheck({
+  distDir = path.resolve(process.argv[2] ?? 'dist'),
+  budgetFile = path.resolve(process.env.PERF_BUDGET_FILE ?? 'perf-budget.json'),
+  packageJsonPath = path.resolve('package.json'),
+  log = console.log,
+} = {}) {
+  const resolvedDist = path.resolve(distDir)
+  const budgets = loadBudgets(budgetFile)
+  const files = walkDist(resolvedDist)
+  const indexPath = path.join(resolvedDist, 'index.html')
+  if (!fs.existsSync(indexPath)) throw new Error('[perf] dist/index.html is missing')
+  const indexHtml = fs.readFileSync(indexPath, 'utf8')
+  const references = parseHtmlReferences(indexHtml)
+  if (references.length === 0) throw new Error('[perf] no script/link resources were found in dist/index.html')
+  for (const ref of references) resolveDistReference(resolvedDist, ref.rel)
+  const entryAssets = Array.from(
+    new Set(references.filter((ref) => ref.isEntry).map((ref) => resolveDistReference(resolvedDist, ref.rel))),
+  )
+  if (entryAssets.length === 0) {
+    throw new Error('[perf] no initial JS/CSS entry assets were referenced by dist/index.html')
+  }
+
+  const freshness = checkDistFreshness({
+    distDir: resolvedDist,
+    packageJsonPath,
+    files,
+  })
+  const { appShellFiles, swFiles, dataFiles, mediaFiles, otherFiles } = classifyDistFiles(resolvedDist, files)
+  if (swFiles.length !== 1) {
+    throw new Error(`[perf] expected exactly one dist/sw.js, found ${swFiles.length}`)
+  }
+  if (dataFiles.length === 0) throw new Error('[perf] no built JSON data packs were found in dist/data')
+  if (mediaFiles.length === 0) throw new Error('[perf] no built offline media assets were found in dist/data/images')
+
+  const initialGzip = gzipBytes([indexPath, ...entryAssets])
+  const appShellGzip = gzipBytes(appShellFiles)
+  const swGzip = gzipBytes(swFiles)
+  const dataRaw = bytes(dataFiles)
+  const mediaRaw = bytes(mediaFiles)
+  const offlineFiles = Array.from(new Set([...dataFiles, ...mediaFiles, ...appShellFiles, ...swFiles]))
+  const offlineRaw = bytes(offlineFiles)
+  const otherRaw = bytes(otherFiles)
+  const distRaw = bytes(files)
+
+  const checks = [
+    ['initial app shell gzip', initialGzip, budgets.initialGzipBytes],
+    ['app shell + lazy assets gzip', appShellGzip, budgets.appShellGzipBytes],
+    ['service worker gzip', swGzip, budgets.swGzipBytes],
+    ['JSON data packs', dataRaw, budgets.dataRawBytes],
+    ['offline media', mediaRaw, budgets.mediaRawBytes],
+    ['offline cache payload', offlineRaw, budgets.offlineRawBytes],
+    ['unclassified files raw', otherRaw, budgets.otherRawBytes],
+    ['dist total raw', distRaw, budgets.distRawBytes],
+  ]
+
+  for (const [label, actual, budget] of checks) assertWithinBudget(label, actual, budget)
+
+  if (log) {
+    for (const [label, actual, budget] of checks) {
+      log(`[perf] ${label}: ${formatBytes(actual)} / ${formatBytes(budget)}`)
+    }
+    log(
+      `[perf] dist freshness: v${freshness.version} embedded in ${freshness.embeddedIn.join(', ')}; sw build stamp ${freshness.buildStamp}`,
+    )
+    if (otherFiles.length > 0) {
+      log(
+        `[perf] unclassified files (${otherFiles.length}): ${otherFiles.map((file) => toRel(resolvedDist, file)).join(', ')}`,
+      )
+    }
+    log(`[perf] budgets loaded from ${path.relative(process.cwd(), budgetFile) || budgetFile}`)
+    log(`[perf] ${files.length} built files checked successfully`)
+  }
+  return {
+    budgets,
+    freshness,
+    metrics: { initialGzip, appShellGzip, swGzip, dataRaw, mediaRaw, offlineRaw, otherRaw, distRaw },
+    otherFiles: otherFiles.map((file) => toRel(resolvedDist, file)),
   }
 }
-const dataFiles = files.filter((file) => relative(file).startsWith('data/') && /\.json$/.test(relative(file)))
-const mediaFiles = files.filter((file) => relative(file).startsWith('data/images/'))
-const appShellFiles = files.filter((file) => {
-  const rel = relative(file)
-  return (
-    rel.startsWith('assets/') ||
-    /^icons\//.test(rel) ||
-    ['index.html', 'frame-blocker.css', 'manifest.webmanifest', 'theme-init.js', 'sw-cache.js'].includes(rel)
-  )
-})
 
-if (entryAssets.length === 0) throw new Error('[perf] no entry JS/CSS assets were found in dist/assets')
-if (dataFiles.length === 0) throw new Error('[perf] no built JSON data packs were found in dist/data')
-if (mediaFiles.length === 0) throw new Error('[perf] no built offline media assets were found in dist/data/images')
+const isMain =
+  process.argv[1] &&
+  path.resolve(process.argv[1]).toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase()
 
-const initialGzip = gzipBytes([indexPath, ...entryAssets])
-const appShellGzip = gzipBytes(appShellFiles)
-const dataRaw = bytes(dataFiles)
-const mediaRaw = bytes(mediaFiles)
-const offlineFiles = Array.from(new Set([...dataFiles, ...mediaFiles, ...appShellFiles]))
-const offlineRaw = bytes(offlineFiles)
-const distRaw = bytes(files)
-
-const checks = [
-  ['initial app shell gzip', initialGzip, BUDGETS.initialGzipBytes],
-  ['app shell + lazy assets gzip', appShellGzip, BUDGETS.appShellGzipBytes],
-  ['JSON data packs', dataRaw, BUDGETS.dataRawBytes],
-  ['offline media', mediaRaw, BUDGETS.mediaRawBytes],
-  ['offline cache payload', offlineRaw, BUDGETS.offlineRawBytes],
-  ['dist total raw', distRaw, BUDGETS.distRawBytes],
-]
-
-for (const [label, actual, budget] of checks) assertWithinBudget(label, actual, budget)
-
-for (const [label, actual, budget] of checks) {
-  console.log(`[perf] ${label}: ${formatBytes(actual)} / ${formatBytes(budget)}`)
+if (isMain) {
+  try {
+    runPerformanceCheck()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 1
+  }
 }
-console.log(`[perf] budgets loaded from ${path.relative(process.cwd(), BUDGET_FILE) || BUDGET_FILE}`)
-console.log(`[perf] ${files.length} built files checked successfully`)

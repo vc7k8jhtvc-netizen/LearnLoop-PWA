@@ -74,6 +74,39 @@ let globalReloadTriggered = false
 let applyUpdateInProgress = false
 let lastUpdateCheckAt = 0
 let offlineStatusProbe = 0
+let hiddenSubjectCodesForSw: string[] = []
+
+function normalizeHiddenSubjectCodes(codes: readonly string[] | null | undefined): string[] {
+  const normalized: string[] = []
+  const seen = new Set<string>()
+  for (const code of codes ?? []) {
+    if (typeof code !== 'string') continue
+    const trimmed = code.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    normalized.push(trimmed)
+  }
+  return normalized
+}
+
+/** Updates the hidden-subject list attached to SW precache messages. */
+export function setSwHiddenSubjectCodes(codes: readonly string[] | null | undefined): void {
+  hiddenSubjectCodesForSw = normalizeHiddenSubjectCodes(codes)
+}
+
+export function getSwHiddenSubjectCodes(): string[] {
+  return [...hiddenSubjectCodesForSw]
+}
+
+/** Attaches `hiddenSubjectCodes` only when the user has hidden at least one subject. */
+export function withSwHiddenSubjectCodes<T extends Record<string, unknown>>(
+  message: T,
+  codes?: readonly string[] | null,
+): T & { hiddenSubjectCodes?: string[] } {
+  const hidden = codes === undefined ? hiddenSubjectCodesForSw : normalizeHiddenSubjectCodes(codes)
+  if (hidden.length === 0) return message
+  return { ...message, hiddenSubjectCodes: hidden }
+}
 
 function defaultShouldDeferReload(): boolean {
   if (typeof window === 'undefined') return false
@@ -91,7 +124,7 @@ function clearDeferredReload(): void {
 function requestIdleMediaPrecache(container: SwContainerLike): void {
   const controller = container.controller as SwWorkerLike | null | undefined
   if (!controller || typeof controller.postMessage !== 'function') return
-  const send = () => controller.postMessage?.({ type: 'AUTO_PRECACHE_MEDIA' })
+  const send = () => controller.postMessage?.(withSwHiddenSubjectCodes({ type: 'AUTO_PRECACHE_MEDIA' }))
   const idleWindow = globalThis as typeof globalThis & {
     requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number
   }
@@ -160,7 +193,7 @@ export function getActiveSwWorker(): SwWorkerLike | null {
 }
 
 /** Explicitly precaches all subject and lecture packs via the active Service Worker. */
-export async function requestOfflineDataPrecache(): Promise<boolean> {
+export async function requestOfflineDataPrecache(hiddenSubjectCodes?: readonly string[]): Promise<boolean> {
   const target = getActiveSwWorker()
   if (!target?.postMessage || typeof MessageChannel !== 'function') return false
   const send = target.postMessage.bind(target)
@@ -178,7 +211,7 @@ export async function requestOfflineDataPrecache(): Promise<boolean> {
     const timeout = setTimeout(() => finish(false), 60_000)
     channel.port1.onmessage = (event) => finish(event.data?.ready === true)
     try {
-      send({ type: 'PREPARE_OFFLINE' }, [channel.port2])
+      send(withSwHiddenSubjectCodes({ type: 'PREPARE_OFFLINE' }, hiddenSubjectCodes), [channel.port2])
     } catch {
       channel.port2.close()
       finish(false)
@@ -359,7 +392,7 @@ function reportActiveWorker(
   channel.port1.onmessage = (event) => finish(event.data?.ready === true, event.data?.dataDeferred === true)
   updateStatus({ state: 'preparing' })
   try {
-    worker.postMessage({ type: 'PREPARE_OFFLINE', auto: true }, [channel.port2])
+    worker.postMessage(withSwHiddenSubjectCodes({ type: 'PREPARE_OFFLINE', auto: true }), [channel.port2])
   } catch {
     channel.port2.close()
     finish(false)
@@ -541,4 +574,5 @@ export function resetSwStatusForTests(): void {
   applyUpdateInProgress = false
   lastUpdateCheckAt = 0
   offlineStatusProbe = 0
+  hiddenSubjectCodesForSw = []
 }

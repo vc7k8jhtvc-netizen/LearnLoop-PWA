@@ -2,6 +2,7 @@ import type {
   ActiveRun,
   DraftItem,
   GradingStatus,
+  PracticeMode,
   QuestionNoteRecord,
   QuestionOutcome,
   RubricHitState,
@@ -95,6 +96,32 @@ function stripStaleModeState(item: DraftItem, modeChangedAt: number): DraftItem 
   return copy
 }
 
+function stripAllModeBoundState(item: DraftItem): DraftItem {
+  const copy = cloneDraftItem(item)
+  delete copy.revealed
+  delete copy.revealedAt
+  delete copy.gradingStatus
+  delete copy.rubricScores
+  delete copy.manualScoreOverride
+  delete copy.selfGradedAt
+  delete copy.aiComment
+  return copy
+}
+
+function resolveSelectionTimestamp(item: DraftItem): number {
+  if (typeof item.selectionUpdatedAt === 'number' && Number.isFinite(item.selectionUpdatedAt)) {
+    return item.selectionUpdatedAt
+  }
+  return item.updatedAt
+}
+
+function resolveFlagTimestamp(item: DraftItem): number {
+  if (typeof item.flaggedUpdatedAt === 'number' && Number.isFinite(item.flaggedUpdatedAt)) {
+    return item.flaggedUpdatedAt
+  }
+  return item.updatedAt
+}
+
 function resolveNoteTimestamp(item: DraftItem): number {
   if (typeof item.noteUpdatedAt === 'number' && Number.isFinite(item.noteUpdatedAt)) {
     return item.noteUpdatedAt
@@ -124,24 +151,40 @@ export function mergeDraftItem(
   if (!a) return stripStaleModeState(b!, modeChangedAt)
   if (!b) return stripStaleModeState(a, modeChangedAt)
 
-  let primary: DraftItem
-  if (b.updatedAt !== a.updatedAt) {
-    primary = b.updatedAt > a.updatedAt ? b : a
+  const mergedUpdatedAt = Math.max(a.updatedAt, b.updatedAt)
+
+  // Selection/exclusion and flag are independent LWW registers with their own
+  // versions, so note/mistake/text/reveal edits that advance draft.updatedAt
+  // cannot overwrite a peer's newer answer selection or flag.
+  const selectionTsA = resolveSelectionTimestamp(a)
+  const selectionTsB = resolveSelectionTimestamp(b)
+  let selectionWinner: DraftItem
+  let selectionTs: number
+  if (selectionTsA !== selectionTsB) {
+    selectionWinner = selectionTsB > selectionTsA ? b : a
+    selectionTs = Math.max(selectionTsA, selectionTsB)
   } else {
-    const cmp = compareStrings(
-      stableJson({
-        selected: b.selected,
-        excluded: b.excluded,
-        flagged: Boolean(b.flagged),
-      }),
-      stableJson({
-        selected: a.selected,
-        excluded: a.excluded,
-        flagged: Boolean(a.flagged),
-      }),
-    )
-    primary = cmp >= 0 ? b : a
+    const selectionA = stableJson({ selected: a.selected, excluded: a.excluded })
+    const selectionB = stableJson({ selected: b.selected, excluded: b.excluded })
+    selectionWinner = compareStrings(selectionB, selectionA) >= 0 ? b : a
+    selectionTs = selectionTsA
   }
+  const shouldPersistSelectionTs =
+    a.selectionUpdatedAt !== undefined || b.selectionUpdatedAt !== undefined || selectionTs !== mergedUpdatedAt
+
+  const flagTsA = resolveFlagTimestamp(a)
+  const flagTsB = resolveFlagTimestamp(b)
+  let flagged: boolean
+  let flaggedTs: number
+  if (flagTsA !== flagTsB) {
+    flagged = Boolean(flagTsB > flagTsA ? b.flagged : a.flagged)
+    flaggedTs = Math.max(flagTsA, flagTsB)
+  } else {
+    flagged = Boolean(a.flagged) || Boolean(b.flagged)
+    flaggedTs = flagTsA
+  }
+  const shouldPersistFlaggedTs =
+    a.flaggedUpdatedAt !== undefined || b.flaggedUpdatedAt !== undefined || flaggedTs !== mergedUpdatedAt
 
   const noteTsA = resolveNoteTimestamp(a)
   const noteTsB = resolveNoteTimestamp(b)
@@ -209,8 +252,6 @@ export function mergeDraftItem(
     revealed && freshRevealSources.some((item) => typeof item.revealedAt === 'number')
       ? Math.max(...freshRevealSources.map((item) => item.revealedAt ?? item.updatedAt))
       : undefined
-  const flagged = Boolean(primary.flagged)
-  const mergedUpdatedAt = Math.max(a.updatedAt, b.updatedAt)
   // Legacy drafts without explicit note/text timestamps derive them from updatedAt.
   // Persist the derived timestamp only when merging made updatedAt larger than the
   // winning field timestamp, so later merges keep comparing the same values; an
@@ -233,8 +274,9 @@ export function mergeDraftItem(
     return compareStrings(stableJson(annB), stableJson(annA)) >= 0 ? annB : annA
   })()
   return {
-    selected: [...primary.selected],
-    excluded: [...primary.excluded],
+    selected: [...selectionWinner.selected],
+    excluded: [...selectionWinner.excluded],
+    ...(shouldPersistSelectionTs ? { selectionUpdatedAt: selectionTs } : {}),
     ...(hasTextAnswer && winningTextAnswer !== undefined ? { textAnswer: winningTextAnswer } : {}),
     ...(shouldPersistTextTs ? { textAnswerUpdatedAt: winningTextTs } : {}),
     ...(winningRubric ? { rubricScores: winningRubric } : {}),
@@ -247,6 +289,7 @@ export function mergeDraftItem(
     ...(mergedMistakeAnnotation ? { mistakeAnnotation: mergedMistakeAnnotation } : {}),
     ...(revealed ? { revealed: true } : {}),
     ...(revealedAt !== undefined ? { revealedAt } : {}),
+    ...(shouldPersistFlaggedTs ? { flaggedUpdatedAt: flaggedTs } : {}),
     ...(flagged ? { flagged: true } : {}),
     updatedAt: mergedUpdatedAt,
   }
@@ -254,9 +297,12 @@ export function mergeDraftItem(
 
 export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
   let newer: ActiveRun
+  let metaTie = 0
   if (b.updatedAt !== a.updatedAt) {
     newer = b.updatedAt > a.updatedAt ? b : a
   } else {
+    // Mode is merged independently via modeChangedAt, so metadata tie-breaking
+    // deliberately excludes mode/modeChangedAt to keep the operation associative.
     const metaA = stableJson({
       id: a.id,
       subjectCode: a.subjectCode,
@@ -268,7 +314,6 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       shuffleQuestions: a.shuffleQuestions ?? null,
       shuffleOptions: a.shuffleOptions ?? null,
       timerLimitSec: a.timerLimitSec ?? null,
-      mode: a.mode,
       questionIds: a.questionIds,
     })
     const metaB = stableJson({
@@ -282,10 +327,29 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
       shuffleQuestions: b.shuffleQuestions ?? null,
       shuffleOptions: b.shuffleOptions ?? null,
       timerLimitSec: b.timerLimitSec ?? null,
-      mode: b.mode,
       questionIds: b.questionIds,
     })
-    newer = compareStrings(metaB, metaA) >= 0 ? b : a
+    metaTie = compareStrings(metaB, metaA)
+    newer = metaTie >= 0 ? b : a
+  }
+
+  const aModeAt = a.modeChangedAt ?? 0
+  const bModeAt = b.modeChangedAt ?? 0
+  // Mode switches are explicit lifecycle events: an ordinary edit on a peer that
+  // never switched modes must not roll back the newer mode via updatedAt.
+  let resolvedMode: PracticeMode
+  if (aModeAt !== bModeAt) {
+    resolvedMode = aModeAt > bModeAt ? a.mode : b.mode
+  } else if (a.mode === b.mode) {
+    resolvedMode = a.mode
+  } else if (aModeAt === 0 && a.updatedAt !== b.updatedAt) {
+    resolvedMode = b.updatedAt > a.updatedAt ? b.mode : a.mode
+  } else if (aModeAt === 0 && metaTie !== 0) {
+    resolvedMode = metaTie > 0 ? b.mode : a.mode
+  } else {
+    // Equal explicit switch timestamps (or fully tied legacy metadata) resolve by a
+    // stable value order so unrelated later edits cannot make merge results order-dependent.
+    resolvedMode = compareStrings(a.mode, b.mode) >= 0 ? a.mode : b.mode
   }
 
   const allowedQuestionIds = new Set(newer.questionIds)
@@ -295,17 +359,23 @@ export function mergeActiveRun(a: ActiveRun, b: ActiveRun): ActiveRun {
     .filter((qid) => allowedQuestionIds.has(qid))
     .sort((x, y) => x - y)
 
-  const mergedModeChangedAt = Math.max(a.modeChangedAt ?? 0, b.modeChangedAt ?? 0)
+  const mergedModeChangedAt = Math.max(aModeAt, bModeAt)
   const draftMergeOpts = mergedModeChangedAt > 0 ? { modeChangedAt: mergedModeChangedAt } : undefined
   const drafts: Record<number, DraftItem> = {}
   for (const qid of allDraftKeys) {
-    const da = Object.prototype.hasOwnProperty.call(a.drafts, qid) ? a.drafts[qid] : undefined
-    const db = Object.prototype.hasOwnProperty.call(b.drafts, qid) ? b.drafts[qid] : undefined
+    const rawDa = Object.prototype.hasOwnProperty.call(a.drafts, qid) ? a.drafts[qid] : undefined
+    const rawDb = Object.prototype.hasOwnProperty.call(b.drafts, qid) ? b.drafts[qid] : undefined
+    // Reveal/grading state belongs to the mode of the snapshot that wrote it. A side
+    // left on the losing mode cannot contribute stale mode-bound state even if its
+    // draft was later touched by ordinary note/text edits.
+    const da = rawDa && a.mode !== resolvedMode ? stripAllModeBoundState(rawDa) : rawDa
+    const db = rawDb && b.mode !== resolvedMode ? stripAllModeBoundState(rawDb) : rawDb
     drafts[qid] = mergeDraftItem(da, db, draftMergeOpts)
   }
   const mergedElapsed = Math.max(a.elapsedMs ?? 0, b.elapsedMs ?? 0)
   const mergedRun: ActiveRun = {
     ...newer,
+    mode: resolvedMode,
     ...(mergedModeChangedAt > 0 ? { modeChangedAt: mergedModeChangedAt } : {}),
     ...(a.backupRestoreAt || b.backupRestoreAt
       ? { backupRestoreAt: Math.max(a.backupRestoreAt ?? 0, b.backupRestoreAt ?? 0) }

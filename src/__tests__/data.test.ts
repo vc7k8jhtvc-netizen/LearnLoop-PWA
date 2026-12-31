@@ -243,6 +243,27 @@ describe('question bank and manifest integrity', () => {
     expect(technical.get(903756)?.notice?.level).toBe('source_pending')
     expect(comprehensive.get(903353)?.notice?.level).toBe('source_pending')
   })
+
+  it('keeps visible notice hints for flagged legal-verification questions without isolating them', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const byId = new Map<number, { id: number; isolated?: boolean; notice?: { label?: string; detail?: string } }>()
+    for (const subject of manifest.subjects) {
+      const packPath = path.join(DATA_DIR, subject.file.replace(/^data\//, ''))
+      const pack = JSON.parse(fs.readFileSync(packPath, 'utf-8')) as {
+        questions: Array<{ id: number; isolated?: boolean; notice?: { label?: string; detail?: string } }>
+      }
+      for (const q of pack.questions) byId.set(q.id, q)
+    }
+    const flaggedIds = [911231, 903521, 903772, 903250, 903470, 910188, 902952, 902697, 903528, 911090, 911129, 911281]
+    for (const id of flaggedIds) {
+      const q = byId.get(id)
+      expect(q, `question ${id} should exist`).toBeDefined()
+      expect(q?.notice?.label?.trim(), `question ${id} notice label`).toBeTruthy()
+      expect(q?.notice?.detail?.trim(), `question ${id} notice detail`).toBeTruthy()
+      expect(q?.isolated, `question ${id} should stay eligible and rely on its notice`).not.toBe(true)
+    }
+  })
+
   it('keeps README question bank baseline counts synchronized with manifest.json', () => {
     const manifestPath = path.join(DATA_DIR, 'manifest.json')
     const manifest = validateManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))
@@ -250,8 +271,16 @@ describe('question bank and manifest integrity', () => {
 
     for (const sub of manifest.subjects) {
       const isolatedCount = sub.questionCount - sub.eligibleCount
-      const expectedSummary = `《${sub.name}》（${sub.questionCount} 题，${sub.eligibleCount} 可出题 / ${isolatedCount} 题隔离，${sub.kpCount} 讲义考点）`
-      expect(readmeText, `README.md missing synced summary for ${sub.code}`).toContain(expectedSummary)
+      const lecturePack = JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, sub.lectureFile!), 'utf-8')) as {
+        lectures: unknown[]
+      }
+      const lectureCount = lecturePack.lectures.length
+      const escapedName = sub.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      expect(readmeText, `README.md missing synced summary for ${sub.code}`).toMatch(
+        new RegExp(
+          `《${escapedName}》（${sub.questionCount} 题，${sub.eligibleCount} 可出题 / ${isolatedCount} 题隔离，[^。；》]*?${sub.kpCount}[^。；》]*?(?:知识点\\/考点|考点总数)[^。；》]*?精讲讲次 ${lectureCount} 讲`,
+        ),
+      )
     }
   })
 
@@ -304,8 +333,8 @@ describe('question bank and manifest integrity', () => {
     expect(questionTotal).toBe(1751)
     expect(imagePaths.size).toBe(135)
     expect(lectureTotal).toBe(348)
-    expect(tableTotal).toBe(912)
-    // 原有 823 道 + 本次将 23 处题干/选项/答案连续 text 块转换为 example 块
+    expect(tableTotal).toBe(872)
+    // 原有 823 道 + 将 23 处题干/选项/答案连续 text 块转换为 example 块（去重后结构化表格 912-40=872）
     expect(exampleTotal).toBe(846)
     expect(readmeText).toContain(`${questionTotal.toLocaleString('en-US')} 题`)
     expect(readmeText).toContain(`${imagePaths.size} 张配图`)
@@ -405,5 +434,113 @@ describe('question bank and manifest integrity', () => {
     expect(fc.get(910155)?.kpIds).toContain(961)
     expect(fc.get(910197)?.lectureRef?.matchType).toBe('verbatim')
     expect(fc.get(910244)?.lectureRef?.matchType).toBe('verbatim')
+  })
+
+  it('guards deep-audit stem/polarity, corpus-typo and lecture-example parity fixes', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
+    const lecturePacks = new Map<string, ReturnType<typeof validateLecturePack>>()
+    for (const subject of manifest.subjects) {
+      packs.set(
+        subject.code,
+        validateSubjectPack(JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, subject.file), 'utf-8')), subject),
+      )
+      lecturePacks.set(
+        subject.code,
+        validateLecturePack(
+          JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, subject.lectureFile!), 'utf-8')),
+          subject.code,
+        ),
+      )
+    }
+    const technical = new Map(packs.get('fire_technical')!.questions.map((q) => [q.id, q]))
+    const comprehensive = new Map(packs.get('fire_comprehensive')!.questions.map((q) => [q.id, q]))
+    const findLinkedText = (code: string, questionId: number) => {
+      for (const lecture of lecturePacks.get(code)!.lectures) {
+        for (const section of lecture.sections) {
+          for (const block of section.blocks) {
+            if (block.linkedQuestionId === questionId) return block.text
+          }
+        }
+      }
+      return undefined
+    }
+
+    expect(technical.get(903118)?.stem).toContain('自带蓄电池供电方式的集中控制型系统')
+    expect(technical.get(903152)?.stem).toContain('某营业厅设置了机械排烟系统')
+    expect(comprehensive.get(903398)?.stem).toContain('自动喷水灭火系统')
+    expect(comprehensive.get(903398)?.stem).toContain('经验收合格后')
+    expect(comprehensive.get(903398)?.stem).toContain('可以排除的原因是')
+    expect(comprehensive.get(903467)?.stem).toContain('消防安全管理规定')
+    expect(comprehensive.get(903467)?.stem).toContain('公安部令第61号')
+    expect(comprehensive.get(903481)?.stem).toContain('化工厂')
+    expect(comprehensive.get(903481)?.explanation).toContain('大于5人')
+    expect(comprehensive.get(903481)?.explanation).toContain('大于30人')
+    expect(comprehensive.get(903481)?.explanation).toContain('大于15人')
+    expect(technical.get(903045)?.stem).not.toContain('要求门')
+    expect(technical.get(902695)?.stem).not.toContain('消防火栓')
+    expect(technical.get(902695)?.stem).toContain('消火栓设置')
+    expect(comprehensive.get(903551)?.stem).toContain('雨淋报警阀')
+    expect(comprehensive.get(903551)?.stem).not.toContain('雨淋报警器')
+    expect(comprehensive.get(903235)?.stem).not.toContain('观众厅A')
+    expect(findLinkedText('fire_comprehensive', 903235)).toContain('某电影院观众厅设有150个固定座位')
+
+    expect(comprehensive.get(903657)?.stem).toContain('符合现行国家标准的有')
+    const lecture903657 = findLinkedText('fire_comprehensive', 903657)!
+    expect(lecture903657.split('\n')[0]).toContain('符合现行国家标准的有')
+    expect(lecture903657.split('\n')[0]).not.toContain('不符合现行国家标准的有')
+
+    for (const [questionId, optionId] of [
+      [910052, 'C'],
+      [910052, 'E'],
+      [910053, 'E'],
+      [910057, 'B'],
+      [910145, 'D'],
+      [910146, 'E'],
+      [910147, 'E'],
+      [910108, 'D'],
+    ] as const) {
+      const question = packs.get('fire_case')!.questions.find((q) => q.id === questionId)!
+      const lectureText = findLinkedText('fire_case', questionId)!
+      const option = question.options.find((o) => o.id === optionId)!
+      expect(lectureText, `lecture option ${questionId}:${optionId}`).toContain(option.text)
+    }
+    expect(
+      packs
+        .get('fire_case')!
+        .questions.find((q) => q.id === 910057)
+        ?.options.find((o) => o.id === 'B')?.text,
+    ).toBe('采用自动启动方式测试')
+    expect(findLinkedText('fire_comprehensive', 903261)!.split('\n')[0]).toContain('不符合现行国家标准')
+    expect(findLinkedText('fire_comprehensive', 903256)!.split('\n')[0]).toContain('不属于王某应当履行的职责')
+    expect(findLinkedText('other_safety', 911266)).toBe('5.简述液化气气瓶间安全检查表的主要内容。')
+  })
+
+  it('keeps lecture image reference totals and README 1,775 figure synchronized', () => {
+    const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
+    const readmeText = fs.readFileSync(path.resolve(__dirname, '../../README.md'), 'utf-8')
+    const perSubject: Record<string, number> = {}
+    let total = 0
+    for (const subject of manifest.subjects) {
+      const lecturePack = JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, subject.lectureFile!), 'utf-8')) as {
+        lectures: Array<{ sections: Array<{ blocks: Array<{ imagePaths?: string[] }> }> }>
+      }
+      let refs = 0
+      for (const lecture of lecturePack.lectures) {
+        for (const section of lecture.sections) {
+          for (const block of section.blocks) refs += block.imagePaths?.length ?? 0
+        }
+      }
+      perSubject[subject.code] = refs
+      total += refs
+    }
+    expect(perSubject).toEqual({
+      fire_technical: 703,
+      fire_comprehensive: 526,
+      fire_case: 360,
+      other_safety: 186,
+    })
+    expect(total).toBe(1775)
+    expect(readmeText).toContain('1,775 处离线讲义配图')
   })
 })

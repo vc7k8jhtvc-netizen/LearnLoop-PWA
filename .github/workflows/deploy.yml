@@ -56,39 +56,32 @@ jobs:
       sha: ${{ steps.release.outputs.sha }}
       proceed: ${{ steps.release.outputs.proceed }}
     steps:
+      - name: Checkout resolver script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - name: Resolve release commit from upstream workflow
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           RELEASE_RUN: ${{ github.event.workflow_run.id }}
           RELEASE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RELEASE_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
-          [ "${{ github.event.workflow_run.conclusion }}" = "success" ] || { echo "proceed=false" >> "$GITHUB_OUTPUT"; exit 0; }
-          gh run download "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --name "release-sha-$RELEASE_ATTEMPT" --dir "$RUNNER_TEMP/learnloop-release"
+          [ "$RELEASE_CONCLUSION" = "success" ] || { echo "proceed=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          ARTIFACT="release-sha-$RELEASE_ATTEMPT"
+          if ! gh run download "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$RUNNER_TEMP/learnloop-release"; then
+            echo "::error::Release artifact $ARTIFACT is unavailable (GitHub Actions artifacts expire after 7 days). Fallback: re-run the Auto Version Bump workflow via workflow_dispatch to regenerate the release commit/artifact, or run Deploy workflow_dispatch to rebuild and deploy the current main HEAD."
+            exit 1
+          fi
           SHA=$(cat "$RUNNER_TEMP/learnloop-release/release-sha.txt")
           CHANGED=$(cat "$RUNNER_TEMP/learnloop-release/release-changed.txt" 2>/dev/null || echo true)
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          if [ "$CHANGED" = "false" ]; then
-            # Only skip when this exact commit is already live on GitHub Pages. A rerun
-            # after an interrupted deploy must not leave an older build published.
-            LAST_DEPLOY_SHA=""
-            while read -r DEPLOY_ID DEPLOY_SHA; do
-              [ -n "$DEPLOY_ID" ] || continue
-              STATE=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOY_ID/statuses?per_page=1" --jq '.[0].state // empty' 2>/dev/null || true)
-              if [ "$STATE" = "success" ]; then
-                LAST_DEPLOY_SHA="$DEPLOY_SHA"
-                break
-              fi
-            done <<< "$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=10" --jq '.[] | "\(.id) \(.sha)"' 2>/dev/null || true)"
-            if [ "$LAST_DEPLOY_SHA" = "$SHA" ]; then
-              echo "::notice::Commit $SHA is already deployed to GitHub Pages; skipping build and deployment."
-              echo "proceed=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "::notice::No new version bump, but $SHA has not been deployed successfully yet; continuing with build and deployment."
-          fi
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          echo "proceed=true" >> "$GITHUB_OUTPUT"
+          node scripts/resolve-deploy.mjs --sha "$SHA" --changed "$CHANGED"
 
   build:
     needs: [resolve]

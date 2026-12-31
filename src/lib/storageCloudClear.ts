@@ -231,6 +231,7 @@ export async function saveCloudClearOperation(intent: PendingCloudClear): Promis
 
 export async function acknowledgeCloudClearOperation(intent: PendingCloudClear): Promise<void> {
   const operationId = getCloudClearOperationId(intent)
+  let idbAcknowledged = false
   try {
     if (intent.operationId) {
       await idbUpdateRaw(PENDING_CLOUD_CLEARS_KEY, (raw) =>
@@ -242,6 +243,7 @@ export async function acknowledgeCloudClearOperation(intent: PendingCloudClear):
         return existing && getCloudClearOperationId(existing) === operationId ? undefined : raw
       })
     }
+    idbAcknowledged = true
   } catch (error) {
     if (!isIdbUnavailableError(error)) throw error
   }
@@ -250,7 +252,12 @@ export async function acknowledgeCloudClearOperation(intent: PendingCloudClear):
   const existing = intent.operationId
     ? sanitizePendingCloudClear(readLocalStorageRaw(key))
     : sanitizePendingCloudClear(unwrapEnvelope<unknown>(readLocalStorageRaw(key))?.data)
-  if ((!existing || getCloudClearOperationId(existing) === operationId) && !removeLocalStorageItem(key)) {
+  const shouldRemoveLocal = !existing || getCloudClearOperationId(existing) === operationId
+  const localRemoved = shouldRemoveLocal ? removeLocalStorageItem(key) : true
+  if (!localRemoved && !idbAcknowledged) {
+    // Only surface an error when neither store can confirm the acknowledgement. If the
+    // authoritative IndexedDB record is already gone, restricted localStorage must not
+    // trap the caller in an endless retry loop.
     throw new Error('无法安全移除已执行的云端清除标记')
   }
   if (intent.operationId) {

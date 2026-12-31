@@ -30,6 +30,10 @@ function runScript(args: string[]): { ok: boolean; stdout: string; stderr: strin
   }
 }
 
+function runFixture(args: string[]): { ok: boolean; stdout: string; stderr: string } {
+  return runScript([...args, '--skip-layout'])
+}
+
 function makeSamplePack(overrides?: Partial<SubjectPack>): SubjectPack {
   return {
     schemaVersion: 1,
@@ -125,6 +129,7 @@ describe('scripts/sync-manifest.mjs', () => {
       JSON.stringify(
         {
           schemaVersion: 1,
+          updatedAt: '2026-11-30',
           subjects: [
             {
               code: 'fire_technical',
@@ -145,7 +150,7 @@ describe('scripts/sync-manifest.mjs', () => {
       ) + '\n',
     )
 
-    const res = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    const res = runFixture(['--write', '--data-dir', dataDir, '--public-dir', tmp])
     expect(res.ok).toBe(false)
     expect(res.stderr).toContain('题库质量门禁失败')
     expect(res.stderr).toContain('占位解析 1 题')
@@ -169,10 +174,10 @@ describe('scripts/sync-manifest.mjs', () => {
       code: idx === 0 ? pack.subject.code : `${pack.subject.code}_2`,
       file: 'data/' + path.basename(file),
     }))
-    const originalManifest = JSON.stringify({ schemaVersion: 1, subjects })
+    const originalManifest = JSON.stringify({ schemaVersion: 1, updatedAt: '2026-11-30', subjects })
     fs.writeFileSync(manifestPath, originalManifest)
 
-    const result = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    const result = runFixture(['--write', '--data-dir', dataDir, '--public-dir', tmp])
     expect(result.ok).toBe(false)
     expect(result.stderr).toMatch(/UTF-8/)
     expect(fs.readFileSync(first)).toEqual(bytes)
@@ -216,10 +221,10 @@ describe('scripts/sync-manifest.mjs', () => {
       ) + '\n'
     fs.writeFileSync(manifestPath, staleManifest.replace(/\n/g, '\r\n'), 'utf-8')
 
-    const initialCheck = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const initialCheck = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(initialCheck.ok).toBe(false)
 
-    const writeRes = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    const writeRes = runFixture(['--write', '--data-dir', dataDir, '--public-dir', tmp])
     expect(writeRes.ok, writeRes.stderr).toBe(true)
 
     const fixedPackBytes = fs.readFileSync(packPath)
@@ -237,10 +242,10 @@ describe('scripts/sync-manifest.mjs', () => {
       years: ['2026', '2025'],
     })
 
-    const secondCheck = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const secondCheck = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(secondCheck.ok, secondCheck.stderr).toBe(true)
 
-    const repeatWrite = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    const repeatWrite = runFixture(['--write', '--data-dir', dataDir, '--public-dir', tmp])
     expect(repeatWrite.ok, repeatWrite.stderr).toBe(true)
     expect(repeatWrite.stdout).toContain('无文件变更')
     expect(fs.readFileSync(manifestPath).equals(fixedManifestBytes)).toBe(true)
@@ -279,7 +284,7 @@ describe('scripts/sync-manifest.mjs', () => {
     }
     fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(missingImgPack, null, 2) + '\n')
     fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(manifestObj, null, 2) + '\n')
-    const missingImgRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const missingImgRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(missingImgRes.ok).toBe(false)
     expect(missingImgRes.stderr).toContain('题图文件不存在')
 
@@ -293,7 +298,7 @@ describe('scripts/sync-manifest.mjs', () => {
       imageAltTexts: ['题图 1'],
     }
     fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(genericStemAltPack, null, 2) + '\n')
-    const genericStemAltRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const genericStemAltRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(genericStemAltRes.ok).toBe(false)
     expect(genericStemAltRes.stderr).toContain('题图缺少具体替代文本')
 
@@ -304,7 +309,7 @@ describe('scripts/sync-manifest.mjs', () => {
       explanationImagePaths: ['data/images/missing_exp.jpg'],
     }
     fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(missingExpImgPack, null, 2) + '\n')
-    const missingExpImgRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const missingExpImgRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(missingExpImgRes.ok).toBe(false)
     expect(missingExpImgRes.stderr).toContain('解析配图文件不存在')
 
@@ -318,7 +323,7 @@ describe('scripts/sync-manifest.mjs', () => {
       explanationImageAltTexts: ['解析配图 1'],
     }
     fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(missingExpAltPack, null, 2) + '\n')
-    const missingExpAltRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const missingExpAltRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(missingExpAltRes.ok).toBe(false)
     expect(missingExpAltRes.stderr).toContain('纯图解析缺少具体替代文本')
 
@@ -329,7 +334,7 @@ describe('scripts/sync-manifest.mjs', () => {
       notice: { level: 'substantive_issue', label: '原题争议', detail: '缺条件' },
     }
     fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(unisolatedPack, null, 2) + '\n')
-    const unisolatedRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const unisolatedRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(unisolatedRes.ok).toBe(false)
     expect(unisolatedRes.stderr).toContain('isolated: true')
 
@@ -338,7 +343,7 @@ describe('scripts/sync-manifest.mjs', () => {
       questions: [basePack.questions[0], { ...basePack.questions[1], canonicalId: 101 }],
     })
     fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(dupCanonicalPack, null, 2) + '\n')
-    const dupRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const dupRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(dupRes.ok).toBe(false)
     expect(dupRes.stderr).toContain('canonicalId')
 
@@ -349,7 +354,7 @@ describe('scripts/sync-manifest.mjs', () => {
       correctOptionIds: ['A', 'a'],
     }
     fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(dupCorrectPack, null, 2) + '\n')
-    const dupCorrectRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const dupCorrectRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(dupCorrectRes.ok).toBe(false)
     expect(dupCorrectRes.stderr).toContain('重复答案')
   })
@@ -415,7 +420,7 @@ describe('scripts/sync-manifest.mjs', () => {
       ) + '\n',
     )
 
-    const res = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const res = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(res.ok).toBe(false)
     expect(res.stderr).toContain('中文全角截断 1 题')
     expect(res.stderr).toContain('占位解析 1 题')
@@ -452,7 +457,7 @@ describe('scripts/sync-manifest.mjs', () => {
     }
     fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(manifestBase, null, 2) + '\n')
 
-    const writeRes = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    const writeRes = runFixture(['--write', '--data-dir', dataDir, '--public-dir', tmp])
     expect(writeRes.ok, writeRes.stderr).toBe(true)
     const stripped = fs.readFileSync(packPath)
     expect(stripped.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(false)
@@ -463,7 +468,7 @@ describe('scripts/sync-manifest.mjs', () => {
       subjects: [{ ...manifestBase.subjects[0], examConfig: { fullScore: 0, durationSec: 100, paperSummary: 'bad' } }],
     }
     fs.writeFileSync(path.join(dataDir, 'manifest.json'), JSON.stringify(badExamConfig, null, 2) + '\n')
-    const examRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const examRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(examRes.ok).toBe(false)
     expect(examRes.stderr).toContain('examConfig')
 
@@ -494,7 +499,7 @@ describe('scripts/sync-manifest.mjs', () => {
         ],
       }),
     )
-    const lectureRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const lectureRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(lectureRes.ok).toBe(false)
     expect(lectureRes.stderr).toContain('讲义包格式无效')
   })
@@ -532,21 +537,21 @@ describe('scripts/sync-manifest.mjs', () => {
       notice: { level: 'verification_pending', label: '规范已更新', detail: '按现行规范答案应为B。' },
     }
     writePack(noticeConflict)
-    const noticeRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const noticeRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(noticeRes.ok).toBe(false)
     expect(noticeRes.stderr).toContain('notice 明确推荐答案')
 
     const badAccepted = makeSamplePack()
     badAccepted.questions[0] = { ...badAccepted.questions[0], acceptedAnswerSets: [['A'], ['A']] }
     writePack(badAccepted)
-    const acceptedRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const acceptedRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(acceptedRes.ok).toBe(false)
     expect(acceptedRes.stderr).toContain('重复备选答案集合')
 
     const emptyAccepted = makeSamplePack()
     emptyAccepted.questions[0] = { ...emptyAccepted.questions[0], acceptedAnswerSets: [] }
     writePack(emptyAccepted)
-    const emptyAcceptedRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const emptyAcceptedRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(emptyAcceptedRes.ok).toBe(false)
     expect(emptyAcceptedRes.stderr).toContain('必须为非空数组')
 
@@ -595,8 +600,227 @@ describe('scripts/sync-manifest.mjs', () => {
         2,
       ) + '\n',
     )
-    const duplicateRes = runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    const duplicateRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
     expect(duplicateRes.ok).toBe(false)
     expect(duplicateRes.stderr).toContain('重复题目 id 101')
+  })
+
+  function buildStrictFixture() {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+    const subjectInfos = [
+      { code: 'fire_technical', name: '消防安全技术实务', shortName: '技术实务', exam: '一级注册消防工程师' },
+      { code: 'fire_comprehensive', name: '消防安全技术综合能力', shortName: '综合能力', exam: '一级注册消防工程师' },
+      { code: 'fire_case', name: '消防安全案例分析', shortName: '案例分析', exam: '一级注册消防工程师' },
+      { code: 'other_safety', name: '安全生产专业实务（其他安全）', shortName: '其他安全', exam: '中级注册安全工程师' },
+    ]
+    subjectInfos.forEach((info, index) => {
+      const base = makeSamplePack({ subject: info })
+      base.questions = base.questions.map((question, qIndex) => ({
+        ...question,
+        id: (index + 1) * 100 + qIndex + 1,
+        canonicalId: (index + 1) * 100 + qIndex + 1,
+        sourceKey: `${info.code}|${question.year}|Q${qIndex + 1}`,
+      }))
+      fs.writeFileSync(path.join(dataDir, `${info.code}.json`), JSON.stringify(base, null, 2) + '\n')
+      const lecturePack = {
+        schemaVersion: 1,
+        subjectCode: info.code,
+        sourceTitle: '测试讲义',
+        lectures: [
+          {
+            kpId: 1,
+            code: `${info.code}.lecture2026.lesson001`,
+            lessonNo: 1,
+            title: '第01讲 测试',
+            chapter: '第一篇 测试',
+            pageStart: 1,
+            pageEnd: 2,
+            outline: ['一、测试'],
+            sections: [
+              {
+                id: 's1',
+                title: '一、测试',
+                pageStart: 1,
+                pageEnd: 2,
+                blocks: [{ kind: 'text', page: 1, text: '测试内容。' }],
+              },
+            ],
+          },
+        ],
+      }
+      fs.writeFileSync(path.join(dataDir, `${info.code}_lectures.json`), JSON.stringify(lecturePack, null, 2) + '\n')
+    })
+    const manifest = {
+      schemaVersion: 1,
+      updatedAt: '2026-11-30',
+      subjects: subjectInfos.map((info) => ({
+        ...info,
+        file: `data/${info.code}.json`,
+        sha: '000000000000',
+        questionCount: 2,
+        eligibleCount: 2,
+        kpCount: 1,
+        years: ['2026', '2025'],
+        lectureFile: `data/${info.code}_lectures.json`,
+        lectureSha: '000000000000',
+      })),
+    }
+    const manifestPath = path.join(dataDir, 'manifest.json')
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+    const write = runScript(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(write.ok, write.stderr).toBe(true)
+    return { tmp, dataDir, manifestPath, subjects: subjectInfos }
+  }
+
+  describe('sync-manifest strict layout, metadata cross-checks and script syntax gates', () => {
+    it('enforces the fixed 4-subject whitelist, required lecture fields, and public/data inventories', () => {
+      const { tmp, dataDir, manifestPath, subjects } = buildStrictFixture()
+      const check = () => runScript(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+      const validManifestText = fs.readFileSync(manifestPath, 'utf-8')
+      const resetManifest = () => fs.writeFileSync(manifestPath, validManifestText)
+      const baseArgs = ['--check', '--data-dir', dataDir, '--public-dir', tmp]
+
+      expect(check().ok).toBe(true)
+
+      const removedSubject = JSON.parse(validManifestText)
+      removedSubject.subjects = removedSubject.subjects.filter(
+        (subject: { code: string }) => subject.code !== 'fire_case',
+      )
+      fs.writeFileSync(manifestPath, JSON.stringify(removedSubject, null, 2) + '\n')
+      const removedRes = runScript(baseArgs)
+      expect(removedRes.ok).toBe(false)
+      expect(removedRes.stderr).toContain('科目集合与固定 4 科不一致')
+
+      resetManifest()
+      const missingLecture = JSON.parse(validManifestText)
+      delete missingLecture.subjects[0].lectureFile
+      delete missingLecture.subjects[0].lectureSha
+      fs.writeFileSync(manifestPath, JSON.stringify(missingLecture, null, 2) + '\n')
+      fs.writeFileSync(path.join(dataDir, 'fire_technical_lectures.json'), '{bad lecture')
+      const missingLectureRes = runScript(baseArgs)
+      expect(missingLectureRes.ok).toBe(false)
+      expect(missingLectureRes.stderr).toContain('缺少必填 lectureFile/lectureSha')
+
+      resetManifest()
+      fs.writeFileSync(
+        path.join(dataDir, 'fire_technical_lectures.json'),
+        JSON.stringify(
+          {
+            schemaVersion: 1,
+            subjectCode: subjects[0].code,
+            sourceTitle: '测试讲义',
+            lectures: [
+              {
+                kpId: 1,
+                code: 'fire_technical.lecture2026.lesson001',
+                lessonNo: 1,
+                title: '第01讲 测试',
+                chapter: '第一篇 测试',
+                pageStart: 1,
+                pageEnd: 2,
+                outline: ['一、测试'],
+                sections: [{ id: 's1', title: '一、测试', pageStart: 1, pageEnd: 2, blocks: [] }],
+              },
+            ],
+          },
+          null,
+          2,
+        ) + '\n',
+      )
+      fs.writeFileSync(path.join(dataDir, 'extra.json'), '{}\n')
+      const unregisteredRes = runScript(baseArgs)
+      expect(unregisteredRes.ok).toBe(false)
+      expect(unregisteredRes.stderr).toContain('未在 manifest 登记')
+      fs.rmSync(path.join(dataDir, 'extra.json'))
+
+      resetManifest()
+      fs.mkdirSync(path.join(dataDir, 'images', 'fire_technical'), { recursive: true })
+      fs.writeFileSync(path.join(dataDir, 'images', 'fire_technical', 'orphan.webp'), 'image')
+      const orphanRes = runScript(baseArgs)
+      expect(orphanRes.ok).toBe(false)
+      expect(orphanRes.stderr).toContain('孤儿图片')
+    })
+
+    it('validates manifest updatedAt and deep-compares examConfig against the pack', () => {
+      const tmp = makeTempDir()
+      const dataDir = path.join(tmp, 'data')
+      fs.mkdirSync(dataDir, { recursive: true })
+      const pack = makeSamplePack({
+        examConfig: {
+          fullScore: 100,
+          durationSec: 5400,
+          paperSummary: '100 分 · 测试',
+          mockPolicy: 'standard_80_20',
+        },
+      })
+      const packPath = path.join(dataDir, 'fire_technical.json')
+      const manifestPath = path.join(dataDir, 'manifest.json')
+      fs.writeFileSync(packPath, JSON.stringify(pack, null, 2) + '\n')
+      const manifest = {
+        schemaVersion: 1,
+        updatedAt: '2026-11-30',
+        subjects: [
+          {
+            code: 'fire_technical',
+            name: '消防安全技术实务',
+            shortName: '技术实务',
+            exam: '一级注册消防工程师',
+            file: 'data/fire_technical.json',
+            sha: '000000000000',
+            examConfig: {
+              fullScore: 100,
+              durationSec: 5400,
+              paperSummary: '100 分 · 测试',
+              mockPolicy: 'case_3_3',
+            },
+            questionCount: 2,
+            eligibleCount: 2,
+            kpCount: 1,
+            years: ['2026', '2025'],
+          },
+        ],
+      }
+      fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+      const mismatch = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+      expect(mismatch.ok).toBe(false)
+      expect(mismatch.stderr).toContain('examConfig 与 manifest 不一致')
+
+      manifest.subjects[0].examConfig = {
+        fullScore: 100,
+        durationSec: 5400,
+        paperSummary: '100 分 · 测试',
+        mockPolicy: 'standard_80_20',
+      }
+      manifest.updatedAt = '2026-02-30'
+      fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+      const badDate = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+      expect(badDate.ok).toBe(false)
+      expect(badDate.stderr).toContain('updatedAt 格式无效')
+
+      manifest.updatedAt = '2026-11-30'
+      fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+      const write = runFixture(['--write', '--data-dir', dataDir, '--public-dir', tmp])
+      expect(write.ok, write.stderr).toBe(true)
+      const ok = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+      expect(ok.ok, ok.stderr).toBe(true)
+    })
+
+    it('auto-discovers and syntax-checks all Python and Node scripts under scripts/', () => {
+      const out = execFileSync(process.execPath, [path.join(ROOT_DIR, 'scripts/check-data-scripts.mjs')], {
+        cwd: ROOT_DIR,
+        encoding: 'utf-8',
+      })
+      expect(out).toContain('Node data scripts syntax check passed')
+      const nodeCount = Number(out.match(/Node data scripts syntax check passed \((\d+) files\)/)?.[1] ?? 0)
+      expect(nodeCount).toBeGreaterThanOrEqual(10)
+      const pythonMatch = out.match(/Python data scripts syntax check passed \((\d+) files/)
+      if (pythonMatch) {
+        expect(Number(pythonMatch[1])).toBeGreaterThanOrEqual(5)
+      } else {
+        expect(out + '').toContain('Python is unavailable locally')
+      }
+    })
   })
 })

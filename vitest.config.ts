@@ -28,13 +28,43 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json-summary'],
       reportsDirectory: 'coverage',
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/__tests__/**', 'src/main.tsx', 'src/vite-env.d.ts'],
+      // Include the build-time Vite plugins alongside app sources so SW stamping and data
+      // minification cannot hide behind the source-only glob.
+      // public/sw.js and public/sw-cache.js are intentionally excluded: src/__tests__/sw.test.ts
+      // evaluates them through vm.runInContext (with public assets templated in memory), which
+      // V8 coverage cannot map back to files; their behavior is guarded by sw.test.ts and the
+      // static/source guards instead of a misleading 0% entry.
+      include: ['src/**/*.{ts,tsx}', 'vite-plugins/**/*.ts'],
+      exclude: ['src/__tests__/**', 'src/main.tsx', 'src/vite-env.d.ts', 'public/**'],
       thresholds: {
         statements: 73,
         branches: 64,
         functions: 64,
         lines: 76,
+        'vite-plugins/swStamp.ts': {
+          statements: 80,
+          branches: 65,
+          functions: 90,
+          lines: 82,
+        },
+        'src/hooks/usePracticeTimer.ts': {
+          statements: 78,
+          branches: 70,
+          functions: 90,
+          lines: 82,
+        },
+        'src/hooks/useThemeMode.ts': {
+          statements: 80,
+          branches: 70,
+          functions: 85,
+          lines: 90,
+        },
+        'src/components/ErrorBoundary.tsx': {
+          statements: 75,
+          branches: 70,
+          functions: 65,
+          lines: 82,
+        },
         'src/components/practice/usePracticeDerivedState.ts': {
           statements: 65,
           branches: 40,

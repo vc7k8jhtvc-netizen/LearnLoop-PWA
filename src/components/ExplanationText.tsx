@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { isSafeDataImagePath } from '../lib/dataContract.mjs'
+import { parseMarkdownTableAlignmentsFromText, type MarkdownTableAlignment } from '../lib/markdownTable'
 import { splitHighlightSegments } from '../lib/search'
 import {
   parseExplanationBlocks,
@@ -115,13 +116,30 @@ export const ExplanationText = memo(function ExplanationText({
     [structuredTable],
   )
   const blocks = useMemo(() => (resolvedTable ? [] : parseExplanationBlocks(text)), [resolvedTable, text])
+  const tableAlignmentsByBlock = useMemo(() => {
+    const alignmentsByBlock = new Map<number, MarkdownTableAlignment[]>()
+    if (resolvedTable) return alignmentsByBlock
+    const alignments = parseMarkdownTableAlignmentsFromText(text)
+    let tableIndex = 0
+    blocks.forEach((block, blockIndex) => {
+      if (block.kind !== 'table') return
+      alignmentsByBlock.set(blockIndex, alignments[tableIndex] ?? [])
+      tableIndex += 1
+    })
+    return alignmentsByBlock
+  }, [blocks, resolvedTable, text])
   const hasImages = Boolean(imagePaths && imagePaths.length > 0)
 
   if (!resolvedTable && blocks.length === 1 && blocks[0].kind === 'text' && !hasImages) {
     return <p className="explanationText">{renderHighlightedContent(blocks[0].text, highlightTokens)}</p>
   }
 
-  function renderTableCell(cell: string, cellKey: string, columnHeader = '') {
+  function renderTableCell(
+    cell: string,
+    cellKey: string,
+    columnHeader = '',
+    location?: { rowNumber: number; columnNumber: number },
+  ) {
     if (!maskTableNumbers || !cell) {
       return renderHighlightedContent(cell, highlightTokens)
     }
@@ -129,19 +147,27 @@ export const ExplanationText = memo(function ExplanationText({
     if (!segs.some((s) => s.masked)) {
       return renderHighlightedContent(cell, highlightTokens)
     }
+    const locationLabel = location
+      ? `第 ${location.rowNumber} 行第 ${location.columnNumber} 列${
+          columnHeader.trim() ? `「${columnHeader.trim()}」` : ''
+        }`
+      : ''
     return segs.map((seg, sIdx) => {
       if (!seg.masked) {
         return <span key={sIdx}>{renderHighlightedContent(seg.text, highlightTokens)}</span>
       }
       const key = `${cellKey}-${sIdx}`
       const revealed = Boolean(revealedMasks[key])
+      const segmentLabel = segs.length > 1 ? `第 ${sIdx + 1} 项` : ''
+      const context = [locationLabel, segmentLabel].filter(Boolean).join('，')
+      const contextSuffix = context ? `（${context}）` : ''
       return (
         <button
           key={sIdx}
           type="button"
           className={`tableClozeChip${revealed ? ' revealed' : ''}`}
           aria-pressed={revealed}
-          aria-label={revealed ? `隐藏规范数值：${seg.text}` : '点击揭晓规范数值'}
+          aria-label={revealed ? `隐藏规范数值：${seg.text}${contextSuffix}` : `点击揭晓规范数值${contextSuffix}`}
           onClick={() =>
             setRevealedMasks((prev) => ({
               ...prev,
@@ -177,7 +203,10 @@ export const ExplanationText = memo(function ExplanationText({
             >
               {cell.isHeaderCell
                 ? renderHighlightedContent(cell.cell.text, highlightTokens)
-                : renderTableCell(cell.cell.text, `st-${row.rowIndex}-${cell.cellIndex}`, cell.columnHeader)}
+                : renderTableCell(cell.cell.text, `st-${row.rowIndex}-${cell.cellIndex}`, cell.columnHeader, {
+                    rowNumber: row.rowIndex + 1,
+                    columnNumber: cell.gridCol + 1,
+                  })}
             </Tag>
           )
         })}
@@ -225,37 +254,54 @@ export const ExplanationText = memo(function ExplanationText({
             </p>
           ) : (
             <TableScrollArea key={`tbl-${idx}`} label={`解析表格 ${idx + 1}`}>
-              <table
-                className={`explanationTable${markdownTableColumnCount(block) <= 2 ? ' explanationTableNarrow' : ''}`}
-                style={{
-                  '--explanation-table-columns': markdownTableColumnCount(block),
-                }}
-              >
-                <thead>
-                  <tr>
-                    {block.headers.map((h, hIdx) => (
-                      <th key={hIdx} className={hIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined} scope="col">
-                        {h ? (
-                          renderHighlightedContent(h, highlightTokens)
-                        ) : (
-                          <span className="srOnly">第 {hIdx + 1} 列</span>
-                        )}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row, rIdx) => (
-                    <tr key={rIdx}>
-                      {row.map((cell, cIdx) => (
-                        <td key={cIdx} className={cIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}>
-                          {renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`, block.headers[cIdx] ?? '')}
-                        </td>
+              {(() => {
+                const alignments = tableAlignmentsByBlock.get(idx) ?? []
+                return (
+                  <table
+                    className={`explanationTable${markdownTableColumnCount(block) <= 2 ? ' explanationTableNarrow' : ''}`}
+                    style={{
+                      '--explanation-table-columns': markdownTableColumnCount(block),
+                    }}
+                  >
+                    <thead>
+                      <tr>
+                        {block.headers.map((h, hIdx) => (
+                          <th
+                            key={hIdx}
+                            className={hIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
+                            scope="col"
+                            style={alignments[hIdx] ? { textAlign: alignments[hIdx]! } : undefined}
+                          >
+                            {h ? (
+                              renderHighlightedContent(h, highlightTokens)
+                            ) : (
+                              <span className="srOnly">第 {hIdx + 1} 列</span>
+                            )}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {block.rows.map((row, rIdx) => (
+                        <tr key={rIdx}>
+                          {row.map((cell, cIdx) => (
+                            <td
+                              key={cIdx}
+                              className={cIdx === 0 ? FIRST_COLUMN_CELL_CLASS : undefined}
+                              style={alignments[cIdx] ? { textAlign: alignments[cIdx]! } : undefined}
+                            >
+                              {renderTableCell(cell, `${idx}-${rIdx}-${cIdx}`, block.headers[cIdx] ?? '', {
+                                rowNumber: rIdx + 1,
+                                columnNumber: cIdx + 1,
+                              })}
+                            </td>
+                          ))}
+                        </tr>
                       ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                    </tbody>
+                  </table>
+                )
+              })()}
             </TableScrollArea>
           ),
         )

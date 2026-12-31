@@ -8,6 +8,8 @@ export const URLS: {
 }
 export const ISSUE_TITLE: string
 export const ISSUE_LABEL: string
+export const DEFAULT_RUN_BUDGET_MS: number
+export const REQUEST_TIMEOUT_MS: number
 
 export interface ParsedStandardCode {
   family: string
@@ -36,6 +38,11 @@ export interface TitleDateItem {
   title: string
   date: string
   href?: string
+}
+
+export interface NoticeChange extends TitleDateItem {
+  kind?: 'added' | 'updated' | 'removed'
+  previousDate?: string
 }
 
 export interface MinistryOrder {
@@ -69,10 +76,21 @@ export interface StandardEvaluation {
 export interface TitleDiff {
   added: TitleDateItem[]
   updated: (TitleDateItem & { previousDate: string })[]
+  removed: TitleDateItem[]
 }
 
 export interface IssueSyncResult {
-  action: 'created' | 'updated' | 'unchanged' | 'suppressed' | 'closed' | 'none' | 'skipped' | 'error'
+  action:
+    | 'created'
+    | 'updated'
+    | 'unchanged'
+    | 'reopened'
+    | 'kept-open'
+    | 'suppressed'
+    | 'closed'
+    | 'none'
+    | 'skipped'
+    | 'error'
   number?: number
   detail?: string
 }
@@ -103,7 +121,7 @@ export interface WatchData {
   lawChanges: TitleDiff
   regChanges: TitleDiff
   orderChanges: MinistryOrder[]
-  noticeChanges: TitleDateItem[]
+  noticeChanges: NoticeChange[]
   notFound: { code: string; year: number; source: string }[]
   manual: BaselineStandard[]
   failures: WatchFailure[]
@@ -121,6 +139,8 @@ export function stripTags(text: unknown): string
 export function parseMemListPage(html: string): TitleDateItem[]
 export function parseMinistryOrdersPage(html: string): MinistryOrder[]
 export function diffTitleList(baselineList: TitleDateItem[] | undefined, platformList: TitleDateItem[]): TitleDiff
+export function buildNoticeChanges(diff: TitleDiff): NoticeChange[]
+export function getExpectedSources(baseline: WatchBaseline, only?: 'standards' | 'gb' | 'hb' | 'regs' | null): string[]
 export function diffMinistryOrders(maxKnownOrder: number, platformOrders: MinistryOrder[]): MinistryOrder[]
 export function formatCstDate(ms: unknown): string
 export function formatBeijingTime(date?: Date): string
@@ -130,15 +150,35 @@ export function renderChangeSections(data: WatchData): string[]
 export function renderIssueBody(data: WatchData): string
 export function renderSummaryReport(data: WatchData, issueResult?: IssueSyncResult): string
 export function describeIssueResult(result?: IssueSyncResult): string
-export function request(url: string, options?: Record<string, unknown>): Promise<Response>
-export function queryGb(code: string, options?: { fetchImpl?: typeof fetch }): Promise<PlatformStandardRow[]>
-export function queryHb(code: string, options?: { fetchImpl?: typeof fetch }): Promise<PlatformStandardRow[]>
+export function request(
+  url: string,
+  options?: {
+    method?: string
+    headers?: Record<string, string>
+    body?: string
+    timeoutMs?: number
+    retries?: number
+    backoffMs?: number
+    fetchImpl?: typeof fetch
+    deadline?: number | null
+  },
+): Promise<Response>
+export function queryGb(
+  code: string,
+  options?: { fetchImpl?: typeof fetch; deadline?: number | null },
+): Promise<PlatformStandardRow[]>
+export function queryHb(
+  code: string,
+  options?: { fetchImpl?: typeof fetch; deadline?: number | null },
+): Promise<PlatformStandardRow[]>
 export function syncIssue(options: {
   repo?: string
   token?: string
   issueBody: string
   hasChanges: boolean
   timestampText: string
+  allowClose?: boolean
+  failures?: WatchFailure[]
   fetchImpl?: typeof fetch
 }): Promise<IssueSyncResult>
 
@@ -152,15 +192,40 @@ export interface WatchBaseline {
   standardAnnouncements: TitleDateItem[]
 }
 
+export interface RunWatchResult {
+  data: WatchData
+  allSourcesFailed: boolean
+  allSourcesSucceeded: boolean
+  allowClose: boolean
+  expectedSources: string[]
+}
+
 export function runWatch(options: {
   baseline: WatchBaseline
   now?: Date
-  only?: string | null
+  only?: 'standards' | 'gb' | 'hb' | 'regs' | null
   gbIntervalMs?: number
   hbIntervalMs?: number
   gbBatch?: number
   gbBatchCount?: number
   fullGb?: boolean
+  timeBudgetMs?: number
   fetchImpl?: typeof fetch
   log?: ((text: string) => void) | null
-}): Promise<{ data: WatchData; allSourcesFailed: boolean }>
+}): Promise<RunWatchResult>
+
+export function runWatchCli(options?: {
+  argv?: string[]
+  env?: Record<string, string | undefined>
+  baseline?: WatchBaseline
+  now?: Date
+  fetchImpl?: typeof fetch
+  log?: ((text: string) => void) | null
+}): Promise<{
+  exitCode: number
+  data: WatchData
+  issueResult: IssueSyncResult
+  report: string
+  allSourcesFailed: boolean
+  allowClose: boolean
+}>

@@ -11,6 +11,7 @@ import {
   rotateSyncPassphrase,
   syncWithGitHub,
   testGitHubConnection,
+  verifySyncPassphraseForRemote,
 } from '../lib/githubSync'
 import { clearProgressRecords, canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
 import { gunzipWithLimit } from '../lib/gunzip'
@@ -276,7 +277,7 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
     await expect(
       syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, {
         githubToken: TEST_CREDS.githubToken,
-        syncPassphrase: 'WrongPassphrase!!',
+        syncPassphrase: 'WrongSyncKey#2026!',
       }),
     ).rejects.toThrow(/口令错误/)
     expect(putCalled).toBe(false)
@@ -1035,7 +1036,7 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
       }),
     )
 
-    await expect(rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, 'NewPassword#2026')).rejects.toThrow(
+    await expect(rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, 'NewSyncKey#2026!')).rejects.toThrow(
       /口令错误|损坏/,
     )
     expect(putCount).toBe(0)
@@ -1073,7 +1074,7 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
       }),
     )
 
-    await expect(rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, 'NewPassword#2026')).rejects.toBeInstanceOf(
+    await expect(rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, TEST_CREDS, 'NewSyncKey#2026!')).rejects.toBeInstanceOf(
       GitHubSyncError,
     )
     expect(putCount).toBe(2)
@@ -1482,5 +1483,308 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
     }
     const malformed = new Uint8Array([...gzipHeader, ...malformedDeflate(), ...new Array(8).fill(0)])
     expect(() => gunzipWithLimit(malformed, 1024)).toThrow(/损坏/)
+  })
+  it('strips legacy plaintext tombstones, backupRestoreAt markers and future timestamps while preserving local records (P2-1)', async () => {
+    const fixedNow = Date.parse('2026-12-31T00:00:00Z')
+    vi.useFakeTimers()
+    vi.setSystemTime(fixedNow)
+    const future = fixedNow + 86_400_000
+    const local: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 1000,
+      questionNotes: { '1': { canonicalId: 1, text: '本机笔记', updatedAt: 1000 } },
+      starredQuestions: { '1': { canonicalId: 1, starred: true, updatedAt: 1000 } },
+      starredTables: { tbl1: { tableId: 'tbl1', starred: true, updatedAt: 1000 } },
+      activeRuns: {
+        draft1: {
+          id: 'draft1',
+          subjectCode: 'fire_technical',
+          title: '本机草稿',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'study',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {
+            1: { selected: ['A'], excluded: [], note: '本机草稿笔记', noteUpdatedAt: 1000, updatedAt: 1000 },
+          },
+          createdAt: 500,
+          updatedAt: 1000,
+        },
+      },
+    }
+    const legacyRemote: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: future,
+      deletedRunIds: {},
+      promptTemplate: { text: '未来模板', updatedAt: future },
+      questionNotes: {
+        '1': { canonicalId: 1, text: '   ', updatedAt: future },
+        '2': { canonicalId: 2, text: '未来伪造笔记', updatedAt: future },
+        '3': { canonicalId: 3, text: '历史明文笔记', updatedAt: fixedNow - 1000 },
+      },
+      starredQuestions: {
+        '1': { canonicalId: 1, starred: false, updatedAt: future },
+        '3': { canonicalId: 3, starred: true, updatedAt: fixedNow - 1000 },
+      },
+      starredTables: {
+        tbl1: { tableId: 'tbl1', starred: false, updatedAt: future },
+        tbl3: { tableId: 'tbl3', starred: true, updatedAt: fixedNow - 1000 },
+      },
+      activeRuns: {
+        draft1: {
+          id: 'draft1',
+          backupRestoreAt: future,
+          subjectCode: 'fire_technical',
+          title: '旧草稿',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'study',
+          questionIds: [1],
+          currentIndex: 0,
+          drafts: {
+            1: { selected: ['A'], excluded: [], note: '', noteUpdatedAt: future, updatedAt: future },
+          },
+          createdAt: future,
+          updatedAt: future,
+        },
+      },
+    }
+    let uploadedRaw = ''
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          const body = JSON.parse(String(init?.body)) as { content: string }
+          uploadedRaw = decodeUtf8Base64(body.content)
+          return jsonResponse({ content: { sha: fakeSha(31) } }, 200)
+        }
+        return jsonResponse({
+          type: 'file',
+          sha: fakeSha(30),
+          encoding: 'base64',
+          content: encodeUtf8Base64(JSON.stringify(legacyRemote)),
+        })
+      }),
+    )
+    const result = await syncWithGitHub(local, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, { allowPlaintextMigration: true })
+    expect(result.pushed).toBe(true)
+    expect(result.progress.updatedAt).toBe(fixedNow)
+    expect(result.progress.questionNotes['1']?.text).toBe('本机笔记')
+    expect(result.progress.questionNotes['2']).toEqual({ canonicalId: 2, text: '未来伪造笔记', updatedAt: 0 })
+    expect(result.progress.questionNotes['3']?.text).toBe('历史明文笔记')
+    expect(result.progress.starredQuestions?.['1']?.starred).toBe(true)
+    expect(result.progress.starredQuestions?.['3']?.starred).toBe(true)
+    expect(result.progress.starredTables?.tbl1?.starred).toBe(true)
+    expect(result.progress.starredTables?.tbl3?.starred).toBe(true)
+    expect(result.progress.promptTemplate).toEqual({ text: '未来模板', updatedAt: 0 })
+    expect(result.progress.activeRuns.draft1?.backupRestoreAt).toBeUndefined()
+    expect(result.progress.activeRuns.draft1?.createdAt).toBe(500)
+    expect(result.progress.activeRuns.draft1?.updatedAt).toBe(1000)
+    expect(result.progress.activeRuns.draft1?.drafts[1]?.note).toBe('本机草稿笔记')
+    const renamedDraft = Object.entries(result.progress.activeRuns).find(([runId]) => runId !== 'draft1')
+    expect(renamedDraft).toBeTruthy()
+    expect(renamedDraft![1].id).toBe(renamedDraft![0])
+    expect(renamedDraft![1].backupRestoreAt).toBeUndefined()
+    expect(renamedDraft![1].updatedAt).toBe(0)
+    expect(renamedDraft![1].createdAt).toBe(fixedNow)
+    expect(renamedDraft![1].drafts[1]?.noteUpdatedAt).toBe(0)
+    expect(uploadedRaw).not.toContain('历史明文笔记')
+    expect(isEncryptedEnvelope(JSON.parse(uploadedRaw))).toBe(true)
+  })
+
+  it('renames legacy plaintext settled runs that collide on ID with different immutable identity instead of overwriting local settled history (P2-1)', async () => {
+    const makeSettled = (
+      id: string,
+      note: string,
+      selected: string[],
+      settledAt: number,
+    ): SyncableProgress['settledRuns'][string] => {
+      const correct = selected.length === 1 && selected[0] === 'A'
+      return {
+        id,
+        subjectCode: 'fire_technical',
+        title: '2025年真题',
+        subtitle: '1 题',
+        scopeKind: 'annual',
+        mode: 'exam',
+        questionIds: [1],
+        items: [
+          {
+            questionId: 1,
+            canonicalId: 1,
+            selected,
+            correctOptionIds: ['A'],
+            outcome: correct ? 'correct' : 'wrong',
+            earnedScore: correct ? 1 : 0,
+            maxScore: 1,
+            note,
+            noteUpdatedAt: 500,
+          },
+        ],
+        totalScore: correct ? 1 : 0,
+        maxScore: 1,
+        correctCount: correct ? 1 : 0,
+        omissionCount: 0,
+        wrongCount: correct ? 0 : 1,
+        skippedCount: 0,
+        startedAt: 100,
+        settledAt,
+        updatedAt: settledAt,
+      }
+    }
+    const localRun = makeSettled('shared_run', '本机已交卷笔记', ['A'], 200)
+    const remoteRun = makeSettled('shared_run', '远端伪造已交卷', ['B'], 5000)
+    const local: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 200,
+      settledRuns: { shared_run: localRun },
+      questionNotes: { '1': { canonicalId: 1, text: '本机笔记', updatedAt: 200 } },
+      starredQuestions: { '1': { canonicalId: 1, starred: true, updatedAt: 200 } },
+    }
+    const legacyRemote: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 5000,
+      settledRuns: { shared_run: remoteRun },
+      questionNotes: { '1': { canonicalId: 1, text: '', updatedAt: 5000 } },
+      starredQuestions: { '1': { canonicalId: 1, starred: false, updatedAt: 5000 } },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') === 'PUT') {
+          return jsonResponse({ content: { sha: fakeSha(42) } }, 200)
+        }
+        return jsonResponse({
+          type: 'file',
+          sha: fakeSha(41),
+          encoding: 'base64',
+          content: encodeUtf8Base64(JSON.stringify(legacyRemote)),
+        })
+      }),
+    )
+    const result = await syncWithGitHub(local, DEFAULT_LOCAL_SETTINGS, TEST_CREDS, { allowPlaintextMigration: true })
+    expect(result.progress.settledRuns.shared_run).toEqual(localRun)
+    const renamedEntry = Object.entries(result.progress.settledRuns).find(([runId]) => runId !== 'shared_run')
+    expect(renamedEntry).toBeTruthy()
+    const [renamedId, renamedRun] = renamedEntry!
+    expect(renamedRun.id).toBe(renamedId)
+    expect(renamedRun.items[0]?.selected).toEqual(['B'])
+    expect(renamedRun.items[0]?.note).toBe('远端伪造已交卷')
+    expect(result.progress.questionNotes['1']?.text).toBe('本机笔记')
+    expect(result.progress.starredQuestions?.['1']?.starred).toBe(true)
+  })
+
+  it('verifySyncPassphraseForRemote blocks saving on oversized, invalid-KDF, empty, directory, non-file, corrupt JSON, or decrypt failures (P3)', async () => {
+    const candidate = { githubToken: TEST_CREDS.githubToken, syncPassphrase: 'CandidateSync#2026!' }
+    const expectBlocked = async (fetchImpl: () => Promise<Response>, messagePattern: RegExp) => {
+      vi.stubGlobal('fetch', vi.fn(fetchImpl))
+      let caught: unknown
+      try {
+        await verifySyncPassphraseForRemote(DEFAULT_LOCAL_SETTINGS, candidate)
+      } catch (err) {
+        caught = err
+      }
+      expect(caught).toBeInstanceOf(GitHubSyncError)
+      const syncErr = caught as GitHubSyncError
+      expect(syncErr.code).toBe('PASSPHRASE_VERIFY_FAILED')
+      expect(syncErr.retryable).toBe(false)
+      expect(syncErr.message).toMatch(messagePattern)
+    }
+
+    await expectBlocked(
+      async () =>
+        jsonResponse({
+          type: 'file',
+          sha: fakeSha(1),
+          size: MAX_ENCRYPTED_ENVELOPE_BYTES + 1,
+          encoding: 'base64',
+          content: encodeUtf8Base64('{}'),
+        }),
+      /无法验证新口令.*超过安全上限/,
+    )
+
+    const envelope = await encryptProgress(createEmptyProgress(), TEST_CREDS.syncPassphrase, 10_000)
+    await expectBlocked(
+      async () =>
+        jsonResponse({
+          type: 'file',
+          sha: fakeSha(2),
+          encoding: 'base64',
+          content: encodeUtf8Base64(JSON.stringify({ ...envelope, iterations: 1 })),
+        }),
+      /无法验证新口令.*安全范围/,
+    )
+
+    await expectBlocked(
+      async () =>
+        jsonResponse({
+          type: 'file',
+          sha: fakeSha(3),
+          encoding: 'base64',
+          content: encodeUtf8Base64('   \n'),
+        }),
+      /无法验证新口令.*为空/,
+    )
+
+    await expectBlocked(async () => jsonResponse([]), /无法验证新口令.*目录/)
+
+    await expectBlocked(
+      async () => jsonResponse({ type: 'dir', sha: fakeSha(4), content: '' }),
+      /无法验证新口令.*而非普通文件/,
+    )
+
+    await expectBlocked(
+      async () =>
+        jsonResponse({
+          type: 'file',
+          sha: fakeSha(5),
+          encoding: 'base64',
+          content: encodeUtf8Base64('not valid json'),
+        }),
+      /无法验证新口令.*JSON/,
+    )
+
+    await expectBlocked(
+      async () =>
+        jsonResponse({
+          type: 'file',
+          sha: fakeSha(6),
+          encoding: 'base64',
+          content: encodeUtf8Base64(JSON.stringify(envelope)),
+        }),
+      /无法解密远端已有同步文件/,
+    )
+  })
+
+  it('verifySyncPassphraseForRemote still allows saving when verification cannot run due to network, auth, or repository configuration errors', async () => {
+    const candidate = { githubToken: TEST_CREDS.githubToken, syncPassphrase: 'CandidateSync#2026!' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    await expect(verifySyncPassphraseForRemote(DEFAULT_LOCAL_SETTINGS, candidate)).resolves.toBeUndefined()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ message: 'Bad credentials' }, 401)),
+    )
+    await expect(verifySyncPassphraseForRemote(DEFAULT_LOCAL_SETTINGS, candidate)).resolves.toBeUndefined()
+
+    const fetch404 = vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/git/ref/heads/')) return jsonResponse({ message: 'Not Found' }, 404)
+      return jsonResponse({ message: 'Not Found' }, 404)
+    })
+    vi.stubGlobal('fetch', fetch404)
+    await expect(verifySyncPassphraseForRemote(DEFAULT_LOCAL_SETTINGS, candidate)).resolves.toBeUndefined()
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ message: 'Server error' }, 502)),
+    )
+    await expect(verifySyncPassphraseForRemote(DEFAULT_LOCAL_SETTINGS, candidate)).resolves.toBeUndefined()
   })
 })

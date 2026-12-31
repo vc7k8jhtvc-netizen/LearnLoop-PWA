@@ -10,7 +10,7 @@ import {
   measureProgressPlaintextBytes,
   measureUtf8JsonBytes,
 } from './payloadMetrics'
-import { MIN_SYNC_PASSPHRASE_LENGTH, normalizeSyncPassphrase } from './syncCredentials'
+import { LEGACY_MIN_SYNC_PASSPHRASE_LENGTH, normalizeSyncPassphrase, validateSyncPassphrase } from './syncCredentials'
 
 export {
   MAX_DECOMPRESSED_BYTES,
@@ -29,6 +29,27 @@ export {
   isValidSyncPassphrase,
   normalizeSyncPassphrase,
 } from './syncCredentials'
+export type ProgressCryptoErrorCode =
+  | 'ENVELOPE_INVALID'
+  | 'ENVELOPE_ITERATIONS_OUT_OF_RANGE'
+  | 'ENVELOPE_PARAMS_INVALID'
+  | 'ENVELOPE_TOO_LARGE'
+  | 'PASSPHRASE_INVALID'
+  | 'PASSPHRASE_DECRYPT_FAILED'
+  | 'PAYLOAD_DECOMPRESS_FAILED'
+  | 'PAYLOAD_FORMAT_INVALID'
+  | 'WEB_CRYPTO_UNAVAILABLE'
+
+export class ProgressCryptoError extends Error {
+  readonly code: ProgressCryptoErrorCode
+
+  constructor(code: ProgressCryptoErrorCode, message: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = 'ProgressCryptoError'
+    this.code = code
+  }
+}
+
 export const ENCRYPTED_PROGRESS_FORMAT = 'learnloop-encrypted-progress'
 export const ENCRYPTED_PROGRESS_VERSION = 2
 const LEGACY_ENCRYPTED_PROGRESS_VERSION = 1
@@ -74,7 +95,10 @@ export interface EncryptProgressOptions {
 function requireWebCrypto(): Crypto {
   const cryptoObj = globalThis.crypto
   if (!cryptoObj || !cryptoObj.subtle || typeof cryptoObj.getRandomValues !== 'function') {
-    throw new Error('当前环境不支持 Web Crypto 加密接口，请使用现代 HTTPS 浏览器')
+    throw new ProgressCryptoError(
+      'WEB_CRYPTO_UNAVAILABLE',
+      '当前环境不支持 Web Crypto 加密接口，请使用现代 HTTPS 浏览器',
+    )
   }
   return cryptoObj
 }
@@ -99,10 +123,23 @@ export function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
-function assertValidPassphrase(passphrase: string): string {
+function assertValidPassphraseForEncryption(passphrase: string): string {
+  const result = validateSyncPassphrase(passphrase)
+  if (!result.ok) {
+    throw new ProgressCryptoError('PASSPHRASE_INVALID', result.issue.message)
+  }
+  return result.normalized
+}
+
+// Existing remote files may have been encrypted under the previous 8-character
+// policy; allow decrypting them so users can still rotate or migrate safely.
+function assertValidPassphraseForDecryption(passphrase: string): string {
   const normalized = normalizeSyncPassphrase(passphrase)
-  if (normalized.length < MIN_SYNC_PASSPHRASE_LENGTH) {
-    throw new Error(`同步加密口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`)
+  if (normalized.length < LEGACY_MIN_SYNC_PASSPHRASE_LENGTH) {
+    throw new ProgressCryptoError(
+      'PASSPHRASE_INVALID',
+      `同步加密口令去除首尾空白后至少需要 ${LEGACY_MIN_SYNC_PASSPHRASE_LENGTH} 个字符`,
+    )
   }
   return normalized
 }
@@ -306,7 +343,7 @@ export async function encryptProgress(
   iterations = DEFAULT_PBKDF2_ITERATIONS,
   options?: EncryptProgressOptions,
 ): Promise<EncryptedProgressEnvelope> {
-  const normalizedPassphrase = assertValidPassphrase(passphrase)
+  const normalizedPassphrase = assertValidPassphraseForEncryption(passphrase)
   if (!Number.isInteger(iterations) || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
     throw new Error('无效的密钥派生迭代次数')
   }
@@ -380,24 +417,24 @@ export async function decryptProgressWithReport(
   envelope: EncryptedProgressEnvelope,
   passphrase: string,
 ): Promise<SanitizeReport> {
-  const normalizedPassphrase = assertValidPassphrase(passphrase)
+  const normalizedPassphrase = assertValidPassphraseForDecryption(passphrase)
   if (!isEncryptedEnvelope(envelope)) {
-    throw new Error('远端加密数据格式无效')
+    throw new ProgressCryptoError('ENVELOPE_INVALID', '远端加密数据格式无效')
   }
   if (envelope.iterations < MIN_ITERATIONS || envelope.iterations > MAX_ITERATIONS) {
-    throw new Error('远端加密参数超出安全范围')
+    throw new ProgressCryptoError('ENVELOPE_ITERATIONS_OUT_OF_RANGE', '远端加密参数超出安全范围')
   }
 
   const cleanedSaltLen = envelope.salt.replace(/\s+/g, '').length
   const cleanedIvLen = envelope.iv.replace(/\s+/g, '').length
   if (cleanedSaltLen === 0 || cleanedSaltLen > 24 || cleanedIvLen === 0 || cleanedIvLen > 16) {
-    throw new Error('远端加密数据参数长度异常或密文已损坏')
+    throw new ProgressCryptoError('ENVELOPE_PARAMS_INVALID', '远端加密数据参数长度异常或密文已损坏')
   }
   const isGzipped = envelope.version === ENCRYPTED_PROGRESS_VERSION && envelope.compression === 'gzip'
   const cleanedCiphertextLen = envelope.ciphertext.replace(/\s+/g, '').length
   const maxCiphertextB64Chars = isGzipped ? MAX_ENCRYPTED_ENVELOPE_B64_CHARS : MAX_UNCOMPRESSED_CIPHERTEXT_B64_CHARS
   if (cleanedCiphertextLen > maxCiphertextB64Chars) {
-    throw new Error('远端同步数据体积超出安全限制')
+    throw new ProgressCryptoError('ENVELOPE_TOO_LARGE', '远端同步数据体积超出安全限制')
   }
 
   const cryptoObj = requireWebCrypto()
@@ -409,14 +446,14 @@ export async function decryptProgressWithReport(
     iv = base64ToBytes(envelope.iv)
     ciphertext = base64ToBytes(envelope.ciphertext)
   } catch {
-    throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
+    throw new ProgressCryptoError('PASSPHRASE_DECRYPT_FAILED', '同步加密口令错误或远端密文已损坏，请核对加密口令')
   }
   if (salt.byteLength !== SALT_BYTES || iv.byteLength !== IV_BYTES || ciphertext.byteLength < AES_GCM_TAG_BYTES) {
-    throw new Error('远端加密数据参数长度异常或密文已损坏')
+    throw new ProgressCryptoError('ENVELOPE_PARAMS_INVALID', '远端加密数据参数长度异常或密文已损坏')
   }
   const maxCiphertextBytes = isGzipped ? MAX_ENCRYPTED_ENVELOPE_BYTES : MAX_UNCOMPRESSED_CIPHERTEXT_BYTES
   if (ciphertext.byteLength > maxCiphertextBytes) {
-    throw new Error('远端同步数据体积超出安全限制')
+    throw new ProgressCryptoError('ENVELOPE_TOO_LARGE', '远端同步数据体积超出安全限制')
   }
 
   const tryDecrypt = async (candidate: string): Promise<ArrayBuffer> => {
@@ -446,21 +483,28 @@ export async function decryptProgressWithReport(
       // Older v1 writers derived the key from the original string.
     }
   }
-  if (!decryptedBuf) throw new Error('同步加密口令错误或远端密文已损坏，请核对加密口令')
+  if (!decryptedBuf)
+    throw new ProgressCryptoError('PASSPHRASE_DECRYPT_FAILED', '同步加密口令错误或远端密文已损坏，请核对加密口令')
 
   try {
     const decryptedBytes = new Uint8Array(decryptedBuf)
     if (!isGzipped && decryptedBytes.byteLength > MAX_DECOMPRESSED_BYTES) {
-      throw new Error('远端同步数据体积超出安全限制')
+      throw new ProgressCryptoError('ENVELOPE_TOO_LARGE', '远端同步数据体积超出安全限制')
     }
     const plainBytes = isGzipped ? await gunzipBytesWithLimit(decryptedBytes, MAX_DECOMPRESSED_BYTES) : decryptedBytes
     const jsonText = new TextDecoder('utf-8', { fatal: true }).decode(plainBytes)
     return sanitizeProgressWithReport(JSON.parse(jsonText))
   } catch (err) {
+    if (err instanceof ProgressCryptoError) throw err
     if (err instanceof Error && (err.message.includes('安全限制') || err.message.includes('不支持 Gzip'))) {
-      throw err
+      throw new ProgressCryptoError('PAYLOAD_FORMAT_INVALID', err.message, { cause: err })
     }
-    throw new Error('同步解密成功但数据格式损坏', { cause: err })
+    const message = '同步解密成功但数据格式损坏'
+    throw new ProgressCryptoError(
+      err instanceof Error && err.message.includes('解压') ? 'PAYLOAD_DECOMPRESS_FAILED' : 'PAYLOAD_FORMAT_INVALID',
+      err instanceof Error && err.message.includes('解压') ? err.message : message,
+      { cause: err },
+    )
   }
 }
 

@@ -125,29 +125,39 @@ function selectRecentHistory(
   return selectedReversed.reverse().flat()
 }
 
+const TOOL_STATE_OMITTED_NOTICE =
+  '\n\n[系统提示：受上下文安全预算限制，已省略部分较早轮次的联网检索状态（server_tool_calls）；若需引用早先检索结果，请重新联网核实。]'
+
 function retainToolStateWithinBudget(
   initialTools: unknown[] | undefined,
   turns: readonly AiConversationTurn[],
-): { initial?: unknown[]; perTurn: Array<unknown[] | undefined> } {
+): { initial?: unknown[]; perTurn: Array<unknown[] | undefined>; dropped: boolean } {
   let remaining = AI_MAX_TOOL_STATE_CHARS
   const perTurn = new Array<unknown[] | undefined>(turns.length)
+  let dropped = false
+  let retainedInitial: unknown[] | undefined
+  // Always preserve the initial tool state first so later turns cannot silently displace it.
+  if (Array.isArray(initialTools) && initialTools.length > 0) {
+    const cost = serializedCharLength(initialTools) + 24
+    if (Number.isFinite(cost) && cost <= remaining) {
+      retainedInitial = initialTools
+      remaining -= cost
+    } else {
+      dropped = true
+    }
+  }
   for (let i = turns.length - 1; i >= 0; i--) {
     const tools = turns[i].role === 'assistant' ? turns[i].serverToolCalls : undefined
     if (!Array.isArray(tools) || tools.length === 0) continue
     const cost = serializedCharLength(tools) + 24
-    if (cost <= remaining) {
+    if (Number.isFinite(cost) && cost <= remaining) {
       perTurn[i] = tools
       remaining -= cost
+    } else {
+      dropped = true
     }
   }
-  let retainedInitial: unknown[] | undefined
-  if (Array.isArray(initialTools) && initialTools.length > 0) {
-    const cost = serializedCharLength(initialTools) + 24
-    if (cost <= remaining) {
-      retainedInitial = initialTools
-    }
-  }
-  return { ...(retainedInitial ? { initial: retainedInitial } : {}), perTurn }
+  return { ...(retainedInitial ? { initial: retainedInitial } : {}), perTurn, dropped }
 }
 
 export function buildAiFollowUpMessages({
@@ -159,7 +169,15 @@ export function buildAiFollowUpMessages({
   history,
   question,
 }: BuildAiFollowUpMessagesParams): AiChatMessage[] {
-  const systemContent = clipAiText(systemPrompt, AI_MAX_SYSTEM_PROMPT_CHARS)
+  const hasToolState =
+    (Array.isArray(initialServerToolCalls) && initialServerToolCalls.length > 0) ||
+    history.some(
+      (turn) => turn.role === 'assistant' && Array.isArray(turn.serverToolCalls) && turn.serverToolCalls.length > 0,
+    )
+  const systemPromptLimit = hasToolState
+    ? AI_MAX_SYSTEM_PROMPT_CHARS - TOOL_STATE_OMITTED_NOTICE.length
+    : AI_MAX_SYSTEM_PROMPT_CHARS
+  let systemContent = clipAiText(systemPrompt, Math.max(0, systemPromptLimit))
   const questionContent = clipAiText(question, AI_MAX_FOLLOW_UP_QUESTION_CHARS)
   const initialPromptContent = clipAiText(initialPrompt, AI_TUTOR_PROMPT_BUDGET_CHARS)
   const remainingBeforeAnswer = Math.max(
@@ -174,6 +192,10 @@ export function buildAiFollowUpMessages({
     Math.min(AI_MAX_FOLLOW_UP_HISTORY_CHARS, remainingBeforeHistory),
   )
   const toolState = retainToolStateWithinBudget(initialServerToolCalls, turns)
+  if (toolState.dropped) {
+    const baseLimit = Math.max(0, AI_MAX_SYSTEM_PROMPT_CHARS - TOOL_STATE_OMITTED_NOTICE.length)
+    systemContent = `${clipAiText(systemPrompt, baseLimit)}${TOOL_STATE_OMITTED_NOTICE}`
+  }
   const initialUserContent =
     initialImageParts && initialImageParts.length > 0
       ? [{ type: 'text' as const, text: initialPromptContent }, ...initialImageParts]

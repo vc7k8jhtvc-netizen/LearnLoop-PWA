@@ -13,7 +13,8 @@ const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
 const PLACEHOLDER_EXPLANATION_RE = /^(暂无解析|无解析|待补充|待完善|略|参考答案|见教材|见规范|解析略)[。．.!！]*$/
 const IMAGE_ONLY_EXPLANATION_RE = /^详见下方原卷解析图示\/对照表[。．.!！]*$/
 const GENERIC_IMAGE_ALT_RE = /^(题图|解析配图|讲义配图|配图)\s*\d+$/
-const NOTICE_ANSWER_RE = /答案应为\s*([A-E](?:\s*[、,，/和与及]?\s*[A-E])*)/
+const NOTICE_ANSWER_RE =
+  /(?:答案(?:应为|应是|应选|选|为|改为)|应选|改为)\s*[:：]?\s*([A-E](?:\s*[、,，/和与及]?\s*[A-E])*)/
 const EXAMPLE_OPTION_RE = /(?:^|\n|\s)([A-E])\s*[．.、]\s*/g
 const EXAMPLE_EXPLANATION_END_RE = /[。！？]$/
 const OPTION_COMPARE_IGNORE_RE = /[\s，,。.．、；;：:（）()【】[\]“”"'‘’·\-—_/~～]/g
@@ -288,7 +289,20 @@ function validateQuestionAnswersAndRubric(q, optIds, subCode) {
 }
 
 function validateNoticeAnswerConsistency(q, subCode) {
-  if (!q.notice || typeof q.notice !== 'object') return
+  if (q.notice === undefined) return
+  if (
+    !q.notice ||
+    typeof q.notice !== 'object' ||
+    Array.isArray(q.notice) ||
+    typeof q.notice.level !== 'string' ||
+    !q.notice.level.trim() ||
+    typeof q.notice.label !== 'string' ||
+    !q.notice.label.trim() ||
+    typeof q.notice.detail !== 'string' ||
+    !q.notice.detail.trim()
+  ) {
+    throw new Error(`${subCode}: 题目 ${q.id} notice 缺少有效的 level/label/detail`)
+  }
   const noticeText = `${String(q.notice.label ?? '')} ${String(q.notice.detail ?? '')}`
   const match = noticeText.match(NOTICE_ANSWER_RE)
   if (!match) return
@@ -301,17 +315,83 @@ function validateNoticeAnswerConsistency(q, subCode) {
 
 function normalizeOptionTextForCompare(text) {
   return String(text ?? '')
+    .normalize('NFKC')
     .toLowerCase()
     .replace(OPTION_COMPARE_IGNORE_RE, '')
 }
 
 function optionTextsEquivalent(lectureText, questionText) {
-  const left = normalizeOptionTextForCompare(lectureText)
-  const right = normalizeOptionTextForCompare(questionText)
-  if (!left || !right) return left === right
-  return (
-    left === right || left.startsWith(right) || right.startsWith(left) || left.includes(right) || right.includes(left)
-  )
+  return normalizeOptionTextForCompare(lectureText) === normalizeOptionTextForCompare(questionText)
+}
+
+const STEM_NEGATION_RE =
+  /(不符合|不属于|不包括|不正确|不能|不应|不得|不可|不是|错误|不满足|无需|不必|无须|禁止|严禁|不允许)/
+const STEM_IGNORE_RE = /[\s，,。.．、；;：:（）()【】[\]“”"'‘’·\-—_/~～?？]/g
+const STEM_ANNOTATION_RE = /[（(]历史依据：[^）)]*[）)]/g
+
+function normalizeStemForCompare(text) {
+  return String(text ?? '')
+    .normalize('NFKC')
+    .replace(STEM_ANNOTATION_RE, '')
+    .toLowerCase()
+    .replace(STEM_IGNORE_RE, '')
+}
+
+function extractLectureStem(block) {
+  let raw = String(block.text ?? '')
+  const answerIdx = raw.search(/(?:^|\n|\s)(?:【(?:参考)?答案】|答案[：:])/)
+  if (answerIdx >= 0) raw = raw.slice(0, answerIdx)
+  const lines = raw.split('\n')
+  let stemEnd = lines.length
+  if (block.kind === 'example') {
+    const optionLine = lines.findIndex((line) => /^\s*[A-E]\s*[．.、]/.test(line))
+    if (optionLine >= 0) stemEnd = optionLine
+  }
+  let stem = lines.slice(0, Math.max(1, stemEnd)).join(' ').trim()
+  stem = stem.replace(/^\s*\d+\s*[.．、]\s*/, '').replace(/^【[^】]*】\s*/, '')
+  stem = stem.replace(/\s*[（(]20\d{2}[）)]\s*$/, '').trim()
+  return stem
+}
+
+function stemSimilarity(left, right) {
+  if (!left && !right) return 1
+  if (!left || !right) return 0
+  const prev = Array.from({ length: right.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= left.length; i += 1) {
+    let diag = prev[0]
+    prev[0] = i
+    for (let j = 1; j <= right.length; j += 1) {
+      const temp = prev[j]
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (left[i - 1] === right[j - 1] ? 0 : 1))
+      diag = temp
+    }
+  }
+  return 1 - prev[right.length] / Math.max(left.length, right.length)
+}
+
+function assertStemConsistency(location, lectureStem, question) {
+  const lectureNorm = normalizeStemForCompare(lectureStem)
+  const questionNorm = normalizeStemForCompare(question.stem)
+  if (!lectureNorm || !questionNorm) {
+    throw new Error(`${location}题干为空或与题库题目 ${question.id} 不一致`)
+  }
+  const lectureNegated = STEM_NEGATION_RE.test(lectureNorm)
+  const questionNegated = STEM_NEGATION_RE.test(questionNorm)
+  if (lectureNegated !== questionNegated) {
+    throw new Error(
+      `${location}题干极性与题库题目 ${question.id} 不一致（“${lectureStem.slice(0, 40)}” vs “${question.stem.slice(0, 40)}”）`,
+    )
+  }
+  if (
+    lectureNorm !== questionNorm &&
+    !lectureNorm.startsWith(questionNorm) &&
+    !questionNorm.startsWith(lectureNorm) &&
+    stemSimilarity(lectureNorm, questionNorm) < 0.92
+  ) {
+    throw new Error(
+      `${location}题干与题库题目 ${question.id} 不一致（“${lectureStem.slice(0, 48)}” vs “${question.stem.slice(0, 48)}”；相似度 ${stemSimilarity(lectureNorm, questionNorm).toFixed(2)}）`,
+    )
+  }
 }
 
 function parseExerciseExample(blockText) {
@@ -331,6 +411,128 @@ function parseExerciseExample(blockText) {
   const answerMatch = answerMarker.match(/^([A-E](?:\s*[、,，]?\s*[A-E])*)/)
   const answerLetters = answerMatch ? [...new Set(answerMatch[1].match(/[A-E]/g) ?? [])].sort().join('') : ''
   return { missingAnswer: false, optionLabels, optionTexts, answerLetters }
+}
+
+export function buildLectureTableGrid(table) {
+  const rows = Array.isArray(table?.rows) ? table.rows : []
+  const occupied = new Map()
+  let maxCols = 0
+  for (let r = 0; r < rows.length; r += 1) {
+    let c = 0
+    for (const cell of rows[r].cells ?? []) {
+      while (occupied.has(`${r},${c}`)) c += 1
+      const rowSpan = Number.isInteger(cell.rowSpan) && cell.rowSpan > 0 ? cell.rowSpan : 1
+      const colSpan = Number.isInteger(cell.colSpan) && cell.colSpan > 0 ? cell.colSpan : 1
+      const text = String(cell.text ?? '')
+        .replace(/\|/g, '｜')
+        .replace(/\n/g, ' ')
+        .trim()
+      for (let dr = 0; dr < rowSpan; dr += 1) {
+        for (let dc = 0; dc < colSpan; dc += 1) {
+          occupied.set(`${r + dr},${c + dc}`, dr === 0 && dc === 0 ? text : '')
+        }
+      }
+      c += colSpan
+      if (c > maxCols) maxCols = c
+    }
+  }
+  const grid = rows.map((_, r) => Array.from({ length: maxCols }, (_, c) => occupied.get(`${r},${c}`) ?? ''))
+  return { grid, maxCols }
+}
+
+export function renderLectureTableMarkdown(table) {
+  const caption = typeof table?.caption === 'string' ? table.caption.trim() : ''
+  const { grid, maxCols } = buildLectureTableGrid(table)
+  const lines = []
+  if (caption) {
+    lines.push(caption)
+    lines.push('')
+  }
+  if (maxCols === 0) return lines.join('\n').trim()
+  grid.forEach((row, rowIndex) => {
+    lines.push(`| ${row.join(' | ')} |`)
+    if (rowIndex === 0) {
+      lines.push(`| ${Array.from({ length: maxCols }, () => '---').join(' | ')} |`)
+    }
+  })
+  return lines.join('\n').trim()
+}
+
+function parseMarkdownTableRow(line) {
+  const source = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return source.split('|').map((cell) => cell.trim())
+}
+
+export function validateLectureTables(lecturePack, subCode) {
+  for (const lecture of lecturePack.lectures) {
+    for (const section of lecture.sections) {
+      for (const block of section.blocks) {
+        if (block.kind !== 'table') continue
+        const location = `${subCode}: 讲义 ${lecture.kpId}/${section.id} 表格`
+        if (!block.table || !Array.isArray(block.table.rows) || block.table.rows.length === 0) {
+          throw new Error(`${location}缺少结构化 table`)
+        }
+        const table = block.table
+        const hasHeaderMarker = table.rows.some(
+          (row) => row.isHeader === true || row.cells.some((cell) => cell.isHeader === true),
+        )
+        if (!hasHeaderMarker) {
+          throw new Error(`${location}缺少 isHeader 表头标记`)
+        }
+        if (!table.keyValue) {
+          let seenBodyRow = false
+          table.rows.forEach((row, rowIndex) => {
+            const isHeaderRow = row.isHeader === true || row.cells.every((cell) => cell.isHeader === true)
+            if (isHeaderRow && seenBodyRow) {
+              throw new Error(`${location}表头行必须连续位于表格顶部`)
+            }
+            if (rowIndex === 0 && !isHeaderRow) {
+              throw new Error(`${location}首行未标记为表头 isHeader`)
+            }
+            if (!isHeaderRow) seenBodyRow = true
+          })
+        }
+        const { grid, maxCols } = buildLectureTableGrid(table)
+        const text = String(block.text ?? '').trim()
+        const lines = text.split('\n')
+        const firstPipeIndex = lines.findIndex((line) => line.trim().startsWith('|'))
+        if (firstPipeIndex < 0) {
+          throw new Error(`${location} markdown 缺少表格内容`)
+        }
+        const caption = typeof table.caption === 'string' ? table.caption.trim() : ''
+        if (caption && !lines.slice(0, firstPipeIndex).some((line) => line.trim() === caption)) {
+          throw new Error(`${location} markdown 缺少表题 caption`)
+        }
+        const pipeLines = lines.slice(firstPipeIndex).filter((line) => line.trim().startsWith('|'))
+        if (pipeLines.length !== grid.length + 1) {
+          throw new Error(`${location} markdown 行数与结构化表格不一致`)
+        }
+        const headerCells = parseMarkdownTableRow(pipeLines[0])
+        if (headerCells.length !== maxCols) {
+          throw new Error(`${location} markdown 列数与结构化表格不一致`)
+        }
+        const separatorCells = parseMarkdownTableRow(pipeLines[1])
+        if (separatorCells.length !== maxCols || !separatorCells.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+          throw new Error(`${location} markdown 分隔行缺失或列数不一致`)
+        }
+        for (let rowIndex = 0; rowIndex < grid.length; rowIndex += 1) {
+          const cells = parseMarkdownTableRow(rowIndex === 0 ? pipeLines[0] : pipeLines[rowIndex + 1])
+          if (cells.length !== maxCols) {
+            throw new Error(`${location} markdown 第 ${rowIndex + 1} 行列数与结构化表格不一致`)
+          }
+          for (let colIndex = 0; colIndex < maxCols; colIndex += 1) {
+            if (cells[colIndex] !== grid[rowIndex][colIndex]) {
+              throw new Error(`${location} markdown 第 ${rowIndex + 1} 行第 ${colIndex + 1} 列与结构化表格不一致`)
+            }
+          }
+        }
+        const expected = renderLectureTableMarkdown(table)
+        if (text !== expected) {
+          throw new Error(`${location} markdown 与结构化 table 不一致`)
+        }
+      }
+    }
+  }
 }
 
 export function validateLectureBlockImages(lecturePack, subCode, publicDir) {
@@ -363,6 +565,17 @@ export function validateLectureBlockImages(lecturePack, subCode, publicDir) {
 
 export function validateLectureExampleBlocks(lecturePack, pack, subCode) {
   const questionsById = new Map(pack.questions.map((q) => [q.id, q]))
+  for (const lecture of lecturePack.lectures) {
+    for (const section of lecture.sections) {
+      for (const block of section.blocks) {
+        if (block.kind === 'example' || block.linkedQuestionId === undefined) continue
+        const question = questionsById.get(block.linkedQuestionId)
+        if (!question) continue
+        const location = `${subCode}: 讲义 ${lecture.kpId}/${section.id} 关联内容块`
+        assertStemConsistency(location, extractLectureStem(block), question)
+      }
+    }
+  }
   let exampleIndex = 0
   for (const lecture of lecturePack.lectures) {
     for (const section of lecture.sections) {
@@ -401,6 +614,7 @@ export function validateLectureExampleBlocks(lecturePack, pack, subCode) {
           if (!question) {
             throw new Error(`${location}关联的题目 ${block.linkedQuestionId} 不存在`)
           }
+          assertStemConsistency(location, extractLectureStem(block), question)
           if (question.correctOptionIds.length > 0) {
             if (!hasOptions) {
               throw new Error(`${location}关联客观题 ${question.id} 但缺少选项`)
@@ -431,11 +645,8 @@ export function validateLectureExampleBlocks(lecturePack, pack, subCode) {
                 mismatchedLabels.push(label)
               }
             }
-            // 历史例题选项可能与题库存在个别 OCR/字形漂移；多数选项已被整体替换时必须降级为考点关联。
-            if (mismatchedLabels.length >= 2 && mismatchedLabels.length * 2 >= questionOptionsById.size) {
-              throw new Error(
-                `${location}选项文本与题库题目 ${question.id} 不一致（${mismatchedLabels.join('、')}），已替换选项的例题应降级为考点关联`,
-              )
+            if (mismatchedLabels.length > 0) {
+              throw new Error(`${location}选项文本与题库题目 ${question.id} 不一致（${mismatchedLabels.join('、')}）`)
             }
           }
         }
@@ -559,6 +770,37 @@ function validatePackQuestion(q, ctx) {
   }
 }
 
+function deepEqualJson(left, right) {
+  if (left === right) return true
+  if (typeof left !== typeof right || left === null || right === null) return false
+  if (typeof left !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    return left.every((item, index) => deepEqualJson(item, right[index]))
+  }
+  const leftKeys = Object.keys(left).sort()
+  const rightKeys = Object.keys(right).sort()
+  if (leftKeys.length !== rightKeys.length) return false
+  return leftKeys.every((key, index) => key === rightKeys[index] && deepEqualJson(left[key], right[key]))
+}
+
+function isValidExamConfig(config) {
+  return Boolean(
+    config &&
+    typeof config === 'object' &&
+    !Array.isArray(config) &&
+    typeof config.fullScore === 'number' &&
+    Number.isFinite(config.fullScore) &&
+    config.fullScore > 0 &&
+    typeof config.durationSec === 'number' &&
+    Number.isFinite(config.durationSec) &&
+    config.durationSec > 0 &&
+    typeof config.paperSummary === 'string' &&
+    config.paperSummary.trim() &&
+    (config.mockPolicy === undefined || (typeof config.mockPolicy === 'string' && config.mockPolicy.trim().length > 0)),
+  )
+}
+
 export function validateAndSummarizePack(
   pack,
   sub,
@@ -575,6 +817,15 @@ export function validateAndSummarizePack(
   }
   if (!pack.subject || pack.subject.code !== sub.code || typeof pack.subject.name !== 'string') {
     throw new Error(`${sub.code}: subject 元信息与 manifest 不匹配`)
+  }
+  if (pack.examConfig !== undefined && !isValidExamConfig(pack.examConfig)) {
+    throw new Error(`${sub.code}: pack.examConfig 无效`)
+  }
+  if (sub.examConfig !== undefined && !isValidExamConfig(sub.examConfig)) {
+    throw new Error(`${sub.code}: manifest examConfig 无效`)
+  }
+  if (!deepEqualJson(pack.examConfig, sub.examConfig)) {
+    throw new Error(`${sub.code}: pack.examConfig 与 manifest 不一致`)
   }
   if (!Array.isArray(pack.years) || pack.years.length === 0 || !pack.years.every((y) => typeof y === 'string')) {
     throw new Error(`${sub.code}: 缺少有效 years 列表`)

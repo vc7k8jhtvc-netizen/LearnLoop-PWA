@@ -245,7 +245,7 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
                 {
                   kind: 'table',
                   page: 1,
-                  text: '| 定义 | 内容 |\n| --- | --- |\n| 闪点 | 最低温度 |',
+                  text: '| 定义 | 在规定的试验条件下，闪燃的最低温度称为闪点（甲类液体＜28℃）。 |\n| --- | --- |\n| 意义 | 闪点越低，火灾危险性越大，反之则越小。 |',
                   table: keyValueTable,
                 },
               ],
@@ -337,7 +337,15 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
       expect(() =>
         execFileSync(
           process.execPath,
-          [path.join(ROOT_DIR, 'scripts/sync-manifest.mjs'), '--check', '--data-dir', dataDir, '--public-dir', pubDir],
+          [
+            path.join(ROOT_DIR, 'scripts/sync-manifest.mjs'),
+            '--check',
+            '--skip-layout',
+            '--data-dir',
+            dataDir,
+            '--public-dir',
+            pubDir,
+          ],
           { stdio: 'pipe' },
         ),
       ).toThrow(/结构化表格/)
@@ -367,9 +375,9 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
     expect(q903052?.explanation).not.toContain('| 防护却 |')
   })
 
-  it('enforces 100% structured table coverage and quality invariants across all 912 lecture tables', () => {
+  it('enforces 100% structured table coverage and quality invariants across all 872 lecture tables', () => {
     const expectedCounts: Record<string, number> = {
-      'fire_technical_lectures.json': 390,
+      'fire_technical_lectures.json': 350,
       'fire_comprehensive_lectures.json': 221,
       'fire_case_lectures.json': 279,
       'other_safety_lectures.json': 22,
@@ -456,7 +464,7 @@ describe('Issue #16 structured lecture table schema, masking, search, and regres
       }
       expect(count).toBe(expected)
     }
-    expect(totalTables).toBe(912)
+    expect(totalTables).toBe(872)
 
     // Regression: re-imported other-safety tables must preserve semantic header cells and spans.
     const otherSafety = JSON.parse(

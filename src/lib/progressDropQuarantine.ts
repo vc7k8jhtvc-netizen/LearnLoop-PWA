@@ -1,5 +1,12 @@
 import type { DroppedRunSnapshot, SanitizeReport } from './progressSanitize'
-import { idbPutRaw, writeLocalStorageRaw } from './idbClient'
+import {
+  idbDeleteRaw,
+  idbGetRaw,
+  idbPutRaw,
+  readLocalStorageRaw,
+  removeLocalStorageItem,
+  writeLocalStorageRaw,
+} from './idbClient'
 
 export const PROGRESS_DROP_QUARANTINE_KEY = 'progress-drop-quarantine-v1'
 export const PROGRESS_DROP_QUARANTINE_LOCAL_KEY = 'learnloop:progress-drop-quarantine-v1'
@@ -23,11 +30,50 @@ export interface ProgressDropNotice {
 }
 
 let pendingNotice: ProgressDropNotice | null = null
+/** Last quarantined payload, kept even when both persistent backends reject the write. */
+let memoryQuarantine: ProgressDropQuarantineRecord | null = null
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function sanitizeQuarantineRecord(raw: unknown): ProgressDropQuarantineRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  if (obj.__v !== 1) return null
+  if (typeof obj.savedAt !== 'number' || !Number.isFinite(obj.savedAt) || obj.savedAt <= 0) return null
+  if (typeof obj.reason !== 'string') return null
+  if (
+    !isNonNegativeInteger(obj.droppedActiveRuns) ||
+    !isNonNegativeInteger(obj.droppedSettledRuns) ||
+    !isNonNegativeInteger(obj.droppedTotal) ||
+    !Array.isArray(obj.runs)
+  ) {
+    return null
+  }
+  const runs: DroppedRunSnapshot[] = []
+  for (const entry of obj.runs) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const item = entry as Record<string, unknown>
+    if ((item.kind !== 'active' && item.kind !== 'settled') || typeof item.runId !== 'string') continue
+    runs.push({ kind: item.kind, runId: item.runId, raw: item.raw })
+  }
+  return {
+    __v: 1,
+    savedAt: obj.savedAt,
+    reason: obj.reason,
+    droppedActiveRuns: obj.droppedActiveRuns,
+    droppedSettledRuns: obj.droppedSettledRuns,
+    droppedTotal: obj.droppedTotal,
+    runs,
+  }
+}
 
 /**
  * Persists raw run payloads that failed sanitization before they are silently
  * dropped from the active in-memory snapshot. Uses a dedicated IndexedDB key and
- * a localStorage fallback; failures never block app startup.
+ * a localStorage fallback; failures never block app startup. The record is also
+ * retained in memory so a dual-backend failure stays recoverable for the session.
  */
 export async function quarantineDroppedProgressRuns(
   sources: ReadonlyArray<{ source: string; report: SanitizeReport }>,
@@ -67,6 +113,7 @@ export async function quarantineDroppedProgressRuns(
     droppedTotal,
     runs: Array.from(runMap.values()),
   }
+  memoryQuarantine = record
 
   let savedTo: ProgressDropNotice['savedTo'] = 'memory'
   try {
@@ -81,6 +128,39 @@ export async function quarantineDroppedProgressRuns(
   return pendingNotice
 }
 
+/** Returns the in-memory quarantine record, including dual-backend failure fallbacks. */
+export function getInMemoryProgressDropQuarantine(): ProgressDropQuarantineRecord | null {
+  return memoryQuarantine
+}
+
+/**
+ * Reads the most recent quarantine record from IndexedDB, the localStorage mirror,
+ * or the in-memory fallback, so recovery exports and inspection can surface it.
+ */
+export async function loadProgressDropQuarantine(): Promise<ProgressDropQuarantineRecord | null> {
+  try {
+    const idbRecord = sanitizeQuarantineRecord(await idbGetRaw(PROGRESS_DROP_QUARANTINE_KEY))
+    if (idbRecord) return idbRecord
+  } catch {
+    // Fall through to localStorage and memory.
+  }
+  const localRecord = sanitizeQuarantineRecord(readLocalStorageRaw(PROGRESS_DROP_QUARANTINE_LOCAL_KEY))
+  if (localRecord) return localRecord
+  return memoryQuarantine
+}
+
+/** Clears persisted and in-memory quarantine data (used by progress reset). */
+export async function clearProgressDropQuarantine(): Promise<void> {
+  memoryQuarantine = null
+  pendingNotice = null
+  try {
+    await idbDeleteRaw(PROGRESS_DROP_QUARANTINE_KEY)
+  } catch {
+    // Best-effort cleanup: reset must still proceed when one backend is unavailable.
+  }
+  removeLocalStorageItem(PROGRESS_DROP_QUARANTINE_LOCAL_KEY)
+}
+
 /** Returns and clears the pending drop notice for the current app session. */
 export function takeProgressDropNotice(): ProgressDropNotice | null {
   const notice = pendingNotice
@@ -90,4 +170,5 @@ export function takeProgressDropNotice(): ProgressDropNotice | null {
 
 export function resetProgressDropNoticeForTests(): void {
   pendingNotice = null
+  memoryQuarantine = null
 }

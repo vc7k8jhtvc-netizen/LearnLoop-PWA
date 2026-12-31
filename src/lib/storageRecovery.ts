@@ -1,6 +1,7 @@
 import { formatRecoverySnapshotJson, parseImportedBackupWithReport } from './backupSnapshot'
 import { idbGetRaw, readLocalStorageRaw, unwrapEnvelope } from './idbClient'
 import { PROGRESS_KEY, PROGRESS_LOCAL_KEY } from './storageBroadcast'
+import { loadProgressDropQuarantine } from './progressDropQuarantine'
 import { SETTINGS_KEY, sanitizeSettingsForStorage } from './storageSettings'
 import { sanitizeProgressSnapshot } from './storageWriteQueue'
 
@@ -30,9 +31,18 @@ export async function exportRawStorageSnapshot(): Promise<string> {
   }
 
   // Explicitly exclude sync-creds-v1 so PAT & passphrase never appear in recovery exports
-  return formatRecoverySnapshotJson({
+  const base = formatRecoverySnapshotJson({
     idbProgress,
     localProgress,
     idbSettings: idbSettings ? sanitizeSettingsForStorage(unwrapEnvelope(idbSettings)?.data) : null,
   })
+  const quarantine = await loadProgressDropQuarantine().catch(() => null)
+  if (!quarantine) return base
+  try {
+    const parsed = JSON.parse(base) as Record<string, unknown>
+    parsed.progressDropQuarantine = quarantine
+    return `${JSON.stringify(parsed, null, 2)}\n`
+  } catch {
+    return base
+  }
 }

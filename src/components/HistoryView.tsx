@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { CanonicalQuestionStat, ManifestSubject, SettledRun, SubjectPack, SyncableProgress } from '../types'
 import { formatBeijingDateTime } from '../lib/dateTime'
 import { isSubjectEntryVisible } from '../lib/examFocus'
+import { collectRunsForHiddenSubjects } from '../lib/examFocus'
 import { pruneSettledRun, retestWrongFromRun } from '../lib/historyMaintenance'
 import {
   buildHistoryDiagnostics,
@@ -88,6 +89,14 @@ export function HistoryView({
     }
     return list.sort((a, b) => a.code.localeCompare(b.code))
   }, [progress.settledRuns, packs, hiddenSubjectCodes])
+
+  const hiddenActiveRuns = useMemo(
+    () =>
+      collectRunsForHiddenSubjects(progress.activeRuns, hiddenSubjectCodes).sort(
+        (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0),
+      ),
+    [progress.activeRuns, hiddenSubjectCodes],
+  )
 
   const shownSubjects = useMemo(() => {
     const list: Array<{ code: string; shortName: string }> = visibleSubjects.map((sub) => ({
@@ -204,6 +213,27 @@ export function HistoryView({
           学习记录
         </h1>
       </header>
+
+      {hiddenActiveRuns.length > 0 && (
+        <div className="securityCallout hiddenActiveDraftNotice" role="status">
+          <strong>已隐藏科目还有 {hiddenActiveRuns.length} 份进行中练习：</strong>
+          <span>
+            {hiddenActiveRuns
+              .slice(0, 3)
+              .map(
+                (run) =>
+                  `${packs[run.subjectCode ?? '']?.subject.shortName ?? run.subjectCode ?? '已隐藏科目'}「${run.title}」`,
+              )
+              .join('、')}
+            {hiddenActiveRuns.length > 3 ? ' 等' : ''}。请前往学习主页继续练习。
+          </span>
+          <div className="settingsActions" style={{ marginTop: 10 }}>
+            <button type="button" className="btn sm primary" onClick={onGoStudy}>
+              去学习主页继续
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Growth Overview Dashboard */}
       {hasSettledRuns && <HistorySummaryDashboard summary={summary} />}

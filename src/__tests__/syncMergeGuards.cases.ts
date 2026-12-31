@@ -400,7 +400,7 @@ describe('audit batch 1–3 regression suite', () => {
     }
     const creds = {
       githubToken: 'ghp_test_token_1234567890',
-      syncPassphrase: 'strong-passphrase-2026!',
+      syncPassphrase: 'Strong-Passphrase-2026!',
     }
 
     const plaintext = JSON.stringify(createEmptyProgress())
@@ -591,7 +591,7 @@ describe('audit batch 1–3 regression suite', () => {
       ciphertext: 'AAAA',
       updatedAt: 1000,
     }
-    await expect(decryptProgress(badSaltEnv, 'strong-passphrase-2026!')).rejects.toThrow()
+    await expect(decryptProgress(badSaltEnv, 'Strong-Passphrase-2026!')).rejects.toThrow()
 
     const q = makeQuestion({ id: 1, type: 'single_choice' })
     const pack = makePack('fire_technical', [q])

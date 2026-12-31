@@ -4,6 +4,7 @@ import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { getQuestionTypeLabel, isDraftAnswered, isSubjectiveQuestion } from '../../lib/scoring'
 import { buildDisplayedOptions, formatDisplayedAnswerIds } from '../../lib/shuffle'
 import { FlagIcon, XIcon } from '../Icons'
+import { QuestionNoticeBadge } from '../QuestionNoticeBadge'
 import { usePracticeContext, usePracticeDraftContext, usePracticeNoteContext } from './PracticeContext'
 
 type SummaryFilter = 'all' | 'unanswered' | 'flagged'
@@ -220,6 +221,9 @@ export function SubmitSummaryModal() {
                             <FlagIcon size={10} filled />
                             <span>存疑</span>
                           </span>
+                        )}
+                        {entry.question.notice && (
+                          <QuestionNoticeBadge notice={entry.question.notice} hint="交卷后在解析区查看详细说明" />
                         )}
                       </span>
                       <span className="summaryStem">

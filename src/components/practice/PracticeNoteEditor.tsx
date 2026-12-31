@@ -1,6 +1,23 @@
+import { AI_NOTE_MAX_CHARS } from '../../lib/aiNote'
 import { EditNoteIcon } from '../Icons'
 import { MistakeAnnotationPanel } from './MistakeAnnotationPanel'
 import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
+
+export const NOTE_MAX_CHARS = AI_NOTE_MAX_CHARS
+
+export function clampNoteText(value: string, maxChars = NOTE_MAX_CHARS): string {
+  return value.length > maxChars ? value.slice(0, maxChars) : value
+}
+
+export function buildQuotedNote(
+  currentNote: string,
+  previousNote: string,
+  maxChars = NOTE_MAX_CHARS,
+): { value: string; truncated: boolean } {
+  const merged = currentNote.trim() ? `${currentNote}\n\n${previousNote}` : previousNote
+  const value = clampNoteText(merged, maxChars)
+  return { value, truncated: value.length < merged.length }
+}
 
 interface Props {
   idSuffix: 'mobile' | 'desktop'
@@ -24,6 +41,7 @@ export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = 
     currentSettledItem,
     currentOutcome,
     onCancelAutoAdvance,
+    onNotify,
   } = usePracticeContext()
   const {
     originalSettledNote,
@@ -84,10 +102,10 @@ export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = 
           <textarea
             id={`note-input-${idSuffix}`}
             className="noteTextarea"
-            maxLength={12000}
+            maxLength={NOTE_MAX_CHARS}
             value={noteDraft}
             onFocus={onCancelAutoAdvance}
-            onInput={(e) => onNoteChange((e.target as HTMLTextAreaElement).value)}
+            onInput={(e) => onNoteChange(clampNoteText((e.target as HTMLTextAreaElement).value))}
             onBlur={onFlushNote}
             placeholder={
               isSettledEditor ? '补充交卷后的复盘结论；不会覆盖首次提交笔记…' : '记录判断依据、规范口诀或易混考点…'
@@ -101,9 +119,13 @@ export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = 
               </span>
               <button
                 type="button"
-                onClick={() =>
-                  onNoteChange(noteDraft.trim() ? `${noteDraft}\n\n${prevSavedNote}` : prevSavedNote, true)
-                }
+                onClick={() => {
+                  const quoted = buildQuotedNote(noteDraft, prevSavedNote)
+                  onNoteChange(quoted.value, true)
+                  if (quoted.truncated) {
+                    onNotify(`笔记最多 ${NOTE_MAX_CHARS} 字，已截断超出的引用内容`, 'info')
+                  }
+                }}
               >
                 引用填入
               </button>

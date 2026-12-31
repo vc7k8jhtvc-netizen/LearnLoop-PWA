@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from '../../lib/mediaCacheStatus'
-import { requestOfflineDataPrecache, type SwStatus } from '../../lib/swRegister'
+import { getSwHiddenSubjectCodes, requestOfflineDataPrecache, type SwStatus } from '../../lib/swRegister'
 import { DownloadIcon, RefreshIcon } from '../Icons'
 
 interface SwStatusBadgeProps {
@@ -109,7 +109,7 @@ export function MediaCacheControls({
     }
     const refresh = async () => {
       if (document.visibilityState === 'hidden') return
-      const status = await getMediaCacheStatus()
+      const status = await getMediaCacheStatus(getSwHiddenSubjectCodes())
       if (!active) return
       if (status) {
         setMediaStatus((prev) =>
@@ -137,7 +137,7 @@ export function MediaCacheControls({
   async function handlePrecacheMedia() {
     setMediaCaching(true)
     try {
-      const status = await requestMediaPrecache()
+      const status = await requestMediaPrecache(getSwHiddenSubjectCodes())
       if (status) setMediaStatus(status)
       if (!status || status.cached < status.total) {
         onNotify('部分题图尚未缓存，请联网重试', 'error')
@@ -150,7 +150,7 @@ export function MediaCacheControls({
   async function handlePrecacheData() {
     setDataCaching(true)
     try {
-      const ok = await requestOfflineDataPrecache()
+      const ok = await requestOfflineDataPrecache(getSwHiddenSubjectCodes())
       onNotify(ok ? '已缓存全部科目题库与离线讲义' : '全量题库缓存未完成，请联网重试', ok ? 'success' : 'error')
     } finally {
       setDataCaching(false)
@@ -160,8 +160,9 @@ export function MediaCacheControls({
   async function handlePrepareAllOffline() {
     setFullOfflineCaching(true)
     try {
-      const dataOk = dataDeferred ? await requestOfflineDataPrecache() : true
-      const status = await requestMediaPrecache()
+      const hidden = getSwHiddenSubjectCodes()
+      const dataOk = dataDeferred ? await requestOfflineDataPrecache(hidden) : true
+      const status = await requestMediaPrecache(hidden)
       if (status) setMediaStatus(status)
       const mediaOk = status !== null && status.cached >= status.total
       if (dataOk && mediaOk) {

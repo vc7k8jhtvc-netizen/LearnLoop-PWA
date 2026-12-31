@@ -6,6 +6,7 @@ const FOCUSABLE_SELECTOR =
 
 interface TrapEntry {
   handleEscape: () => void
+  handleBack: () => void
   portalRoot: HTMLElement | null
 }
 
@@ -16,6 +17,33 @@ const savedInertState = new WeakMap<HTMLElement, { hadInert: boolean; ariaHidden
 const managedInertElements = new Set<HTMLElement>()
 let savedBodyOverflow: string | null = null
 let savedHtmlOverflow: string | null = null
+
+/**
+ * Consumes a browser back / edge-swipe gesture for the topmost open overlay instead
+ * of letting the route change underneath it. Returns false when no overlay is active.
+ */
+export function consumeTopOverlayBack(): boolean {
+  const top = activeTrapStack[activeTrapStack.length - 1]
+  if (!top) return false
+  top.handleBack()
+  return true
+}
+
+export function hasActiveOverlayTrap(): boolean {
+  return activeTrapStack.length > 0
+}
+
+/** Test-only escape hatch for failed assertions that leave a trap mounted. */
+export function resetFocusTrapForTests(): void {
+  activeTrapStack.length = 0
+  for (const el of Array.from(managedInertElements)) restoreInert(el)
+  if (typeof document !== 'undefined') {
+    if (savedBodyOverflow !== null) document.body.style.overflow = savedBodyOverflow
+    if (savedHtmlOverflow !== null) document.documentElement.style.overflow = savedHtmlOverflow
+  }
+  savedBodyOverflow = null
+  savedHtmlOverflow = null
+}
 
 function findPortalRoot(container: HTMLElement | null, appRoot: HTMLElement | null): HTMLElement | null {
   if (typeof document === 'undefined' || !container || !appRoot || appRoot.contains(container)) {
@@ -107,13 +135,40 @@ function isRestorableFocusTarget(el: HTMLElement | null | undefined): el is HTML
   return isVisibleFocusTarget(el)
 }
 
+function focusSafeLandmarkFallback(): void {
+  if (typeof document === 'undefined') return
+  const root = document.querySelector<HTMLElement>('main') ?? document.getElementById('app')
+  if (!root) return
+  const visible = getVisibleFocusableElements(root).filter((el) => el !== document.body)
+  if (visible.length > 0) {
+    visible[0].focus()
+    return
+  }
+  const hadTabIndex = root.hasAttribute('tabindex')
+  if (!hadTabIndex) root.setAttribute('tabindex', '-1')
+  root.focus()
+  if (!hadTabIndex) {
+    root.addEventListener(
+      'blur',
+      () => {
+        root.removeAttribute('tabindex')
+      },
+      { once: true },
+    )
+  }
+}
+
 export interface UseFocusTrapOptions {
   active: boolean
   containerRef: RefObject<HTMLElement>
   initialFocusRef?: RefObject<HTMLElement>
   triggerEl?: HTMLElement | null
   fallbackRestoreRef?: RefObject<HTMLElement>
+  /** CSS selector used when both the original trigger and fallback ref are gone. */
+  fallbackRestoreSelector?: string
   onEscape: () => void
+  /** Optional separate handler for browser back / edge-swipe dismiss (defaults to onEscape). */
+  onBack?: () => void
 }
 
 /**
@@ -127,12 +182,18 @@ export function useFocusTrap({
   initialFocusRef,
   triggerEl,
   fallbackRestoreRef,
+  fallbackRestoreSelector,
   onEscape,
+  onBack,
 }: UseFocusTrapOptions): void {
   const onEscapeRef = useRef(onEscape)
   onEscapeRef.current = onEscape
+  const onBackRef = useRef(onBack)
+  onBackRef.current = onBack
   const triggerElRef = useRef(triggerEl)
   triggerElRef.current = triggerEl
+  const fallbackRestoreSelectorRef = useRef(fallbackRestoreSelector)
+  fallbackRestoreSelectorRef.current = fallbackRestoreSelector
 
   useEffect(() => {
     if (!active) return
@@ -146,7 +207,11 @@ export function useFocusTrap({
     const portalRoot = findPortalRoot(containerRef.current, appRoot)
 
     const handleEscape = () => onEscapeRef.current()
-    const entry: TrapEntry = { handleEscape, portalRoot }
+    const handleBack = () => {
+      if (onBackRef.current) onBackRef.current()
+      else onEscapeRef.current()
+    }
+    const entry: TrapEntry = { handleEscape, handleBack, portalRoot }
     if (activeTrapStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
       savedHtmlOverflow = document.documentElement.style.overflow
@@ -218,13 +283,23 @@ export function useFocusTrap({
       // Read lazily on unmount so callers can swap or mount fallback targets while dialog is open
       // eslint-disable-next-line react-hooks/exhaustive-deps
       const fallbackRestoreTarget = fallbackRestoreRef?.current ?? null
+      const selectorTarget =
+        fallbackRestoreSelectorRef.current && typeof document !== 'undefined'
+          ? document.querySelector<HTMLElement>(fallbackRestoreSelectorRef.current)
+          : null
       const target = isRestorableFocusTarget(restoreTarget)
         ? restoreTarget
         : isRestorableFocusTarget(fallbackRestoreTarget)
           ? fallbackRestoreTarget
-          : null
+          : isRestorableFocusTarget(selectorTarget)
+            ? selectorTarget
+            : null
       if (target) {
         target.focus()
+      } else {
+        // Trigger unmounted or became hidden while the dialog was open: avoid stranding
+        // keyboard/screen-reader users on <body> (also common after Safari tap-to-open).
+        focusSafeLandmarkFallback()
       }
     }
   }, [active, containerRef, initialFocusRef, fallbackRestoreRef])

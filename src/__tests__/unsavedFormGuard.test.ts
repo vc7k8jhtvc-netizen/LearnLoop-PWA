@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { installUnsavedClickGuard } from '../lib/unsavedFormGuard'
+import {
+  confirmUnsavedFormLeave,
+  hasUnsavedFormGuard,
+  installUnsavedClickGuard,
+  resetUnsavedFormGuardsForTests,
+} from '../lib/unsavedFormGuard'
 
 describe('installUnsavedClickGuard', () => {
   const originalDocument = (globalThis as { document?: unknown }).document
@@ -7,6 +12,7 @@ describe('installUnsavedClickGuard', () => {
   const originalElement = (globalThis as { Element?: unknown }).Element
 
   afterEach(() => {
+    resetUnsavedFormGuardsForTests()
     ;(globalThis as { document?: unknown }).document = originalDocument
     ;(globalThis as { window?: unknown }).window = originalWindow
     ;(globalThis as { Element?: unknown }).Element = originalElement
@@ -127,5 +133,15 @@ describe('installUnsavedClickGuard', () => {
 
     expect(confirm).not.toHaveBeenCalled()
     cleanup()
+  })
+
+  it('registers dirty forms globally for history back confirmation and cleans up on unmount', () => {
+    const { cleanup, confirm } = setup(false)
+    expect(hasUnsavedFormGuard()).toBe(true)
+    expect(confirmUnsavedFormLeave()).toBe(false)
+    expect(confirm).toHaveBeenCalledWith('当前有未保存的修改，确定离开吗？')
+    cleanup()
+    expect(hasUnsavedFormGuard()).toBe(false)
+    expect(confirmUnsavedFormLeave()).toBe(true)
   })
 })

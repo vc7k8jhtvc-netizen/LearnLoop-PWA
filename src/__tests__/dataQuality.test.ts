@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { h } from 'preact'
@@ -326,5 +327,338 @@ describe('question bank explanation image alt text', () => {
         expect(q.explanationImageAltTexts?.every((alt) => alt.trim().length > 0)).toBe(true)
       }
     }
+  })
+})
+
+const LECTURE_PACK_CODES = ['fire_technical', 'fire_comprehensive', 'fire_case', 'other_safety']
+
+function renderLectureTableMarkdown(table: {
+  caption?: string
+  rows: Array<{
+    isHeader?: boolean
+    cells: Array<{ text: string; rowSpan?: number; colSpan?: number; isHeader?: boolean }>
+  }>
+}): string {
+  const occupied = new Map<string, string>()
+  let maxCols = 0
+  table.rows.forEach((row, r) => {
+    let c = 0
+    for (const cell of row.cells) {
+      while (occupied.has(`${r},${c}`)) c += 1
+      const rowSpan = cell.rowSpan ?? 1
+      const colSpan = cell.colSpan ?? 1
+      const text = cell.text.replace(/\|/g, '｜').replace(/\n/g, ' ').trim()
+      for (let dr = 0; dr < rowSpan; dr += 1) {
+        for (let dc = 0; dc < colSpan; dc += 1) {
+          occupied.set(`${r + dr},${c + dc}`, dr === 0 && dc === 0 ? text : '')
+        }
+      }
+      c += colSpan
+      maxCols = Math.max(maxCols, c)
+    }
+  })
+  const caption = typeof table.caption === 'string' ? table.caption.trim() : ''
+  const lines: string[] = []
+  if (caption) {
+    lines.push(caption)
+    lines.push('')
+  }
+  table.rows.forEach((_, r) => {
+    const row = Array.from({ length: maxCols }, (_, c) => occupied.get(`${r},${c}`) ?? '')
+    lines.push(`| ${row.join(' | ')} |`)
+    if (r === 0) lines.push(`| ${Array.from({ length: maxCols }, () => '---').join(' | ')} |`)
+  })
+  return lines.join('\n').trim()
+}
+
+const VERBATIM_IGNORE_RE = /[\s，,。.．、；;：:（）()【】[\]“”"'‘’·\-—_/~～?？]/g
+function normalizeVerbatim(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(VERBATIM_IGNORE_RE, '')
+}
+const STEM_NEGATION_RE =
+  /(不符合|不属于|不包括|不正确|不能|不应|不得|不可|不是|错误|不满足|无需|不必|无须|禁止|严禁|不允许)/
+
+function extractStemFromBlock(block: { kind: string; text: string }): string {
+  let raw = block.text
+  const answerIdx = raw.search(/(?:^|\n|\s)(?:【(?:参考)?答案】|答案[：:])/)
+  if (answerIdx >= 0) raw = raw.slice(0, answerIdx)
+  const lines = raw.split('\n')
+  let end = lines.length
+  if (block.kind === 'example') {
+    const optionLine = lines.findIndex((line) => /^\s*[A-E]\s*[．.、]/.test(line))
+    if (optionLine >= 0) end = optionLine
+  }
+  return lines
+    .slice(0, Math.max(1, end))
+    .join(' ')
+    .trim()
+    .replace(/^\s*\d+\s*[.．、]\s*/, '')
+    .replace(/^【[^】]*】\s*/, '')
+    .replace(/\s*[（(]20\d{2}[）)]\s*$/, '')
+    .trim()
+}
+
+describe('lecture deduplication, table markdown and verbatim parity', () => {
+  it('removes duplicate table blocks and keeps every table markdown synchronized with structured data', () => {
+    let totalDuplicates = 0
+    for (const file of LECTURE_PACK_CODES) {
+      const data = readData(`${file}_lectures`) as {
+        lectures: Array<{
+          kpId: number
+          sections: Array<{
+            id: string
+            blocks: Array<{
+              kind: string
+              text: string
+              table?: {
+                caption?: string
+                keyValue?: boolean
+                rows: Array<{
+                  isHeader?: boolean
+                  cells: Array<{ text: string; rowSpan?: number; colSpan?: number; isHeader?: boolean }>
+                }>
+              }
+            }>
+          }>
+        }>
+      }
+      for (const lecture of data.lectures) {
+        for (const section of lecture.sections) {
+          const seenBlocks = new Set<string>()
+          const seenTables = new Set<string>()
+          for (const block of section.blocks) {
+            const key = block.text.replace(/\s+/g, '')
+            if (block.text.length >= 11) {
+              if (seenBlocks.has(key)) totalDuplicates += 1
+              else seenBlocks.add(key)
+            }
+            if (block.kind !== 'table') continue
+            expect(block.table, `${file} kp${lecture.kpId}/${section.id} missing structured table`).toBeTruthy()
+            if (seenTables.has(key)) {
+              throw new Error(`${file} kp${lecture.kpId}/${section.id} has duplicate table block`)
+            }
+            seenTables.add(key)
+            const table = block.table!
+            expect(block.text, `${file} kp${lecture.kpId}/${section.id} table markdown drift`).toBe(
+              renderLectureTableMarkdown(table),
+            )
+            expect(block.text).toContain('| --- |')
+            const hasHeaderMarker = table.rows.some(
+              (row) => row.isHeader === true || row.cells.some((cell) => cell.isHeader === true),
+            )
+            expect(hasHeaderMarker, `${file} kp${lecture.kpId}/${section.id} header marker`).toBe(true)
+            if (!table.keyValue) {
+              expect(table.rows[0]?.isHeader, `${file} kp${lecture.kpId}/${section.id} row0 header`).toBe(true)
+            }
+          }
+        }
+      }
+    }
+    // Remaining repeated blocks are intentional Q&A / parallel checklist repeats.
+    expect(totalDuplicates).toBeLessThanOrEqual(180)
+  })
+
+  it('keeps every verbatim lecture example and linked case block aligned with the question bank', () => {
+    const packs = new Map<
+      string,
+      { questions: Array<{ id: number; stem: string; options: Array<{ id: string; text: string }> }> }
+    >()
+    for (const code of LECTURE_PACK_CODES) {
+      const questionCode = code
+      packs.set(questionCode, readData(questionCode) as never)
+    }
+    const questionsById = new Map<number, { stem: string; options: Array<{ id: string; text: string }> }>()
+    for (const pack of packs.values()) {
+      for (const question of pack.questions) questionsById.set(question.id, question)
+    }
+    let linkedTotal = 0
+    for (const file of LECTURE_PACK_CODES) {
+      const data = readData(`${file}_lectures`) as {
+        lectures: Array<{
+          kpId: number
+          sections: Array<{
+            id: string
+            blocks: Array<{
+              kind: string
+              text: string
+              linkedQuestionId?: number
+            }>
+          }>
+        }>
+      }
+      for (const lecture of data.lectures) {
+        for (const section of lecture.sections) {
+          for (const block of section.blocks) {
+            if (block.linkedQuestionId === undefined) continue
+            const question = questionsById.get(block.linkedQuestionId)
+            expect(question, `${file} kp${lecture.kpId}/${section.id} missing linked question`).toBeDefined()
+            linkedTotal += 1
+            const lectureStem = normalizeVerbatim(extractStemFromBlock(block))
+            const questionStem = normalizeVerbatim(question!.stem)
+            // Polarity (e.g. 符合 vs 不符合) must never flip in verbatim lecture cards.
+            expect(STEM_NEGATION_RE.test(lectureStem), `${file} Q${block.linkedQuestionId} polarity`).toBe(
+              STEM_NEGATION_RE.test(questionStem),
+            )
+            if (block.kind === 'example') {
+              expect(lectureStem, `${file} Q${block.linkedQuestionId} example stem drift`).toBe(questionStem)
+              const lines = block.text.split('\n')
+              const answerIndex = lines.findIndex((line) => /^\s*(?:【答案】|答案[：:])/.test(line))
+              expect(answerIndex, `${file} Q${block.linkedQuestionId} missing answer`).toBeGreaterThanOrEqual(0)
+              const beforeAnswer = lines.slice(0, answerIndex).join('\n')
+              const optionMatches = [...beforeAnswer.matchAll(/(?:^|\n|\s)([A-E])\s*[．.、]\s*/g)]
+              const lectureOptions = new Map<string, string>()
+              optionMatches.forEach((match, index) => {
+                const start = match.index! + match[0].length
+                const end = index + 1 < optionMatches.length ? optionMatches[index + 1].index! : beforeAnswer.length
+                lectureOptions.set(match[1], beforeAnswer.slice(start, end).trim())
+              })
+              expect([...lectureOptions.keys()].sort().join(''), `${file} Q${block.linkedQuestionId} labels`).toBe(
+                question!.options
+                  .map((option) => option.id)
+                  .sort()
+                  .join(''),
+              )
+              for (const option of question!.options) {
+                expect(
+                  normalizeVerbatim(lectureOptions.get(option.id) ?? ''),
+                  `${file} Q${block.linkedQuestionId} option ${option.id}`,
+                ).toBe(normalizeVerbatim(option.text))
+              }
+            } else {
+              // Linked case sub-question text blocks may retain lecture-only historical annotations.
+              expect(
+                lectureStem.startsWith(questionStem) || questionStem.startsWith(lectureStem),
+                `${file} Q${block.linkedQuestionId} linked text stem drift`,
+              ).toBe(true)
+            }
+          }
+        }
+      }
+    }
+    expect(linkedTotal).toBeGreaterThan(500)
+  })
+
+  it('keeps explicit notice answer recommendations consistent and conflict hints renderable', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')) as {
+      subjects: Array<{ code: string; file: string }>
+    }
+    const noticeAnswerRe =
+      /(?:答案(?:应为|应是|应选|选|为|改为)|应选|改为)\s*[:：]?\s*([A-E](?:\s*[、,，/和与及]?\s*[A-E])*)/
+    for (const subject of manifest.subjects) {
+      const pack = readData(subject.file.replace(/^data\//, '').replace(/\.json$/, '')) as {
+        questions: Array<{
+          id: number
+          correctOptionIds: string[]
+          notice?: { label?: string; detail?: string }
+        }>
+      }
+      for (const question of pack.questions) {
+        if (!question.notice) continue
+        expect(question.notice.label?.trim(), `Q${question.id} notice label`).toBeTruthy()
+        expect(question.notice.detail?.trim(), `Q${question.id} notice detail`).toBeTruthy()
+        const match = `${question.notice.label} ${question.notice.detail}`.match(noticeAnswerRe)
+        if (!match) continue
+        const recommended = [...new Set(match[1].match(/[A-E]/g) ?? [])].sort().join('')
+        const actual = [...new Set(question.correctOptionIds.map((id) => id.toUpperCase()))].sort().join('')
+        expect(recommended, `Q${question.id} notice answer recommendation`).toBe(actual)
+      }
+    }
+  })
+})
+
+describe('audit cleanup and image alt verification', () => {
+  it('removes meaningless fragments, merges split sentences, and verifies reused/duplicate image alt texts', () => {
+    const techLectures = readData('fire_technical_lectures') as {
+      lectures: Array<{
+        kpId: number
+        sections: Array<{ id: string; blocks: Array<{ text: string }> }>
+      }>
+    }
+    const compLectures = readData('fire_comprehensive_lectures') as typeof techLectures
+    const caseLectures = readData('fire_case_lectures') as typeof techLectures
+
+    expect(techLectures.lectures.find((lecture) => lecture.kpId === 742)!.sections.some((s) => s.id === 's1')).toBe(
+      false,
+    )
+    expect(compLectures.lectures.find((lecture) => lecture.kpId === 591)!.sections.some((s) => s.id === 's1')).toBe(
+      false,
+    )
+    const kp684Blocks = techLectures.lectures
+      .find((lecture) => lecture.kpId === 684)!
+      .sections.find((s) => s.id === 's2')!.blocks
+    expect(kp684Blocks.some((block) => block.text === '故。')).toBe(false)
+    expect(kp684Blocks.some((block) => block.text.includes('直接经济损失的事故。'))).toBe(true)
+    const kp903Block = caseLectures.lectures
+      .find((lecture) => lecture.kpId === 903)!
+      .sections.find((s) => s.id === 's2')!.blocks[0]
+    expect(kp903Block.text.endsWith('：')).toBe(false)
+
+    const findAlt = (file: string, kpId: number, imagePath: string) => {
+      const pack = readData(file) as {
+        lectures: Array<{
+          kpId: number
+          sections: Array<{ blocks: Array<{ imagePaths?: string[]; imageAltTexts?: string[] }> }>
+        }>
+      }
+      const alts: string[] = []
+      for (const lecture of pack.lectures.filter((item) => item.kpId === kpId)) {
+        for (const section of lecture.sections) {
+          for (const block of section.blocks) {
+            const index = block.imagePaths?.indexOf(imagePath) ?? -1
+            if (index >= 0 && block.imageAltTexts?.[index]) alts.push(block.imageAltTexts[index])
+          }
+        }
+      }
+      return alts
+    }
+
+    for (const alt of findAlt('fire_technical_lectures', 574, './data/images/fire_technical/lecture_p308_1.webp')) {
+      expect(alt).toContain('称重报警仪')
+    }
+    for (const alt of findAlt('fire_technical_lectures', 734, './data/images/fire_technical/lecture_p308_1.webp')) {
+      expect(alt).toContain('称重报警仪')
+    }
+    for (const alt of findAlt('fire_technical_lectures', 589, './data/images/fire_technical/lecture_p369_2.webp')) {
+      expect(alt).toContain('防火分区二')
+    }
+    for (const alt of findAlt('fire_technical_lectures', 745, './data/images/fire_technical/lecture_p369_2.webp')) {
+      expect(alt).toContain('防火分区二')
+    }
+    for (const alt of findAlt('fire_technical_lectures', 744, './data/images/fire_technical/lecture_p379_1.webp')) {
+      expect(alt).toContain('防爆型')
+    }
+    for (const alt of findAlt('fire_technical_lectures', 748, './data/images/fire_technical/lecture_p397_1.webp')) {
+      expect(alt).toContain('汉字火灾显示盘')
+    }
+    for (const alt of findAlt('fire_technical_lectures', 749, './data/images/fire_technical/lecture_p397_1.webp')) {
+      expect(alt).toContain('汉字火灾显示盘')
+    }
+    for (const alt of findAlt('fire_case_lectures', 908, './data/images/fire_case/lecture_p051_1.webp')) {
+      expect(alt).toContain('66～68m²')
+      expect(alt).toContain('19～32m²')
+    }
+    for (const alt of findAlt('fire_case_lectures', 912, './data/images/fire_case/lecture_p051_1.webp')) {
+      expect(alt).toContain('66～68m²')
+      expect(alt).toContain('19～32m²')
+    }
+    for (const alt of findAlt('fire_case_lectures', 902, './data/images/fire_case/lecture_p010_1.webp')) {
+      expect(alt).toContain('66～68m²')
+      expect(alt).toContain('19～32m²')
+    }
+    for (const alt of findAlt('other_safety_lectures', 2019, './data/images/other_safety/lecture_p062_1.webp')) {
+      expect(alt).toContain('可重复启闭')
+    }
+
+    const hashOf = (rel: string) =>
+      crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(path.resolve(__dirname, '../../public', rel)))
+        .digest('hex')
+    expect(hashOf('data/images/fire_case/lecture_p192_1.webp')).toBe(
+      hashOf('data/images/fire_technical/lecture_p323_1.webp'),
+    )
+    expect(hashOf('data/images/fire_comprehensive/lecture_p057_2.webp')).toBe(
+      hashOf('data/images/fire_technical/lecture_p159_1.webp'),
+    )
   })
 })

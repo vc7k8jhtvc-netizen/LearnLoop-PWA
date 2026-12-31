@@ -1,3 +1,31 @@
+interface FocusTarget {
+  focus?: (options?: FocusOptions) => void
+  isConnected?: boolean
+}
+
+function getRestorableActiveElement(): FocusTarget | null {
+  if (typeof document === 'undefined' || !document) return null
+  const active = (document as Document).activeElement as unknown as FocusTarget | null
+  if (!active || active === document.body || active === document.documentElement) return null
+  if (typeof active.focus !== 'function') return null
+  if (active.isConnected === false) return null
+  return active
+}
+
+function restoreFocus(target: FocusTarget | null): void {
+  if (!target || typeof target.focus !== 'function') return
+  if (target.isConnected === false) return
+  try {
+    target.focus({ preventScroll: true })
+  } catch {
+    try {
+      target.focus()
+    } catch {
+      // Focus restoration is best-effort only.
+    }
+  }
+}
+
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -9,6 +37,7 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 
   let textarea: HTMLTextAreaElement | null = null
+  const previousActive = getRestorableActiveElement()
   try {
     textarea = document.createElement('textarea')
     textarea.value = text
@@ -25,6 +54,14 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch {
     return false
   } finally {
-    textarea?.remove()
+    if (textarea) {
+      try {
+        if (typeof textarea.remove === 'function') textarea.remove()
+        else textarea.parentNode?.removeChild(textarea)
+      } catch {
+        // Ignore DOM cleanup failures.
+      }
+    }
+    restoreFocus(previousActive)
   }
 }

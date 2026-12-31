@@ -7,6 +7,7 @@ import {
   RemotePlaintextError,
   clearGitHubSyncCache,
   getSyncRetryAfterMs,
+  isPassphraseVerificationSkippableError,
   isRetryableSyncError,
   mergeProgressWithTombstoneProtection,
   promotePostClearLocalRecords,
@@ -15,13 +16,22 @@ import {
   type SyncOptions,
   type SyncResult,
 } from '../../lib/githubSync'
+import { fetchRemoteProgress } from '../../lib/githubSync/transport'
+import {
+  type PendingPassphraseRotation,
+  clearPendingPassphraseRotation,
+  loadPendingPassphraseRotation,
+  savePendingPassphraseRotation,
+} from '../../lib/githubSync/pendingRotation'
+import { isIdbUnavailableError } from '../../lib/idbClient'
 import { type ClearProgressOptions, canonicalProgressFingerprint } from '../../lib/merge'
-import { hasValidSyncCredentials, normalizeSyncPassphrase } from '../../lib/syncCredentials'
+import { hasValidSyncCredentials, normalizeSyncPassphrase, validateSyncPassphrase } from '../../lib/syncCredentials'
 import {
   acknowledgeProgressRevision,
   buildSyncTargetBinding,
   isSameSyncTarget,
   saveProgress,
+  saveSyncCredentials,
   type SaveProgressResult,
 } from '../../lib/storage'
 import type {
@@ -75,6 +85,10 @@ export interface CloudSyncControllerDeps {
   onPendingClearChange?: (hasActive: boolean) => void
   isOfflineFn?: () => boolean
   isHiddenFn?: () => boolean
+  savePendingPassphraseRotationFn?: (pending: PendingPassphraseRotation) => Promise<void>
+  loadPendingPassphraseRotationFn?: () => Promise<PendingPassphraseRotation | null>
+  clearPendingPassphraseRotationFn?: () => Promise<void>
+  persistRecoveredCredentialsFn?: (next: SyncCredentials) => Promise<boolean>
 }
 
 /**
@@ -520,6 +534,113 @@ export class CloudSyncController {
     }
   }
 
+  private async savePendingRotation(pending: PendingPassphraseRotation): Promise<boolean> {
+    const saveFn = this.deps.savePendingPassphraseRotationFn ?? savePendingPassphraseRotation
+    try {
+      await saveFn(pending)
+      return true
+    } catch (err) {
+      // Environments without IndexedDB cannot store credentials either; keep the
+      // legacy best-effort behavior when the store itself is unavailable.
+      if (isIdbUnavailableError(err)) return false
+      throw err
+    }
+  }
+
+  private async clearPendingRotation(): Promise<void> {
+    const clearFn = this.deps.clearPendingPassphraseRotationFn ?? clearPendingPassphraseRotation
+    try {
+      await clearFn()
+    } catch {
+      // Startup reconciliation clears stale markers once the active passphrase matches.
+    }
+  }
+
+  /**
+   * Recovers an interrupted rotation: the pending record stores the previous and next
+   * passphrases before the remote PUT. If the remote already decrypts with the next
+   * passphrase, persist it locally; if it still decrypts with the previous one, drop the
+   * stale marker; if the network cannot be reached, keep the marker and prompt again.
+   */
+  private async reconcilePendingPassphraseRotation(): Promise<void> {
+    const loadFn = this.deps.loadPendingPassphraseRotationFn ?? loadPendingPassphraseRotation
+    let pending: Awaited<ReturnType<typeof loadPendingPassphraseRotation>> | null
+    try {
+      pending = await loadFn()
+    } catch {
+      return
+    }
+    if (!pending) return
+    const creds = this.deps.getCredentials()
+    const settings = this.deps.getSettings()
+    const currentNorm = normalizeSyncPassphrase(creds.syncPassphrase)
+    const nextNorm = normalizeSyncPassphrase(pending.nextPassphrase)
+    const prevNorm = normalizeSyncPassphrase(pending.previousPassphrase)
+    if (currentNorm === nextNorm) {
+      await this.clearPendingRotation()
+      return
+    }
+    if (!creds.githubToken.trim() || currentNorm !== prevNorm) return
+    const currentTarget = buildSyncTargetBinding(settings)
+    if (!currentTarget || !isSameSyncTarget(currentTarget, pending.target)) {
+      await this.clearPendingRotation()
+      this.deps.notify('检测到已失效的口令轮换待完成记录（同步目标已变更），已忽略', 'info')
+      return
+    }
+    let remoteUsesNext = false
+    let remoteHasNoFile = false
+    let unknown = false
+    try {
+      const verified = await fetchRemoteProgress(
+        settings,
+        { githubToken: creds.githubToken, syncPassphrase: pending.nextPassphrase },
+        { bypassCache: true },
+      )
+      if (!verified.sha || verified.wasPlaintext) remoteHasNoFile = true
+      else remoteUsesNext = true
+    } catch (err) {
+      if (err instanceof RemotePlaintextError) remoteHasNoFile = true
+      else if (isPassphraseVerificationSkippableError(err)) unknown = true
+      else remoteUsesNext = false
+    }
+    if (unknown) {
+      this.deps.notify('上次口令轮换结果待确认，恢复联网后请使用新口令重试或重新轮换', 'info')
+      return
+    }
+    if (remoteHasNoFile || !remoteUsesNext) {
+      await this.clearPendingRotation()
+      if (!remoteHasNoFile) {
+        this.deps.notify('上次口令轮换未生效，已保留原口令；如需更换请重新轮换', 'info')
+      }
+      return
+    }
+    const recoveredCreds: SyncCredentials = {
+      githubToken: creds.githubToken,
+      syncPassphrase: pending.nextPassphrase,
+    }
+    let saved: boolean
+    if (this.deps.persistRecoveredCredentialsFn) {
+      try {
+        saved = await this.deps.persistRecoveredCredentialsFn(recoveredCreds)
+      } catch {
+        saved = false
+      }
+    } else {
+      try {
+        await saveSyncCredentials(recoveredCreds)
+        saved = true
+      } catch {
+        saved = false
+      }
+    }
+    if (saved) {
+      await this.clearPendingRotation()
+      this.deps.notify('已完成上次口令轮换的本机密钥落盘，远端与本机口令一致', 'success')
+    } else {
+      this.deps.notify('远端已改用新口令，但本机密钥仍未保存；请保持当前页并重新保存新口令', 'error')
+    }
+  }
+
   async rotatePassphrase(
     nextPassphrase: string,
     persistCredentials?: (next: SyncCredentials) => Promise<boolean>,
@@ -527,15 +648,24 @@ export class CloudSyncController {
     if (this.syncingInFlight) {
       throw new Error('当前正在同步中，请等待本次同步完成后再轮换口令')
     }
+    const nextValidation = validateSyncPassphrase(nextPassphrase)
+    if (!nextValidation.ok) {
+      throw new GitHubSyncError(nextValidation.issue.message, { retryable: false, code: 'CONFIG_INVALID' })
+    }
+    const normalizedNext = nextValidation.normalized
     const settingsAtStart = this.deps.getSettings()
     const credsAtStart = this.deps.getCredentials()
     const targetAtStart = buildSyncTargetBinding(settingsAtStart)
-    const normalizedNext = normalizeSyncPassphrase(nextPassphrase)
+    const previousPassphrase = normalizeSyncPassphrase(credsAtStart.syncPassphrase)
+    if (normalizedNext === previousPassphrase) {
+      throw new GitHubSyncError('新口令不能与当前口令相同', { retryable: false, code: 'CONFIG_INVALID' })
+    }
     const wasDirty = Boolean(this.scheduler?.isDirty() || this.syncPending || this.pendingResync)
     this.scheduler?.onSyncStarted()
     this.syncingInFlight = true
     this.setSyncState({ syncing: true, syncError: false })
     let rotated = false
+    let pendingWritten = false
     let credentialsSaved: boolean | undefined
     let returnValue: { rotatedAt: number; sha?: string; credentialsSaved?: boolean }
     const keepDirtyNow = () =>
@@ -549,13 +679,30 @@ export class CloudSyncController {
       if (keepDirty) this.setSyncState({ syncPending: true })
     }
     try {
+      // Persist the pending record (previous + next passphrase) BEFORE the remote PUT so
+      // a crash between remote commit and local credential persistence is recoverable.
+      if (targetAtStart) {
+        try {
+          pendingWritten = await this.savePendingRotation({
+            version: 1,
+            target: targetAtStart,
+            previousPassphrase: credsAtStart.syncPassphrase,
+            nextPassphrase: normalizedNext,
+            startedAt: Date.now(),
+          })
+        } catch (err) {
+          throw new Error(
+            `无法写入本机口令轮换恢复记录，已中止轮换：${err instanceof Error ? err.message : '未知错误'}`,
+            { cause: err },
+          )
+        }
+      }
       const result = await rotateSyncPassphrase(settingsAtStart, credsAtStart, normalizedNext)
       rotated = true
       if (persistCredentials) {
         // The remote file is now re-encrypted with `normalizedNext`, so the new passphrase
         // MUST be written locally even if another tab changed the target or passphrase.
         const latestCreds = this.deps.getCredentials()
-        const previousPassphrase = normalizeSyncPassphrase(credsAtStart.syncPassphrase)
         const passphraseChangedElsewhere =
           normalizeSyncPassphrase(latestCreds.syncPassphrase) !== previousPassphrase &&
           normalizeSyncPassphrase(latestCreds.syncPassphrase) !== normalizedNext
@@ -592,11 +739,26 @@ export class CloudSyncController {
         } else {
           this.deps.notify('云端已使用新口令重新加密，但新口令未能保存到本机，请重新输入并保存该口令', 'error')
         }
+        if (credentialsSaved) {
+          await this.clearPendingRotation()
+        }
       }
       cancelRotation(credentialsSaved === false)
       returnValue = credentialsSaved === undefined ? result : { ...result, credentialsSaved }
     } catch (err) {
       this.rotatePersistContext = null
+      if (
+        pendingWritten &&
+        !rotated &&
+        !isRetryableSyncError(err) &&
+        !(err instanceof TypeError) &&
+        !(err instanceof Error && err.name === 'AbortError')
+      ) {
+        // Confirmed pre-commit failure (e.g. wrong current passphrase): discard marker.
+        await this.clearPendingRotation()
+      }
+      // When rotated (remote may already use the next passphrase) or when the outcome is
+      // unknown due to network errors, keep the pending marker for startup recovery.
       cancelRotation(rotated && credentialsSaved === false)
       throw err
     } finally {
@@ -667,7 +829,16 @@ export class CloudSyncController {
     this.scheduler?.onExitPractice()
   }
 
+  private async reconcilePendingPassphraseRotationSafely(): Promise<void> {
+    try {
+      await this.reconcilePendingPassphraseRotation()
+    } catch {
+      // Recovery failures are surfaced by the next manual sync/rotation attempt.
+    }
+  }
+
   onStartup(): void {
+    void this.reconcilePendingPassphraseRotationSafely()
     this.scheduler?.onStartup()
   }
 }

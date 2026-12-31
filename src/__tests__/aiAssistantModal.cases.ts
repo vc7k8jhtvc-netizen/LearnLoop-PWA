@@ -544,7 +544,9 @@ describe('AI assistant modal mobile keyboard layout (issue #42 P2-10)', () => {
       expect(backdrop.style.height).toBe('420px')
 
       const css = fs.readFileSync(path.join(ROOT, 'src/styles/practice-ai.css'), 'utf-8')
-      expect(css).toMatch(/\.aiAssistantSheet\.keyboardOpen\s+\.aiAssistantFooter\s*\{[^}]*display:\s*none/)
+      // Footer stays reachable while the keyboard is open; only non-essential chrome collapses.
+      expect(css).toMatch(/\.aiAssistantSheet\.keyboardOpen\s+\.aiAssistantFooter\s*\{[^}]*flex-wrap:\s*wrap/)
+      expect(css).not.toMatch(/\.aiAssistantSheet\.keyboardOpen\s+\.aiAssistantFooter\s*\{[^}]*display:\s*none/)
       expect(css).toMatch(/\.aiAssistantSheet\.keyboardOpen\s+\.aiAssistantDisclosure[^{]*\{[^}]*display:\s*none/)
     } finally {
       dom.teardown()

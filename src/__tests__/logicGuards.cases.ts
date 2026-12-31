@@ -258,7 +258,8 @@ describe('full audit regression suite', () => {
     const nfc = 'caf\u00e91234'
     expect(normalizeSyncPassphrase(`  ${nfd}  `)).toBe(nfc)
     expect(isValidSyncPassphrase('   1234567   ')).toBe(false)
-    expect(isValidSyncPassphrase('   12345678   ')).toBe(true)
+    expect(isValidSyncPassphrase('   12345678   ')).toBe(false)
+    expect(isValidSyncPassphrase('   SyncPass#2026!   ')).toBe(true)
     expect(
       isEncryptedEnvelope({
         format: 'learnloop-encrypted-progress',

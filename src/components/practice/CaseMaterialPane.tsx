@@ -13,6 +13,8 @@ interface CaseMaterialPaneProps {
   isDesktop: boolean
   onLightboxOpenChange?: (open: boolean) => void
   onDrawerOpenChange?: (open: boolean) => void
+  onExpandedChange?: (expanded: boolean) => void
+  onCancelAutoAdvance?: () => void
 }
 
 function CaseMaterialContent({
@@ -70,6 +72,8 @@ export function CaseMaterialPane({
   isDesktop,
   onLightboxOpenChange,
   onDrawerOpenChange,
+  onExpandedChange,
+  onCancelAutoAdvance,
 }: CaseMaterialPaneProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const drawerBodyRef = useRef<HTMLDivElement | null>(null)
@@ -94,6 +98,9 @@ export function CaseMaterialPane({
     if (prevCaseIdRef.current !== material.id) {
       prevCaseIdRef.current = material.id
       setExpandedInline(false)
+      setZoomImage(null)
+      onExpandedChange?.(false)
+      onLightboxOpenChange?.(false)
       if (el) {
         el.scrollTop = paneScrollMapRef.current.get(material.id) ?? 0
       }
@@ -102,7 +109,7 @@ export function CaseMaterialPane({
     const handleScroll = () => paneScrollMapRef.current.set(material.id, el.scrollTop)
     el.addEventListener('scroll', handleScroll, { passive: true })
     return () => el.removeEventListener('scroll', handleScroll)
-  }, [material.id, isDesktop])
+  }, [material.id, isDesktop, onExpandedChange, onLightboxOpenChange])
 
   useEffect(() => {
     if (!drawerOpen) return
@@ -128,8 +135,9 @@ export function CaseMaterialPane({
     return () => {
       onDrawerOpenChange?.(false)
       onLightboxOpenChange?.(false)
+      onExpandedChange?.(false)
     }
-  }, [onDrawerOpenChange, onLightboxOpenChange])
+  }, [onDrawerOpenChange, onLightboxOpenChange, onExpandedChange])
 
   useFocusTrap({
     active: drawerOpen && !isDesktop,
@@ -140,6 +148,7 @@ export function CaseMaterialPane({
   })
 
   function handleOpenZoom(src: string, alt: string, triggerEl: HTMLElement | null) {
+    onCancelAutoAdvance?.()
     setZoomImage({ src, alt, triggerEl })
     onLightboxOpenChange?.(true)
   }
@@ -147,6 +156,18 @@ export function CaseMaterialPane({
   function handleCloseZoom() {
     setZoomImage(null)
     onLightboxOpenChange?.(false)
+  }
+
+  function handleToggleExpanded() {
+    onCancelAutoAdvance?.()
+    const next = !expandedInline
+    setExpandedInline(next)
+    onExpandedChange?.(next)
+  }
+
+  function handleOpenDrawer() {
+    onCancelAutoAdvance?.()
+    setDrawerOpen(true)
   }
 
   const kindLabel = material.kind === 'subjective' ? '主观案例' : '客观案例'
@@ -197,7 +218,7 @@ export function CaseMaterialPane({
               type="button"
               className="btn sm ghost caseMobileExpandBtn"
               aria-expanded={expandedInline}
-              onClick={() => setExpandedInline((v) => !v)}
+              onClick={handleToggleExpanded}
             >
               <span>{expandedInline ? '收起' : '展开'}</span>
               <ChevronDownIcon size={13} className={expandedInline ? 'rotated' : undefined} />
@@ -208,7 +229,7 @@ export function CaseMaterialPane({
               className="btn sm soft caseMobileDrawerBtn"
               aria-haspopup="dialog"
               aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen(true)}
+              onClick={handleOpenDrawer}
             >
               <BookOpenIcon size={13} />
               <span>背景材料</span>

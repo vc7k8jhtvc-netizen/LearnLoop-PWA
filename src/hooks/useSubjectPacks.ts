@@ -3,8 +3,83 @@ import type { MutableRef } from 'preact/hooks'
 import { type HiddenSubjectCodes, isSubjectEntryVisible, selectVisibleSubjects } from '../lib/examFocus'
 import { clearPackCache, loadManifest, loadSubjectPack } from '../lib/packLoader'
 import { shouldAutoPrecacheBulkAssets } from '../lib/networkPolicy'
-import { getSwStatus, hasInstallingServiceWorker, registerAppServiceWorker, subscribeSwStatus } from '../lib/swRegister'
+import {
+  getSwStatus,
+  hasInstallingServiceWorker,
+  registerAppServiceWorker,
+  setSwHiddenSubjectCodes,
+  subscribeSwStatus,
+} from '../lib/swRegister'
 import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
+
+export interface SubjectPackDirectoryState {
+  subjects: ManifestSubject[]
+  packs: Record<string, SubjectPack>
+  loadingSubjects: Record<string, boolean>
+  packErrors: Record<string, string>
+  loadingManifest: boolean
+  initError: string | null
+  loadSubjects: (codes: readonly string[]) => void
+  retrySubjects: (codes: readonly string[]) => void
+}
+
+const EMPTY_SUBJECT_PACK_DIRECTORY: SubjectPackDirectoryState = {
+  subjects: [],
+  packs: {},
+  loadingSubjects: {},
+  packErrors: {},
+  loadingManifest: false,
+  initError: null,
+  loadSubjects: () => {},
+  retrySubjects: () => {},
+}
+
+let subjectPackDirectory: SubjectPackDirectoryState = EMPTY_SUBJECT_PACK_DIRECTORY
+const subjectPackDirectoryListeners = new Set<() => void>()
+
+function publishSubjectPackDirectory(next: SubjectPackDirectoryState): void {
+  const prev = subjectPackDirectory
+  if (
+    prev.subjects === next.subjects &&
+    prev.packs === next.packs &&
+    prev.loadingSubjects === next.loadingSubjects &&
+    prev.packErrors === next.packErrors &&
+    prev.loadingManifest === next.loadingManifest &&
+    prev.initError === next.initError &&
+    prev.loadSubjects === next.loadSubjects &&
+    prev.retrySubjects === next.retrySubjects
+  ) {
+    return
+  }
+  subjectPackDirectory = next
+  for (const listener of Array.from(subjectPackDirectoryListeners)) listener()
+}
+
+export function getSubjectPackDirectoryState(): SubjectPackDirectoryState {
+  return subjectPackDirectory
+}
+
+export function subscribeSubjectPackDirectory(listener: () => void): () => void {
+  subjectPackDirectoryListeners.add(listener)
+  return () => {
+    subjectPackDirectoryListeners.delete(listener)
+  }
+}
+
+/** Lightweight view of App-level subject pack loading shared with search/export surfaces. */
+export function useSubjectPackDirectoryState(): SubjectPackDirectoryState {
+  const [state, setState] = useState(() => subjectPackDirectory)
+  useEffect(() => {
+    setState(subjectPackDirectory)
+    return subscribeSubjectPackDirectory(() => setState(subjectPackDirectory))
+  }, [])
+  return state
+}
+
+export function resetSubjectPackDirectoryForTests(): void {
+  subjectPackDirectory = EMPTY_SUBJECT_PACK_DIRECTORY
+  for (const listener of Array.from(subjectPackDirectoryListeners)) listener()
+}
 
 export interface UseSubjectPacksOptions {
   currentSubjectCodeRef: MutableRef<string>
@@ -285,6 +360,58 @@ export function useSubjectPacks({
       }
     }
   }, [subjects, loadSingleSubject])
+
+  const loadSubjectsByCodes = useCallback(
+    (codes: readonly string[]) => {
+      for (const code of codes) {
+        if (packsRef.current[code] || loadingSubjectsRef.current[code]) continue
+        const target = subjects.find((sub) => sub.code === code)
+        if (target) void loadSingleSubject(target, { silentError: true })
+      }
+    },
+    [subjects, loadSingleSubject],
+  )
+
+  const retrySubjectsByCodes = useCallback(
+    (codes: readonly string[]) => {
+      for (const code of codes) {
+        if (loadingSubjectsRef.current[code]) continue
+        const target = subjects.find((sub) => sub.code === code)
+        if (!target) continue
+        clearPackCache(target.file)
+        void loadSingleSubject(target, { silentError: true })
+      }
+    },
+    [subjects, loadSingleSubject],
+  )
+
+  const hiddenSubjectCodesKey = hiddenSubjectCodes ? Array.from(hiddenSubjectCodes).sort().join('\u0000') : ''
+
+  useEffect(() => {
+    setSwHiddenSubjectCodes(hiddenSubjectCodesKey ? hiddenSubjectCodesKey.split('\u0000') : [])
+  }, [hiddenSubjectCodesKey])
+
+  useEffect(() => {
+    publishSubjectPackDirectory({
+      subjects,
+      packs,
+      loadingSubjects,
+      packErrors,
+      loadingManifest,
+      initError,
+      loadSubjects: loadSubjectsByCodes,
+      retrySubjects: retrySubjectsByCodes,
+    })
+  }, [
+    subjects,
+    packs,
+    loadingSubjects,
+    packErrors,
+    loadingManifest,
+    initError,
+    loadSubjectsByCodes,
+    retrySubjectsByCodes,
+  ])
 
   return {
     subjects,

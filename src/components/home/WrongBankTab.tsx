@@ -16,6 +16,7 @@ import type {
 import { ImageLightbox } from '../ImageLightbox'
 import type { LectureOpenRequest } from '../LectureDrawer'
 import { AlertTriangleIcon, BookOpenIcon, ChevronDownIcon, EditNoteIcon, PlayIcon, StarIcon } from '../Icons'
+import { QuestionNoticeBadge } from '../QuestionNoticeBadge'
 import { getBankTabState, setBankTabState } from './homeTabStateCache'
 import { QuestionInlineDetail } from './QuestionInlineDetail'
 import '../../styles/shared-content.css'
@@ -411,6 +412,7 @@ export function WrongBankTab({
                         {getQuestionTypeLabel(q.type, true)}
                       </span>
                       <span className="bankSource">{q.sourceLabel}</span>
+                      {q.notice && <QuestionNoticeBadge notice={q.notice} hint="展开解析查看详细说明" />}
                       {st?.reviewStage === 'consolidating' && (
                         <span className="bankReviewStatusTag">{st.isDueForReview ? '到期二刷' : '巩固期'}</span>
                       )}

@@ -1,10 +1,11 @@
 import type { LocalSettings, SyncCredentials, SyncableProgress } from '../types'
+import { hashPassphraseForCache } from './crypto'
 import {
-  MIN_SYNC_PASSPHRASE_LENGTH,
-  hashPassphraseForCache,
-  isValidSyncPassphrase,
+  LEGACY_MIN_SYNC_PASSPHRASE_LENGTH,
+  isLegacyCompatibleSyncPassphrase,
   normalizeSyncPassphrase,
-} from './crypto'
+  validateSyncPassphrase,
+} from './syncCredentials'
 import {
   canonicalProgressFingerprint,
   clearProgressRecords,
@@ -22,9 +23,17 @@ import {
   createGitHubHttpError,
   getSyncRetryAfterMs,
   isMissingSha422Conflict,
+  isPassphraseVerificationSkippableError,
   isRetryableSyncError,
   parseRetryAfterMs,
 } from './githubSync/errors'
+import { resolveLegacyPlaintextRunIdConflicts } from './githubSync/legacyPlaintext'
+export {
+  type PendingPassphraseRotation,
+  clearPendingPassphraseRotation,
+  loadPendingPassphraseRotation,
+  savePendingPassphraseRotation,
+} from './githubSync/pendingRotation'
 import { preserveNewerLocalRunsAgainstTombstones, promotePostClearLocalRecords } from './githubSync/postClearPromote'
 import {
   GITHUB_API_BASE,
@@ -48,6 +57,7 @@ export {
   clearGitHubSyncCache,
   getSyncRetryAfterMs,
   isMissingSha422Conflict,
+  isPassphraseVerificationSkippableError,
   isRetryableSyncError,
   mergeProgressWithTombstoneProtection,
   preserveNewerLocalRunsAgainstTombstones,
@@ -71,9 +81,12 @@ export async function syncWithGitHub(
       ...options,
       bypassCache: Boolean(options?.bypassCache || options?.clearOptions) || attempt > 0,
     })
+    const remoteProgress = remoteState.wasPlaintext
+      ? resolveLegacyPlaintextRunIdConflicts(local, remoteState.progress)
+      : remoteState.progress
     const now = Date.now()
     let merged: SyncableProgress
-    const alreadyApplied = operationId && remoteState.progress.appliedCloudClears?.[operationId] === true
+    const alreadyApplied = operationId && remoteProgress.appliedCloudClears?.[operationId] === true
     if (options?.clearOptions && !alreadyApplied) {
       if (
         typeof options.clearRequestedAt === 'number' &&
@@ -82,7 +95,7 @@ export async function syncWithGitHub(
       ) {
         // Reapply the original confirmation scope on every SHA conflict retry.
         const clearedRemote = clearProgressRecordsUpTo(
-          remoteState.progress,
+          remoteProgress,
           options.clearOptions,
           options.clearRequestedAt,
           options,
@@ -110,10 +123,10 @@ export async function syncWithGitHub(
         // created by this clear so newer runs on the other device are not lost.
         merged = mergeProgressWithTombstoneProtection(promotedLocal, promotedRemote)
       } else {
-        merged = clearProgressRecords(mergeProgress(local, remoteState.progress), options.clearOptions, now).progress
+        merged = clearProgressRecords(mergeProgress(local, remoteProgress), options.clearOptions, now).progress
       }
     } else {
-      merged = mergeProgressWithTombstoneProtection(local, remoteState.progress)
+      merged = mergeProgressWithTombstoneProtection(local, remoteProgress)
     }
 
     if (options?.clearOptions && operationId && !alreadyApplied) {
@@ -232,15 +245,22 @@ export async function rotateSyncPassphrase(
   nextPassphrase: string,
   now = Date.now(),
 ): Promise<RotateSyncPassphraseResult> {
-  validateSyncConfig(settings, currentCredentials, true)
-  const normalizedNext = normalizeSyncPassphrase(nextPassphrase)
-  if (!isValidSyncPassphrase(normalizedNext)) {
-    throw new GitHubSyncError(`新同步口令去除首尾空白后至少需要 ${MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, {
+  // Current credentials may predate the 12-character policy; allow decrypting them
+  // so users can rotate directly to a compliant passphrase.
+  validateSyncConfig(settings, currentCredentials, false)
+  if (!isLegacyCompatibleSyncPassphrase(currentCredentials.syncPassphrase)) {
+    throw new GitHubSyncError(`当前同步口令去除首尾空白后至少需要 ${LEGACY_MIN_SYNC_PASSPHRASE_LENGTH} 个字符`, {
       retryable: false,
+      code: 'CONFIG_INVALID',
     })
   }
+  const nextValidation = validateSyncPassphrase(nextPassphrase)
+  if (!nextValidation.ok) {
+    throw new GitHubSyncError(nextValidation.issue.message, { retryable: false, code: 'CONFIG_INVALID' })
+  }
+  const normalizedNext = nextValidation.normalized
   if (normalizedNext === normalizeSyncPassphrase(currentCredentials.syncPassphrase)) {
-    throw new GitHubSyncError('新口令不能与当前口令相同', { retryable: false })
+    throw new GitHubSyncError('新口令不能与当前口令相同', { retryable: false, code: 'CONFIG_INVALID' })
   }
 
   const nextCredentials: SyncCredentials = {
@@ -328,20 +348,18 @@ export async function verifySyncPassphraseForRemote(
     await fetchRemoteProgress(settings, credentials, { bypassCache: true })
   } catch (err) {
     if (err instanceof RemotePlaintextError) return
-    if (err instanceof GitHubSyncError) {
-      if (err.retryable || err.status === 404) return
-      if (/口令|解密|密文|格式|版本|损坏/.test(err.message)) {
-        throw new GitHubSyncError(
-          '新口令无法解密远端已有同步文件，请核对口令；如需修改云端加密口令，请使用“轮换加密口令”。',
-          { retryable: false },
-        )
-      }
-      // Auth/repository errors are surfaced by the normal sync/test path; do not
-      // trap the user in settings if they are trying to repair those credentials.
-      return
+    if (isPassphraseVerificationSkippableError(err)) return
+    if (err instanceof GitHubSyncError && err.code === 'REMOTE_DECRYPT_FAILED') {
+      throw new GitHubSyncError(
+        '新口令无法解密远端已有同步文件，请核对口令；如需修改云端加密口令，请使用“轮换加密口令”。',
+        { retryable: false, code: 'PASSPHRASE_VERIFY_FAILED' },
+      )
     }
-    // Offline/network failures cannot prove the passphrase is wrong.
-    return
+    const detail = err instanceof Error && err.message ? `：${err.message}` : ''
+    throw new GitHubSyncError(
+      `远端同步文件状态异常，无法验证新口令${detail}；已阻止保存，请先修复远端同步文件或稍后重试。`,
+      { retryable: false, code: 'PASSPHRASE_VERIFY_FAILED' },
+    )
   }
 }
 

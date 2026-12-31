@@ -53,6 +53,8 @@ export interface AiChatResult {
   finishReason?: string
   citations?: AiCitation[]
   serverToolCalls?: unknown[]
+  serverToolCallsOmitted?: boolean
+  truncated?: boolean
   webSearchUsed?: boolean
   usage?: {
     promptTokens?: number
@@ -276,6 +278,8 @@ interface ExtractedChatResponse {
   finishReason?: string
   citations?: AiCitation[]
   serverToolCalls?: unknown[]
+  serverToolCallsOmitted?: boolean
+  truncated?: boolean
   webSearchUsed?: boolean
 }
 
@@ -362,7 +366,9 @@ function extractContent(payload: unknown): ExtractedChatResponse {
     finish_reason?: unknown
   }
   const content = first?.message?.content ?? first?.text
-  const finishReason = typeof first?.finish_reason === 'string' ? first.finish_reason : undefined
+  const rawFinishReason = first?.finish_reason
+  const finishReason =
+    typeof rawFinishReason === 'string' && rawFinishReason.trim() ? rawFinishReason.trim() : undefined
   let text = ''
   if (typeof content === 'string') {
     text = content.trim()
@@ -378,22 +384,28 @@ function extractContent(payload: unknown): ExtractedChatResponse {
       .join('')
       .trim()
   }
+  let truncated = false
   if (text.length > MAX_AI_TEXT_CHARS) {
     text = text.slice(0, MAX_AI_TEXT_CHARS)
+    truncated = true
   }
   const rawServerToolCalls = first?.message?.server_tool_calls
   const candidateTools = Array.isArray(rawServerToolCalls) ? rawServerToolCalls : undefined
   const webSearchUsed = detectWebSearchUsed(candidateTools)
-  const serverToolCalls =
-    candidateTools && candidateTools.length > 0 && serializedCharLength(candidateTools) <= AI_MAX_TOOL_STATE_CHARS
-      ? candidateTools
-      : undefined
+  let serverToolCalls: unknown[] | undefined
+  let serverToolCallsOmitted = false
+  if (candidateTools && candidateTools.length > 0) {
+    if (serializedCharLength(candidateTools) <= AI_MAX_TOOL_STATE_CHARS) serverToolCalls = candidateTools
+    else serverToolCallsOmitted = true
+  }
   const citations = parseCitations(first?.message?.annotations)
   return {
     text,
     ...(finishReason ? { finishReason } : {}),
     ...(citations.length > 0 ? { citations } : {}),
     ...(serverToolCalls ? { serverToolCalls } : {}),
+    ...(serverToolCallsOmitted ? { serverToolCallsOmitted: true } : {}),
+    ...(truncated ? { truncated: true } : {}),
     ...(webSearchUsed ? { webSearchUsed: true } : {}),
   }
 }
@@ -536,12 +548,9 @@ export async function requestAiChat(
   if (bodyError) throw bodyError
 
   const extracted = extractContent(payload)
-  const finishReason = extracted.finishReason?.toLowerCase()
-  if (finishReason === 'length' && !opts?.allowTruncated) {
-    throw new AiRequestError(
-      'bad_response',
-      '模型输出达到 token 上限，返回内容不完整，请重试；若仍失败，可在「设置 → AI 助手」降低思考深度（批量批改时若已交卷作答不可修改，请分批批改或手动自评，或将单题复制到外部 AI 批改）。',
-    )
+  const finishReason = extracted.finishReason?.trim().toLowerCase()
+  if (!finishReason) {
+    throw new AiRequestError('bad_response', '模型响应缺少结束原因（finish_reason），返回内容可能不完整，请重试。')
   }
   if (finishReason === 'content_filter') {
     throw new AiRequestError(
@@ -558,24 +567,48 @@ export async function requestAiChat(
   if (finishReason === 'aborted') {
     throw new AiRequestError('bad_response', '模型回复被中断（aborted），内容不完整，请重试。')
   }
-  if (finishReason && finishReason !== 'stop' && finishReason !== 'length') {
+  if (finishReason === 'length') {
+    if (!opts?.allowTruncated) {
+      throw new AiRequestError(
+        'bad_response',
+        '模型输出达到 token 上限，返回内容不完整，请重试；若仍失败，可在「设置 → AI 助手」降低思考深度（批量批改时若已交卷作答不可修改，请分批批改或手动自评，或将单题复制到外部 AI 批改）。',
+      )
+    }
+  } else if (finishReason !== 'stop') {
     throw new AiRequestError(
       'bad_response',
       `模型未正常结束响应（${extracted.finishReason}），返回内容可能不完整，请重试。`,
+    )
+  }
+  if (extracted.truncated && !opts?.allowTruncated) {
+    throw new AiRequestError(
+      'bad_response',
+      `模型返回内容超过 ${MAX_AI_TEXT_CHARS.toLocaleString()} 字符安全上限，已拒绝截断后的不完整内容，请重试。`,
     )
   }
   if (!extracted.text) {
     throw new AiRequestError('bad_response', '模型返回了空内容，请稍后重试；若仍失败，请检查模型名称是否正确。')
   }
 
+  const parseUsageToken = (raw: unknown): number | undefined => {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return undefined
+    return Math.round(raw)
+  }
   const rawUsage = (payload as { usage?: Record<string, unknown> })?.usage
   const usage =
     rawUsage && typeof rawUsage === 'object'
-      ? {
-          ...(typeof rawUsage.prompt_tokens === 'number' ? { promptTokens: rawUsage.prompt_tokens } : {}),
-          ...(typeof rawUsage.completion_tokens === 'number' ? { completionTokens: rawUsage.completion_tokens } : {}),
-          ...(typeof rawUsage.total_tokens === 'number' ? { totalTokens: rawUsage.total_tokens } : {}),
-        }
+      ? (() => {
+          const promptTokens = parseUsageToken(rawUsage.prompt_tokens)
+          const completionTokens = parseUsageToken(rawUsage.completion_tokens)
+          const totalTokens = parseUsageToken(rawUsage.total_tokens)
+          return promptTokens === undefined && completionTokens === undefined && totalTokens === undefined
+            ? undefined
+            : {
+                ...(promptTokens !== undefined ? { promptTokens } : {}),
+                ...(completionTokens !== undefined ? { completionTokens } : {}),
+                ...(totalTokens !== undefined ? { totalTokens } : {}),
+              }
+        })()
       : undefined
 
   return {
@@ -585,6 +618,8 @@ export async function requestAiChat(
     ...(extracted.finishReason ? { finishReason: extracted.finishReason } : {}),
     ...(extracted.citations ? { citations: extracted.citations } : {}),
     ...(extracted.serverToolCalls ? { serverToolCalls: extracted.serverToolCalls } : {}),
+    ...(extracted.serverToolCallsOmitted ? { serverToolCallsOmitted: true } : {}),
+    ...(extracted.truncated ? { truncated: true } : {}),
     ...(webSearchEnabled ? { webSearchUsed: Boolean(extracted.webSearchUsed) } : {}),
     ...(usage ? { usage } : {}),
   }

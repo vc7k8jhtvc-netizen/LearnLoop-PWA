@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, type MutableRef } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, type MutableRef } from 'preact/hooks'
 import { isPristineActiveRun } from '../../hooks/progress/activeRunMutations'
 import type { OptionTap } from '../../hooks/progress/shared'
 import type { StartRunOptions } from '../../hooks/progress/shared'
 import type { SettingsSectionId } from '../../hooks/useHashRoute'
 import { isSubjectiveQuestion, scoreQuestion } from '../../lib/scoring'
-import { appendAiReplyToNote } from '../../lib/aiNote'
+import { appendAiReplyToNote, AI_NOTE_MAX_CHARS } from '../../lib/aiNote'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
@@ -44,6 +44,9 @@ export interface UsePracticeViewActionsParams {
   instantCheckSingleChoice: boolean
   noteDraft: string
   textAnswerDraft: string
+  /** Live draft getters let the draft state live below PracticeView without root re-renders. */
+  getNoteDraft?: () => string
+  getTextAnswerDraft?: () => string
   initialJumpToPending: boolean
   onConsumeInitialJumpToPending?: () => void
   reportTitleRef: MutableRef<HTMLHeadingElement | null>
@@ -103,6 +106,8 @@ export function usePracticeViewActions({
   instantCheckSingleChoice,
   noteDraft,
   textAnswerDraft,
+  getNoteDraft,
+  getTextAnswerDraft,
   initialJumpToPending,
   onConsumeInitialJumpToPending,
   reportTitleRef,
@@ -199,8 +204,10 @@ export function usePracticeViewActions({
   function handleExitView() {
     cancelAutoAdvance()
     flushPracticeEdits()
+    const latestNoteDraft = getNoteDraft ? getNoteDraft() : noteDraft
+    const latestTextAnswerDraft = getTextAnswerDraft ? getTextAnswerDraft() : textAnswerDraft
     const latestRun = !isSettled && activeRun ? progressRef.current.activeRuns[activeRun.id] : undefined
-    if (latestRun && isPristineActiveRun(latestRun) && !noteDraft.trim() && !textAnswerDraft.trim()) {
+    if (latestRun && isPristineActiveRun(latestRun) && !latestNoteDraft.trim() && !latestTextAnswerDraft.trim()) {
       onAbandonPristineRun?.(latestRun.id)
     }
     onExit()
@@ -410,22 +417,19 @@ export function usePracticeViewActions({
     }
   }, [])
 
-  const handleAppendAiReplyToNote = useCallback(
-    (text: string) => {
-      const result = appendAiReplyToNote(noteDraft, text)
-      if (result.reason === 'empty') return
-      if (result.reason === 'no_space') {
-        onNotify('笔记已接近 12000 字上限，未能追加；请精简笔记后再试', 'error')
-        return
-      }
-      handleNoteChange(result.note, true)
-      onNotify(
-        result.truncated ? '笔记空间有限，已追加截断后的 AI 回复' : '已追加到本题笔记',
-        result.truncated ? 'info' : 'success',
-      )
-    },
-    [noteDraft, handleNoteChange, onNotify],
-  )
+  function handleAppendAiReplyToNote(text: string) {
+    const currentNote = getNoteDraft ? getNoteDraft() : noteDraft
+    const result = appendAiReplyToNote(currentNote, text)
+    if (result.reason === 'empty') return
+    if (result.reason === 'no_space') {
+      onNotify('笔记已接近 12000 字上限，未能追加；请精简笔记后再试', 'error')
+      return
+    }
+    const clamped = result.note.length > AI_NOTE_MAX_CHARS ? result.note.slice(0, AI_NOTE_MAX_CHARS) : result.note
+    handleNoteChange(clamped, true)
+    const truncated = result.truncated || clamped.length < result.note.length
+    onNotify(truncated ? '笔记空间有限，已追加截断后的 AI 回复' : '已追加到本题笔记', truncated ? 'info' : 'success')
+  }
 
   function handleOpenSettingsFromModal() {
     cancelAutoAdvance()
@@ -467,11 +471,7 @@ export function usePracticeViewActions({
     })
   }
 
-  return {
-    aiSessionCacheRef,
-    canSwitchRunMode,
-    goPrevRef,
-    goNextRef,
+  const latestActions = {
     goToIndex,
     handleGoPrev,
     handleGoNext,
@@ -490,9 +490,50 @@ export function usePracticeViewActions({
     handleOpenAiImport,
     handleOpenAiAssistant,
     handleCloseAiAssistant,
-    handleAiSessionChange,
     handleAppendAiReplyToNote,
     handleOpenSettingsFromModal,
     handleStartKpPractice,
+  }
+  const latestActionsRef = useRef(latestActions)
+  latestActionsRef.current = latestActions
+  // Stable public actions keep PracticeContext from rebuilding on every keystroke/state change.
+  const stableActions = useMemo(
+    () => ({
+      goToIndex: (idx: number) => latestActionsRef.current.goToIndex(idx),
+      handleGoPrev: () => latestActionsRef.current.handleGoPrev(),
+      handleGoNext: () => latestActionsRef.current.handleGoNext(),
+      flushPracticeEdits: () => latestActionsRef.current.flushPracticeEdits(),
+      handleExitView: () => latestActionsRef.current.handleExitView(),
+      handleToggleOption: (rId: string, qId: number, qType: Question['type'], optionId: string) =>
+        latestActionsRef.current.handleToggleOption(rId, qId, qType, optionId),
+      handleCheckCurrentInStudyMode: () => latestActionsRef.current.handleCheckCurrentInStudyMode(),
+      handleSubmitClick: (event?: Event) => latestActionsRef.current.handleSubmitClick(event),
+      handleFinalSubmit: () => latestActionsRef.current.handleFinalSubmit(),
+      handleQuickSubmit: () => latestActionsRef.current.handleQuickSubmit(),
+      handleSwitchRunMode: (mode: 'exam' | 'study') => latestActionsRef.current.handleSwitchRunMode(mode),
+      handleSummaryEdit: (index: number) => latestActionsRef.current.handleSummaryEdit(index),
+      handleJumpToFirstPending: () => latestActionsRef.current.handleJumpToFirstPending(),
+      handleJumpNextPending: () => latestActionsRef.current.handleJumpNextPending(),
+      handleScrollToSettledReport: () => latestActionsRef.current.handleScrollToSettledReport(),
+      handleOpenAiImport: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) =>
+        latestActionsRef.current.handleOpenAiImport(triggerEl, opts),
+      handleOpenAiAssistant: (mode: AiAssistantMode, triggerEl: HTMLElement | null) =>
+        latestActionsRef.current.handleOpenAiAssistant(mode, triggerEl),
+      handleCloseAiAssistant: () => latestActionsRef.current.handleCloseAiAssistant(),
+      handleAppendAiReplyToNote: (text: string) => latestActionsRef.current.handleAppendAiReplyToNote(text),
+      handleOpenSettingsFromModal: () => latestActionsRef.current.handleOpenSettingsFromModal(),
+      handleStartKpPractice: (kp: KnowledgePoint, mode: 'all' | 'unseen' | 'wrong') =>
+        latestActionsRef.current.handleStartKpPractice(kp, mode),
+    }),
+    [],
+  )
+
+  return {
+    aiSessionCacheRef,
+    canSwitchRunMode,
+    goPrevRef,
+    goNextRef,
+    ...stableActions,
+    handleAiSessionChange,
   }
 }

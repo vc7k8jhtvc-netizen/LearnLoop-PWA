@@ -66,7 +66,7 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
           </h1>
           <span>
             {isSettled
-              ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分`
+              ? `已完成 · ${formatScoreValue(settledRun!.totalScore)} / ${formatScoreValue(settledRun!.maxScore)} 分${noteCount > 0 ? ` · 笔记 ${noteCount}` : ''}`
               : `已答 ${answeredCount} / ${questionsLength}${flaggedCount > 0 ? ` · 存疑 ${flaggedCount}` : ''}${noteCount > 0 ? ` · 笔记 ${noteCount}` : ''}${unansweredCount === 0 ? ' · 已全答' : ''} · ${activeRun!.mode === 'study' ? '逐题看' : '模考'}`}
             {resolvedSyncState === 'offline_dirty' ? ' · 离线暂存' : !isOnline ? ' · 离线' : ''}
           </span>
@@ -111,6 +111,7 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
 
           {showSidePaneToggle && onToggleSidePane && (
             <button
+              id="practice-side-pane-toggle"
               type="button"
               className={`btn sm soft sidePaneToggleBtn${sidePaneOpen ? ' active' : ''}`}
               aria-pressed={sidePaneOpen}

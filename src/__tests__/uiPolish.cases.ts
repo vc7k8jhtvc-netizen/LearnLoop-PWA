@@ -51,7 +51,7 @@ describe('UI polish and CSS integrity guards', () => {
     }))
 
   it('defines every CSS custom property referenced in src/styles/*.css (except runtime inline vars)', () => {
-    const runtimeVars = new Set(['--explanation-table-columns', '--subject-cols'])
+    const runtimeVars = new Set(['--explanation-table-columns', '--subject-cols', '--vv-offset-top'])
     const defined = new Set<string>()
     const used = new Map<string, string[]>()
 

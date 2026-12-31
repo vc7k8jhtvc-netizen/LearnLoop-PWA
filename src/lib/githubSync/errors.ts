@@ -36,17 +36,65 @@ export class RemotePlaintextError extends Error {
   }
 }
 
+export type GitHubSyncErrorCode =
+  | 'CONFIG_INVALID'
+  | 'NETWORK_TIMEOUT'
+  | 'NETWORK_REDIRECT'
+  | 'HTTP_AUTH'
+  | 'HTTP_PERMISSION'
+  | 'HTTP_NOT_FOUND'
+  | 'HTTP_TIMEOUT'
+  | 'HTTP_CONFLICT'
+  | 'HTTP_RATE_LIMIT'
+  | 'HTTP_SERVER'
+  | 'HTTP_CONFIG'
+  | 'HTTP_OTHER'
+  | 'REMOTE_RESPONSE_TOO_LARGE'
+  | 'REMOTE_TOO_LARGE'
+  | 'REMOTE_EMPTY'
+  | 'REMOTE_DIRECTORY'
+  | 'REMOTE_NOT_FILE'
+  | 'REMOTE_INVALID_SHA'
+  | 'REMOTE_INVALID_ENCODING'
+  | 'REMOTE_INVALID_JSON'
+  | 'REMOTE_UNSUPPORTED_ENVELOPE'
+  | 'REMOTE_DECRYPT_FAILED'
+  | 'REMOTE_INVALID_KDF'
+  | 'REMOTE_CORRUPT_ENVELOPE'
+  | 'REMOTE_CORRUPT_PAYLOAD'
+  | 'REMOTE_DROPPED_RECORDS_BLOCKED'
+  | 'REMOTE_PLAINTEXT'
+  | 'PASSPHRASE_VERIFY_FAILED'
+
+const SKIPPABLE_PASSPHRASE_VERIFICATION_CODES = new Set<GitHubSyncErrorCode>([
+  'CONFIG_INVALID',
+  'NETWORK_TIMEOUT',
+  'HTTP_AUTH',
+  'HTTP_PERMISSION',
+  'HTTP_NOT_FOUND',
+  'HTTP_TIMEOUT',
+  'HTTP_CONFLICT',
+  'HTTP_RATE_LIMIT',
+  'HTTP_SERVER',
+  'HTTP_CONFIG',
+])
+
 export class GitHubSyncError extends Error {
   readonly status?: number
   readonly retryable: boolean
   readonly retryAfterMs?: number
+  readonly code?: GitHubSyncErrorCode
 
-  constructor(message: string, opts: { status?: number; retryable: boolean; retryAfterMs?: number }) {
+  constructor(
+    message: string,
+    opts: { status?: number; retryable: boolean; retryAfterMs?: number; code?: GitHubSyncErrorCode },
+  ) {
     super(message)
     this.name = 'GitHubSyncError'
     this.status = opts.status
     this.retryable = opts.retryable
     this.retryAfterMs = opts.retryAfterMs
+    this.code = opts.code
   }
 }
 
@@ -63,7 +111,6 @@ function formatDroppedSanitizeSummary(report: Omit<SanitizeReport, 'progress'>):
 }
 
 export class RemoteDroppedRecordsError extends GitHubSyncError {
-  readonly code = 'REMOTE_DROPPED_RECORDS_BLOCKED'
   readonly sha?: string
   readonly droppedTotal: number
   readonly summary: string
@@ -83,7 +130,7 @@ export class RemoteDroppedRecordsError extends GitHubSyncError {
     const summary = formatDroppedSanitizeSummary(cleanReport)
     super(
       `远端加密进度包含 ${droppedTotal} 条异常或当前版本无法识别的记录（${summary}），已中止同步以防静默丢弃并覆写远端；请先更新应用，或在 GitHub 仓库检查远端文件后重试`,
-      { retryable: false },
+      { retryable: false, code: 'REMOTE_DROPPED_RECORDS_BLOCKED' },
     )
     this.name = 'RemoteDroppedRecordsError'
     this.sha = details.sha
@@ -117,6 +164,40 @@ export function getSyncRetryAfterMs(err: unknown): number | undefined {
     return err.retryAfterMs
   }
   return undefined
+}
+
+/**
+ * Only transport/network and auth/repository-configuration failures may bypass
+ * passphrase verification when the remote file cannot be inspected. Any other
+ * failure (oversized payload, invalid KDF parameters, empty file, directory,
+ * non-file, corrupt envelope, dropped records, decryption error) means the
+ * candidate passphrase could not be validated and must block saving.
+ */
+export function isPassphraseVerificationSkippableError(err: unknown): boolean {
+  if (err instanceof RemotePlaintextError) return true
+  if (err instanceof RemoteDroppedRecordsError) return false
+  if (err instanceof GitHubSyncError) {
+    if (err.code) return SKIPPABLE_PASSPHRASE_VERIFICATION_CODES.has(err.code)
+    if (typeof err.status === 'number') return isSkippableHttpStatus(err.status)
+    return err.retryable
+  }
+  if (err instanceof TypeError) return true
+  if (err instanceof Error && err.name === 'AbortError') return true
+  return false
+}
+
+function isSkippableHttpStatus(status: number): boolean {
+  return (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    status === 408 ||
+    status === 409 ||
+    status === 422 ||
+    status === 429 ||
+    status >= 500
+  )
 }
 
 export function isMissingSha422Conflict(errorText?: string): boolean {
@@ -159,6 +240,7 @@ export function createGitHubHttpError(
     return new GitHubSyncError('Token 无效或已过期，请检查 GitHub Fine-grained PAT（HTTP 401）', {
       status,
       retryable: false,
+      code: 'HTTP_AUTH',
     })
   }
   if (status === 403) {
@@ -171,17 +253,20 @@ export function createGitHubHttpError(
         status,
         retryable: true,
         retryAfterMs,
+        code: 'HTTP_RATE_LIMIT',
       })
     }
     return new GitHubSyncError('权限不足：请确认 Token 已授予该仓库 Contents 的 Read and write 权限（HTTP 403）', {
       status,
       retryable: false,
+      code: 'HTTP_PERMISSION',
     })
   }
   if (status === 404) {
     return new GitHubSyncError('未找到目标仓库或分支，请确认仓库名、分支名及 Token 授权范围（HTTP 404）', {
       status,
       retryable: false,
+      code: 'HTTP_NOT_FOUND',
     })
   }
   if (status === 408) {
@@ -189,12 +274,14 @@ export function createGitHubHttpError(
       status,
       retryable: true,
       retryAfterMs,
+      code: 'HTTP_TIMEOUT',
     })
   }
   if (status === 409) {
     return new GitHubSyncError('远端同步冲突，请重试（HTTP 409）', {
       status,
       retryable: true,
+      code: 'HTTP_CONFLICT',
     })
   }
   if (status === 429) {
@@ -202,6 +289,7 @@ export function createGitHubHttpError(
       status,
       retryable: true,
       retryAfterMs,
+      code: 'HTTP_RATE_LIMIT',
     })
   }
   if (status === 502 || status === 503 || status === 504) {
@@ -209,11 +297,15 @@ export function createGitHubHttpError(
       status,
       retryable: true,
       retryAfterMs,
+      code: 'HTTP_SERVER',
     })
   }
+  const code: GitHubSyncErrorCode =
+    status >= 500 ? 'HTTP_SERVER' : status === 400 || status === 422 ? 'HTTP_CONFIG' : 'HTTP_OTHER'
   return new GitHubSyncError(`GitHub API 请求失败（HTTP ${status}）${detail ? `：${detail}` : ''}`, {
     status,
     retryable: status >= 500,
     retryAfterMs,
+    code,
   })
 }

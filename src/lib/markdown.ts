@@ -1,9 +1,22 @@
 import { hasRawLatexSignal } from './latex'
-import { buildDelimiterMatches, findUnescaped, parseLinkAt, sanitizeMarkdownHref } from './markdownLinks'
-import { isTableStart, splitMarkdownTableRow } from './markdownTable'
+import {
+  buildDelimiterMatches,
+  createFindUnescapedCache,
+  findUnescaped,
+  parseLinkAt,
+  sanitizeMarkdownHref,
+  type FindUnescapedCache,
+} from './markdownLinks'
+import {
+  isTableStart,
+  parseMarkdownTableAlignments,
+  splitMarkdownTableRow,
+  type MarkdownTableAlignment,
+} from './markdownTable'
 
 export { sanitizeMarkdownHref } from './markdownLinks'
 export { splitMarkdownTableRow } from './markdownTable'
+export type { MarkdownTableAlignment } from './markdownTable'
 
 export type MarkdownInline =
   | { type: 'text'; text: string }
@@ -22,7 +35,7 @@ export type MarkdownBlock =
   | { type: 'code'; lang: string; text: string }
   | { type: 'blockquote'; children: MarkdownBlock[] }
   | { type: 'hr' }
-  | { type: 'table'; headers: MarkdownInline[][]; rows: MarkdownInline[][][] }
+  | { type: 'table'; headers: MarkdownInline[][]; rows: MarkdownInline[][][]; alignments: MarkdownTableAlignment[] }
   | { type: 'math'; text: string }
 
 export interface MarkdownListItem {
@@ -118,20 +131,49 @@ function isBlockStarter(lines: string[], index: number): boolean {
   return isTableStart(lines, index)
 }
 
-function findClosingDelimiter(input: string, from: number, delimiter: string, char: string, length: number): number {
+function skipInlineCodeSpan(input: string, start: number): number {
+  let run = 1
+  while (input[start + run] === '`') run += 1
+  const close = input.indexOf('`'.repeat(run), start + run)
+  return close === -1 ? start + run : close + run
+}
+
+function findClosingDelimiter(
+  input: string,
+  from: number,
+  delimiter: string,
+  char: string,
+  length: number,
+  mathCache: MathScanCache,
+  unescapedCache: FindUnescapedCache,
+): number {
   let i = from
   while (i < input.length) {
     const ch = input[i]
     if (ch === '\\') {
+      if (input[i + 1] === '(' || input[i + 1] === '[') {
+        const close = findUnescaped(input, i + 2, input[i + 1] === '(' ? '\\)' : '\\]', {
+          skipCodeSpans: true,
+          cache: unescapedCache,
+        })
+        if (close !== -1) {
+          i = close + 2
+          continue
+        }
+      }
       i += 2
       continue
     }
     if (ch === '`') {
-      let run = 1
-      while (input[i + run] === '`') run += 1
-      const close = input.indexOf('`'.repeat(run), i + run)
-      i = close === -1 ? i + run : close + run
+      i = skipInlineCodeSpan(input, i)
       continue
+    }
+    if (ch === '$') {
+      const math = matchDollarMath(input, i, mathCache, unescapedCache)
+      if (math) {
+        i = math.end
+        continue
+      }
     }
     if (input.startsWith(delimiter, i)) {
       if (i > from) {
@@ -164,20 +206,30 @@ const INLINE_MATH_SIGNAL_RE = /[A-Za-z\\^_=+\-*/<>()[\]{}|×÷·±∓≤≥≈�
 
 function hasUnescapedDollar(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === '\\') {
+    const ch = text[i]
+    if (ch === '\\') {
       i += 1
       continue
     }
-    if (text[i] === '$') return true
+    if (ch === '`') {
+      i = skipInlineCodeSpan(text, i) - 1
+      continue
+    }
+    if (ch === '$') return true
   }
   return false
 }
 
 type DollarMathMatch = { kind: 'math'; text: string; end: number } | { kind: 'text'; end: number }
 
-function matchDollarMath(input: string, start: number, cache: MathScanCache): DollarMathMatch | null {
+function matchDollarMath(
+  input: string,
+  start: number,
+  cache: MathScanCache,
+  unescapedCache: FindUnescapedCache,
+): DollarMathMatch | null {
   if (input.startsWith('$$', start)) {
-    const close = findUnescaped(input, start + 2, '$$')
+    const close = findUnescaped(input, start + 2, '$$', { skipCodeSpans: true, cache: unescapedCache })
     if (close > start + 2) {
       const text = input.slice(start + 2, close).trim()
       if (text) return { kind: 'math', text, end: close + 2 }
@@ -195,6 +247,19 @@ function matchDollarMath(input: string, start: number, cache: MathScanCache): Do
     }
     if (ch === '\\') {
       j += 1
+      continue
+    }
+    if (ch === '`') {
+      const nextNewline = input.indexOf('\n', j)
+      const lineLimit = nextNewline === -1 ? input.length : nextNewline
+      const codeEnd = skipInlineCodeSpan(input, j)
+      if (codeEnd > lineLimit) {
+        let run = 1
+        while (input[j + run] === '`') run += 1
+        j += run - 1
+      } else {
+        j = codeEnd - 1
+      }
       continue
     }
     if (ch !== '$') continue
@@ -234,6 +299,7 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
 
   const out: MarkdownInline[] = []
   const mathScan: MathScanCache = { noSingleCloseBefore: 0 }
+  const unescapedCache = createFindUnescapedCache()
   let bracketMatches: Int32Array | null = null
   let parenMatches: Int32Array | null = null
   let buffer = ''
@@ -256,7 +322,10 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
     if (ch === '\\' && i + 1 < input.length) {
       const next = input[i + 1]
       if (next === '(' || next === '[') {
-        const close = findUnescaped(input, i + 2, next === '(' ? '\\)' : '\\]')
+        const close = findUnescaped(input, i + 2, next === '(' ? '\\)' : '\\]', {
+          skipCodeSpans: true,
+          cache: unescapedCache,
+        })
         if (close !== -1) {
           const text = input.slice(i + 2, close).trim()
           if (text) {
@@ -273,7 +342,7 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
     }
 
     if (ch === '$') {
-      const math = matchDollarMath(input, i, mathScan)
+      const math = matchDollarMath(input, i, mathScan, unescapedCache)
       if (math) {
         if (math.kind === 'text') {
           buffer += input.slice(i, math.end)
@@ -327,7 +396,15 @@ function parseInline(input: string, depth = 0, inLink = false): MarkdownInline[]
         const nextChar = input[i + delimiterLength] ?? ''
         const singleBoundaryOk = delimiterLength > 1 || (nextChar && !/\s/.test(nextChar))
         if (leftBoundary && singleBoundaryOk) {
-          const close = findClosingDelimiter(input, i + delimiterLength, delimiter, ch, delimiterLength)
+          const close = findClosingDelimiter(
+            input,
+            i + delimiterLength,
+            delimiter,
+            ch,
+            delimiterLength,
+            mathScan,
+            unescapedCache,
+          )
           if (close !== -1) {
             const beforeClose = input[close - 1] ?? ''
             const inner = input.slice(i + delimiterLength, close)
@@ -562,6 +639,7 @@ function parseBlocks(lines: string[], depth: number): MarkdownBlock[] {
 
     if (isTableStart(lines, i)) {
       const headers = splitMarkdownTableRow(lines[i]).map((cell) => parseInline(cell, depth))
+      const alignments = parseMarkdownTableAlignments(splitMarkdownTableRow(lines[i + 1]))
       const rows: MarkdownInline[][][] = []
       i += 2
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
@@ -570,7 +648,7 @@ function parseBlocks(lines: string[], depth: number): MarkdownBlock[] {
         rows.push(cells.map((cell) => parseInline(cell, depth)))
         i += 1
       }
-      blocks.push({ type: 'table', headers, rows })
+      blocks.push({ type: 'table', headers, rows, alignments })
       continue
     }
 
@@ -603,6 +681,20 @@ function parseBlocks(lines: string[], depth: number): MarkdownBlock[] {
 /** Parses a safe subset of Markdown into renderable blocks without interpreting raw HTML. */
 export function parseMarkdown(source: string): MarkdownBlock[] {
   if (!source.trim()) return []
-  const normalized = source.replace(/\r\n?/g, '\n').replace(/\t/g, '    ')
-  return parseBlocks(normalized.split('\n'), 0)
+  const lines = source.replace(/\r\n?/g, '\n').split('\n')
+  let openFence: { char: '`' | '~'; length: number } | null = null
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (openFence) {
+      if (isClosingFence(line, openFence.char, openFence.length)) openFence = null
+      continue
+    }
+    const fence = matchFence(line)
+    if (fence) {
+      openFence = { char: fence.char, length: fence.length }
+      continue
+    }
+    if (line.includes('\t')) lines[i] = line.replace(/\t/g, '    ')
+  }
+  return parseBlocks(lines, 0)
 }

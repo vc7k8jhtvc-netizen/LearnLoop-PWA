@@ -4,6 +4,8 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: 'test-results',
   fullyParallel: true,
+  // Fail fast if a focused test (`test.only`) slips into CI instead of silently skipping the suite.
+  forbidOnly: !!process.env.CI,
   workers: process.env.CI ? 2 : undefined,
   // A flaky browser test must not turn a release gate green on retry.
   retries: 0,

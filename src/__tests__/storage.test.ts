@@ -1016,6 +1016,7 @@ describe('storage security and durability', () => {
       'idb:put:progress-v1',
       `ls:set:${PROGRESS_RESET_SIGNAL_KEY}`,
       'ls:remove:learnloop:progress-v1',
+      'ls:remove:learnloop:progress-drop-quarantine-v1',
       'bc:progress-reset',
     ])
 
@@ -1518,6 +1519,35 @@ describe('storage security and durability', () => {
     expect(await loadCloudClearOperations()).toEqual([second, other])
   })
 
+  it('does not loop when localStorage is restricted but IndexedDB already acknowledged the clear', async () => {
+    const mockIdb = createMockIndexedDb()
+    vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+    const target = buildSyncTargetBinding(DEFAULT_LOCAL_SETTINGS)!
+    const intent = {
+      target,
+      operationId: 'clear-abc123',
+      requestedAt: 300,
+      includeNotes: true,
+      includeStarred: true,
+    }
+    await saveCloudClearOperation(intent)
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new DOMException('storage blocked', 'SecurityError')
+      },
+      setItem: () => {
+        throw new DOMException('storage blocked', 'SecurityError')
+      },
+      removeItem: () => {
+        throw new DOMException('storage blocked', 'SecurityError')
+      },
+      key: () => null,
+      length: 0,
+    } as unknown as Storage)
+    await expect(acknowledgeCloudClearOperation(intent)).resolves.toBeUndefined()
+    expect(await loadCloudClearOperations()).toEqual([])
+  })
+
   it('throws recovery export instead of creating an empty backup when IDB is unreadable and no mirror exists', async () => {
     const localStorageMock = createMockLocalStorage()
     vi.stubGlobal('localStorage', localStorageMock)
@@ -1700,6 +1730,44 @@ describe('theme mode normalization and theme-init.js bootstrap', () => {
     expect(migrated.theme).toBe('system')
     expect(localStorageMock2.getItem(THEME_LOCAL_KEY)).toBe('system')
     expect(localStorageMock2.getItem(LEGACY_SETTINGS_LOCAL_KEY)).toBeNull()
+  })
+
+  it('does not let sanitize default theme overwrite migrated legacy theme when stored settings omit theme', async () => {
+    const { theme: _legacyTheme, ...withoutTheme } = DEFAULT_LOCAL_SETTINGS
+    const legacySettings = { ...withoutTheme, defaultMode: 'study' as const }
+
+    const loadCase = async (
+      setup: (mockIdb: ReturnType<typeof createMockIndexedDb>, ls: ReturnType<typeof createMockLocalStorage>) => void,
+    ) => {
+      const mockIdb = createMockIndexedDb()
+      const localStorageMock = createMockLocalStorage()
+      setup(mockIdb, localStorageMock)
+      vi.stubGlobal('indexedDB', mockIdb as unknown as IDBFactory)
+      vi.stubGlobal('localStorage', localStorageMock as unknown as Storage)
+      resetStorageStateForTests()
+      return loadSettings()
+    }
+
+    const migrated = await loadCase((mockIdb, ls) => {
+      mockIdb._rawStore.set('settings-v1', legacySettings)
+      ls.setItem(THEME_LOCAL_KEY, 'dark')
+    })
+    expect(migrated.theme).toBe('dark')
+    expect(migrated.defaultMode).toBe('study')
+
+    // Explicit stored theme still wins over the lightweight hint.
+    const explicit = await loadCase((mockIdb, ls) => {
+      mockIdb._rawStore.set('settings-v1', { ...legacySettings, theme: 'light' })
+      ls.setItem(THEME_LOCAL_KEY, 'dark')
+    })
+    expect(explicit.theme).toBe('light')
+
+    // localStorage preferences without a theme also inherit the migrated hint.
+    const localFallback = await loadCase((_mockIdb, ls) => {
+      ls.setItem(THEME_LOCAL_KEY, 'dark')
+      ls.setItem(SETTINGS_PREFS_LOCAL_KEY, JSON.stringify({ __v: 1, revision: 3, savedAt: 1000, data: legacySettings }))
+    })
+    expect(localFallback.theme).toBe('dark')
   })
 
   it('theme-init.js resolves system theme and syncs all theme-color meta tags plus apple status bar', () => {

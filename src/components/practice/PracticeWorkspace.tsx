@@ -1,5 +1,5 @@
 import type { RefObject } from 'preact'
-import { Suspense, createPortal, lazy } from 'preact/compat'
+import { Suspense, createPortal, lazy, memo } from 'preact/compat'
 import type {
   CanonicalQuestionStat,
   GradingStatus,
@@ -49,11 +49,12 @@ interface PracticeWorkspaceProps {
   onRetestWrongFromRun: (run: SettledRun) => void
   setCaseLightboxOpen: (open: boolean) => void
   setCaseDrawerOpen: (open: boolean) => void
+  onCaseExpandedChange?: (expanded: boolean) => void
   onQuestionFocusWithinChange?: (inside: boolean) => void
 }
 
 /** Persistent reading workbench: case pane, question, explanation, notes and side panels. */
-export function PracticeWorkspace({
+export const PracticeWorkspace = memo(function PracticeWorkspace({
   pack,
   stats,
   settledRun,
@@ -74,6 +75,7 @@ export function PracticeWorkspace({
   onRetestWrongFromRun,
   setCaseLightboxOpen,
   setCaseDrawerOpen,
+  onCaseExpandedChange,
   onQuestionFocusWithinChange,
 }: PracticeWorkspaceProps) {
   const {
@@ -122,6 +124,8 @@ export function PracticeWorkspace({
               isDesktop
               onLightboxOpenChange={setCaseLightboxOpen}
               onDrawerOpenChange={setCaseDrawerOpen}
+              onExpandedChange={onCaseExpandedChange}
+              onCancelAutoAdvance={onCancelAutoAdvance}
             />
           </Suspense>
         )}
@@ -160,6 +164,8 @@ export function PracticeWorkspace({
                 isDesktop={false}
                 onLightboxOpenChange={setCaseLightboxOpen}
                 onDrawerOpenChange={setCaseDrawerOpen}
+                onExpandedChange={onCaseExpandedChange}
+                onCancelAutoAdvance={onCancelAutoAdvance}
               />
             </Suspense>
           )}
@@ -237,4 +243,4 @@ export function PracticeWorkspace({
       <SubmitSummaryModal />
     </>
   )
-}
+})

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { IssueSyncResult, StandardChange, WatchBaseline, WatchData } from '../../scripts/legal-watch.mjs'
 import {
   URLS,
+  buildNoticeChanges,
   cleanSacinfo,
   computeGbBatch,
   decodeHtml,
@@ -12,13 +13,18 @@ import {
   evaluateStandard,
   formatBeijingTime,
   formatCstDate,
+  getExpectedSources,
   hasFindings,
   parseMemListPage,
   parseMinistryOrdersPage,
   parseStandardCode,
+  queryGb,
+  queryHb,
   renderIssueBody,
   renderSummaryReport,
+  request,
   runWatch,
+  runWatchCli,
   syncIssue,
 } from '../../scripts/legal-watch.mjs'
 
@@ -43,8 +49,8 @@ const emptyData = (patch: Partial<WatchData> = {}): WatchData => ({
     notices: 0,
   },
   standardChanges: [],
-  lawChanges: { added: [], updated: [] },
-  regChanges: { added: [], updated: [] },
+  lawChanges: { added: [], updated: [], removed: [] },
+  regChanges: { added: [], updated: [], removed: [] },
   orderChanges: [],
   noticeChanges: [],
   notFound: [],
@@ -183,12 +189,43 @@ describe('legal watch HTML parsers', () => {
     const diff = diffTitleList(baseline, platform)
     expect(diff.updated).toEqual([{ title: '中华人民共和国消防法', date: '2026-01-01', previousDate: '2024-07-15' }])
     expect(diff.added).toEqual([{ title: '某 新条例', date: '2027-01-01' }])
+    expect(diff.removed).toEqual([])
     expect(
       diffTitleList([{ title: '某 新条例', date: '2027-01-01' }], [{ title: '某新条例', date: '2027-01-01' }]),
     ).toEqual({
       added: [],
       updated: [],
+      removed: [],
     })
+    expect(
+      diffTitleList(
+        [
+          { title: '已废止条例', date: '2024-07-15' },
+          { title: '现行条例', date: '2024-07-15' },
+        ],
+        [{ title: '现行条例', date: '2024-07-15' }],
+      ).removed,
+    ).toEqual([{ title: '已废止条例', date: '2024-07-15' }])
+  })
+
+  it('builds notice changes for added, updated and baseline-missing announcements', () => {
+    const diff = diffTitleList(
+      [
+        { title: '公告A', date: '2025-01-01' },
+        { title: '公告B', date: '2025-02-01' },
+        { title: '公告C', date: '2025-03-01' },
+      ],
+      [
+        { title: '公告A', date: '2025-01-01' },
+        { title: '公告B', date: '2025-06-01' },
+        { title: '公告D', date: '2025-07-01' },
+      ],
+    )
+    expect(buildNoticeChanges(diff)).toEqual([
+      { title: '公告D', date: '2025-07-01', kind: 'added' },
+      { title: '公告B', date: '2025-06-01', previousDate: '2025-02-01', kind: 'updated' },
+      { title: '公告C', date: '2025-03-01', kind: 'removed' },
+    ])
   })
 
   it('flags ministry orders above the reviewed maximum', () => {
@@ -224,8 +261,12 @@ describe('legal watch report rendering', () => {
 
   it('lists laws, regulations, orders and notices in the shared change sections', () => {
     const data = emptyData({
-      lawChanges: { added: [{ title: '某 新法', date: '2027-01-01' }], updated: [] },
-      regChanges: { added: [], updated: [{ title: '某条例', date: '2027-01-02', previousDate: '2024-07-15' }] },
+      lawChanges: { added: [{ title: '某 新法', date: '2027-01-01' }], updated: [], removed: [] },
+      regChanges: {
+        added: [],
+        updated: [{ title: '某条例', date: '2027-01-02', previousDate: '2024-07-15' }],
+        removed: [],
+      },
       orderChanges: [{ order: 25, title: '中华人民共和国应急管理部令（第25号）某规定', date: '2027-01-05' }],
       noticeChanges: [{ title: '中华人民共和国应急管理部公告（2027年第1号）：批准2项行业标准', date: '2027-01-04' }],
     })
@@ -310,13 +351,58 @@ describe('legal watch issue sync', () => {
     expect(patch?.body).toEqual({ body: 'new body' })
   })
 
-  it('suppresses a duplicate of an already closed issue and ignores pull requests', async () => {
+  it('reopens an identical closed issue instead of suppressing the recurrence forever', async () => {
     const { calls, fetchImpl } = makeFetch([
       { number: 9, state: 'closed', title: '[法规巡检] x', body: 'new body', pull_request: { url: 'p' } },
       { number: 4, state: 'closed', title: '[法规巡检] 法规与标准更新提醒', body: 'new body' },
     ])
-    await expect(syncIssue({ ...opts, fetchImpl })).resolves.toEqual({ action: 'suppressed', number: 4 })
-    expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(0)
+    await expect(syncIssue({ ...opts, fetchImpl })).resolves.toEqual({ action: 'reopened', number: 4 })
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/issues/4/comments'))).toBe(true)
+    const patch = calls.find((call) => call.method === 'PATCH')
+    expect(patch?.url).toContain('/issues/4')
+    expect(patch?.body).toMatchObject({ state: 'open' })
+  })
+
+  it('creates a fresh issue when the closed issue carries different findings', async () => {
+    const { calls, fetchImpl } = makeFetch(
+      [{ number: 4, state: 'closed', title: '[法规巡检] 法规与标准更新提醒', body: 'older body' }],
+      (call) => {
+        if (call.method === 'POST' && call.url.endsWith('/labels')) return json({}, 422)
+        if (call.method === 'POST' && call.url.endsWith('/issues')) return json({ number: 8 }, 201)
+        return null
+      },
+    )
+    await expect(syncIssue({ ...opts, fetchImpl })).resolves.toEqual({ action: 'created', number: 8 })
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false)
+  })
+
+  it('prefers an existing open issue and only matches the exact tracked title', async () => {
+    const { calls, fetchImpl } = makeFetch([
+      {
+        number: 2,
+        state: 'open',
+        title: '[法规巡检] 法规与标准更新提醒',
+        body: 'stale body',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+      {
+        number: 6,
+        state: 'closed',
+        title: '[法规巡检] 法规与标准更新提醒',
+        body: 'new body',
+        updated_at: '2026-12-30T00:00:00Z',
+      },
+      {
+        number: 7,
+        state: 'open',
+        title: '[法规巡检] 法规与标准更新提醒（旧）',
+        body: 'new body',
+        updated_at: '2026-12-31T00:00:00Z',
+      },
+    ])
+    await expect(syncIssue({ ...opts, fetchImpl })).resolves.toEqual({ action: 'updated', number: 2 })
+    const patch = calls.find((call) => call.method === 'PATCH')
+    expect(patch?.url).toContain('/issues/2')
   })
 
   it('closes an open issue with a comment once the baseline catches up', async () => {
@@ -327,6 +413,39 @@ describe('legal watch issue sync', () => {
     expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/issues/5/comments'))).toBe(true)
     const patch = calls.find((call) => call.method === 'PATCH')
     expect(patch?.body).toMatchObject({ state: 'closed' })
+  })
+
+  it('keeps the open issue and appends failure details when a source or parser fails', async () => {
+    const failures = [
+      { source: 'gb', message: '国标平台响应结构异常：缺少 rows 数组' },
+      { source: 'laws', message: '页面解析结果为空' },
+    ]
+    const { calls, fetchImpl } = makeFetch([
+      { number: 5, state: 'open', title: '[法规巡检] 法规与标准更新提醒', body: 'old body' },
+    ])
+    await expect(syncIssue({ ...opts, hasChanges: false, allowClose: false, failures, fetchImpl })).resolves.toEqual({
+      action: 'kept-open',
+      number: 5,
+    })
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false)
+    const comment = calls.find((call) => call.method === 'POST' && call.url.endsWith('/issues/5/comments'))
+    expect(comment?.body?.body).toContain('国标平台响应结构异常')
+    expect(comment?.body?.body).toContain('页面解析结果为空')
+  })
+
+  it('never auto-closes when failure details are present even if allowClose was left at its default', async () => {
+    const { calls, fetchImpl } = makeFetch([
+      { number: 5, state: 'open', title: '[法规巡检] 法规与标准更新提醒', body: 'old body' },
+    ])
+    await expect(
+      syncIssue({
+        ...opts,
+        hasChanges: false,
+        failures: [{ source: 'hb', message: '平台访问受限（HTTP 403）' }],
+        fetchImpl,
+      }),
+    ).resolves.toEqual({ action: 'kept-open', number: 5 })
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false)
   })
 
   it('skips gracefully without GitHub credentials and when nothing changed', async () => {
@@ -433,7 +552,7 @@ describe('legal watch end-to-end run with stubbed sources', () => {
 
   it('marks the run untrustworthy when every source fails', async () => {
     const failingFetch = (async () => new Response('访问受限', { status: 403 })) as typeof fetch
-    const { data, allSourcesFailed } = await runWatch({
+    const { data, allSourcesFailed, allowClose } = await runWatch({
       baseline,
       gbIntervalMs: 0,
       hbIntervalMs: 0,
@@ -442,6 +561,7 @@ describe('legal watch end-to-end run with stubbed sources', () => {
       log: null,
     })
     expect(allSourcesFailed).toBe(true)
+    expect(allowClose).toBe(false)
     expect(data.failures.some((failure) => failure.source === 'gb' && failure.message.includes('403'))).toBe(true)
     expect(data.standardChanges).toEqual([])
   })
@@ -492,6 +612,383 @@ describe('legal watch end-to-end run with stubbed sources', () => {
   })
 })
 
+describe('legal watch failure, parser and budget hardening', () => {
+  const fixtureBaseline: WatchBaseline = {
+    schemaVersion: 1,
+    updatedAt: '2026-12-30',
+    standards: [
+      { source: 'gb', code: 'GB 39800.1', year: 2020 },
+      { source: 'hb', code: 'XF 95', year: 2015 },
+      { source: 'manual', code: 'GB 50016', year: 2014 },
+    ],
+    laws: [{ title: '中华人民共和国消防法', date: '2024-07-15' }],
+    administrativeRegulations: [{ title: '生产安全事故隐患排查治理条例', date: '2026-12-15' }],
+    ministryOrders: { maxKnownOrder: 24 },
+    standardAnnouncements: [
+      { title: '中华人民共和国应急管理部公告（2026年第12号）：批准5项行业标准', date: '2026-12-29' },
+    ],
+  }
+
+  const jsonResponse = (payload: unknown, status = 200) =>
+    new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
+
+  const parseJsonBody = (body: unknown): Record<string, unknown> | undefined => {
+    if (typeof body !== 'string') return undefined
+    try {
+      return JSON.parse(body) as Record<string, unknown>
+    } catch {
+      return { raw: body }
+    }
+  }
+
+  function sourceFetch(overrides: Record<string, () => Response> = {}) {
+    const handlers: Record<string, () => Response> = {
+      [URLS.gbQuery]: () =>
+        jsonResponse({ rows: [{ C_STD_CODE: 'GB 39800.1-2020', C_C_NAME: '旧版', STATE: '现行' }] }),
+      [URLS.hbQuery]: () =>
+        jsonResponse({
+          records: [{ code: 'XF 95-2015', chName: '灭火器维修', status: '现行', actDate: 1454256000000 }],
+        }),
+      [URLS.memLaws]: () =>
+        new Response('<a class="newttle" href="x">中华人民共和国消防法<span>2024-07-15 16:26</span></a>'),
+      [URLS.memAdminRegulations]: () =>
+        new Response('<a class="newttle" href="x">生产安全事故隐患排查治理条例<span>2026-12-15 17:23</span></a>'),
+      [URLS.memOrders]: () =>
+        new Response(
+          '<tr><td><a href="z">中华人民共和国应急管理部令（第24号）尾矿库安全监督管理规定</a></td><td><div class="fbsj">2026-12-24</div></td></tr>',
+        ),
+      [URLS.memStandardNotices]: () =>
+        new Response(
+          '<a class="newttle" href="x">中华人民共和国应急管理部公告（2026年第12号）：批准5项行业标准<span>2026-12-29 10:36</span></a>',
+        ),
+      ...overrides,
+    }
+    return (async (input: string | URL | Request) => {
+      const url = String(input)
+      return handlers[url]?.() ?? new Response('not found', { status: 404 })
+    }) as typeof fetch
+  }
+
+  it('computes expected sources for every --only mode so allSourcesFailed cannot be masked', () => {
+    expect(getExpectedSources(fixtureBaseline)).toEqual([
+      'gb',
+      'hb',
+      'laws',
+      'administrativeRegulations',
+      'ministryOrders',
+      'standardNotices',
+    ])
+    expect(getExpectedSources(fixtureBaseline, 'standards')).toEqual(['gb', 'hb'])
+    expect(getExpectedSources(fixtureBaseline, 'gb')).toEqual(['gb'])
+    expect(getExpectedSources(fixtureBaseline, 'hb')).toEqual(['hb'])
+    expect(getExpectedSources(fixtureBaseline, 'regs')).toEqual([
+      'laws',
+      'administrativeRegulations',
+      'ministryOrders',
+      'standardNotices',
+    ])
+    expect(
+      getExpectedSources({ ...fixtureBaseline, standards: [{ source: 'gb', code: 'GB 1', year: 2020 }] }, 'standards'),
+    ).toEqual(['gb'])
+    expect(() => getExpectedSources(fixtureBaseline, 'bogus' as never)).toThrow(/Unsupported --only value/)
+  })
+
+  it('validates GB/HB API response structures instead of treating malformed payloads as no change', async () => {
+    const responseWith = (payload: unknown) => (async () => jsonResponse(payload)) as typeof fetch
+    const badText = (async () => new Response('not json', { status: 200 })) as typeof fetch
+    await expect(queryGb('GB 39800.1', { fetchImpl: responseWith({}) })).rejects.toThrow(/缺少 rows 数组/)
+    await expect(
+      queryGb('GB 39800.1', { fetchImpl: responseWith({ rows: [{ C_C_NAME: 'no code' }] }) }),
+    ).rejects.toThrow(/缺少 C_STD_CODE/)
+    await expect(queryGb('GB 39800.1', { fetchImpl: badText })).rejects.toThrow(/响应解析失败/)
+    await expect(queryHb('XF 95', { fetchImpl: responseWith({ records: [{ chName: 'no code' }] }) })).rejects.toThrow(
+      /缺少 code/,
+    )
+    await expect(queryHb('XF 95', { fetchImpl: responseWith({}) })).rejects.toThrow(/缺少 records 数组/)
+  })
+
+  it('refuses to start a request when the total budget is already exhausted', async () => {
+    let called = false
+    const fetchImpl = (async () => {
+      called = true
+      return jsonResponse({})
+    }) as typeof fetch
+    await expect(request('https://example.com', { deadline: Date.now() - 1, fetchImpl })).rejects.toMatchObject({
+      message: '巡检总时长预算已用尽',
+      budgetExhausted: true,
+    })
+    expect(called).toBe(false)
+  })
+
+  it('fails closed when a baseline-non-empty source returns zero rows for every query', async () => {
+    const gbOnlyBaseline: WatchBaseline = {
+      ...fixtureBaseline,
+      standards: [{ source: 'gb', code: 'GB 39800.1', year: 2020 }],
+    }
+    const { data, allSourcesFailed, allowClose } = await runWatch({
+      baseline: gbOnlyBaseline,
+      only: 'gb',
+      fullGb: true,
+      gbIntervalMs: 0,
+      fetchImpl: sourceFetch({ [URLS.gbQuery]: () => jsonResponse({ rows: [] }) }),
+      log: null,
+    })
+    expect(data.failures.some((failure) => failure.source === 'gb' && failure.message.includes('均返回 0 条'))).toBe(
+      true,
+    )
+    expect(data.notFound).toEqual([{ code: 'GB 39800.1', year: 2020, source: 'gb' }])
+    expect(allSourcesFailed).toBe(true)
+    expect(allowClose).toBe(false)
+  })
+
+  it('records an empty parsed page as a failure without producing false removed findings', async () => {
+    const { data, allowClose } = await runWatch({
+      baseline: fixtureBaseline,
+      fullGb: true,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch({ [URLS.memLaws]: () => new Response('') }),
+      log: null,
+    })
+    expect(data.failures.some((failure) => failure.source === 'laws' && failure.message.includes('解析结果为空'))).toBe(
+      true,
+    )
+    expect(data.lawChanges).toEqual({ added: [], updated: [], removed: [] })
+    expect(allowClose).toBe(false)
+  })
+
+  it('records partially unparsable page entries and stale ministry-order pages as failures', async () => {
+    const { data, allowClose } = await runWatch({
+      baseline: fixtureBaseline,
+      fullGb: true,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch({
+        [URLS.memStandardNotices]: () => new Response('<a class="newttle" href="x">公告<span>bad-date</span></a>'),
+        [URLS.memOrders]: () =>
+          new Response(
+            '<tr><td><a href="z">中华人民共和国应急管理部令（第20号）旧规定</a></td><td><div class="fbsj">2020-01-01</div></td></tr>',
+          ),
+      }),
+      log: null,
+    })
+    expect(
+      data.failures.some((failure) => failure.source === 'standardNotices' && failure.message.includes('仅解析 0 条')),
+    ).toBe(true)
+    expect(
+      data.failures.some(
+        (failure) => failure.source === 'ministryOrders' && failure.message.includes('低于基线第 24 号'),
+      ),
+    ).toBe(true)
+    expect(allowClose).toBe(false)
+  })
+
+  it('reports updated and baseline-missing announcements instead of only added ones', async () => {
+    const baselineWithNotices: WatchBaseline = {
+      ...fixtureBaseline,
+      standardAnnouncements: [
+        { title: '公告A', date: '2026-01-01' },
+        { title: '公告B', date: '2026-02-01' },
+      ],
+    }
+    const { data } = await runWatch({
+      baseline: baselineWithNotices,
+      fullGb: true,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch({
+        [URLS.memStandardNotices]: () =>
+          new Response(
+            '<a class="newttle" href="x">公告A<span>2026-03-01 09:00</span></a><a class="newttle" href="y">公告C<span>2026-04-01 09:00</span></a>',
+          ),
+      }),
+      log: null,
+    })
+    expect(data.noticeChanges).toHaveLength(3)
+    expect(data.noticeChanges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: '公告A', kind: 'updated', previousDate: '2026-01-01', date: '2026-03-01' }),
+        expect.objectContaining({ title: '公告C', kind: 'added', date: '2026-04-01' }),
+        expect.objectContaining({ title: '公告B', kind: 'removed', date: '2026-02-01' }),
+      ]),
+    )
+    const body = renderIssueBody(data)
+    expect(body).toContain('修订标准公告：《公告A》（2026-01-01 → 2026-03-01）')
+    expect(body).toContain('基线标准公告未在平台找到')
+  })
+
+  it('keeps allowClose false on partial failures and detects only=standards total failure', async () => {
+    const partial = await runWatch({
+      baseline: fixtureBaseline,
+      only: 'standards',
+      fullGb: true,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch({ [URLS.hbQuery]: () => new Response('err', { status: 403 }) }),
+      log: null,
+    })
+    expect(partial.expectedSources).toEqual(['gb', 'hb'])
+    expect(partial.allSourcesFailed).toBe(false)
+    expect(partial.allSourcesSucceeded).toBe(false)
+    expect(partial.allowClose).toBe(false)
+    expect(partial.data.failures.map((failure) => failure.source)).toContain('hb')
+
+    const total = await runWatch({
+      baseline: fixtureBaseline,
+      only: 'standards',
+      fullGb: true,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch({
+        [URLS.gbQuery]: () => new Response('err', { status: 403 }),
+        [URLS.hbQuery]: () => new Response('err', { status: 403 }),
+      }),
+      log: null,
+    })
+    expect(total.expectedSources).toEqual(['gb', 'hb'])
+    expect(total.allSourcesFailed).toBe(true)
+    expect(total.allowClose).toBe(false)
+  })
+
+  it('stops all source work once the wall-clock budget is exhausted', async () => {
+    const calls: string[] = []
+    const fetchImpl = (async (input: string | URL | Request) => {
+      calls.push(String(input))
+      return jsonResponse({})
+    }) as typeof fetch
+    const { data, allSourcesFailed, allowClose } = await runWatch({
+      baseline: fixtureBaseline,
+      fullGb: true,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      timeBudgetMs: 0,
+      fetchImpl,
+      log: null,
+    })
+    expect(calls).toEqual([])
+    expect(data.failures.map((failure) => failure.source)).toEqual(
+      expect.arrayContaining(['gb', 'hb', 'laws', 'administrativeRegulations', 'ministryOrders', 'standardNotices']),
+    )
+    expect(data.failures.every((failure) => failure.message.includes('预算已用尽'))).toBe(true)
+    expect(allSourcesFailed).toBe(true)
+    expect(allowClose).toBe(false)
+  })
+
+  it('keeps an open issue open and comments failures while returning a non-zero CLI exit code', async () => {
+    const calls: { url: string; method: string; body?: Record<string, unknown> }[] = []
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method || 'GET'
+      const body = parseJsonBody(init?.body)
+      calls.push({ url, method, body })
+      if (url === URLS.gbQuery) {
+        return jsonResponse({ rows: [{ C_STD_CODE: 'GB 39800.1-2020', STATE: '现行' }] })
+      }
+      if (url === URLS.hbQuery) return new Response('err', { status: 403 })
+      if (url.startsWith('https://api.github.com/repos/o/r/issues?')) {
+        return jsonResponse([
+          {
+            number: 5,
+            state: 'open',
+            title: '[法规巡检] 法规与标准更新提醒',
+            body: 'old',
+            updated_at: '2026-12-20T00:00:00Z',
+          },
+        ])
+      }
+      if (url.startsWith('https://api.github.com/')) return jsonResponse({})
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+    const result = await runWatchCli({
+      argv: ['--only=standards'],
+      env: { GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 't', LEGAL_WATCH_FULL_STANDARDS: 'true' },
+      baseline: fixtureBaseline,
+      now: new Date('2026-12-30T13:00:00Z'),
+      fetchImpl,
+      log: null,
+    })
+    expect(result.issueResult).toEqual({ action: 'kept-open', number: 5 })
+    expect(result.exitCode).toBe(1)
+    expect(result.allowClose).toBe(false)
+    const comment = calls.find((call) => call.method === 'POST' && call.url.endsWith('/issues/5/comments'))
+    expect(String(comment?.body?.body)).toContain('[hb]')
+    expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/issues/5'))).toBe(false)
+  })
+
+  it('closes an open issue and exits zero when every expected source succeeds without findings', async () => {
+    const calls: { url: string; method: string; body?: Record<string, unknown> }[] = []
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method || 'GET'
+      const body = parseJsonBody(init?.body)
+      calls.push({ url, method, body })
+      if (url === URLS.gbQuery) {
+        return jsonResponse({ rows: [{ C_STD_CODE: 'GB 39800.1-2020', STATE: '现行' }] })
+      }
+      if (url.startsWith('https://api.github.com/repos/o/r/issues?')) {
+        return jsonResponse([
+          {
+            number: 5,
+            state: 'open',
+            title: '[法规巡检] 法规与标准更新提醒',
+            body: 'old',
+            updated_at: '2026-12-20T00:00:00Z',
+          },
+        ])
+      }
+      if (url.startsWith('https://api.github.com/')) return jsonResponse({})
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+    const result = await runWatchCli({
+      argv: ['--only=gb'],
+      env: { GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 't', LEGAL_WATCH_FULL_STANDARDS: 'true' },
+      baseline: fixtureBaseline,
+      now: new Date('2026-12-30T13:00:00Z'),
+      fetchImpl,
+      log: null,
+    })
+    expect(result.issueResult).toEqual({ action: 'closed', number: 5 })
+    expect(result.exitCode).toBe(0)
+    const patch = calls.find((call) => call.method === 'PATCH' && call.url.endsWith('/issues/5'))
+    expect(patch?.body).toMatchObject({ state: 'closed' })
+  })
+
+  it('exits non-zero and keeps the open issue when every expected source fails in the CLI', async () => {
+    const calls: { url: string; method: string }[] = []
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method || 'GET'
+      calls.push({ url, method })
+      if (url === URLS.gbQuery) return new Response('err', { status: 403 })
+      if (url.startsWith('https://api.github.com/repos/o/r/issues?')) {
+        return jsonResponse([
+          {
+            number: 5,
+            state: 'open',
+            title: '[法规巡检] 法规与标准更新提醒',
+            body: 'old',
+            updated_at: '2026-12-20T00:00:00Z',
+          },
+        ])
+      }
+      if (url.startsWith('https://api.github.com/')) return jsonResponse({})
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch
+    const result = await runWatchCli({
+      argv: ['--only=gb'],
+      env: { GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 't', LEGAL_WATCH_FULL_STANDARDS: 'true' },
+      baseline: fixtureBaseline,
+      now: new Date('2026-12-30T13:00:00Z'),
+      fetchImpl,
+      log: null,
+    })
+    expect(result.allSourcesFailed).toBe(true)
+    expect(result.issueResult).toEqual({ action: 'kept-open', number: 5 })
+    expect(result.exitCode).toBe(1)
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false)
+  })
+})
+
 describe('legal watch baseline, workflow and script guards', () => {
   it('keeps every baseline standard code parseable and unique', () => {
     const baseline = JSON.parse(read('scripts/legal-watch-baseline.json')) as WatchBaseline
@@ -523,6 +1020,7 @@ describe('legal watch baseline, workflow and script guards', () => {
     expect(workflow).toMatch(/concurrency:\s*\n\s*group: legal-watch\s*\n\s*cancel-in-progress: false/)
     expect(workflow).toContain('node-version-file: .nvmrc')
     expect(workflow).toContain('run: node scripts/legal-watch.mjs')
+    expect(workflow).toContain("LEGAL_WATCH_TIME_BUDGET_MS: '900000'")
     const uses = workflow.split('\n').filter((line) => line.trimStart().startsWith('uses:'))
     expect(uses.length).toBeGreaterThan(0)
     for (const line of uses) expect(line).toMatch(/@[0-9a-f]{40}\b/)

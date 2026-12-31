@@ -432,7 +432,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
 
   it('keeps dirty and triggers follow-up push when a new local edit happens while saveProgress is awaiting (chainDepth 0 and 1)', async () => {
     let progress = makeNoteProgress(1, '初始笔记', 100)
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
 
     const saveDeferred1 = createDeferred<void>()
@@ -544,7 +544,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
 
   it('clears dirty without recording sync fingerprint or timestamp when progress resets during saveProgress', async () => {
     let progress = makeNoteProgress(1, '待重置笔记', 100)
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
     const saveDeferred = createDeferred<void>()
     const persistLastSyncedAt = vi.fn(() => true)
@@ -638,7 +638,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
     vi.useFakeTimers()
     try {
       let progress = makeNoteProgress(1, '切仓库笔记', 100)
-      const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+      const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
       const settings = { ...DEFAULT_LOCAL_SETTINGS }
       const saveDeferred = createDeferred<void>()
       const persistLastSyncedAt = vi.fn(() => true)
@@ -700,7 +700,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
 
   it('honors a clear registered during an in-flight sync', async () => {
     let progress = makeNoteProgress(1, '待清笔记', 100)
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
     const firstDeferred = createDeferred<SyncResult>()
     const seenClearOptions: Array<ClearProgressOptions | undefined> = []
@@ -766,7 +766,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
         progress = next
       },
       getSettings: () => settings,
-      getCredentials: () => ({ githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }),
+      getCredentials: () => ({ githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }),
       persistLastSyncedAt: () => true,
       reconcileActiveRouteAfterMerge: () => {},
       notify: () => {},
@@ -793,7 +793,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
   })
 
   it('persists the confirmed versions across reloads and keeps unseen remote work (P1)', async () => {
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
     let persistedClear: PendingCloudClear | null = null
     let pendingClearUiState = false
@@ -955,7 +955,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
   })
 
   it('retains pending cloud clear when remote sync or local save fails, and clears only once both succeed', async () => {
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
     let progress = createEmptyProgress()
     let persistedClear: PendingCloudClear | null = {
@@ -1034,7 +1034,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
   })
 
   it('binds pending cloud clear to exact target and avoids wiping a different repo while retrying on original target', async () => {
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const targetA = { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'RepoA' }
     const targetB = { ...DEFAULT_LOCAL_SETTINGS, githubRepo: 'RepoB' }
     let currentSettings = targetA
@@ -1098,7 +1098,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
   })
 
   it('preserves post-clear offline local work while clearing older remote records, and enables auto-flush even when autoSyncOnSubmit is off', async () => {
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS, autoSyncOnSubmit: false }
     let localProgress = makeNoteProgress(99, '清除后离线新建笔记', 8000)
     const remoteProgress: SyncableProgress = {
@@ -1184,7 +1184,7 @@ describe('CloudSyncController post-save concurrency guards (Issue #11 P1-3)', ()
   })
 
   it('keeps the pending clear active and surfaces an error when marker deletion fails', async () => {
-    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'Password#2026' }
+    const creds = { githubToken: 'github_pat_test', syncPassphrase: 'SyncTest#2026!' }
     const settings = { ...DEFAULT_LOCAL_SETTINGS }
     const progress = createEmptyProgress()
     const pending: PendingCloudClear = {

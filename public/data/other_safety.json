@@ -297,15 +297,18 @@
     {
       "id": 2001,
       "code": "other_safety.lecture2026.lesson001",
-      "title": "第0-4讲 科目导学（一）",
+      "title": "第0-2讲 科目导学（三）",
       "kind": "section",
       "group": "2026教材精讲班",
       "sourceTitle": "2026 中级注册安全工程师《安全生产专业实务（其他安全）》教材精讲班",
-      "pageStart": 1,
-      "pageEnd": 5,
+      "pageStart": 9,
+      "pageEnd": 14,
       "chapter": "导学 · 科目导学",
       "outline": [
-        "《注册安全工程师》—学习导引"
+        "本讲要点",
+        "考情分析",
+        "一、主观真题类考查方式",
+        "安全技术标准—考点分析汇总"
       ]
     },
     {
@@ -326,18 +329,15 @@
     {
       "id": 2003,
       "code": "other_safety.lecture2026.lesson003",
-      "title": "第0-2讲 科目导学（三）",
+      "title": "第0-4讲 科目导学（一）",
       "kind": "section",
       "group": "2026教材精讲班",
       "sourceTitle": "2026 中级注册安全工程师《安全生产专业实务（其他安全）》教材精讲班",
-      "pageStart": 9,
-      "pageEnd": 14,
+      "pageStart": 1,
+      "pageEnd": 5,
       "chapter": "导学 · 科目导学",
       "outline": [
-        "本讲要点",
-        "考情分析",
-        "一、主观真题类考察方式",
-        "安全技术标准—考点分析汇总"
+        "《注册安全工程师》—学习导引"
       ]
     },
     {

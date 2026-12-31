@@ -59,11 +59,15 @@ export function applyDraftPatch(
     // Preserve debounced note edits if the run was just settled remotely during editing
     const settledTarget = getOwnRecord(prev.settledRuns, runId)
     if (settledTarget && patch.note !== undefined) {
-      const pack = packs[settledTarget.subjectCode]
-      const q = pack?.questions.find((item) => item.id === questionId)
-      const cid = q?.canonicalId ?? questionId
       const settledItem = settledTarget.items.find((item) => item.questionId === questionId)
       if (!settledItem) return prev
+      const pack = packs[settledTarget.subjectCode]
+      const q = pack?.questions.find((item) => item.id === questionId)
+      // The settled item always carries the authoritative canonical id; never fall
+      // back to the per-run questionId when the pack is missing or outdated.
+      const cidCandidate = settledItem.canonicalId > 0 ? settledItem.canonicalId : q?.canonicalId
+      if (typeof cidCandidate !== 'number' || !Number.isInteger(cidCandidate) || cidCandidate <= 0) return prev
+      const cid = cidCandidate
       const editedAt = Math.max(
         now,
         (prev.questionNotes[String(cid)]?.updatedAt ?? 0) + 1,
@@ -138,9 +142,23 @@ export function applyDraftPatch(
     answerChanged || normalizedPatch.revealed !== undefined
       ? Math.max(now, oldDraft.updatedAt + 1, textAnswerTs ?? 0)
       : oldDraft.updatedAt
+  const selectionChanged = normalizedPatch.selected !== undefined || normalizedPatch.excluded !== undefined
+  const flaggedChanged = normalizedPatch.flagged !== undefined
+  const nextSelectionUpdatedAt = selectionChanged
+    ? Math.max(draftUpdatedAt, (oldDraft.selectionUpdatedAt ?? oldDraft.updatedAt) + 1)
+    : (oldDraft.selectionUpdatedAt ?? oldDraft.updatedAt)
+  const nextFlaggedUpdatedAt = flaggedChanged
+    ? Math.max(draftUpdatedAt, (oldDraft.flaggedUpdatedAt ?? oldDraft.updatedAt) + 1)
+    : (oldDraft.flaggedUpdatedAt ?? oldDraft.updatedAt)
+  const shouldPersistSelectionTs =
+    selectionChanged || oldDraft.selectionUpdatedAt !== undefined || draftUpdatedAt !== oldDraft.updatedAt
+  const shouldPersistFlaggedTs =
+    flaggedChanged || oldDraft.flaggedUpdatedAt !== undefined || draftUpdatedAt !== oldDraft.updatedAt
   const nextDraft: DraftItem = {
     ...baseDraft,
     ...normalizedPatch,
+    ...(shouldPersistSelectionTs ? { selectionUpdatedAt: nextSelectionUpdatedAt } : {}),
+    ...(shouldPersistFlaggedTs ? { flaggedUpdatedAt: nextFlaggedUpdatedAt } : {}),
     ...(textAnswerTs !== undefined && (normalizedPatch.textAnswer !== undefined || oldDraft.textAnswer !== undefined)
       ? { textAnswerUpdatedAt: textAnswerTs }
       : {}),
@@ -214,7 +232,7 @@ export function applyToggleOption(
     : oldDraft.selected.includes(optionId)
       ? oldDraft.selected.filter((id) => id !== optionId)
       : normalizeOptionIds([...oldDraft.selected, optionId])
-  const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+  const updatedAt = Math.max(now, oldDraft.updatedAt + 1, (oldDraft.selectionUpdatedAt ?? 0) + 1)
   const resultingDraft = { selected: nextSelected, excluded: nextExcluded, updatedAt }
   const tap: OptionTap = {
     previousSelected: oldDraft.selected,
@@ -238,6 +256,8 @@ export function applyToggleOption(
             [questionId]: {
               ...oldDraft,
               ...resultingDraft,
+              selectionUpdatedAt: updatedAt,
+              flaggedUpdatedAt: oldDraft.flaggedUpdatedAt ?? oldDraft.updatedAt,
             },
           },
         },
@@ -273,7 +293,7 @@ export function applyToggleExclude(
   const nextSelected = (untouchedSinceTap ? tap.previousSelected : oldDraft.selected).filter(
     (id) => !nextExcluded.includes(id),
   )
-  const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+  const updatedAt = Math.max(now, oldDraft.updatedAt + 1, (oldDraft.selectionUpdatedAt ?? 0) + 1)
 
   return {
     ...prev,
@@ -290,6 +310,8 @@ export function applyToggleExclude(
             ...oldDraft,
             selected: nextSelected,
             excluded: nextExcluded,
+            selectionUpdatedAt: updatedAt,
+            flaggedUpdatedAt: oldDraft.flaggedUpdatedAt ?? oldDraft.updatedAt,
             updatedAt,
           },
         },
@@ -335,11 +357,13 @@ export function applyToggleFlag(
   const oldDraft = existingRun.drafts[questionId] ?? EMPTY_DRAFT
   const nextFlagged = !oldDraft.flagged
   const { flagged: _oldFlagged, ...restDraft } = oldDraft
-  const updatedAt = Math.max(now, oldDraft.updatedAt + 1)
+  const updatedAt = Math.max(now, oldDraft.updatedAt + 1, (oldDraft.flaggedUpdatedAt ?? 0) + 1)
   const nextDraft: DraftItem = {
     ...restDraft,
     selected: [...oldDraft.selected],
     excluded: [...oldDraft.excluded],
+    selectionUpdatedAt: oldDraft.selectionUpdatedAt ?? oldDraft.updatedAt,
+    flaggedUpdatedAt: updatedAt,
     ...(nextFlagged ? { flagged: true } : {}),
     updatedAt,
   }
@@ -446,6 +470,8 @@ export function applyChangeTextAnswer(
   if ((oldDraft.textAnswer ?? '') === clamped) return prev
   const textAnswerUpdatedAt = Math.max(now, (oldDraft.textAnswerUpdatedAt ?? oldDraft.updatedAt) + 1)
   const updatedAt = Math.max(textAnswerUpdatedAt, oldDraft.updatedAt + 1)
+  const selectionUpdatedAt = oldDraft.selectionUpdatedAt ?? oldDraft.updatedAt
+  const flaggedUpdatedAt = oldDraft.flaggedUpdatedAt ?? oldDraft.updatedAt
   const {
     rubricScores: _oldRubric,
     manualScoreOverride: _oldOverride,
@@ -468,6 +494,8 @@ export function applyChangeTextAnswer(
           ...restDraft,
           textAnswer: clamped,
           textAnswerUpdatedAt,
+          selectionUpdatedAt,
+          flaggedUpdatedAt,
           updatedAt,
         },
       },
@@ -512,6 +540,7 @@ export function applyChangeRunMode(
       ...prev.activeRuns,
       [runId]: {
         ...existingRun,
+        currentIndexUpdatedAt: existingRun.currentIndexUpdatedAt ?? existingRun.updatedAt,
         mode,
         modeChangedAt: updatedAt,
         ...(draftsChanged ? { drafts: nextDrafts } : {}),

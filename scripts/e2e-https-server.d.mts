@@ -18,4 +18,5 @@ export interface HttpsStaticServerInstance {
   close: () => Promise<void>
 }
 
+export function normalizeBasePath(basePath?: string | null): string
 export function createHttpsStaticServer(options: HttpsStaticServerOptions): Promise<HttpsStaticServerInstance>

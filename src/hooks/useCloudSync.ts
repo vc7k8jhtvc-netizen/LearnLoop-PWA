@@ -20,6 +20,7 @@ export interface UseCloudSyncOptions {
   reconcileActiveRouteAfterMerge: (mergedLatest: SyncableProgress, sourceLabel: string) => void
   onMissingCredentials?: () => void
   confirmPlaintextMigration?: (detail?: { summary?: string; sha?: string }) => boolean | Promise<boolean>
+  persistRecoveredCredentials?: (next: SyncCredentials) => Promise<boolean>
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
 }
 
@@ -43,6 +44,7 @@ export function useCloudSync({
   reconcileActiveRouteAfterMerge,
   onMissingCredentials,
   confirmPlaintextMigration,
+  persistRecoveredCredentials,
   notify,
 }: UseCloudSyncOptions) {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -65,6 +67,7 @@ export function useCloudSync({
     reconcileActiveRouteAfterMerge,
     onMissingCredentials,
     confirmPlaintextMigration,
+    persistRecoveredCredentials,
     notify,
   })
   latestCallbacksRef.current = {
@@ -73,6 +76,7 @@ export function useCloudSync({
     reconcileActiveRouteAfterMerge,
     onMissingCredentials,
     confirmPlaintextMigration,
+    persistRecoveredCredentials,
     notify,
   }
 
@@ -104,6 +108,12 @@ export function useCloudSync({
             notify: (msg, tone, durationMs) => latestCallbacksRef.current.notify(msg, tone, durationMs),
             onPendingClearChange: setHasPendingCloudClear,
             onStateChange: (next) => setSyncState(next),
+            ...(latestCallbacksRef.current.persistRecoveredCredentials
+              ? {
+                  persistRecoveredCredentialsFn: (next) =>
+                    latestCallbacksRef.current.persistRecoveredCredentials!(next),
+                }
+              : {}),
           },
         })
         runtime.start()

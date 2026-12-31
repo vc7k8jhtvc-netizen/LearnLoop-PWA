@@ -32,13 +32,22 @@ export function computeAnswerDigest(raw: string | undefined): string {
   return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
 }
 
-/** Defense-in-depth check used during backfill; legacy receipts without binding fields remain allowed. */
+/** Matches normalized blank answers so unsubmitted questions cannot be graded by digest. */
+export const EMPTY_ANSWER_DIGEST = computeAnswerDigest('')
+
+/**
+ * Strict defense-in-depth check used during parsing and backfill: receipts must
+ * carry the exact target runId and answerDigest for a non-empty current answer.
+ */
 export function matchesAiGradeBinding(
   item: { runId?: string; answerDigest?: string },
   targetRunId: string,
   currentAnswer: string | undefined,
 ): boolean {
-  if (item.runId !== undefined && item.runId !== targetRunId) return false
-  if (item.answerDigest !== undefined && item.answerDigest !== computeAnswerDigest(currentAnswer)) return false
-  return true
+  const expectedRunId = typeof targetRunId === 'string' ? targetRunId.trim() : ''
+  if (!expectedRunId) return false
+  if (typeof item.runId !== 'string' || item.runId.trim() !== expectedRunId) return false
+  if (normalizeAnswerForDigest(currentAnswer).length === 0) return false
+  if (typeof item.answerDigest !== 'string' || item.answerDigest.trim().length === 0) return false
+  return item.answerDigest.trim() === computeAnswerDigest(currentAnswer)
 }

@@ -35,6 +35,12 @@ export function normalizeThemeMode(value: unknown): ThemeMode {
   return 'system'
 }
 
+function hasStoredThemeChoice(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  const theme = (raw as Record<string, unknown>).theme
+  return theme === 'dark' || theme === 'light' || theme === 'system'
+}
+
 export function persistThemePreference(theme: ThemeMode): void {
   try {
     globalThis.localStorage?.setItem(THEME_LOCAL_KEY, theme)
@@ -299,6 +305,9 @@ export async function loadSettingsWithHandlers(handlers: {
       }
 
       const cleanIdb = sanitizeSettingsForStorage(rawObj)
+      // Legacy snapshots stored before the theme field existed must not let the sanitizer
+      // default (`system`) overwrite a theme recovered from legacy settings/localStorage.
+      if (migratedTheme && !hasStoredThemeChoice(rawObj)) cleanIdb.theme = migratedTheme
       candidates.push({
         data: cleanIdb,
         revision: unwrapped.revision,
@@ -318,6 +327,7 @@ export async function loadSettingsWithHandlers(handlers: {
   if (prefsUnwrapped) {
     const rawObj = prefsUnwrapped.data
     const cleanLocal = sanitizeSettingsForStorage(rawObj)
+    if (migratedTheme && !hasStoredThemeChoice(rawObj)) cleanLocal.theme = migratedTheme
     if (rawObj && typeof rawObj === 'object' && ('githubToken' in rawObj || 'syncPassphrase' in rawObj)) {
       localNeedsScrub = true
     }

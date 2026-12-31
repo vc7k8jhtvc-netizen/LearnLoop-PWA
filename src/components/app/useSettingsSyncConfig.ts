@@ -10,7 +10,7 @@ import {
   loadSettings,
   loadSyncCredentials,
 } from '../../lib/storage'
-import { normalizeSyncPassphrase } from '../../lib/syncCredentials'
+import { normalizeSyncPassphrase, validateSyncPassphrase } from '../../lib/syncCredentials'
 import { subscribeStorageUpdates } from '../../lib/storageBroadcast'
 import {
   AI_CONFIG_KEY,
@@ -168,6 +168,13 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
         }
         const previousPassphrase = normalizeSyncPassphrase(prevCreds.syncPassphrase)
         const nextPassphrase = normalizeSyncPassphrase(cleanCreds.syncPassphrase)
+        if (nextPassphrase.length > 0 && nextPassphrase !== previousPassphrase) {
+          const validation = validateSyncPassphrase(nextPassphrase)
+          if (!validation.ok) {
+            notify(validation.issue.message, 'error')
+            return false
+          }
+        }
         const canVerifyTarget = cleanCreds.githubToken.length > 0 && Boolean(buildSyncTargetBinding(cleanSettings))
         if (
           canVerifyTarget &&
@@ -212,6 +219,15 @@ export function useSettingsSyncConfig({ hydratedRef, onSyncConfigChangedRef, not
         const clean: SyncCredentials = {
           githubToken: next.githubToken.trim(),
           syncPassphrase: next.syncPassphrase,
+        }
+        const prevPassphrase = normalizeSyncPassphrase(prev.syncPassphrase)
+        const nextPassphrase = normalizeSyncPassphrase(clean.syncPassphrase)
+        if (nextPassphrase.length > 0 && nextPassphrase !== prevPassphrase) {
+          const validation = validateSyncPassphrase(nextPassphrase)
+          if (!validation.ok) {
+            notify(validation.issue.message, 'error')
+            return false
+          }
         }
         adoptSyncCreds(clean)
         try {

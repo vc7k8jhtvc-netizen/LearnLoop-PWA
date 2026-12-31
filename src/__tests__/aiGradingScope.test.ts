@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { selectPracticeAiGradingQuestions } from '../components/practice/practiceAiScope'
 import { buildPracticeSubjectiveGradingPrompt } from '../components/practice/practicePromptBuilders'
+import { computeAnswerDigest } from '../lib/aiGradeBinding'
 import type { KnowledgePoint, Question, SettledItem, SettledRun, SubjectPack } from '../types'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
@@ -307,6 +308,67 @@ describe('AI grading target scope', () => {
     expect(builtFromCurrentDraft.expectedQuestionIds).toEqual([3])
     expect(builtFromCurrentDraft.prompt).toContain('当前题实时回退作答')
     expect(builtFromCurrentDraft.prompt).not.toContain('2025年·第5题')
+  })
+
+  it('uses live active drafts and mistake annotations in in-progress grading prompts with matching digests', () => {
+    const { pack, questions } = makeMixedFixture()
+    const { qById, kpById } = makePromptContext(pack, questions)
+    const staleDraft = {
+      selected: [],
+      excluded: [],
+      note: '旧笔记',
+      updatedAt: 1,
+      textAnswer: '旧作答内容',
+      mistakeAnnotation: { reasons: ['concept_unclear' as const], note: '旧错因', updatedAt: 1 },
+    }
+    const liveDraft = {
+      ...staleDraft,
+      note: '实时笔记',
+      updatedAt: 2,
+      textAnswer: '实时草稿作答',
+      mistakeAnnotation: { reasons: ['concept_confused' as const], note: '实时错因标注', updatedAt: 2 },
+    }
+    const secondDraft = {
+      selected: [],
+      excluded: [],
+      note: '',
+      updatedAt: 1,
+      textAnswer: '第二题作答',
+      mistakeAnnotation: { reasons: ['memory_error' as const], note: '记忆错因', updatedAt: 1 },
+    }
+    const built = buildPracticeSubjectiveGradingPrompt({
+      subjectName: pack.subject.name,
+      runTitle: '进行中轮次',
+      kpById,
+      caseMaterials: pack.caseMaterials,
+      runId: 'run-active-live',
+      review: {
+        currentQuestion: questions[0],
+        currentIndex: 0,
+        isSettled: false,
+        currentDraft: liveDraft,
+        activeDrafts: { [questions[0].id]: staleDraft, [questions[1].id]: secondDraft },
+        questions,
+        shuffleOptions: false,
+        displayedOptions: [],
+        currentSelected: [],
+        currentScore: null,
+        currentFlagged: false,
+        noteDraft: '实时笔记',
+        stats: new Map(),
+        qById,
+      },
+    })
+    expect(built.expectedQuestionIds).toEqual([3, 5])
+    expect(built.prompt).toContain('实时草稿作答')
+    expect(built.prompt).toContain('实时错因标注')
+    expect(built.prompt).toContain('实时笔记')
+    expect(built.prompt).not.toContain('旧作答内容')
+    expect(built.prompt).not.toContain('旧错因')
+    expect(built.prompt).toContain('第二题作答')
+    expect(built.prompt).toContain('记忆错因')
+    expect(built.prompt).toContain(`answerDigest：\`${computeAnswerDigest('实时草稿作答')}\``)
+    expect(built.prompt).toContain(`answerDigest：\`${computeAnswerDigest('第二题作答')}\``)
   })
 
   it('keeps settled grading prompts free of unanswered pending questions', () => {

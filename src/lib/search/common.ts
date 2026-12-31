@@ -15,18 +15,58 @@ export function tokenizeSearchQuery(query: string): string[] {
   return tokens
 }
 
+interface FoldedSearchText {
+  folded: string
+  /** UTF-16 index in the original text for each folded code unit's start. */
+  starts: number[]
+  /** UTF-16 index (exclusive) in the original text for each folded code unit. */
+  ends: number[]
+}
+
+/**
+ * Lowercases per code point while recording a folded→original index map.
+ * Rare Unicode case mappings (e.g. `İ` → `i\u0307`) can change string length;
+ * this keeps snippet windows and highlight spans aligned with the original text.
+ */
+function foldSearchText(text: string): FoldedSearchText {
+  let folded = ''
+  const starts: number[] = []
+  const ends: number[] = []
+  for (let i = 0; i < text.length;) {
+    const codePoint = text.codePointAt(i)!
+    const char = String.fromCodePoint(codePoint)
+    const width = char.length
+    const lowered = char.toLowerCase()
+    for (let k = 0; k < lowered.length; k += 1) {
+      folded += lowered[k]
+      starts.push(i)
+      ends.push(i + width)
+    }
+    i += width
+  }
+  return { folded, starts, ends }
+}
+
+function foldToken(token: string): string {
+  return foldSearchText(token).folded
+}
+
 export function buildSnippetAround(text: string, tokens: readonly string[], maxLen = 96): string {
   const clean = text.replace(/\s+/g, ' ').trim()
   if (!clean) return ''
-  const lower = clean.toLowerCase()
+  if (clean.length <= maxLen) return clean
+  const folded = foldSearchText(clean)
   let firstIdx = -1
-  for (const tok of tokens) {
-    const idx = lower.indexOf(tok)
-    if (idx !== -1 && (firstIdx === -1 || idx < firstIdx)) {
+  for (const rawToken of tokens) {
+    const token = foldToken(rawToken)
+    if (!token) continue
+    const foldedIdx = folded.folded.indexOf(token)
+    if (foldedIdx === -1) continue
+    const idx = folded.starts[foldedIdx]
+    if (firstIdx === -1 || idx < firstIdx) {
       firstIdx = idx
     }
   }
-  if (clean.length <= maxLen) return clean
   if (firstIdx === -1) return `${clean.slice(0, maxLen)}…`
   const lead = Math.floor(maxLen * 0.35)
   const start = Math.max(0, firstIdx - lead)
@@ -43,15 +83,16 @@ const MAX_HIGHLIGHT_TOKENS = 16
  */
 export function splitHighlightSegments(text: string, tokens: readonly string[]): HighlightSegment[] {
   if (!text) return []
-  const ordered = Array.from(new Set(tokens.map((t) => t.trim().toLowerCase()).filter(Boolean)))
+  const ordered = Array.from(new Set(tokens.map((t) => foldToken(t.trim())).filter(Boolean)))
     .sort((a, b) => b.length - a.length)
     .slice(0, MAX_HIGHLIGHT_TOKENS)
 
   if (ordered.length === 0) return [{ text, hit: false }]
 
-  const lower = text.toLowerCase()
+  const folded = foldSearchText(text)
+  const lower = folded.folded
   const nextPos = ordered.map((tok) => lower.indexOf(tok, 0))
-  const spans: Array<{ start: number; end: number }> = []
+  const foldedSpans: Array<{ start: number; end: number }> = []
 
   let pos = 0
   while (pos < lower.length) {
@@ -72,19 +113,23 @@ export function splitHighlightSegments(text: string, tokens: readonly string[]):
       }
     }
     if (bestStart === -1) break
-    spans.push({ start: bestStart, end: bestEnd })
+    const start = folded.starts[bestStart]
+    const end = folded.ends[bestEnd - 1]
+    if (end > start) foldedSpans.push({ start, end })
     pos = bestEnd
   }
 
-  if (spans.length === 0) return [{ text, hit: false }]
+  if (foldedSpans.length === 0) return [{ text, hit: false }]
 
   const segments: HighlightSegment[] = []
   let cursor = 0
-  for (const span of spans) {
-    if (span.start > cursor) {
-      segments.push({ text: text.slice(cursor, span.start), hit: false })
+  for (const span of foldedSpans) {
+    const start = Math.max(span.start, cursor)
+    if (start >= span.end) continue
+    if (start > cursor) {
+      segments.push({ text: text.slice(cursor, start), hit: false })
     }
-    segments.push({ text: text.slice(span.start, span.end), hit: true })
+    segments.push({ text: text.slice(start, span.end), hit: true })
     cursor = span.end
   }
   if (cursor < text.length) {

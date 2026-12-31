@@ -123,6 +123,7 @@ function createMockSwHarness(
   }
 
   const listeners = new Map<string, (event: unknown) => void>()
+  let skipWaitingCalls = 0
   const selfMock = {
     location: { origin, href: `${baseHref}sw.js` },
     navigator: opts?.navigator ?? {
@@ -132,7 +133,9 @@ function createMockSwHarness(
     addEventListener: (type: string, fn: (event: unknown) => void) => {
       listeners.set(type, fn)
     },
-    skipWaiting: async () => {},
+    skipWaiting: async () => {
+      skipWaitingCalls += 1
+    },
     clients: { claim: async () => {} },
     registration: opts?.registration,
   }
@@ -226,10 +229,23 @@ function createMockSwHarness(
       handler({ waitUntil: (p: Promise<unknown>) => waits.push(p) })
       await Promise.all(waits)
     },
-    async dispatchMessage(data: unknown, port?: { postMessage: (value: unknown) => void }) {
+    get skipWaitingCalls() {
+      return skipWaitingCalls
+    },
+    async dispatchMessage(
+      data: unknown,
+      port?: { postMessage: (value: unknown) => void },
+      eventInit?: { origin?: string; source?: { url?: string } | null },
+    ) {
       const waits: Promise<unknown>[] = []
       const handler = listeners.get('message')!
-      handler({ data, ports: port ? [port] : [], waitUntil: (p: Promise<unknown>) => waits.push(p) })
+      handler({
+        data,
+        ports: port ? [port] : [],
+        origin: eventInit && 'origin' in eventInit ? eventInit.origin : origin,
+        source: eventInit && 'source' in eventInit ? eventInit.source : { url: baseHref },
+        waitUntil: (p: Promise<unknown>) => waits.push(p),
+      })
       await Promise.all(waits)
     },
     async dispatchFetch(request: {
@@ -1881,5 +1897,146 @@ describe('service worker and CSP security configuration', () => {
     expect(swSource).toContain('self.registration.installing')
     expect(swSource).toContain("worker.postMessage({ type: 'SKIP_WAITING' })")
     expect(swSource).toContain('offlineResponse(true, true)')
+  })
+  it('rejects SW messages from untrusted sources or origins outside the service worker scope', async () => {
+    let fetchCount = 0
+    const harness = createMockSwHarness(
+      async () => {
+        fetchCount += 1
+        return new Response('{}', { status: 200 })
+      },
+      {
+        navigator: {
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
+          connection: { type: 'cellular', effectiveType: '4g', saveData: true },
+        },
+      },
+    )
+    let replies = 0
+    const port = {
+      postMessage: () => {
+        replies += 1
+      },
+    }
+    await harness.dispatchMessage({ type: 'PREPARE_OFFLINE' }, port, { source: null })
+    await harness.dispatchMessage({ type: 'PREPARE_OFFLINE' }, port, {
+      source: { url: 'https://example.github.io/Other-App/' },
+    })
+    await harness.dispatchMessage({ type: 'PREPARE_OFFLINE' }, port, {
+      source: { url: 'https://evil.example/LearnLoop-PWA/' },
+    })
+    await harness.dispatchMessage({ type: 'PREPARE_OFFLINE' }, port, { origin: 'https://evil.example' })
+    await harness.dispatchMessage({ type: 'SKIP_WAITING' }, undefined, {
+      source: { url: 'https://example.github.io/Other-App/' },
+    })
+    expect(fetchCount).toBe(0)
+    expect(replies).toBe(0)
+    expect(harness.skipWaitingCalls).toBe(0)
+
+    await harness.dispatchMessage({ type: 'SKIP_WAITING' })
+    expect(harness.skipWaitingCalls).toBe(1)
+  })
+
+  it('skips hidden subject data packs in PREPARE_OFFLINE and leaves default precache unchanged', async () => {
+    const dataAssets = [
+      './data/other_safety.json',
+      './data/other_safety_lectures.json',
+      './data/fire_technical.json',
+      './data/fire_technical_lectures.json',
+    ]
+    const fetched: string[] = []
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        fetched.push(pathname)
+        if (pathname.endsWith('.json')) {
+          return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        visibleSubjectCodes: ['other_safety', 'fire_technical'],
+        dataAssets,
+        navigator: {
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
+          connection: { type: 'cellular', effectiveType: '4g', saveData: true },
+        },
+      },
+    )
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+    expect(fetched.filter((pathname) => pathname.endsWith('.json'))).toEqual(['/LearnLoop-PWA/data/manifest.json'])
+
+    const replies: unknown[] = []
+    await harness.dispatchMessage(
+      { type: 'PREPARE_OFFLINE', hiddenSubjectCodes: ['fire_technical', 'fire_technical'] },
+      { postMessage: (value: unknown) => replies.push(value) },
+    )
+    expect(replies).toEqual([{ ready: true }])
+    expect(fetched.some((pathname) => pathname.endsWith('/data/other_safety.json'))).toBe(true)
+    expect(fetched.some((pathname) => pathname.endsWith('/data/other_safety_lectures.json'))).toBe(true)
+    expect(fetched.some((pathname) => pathname.includes('/fire_technical'))).toBe(false)
+
+    // Omitting hiddenSubjectCodes preserves the original full-visible precache behavior.
+    await harness.dispatchMessage({ type: 'PREPARE_OFFLINE' }, { postMessage: (value: unknown) => replies.push(value) })
+    expect(replies).toEqual([{ ready: true }, { ready: true }])
+    expect(fetched.some((pathname) => pathname.endsWith('/data/fire_technical.json'))).toBe(true)
+    expect(fetched.some((pathname) => pathname.endsWith('/data/fire_technical_lectures.json'))).toBe(true)
+  })
+
+  it('skips hidden subject media during AUTO_PRECACHE_MEDIA, PRECACHE_MEDIA, and status queries', async () => {
+    const mediaAssets = ['./data/images/other_safety/q1.webp', './data/images/fire_technical/q2.webp']
+    const mediaHashes = {
+      [mediaAssets[0]]: fullSha256('image-1'),
+      [mediaAssets[1]]: fullSha256('image-2'),
+    }
+    const fetchedMedia: string[] = []
+    const harness = createMockSwHarness(
+      async (req) => {
+        if (req.url.includes('/data/images/')) {
+          fetchedMedia.push(new URL(req.url).pathname)
+          const body = req.url.endsWith('q1.webp') ? 'image-1' : 'image-2'
+          return new Response(body, { status: 200, headers: { 'Content-Type': 'image/webp' } })
+        }
+        if (req.url.endsWith('.json')) {
+          return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        visibleSubjectCodes: ['other_safety', 'fire_technical'],
+        mediaAssets,
+        mediaHashes,
+      },
+    )
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    await harness.dispatchMessage({ type: 'AUTO_PRECACHE_MEDIA', hiddenSubjectCodes: ['fire_technical'] })
+    expect(fetchedMedia).toEqual(['/LearnLoop-PWA/data/images/other_safety/q1.webp'])
+
+    const statuses: unknown[] = []
+    await harness.dispatchMessage(
+      { type: 'GET_MEDIA_CACHE_STATUS', hiddenSubjectCodes: ['fire_technical'] },
+      { postMessage: (value: unknown) => statuses.push(value) },
+    )
+    expect(statuses).toEqual([{ cached: 1, total: 1, caching: false }])
+
+    await harness.dispatchMessage(
+      { type: 'PRECACHE_MEDIA', hiddenSubjectCodes: ['other_safety'] },
+      { postMessage: (value: unknown) => statuses.push(value) },
+    )
+    expect(statuses[1]).toEqual({ cached: 1, total: 1, caching: false })
+    expect(fetchedMedia).toEqual([
+      '/LearnLoop-PWA/data/images/other_safety/q1.webp',
+      '/LearnLoop-PWA/data/images/fire_technical/q2.webp',
+    ])
+
+    // No hiddenSubjectCodes field keeps the original full media status.
+    await harness.dispatchMessage(
+      { type: 'GET_MEDIA_CACHE_STATUS' },
+      { postMessage: (value: unknown) => statuses.push(value) },
+    )
+    expect(statuses[2]).toEqual({ cached: 2, total: 2, caching: false })
   })
 })

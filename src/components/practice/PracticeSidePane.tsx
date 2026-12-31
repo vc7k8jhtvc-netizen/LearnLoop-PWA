@@ -39,6 +39,7 @@ export function PracticeSidePane() {
     active: isSidePaneOverlay,
     containerRef: paneRef,
     initialFocusRef: closeOverlayBtnRef,
+    fallbackRestoreSelector: '#practice-side-pane-toggle',
     onEscape: onCloseSidePane,
   })
 

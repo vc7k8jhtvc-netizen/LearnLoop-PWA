@@ -6,8 +6,8 @@ import {
   clearAiConfig,
   createEmptyAiConfig,
   isAiConfigReady,
-  loadAiConfig,
-  saveAiConfig,
+  loadAiConfigSnapshot,
+  saveAiConfigGuarded,
   updateAiShowCitationsPreference,
   validateAiConfig,
   type AiConfig,
@@ -132,21 +132,25 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   const [testing, setTesting] = useState(false)
   const [clearing, setClearing] = useState(false)
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
+  const [externalKeyNotice, setExternalKeyNotice] = useState<string | null>(null)
   const mountedRef = useRef(true)
   const testAbortRef = useRef<AbortController | null>(null)
   const sectionRef = useRef<HTMLElement | null>(null)
+  const saveButtonRef = useRef<HTMLButtonElement | null>(null)
   const formRef = useRef(form)
   formRef.current = form
   const savedConfigRef = useRef(savedConfig)
   savedConfigRef.current = savedConfig
+  const savedRevisionRef = useRef(0)
 
   useEffect(() => {
     mountedRef.current = true
     let cancelled = false
-    void loadAiConfig().then((cfg) => {
+    void loadAiConfigSnapshot().then((snapshot) => {
       if (cancelled || !mountedRef.current) return
-      setForm(applyAiConfigDraft(cfg, readAiConfigDraft()))
-      setSavedConfig(cfg)
+      savedRevisionRef.current = snapshot.revision
+      setForm(applyAiConfigDraft(snapshot.config, readAiConfigDraft()))
+      setSavedConfig(snapshot.config)
       setLoaded(true)
     })
     return () => {
@@ -158,18 +162,35 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   }, [])
 
   // Refresh from storage when another tab saves or clears the AI config so a
-  // stale form never writes back a removed key.
+  // stale form never writes back a removed or rotated key.
   useEffect(() => {
     if (!loaded) return
     let cancelled = false
     const unsubscribe = subscribeStorageUpdates([AI_CONFIG_KEY], () => {
-      void loadAiConfig().then((cfg) => {
+      void loadAiConfigSnapshot().then((snapshot) => {
         if (cancelled || !mountedRef.current) return
         const previousSaved = savedConfigRef.current
-        setSavedConfig(cfg)
-        if (!isAiFormDirty(formRef.current, previousSaved)) {
-          setForm(cfg)
+        const latest = snapshot.config
+        const keyChanged = latest.apiKey !== previousSaved.apiKey
+        const dirty = isAiFormDirty(formRef.current, previousSaved)
+        savedConfigRef.current = latest
+        savedRevisionRef.current = snapshot.revision
+        setSavedConfig(latest)
+        if (!dirty) {
+          setForm(latest)
+          setExternalKeyNotice(null)
           clearAiConfigDraft()
+          return
+        }
+        if (keyChanged) {
+          // Another tab cleared or rotated the key: drop the stale local key and require reconfirmation.
+          setForm((prev) => ({ ...prev, apiKey: '' }))
+          setExternalKeyNotice(
+            latest.apiKey
+              ? '其他标签页已更换 API Key，已清空本页旧输入；请重新确认 API Key 后再保存。'
+              : '其他标签页已清除 AI 配置，已清空本页旧 API Key；请重新确认后再保存。',
+          )
+          onNotify('其他标签页的 AI 配置已变更，本页旧 API Key 已清空，请重新确认后保存。', 'error')
         }
       })
     })
@@ -177,7 +198,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       cancelled = true
       unsubscribe()
     }
-  }, [loaded])
+  }, [loaded, onNotify])
 
   const reasoningEffortHint =
     AI_REASONING_EFFORT_OPTIONS.find((option) => option.id === form.reasoningEffort)?.hint ?? ''
@@ -228,23 +249,38 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
   async function handleToggleShowCitations(checked: boolean) {
     updateForm({ showCitations: checked })
     if (otherFieldsDirty) return
-    let latest: AiConfig
+    let snapshot
     try {
-      latest = await loadAiConfig()
+      snapshot = await loadAiConfigSnapshot()
     } catch {
       return
     }
     if (!mountedRef.current) return
+    const latest = snapshot.config
+    const previousSaved = savedConfigRef.current
+    const externalKeyChanged = latest.apiKey !== previousSaved.apiKey
     const currentForm = formRef.current
-    const otherFieldsMatchLatest =
+    const formMatchesLatestNonSensitive =
       currentForm.model.trim() === latest.model.trim() &&
-      currentForm.apiKey === latest.apiKey &&
       currentForm.reasoningEffort === latest.reasoningEffort &&
       currentForm.temperature === latest.temperature
+    savedConfigRef.current = latest
+    savedRevisionRef.current = snapshot.revision
     setSavedConfig(latest)
-    if (!isAiConfigReady(latest) || !otherFieldsMatchLatest) {
-      // Another tab cleared or changed the config; keep the toggle local instead of writing back.
-      if (!isAiConfigReady(latest)) setForm({ ...latest, showCitations: checked })
+    if (externalKeyChanged) {
+      // Sync the latest non-sensitive fields and key instead of leaving the stale key behind.
+      setForm({ ...latest, showCitations: checked })
+      setExternalKeyNotice(
+        latest.apiKey
+          ? '其他标签页已更换 API Key，已同步最新配置；请重新确认后再保存其他更改。'
+          : '其他标签页已清除 AI 配置，仅保留本页参考来源偏好。',
+      )
+    } else if (!formMatchesLatestNonSensitive) {
+      setForm({ ...latest, showCitations: checked })
+      setExternalKeyNotice('其他标签页已更新 AI 配置，已同步最新非敏感设置。')
+    }
+    if (!isAiConfigReady(latest)) {
+      if (!externalKeyChanged) setForm({ ...latest, showCitations: checked })
       return
     }
     try {
@@ -252,21 +288,33 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       if (!mountedRef.current) return
       if (!saved) {
         // Config was cleared between the read and the atomic write.
-        const refreshed = await loadAiConfig()
+        const refreshedSnapshot = await loadAiConfigSnapshot()
         if (!mountedRef.current) return
-        setSavedConfig(refreshed)
-        setForm({ ...refreshed, showCitations: checked })
+        savedConfigRef.current = refreshedSnapshot.config
+        savedRevisionRef.current = refreshedSnapshot.revision
+        setSavedConfig(refreshedSnapshot.config)
+        setForm({ ...refreshedSnapshot.config, showCitations: checked })
+        if (!isAiConfigReady(refreshedSnapshot.config)) {
+          setExternalKeyNotice('其他标签页已清除 AI 配置，仅保留本页参考来源偏好。')
+        }
         return
       }
-      setForm(saved)
+      const afterSnapshot = await loadAiConfigSnapshot()
+      if (!mountedRef.current) return
+      savedConfigRef.current = saved
+      savedRevisionRef.current = afterSnapshot.revision
       setSavedConfig(saved)
+      setForm(saved)
+      setExternalKeyNotice(null)
       onNotify('已更新参考来源展示偏好', 'info')
     } catch (err) {
       if (!mountedRef.current) return
-      const refreshed = await loadAiConfig()
+      const refreshedSnapshot = await loadAiConfigSnapshot()
       if (!mountedRef.current) return
-      setSavedConfig(refreshed)
-      setForm((prev) => ({ ...prev, showCitations: refreshed.showCitations }))
+      savedConfigRef.current = refreshedSnapshot.config
+      savedRevisionRef.current = refreshedSnapshot.revision
+      setSavedConfig(refreshedSnapshot.config)
+      setForm((prev) => ({ ...prev, showCitations: refreshedSnapshot.config.showCitations }))
       onNotify(err instanceof Error ? err.message : '保存参考来源偏好失败', 'error')
     }
   }
@@ -280,12 +328,51 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
     }
     setSaving(true)
     try {
-      const saved = await saveAiConfig(validation.config)
-      if (!mountedRef.current) return
-      clearAiConfigDraft()
-      setForm(saved)
-      setSavedConfig(saved)
-      onNotify('AI 助手配置已保存到本机 IndexedDB（API Key 不会进入备份或云同步）', 'success')
+      let lastConflict = false
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const result = await saveAiConfigGuarded(validation.config, {
+          revision: savedRevisionRef.current,
+          apiKey: savedConfigRef.current.apiKey,
+        })
+        if (!mountedRef.current) return
+        if (result.ok) {
+          savedConfigRef.current = result.config
+          savedRevisionRef.current = result.revision
+          clearAiConfigDraft()
+          setExternalKeyNotice(null)
+          setForm(result.config)
+          setSavedConfig(result.config)
+          onNotify('AI 助手配置已保存到本机 IndexedDB（API Key 不会进入备份或云同步）', 'success')
+          return
+        }
+        const previousSaved = savedConfigRef.current
+        const latest = result.snapshot.config
+        const keyChanged = latest.apiKey !== previousSaved.apiKey
+        savedConfigRef.current = latest
+        savedRevisionRef.current = result.snapshot.revision
+        setSavedConfig(latest)
+        lastConflict = true
+        if (keyChanged) {
+          // Another tab cleared or rotated the key while this form was dirty: never resurrect it.
+          setForm((prev) => ({ ...prev, apiKey: '' }))
+          setExternalKeyNotice(
+            latest.apiKey
+              ? '其他标签页已更换 API Key，已阻止保存旧 Key；请重新确认 API Key 后再保存。'
+              : '其他标签页已清除 AI 配置，已阻止恢复旧 Key；请重新确认后再保存。',
+          )
+          onNotify(
+            latest.apiKey
+              ? '检测到其他标签页已更换 API Key，已阻止保存旧 Key；请重新输入并确认后再保存。'
+              : '检测到其他标签页已清除 AI 配置，已阻止恢复旧 Key；请重新确认后再保存。',
+            'error',
+          )
+          return
+        }
+        // Only non-sensitive fields changed elsewhere; retry against the refreshed baseline.
+      }
+      if (lastConflict) {
+        onNotify('AI 配置在保存过程中被其他标签页更新，请重新确认后再保存。', 'error')
+      }
     } catch (err) {
       if (!mountedRef.current) return
       onNotify(err instanceof Error ? err.message : 'AI 助手配置保存失败', 'error')
@@ -329,6 +416,8 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
       await clearAiConfig()
       if (!mountedRef.current) return
       clearAiConfigDraft()
+      savedRevisionRef.current = 0
+      setExternalKeyNotice(null)
       const empty = createEmptyAiConfig()
       setForm(empty)
       setSavedConfig(empty)
@@ -478,8 +567,15 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
         </label>
       </div>
 
+      {externalKeyNotice && (
+        <p className="settingsHint" role="alert">
+          {externalKeyNotice}
+        </p>
+      )}
+
       <div className="settingsActions">
         <button
+          ref={saveButtonRef}
           type="button"
           className="btn primary"
           disabled={!loaded || saving || testing}
@@ -541,6 +637,7 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
           title="清除本机 AI 助手配置"
           description="确认从本机清除已保存的 DeepSeek 模型与 API Key 吗？清除后直连讲解、错因归纳与自动批改将不可用，需重新填写。"
           triggerEl={clearTrigger}
+          fallbackRestoreRef={saveButtonRef}
           onClose={() => setClearTrigger(null)}
         >
           <div className="actionDialogActions">

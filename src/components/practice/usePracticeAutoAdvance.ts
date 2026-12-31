@@ -6,6 +6,8 @@ interface UsePracticeAutoAdvanceParams {
   autoAdvanceOnCorrect: boolean
   navigationContextRef: { current: string }
   goToIndexRef: { current: (index: number) => void }
+  /** Extra guard (e.g. open case drawer/lightbox/expanded background) that must prevent auto-advance. */
+  isBlockedRef?: { current: boolean }
 }
 
 /**
@@ -16,6 +18,7 @@ export function usePracticeAutoAdvance({
   autoAdvanceOnCorrect,
   navigationContextRef,
   goToIndexRef,
+  isBlockedRef,
 }: UsePracticeAutoAdvanceParams) {
   const [autoAdvancePending, setAutoAdvancePending] = useState(false)
   const timerRef = useRef<number | null>(null)
@@ -35,12 +38,16 @@ export function usePracticeAutoAdvance({
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null
         setAutoAdvancePending(false)
-        if (navigationContextRef.current === expectedContext && document.visibilityState !== 'hidden') {
+        if (
+          navigationContextRef.current === expectedContext &&
+          document.visibilityState !== 'hidden' &&
+          !isBlockedRef?.current
+        ) {
           goToIndexRef.current(targetIdx)
         }
       }, AUTO_ADVANCE_DELAY_MS)
     },
-    [cancelAutoAdvance, goToIndexRef, navigationContextRef],
+    [cancelAutoAdvance, goToIndexRef, isBlockedRef, navigationContextRef],
   )
 
   useEffect(() => {

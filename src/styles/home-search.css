@@ -146,3 +146,19 @@
     margin-top: 10px;
   }
 }
+
+.searchCrossLoadNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--omission-border);
+  border-radius: var(--radius-sm);
+  background: var(--omission-bg);
+  color: var(--omission);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}

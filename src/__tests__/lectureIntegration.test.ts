@@ -350,7 +350,7 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
   it('refreshes stale legal, standard and agency references in other safety lectures', () => {
     expect(otherBlock(2002, '根据《生产安全事故分类与编码》').text).toContain('GB 6441-2025')
     expect(otherBlock(2002, '根据《生产安全事故分类与编码》').text).toContain('GB/T 6441-1986')
-    expect(otherBlock(2003, '根据《生产安全事故分类与编码》').text).toContain('原《企业职工伤亡事故分类》已废止')
+    expect(otherBlock(2001, '根据《生产安全事故分类与编码》').text).toContain('原《企业职工伤亡事故分类》已废止')
     expect(otherBlock(2002, '《安全评价通则》').text).toContain('AQ/T 8001-2007')
     expect(otherBlock(2002, '《安全评价通则》').text).toContain('AQ/T 8003-2007')
     expect(allOtherBlocks.filter((block) => block.text.includes('AQ/T 8002-2007'))).toHaveLength(2)

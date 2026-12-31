@@ -76,13 +76,52 @@ export function parseLinkAt(
   }
 }
 
-export function findUnescaped(input: string, start: number, delimiter: string): number {
-  let index = input.indexOf(delimiter, start)
-  while (index !== -1) {
-    let backslashes = 0
-    for (let k = index - 1; k >= start && input[k] === '\\'; k -= 1) backslashes += 1
-    if (backslashes % 2 === 0) return index
-    index = input.indexOf(delimiter, index + 1)
+export interface FindUnescapedCache {
+  /** For each delimiter variant, positions at or after which no closing delimiter exists. */
+  noMatchFrom: Map<string, number>
+}
+
+export function createFindUnescapedCache(): FindUnescapedCache {
+  return { noMatchFrom: new Map() }
+}
+
+export interface FindUnescapedOptions {
+  /** Skip backtick inline code spans while searching. */
+  skipCodeSpans?: boolean
+  /** Shared per-input cache so repeated failed scans stay linear instead of O(n²). */
+  cache?: FindUnescapedCache
+}
+
+/**
+ * Finds the next unescaped occurrence of `delimiter` at or after `start`.
+ * Optional code-span skipping and a failure cache keep unmatched patterns linear.
+ */
+export function findUnescaped(input: string, start: number, delimiter: string, options?: FindUnescapedOptions): number {
+  const cache = options?.cache
+  const cacheKey = `${options?.skipCodeSpans ? 'code' : 'raw'}:${delimiter}`
+  if (cache) {
+    const noMatchFrom = cache.noMatchFrom.get(cacheKey)
+    if (noMatchFrom !== undefined && start >= noMatchFrom) return -1
+  }
+  let i = start
+  while (i < input.length) {
+    if (options?.skipCodeSpans && input[i] === '`') {
+      let run = 1
+      while (input[i + run] === '`') run += 1
+      const close = input.indexOf('`'.repeat(run), i + run)
+      i = close === -1 ? i + run : close + run
+      continue
+    }
+    if (input.startsWith(delimiter, i)) {
+      let backslashes = 0
+      for (let k = i - 1; k >= start && input[k] === '\\'; k -= 1) backslashes += 1
+      if (backslashes % 2 === 0) return i
+    }
+    i += 1
+  }
+  if (cache) {
+    const previous = cache.noMatchFrom.get(cacheKey)
+    cache.noMatchFrom.set(cacheKey, previous === undefined ? start : Math.min(previous, start))
   }
   return -1
 }

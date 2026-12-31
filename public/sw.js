@@ -42,6 +42,51 @@ function isVisibleMediaAsset(asset) {
 }
 const VISIBLE_DATA_ASSETS = DATA_ASSETS.filter(isVisibleDataAsset)
 const VISIBLE_MEDIA_ASSETS = MEDIA_ASSETS.filter(isVisibleMediaAsset)
+const MAX_HIDDEN_SUBJECT_CODES = 64
+const SUBJECT_CODE_RE = /^[a-z0-9_]+$/
+const DATA_ASSET_SUBJECT_RE = /^\.\/data\/([a-z0-9_]+?)(?:_lectures)?\.json$/i
+const MEDIA_ASSET_SUBJECT_RE = /^\.\/data\/images\/([a-z0-9_]+)\//i
+
+function normalizeHiddenSubjectCodes(raw) {
+  const hidden = new Set()
+  if (!Array.isArray(raw)) return hidden
+  for (const value of raw) {
+    if (typeof value !== 'string') continue
+    const code = value.trim().toLowerCase()
+    if (!code || code.length > 64 || !SUBJECT_CODE_RE.test(code)) continue
+    hidden.add(code)
+    if (hidden.size >= MAX_HIDDEN_SUBJECT_CODES) break
+  }
+  return hidden
+}
+
+function dataAssetSubjectCode(asset) {
+  if (typeof asset !== 'string') return null
+  const match = DATA_ASSET_SUBJECT_RE.exec(asset)
+  return match ? match[1].toLowerCase() : null
+}
+
+function mediaAssetSubjectCode(asset) {
+  if (typeof asset !== 'string') return null
+  const match = MEDIA_ASSET_SUBJECT_RE.exec(asset)
+  return match ? match[1].toLowerCase() : null
+}
+
+function filterDataAssetsByHidden(assets, hidden) {
+  if (!hidden || hidden.size === 0) return assets
+  return assets.filter((asset) => {
+    const code = dataAssetSubjectCode(asset)
+    return !code || !hidden.has(code)
+  })
+}
+
+function filterMediaAssetsByHidden(assets, hidden) {
+  if (!hidden || hidden.size === 0) return assets
+  return assets.filter((asset) => {
+    const code = mediaAssetSubjectCode(asset)
+    return !code || !hidden.has(code)
+  })
+}
 
 let trimMediaCacheInFlight = null
 let pendingMediaTrimReserve = 0
@@ -49,6 +94,7 @@ let pendingMediaTrimRepair = false
 const downloadedBuffers = new WeakMap()
 let dataPrecacheInFlight = null
 let mediaPrecacheInFlight = null
+const hiddenMediaPrecacheInFlight = new Map()
 const MAX_PREVIOUS_DATA_CLIENTS = 64
 const dataDownloads = new Map()
 const previousDataByClient = new Map()
@@ -59,30 +105,129 @@ const shouldAutoPrecacheBulkAssets = /*__NETWORK_POLICY_FN__*/ () => true
 // Cache/precache helpers live in a sibling classic script sharing this global scope.
 importScripts('./sw-cache.js')
 
+function isTrustedMessageEvent(event) {
+  try {
+    const baseUrl = new URL('./', self.location.href)
+    const selfOrigin = self.location.origin || baseUrl.origin
+    if (!event) return false
+    // Legacy test harnesses and pre-standard embeddings may omit both Web fields;
+    // real browser message events always populate origin (and normally source).
+    if (event.source === undefined && event.origin === undefined) return true
+    if (event.origin !== undefined && event.origin !== selfOrigin) return false
+    const source = event.source
+    if (!source || typeof source !== 'object' || typeof source.url !== 'string' || !source.url) return false
+    const sourceUrl = new URL(source.url)
+    if (sourceUrl.origin !== selfOrigin) return false
+    return sourceUrl.pathname.startsWith(baseUrl.pathname)
+  } catch {
+    return false
+  }
+}
+
+async function precacheDataPacksExcluding(hidden) {
+  if (!hidden || hidden.size === 0) return precacheDataPacks()
+  const targets = Array.from(
+    new Set(['./data/manifest.json', ...filterDataAssetsByHidden(VISIBLE_DATA_ASSETS, hidden)]),
+  )
+  await precacheDataAssets(targets)
+}
+
+async function downloadMediaAssetsList(assets) {
+  if (!Array.isArray(assets) || assets.length === 0) return
+  const mediaCache = await caches.open(MEDIA_CACHE_NAME)
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < assets.length) {
+      // A waiting/installing release must be able to activate immediately: a long media warmup loop
+      // in the active worker starves the new worker's SKIP_WAITING message on large image packs.
+      if (self.registration && (self.registration.installing || self.registration.waiting)) return
+      const asset = assets[cursor++]
+      const existing = await mediaCache.match(asset, { ignoreVary: true })
+      if (existing && (await matchesMediaHash(asset, existing))) continue
+      if (existing) await mediaCache.delete(asset, { ignoreVary: true })
+      if (!MEDIA_HASHES[asset]) continue
+      try {
+        const assetUrl = resolveAssetUrl(asset)
+        const res = await fetchWithTimeout(new Request(assetUrl, { cache: 'reload' }), MEDIA_PRECACHE_TIMEOUT_MS)
+        if (!isCacheableResponse(res, assetUrl) || !(await matchesMediaHash(asset, res))) continue
+        await saveMediaResponse(mediaCache, asset, res)
+      } catch {
+        // Best-effort media warmup; runtime fetch will retry individual misses.
+      }
+    }
+  }
+  const workers = Math.min(MEDIA_PRECACHE_CONCURRENCY, assets.length)
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+}
+
+function precacheMediaAssetsExcluding(hidden) {
+  if (!hidden || hidden.size === 0) return precacheMediaAssets()
+  const assets = filterMediaAssetsByHidden(VISIBLE_MEDIA_ASSETS, hidden)
+  if (assets.length === 0) return Promise.resolve()
+  const key = Array.from(hidden).sort().join(',')
+  let inFlight = hiddenMediaPrecacheInFlight.get(key)
+  if (!inFlight) {
+    inFlight = downloadMediaAssetsList(assets).finally(() => {
+      hiddenMediaPrecacheInFlight.delete(key)
+    })
+    hiddenMediaPrecacheInFlight.set(key, inFlight)
+  }
+  return inFlight
+}
+
+async function maybePrecacheMediaAssetsExcluding(hidden) {
+  if (!hidden || hidden.size === 0) return maybePrecacheMediaAssets()
+  if (!shouldAutoPrecacheBulkAssets()) return
+  await precacheMediaAssetsExcluding(hidden)
+}
+
+async function getMediaCacheStatusExcluding(hidden) {
+  if (!hidden || hidden.size === 0) return getMediaCacheStatus()
+  const assets = filterMediaAssetsByHidden(VISIBLE_MEDIA_ASSETS, hidden)
+  const cache = await caches.open(MEDIA_CACHE_NAME)
+  const keys = new Set((await cache.keys()).map((key) => key.url))
+  return {
+    cached: assets.filter((asset) => keys.has(resolveAssetUrl(asset))).length,
+    total: assets.length,
+    caching: Boolean(mediaPrecacheInFlight) || hiddenMediaPrecacheInFlight.size > 0,
+  }
+}
+
 self.addEventListener('message', (event) => {
+  if (!isTrustedMessageEvent(event)) return
   const data = event.data
   if (!data || typeof data !== 'object') return
+  const hidden = normalizeHiddenSubjectCodes(data.hiddenSubjectCodes)
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting()
   } else if (data.type === 'PREPARE_OFFLINE' && event.ports?.[0]) {
     const port = event.ports[0]
     const deferBulk = Boolean(data.auto) && !shouldAutoPrecacheBulkAssets()
+    const dataTask = deferBulk
+      ? precacheDataManifest()
+      : hidden.size > 0
+        ? precacheDataPacksExcluding(hidden)
+        : precacheDataPacks()
     event.waitUntil(
-      Promise.all([precacheAppShell(), deferBulk ? precacheDataManifest() : precacheDataPacks()]).then(
+      Promise.all([precacheAppShell(), dataTask]).then(
         () => port.postMessage(deferBulk ? { ready: true, dataDeferred: true } : { ready: true }),
         () => port.postMessage({ ready: false }),
       ),
     )
   } else if (data.type === 'AUTO_PRECACHE_MEDIA') {
-    const p = maybePrecacheMediaAssets().catch(() => {})
+    const p = (hidden.size > 0 ? maybePrecacheMediaAssetsExcluding(hidden) : maybePrecacheMediaAssets()).catch(() => {})
     if (typeof event.waitUntil === 'function') {
       event.waitUntil(p)
     }
   } else if (data.type === 'GET_MEDIA_CACHE_STATUS' || data.type === 'PRECACHE_MEDIA') {
     const port = event.ports?.[0]
     const p = (async () => {
-      if (data.type === 'PRECACHE_MEDIA') await precacheMediaAssets()
-      if (port) port.postMessage(await getMediaCacheStatus())
+      if (data.type === 'PRECACHE_MEDIA') {
+        await (hidden.size > 0 ? precacheMediaAssetsExcluding(hidden) : precacheMediaAssets())
+      }
+      if (port) {
+        port.postMessage(await (hidden.size > 0 ? getMediaCacheStatusExcluding(hidden) : getMediaCacheStatus()))
+      }
     })().catch(() => port?.postMessage(null))
     if (typeof event.waitUntil === 'function') {
       event.waitUntil(p)

@@ -31,6 +31,14 @@ export const ISSUE_LABEL = 'legal-watch'
 
 const ACTIVE_STATES = new Set(['现行', '即将实施'])
 const USER_AGENT = 'Mozilla/5.0 (compatible; LearnLoopLegalWatch/1.0; weekly legal update watch)'
+const ALLOWED_ONLY_VALUES = new Set(['standards', 'gb', 'hb', 'regs'])
+/** Whole-run wall-clock budget (15 min), leaving room for diagnostics inside the 20 min job timeout. */
+export const DEFAULT_RUN_BUDGET_MS = 15 * 60_000
+export const REQUEST_TIMEOUT_MS = 15_000
+const REQUEST_RETRIES = 1
+const REQUEST_BACKOFF_MS = 2_000
+
+const REG_SOURCES = ['laws', 'administrativeRegulations', 'ministryOrders', 'standardNotices']
 
 const SOURCE_LABELS = {
   gb: '国家标准信息公共服务平台',
@@ -200,10 +208,17 @@ const titleKey = (title) => cleanText(title).replace(/\s+/g, '')
 
 /**
  * Diff a platform title/date list against the baseline snapshot.
- * Whitespace-only title differences are ignored; a newer date marks a revision.
+ * Whitespace-only title differences are ignored; a newer date marks a revision and
+ * baseline entries that disappear from the platform are reported separately so
+ * repeals/renames are never silently treated as "no change".
  */
 export function diffTitleList(baselineList, platformList) {
-  const baseByTitle = new Map((baselineList || []).map((item) => [titleKey(item.title), item.date]))
+  const baseByTitle = new Map()
+  for (const item of baselineList || []) {
+    const key = titleKey(item.title)
+    if (!key || baseByTitle.has(key)) continue
+    baseByTitle.set(key, { title: item.title, date: item.date, href: item.href })
+  }
   const added = []
   const updated = []
   const seen = new Set()
@@ -213,9 +228,44 @@ export function diffTitleList(baselineList, platformList) {
     seen.add(key)
     const previous = baseByTitle.get(key)
     if (previous === undefined) added.push(item)
-    else if (item.date > previous) updated.push({ ...item, previousDate: previous })
+    else if (item.date > previous.date) updated.push({ ...item, previousDate: previous.date })
   }
-  return { added, updated }
+  const removed = []
+  for (const [key, item] of baseByTitle) {
+    if (seen.has(key)) continue
+    // Skip undefined optional properties so deep equality stays stable.
+    const entry = { title: item.title, date: item.date }
+    if (item.href !== undefined) entry.href = item.href
+    removed.push(entry)
+  }
+  return { added, updated, removed }
+}
+
+/** Normalize a notice diff (added + updated + removed) into the issue/report change list. */
+export function buildNoticeChanges(diff) {
+  return [
+    ...(diff.added || []).map((item) => ({ ...item, kind: 'added' })),
+    ...(diff.updated || []).map((item) => ({ ...item, kind: 'updated' })),
+    ...(diff.removed || []).map((item) => ({ ...item, kind: 'removed' })),
+  ]
+}
+
+/**
+ * Sources whose results must be trustworthy before an open issue may be auto-closed.
+ * Only sources with baseline entries (or page sources that are always fetched) count.
+ */
+export function getExpectedSources(baseline, only = null) {
+  if (only != null && !ALLOWED_ONLY_VALUES.has(only)) {
+    throw new Error(`Unsupported --only value: ${only} (expected standards, gb, hb or regs)`)
+  }
+  const hasGb = (baseline?.standards || []).some((item) => item.source === 'gb')
+  const hasHb = (baseline?.standards || []).some((item) => item.source === 'hb')
+  const standardSources = [...(hasGb ? ['gb'] : []), ...(hasHb ? ['hb'] : [])]
+  if (only === 'gb') return standardSources.filter((source) => source === 'gb')
+  if (only === 'hb') return standardSources.filter((source) => source === 'hb')
+  if (only === 'standards') return standardSources
+  if (only === 'regs') return [...REG_SOURCES]
+  return [...standardSources, ...REG_SOURCES]
 }
 
 /** New ministry orders are anything above the highest reviewed order number. */
@@ -263,8 +313,10 @@ export function hasFindings(data) {
     data.standardChanges.length > 0 ||
     data.lawChanges.added.length > 0 ||
     data.lawChanges.updated.length > 0 ||
+    (data.lawChanges.removed?.length || 0) > 0 ||
     data.regChanges.added.length > 0 ||
     data.regChanges.updated.length > 0 ||
+    (data.regChanges.removed?.length || 0) > 0 ||
     data.orderChanges.length > 0 ||
     data.noticeChanges.length > 0
   )
@@ -297,6 +349,22 @@ function renderTitleDiff(label, diff) {
   for (const item of diff.added) lines.push(`- 新增${label}：《${item.title}》（${item.date}）`)
   for (const item of diff.updated)
     lines.push(`- 修订${label}：《${item.title}》（${item.previousDate} → ${item.date}）`)
+  for (const item of diff.removed || [])
+    lines.push(`- 基线${label}未在平台找到（可能已废止或更名）：《${item.title}》（${item.date}）`)
+  return lines
+}
+
+function renderNoticeChanges(items) {
+  const lines = []
+  for (const notice of items) {
+    if (notice.kind === 'removed') {
+      lines.push(`- 基线标准公告未在平台找到（可能已废止或更名）：《${notice.title}》（${notice.date}）`)
+    } else if (notice.kind === 'updated') {
+      lines.push(`- 修订标准公告：《${notice.title}》（${notice.previousDate} → ${notice.date}）`)
+    } else {
+      lines.push(`- 《${notice.title}》（${notice.date}）`)
+    }
+  }
   return lines
 }
 
@@ -318,7 +386,7 @@ export function renderChangeSections(data) {
     blocks.push(`### 应急管理部令（${data.orderChanges.length}）\n\n${items.join('\n')}`)
   }
   if (data.noticeChanges.length > 0) {
-    const items = data.noticeChanges.map((notice) => `- 《${notice.title}》（${notice.date}）`)
+    const items = renderNoticeChanges(data.noticeChanges)
     blocks.push(`### 应急管理部标准公告（${data.noticeChanges.length}）\n\n${items.join('\n')}`)
   }
   return blocks
@@ -327,6 +395,11 @@ export function renderChangeSections(data) {
 export function renderIssueBody(data) {
   const blocks = renderChangeSections(data)
   if (blocks.length === 0) return ''
+  if (data.failures?.length > 0) {
+    blocks.push(
+      `### 本次巡检未能完整查询（${data.failures.length}）\n\n${data.failures.map((failure) => `- [${failure.source}] ${failure.message}`).join('\n')}`,
+    )
+  }
   return [
     '## 法规与标准更新提醒',
     '',
@@ -360,8 +433,10 @@ export function renderSummaryReport(data, issueResult) {
       data.standardChanges.length +
       data.lawChanges.added.length +
       data.lawChanges.updated.length +
+      (data.lawChanges.removed?.length || 0) +
       data.regChanges.added.length +
       data.regChanges.updated.length +
+      (data.regChanges.removed?.length || 0) +
       data.orderChanges.length +
       data.noticeChanges.length
     lines.push(`## 发现 ${total} 项需要关注的变化`, '')
@@ -411,6 +486,10 @@ export function describeIssueResult(result) {
       return `- 已更新 Issue #${result.number} 正文`
     case 'unchanged':
       return `- Issue #${result.number} 内容未变化，未重复通知`
+    case 'reopened':
+      return `- 再次发现与已关闭 Issue #${result.number} 相同的更新，已重新打开`
+    case 'kept-open':
+      return `- 本次巡检存在数据源或解析失败，保留 Issue #${result.number} 打开并追加失败说明`
     case 'suppressed':
       return `- 存在内容相同的已关闭 Issue #${result.number}，按已处理对待，不重复创建`
     case 'closed':
@@ -430,18 +509,49 @@ export function describeIssueResult(result) {
 // Network
 // ---------------------------------------------------------------------------
 
+const budgetError = () => {
+  const error = new Error('巡检总时长预算已用尽')
+  error.budgetExhausted = true
+  return error
+}
+
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+async function readJson(response, label) {
+  try {
+    return await response.json()
+  } catch (error) {
+    throw new Error(`${label}响应解析失败：${error?.message || error}`, { cause: error })
+  }
+}
+
 export async function request(
   url,
-  { method = 'GET', headers = {}, body, timeoutMs = 25000, retries = 1, backoffMs = 2500, fetchImpl = fetch } = {},
+  {
+    method = 'GET',
+    headers = {},
+    body,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    retries = REQUEST_RETRIES,
+    backoffMs = REQUEST_BACKOFF_MS,
+    fetchImpl = fetch,
+    deadline = null,
+  } = {},
 ) {
   let lastError
   for (let attempt = 0; attempt <= retries; attempt++) {
+    let attemptTimeout = timeoutMs
+    if (deadline != null) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) throw budgetError()
+      attemptTimeout = Math.max(1, Math.min(timeoutMs, remaining))
+    }
     try {
       const response = await fetchImpl(url, {
         method,
         headers: { 'User-Agent': USER_AGENT, ...headers },
         body,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(attemptTimeout),
       })
       if (response.status === 403 || response.status === 429) {
         const error = new Error(`HTTP ${response.status}`)
@@ -452,14 +562,22 @@ export async function request(
       return response
     } catch (error) {
       lastError = error
-      if (error?.rateLimited) break
-      if (attempt < retries) await sleep(backoffMs * (attempt + 1))
+      if (error?.rateLimited || error?.budgetExhausted) break
+      if (attempt < retries) {
+        const wait = backoffMs * (attempt + 1)
+        if (deadline != null) {
+          const remaining = deadline - Date.now()
+          if (remaining <= 0) throw budgetError()
+          if (remaining <= wait) throw budgetError()
+        }
+        if (wait > 0) await sleep(wait)
+      }
     }
   }
   throw lastError
 }
 
-export async function queryGb(code, { fetchImpl = fetch } = {}) {
+export async function queryGb(code, { fetchImpl = fetch, deadline = null } = {}) {
   const body = new URLSearchParams({
     searchText: cleanText(code),
     ics: '',
@@ -478,19 +596,28 @@ export async function queryGb(code, { fetchImpl = fetch } = {}) {
     },
     body,
     fetchImpl,
+    deadline,
   })
-  const json = await response.json()
-  return (json.rows || []).map((row) => ({
-    code: cleanSacinfo(row.C_STD_CODE),
-    name: cleanText(row.C_C_NAME),
-    state: cleanText(row.STATE),
-    actDate: cleanText(row.ACT_DATE),
-    issueDate: cleanText(row.ISSUE_DATE),
-    url: row.id ? `https://std.samr.gov.cn/gb/search/gbDetailed?id=${encodeURIComponent(row.id)}` : '',
-  }))
+  const json = await readJson(response, '国标平台')
+  if (!isPlainObject(json) || !Array.isArray(json.rows)) {
+    throw new Error('国标平台响应结构异常：缺少 rows 数组（疑似接口结构变更）')
+  }
+  return json.rows.map((row, index) => {
+    if (!isPlainObject(row)) throw new Error(`国标平台响应结构异常：第 ${index + 1} 条记录不是对象`)
+    const codeValue = cleanSacinfo(row.C_STD_CODE)
+    if (!codeValue) throw new Error(`国标平台响应结构异常：第 ${index + 1} 条记录缺少 C_STD_CODE`)
+    return {
+      code: codeValue,
+      name: cleanText(row.C_C_NAME),
+      state: cleanText(row.STATE),
+      actDate: cleanText(row.ACT_DATE),
+      issueDate: cleanText(row.ISSUE_DATE),
+      url: row.id ? `https://std.samr.gov.cn/gb/search/gbDetailed?id=${encodeURIComponent(row.id)}` : '',
+    }
+  })
 }
 
-async function fetchHbRecords(key, { fetchImpl = fetch } = {}) {
+async function fetchHbRecords(key, { fetchImpl = fetch, deadline = null } = {}) {
   const body = new URLSearchParams({ current: '1', size: '20', key, status: '' }).toString()
   const response = await request(URLS.hbQuery, {
     method: 'POST',
@@ -501,56 +628,82 @@ async function fetchHbRecords(key, { fetchImpl = fetch } = {}) {
     },
     body,
     fetchImpl,
+    deadline,
   })
-  const json = await response.json()
-  return (json.records || []).map((row) => ({
-    code: cleanText(row.code),
-    name: cleanText(row.chName),
-    state: cleanText(row.status),
-    actDate: formatCstDate(row.actDate),
-    issueDate: formatCstDate(row.issueDate),
-    url: '',
-  }))
+  const json = await readJson(response, '行业标准平台')
+  if (!isPlainObject(json) || !Array.isArray(json.records)) {
+    throw new Error('行业标准平台响应结构异常：缺少 records 数组（疑似接口结构变更）')
+  }
+  return json.records.map((row, index) => {
+    if (!isPlainObject(row)) throw new Error(`行业标准平台响应结构异常：第 ${index + 1} 条记录不是对象`)
+    const codeValue = cleanText(row.code)
+    if (!codeValue) throw new Error(`行业标准平台响应结构异常：第 ${index + 1} 条记录缺少 code`)
+    return {
+      code: codeValue,
+      name: cleanText(row.chName),
+      state: cleanText(row.status),
+      actDate: formatCstDate(row.actDate),
+      issueDate: formatCstDate(row.issueDate),
+      url: '',
+    }
+  })
 }
 
 /** The industry platform indexes AQ/T 8001 as "AQ 8001", so retry without /T on a miss. */
-export async function queryHb(code, { fetchImpl = fetch } = {}) {
+export async function queryHb(code, { fetchImpl = fetch, deadline = null } = {}) {
   const plain = cleanText(code).replace(/\/T\b/g, '')
-  const records = await fetchHbRecords(plain, { fetchImpl })
+  const records = await fetchHbRecords(plain, { fetchImpl, deadline })
   if (records.length > 0 || plain === cleanText(code)) return records
-  return fetchHbRecords(cleanText(code), { fetchImpl })
+  return fetchHbRecords(cleanText(code), { fetchImpl, deadline })
 }
 
-async function fetchText(url, { fetchImpl = fetch } = {}) {
-  const response = await request(url, { headers: { Accept: 'text/html' }, fetchImpl })
+async function fetchText(url, { fetchImpl = fetch, deadline = null } = {}) {
+  const response = await request(url, { headers: { Accept: 'text/html' }, fetchImpl, deadline })
   return response.text()
 }
 
-async function collectStandards(items, query, { intervalMs, source, fetchImpl = fetch }) {
+async function collectStandards(items, query, { intervalMs, deadline, source, fetchImpl = fetch }) {
   const results = []
   const failures = []
   let queried = 0
   let limited = false
-  for (const item of items) {
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]
+    if (!limited && deadline != null && Date.now() >= deadline) {
+      limited = true
+      failures.push({
+        source,
+        message: `巡检总时长预算已用尽（已查询 ${queried}/${items.length} 项，其余未查询）`,
+      })
+    }
     if (limited) {
       results.push({ item, rows: null, skipped: true })
       continue
     }
     try {
-      const rows = await query(item.code, { fetchImpl })
+      const rows = await query(item.code, { fetchImpl, deadline })
       results.push({ item, rows })
       queried++
     } catch (error) {
       const networkFailure = error?.name === 'TypeError' && /fetch failed/i.test(String(error?.message || ''))
+      const timeoutFailure = error?.name === 'TimeoutError' || error?.name === 'AbortError'
       const cause = error?.cause
       const causeText = cause ? `${cause.code || cause.name || ''}${cause.message ? `: ${cause.message}` : ''}` : ''
-      if (error?.rateLimited || networkFailure) {
+      if (error?.budgetExhausted) {
+        limited = true
+        failures.push({
+          source,
+          message: `巡检总时长预算已用尽（已查询 ${queried}/${items.length} 项，其余未查询）`,
+        })
+      } else if (error?.rateLimited || networkFailure || timeoutFailure) {
         limited = true
         failures.push({
           source,
           message: error?.rateLimited
             ? `平台访问受限（${error.message}），已查询 ${queried}/${items.length} 项，其余未查询`
-            : `平台连接失败（${error?.message || error}${causeText ? `，${causeText}` : ''}），已查询 ${queried}/${items.length} 项，其余未查询`,
+            : timeoutFailure
+              ? `平台响应超时（${error?.message || error}），已查询 ${queried}/${items.length} 项，其余未查询`
+              : `平台连接失败（${error?.message || error}${causeText ? `，${causeText}` : ''}），已查询 ${queried}/${items.length} 项，其余未查询`,
         })
       } else {
         failures.push({ source, message: `${item.code}：${error?.message || error}` })
@@ -558,7 +711,24 @@ async function collectStandards(items, query, { intervalMs, source, fetchImpl = 
       results.push({ item, rows: null, skipped: true })
       continue
     }
-    await sleep(intervalMs)
+    if (index < items.length - 1 && intervalMs > 0) {
+      if (deadline != null && Date.now() + intervalMs >= deadline) continue
+      await sleep(intervalMs)
+    }
+  }
+  if (items.length > 0 && queried > 0) {
+    const sourceHasFailure = failures.some((failure) => failure.source === source)
+    const answered = results.filter((result) => !result.skipped)
+    if (
+      !sourceHasFailure &&
+      answered.length > 0 &&
+      answered.every((result) => Array.isArray(result.rows) && result.rows.length === 0)
+    ) {
+      failures.push({
+        source,
+        message: `平台对已查询的 ${answered.length}/${items.length} 项均返回 0 条记录（基线非空，疑似接口异常或结构变更）`,
+      })
+    }
   }
   return { results, failures, queried }
 }
@@ -611,25 +781,59 @@ async function ensureLabel(fetchImpl, token, base) {
   throw new Error(`GitHub API ${response.status}: ${text.slice(0, 200)}`)
 }
 
+const issueUpdatedMs = (issue) => {
+  const value = Date.parse(issue?.updated_at || issue?.created_at || '')
+  return Number.isFinite(value) ? value : 0
+}
+
+const sortIssuesNewestFirst = (issues) =>
+  [...issues].sort((a, b) => issueUpdatedMs(b) - issueUpdatedMs(a) || Number(b.number || 0) - Number(a.number || 0))
+
+function renderFailureComment(timestampText, failures) {
+  const lines = [`本次巡检（${timestampText}）存在数据源或解析失败，未自动关闭本 Issue，请人工确认。`, '']
+  if (Array.isArray(failures) && failures.length > 0) {
+    for (const failure of failures) lines.push(`- [${failure.source}] ${failure.message}`)
+  } else {
+    lines.push('- 巡检未能完整执行（未提供失败明细）。')
+  }
+  return lines.join('\n')
+}
+
 /**
  * Keep a single tracked issue in sync with the current findings.
  * - findings + open issue: update body only when it changed
- * - findings + no open issue: create a new issue unless the latest closed one has identical content
- * - no findings + open issue: comment and close it (the baseline caught up)
+ * - findings + no open issue: reopen an identical closed issue (so a regression is
+ *   never suppressed forever), otherwise create a new issue
+ * - no findings + open issue: close only when every expected source succeeded and
+ *   no failure/parse anomaly was recorded (`allowClose`); otherwise comment the
+ *   failure details and keep the issue open
+ * - no findings + no open issue: nothing to do
  */
-export async function syncIssue({ repo, token, issueBody, hasChanges, timestampText, fetchImpl = fetch }) {
+export async function syncIssue({
+  repo,
+  token,
+  issueBody,
+  hasChanges,
+  timestampText,
+  allowClose = true,
+  failures = [],
+  fetchImpl = fetch,
+}) {
   if (!repo || !token) return { action: 'skipped', detail: 'missing GITHUB_TOKEN / GITHUB_REPOSITORY' }
   const base = `https://api.github.com/repos/${repo}`
   try {
     const issues = await githubRequest(
       fetchImpl,
       token,
-      `${base}/issues?state=all&sort=updated&direction=desc&per_page=30&labels=${ISSUE_LABEL}`,
+      `${base}/issues?state=all&sort=updated&direction=desc&per_page=100&labels=${ISSUE_LABEL}`,
     )
-    const tracked = (issues || []).filter(
-      (issue) => !issue.pull_request && typeof issue.title === 'string' && issue.title.startsWith('[法规巡检]'),
+    // Exact title match avoids hijacking unrelated issues; prefer the newest open issue,
+    // then fall back to the newest closed one for duplicate/regression handling.
+    const tracked = sortIssuesNewestFirst(
+      (issues || []).filter((issue) => !issue.pull_request && issue.title === ISSUE_TITLE),
     )
-    const latest = tracked[0] || null
+    const openIssue = tracked.find((issue) => issue.state === 'open') || null
+    const latest = openIssue || tracked[0] || null
 
     if (hasChanges) {
       if (latest && latest.state === 'open') {
@@ -643,7 +847,15 @@ export async function syncIssue({ repo, token, issueBody, hasChanges, timestampT
         return { action: 'updated', number: latest.number }
       }
       if (latest && latest.state === 'closed' && normalizeBody(latest.body) === normalizeBody(issueBody)) {
-        return { action: 'suppressed', number: latest.number }
+        await githubRequest(fetchImpl, token, `${base}/issues/${latest.number}/comments`, {
+          method: 'POST',
+          body: { body: `本次巡检（${timestampText}）再次发现与已关闭 Issue 相同的更新，已重新打开以便处理。` },
+        })
+        await githubRequest(fetchImpl, token, `${base}/issues/${latest.number}`, {
+          method: 'PATCH',
+          body: { state: 'open', body: issueBody },
+        })
+        return { action: 'reopened', number: latest.number }
       }
       await ensureLabel(fetchImpl, token, base)
       const created = await githubRequest(fetchImpl, token, `${base}/issues`, {
@@ -653,16 +865,23 @@ export async function syncIssue({ repo, token, issueBody, hasChanges, timestampT
       return { action: 'created', number: created.number }
     }
 
-    if (latest && latest.state === 'open') {
-      await githubRequest(fetchImpl, token, `${base}/issues/${latest.number}/comments`, {
+    if (openIssue) {
+      if (allowClose && (!Array.isArray(failures) || failures.length === 0)) {
+        await githubRequest(fetchImpl, token, `${base}/issues/${openIssue.number}/comments`, {
+          method: 'POST',
+          body: { body: `本次巡检（${timestampText}）未再发现与基线不一致的更新，自动关闭。` },
+        })
+        await githubRequest(fetchImpl, token, `${base}/issues/${openIssue.number}`, {
+          method: 'PATCH',
+          body: { state: 'closed', state_reason: 'completed' },
+        })
+        return { action: 'closed', number: openIssue.number }
+      }
+      await githubRequest(fetchImpl, token, `${base}/issues/${openIssue.number}/comments`, {
         method: 'POST',
-        body: { body: `本次巡检（${timestampText}）未再发现与基线不一致的更新，自动关闭。` },
+        body: { body: renderFailureComment(timestampText, failures) },
       })
-      await githubRequest(fetchImpl, token, `${base}/issues/${latest.number}`, {
-        method: 'PATCH',
-        body: { state: 'closed', state_reason: 'completed' },
-      })
-      return { action: 'closed', number: latest.number }
+      return { action: 'kept-open', number: openIssue.number }
     }
     return { action: 'none' }
   } catch (error) {
@@ -674,19 +893,41 @@ export async function syncIssue({ repo, token, issueBody, hasChanges, timestampT
 // CLI entry
 // ---------------------------------------------------------------------------
 
-function parseArgs(argv) {
+function parseArgs(argv, env = process.env) {
   const args = { dryRun: false, only: null }
   for (const arg of argv) {
     if (arg === '--dry-run' || arg === '--no-issue') args.dryRun = true
-    else if (arg.startsWith('--only=')) args.only = arg.slice('--only='.length)
+    else if (arg.startsWith('--only=')) {
+      const value = arg.slice('--only='.length)
+      if (!ALLOWED_ONLY_VALUES.has(value)) {
+        throw new Error(`Unsupported --only value: ${value} (expected standards, gb, hb or regs)`)
+      }
+      args.only = value
+    }
   }
-  if (process.env.LEGAL_WATCH_DRY_RUN === '1') args.dryRun = true
+  if (env.LEGAL_WATCH_DRY_RUN === '1') args.dryRun = true
   return args
 }
 
-function envInt(name, fallback) {
-  const value = Number(process.env[name])
-  return Number.isFinite(value) && value >= 0 ? value : fallback
+function envInt(name, fallback, env = process.env) {
+  const value = Number(env[name])
+  return env[name] !== '' && Number.isFinite(value) && value >= 0 ? value : fallback
+}
+
+function validateParsedPage(source, html, parsed) {
+  if (!Array.isArray(parsed)) throw new Error('页面解析结果不是数组')
+  const text = String(html ?? '')
+  if (source === 'ministryOrders') {
+    const markers = (text.match(/令[（(]第\d+号/g) || []).length
+    if (markers > 0 && parsed.length !== markers) {
+      throw new Error(`部令页面匹配到 ${markers} 条令号，仅解析 ${parsed.length} 条（疑似字段缺失或结构变更）`)
+    }
+    return
+  }
+  const anchors = (text.match(/class=["'][^"']*\bnewttle\b/g) || []).length
+  if (anchors > 0 && parsed.length !== anchors) {
+    throw new Error(`页面匹配到 ${anchors} 个条目标记，仅解析 ${parsed.length} 条（疑似字段缺失或结构变更）`)
+  }
 }
 
 export async function runWatch({
@@ -698,13 +939,16 @@ export async function runWatch({
   gbBatch = computeGbBatch(now),
   gbBatchCount = 4,
   fullGb = false,
+  timeBudgetMs = DEFAULT_RUN_BUDGET_MS,
   fetchImpl = fetch,
   log = console.log,
 } = {}) {
+  const requestedSources = getExpectedSources(baseline, only)
   const failures = []
   const standardResults = []
   let gbChecked = 0
   let hbChecked = 0
+  const deadline = timeBudgetMs == null ? null : timeBudgetMs <= 0 ? 0 : Date.now() + timeBudgetMs
 
   const gbAll = baseline.standards.filter((item) => item.source === 'gb')
   const batchCount = Math.max(1, Math.floor(gbBatchCount))
@@ -712,10 +956,18 @@ export async function runWatch({
   const gbItems = batch == null ? gbAll : gbAll.filter((_, index) => index % batchCount === batch)
   const hbItems = baseline.standards.filter((item) => item.source === 'hb')
   const manual = baseline.standards.filter((item) => item.source === 'manual')
+  // Sources with no scheduled items in this rotation slot cannot fail; exclude them so
+  // a small/tiny baseline does not mask allSourcesFailed or block auto-close forever.
+  const expectedSources = requestedSources.filter((source) => {
+    if (source === 'gb') return gbItems.length > 0
+    if (source === 'hb') return hbItems.length > 0
+    return true
+  })
 
   if (!only || only === 'standards' || only === 'gb') {
     const gb = await collectStandards(gbItems, queryGb, {
       intervalMs: gbIntervalMs,
+      deadline,
       source: 'gb',
       fetchImpl,
     })
@@ -726,6 +978,7 @@ export async function runWatch({
   if (!only || only === 'standards' || only === 'hb') {
     const hb = await collectStandards(hbItems, queryHb, {
       intervalMs: hbIntervalMs,
+      deadline,
       source: 'hb',
       fetchImpl,
     })
@@ -734,10 +987,17 @@ export async function runWatch({
     hbChecked = hb.queried
   }
 
-  const fetchPage = async (key, url, parser) => {
+  const fetchPage = async (key, url, parser, { minCount = 0, validate } = {}) => {
     try {
-      const html = await fetchText(url, { fetchImpl })
-      return parser(html)
+      const html = await fetchText(url, { fetchImpl, deadline })
+      if (typeof html !== 'string') throw new Error('页面响应不是文本')
+      const parsed = parser(html)
+      validateParsedPage(key, html, parsed)
+      if (minCount > 0 && parsed.length === 0) {
+        throw new Error(`页面解析结果为空（基线期望至少 ${minCount} 项，疑似页面结构变更）`)
+      }
+      if (validate) validate(parsed, html)
+      return parsed
     } catch (error) {
       failures.push({ source: key, message: error?.message || String(error) })
       return null
@@ -749,11 +1009,27 @@ export async function runWatch({
   let orders = null
   let notices = null
   if (!only || only === 'regs') {
+    const maxKnownOrder = Number(baseline.ministryOrders?.maxKnownOrder) || 0
     ;[laws, adminRegulations, orders, notices] = await Promise.all([
-      fetchPage('laws', URLS.memLaws, parseMemListPage),
-      fetchPage('administrativeRegulations', URLS.memAdminRegulations, parseMemListPage),
-      fetchPage('ministryOrders', URLS.memOrders, parseMinistryOrdersPage),
-      fetchPage('standardNotices', URLS.memStandardNotices, parseMemListPage),
+      fetchPage('laws', URLS.memLaws, parseMemListPage, { minCount: baseline.laws?.length || 0 }),
+      fetchPage('administrativeRegulations', URLS.memAdminRegulations, parseMemListPage, {
+        minCount: baseline.administrativeRegulations?.length || 0,
+      }),
+      fetchPage('ministryOrders', URLS.memOrders, parseMinistryOrdersPage, {
+        minCount: maxKnownOrder > 0 ? 1 : 0,
+        validate: (parsed) => {
+          if (maxKnownOrder <= 0 || parsed.length === 0) return
+          const maxFound = Math.max(...parsed.map((order) => Number(order.order) || 0))
+          if (maxFound < maxKnownOrder) {
+            throw new Error(
+              `部令页面最新仅解析到第 ${maxFound} 号，低于基线第 ${maxKnownOrder} 号（疑似分页或结构变更）`,
+            )
+          }
+        },
+      }),
+      fetchPage('standardNotices', URLS.memStandardNotices, parseMemListPage, {
+        minCount: baseline.standardAnnouncements?.length || 0,
+      }),
     ])
   }
 
@@ -762,18 +1038,24 @@ export async function runWatch({
   for (const { item, rows } of standardResults) {
     if (!rows) continue
     const evaluation = evaluateStandard(item, rows)
-    if (evaluation.status === 'changed') standardChanges.push(...evaluation.changes)
-    else if (evaluation.status === 'missing' || evaluation.status === 'invalid') {
+    if (evaluation.status === 'changed') {
+      standardChanges.push(...evaluation.changes)
+    } else if (evaluation.status === 'invalid') {
+      failures.push({ source: item.source, message: `${item.code}-${item.year} 基线标准号无法解析` })
+      notFound.push({ code: item.code, year: item.year, source: item.source })
+    } else if (evaluation.status === 'missing') {
       notFound.push({ code: item.code, year: item.year, source: item.source })
     }
   }
 
-  const lawChanges = laws ? diffTitleList(baseline.laws, laws) : { added: [], updated: [] }
-  const regChanges = adminRegulations
-    ? diffTitleList(baseline.administrativeRegulations, adminRegulations)
-    : { added: [], updated: [] }
-  const orderChanges = orders ? diffMinistryOrders(baseline.ministryOrders?.maxKnownOrder, orders) : []
-  const noticeChanges = notices ? diffTitleList(baseline.standardAnnouncements, notices).added : []
+  const lawChanges = laws != null ? diffTitleList(baseline.laws, laws) : { added: [], updated: [], removed: [] }
+  const regChanges =
+    adminRegulations != null
+      ? diffTitleList(baseline.administrativeRegulations, adminRegulations)
+      : { added: [], updated: [], removed: [] }
+  const orderChanges = orders != null ? diffMinistryOrders(baseline.ministryOrders?.maxKnownOrder, orders) : []
+  const noticeChanges =
+    notices != null ? buildNoticeChanges(diffTitleList(baseline.standardAnnouncements, notices)) : []
 
   const counts = {
     gb: gbAll.length,
@@ -804,72 +1086,97 @@ export async function runWatch({
     failures,
   }
 
-  // Every source that was supposed to run failed → the run cannot be trusted.
-  const expectedSources =
-    only === 'gb'
-      ? ['gb']
-      : only === 'hb'
-        ? ['hb']
-        : only === 'regs'
-          ? ['laws', 'administrativeRegulations', 'ministryOrders', 'standardNotices']
-          : ['gb', 'hb', 'laws', 'administrativeRegulations', 'ministryOrders', 'standardNotices']
+  // "All sources failed" and "may auto-close an existing issue" are deliberately distinct:
+  // the issue close path requires every requested source to have been checked and succeeded
+  // with zero failures.
   const failedSources = new Set(failures.map((failure) => failure.source))
   const allSourcesFailed = expectedSources.length > 0 && expectedSources.every((source) => failedSources.has(source))
+  const allSourcesSucceeded =
+    failures.length === 0 &&
+    requestedSources.length > 0 &&
+    requestedSources.every((source) => {
+      if (source === 'gb' && gbItems.length === 0) return false
+      if (source === 'hb' && hbItems.length === 0) return false
+      return !failedSources.has(source)
+    })
+  const allowClose = allSourcesSucceeded
 
-  if (log) log(JSON.stringify({ counts, findings: hasFindings(data), failures }, null, 2))
-  return { data, allSourcesFailed }
+  if (log) log(JSON.stringify({ counts, findings: hasFindings(data), failures, expectedSources }, null, 2))
+  return { data, allSourcesFailed, allSourcesSucceeded, allowClose, expectedSources }
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2))
-  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'))
-  const dirEnv = Number(process.env.LEGAL_WATCH_GB_BATCH)
-  const { data, allSourcesFailed } = await runWatch({
-    baseline,
+export async function runWatchCli({
+  argv = process.argv.slice(2),
+  env = process.env,
+  baseline,
+  now = new Date(),
+  fetchImpl = fetch,
+  log = console.log,
+} = {}) {
+  const args = parseArgs(argv, env)
+  const baselineData = baseline ?? JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'))
+  const batchEnv = env.LEGAL_WATCH_GB_BATCH
+  const { data, allSourcesFailed, allowClose } = await runWatch({
+    baseline: baselineData,
+    now,
     only: args.only,
-    gbIntervalMs: envInt('LEGAL_WATCH_GB_INTERVAL_MS', 5000),
-    hbIntervalMs: envInt('LEGAL_WATCH_HB_INTERVAL_MS', 400),
-    gbBatch: Number.isFinite(dirEnv) && process.env.LEGAL_WATCH_GB_BATCH !== '' ? dirEnv : undefined,
-    fullGb: process.env.LEGAL_WATCH_FULL_STANDARDS === 'true',
+    gbIntervalMs: envInt('LEGAL_WATCH_GB_INTERVAL_MS', 5000, env),
+    hbIntervalMs: envInt('LEGAL_WATCH_HB_INTERVAL_MS', 400, env),
+    gbBatch:
+      batchEnv !== undefined && batchEnv !== '' && Number.isFinite(Number(batchEnv)) ? Number(batchEnv) : undefined,
+    fullGb: env.LEGAL_WATCH_FULL_STANDARDS === 'true',
+    timeBudgetMs: envInt('LEGAL_WATCH_TIME_BUDGET_MS', DEFAULT_RUN_BUDGET_MS, env),
+    fetchImpl,
+    log,
   })
 
   const findings = hasFindings(data)
   const issueBody = findings ? renderIssueBody(data) : ''
-  const timestampText = formatBeijingTime()
+  const timestampText = formatBeijingTime(now)
 
   let issueResult
   if (args.dryRun) {
     issueResult = { action: 'skipped', detail: '--dry-run' }
   } else {
     issueResult = await syncIssue({
-      repo: process.env.GITHUB_REPOSITORY,
-      token: process.env.GITHUB_TOKEN,
+      repo: env.GITHUB_REPOSITORY,
+      token: env.GITHUB_TOKEN,
       issueBody,
       hasChanges: findings,
       timestampText,
+      allowClose,
+      failures: data.failures,
+      fetchImpl,
     })
   }
 
   const report = renderSummaryReport(data, issueResult)
-  console.log('\n' + report + '\n')
+  if (log) log('\n' + report + '\n')
 
-  if (process.env.LEGAL_WATCH_REPORT) {
-    fs.writeFileSync(path.resolve(ROOT, process.env.LEGAL_WATCH_REPORT), report + '\n', 'utf8')
+  if (env.LEGAL_WATCH_REPORT) {
+    fs.writeFileSync(path.resolve(ROOT, env.LEGAL_WATCH_REPORT), report + '\n', 'utf8')
   }
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\n', 'utf8')
+  if (env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, report + '\n', 'utf8')
   }
   for (const failure of data.failures) {
-    console.log(`::warning title=legal-watch::[${failure.source}] ${failure.message}`)
+    if (log) log(`::warning title=legal-watch::[${failure.source}] ${failure.message}`)
   }
-  if (issueResult.action === 'error') {
-    console.error(`::error title=legal-watch::Issue 同步失败：${issueResult.detail}`)
-    process.exitCode = 1
+  const exitCode = allSourcesFailed || data.failures.length > 0 || issueResult.action === 'error' ? 1 : 0
+  return { exitCode, data, issueResult, report, allSourcesFailed, allowClose }
+}
+
+async function main() {
+  const result = await runWatchCli()
+  if (result.issueResult.action === 'error') {
+    console.error(`::error title=legal-watch::Issue 同步失败：${result.issueResult.detail}`)
   }
-  if (allSourcesFailed) {
+  if (result.allSourcesFailed) {
     console.error('::error title=legal-watch::所有法规数据源均不可用，本次巡检结果不可信')
-    process.exitCode = 1
+  } else if (result.data.failures.length > 0) {
+    console.error(`::error title=legal-watch::本次巡检有 ${result.data.failures.length} 项数据源/解析失败，结果不完整`)
   }
+  process.exitCode = result.exitCode
 }
 
 const isDirectRun =

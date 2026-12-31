@@ -40,6 +40,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           LEGAL_WATCH_REPORT: legal-watch-report.md
           LEGAL_WATCH_FULL_STANDARDS: ${{ inputs.full_standards || 'false' }}
+          # Leave headroom inside the 20-minute job timeout for diagnostics/upload.
+          LEGAL_WATCH_TIME_BUDGET_MS: '900000'
         run: node scripts/legal-watch.mjs
 
       - name: Diagnose source connectivity

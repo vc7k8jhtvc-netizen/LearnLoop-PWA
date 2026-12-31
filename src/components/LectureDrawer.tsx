@@ -8,7 +8,14 @@ import { countMaskableLectureTableBlock } from '../lib/tableMask'
 import { clearPackCache } from '../lib/packLoader'
 import { tokenizeSearchQuery } from '../lib/search/common'
 import type { LectureSearchScope } from '../lib/search/lectureSearch'
-import type { CanonicalQuestionStat, KnowledgePoint, LectureEntry, ManifestSubject, SubjectPack } from '../types'
+import type {
+  CanonicalQuestionStat,
+  KnowledgePoint,
+  LectureEntry,
+  ManifestSubject,
+  QuestionNotice,
+  SubjectPack,
+} from '../types'
 import {
   BookOpenIcon,
   BookmarkIcon,
@@ -159,7 +166,10 @@ export function LectureDrawer({
   }, [pack, activeKpId])
 
   const questionMetaById = useMemo(() => {
-    const map = new Map<number, { canonicalId: number; year: string; questionNo: number; isolated: boolean }>()
+    const map = new Map<
+      number,
+      { canonicalId: number; year: string; questionNo: number; isolated: boolean; notice?: QuestionNotice }
+    >()
     if (!pack) return map
     for (const q of pack.questions) {
       map.set(q.id, {
@@ -167,6 +177,7 @@ export function LectureDrawer({
         year: q.year,
         questionNo: q.questionNo,
         isolated: Boolean(q.isolated),
+        notice: q.notice,
       })
     }
     return map

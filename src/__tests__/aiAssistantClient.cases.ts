@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AI_MAX_INPUT_CHARS, AI_MAX_REQUEST_BODY_CHARS } from '../lib/aiBudget'
+import { AI_MAX_INPUT_CHARS, AI_MAX_REQUEST_BODY_CHARS, AI_MAX_TOOL_STATE_CHARS } from '../lib/aiBudget'
 import { isAiConfigReady, validateAiConfig, type AiConfig } from '../lib/aiConfig'
 import {
   AiRequestError,
@@ -484,5 +484,120 @@ describe('AI client request handling', () => {
     const result = await testAiConnection({ ...VALID_CONFIG, reasoningEffort: 'max', temperature: 1.2 })
     expect(result.text).toBe('OK')
     expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('requires a non-empty finish_reason and only treats stop/length(probe) as normal completion', async () => {
+    const makeFetch = (finishReason?: unknown) =>
+      vi.fn(async () =>
+        jsonResponse({
+          choices: [
+            {
+              message: { content: '完整正文' },
+              ...(finishReason === undefined ? {} : { finish_reason: finishReason }),
+            },
+          ],
+        }),
+      )
+    for (const badFinish of [undefined, null, '']) {
+      await expect(
+        requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+          fetchImpl: makeFetch(badFinish) as unknown as typeof fetch,
+        }),
+      ).rejects.toMatchObject({ code: 'bad_response', message: expect.stringContaining('finish_reason') })
+      await expect(
+        requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+          allowTruncated: true,
+          fetchImpl: makeFetch(badFinish) as unknown as typeof fetch,
+        }),
+      ).rejects.toMatchObject({ code: 'bad_response' })
+    }
+    const upper = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [{ message: { content: 'ok' }, finish_reason: ' STOP ' }],
+        })) as unknown as typeof fetch,
+    })
+    expect(upper.text).toBe('ok')
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            choices: [{ message: { content: '半截' }, finish_reason: 'length' }],
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'bad_response' })
+    const probeTruncated = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+      allowTruncated: true,
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [{ message: { content: '半截' }, finish_reason: 'length' }],
+        })) as unknown as typeof fetch,
+    })
+    expect(probeTruncated.text).toBe('半截')
+  })
+
+  it('rejects silent 200k-character truncation unless allowTruncated and sanitizes usage counters', async () => {
+    const hugeText = '字'.repeat(200_001)
+    await expect(
+      requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+        fetchImpl: (async () =>
+          jsonResponse({
+            choices: [{ message: { content: hugeText }, finish_reason: 'stop' }],
+          })) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ code: 'bad_response', message: expect.stringContaining('字符安全上限') })
+
+    const probe = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+      allowTruncated: true,
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [{ message: { content: hugeText }, finish_reason: 'stop' }],
+        })) as unknown as typeof fetch,
+    })
+    expect(probe.truncated).toBe(true)
+    expect(probe.text.length).toBe(200_000)
+
+    const usageResult = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: -5, completion_tokens: 12.8, total_tokens: '20' },
+        })) as unknown as typeof fetch,
+    })
+    expect(usageResult.usage).toEqual({ completionTokens: 13 })
+    const usageResult2 = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: Number.NaN, completion_tokens: Infinity, total_tokens: 3 },
+        })) as unknown as typeof fetch,
+    })
+    // Non-finite numbers cannot appear after JSON.parse, so test the direct validator path too.
+    expect(usageResult2.usage).toEqual({ totalTokens: 3 })
+  })
+
+  it('reports when oversized server tool state is omitted instead of silently dropping it', async () => {
+    const oversizedTools = [
+      {
+        index: 0,
+        calls: [{ type: 'deepseek_web_search', kind: 'search', payload: 't'.repeat(AI_MAX_TOOL_STATE_CHARS) }],
+      },
+    ]
+    const result = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+      webSearch: true,
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [
+            {
+              message: { content: '已联网回答', server_tool_calls: oversizedTools },
+              finish_reason: 'stop',
+            },
+          ],
+        })) as unknown as typeof fetch,
+    })
+    expect(result.text).toBe('已联网回答')
+    expect(result.serverToolCalls).toBeUndefined()
+    expect(result.serverToolCallsOmitted).toBe(true)
+    expect(result.webSearchUsed).toBe(true)
   })
 })

@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, type MutableRef } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRef } from 'preact/hooks'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
   LocalSettings,
+  Question,
   ResolvedTheme,
+  SettledItem,
   SettledRun,
   SubjectPack,
   SyncVisualState,
@@ -25,17 +28,17 @@ import {
   PracticeDraftProvider,
   PracticeNoteProvider,
   PracticeProvider,
-  type PracticeDraftContextValue,
   type PracticeNoteContextValue,
 } from './practice/PracticeContext'
 import { PracticeOverlays } from './practice/PracticeOverlays'
 import { PracticeWorkspace } from './practice/PracticeWorkspace'
+import { clampNoteText } from './practice/PracticeNoteEditor'
 import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
 import { computeFilteredQuestionIndices, resolveSteppedQuestionIndex } from './practice/QuestionGridPanel'
 import { selectPracticeAiGradingQuestions } from './practice/practiceAiScope'
 import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
 import { usePracticeContextValue } from './practice/usePracticeContextValue'
-import { usePracticeDerivedState } from './practice/usePracticeDerivedState'
+import { countPracticeRunNotes, usePracticeDerivedState } from './practice/usePracticeDerivedState'
 import { usePracticePromptActions } from './practice/usePracticePromptActions'
 import { usePracticeUiState, type PracticeReturnSnapshot } from './practice/usePracticeUiState'
 import { usePracticeViewActions } from './practice/usePracticeViewActions'
@@ -48,6 +51,244 @@ import {
 } from './practice/usePracticeOverlays'
 import '../styles/shared-content.css'
 import '../styles/practice.css'
+
+export interface PracticeDraftSnapshot {
+  questionId: number | undefined
+  value: string
+}
+
+interface PracticeDraftActions {
+  flush: () => void
+  change: (value: string, immediate?: boolean) => void
+}
+
+interface PracticeNoteStateHostProps {
+  runId: string
+  isSettled: boolean
+  questions: Question[]
+  activeRun?: ActiveRun
+  settledRun?: SettledRun
+  currentQuestion?: Question
+  currentSettledItem?: SettledItem
+  currentRunNoteForEditor: string
+  originalSettledNote: string
+  isRevealed: boolean
+  questionNotes: SyncableProgress['questionNotes']
+  saveState: ProgressSaveState
+  cancelAutoAdvance: () => void
+  onCommitActiveNote: (runId: string, questionId: number, note: string) => void
+  onCommitSettledReviewNote: (runId: string, questionId: number, canonicalId: number, note: string) => void
+  onUpdateMistakeAnnotation: PracticeNoteContextValue['onUpdateMistakeAnnotation']
+  draftSnapshotRef: MutableRef<PracticeDraftSnapshot>
+  actionsRef: MutableRef<PracticeDraftActions>
+  onContentStateChange: (questionId: number | undefined, hasContent: boolean) => void
+  children: ComponentChildren
+}
+
+/**
+ * Owns the debounced note draft below PracticeView so per-character typing only
+ * refreshes note consumers instead of rebuilding the run context and question grid.
+ */
+function PracticeNoteStateHost({
+  runId,
+  isSettled,
+  questions,
+  activeRun,
+  settledRun,
+  currentQuestion,
+  currentSettledItem,
+  currentRunNoteForEditor,
+  originalSettledNote,
+  isRevealed,
+  questionNotes,
+  saveState,
+  cancelAutoAdvance,
+  onCommitActiveNote,
+  onCommitSettledReviewNote,
+  onUpdateMistakeAnnotation,
+  draftSnapshotRef,
+  actionsRef,
+  onContentStateChange,
+  children,
+}: PracticeNoteStateHostProps) {
+  const { noteDraft, noteDirty, handleNoteInput, flushNote } = useDebouncedNote({
+    runId,
+    questionId: currentQuestion?.id,
+    canonicalId: currentQuestion?.canonicalId,
+    isSettled,
+    committedNote: currentRunNoteForEditor,
+    onCommitActiveNote,
+    onCommitSettledReviewNote,
+  })
+
+  const handleNoteChange = useCallback(
+    (value: string, immediate = false) => {
+      if (!currentQuestion) return
+      cancelAutoAdvance()
+      handleNoteInput(clampNoteText(value), immediate)
+    },
+    [currentQuestion, cancelAutoAdvance, handleNoteInput],
+  )
+
+  draftSnapshotRef.current = { questionId: currentQuestion?.id, value: noteDraft }
+  actionsRef.current = { flush: flushNote, change: handleNoteChange }
+
+  const noteHasContent = noteDraft.trim().length > 0
+  const lastReportedRef = useRef<{ questionId: number | undefined; hasContent: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const nextQuestionId = currentQuestion?.id
+    const prev = lastReportedRef.current
+    if (prev && prev.questionId === nextQuestionId && prev.hasContent === noteHasContent) return
+    lastReportedRef.current = { questionId: nextQuestionId, hasContent: noteHasContent }
+    onContentStateChange(nextQuestionId, noteHasContent)
+  }, [currentQuestion?.id, noteHasContent, onContentStateChange])
+
+  const noteCount = useMemo(
+    () =>
+      countPracticeRunNotes({
+        questions,
+        activeRun,
+        settledRun,
+        currentQuestionId: currentQuestion?.id,
+        currentNoteDraft: noteDraft,
+      }),
+    [questions, activeRun, settledRun, currentQuestion?.id, noteDraft],
+  )
+
+  const hasSidePaneIndicator = Boolean(
+    noteDraft.trim() ||
+    originalSettledNote.trim() ||
+    (isSettled &&
+      currentSettledItem &&
+      currentSettledItem.outcome !== 'correct' &&
+      !currentSettledItem.mistakeAnnotation?.reasons.length),
+  )
+
+  const prevSavedNote = useMemo(() => {
+    // Keep answer-bearing notes out of both note editors until feedback is available.
+    if (!currentQuestion || !isRevealed) return ''
+    const canonical = questionNotes[String(currentQuestion.canonicalId)]?.text ?? ''
+    if (!canonical.trim()) return ''
+    const currentOriginalNote = isSettled ? (currentSettledItem?.note ?? '') : currentRunNoteForEditor
+    const history = extractHistoricalNote(canonical, {
+      currentRunNote: isSettled ? currentOriginalNote : currentRunNoteForEditor,
+      currentOriginalNote,
+      currentReviewNote: isSettled ? currentRunNoteForEditor : '',
+    })
+    if (!history || history === noteDraft.trim()) return ''
+    return history
+  }, [
+    currentQuestion,
+    questionNotes,
+    noteDraft,
+    isRevealed,
+    isSettled,
+    currentSettledItem?.note,
+    currentRunNoteForEditor,
+  ])
+
+  const practiceNoteContextValue: PracticeNoteContextValue = useMemo(
+    () => ({
+      originalSettledNote,
+      noteDraft,
+      noteDirty,
+      saveState,
+      prevSavedNote,
+      noteCount,
+      hasSidePaneIndicator,
+      onNoteChange: handleNoteChange,
+      onFlushNote: flushNote,
+      onUpdateMistakeAnnotation,
+    }),
+    [
+      originalSettledNote,
+      noteDraft,
+      noteDirty,
+      saveState,
+      prevSavedNote,
+      noteCount,
+      hasSidePaneIndicator,
+      handleNoteChange,
+      flushNote,
+      onUpdateMistakeAnnotation,
+    ],
+  )
+
+  return <PracticeNoteProvider value={practiceNoteContextValue}>{children}</PracticeNoteProvider>
+}
+
+interface PracticeDraftStateHostProps {
+  runId: string
+  isSettled: boolean
+  currentQuestion?: Question
+  activeRun?: ActiveRun
+  committedText: string
+  cancelAutoAdvance: () => void
+  onCommitTextAnswer: (runId: string, questionId: number, textAnswer: string) => void
+  draftSnapshotRef: MutableRef<PracticeDraftSnapshot>
+  actionsRef: MutableRef<PracticeDraftActions>
+  onContentStateChange: (questionId: number | undefined, nonEmpty: boolean) => void
+  children: ComponentChildren
+}
+
+/**
+ * Owns the debounced subjective text-answer draft below PracticeView for the same
+ * reason as notes: typing must not rebuild the run context or redraw the grid.
+ */
+function PracticeDraftStateHost({
+  runId,
+  isSettled,
+  currentQuestion,
+  activeRun,
+  committedText,
+  cancelAutoAdvance,
+  onCommitTextAnswer,
+  draftSnapshotRef,
+  actionsRef,
+  onContentStateChange,
+  children,
+}: PracticeDraftStateHostProps) {
+  const { textDraft, handleTextInput, flushTextAnswer } = useDebouncedTextAnswer({
+    runId,
+    questionId: currentQuestion?.id,
+    isSettled,
+    committedText,
+    onCommitTextAnswer,
+  })
+
+  const handleTextChange = useCallback(
+    (value: string) => {
+      if (!activeRun || !currentQuestion) return
+      cancelAutoAdvance()
+      handleTextInput(value)
+    },
+    [activeRun, currentQuestion, cancelAutoAdvance, handleTextInput],
+  )
+
+  draftSnapshotRef.current = { questionId: currentQuestion?.id, value: textDraft }
+  actionsRef.current = { flush: flushTextAnswer, change: (value) => handleTextChange(value) }
+
+  const textNonEmpty = textDraft.trim().length > 0
+  const lastReportedRef = useRef<{ questionId: number | undefined; nonEmpty: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const nextQuestionId = currentQuestion?.id
+    const prev = lastReportedRef.current
+    if (prev && prev.questionId === nextQuestionId && prev.nonEmpty === textNonEmpty) return
+    lastReportedRef.current = { questionId: nextQuestionId, nonEmpty: textNonEmpty }
+    onContentStateChange(nextQuestionId, textNonEmpty)
+  }, [currentQuestion?.id, textNonEmpty, onContentStateChange])
+
+  const draftContextValue = useMemo(
+    () => ({
+      textAnswer: isSettled ? committedText : textDraft,
+      onChangeTextAnswer: handleTextChange,
+      onBlurTextAnswer: flushTextAnswer,
+    }),
+    [isSettled, committedText, textDraft, handleTextChange, flushTextAnswer],
+  )
+
+  return <PracticeDraftProvider value={draftContextValue}>{children}</PracticeDraftProvider>
+}
 
 interface Props {
   saveState?: ProgressSaveState
@@ -260,13 +501,25 @@ export function PracticeView({
   const navigationContextRef = useRef(navigationContext)
   navigationContextRef.current = navigationContext
   const goToIndexRef = useRef<(idx: number) => void>(() => {})
+  const [caseExpandedOpen, setCaseExpandedOpen] = useState(false)
+  const autoAdvanceBlockedRef = useRef(false)
+  autoAdvanceBlockedRef.current = caseLightboxOpen || caseDrawerOpen || caseExpandedOpen
 
   const { autoAdvancePending, cancelAutoAdvance, scheduleAutoAdvance } = usePracticeAutoAdvance({
     autoAdvanceOnCorrect,
     navigationContextRef,
     goToIndexRef,
+    isBlockedRef: autoAdvanceBlockedRef,
   })
   cancelAutoAdvanceRef.current = cancelAutoAdvance
+
+  useEffect(() => {
+    if (autoAdvanceBlockedRef.current) cancelAutoAdvance()
+  }, [caseLightboxOpen, caseDrawerOpen, caseExpandedOpen, cancelAutoAdvance])
+
+  useEffect(() => {
+    setCaseExpandedOpen(false)
+  }, [activeCaseMaterial?.id])
 
   const canonicalQuestionNote = currentQuestion
     ? progress.questionNotes[String(currentQuestion.canonicalId)]?.text
@@ -277,20 +530,69 @@ export function PracticeView({
     ? extractCurrentRunNote(committedNote, canonicalQuestionNote)
     : committedNote
 
-  const {
-    noteDraft,
-    noteDirty,
-    handleNoteInput: commitDebouncedNoteInput,
-    flushNote,
-  } = useDebouncedNote({
-    runId: run.id,
+  const noteDraftStateRef = useRef<PracticeDraftSnapshot>({
     questionId: currentQuestion?.id,
-    canonicalId: currentQuestion?.canonicalId,
-    isSettled,
-    committedNote: currentRunNoteForEditor,
-    onCommitActiveNote: (rId, qId, note) => onUpdateDraft(rId, qId, { note }),
-    onCommitSettledReviewNote: onUpdateSettledReviewNote,
+    value: currentRunNoteForEditor,
   })
+  const textDraftStateRef = useRef<PracticeDraftSnapshot>({
+    questionId: currentQuestion?.id,
+    value: currentTextAnswer,
+  })
+  const noteActionsRef = useRef<PracticeDraftActions>({ flush: () => {}, change: () => {} })
+  const textActionsRef = useRef<PracticeDraftActions>({ flush: () => {}, change: () => {} })
+  const currentQuestionIdRef = useRef<number | undefined>(currentQuestion?.id)
+  currentQuestionIdRef.current = currentQuestion?.id
+  const noteFallbackRef = useRef(currentRunNoteForEditor)
+  noteFallbackRef.current = currentRunNoteForEditor
+  const textFallbackRef = useRef(currentTextAnswer)
+  textFallbackRef.current = currentTextAnswer
+
+  const getNoteDraft = useCallback(
+    () =>
+      noteDraftStateRef.current.questionId === currentQuestionIdRef.current
+        ? noteDraftStateRef.current.value
+        : noteFallbackRef.current,
+    [],
+  )
+  const getTextAnswerDraft = useCallback(
+    () =>
+      textDraftStateRef.current.questionId === currentQuestionIdRef.current
+        ? textDraftStateRef.current.value
+        : textFallbackRef.current,
+    [],
+  )
+  const flushNote = useCallback(() => noteActionsRef.current.flush(), [])
+  const flushTextAnswer = useCallback(() => textActionsRef.current.flush(), [])
+  const handleNoteChange = useCallback(
+    (value: string, immediate = false) => noteActionsRef.current.change(value, immediate),
+    [],
+  )
+
+  const [noteContentState, setNoteContentState] = useState<{ questionId?: number; hasContent: boolean }>(() => ({
+    questionId: currentQuestion?.id,
+    hasContent: Boolean(currentRunNoteForEditor.trim()),
+  }))
+  const [pendingTextState, setPendingTextState] = useState<{ questionId?: number; nonEmpty: boolean }>(() => ({
+    questionId: currentQuestion?.id,
+    nonEmpty: Boolean(currentTextAnswer.trim()),
+  }))
+  const handleNoteContentStateChange = useCallback((questionId: number | undefined, hasContent: boolean) => {
+    setNoteContentState((prev) =>
+      prev.questionId === questionId && prev.hasContent === hasContent ? prev : { questionId, hasContent },
+    )
+  }, [])
+  const handlePendingTextStateChange = useCallback((questionId: number | undefined, nonEmpty: boolean) => {
+    setPendingTextState((prev) =>
+      prev.questionId === questionId && prev.nonEmpty === nonEmpty ? prev : { questionId, nonEmpty },
+    )
+  }, [])
+
+  const noteHasContentForCurrent =
+    noteContentState.questionId === currentQuestion?.id
+      ? noteContentState.hasContent
+      : Boolean(currentRunNoteForEditor.trim())
+  const pendingTextNonEmptyForCurrent =
+    pendingTextState.questionId === currentQuestion?.id ? pendingTextState.nonEmpty : Boolean(currentTextAnswer.trim())
 
   const commitTextAnswerImmediate = useCallback(
     (rId: string, qId: number, textAnswer: string) => {
@@ -303,44 +605,26 @@ export function PracticeView({
     [onChangeTextAnswer, onUpdateDraft],
   )
 
-  const {
-    textDraft: textAnswerDraft,
-    handleTextInput: commitDebouncedTextInput,
-    flushTextAnswer,
-  } = useDebouncedTextAnswer({
-    runId: run.id,
-    questionId: currentQuestion?.id,
-    isSettled,
-    committedText: currentTextAnswer,
-    onCommitTextAnswer: commitTextAnswerImmediate,
-  })
-
-  const answerTextByQid = useMemo(() => {
-    const map = new Map<number, string>()
-    for (const q of questions) {
-      let answer = isSettled ? settledByQid.get(q.id)?.textAnswer : activeRun?.drafts[q.id]?.textAnswer
-      if (!isSettled && currentQuestion && q.id === currentQuestion.id) {
-        answer = textAnswerDraft
-      }
-      map.set(q.id, answer ?? '')
+  const answerTextByQid = new Map<number, string>()
+  const liveTextAnswer = getTextAnswerDraft()
+  for (const q of questions) {
+    let answer = isSettled ? settledByQid.get(q.id)?.textAnswer : activeRun?.drafts[q.id]?.textAnswer
+    if (!isSettled && currentQuestion && q.id === currentQuestion.id) {
+      answer = liveTextAnswer
     }
-    return map
-  }, [questions, isSettled, settledByQid, activeRun, currentQuestion, textAnswerDraft])
+    answerTextByQid.set(q.id, answer ?? '')
+  }
 
-  const aiGradingQuestions = useMemo(
-    () =>
-      selectPracticeAiGradingQuestions({
-        isSettled,
-        questions,
-        ...(settledRun ? { settledRun } : {}),
-        answerTextByQid,
-      }),
-    [isSettled, questions, settledRun, answerTextByQid],
-  )
+  const aiGradingQuestions = selectPracticeAiGradingQuestions({
+    isSettled,
+    questions,
+    ...(settledRun ? { settledRun } : {}),
+    answerTextByQid,
+  })
   // AI grading/import is only meaningful once at least one subjective answer has actual text.
   const hasAnsweredSubjective = aiGradingQuestions.length > 0
 
-  const gridNoteDraft = gridFilter === 'notes' ? noteDraft : ''
+  const gridNoteDraft = gridFilter === 'notes' && noteHasContentForCurrent ? '1' : ''
   const filteredIndices = useMemo(
     () =>
       computeFilteredQuestionIndices({
@@ -374,51 +658,6 @@ export function PracticeView({
     }
     return count
   }, [questions, currentQuestion?.id, isSettled, settledByQid, activeRun])
-
-  const hasSidePaneIndicator = Boolean(
-    noteDraft.trim() ||
-    originalSettledNote.trim() ||
-    (isSettled &&
-      currentSettledItem &&
-      currentSettledItem.outcome !== 'correct' &&
-      !currentSettledItem.mistakeAnnotation?.reasons.length),
-  )
-
-  const committedNoteCount = useMemo(() => {
-    if (settledRun) return settledRun.items.filter((item) => item.note.trim().length > 0).length
-    if (!activeRun) return 0
-    return questions.reduce((count, q) => count + ((activeRun.drafts[q.id]?.note ?? '').trim().length > 0 ? 1 : 0), 0)
-  }, [settledRun, activeRun, questions])
-  const noteCount = (() => {
-    if (settledRun || !activeRun || !currentQuestion) return committedNoteCount
-    const committedCurrent = (activeRun.drafts[currentQuestion.id]?.note ?? '').trim().length > 0
-    const liveCurrent = noteDraft.trim().length > 0
-    if (committedCurrent === liveCurrent) return committedNoteCount
-    return committedNoteCount + (liveCurrent ? 1 : -1)
-  })()
-
-  const prevSavedNote = useMemo(() => {
-    // Keep answer-bearing notes out of both note editors until feedback is available.
-    if (!currentQuestion || !isRevealed) return ''
-    const canonical = progress.questionNotes[String(currentQuestion.canonicalId)]?.text ?? ''
-    if (!canonical.trim()) return ''
-    const currentOriginalNote = isSettled ? (currentSettledItem?.note ?? '') : currentRunNoteForEditor
-    const history = extractHistoricalNote(canonical, {
-      currentRunNote: isSettled ? currentOriginalNote : currentRunNoteForEditor,
-      currentOriginalNote,
-      currentReviewNote: isSettled ? currentRunNoteForEditor : '',
-    })
-    if (!history || history === noteDraft.trim()) return ''
-    return history
-  }, [
-    currentQuestion,
-    progress.questionNotes,
-    noteDraft,
-    isRevealed,
-    isSettled,
-    currentSettledItem?.note,
-    currentRunNoteForEditor,
-  ])
 
   const settledRunId = settledRun?.id
   useEffect(() => {
@@ -570,7 +809,6 @@ export function PracticeView({
     return () => cancelAnimationFrame(frame)
   }, [isRevealed])
 
-  const hasCurrentQuestion = Boolean(currentQuestion)
   const handleOpenSettingsWithSnapshot = useCallback(
     (section?: SettingsSectionId) => {
       const pane = readingPaneRef.current
@@ -584,14 +822,6 @@ export function PracticeView({
       })
     },
     [onOpenSettings, settledIdx, currentIndex, settledOverviewCollapsed],
-  )
-  const handleNoteChange = useCallback(
-    (value: string, immediate = false) => {
-      if (!hasCurrentQuestion) return
-      cancelAutoAdvance()
-      commitDebouncedNoteInput(value, immediate)
-    },
-    [hasCurrentQuestion, cancelAutoAdvance, commitDebouncedNoteInput],
   )
 
   const {
@@ -640,8 +870,10 @@ export function PracticeView({
     navigationContext,
     autoAdvanceOnCorrect,
     instantCheckSingleChoice,
-    noteDraft,
-    textAnswerDraft,
+    noteDraft: getNoteDraft(),
+    textAnswerDraft: getTextAnswerDraft(),
+    getNoteDraft,
+    getTextAnswerDraft,
     initialJumpToPending,
     onConsumeInitialJumpToPending,
     reportTitleRef,
@@ -744,21 +976,52 @@ export function PracticeView({
     currentScore,
     currentFlagged,
     displayedOptions,
-    noteDraft,
-    textAnswerDraft,
+    noteDraft: getNoteDraft(),
+    textAnswerDraft: getTextAnswerDraft(),
     flushNote,
   })
+  const promptActionsRef = useRef({ buildGradingPrompt, buildSingleAiPrompt, getSingleAiPromptImageSources })
+  promptActionsRef.current = { buildGradingPrompt, buildSingleAiPrompt, getSingleAiPromptImageSources }
+  const stableBuildGradingPrompt = useCallback(() => promptActionsRef.current.buildGradingPrompt(), [])
+  const stableBuildSingleAiPrompt = useCallback(
+    (mode: Parameters<typeof buildSingleAiPrompt>[0]) => promptActionsRef.current.buildSingleAiPrompt(mode),
+    [],
+  )
+  const stableGetSingleAiPromptImageSources = useCallback(
+    () => promptActionsRef.current.getSingleAiPromptImageSources(),
+    [],
+  )
+  const handleToggleSettledOverview = useCallback(
+    () => setSettledOverviewCollapsed((collapsed) => !collapsed),
+    [setSettledOverviewCollapsed],
+  )
+  const handleQuestionFocusWithinChange = useCallback((inside: boolean) => {
+    questionFocusWithinRef.current = inside
+  }, [])
+  const handleCommitActiveNote = useCallback(
+    (rId: string, qId: number, note: string) => onUpdateDraft(rId, qId, { note }),
+    [onUpdateDraft],
+  )
+  const handleCloseAiImport = useCallback(() => setAiImportState({ open: false, triggerEl: null }), [setAiImportState])
+  const handleApplyAiGradesFromOverlay = useCallback(
+    (items: Parameters<typeof onApplyAiGrades>[1], opts: Parameters<typeof onApplyAiGrades>[3]) => {
+      flushNote()
+      flushTextAnswer()
+      onApplyAiGrades(run.id, items, isSettled, opts)
+    },
+    [flushNote, flushTextAnswer, onApplyAiGrades, run.id, isSettled],
+  )
 
   const resolvedSyncState: SyncVisualState =
     syncVisualState ?? (syncConnected ? (!isOnline ? 'offline' : 'synced') : 'disconnected')
-  const syncMeta = getSyncVisualMeta(resolvedSyncState)
+  const syncMeta = useMemo(() => getSyncVisualMeta(resolvedSyncState), [resolvedSyncState])
 
   const hasPendingTextAnswerCount =
     !isSettled &&
     Boolean(currentQuestion) &&
     isSubjectiveQuestion(currentQuestion) &&
     !isDraftAnswered(currentQuestion, currentDraft) &&
-    textAnswerDraft.trim().length > 0
+    pendingTextNonEmptyForCurrent
   const effectiveAnsweredCount = hasPendingTextAnswerCount ? answeredCount + 1 : answeredCount
   const effectiveUnansweredCount = Math.max(0, questions.length - effectiveAnsweredCount)
   const effectiveProgressAnswered = isSettled ? questions.length : effectiveAnsweredCount
@@ -869,55 +1132,6 @@ export function PracticeView({
     onCloseSidePane: handleCloseSidePane,
   })
 
-  const practiceNoteContextValue: PracticeNoteContextValue = useMemo(
-    () => ({
-      originalSettledNote,
-      noteDraft,
-      noteDirty,
-      saveState,
-      prevSavedNote,
-      noteCount,
-      hasSidePaneIndicator,
-      onNoteChange: handleNoteChange,
-      onFlushNote: flushNote,
-      onUpdateMistakeAnnotation,
-    }),
-    [
-      originalSettledNote,
-      noteDraft,
-      noteDirty,
-      saveState,
-      prevSavedNote,
-      noteCount,
-      hasSidePaneIndicator,
-      handleNoteChange,
-      flushNote,
-      onUpdateMistakeAnnotation,
-    ],
-  )
-
-  const practiceDraftContextValue: PracticeDraftContextValue = useMemo(
-    () => ({
-      textAnswer: isSettled ? currentTextAnswer : textAnswerDraft,
-      onChangeTextAnswer: (value) => {
-        if (!activeRun || !currentQuestion) return
-        cancelAutoAdvance()
-        commitDebouncedTextInput(value)
-      },
-      onBlurTextAnswer: flushTextAnswer,
-    }),
-    [
-      isSettled,
-      currentTextAnswer,
-      textAnswerDraft,
-      activeRun,
-      currentQuestion,
-      cancelAutoAdvance,
-      commitDebouncedTextInput,
-      flushTextAnswer,
-    ],
-  )
-
   if (!currentQuestion) {
     return (
       <main className="pageWrap">
@@ -935,8 +1149,39 @@ export function PracticeView({
 
   return (
     <PracticeProvider value={practiceContextValue}>
-      <PracticeDraftProvider value={practiceDraftContextValue}>
-        <PracticeNoteProvider value={practiceNoteContextValue}>
+      <PracticeDraftStateHost
+        runId={run.id}
+        isSettled={isSettled}
+        currentQuestion={currentQuestion}
+        activeRun={activeRun}
+        committedText={currentTextAnswer}
+        cancelAutoAdvance={cancelAutoAdvance}
+        onCommitTextAnswer={commitTextAnswerImmediate}
+        draftSnapshotRef={textDraftStateRef}
+        actionsRef={textActionsRef}
+        onContentStateChange={handlePendingTextStateChange}
+      >
+        <PracticeNoteStateHost
+          runId={run.id}
+          isSettled={isSettled}
+          questions={questions}
+          activeRun={activeRun}
+          settledRun={settledRun}
+          currentQuestion={currentQuestion}
+          currentSettledItem={currentSettledItem}
+          currentRunNoteForEditor={currentRunNoteForEditor}
+          originalSettledNote={originalSettledNote}
+          isRevealed={isRevealed}
+          questionNotes={progress.questionNotes}
+          saveState={saveState}
+          cancelAutoAdvance={cancelAutoAdvance}
+          onCommitActiveNote={handleCommitActiveNote}
+          onCommitSettledReviewNote={onUpdateSettledReviewNote}
+          onUpdateMistakeAnnotation={onUpdateMistakeAnnotation}
+          draftSnapshotRef={noteDraftStateRef}
+          actionsRef={noteActionsRef}
+          onContentStateChange={handleNoteContentStateChange}
+        >
           <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
             <PracticeWorkspace
               pack={pack}
@@ -948,7 +1193,7 @@ export function PracticeView({
               settledMixedCount={settledMixedCount}
               hasAnsweredSubjective={hasAnsweredSubjective}
               settledOverviewCollapsed={settledOverviewCollapsed}
-              onToggleSettledOverview={() => setSettledOverviewCollapsed((collapsed) => !collapsed)}
+              onToggleSettledOverview={handleToggleSettledOverview}
               reportTitleRef={reportTitleRef}
               readingPaneRef={readingPaneRef}
               isDesktop={isDesktop}
@@ -959,9 +1204,8 @@ export function PracticeView({
               onRetestWrongFromRun={onRetestWrongFromRun}
               setCaseLightboxOpen={setCaseLightboxOpen}
               setCaseDrawerOpen={setCaseDrawerOpen}
-              onQuestionFocusWithinChange={(inside) => {
-                questionFocusWithinRef.current = inside
-              }}
+              onCaseExpandedChange={setCaseExpandedOpen}
+              onQuestionFocusWithinChange={handleQuestionFocusWithinChange}
             />
 
             <PracticeOverlays
@@ -983,22 +1227,18 @@ export function PracticeView({
               aiInitialSession={aiSessionCacheRef.current.get(aiSessionKey)}
               onAiSessionChange={handleAiSessionChange}
               onAppendAiReplyToNote={handleAppendAiReplyToNote}
-              onCloseAiImport={() => setAiImportState({ open: false, triggerEl: null })}
-              onApplyAiGrades={(items, opts) => {
-                flushNote()
-                flushTextAnswer()
-                onApplyAiGrades(run.id, items, isSettled, opts)
-              }}
-              onBuildGradingPrompt={buildGradingPrompt}
-              buildSingleAiPrompt={buildSingleAiPrompt}
-              getSingleAiPromptImageSources={getSingleAiPromptImageSources}
+              onCloseAiImport={handleCloseAiImport}
+              onApplyAiGrades={handleApplyAiGradesFromOverlay}
+              onBuildGradingPrompt={stableBuildGradingPrompt}
+              buildSingleAiPrompt={stableBuildSingleAiPrompt}
+              getSingleAiPromptImageSources={stableGetSingleAiPromptImageSources}
               onCloseAiAssistant={handleCloseAiAssistant}
               onOpenSettingsFromModal={onOpenSettings ? handleOpenSettingsFromModal : undefined}
               onNotify={onNotify}
             />
           </div>
-        </PracticeNoteProvider>
-      </PracticeDraftProvider>
+        </PracticeNoteStateHost>
+      </PracticeDraftStateHost>
     </PracticeProvider>
   )
 }

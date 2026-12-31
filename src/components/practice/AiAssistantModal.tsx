@@ -509,7 +509,12 @@ export function AiAssistantModal({
   }
 
   const backdropStyle = viewportFit
-    ? { top: `${viewportFit.top}px`, bottom: 'auto', height: `${viewportFit.height}px` }
+    ? {
+        top: `${viewportFit.top}px`,
+        bottom: 'auto',
+        height: `${viewportFit.height}px`,
+        '--vv-offset-top': `${viewportFit.top}px`,
+      }
     : undefined
 
   if (!open) return null
@@ -655,6 +660,7 @@ export function AiAssistantModal({
               </div>
             </div>
 
+            {/* Keep the footer mounted in keyboard mode so 取消请求 / 关闭 / 重新生成 stay reachable. */}
             <footer className="summaryFooter aiAssistantFooter">
               <button type="button" className="btn soft" onClick={onClose}>
                 关闭

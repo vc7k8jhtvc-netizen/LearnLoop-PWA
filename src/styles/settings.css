@@ -786,6 +786,15 @@
   font-size: var(--fs-xs);
 }
 
+.exportSubjectStatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0 10px;
+}
+
 .aiTemperatureLabel {
   display: flex;
   align-items: center;

@@ -25,6 +25,8 @@ export interface MistakeAnnotation {
 export interface DraftItem {
   selected: string[]
   excluded: string[]
+  /** Dedicated LWW version for selected/excluded; independent from note/text/flag edits. */
+  selectionUpdatedAt?: number
   textAnswer?: string
   textAnswerUpdatedAt?: number
   rubricScores?: Record<string, RubricHitState>
@@ -38,6 +40,8 @@ export interface DraftItem {
   revealed?: boolean
   revealedAt?: number
   flagged?: boolean
+  /** Dedicated LWW version for flagged; independent from answer/note edits. */
+  flaggedUpdatedAt?: number
   updatedAt: number
 }
 

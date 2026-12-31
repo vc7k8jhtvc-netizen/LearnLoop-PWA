@@ -109,28 +109,42 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, headingOffset 
             {renderMathText(block.text, false, key)}
           </div>
         )
-      case 'table':
+      case 'table': {
+        const alignments = block.alignments ?? []
         return (
           <div key={key} className="aiMarkdownTableWrap" role="region" aria-label="AI 回复表格" tabIndex={0}>
             <table>
               <thead>
                 <tr>
-                  {block.headers.map((cell, cellIndex) => (
-                    <th key={`${key}-h-${cellIndex}`} scope="col">
-                      {renderInline(cell, `${key}-h-${cellIndex}`)}
-                    </th>
-                  ))}
+                  {block.headers.map((cell, cellIndex) => {
+                    const alignment = alignments[cellIndex]
+                    return (
+                      <th
+                        key={`${key}-h-${cellIndex}`}
+                        scope="col"
+                        style={alignment ? { textAlign: alignment } : undefined}
+                      >
+                        {renderInline(cell, `${key}-h-${cellIndex}`)}
+                      </th>
+                    )
+                  })}
                 </tr>
               </thead>
               {block.rows.length > 0 && (
                 <tbody>
                   {block.rows.map((row, rowIndex) => (
                     <tr key={`${key}-r-${rowIndex}`}>
-                      {row.map((cell, cellIndex) => (
-                        <td key={`${key}-r-${rowIndex}-c-${cellIndex}`}>
-                          {renderInline(cell, `${key}-r-${rowIndex}-c-${cellIndex}`)}
-                        </td>
-                      ))}
+                      {row.map((cell, cellIndex) => {
+                        const alignment = alignments[cellIndex]
+                        return (
+                          <td
+                            key={`${key}-r-${rowIndex}-c-${cellIndex}`}
+                            style={alignment ? { textAlign: alignment } : undefined}
+                          >
+                            {renderInline(cell, `${key}-r-${rowIndex}-c-${cellIndex}`)}
+                          </td>
+                        )
+                      })}
                     </tr>
                   ))}
                 </tbody>
@@ -138,6 +152,7 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, headingOffset 
             </table>
           </div>
         )
+      }
     }
   })
 }

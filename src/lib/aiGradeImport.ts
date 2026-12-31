@@ -1,5 +1,5 @@
 import type { Question, RubricHitState } from '../types'
-import { computeAnswerDigest, type AiGradeBinding } from './aiGradeBinding'
+import { EMPTY_ANSWER_DIGEST, type AiGradeBinding } from './aiGradeBinding'
 import { getQuestionMaxScore, roundToHalf, scoreSubjectiveQuestion } from './scoring'
 import {
   AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT,
@@ -75,16 +75,17 @@ function extractRawEntries(obj: unknown): unknown[] | null {
   return null
 }
 
+function isTemplatePlaceholderEntry(entry: unknown): boolean {
+  if (!isPlainRecord(entry)) return false
+  const comment = typeof entry.comment === 'string' ? entry.comment.trim() : ''
+  if (comment && TEMPLATE_PLACEHOLDER_COMMENTS.has(comment)) return true
+  const digest = typeof entry.answerDigest === 'string' ? entry.answerDigest.trim() : ''
+  return Boolean(digest && TEMPLATE_ANSWER_DIGESTS.has(digest))
+}
+
 function isTemplatePlaceholderPayload(entries: unknown[], rootRunId?: string): boolean {
-  if (entries.length === 0) return false
   if (rootRunId && TEMPLATE_RUN_IDS.has(rootRunId.trim())) return true
-  return entries.every((e) => {
-    if (!isPlainRecord(e)) return false
-    const comment = typeof e.comment === 'string' ? e.comment.trim() : ''
-    if (comment && TEMPLATE_PLACEHOLDER_COMMENTS.has(comment)) return true
-    const digest = typeof e.answerDigest === 'string' ? e.answerDigest.trim() : ''
-    return Boolean(digest && TEMPLATE_ANSWER_DIGESTS.has(digest))
-  })
+  return entries.some(isTemplatePlaceholderEntry)
 }
 
 function isBindingMatchingCandidate(
@@ -104,19 +105,26 @@ function isBindingMatchingCandidate(
     matchedSubjective += 1
     const expectedDigest = binding.answerDigests.get(qid)
     const rawDigest = typeof entry.answerDigest === 'string' ? entry.answerDigest.trim() : ''
-    if (!expectedDigest || !rawDigest || rawDigest !== expectedDigest) return false
+    if (!expectedDigest || expectedDigest === EMPTY_ANSWER_DIGEST || !rawDigest || rawDigest !== expectedDigest) {
+      return false
+    }
   }
   return matchedSubjective > 0
 }
 
 function countMatchedSubjectiveIds(entries: unknown[], subjById: Map<number, Question>): number {
-  let hits = 0
+  const matched = new Set<number>()
   for (const entry of entries) {
     if (!isPlainRecord(entry)) continue
     const qid = parsePositiveIntId(entry.questionId)
-    if (qid !== null && subjById.has(qid)) hits += 1
+    if (qid !== null && subjById.has(qid)) matched.add(qid)
   }
-  return hits
+  return matched.size
+}
+
+export interface ParseAiGradeOptions {
+  /** Full run question set, used to report out-of-scope/objective IDs clearly. */
+  allQuestions?: readonly Question[]
 }
 
 /**
@@ -127,6 +135,7 @@ export function parseAiGradePayload(
   rawInput: string,
   allowedQuestions: readonly Question[],
   binding?: AiGradeBinding,
+  options?: ParseAiGradeOptions,
 ): AiGradeParseResult {
   if (typeof rawInput !== 'string' || !rawInput.trim()) {
     return { items: [], errors: ['请先粘贴外部 AI 返回的评分 JSON 内容。'], warnings: [] }
@@ -143,7 +152,7 @@ export function parseAiGradePayload(
   for (const q of allowedQuestions) {
     if (q.type === 'short_answer') subjById.set(q.id, q)
   }
-  const allById = new Map<number, Question>(allowedQuestions.map((q) => [q.id, q]))
+  const allById = new Map<number, Question>((options?.allQuestions ?? allowedQuestions).map((q) => [q.id, q]))
 
   const candidates = extractJsonCandidates(rawInput)
   interface EvaluatedCandidate {
@@ -152,6 +161,14 @@ export function parseAiGradePayload(
     rawList: unknown[]
     isTemplate: boolean
     matchedCount: number
+  }
+  const isBetterCandidate = (candidate: EvaluatedCandidate, current: EvaluatedCandidate): boolean => {
+    if (candidate.isTemplate !== current.isTemplate) return !candidate.isTemplate
+    if (candidate.matchedCount !== current.matchedCount) return candidate.matchedCount > current.matchedCount
+    const candidateCoverage = candidate.matchedCount / Math.max(1, candidate.rawList.length)
+    const currentCoverage = current.matchedCount / Math.max(1, current.rawList.length)
+    if (candidateCoverage !== currentCoverage) return candidateCoverage > currentCoverage
+    return candidate.rawList.length > current.rawList.length
   }
   let parsed: unknown = null
   let parsedRepaired = false
@@ -175,15 +192,11 @@ export function parseAiGradePayload(
       matchedCount,
     }
     if (binding && !isTemplate && isBindingMatchingCandidate(res.obj, rawList, subjById, binding)) {
-      if (!bindingMatched) bindingMatched = evaluated
+      if (!bindingMatched || isBetterCandidate(evaluated, bindingMatched)) bindingMatched = evaluated
     } else if (!isTemplate && (matchedCount > 0 || rawList.length === 0 || subjById.size === 0)) {
-      if (!genericParsed) genericParsed = evaluated
+      if (!genericParsed || isBetterCandidate(evaluated, genericParsed)) genericParsed = evaluated
     }
-    if (
-      !fallbackParsed ||
-      (!isTemplate && fallbackParsed.isTemplate) ||
-      (isTemplate === fallbackParsed.isTemplate && matchedCount > fallbackParsed.matchedCount)
-    ) {
+    if (!fallbackParsed || isBetterCandidate(evaluated, fallbackParsed)) {
       fallbackParsed = evaluated
     }
   }
@@ -203,14 +216,24 @@ export function parseAiGradePayload(
     }
   }
 
+  const repairWarnings = parsedRepaired
+    ? ['检测到非标准 JSON 语法（如尾部逗号、注释或智能引号），已自动容错清洗并解析。']
+    : []
+
+  if (selected?.isTemplate) {
+    return {
+      items: [],
+      errors: [
+        '检测到模板或 JSON 示例回执（包含占位评语或示例字段），不是有效批改结果，已阻止回填；请重新运行 AI 自动批改或粘贴真实评分 JSON。',
+      ],
+      warnings: repairWarnings,
+    }
+  }
+
   const rawEntries = extractRawEntries(parsed)
   if (!rawEntries) {
     return { items: [], errors: ['JSON 缺少 grades 数组。'], warnings: [] }
   }
-
-  const repairWarnings = parsedRepaired
-    ? ['检测到非标准 JSON 语法（如尾部逗号、注释或智能引号），已自动容错清洗并解析。']
-    : []
 
   let boundRunId: string | undefined
   if (binding) {
@@ -263,8 +286,14 @@ export function parseAiGradePayload(
     const subjQ = subjById.get(qid)
     if (!subjQ) {
       const otherQ = allById.get(qid)
-      if (otherQ) {
+      if (otherQ && otherQ.type !== 'short_answer') {
         errors.push(`题目 ${qid}（${otherQ.sourceLabel}）为客观选择题，不允许通过 AI 主观评分覆盖。`)
+      } else if (binding) {
+        errors.push(
+          otherQ
+            ? `题目 ${qid}（${otherQ.sourceLabel}）不在本次批改范围内（未作答或已排除），已拒绝回填。`
+            : `题目 ${qid} 不在本次批改范围内，已拒绝回填。`,
+        )
       } else {
         globalWarnings.push(`已忽略不属于当前练习的主观题 ID：${qid}。`)
       }
@@ -274,13 +303,17 @@ export function parseAiGradePayload(
     let itemAnswerDigest: string | undefined
     if (binding) {
       const expectedDigest = binding.answerDigests.get(qid)
-      const rawDigest = typeof entry.answerDigest === 'string' ? entry.answerDigest.trim() : ''
       if (!expectedDigest) {
         errors.push(
-          `当前练习缺少题目 ${qid} 的作答摘要，无法校验回执；请重新运行 AI 自动批改或重新粘贴匹配当前轮次的回执。`,
+          `题目 ${qid} 缺少当前作答摘要（可能未作答或超出本次批改范围），无法校验回执；请重新运行 AI 自动批改或重新粘贴匹配当前轮次的回执。`,
         )
         continue
       }
+      if (expectedDigest === EMPTY_ANSWER_DIGEST) {
+        errors.push(`题目 ${qid} 未填写文字作答，不能通过 AI 评分回填；请先完成作答或使用手动自评。`)
+        continue
+      }
+      const rawDigest = typeof entry.answerDigest === 'string' ? entry.answerDigest.trim() : ''
       if (!rawDigest) {
         errors.push(`题目 ${qid} 缺少 answerDigest（作答摘要）；请重新运行 AI 自动批改生成完整回执。`)
         continue
@@ -435,11 +468,15 @@ export function parseAiGradePayload(
 export function buildAiGradingSchemaSnippet(questions: readonly Question[], binding?: AiGradeBinding): string {
   const grades = questions
     .filter((q) => q.type === 'short_answer')
-    .map((q) => ({
-      questionId: q.id,
-      ...(binding ? { answerDigest: binding.answerDigests.get(q.id) ?? computeAnswerDigest('') } : {}),
-      rubricScores: Object.fromEntries((q.rubric ?? []).map((r) => [r.id, 0])),
-      comment: AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT,
-    }))
+    .map((q) => {
+      const digest = binding?.answerDigests.get(q.id)?.trim()
+      const hasDigest = Boolean(digest && digest !== EMPTY_ANSWER_DIGEST)
+      return {
+        questionId: q.id,
+        ...(binding && hasDigest ? { answerDigest: digest } : {}),
+        rubricScores: Object.fromEntries((q.rubric ?? []).map((r) => [r.id, 0])),
+        comment: AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT,
+      }
+    })
   return JSON.stringify({ ...(binding ? { runId: binding.runId } : {}), grades }, null, 2)
 }

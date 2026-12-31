@@ -47,6 +47,35 @@ export function resolveFocusSubjectCode(
 
 type SubjectRunLike = { subjectCode?: string } | undefined
 
+/** Active/settled runs whose subject is hidden in settings (used by HistoryView). */
+export function collectRunsForHiddenSubjects<T extends { subjectCode?: string }>(
+  runs: Record<string, T> | undefined,
+  hiddenSubjectCodes?: HiddenSubjectCodes,
+): T[] {
+  if (!runs || !hiddenSubjectCodes) return []
+  return Object.values(runs).filter(
+    (run) =>
+      typeof run?.subjectCode === 'string' &&
+      run.subjectCode.length > 0 &&
+      !isSubjectEntryVisible(run.subjectCode, hiddenSubjectCodes),
+  )
+}
+
+/**
+ * Active runs belonging to subjects outside the visible subject list. HomeView only
+ * receives visible subjects, so this finds in-progress drafts hidden by settings.
+ */
+export function collectRunsOutsideSubjects<T extends { subjectCode?: string }>(
+  runs: Record<string, T> | undefined,
+  visibleSubjects: readonly { code: string }[] | undefined,
+): T[] {
+  if (!runs || !visibleSubjects || visibleSubjects.length === 0) return []
+  const visible = new Set(visibleSubjects.map((subject) => subject.code))
+  return Object.values(runs).filter(
+    (run) => typeof run?.subjectCode === 'string' && run.subjectCode.length > 0 && !visible.has(run.subjectCode),
+  )
+}
+
 /**
  * 从学习记录中找出被用户隐藏、但仍留有进行中/已结算记录的科目，
  * 以便按需加载题库，保持历史记录与断点续练可用。

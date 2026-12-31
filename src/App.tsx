@@ -5,6 +5,7 @@ import type { ClearProgressOptions } from './lib/merge/clearRecords'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
 import { createEmptyProgress } from './lib/progressSanitize'
 import { FOCUS_SUBJECT_CODE } from './lib/examFocus'
+import { MIN_SYNC_PASSPHRASE_LENGTH } from './lib/syncCredentials'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
 import { useThemeMode } from './hooks/useThemeMode'
 import { useCloudSync } from './hooks/useCloudSync'
@@ -103,7 +104,7 @@ export function App() {
 
   const handleMissingSyncCredentials = useCallback(() => {
     navigateRoute({ view: 'settings' })
-    notify('请在设置中填入 GitHub Token 与至少 8 位加密口令以开启加密云同步', 'info')
+    notify(`请在设置中填入 GitHub Token 与至少 ${MIN_SYNC_PASSPHRASE_LENGTH} 位强加密口令以开启加密云同步`, 'info')
   }, [navigateRoute, notify])
 
   const {
@@ -133,6 +134,7 @@ export function App() {
     reconcileActiveRouteAfterMerge,
     onMissingCredentials: handleMissingSyncCredentials,
     confirmPlaintextMigration,
+    persistRecoveredCredentials: updateSyncCreds,
     notify,
   })
   onSyncConfigChangedRef.current = onSyncConfigChanged

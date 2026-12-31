@@ -256,4 +256,80 @@ describe('audit regression fixes', () => {
     expect(dom.container.querySelectorAll('.lectureBlockImages:not(.multi) img')).toHaveLength(2)
     expect(dom.container.querySelectorAll('.lectureImageZoomHint')).toHaveLength(4)
   })
+
+  it('shows linked question notice labels on lecture examples and full detail only after answer reveal', async () => {
+    const exampleBlock = {
+      kind: 'example' as const,
+      page: 12,
+      linkedQuestionId: 7001,
+      text: '1．下列检查结果中，符合现行国家标准的有（ ）。\nA．甲\nB．乙\n【答案】A\n【解析】按现行标准。',
+    }
+    const sec = {
+      id: 'sec-ex-1',
+      title: '随堂例题',
+      pageStart: 12,
+      pageEnd: 12,
+      blocks: [exampleBlock],
+    }
+    const lecture: LectureEntry = {
+      kpId: 1,
+      code: 'L01',
+      lessonNo: 1,
+      title: '第01讲 例题',
+      chapter: '第一篇',
+      pageStart: 12,
+      pageEnd: 12,
+      outline: [],
+      sections: [sec],
+    }
+    const questionMetaById = new Map([
+      [
+        7001,
+        {
+          canonicalId: 7001,
+          year: '2026',
+          questionNo: 1,
+          isolated: false,
+          notice: { level: 'verification_pending' as const, label: '现行标准提示', detail: '详细说明待核对' },
+        },
+      ],
+    ])
+    const renderList = (expandedExamples: Record<string, boolean>, revealedAnswers: Record<string, boolean>) =>
+      renderComponent(
+        h(LectureBlockList, {
+          lecture,
+          subjectCode: 'fire_technical',
+          isTargetLecture: false,
+          searchTokens: [],
+          searchHitCount: 0,
+          lectureMetaMatched: false,
+          filteredSections: [
+            {
+              sec,
+              sectionTitleHit: false,
+              visibleBlocks: [{ blk: exampleBlock, origIndex: 0, isSearchMatch: false }],
+            },
+          ],
+          maskTableNumbers: false,
+          maskableTableCellCount: 0,
+          expandAllExamples: false,
+          expandedExamples,
+          revealedAnswers,
+          questionMetaById,
+          onToggleExample: vi.fn(),
+          onToggleExampleAnswer: vi.fn(),
+          onDisableTableMask: vi.fn(),
+          onClearSearch: vi.fn(),
+          onClose: vi.fn(),
+        }),
+        dom.container,
+      )
+    renderList({}, {})
+    await flushMicrotasks()
+    expect(dom.container.textContent).toContain('现行标准提示')
+    expect(dom.container.textContent).not.toContain('详细说明待核对')
+    renderList({ 'sec-ex-1-0': true }, { 'sec-ex-1-0': true })
+    await flushMicrotasks()
+    expect(dom.container.textContent).toContain('详细说明待核对')
+  })
 })

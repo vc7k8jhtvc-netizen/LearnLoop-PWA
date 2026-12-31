@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { confirmUnsavedFormLeave, hasUnsavedFormGuard } from '../lib/unsavedFormGuard'
+import { consumeTopOverlayBack } from './useFocusTrap'
 
 export type HomeTabId = 'kp' | 'annual' | 'bank' | 'search'
 
@@ -184,9 +186,35 @@ export function useHashRoute() {
     } else {
       lastHashRef.current = window.location.hash
     }
-    const syncFromHash = () => {
+    const restorePreviousHash = (prevHash: string) => {
+      lastHashRef.current = prevHash
+      try {
+        if (typeof window.history?.pushState === 'function') {
+          window.history.pushState(window.history.state, '', prevHash)
+        } else {
+          window.location.hash = prevHash
+        }
+      } catch {
+        // Keep lastHashRef authoritative even if history is unavailable.
+      }
+    }
+    const syncFromHash = (event?: Event) => {
       const currentHash = window.location.hash
-      if (currentHash === lastHashRef.current) return
+      if (currentHash === lastHashRef.current) {
+        // Same-hash history traversal (e.g. an overlay opened on the initial entry) still closes the top overlay.
+        if (event?.type === 'popstate') consumeTopOverlayBack()
+        return
+      }
+      const prevHash = lastHashRef.current
+      // Browser back / edge-swipe closes the topmost overlay first instead of leaving the route.
+      if (consumeTopOverlayBack()) {
+        restorePreviousHash(prevHash)
+        return
+      }
+      if (hasUnsavedFormGuard() && !confirmUnsavedFormLeave()) {
+        restorePreviousHash(prevHash)
+        return
+      }
       lastHashRef.current = currentHash
       setRoute(parseHashToRoute(currentHash))
       try {

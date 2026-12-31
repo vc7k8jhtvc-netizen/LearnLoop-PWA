@@ -267,6 +267,11 @@
   .prevNoteHint button {
     min-height: 44px;
   }
+
+  .shortcutHelpBtn {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 @media (pointer: coarse) {

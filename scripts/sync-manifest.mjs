@@ -6,6 +6,7 @@ import {
   resolveInsidePublicDir,
   validateAndSummarizePack,
   validateLectureBlockImages,
+  validateLectureTables,
   validateLectureExampleBlocks,
 } from './lib/packValidator.mjs'
 import { writeFilesAtomically } from './write-files-atomically.mjs'
@@ -61,6 +62,54 @@ function isValidLectureTableData(raw) {
 }
 
 const VALID_LECTURE_BLOCK_KINDS = new Set(['heading', 'text', 'table', 'example', 'note'])
+const EXPECTED_SUBJECT_CODES = ['fire_technical', 'fire_comprehensive', 'fire_case', 'other_safety']
+
+function isValidDateString(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+function collectImageRefsFromPack(pack, out) {
+  const add = (relPath) => {
+    if (typeof relPath === 'string') out.add(relPath.replace(/^\.\//, ''))
+  }
+  for (const q of pack.questions ?? []) {
+    for (const img of q.imagePaths ?? []) add(img)
+    for (const img of q.explanationImagePaths ?? []) add(img)
+    for (const option of q.options ?? []) add(option.imagePath)
+  }
+  for (const cm of pack.caseMaterials ?? []) {
+    for (const img of cm.imagePaths ?? []) add(img)
+  }
+}
+
+function collectImageRefsFromLecturePack(lecturePack, out) {
+  for (const lecture of lecturePack.lectures) {
+    for (const section of lecture.sections) {
+      for (const block of section.blocks) {
+        for (const img of block.imagePaths ?? []) {
+          if (typeof img === 'string') out.add(img.replace(/^\.\//, ''))
+        }
+      }
+    }
+  }
+}
+
+function listFilesRecursive(dir, base = dir, out = []) {
+  if (!fs.existsSync(dir)) return out
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || entry.name === 'Thumbs.db') continue
+    const fullPath = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      listFilesRecursive(fullPath, base, out)
+    } else if (entry.isFile()) {
+      out.push(path.relative(base, fullPath).split(path.sep).join('/'))
+    }
+  }
+  return out
+}
 
 function arraysEqual(a, b) {
   return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i])
@@ -193,6 +242,7 @@ function validateLecturePackLinks(lecturePack, pack, sub, publicDir) {
 export function runSyncManifest(options = {}) {
   const write = Boolean(options.write)
   const touchDate = Boolean(options.touchDate)
+  const skipLayout = Boolean(options.skipLayout)
   const dataDir = path.resolve(options.dataDir ?? path.resolve(process.cwd(), 'public/data'))
   const publicDir = path.resolve(options.publicDir ?? path.resolve(dataDir, '..'))
   const manifestPath = path.join(dataDir, 'manifest.json')
@@ -221,6 +271,24 @@ export function runSyncManifest(options = {}) {
   if (!Array.isArray(manifest.subjects) || manifest.subjects.length === 0) {
     throw new Error('manifest.json 缺少有效的 subjects 数组')
   }
+  if (!isValidDateString(manifest.updatedAt)) {
+    throw new Error(`manifest.json updatedAt 格式无效（需为 YYYY-MM-DD）: ${String(manifest.updatedAt)}`)
+  }
+
+  if (!skipLayout) {
+    const actualCodes = manifest.subjects
+      .map((subject) => (subject && typeof subject.code === 'string' ? subject.code : ''))
+      .filter(Boolean)
+    const missingCodes = EXPECTED_SUBJECT_CODES.filter((code) => !actualCodes.includes(code))
+    const unexpectedCodes = [...new Set(actualCodes)].filter((code) => !EXPECTED_SUBJECT_CODES.includes(code))
+    if (missingCodes.length > 0 || unexpectedCodes.length > 0 || actualCodes.length !== EXPECTED_SUBJECT_CODES.length) {
+      throw new Error(
+        `manifest.json 科目集合与固定 4 科不一致（缺少: ${missingCodes.join(',') || '无'}；未登记: ${unexpectedCodes.join(',') || '无'}）`,
+      )
+    }
+  }
+  const referencedFiles = new Set(['manifest.json'])
+  const referencedImages = new Set()
 
   const seenCanonical = new Set()
   const seenSourceKeys = new Set()
@@ -256,12 +324,28 @@ export function runSyncManifest(options = {}) {
         sub.examConfig.fullScore <= 0 ||
         typeof sub.examConfig.durationSec !== 'number' ||
         sub.examConfig.durationSec <= 0 ||
-        typeof sub.examConfig.paperSummary !== 'string')
+        typeof sub.examConfig.paperSummary !== 'string' ||
+        !sub.examConfig.paperSummary.trim() ||
+        !Number.isFinite(sub.examConfig.fullScore) ||
+        !Number.isFinite(sub.examConfig.durationSec) ||
+        (sub.examConfig.mockPolicy !== undefined &&
+          (typeof sub.examConfig.mockPolicy !== 'string' || !sub.examConfig.mockPolicy.trim())))
     ) {
       throw new Error(`manifest.json 科目 ${sub.code} 的 examConfig 无效`)
     }
+    if (!skipLayout) {
+      if (
+        typeof sub.lectureFile !== 'string' ||
+        !sub.lectureFile.trim() ||
+        typeof sub.lectureSha !== 'string' ||
+        !/^[0-9a-f]{12}$/.test(sub.lectureSha)
+      ) {
+        throw new Error(`manifest.json 科目 ${sub.code} 缺少必填 lectureFile/lectureSha`)
+      }
+    }
 
     const packPath = resolveInsidePublicDir(publicDir, sub.file, `${sub.code} file`)
+    referencedFiles.add(path.basename(packPath))
     if (seenDataFiles.has(packPath)) {
       throw new Error(`manifest.json 存在重复引用的题库/讲义文件: ${sub.file}`)
     }
@@ -297,6 +381,7 @@ export function runSyncManifest(options = {}) {
     let lectureSha = sub.lectureSha
     if (sub.lectureFile !== undefined) {
       const lecturePath = resolveInsidePublicDir(publicDir, sub.lectureFile, `${sub.code} lectureFile`)
+      referencedFiles.add(path.basename(lecturePath))
       if (seenDataFiles.has(lecturePath)) {
         throw new Error(`manifest.json 存在重复引用的题库/讲义文件: ${sub.lectureFile}`)
       }
@@ -322,8 +407,11 @@ export function runSyncManifest(options = {}) {
       }
       const lecturePack = JSON.parse(normalizedLectureBytes.toString('utf-8'))
       validateLecturePackLinks(lecturePack, pack, sub, publicDir)
+      validateLectureTables(lecturePack, sub.code)
+      collectImageRefsFromLecturePack(lecturePack, referencedImages)
       lectureSha = computeShortSha256(normalizedLectureBytes)
     }
+    collectImageRefsFromPack(pack, referencedImages)
 
     const subjectDrifted =
       sub.sha !== sha ||
@@ -365,6 +453,23 @@ export function runSyncManifest(options = {}) {
       packFileUpdated,
       manifestChanged: subjectDrifted,
     })
+  }
+
+  if (!skipLayout) {
+    const extraDataFiles = fs
+      .readdirSync(dataDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name)
+      .filter((name) => !referencedFiles.has(name))
+    if (extraDataFiles.length > 0) {
+      throw new Error(`public/data 存在未在 manifest 登记的 JSON 文件: ${extraDataFiles.sort().join(', ')}`)
+    }
+    const imagesDir = path.join(dataDir, 'images')
+    const imageFiles = listFilesRecursive(imagesDir)
+    const orphanImages = imageFiles.map((rel) => `data/images/${rel}`).filter((rel) => !referencedImages.has(rel))
+    if (orphanImages.length > 0) {
+      throw new Error(`public/data/images 存在未被引用的孤儿图片: ${orphanImages.slice(0, 20).join(', ')}`)
+    }
   }
 
   if (!write && driftIssues.length > 0) {
@@ -412,6 +517,7 @@ function parseArgs(argv) {
   const opts = {
     write: false,
     touchDate: false,
+    skipLayout: false,
     dataDir: undefined,
     publicDir: undefined,
   }
@@ -424,6 +530,8 @@ function parseArgs(argv) {
       opts.write = false
     } else if (arg === '--touch-date') {
       opts.touchDate = true
+    } else if (arg === '--skip-layout') {
+      opts.skipLayout = true
     } else if (arg === '--data-dir') {
       const val = argv[++i]
       if (!val) throw new Error('--data-dir 需要提供路径参数')

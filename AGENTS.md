@@ -22,4 +22,4 @@
 ## 题库与提交校验
 
 - 增改 `public/data/*.json` 后，同步更新 `public/data/manifest.json` 中的 `questionCount`、`eligibleCount`、`years` 与 12 位 SHA-256 `sha`。
-- 提交前在 PowerShell 运行 `npm test; if ($LASTEXITCODE -eq 0) { npm run build }`；**默认不在本地运行全量 E2E / WebKit 回归**（统一由 CI 门禁执行，仅失败排查或明确要求时定向运行）。
+- 提交前运行 `npm test && npm run build`；**默认不在本地运行全量 E2E / WebKit 回归**（统一由 CI 门禁执行，仅失败排查或明确要求时定向运行）。

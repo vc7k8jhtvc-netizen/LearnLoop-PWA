@@ -82,6 +82,30 @@ export function usePracticePromptActions({
             ),
           }
         : settledRun
+    const baseDraft =
+      !isSettled && currentQuestion.type === 'short_answer'
+        ? currentDraft
+          ? { ...currentDraft, textAnswer: textAnswerDraft }
+          : {
+              selected: currentSelected,
+              excluded: currentExcluded,
+              note: noteDraft,
+              updatedAt: 0,
+              textAnswer: textAnswerDraft,
+            }
+        : currentDraft
+    const draftForGrading =
+      flushedAnnotation && !isSettled
+        ? {
+            ...(baseDraft ?? {
+              selected: currentSelected,
+              excluded: currentExcluded,
+              note: noteDraft,
+              updatedAt: 0,
+            }),
+            mistakeAnnotation: flushedAnnotation,
+          }
+        : baseDraft
     const { buildPracticeSubjectiveGradingPrompt } = await import('./practicePromptBuilders')
     return buildPracticeSubjectiveGradingPrompt({
       subjectName: pack.subject.name,
@@ -93,7 +117,7 @@ export function usePracticePromptActions({
         currentQuestion,
         currentIndex,
         isSettled,
-        currentDraft,
+        currentDraft: draftForGrading,
         currentSettledItem: currentSettledItemForReview,
         settledRun: settledRunForReview,
         activeDrafts: activeRun?.drafts,
@@ -111,6 +135,7 @@ export function usePracticePromptActions({
   }, [
     activeRun?.drafts,
     currentDraft,
+    currentExcluded,
     currentFlagged,
     currentIndex,
     currentQuestion,
@@ -131,6 +156,7 @@ export function usePracticePromptActions({
     run.title,
     settledRun,
     stats,
+    textAnswerDraft,
   ])
 
   const buildSingleAiPrompt = useCallback(

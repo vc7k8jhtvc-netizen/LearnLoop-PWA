@@ -1383,4 +1383,80 @@ describe('App & practice hooks with MiniDOM', () => {
     expect(pendingNotify).not.toHaveBeenCalled()
     expect(cloudSyncRuntimeMock.methods.start).toHaveBeenCalledOnce()
   })
+
+  it('forwards cloud runtime dependency callbacks including recovered credentials persistence', async () => {
+    const syncCreds = { githubToken: 'github_pat_hook_test', syncPassphrase: 'SyncHookPassphrase#2026' }
+    const progress = createEmptyProgress()
+    const progressRef = { current: progress }
+    const settings = { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings
+    const settingsRef = { current: settings }
+    const syncCredsRef = { current: syncCreds }
+    const notify = vi.fn()
+    const setProgress = vi.fn()
+    const persistSettingsOnly = vi.fn(async () => true)
+    const reconcileActiveRouteAfterMerge = vi.fn()
+    const onMissingCredentials = vi.fn()
+    const confirmPlaintextMigration = vi.fn(async () => true)
+    const persistRecoveredCredentials = vi.fn(async () => true)
+    const { unmount } = renderHook(
+      (props) => useCloudSync(props),
+      {
+        progressRef,
+        settingsRef,
+        syncCreds,
+        syncCredsRef,
+        hydrated: true,
+        persistSettingsOnly,
+        setProgress,
+        reconcileActiveRouteAfterMerge,
+        onMissingCredentials,
+        confirmPlaintextMigration,
+        persistRecoveredCredentials,
+        notify,
+      },
+      dom,
+    )
+    await flushMicrotasks()
+    const runtimeOptions = cloudSyncRuntimeMock.constructorOptions as {
+      controllerDeps: {
+        getProgress: () => SyncableProgress
+        setProgress: (next: SyncableProgress) => void
+        getSettings: () => LocalSettings
+        getCredentials: () => typeof syncCreds
+        persistLastSyncedAt: (syncedAt: number) => unknown
+        reconcileActiveRouteAfterMerge: (merged: SyncableProgress, label: string) => void
+        onMissingCredentials: () => void
+        confirmPlaintextMigrationFn: (detail: { summary?: string }) => boolean | Promise<boolean>
+        notify: (msg: string, tone?: string, durationMs?: number) => void
+        onPendingClearChange: (hasPending: boolean) => void
+        persistRecoveredCredentialsFn: (next: typeof syncCreds) => Promise<boolean>
+      }
+    }
+    expect(runtimeOptions.controllerDeps.getProgress()).toBe(progress)
+    const nextProgress = createEmptyProgress()
+    runtimeOptions.controllerDeps.setProgress(nextProgress)
+    expect(progressRef.current).toBe(nextProgress)
+    expect(setProgress).toHaveBeenCalledWith(nextProgress)
+    expect(runtimeOptions.controllerDeps.getSettings()).toBe(settings)
+    expect(runtimeOptions.controllerDeps.getCredentials()).toBe(syncCreds)
+    runtimeOptions.controllerDeps.persistLastSyncedAt(1234)
+    expect(persistSettingsOnly).toHaveBeenCalled()
+    runtimeOptions.controllerDeps.reconcileActiveRouteAfterMerge(nextProgress, '测试')
+    expect(reconcileActiveRouteAfterMerge).toHaveBeenCalledWith(nextProgress, '测试')
+    runtimeOptions.controllerDeps.onMissingCredentials()
+    expect(onMissingCredentials).toHaveBeenCalled()
+    await runtimeOptions.controllerDeps.confirmPlaintextMigrationFn({ summary: 'x' })
+    expect(confirmPlaintextMigration).toHaveBeenCalledWith({ summary: 'x' })
+    runtimeOptions.controllerDeps.notify('提示', 'info', 100)
+    expect(notify).toHaveBeenCalledWith('提示', 'info', 100)
+    runtimeOptions.controllerDeps.onPendingClearChange(true)
+    await expect(
+      runtimeOptions.controllerDeps.persistRecoveredCredentialsFn({
+        ...syncCreds,
+        syncPassphrase: 'RecoveredSync#2026',
+      }),
+    ).resolves.toBe(true)
+    expect(persistRecoveredCredentials).toHaveBeenCalled()
+    unmount()
+  })
 })

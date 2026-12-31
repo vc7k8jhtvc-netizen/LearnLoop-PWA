@@ -1,4 +1,4 @@
-import { hasIndexedDb, idbGetRaw, idbUpdateRaw, unwrapEnvelope, type StorageEnvelope } from './idbClient'
+import { hasIndexedDb, idbGetRaw, idbPutRaw, idbUpdateRaw, unwrapEnvelope, type StorageEnvelope } from './idbClient'
 import { broadcastStorageUpdated } from './storageBroadcast'
 import { AI_CONFIG_KEY } from './storageSettings'
 import {
@@ -130,7 +130,8 @@ export function sanitizeAiConfig(raw: unknown, opts?: SanitizeAiConfigOptions): 
   // Removed channels must never inherit a key that belonged to another vendor.
   if (obj.provider !== undefined && obj.provider !== 'deepseek') return createEmptyAiConfig()
   const normalizedUrl = normalizeAiBaseUrl(obj.baseUrl)
-  let baseUrl = normalizedUrl && isAllowedAiBaseUrl(normalizedUrl) ? normalizedUrl : AI_DEFAULT_BASE_URL
+  if (!normalizedUrl || !isAllowedAiBaseUrl(normalizedUrl)) return createEmptyAiConfig()
+  let baseUrl = normalizedUrl
   let model = typeof obj.model === 'string' && obj.model.trim() ? obj.model.trim().slice(0, 120) : AI_DEFAULT_MODEL
   if (opts?.migrateLegacyDeepSeek !== false) {
     if (baseUrl === LEGACY_DEEPSEEK_BASE_URL) baseUrl = AI_DEFAULT_BASE_URL
@@ -211,11 +212,26 @@ export function isAiConfigReady(config: AiConfig): boolean {
   return Boolean(apiKey && /^[\x21-\x7e]+$/.test(apiKey) && config.model.trim() && isAllowedAiBaseUrl(config.baseUrl))
 }
 
-// DeepSeek models whose documented API does not accept image_url content.
-const NON_VISION_MODELS = new Set(['deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner'])
+// Explicit allow-list of DeepSeek models whose documented API accepts image_url content.
+const VISION_MODEL_WHITELIST = new Set(['deepseek-flash'])
+const VISION_MODEL_PREFIX_RE = /^(?:(?:deepseek|openrouter|siliconflow|volcengine)[/:])+/i
 
+function normalizeVisionModelId(model: string): string {
+  let normalized = model.trim().toLowerCase()
+  normalized = normalized.replace(VISION_MODEL_PREFIX_RE, '')
+  const slash = normalized.lastIndexOf('/')
+  if (slash !== -1) normalized = normalized.slice(slash + 1)
+  const colon = normalized.indexOf(':')
+  if (colon !== -1) normalized = normalized.slice(0, colon)
+  return normalized.trim()
+}
+
+/**
+ * Only an explicit allow-list of DeepSeek models is treated as vision-capable.
+ * Unknown or non-listed model names are rejected for image input.
+ */
 export function modelSupportsVision(model: string): boolean {
-  return !NON_VISION_MODELS.has(model.trim().toLowerCase())
+  return VISION_MODEL_WHITELIST.has(normalizeVisionModelId(model))
 }
 
 export function buildVisionUnsupportedMessage(model: string): string {
@@ -223,19 +239,34 @@ export function buildVisionUnsupportedMessage(model: string): string {
   return `当前模型 ${label} 不支持图片输入，无法讲解带图题目；请到「设置 → AI 助手」改用 ${AI_DEFAULT_MODEL} 后重试。`
 }
 
-export async function loadAiConfig(): Promise<AiConfig> {
+export interface AiConfigSnapshot {
+  config: AiConfig
+  revision: number
+  hasStored: boolean
+}
+
+/** Loads the persisted AI config together with its storage revision baseline. */
+export async function loadAiConfigSnapshot(): Promise<AiConfigSnapshot> {
   try {
     const raw = await idbGetRaw(AI_CONFIG_KEY)
     const unwrapped = unwrapEnvelope<unknown>(raw)
     if (unwrapped) {
       observeRevision(AI_CONFIG_KEY, unwrapped.revision)
       const isLegacyUnversioned = (unwrapped.schemaVersion ?? 1) < 2
-      return sanitizeAiConfig(unwrapped.data, { migrateLegacyDeepSeek: isLegacyUnversioned })
+      return {
+        config: sanitizeAiConfig(unwrapped.data, { migrateLegacyDeepSeek: isLegacyUnversioned }),
+        revision: unwrapped.revision,
+        hasStored: true,
+      }
     }
   } catch {
     // Fall back to an empty configuration when IndexedDB is unavailable.
   }
-  return createEmptyAiConfig()
+  return { config: createEmptyAiConfig(), revision: 0, hasStored: false }
+}
+
+export async function loadAiConfig(): Promise<AiConfig> {
+  return (await loadAiConfigSnapshot()).config
 }
 
 export async function saveAiConfig(input: AiConfig): Promise<AiConfig> {
@@ -248,6 +279,55 @@ export async function saveAiConfig(input: AiConfig): Promise<AiConfig> {
   }
   await enqueueWrite(AI_CONFIG_KEY, validation.config)
   return validation.config
+}
+
+export type GuardedAiConfigSaveResult =
+  { ok: true; config: AiConfig; revision: number } | { ok: false; snapshot: AiConfigSnapshot }
+
+/**
+ * Saves an AI config only if the persisted revision and API key still match the
+ * baseline this tab loaded. Prevents a stale dirty form from resurrecting a key
+ * cleared in another tab or overwriting a rotated key.
+ */
+export async function saveAiConfigGuarded(
+  input: AiConfig,
+  expected: { revision: number; apiKey: string },
+): Promise<GuardedAiConfigSaveResult> {
+  const validation = validateAiConfig(input)
+  if (!validation.ok) {
+    throw new Error(validation.error)
+  }
+  if (!hasIndexedDb()) {
+    throw new Error('当前浏览器无法使用 IndexedDB，暂时无法安全保存 AI 配置')
+  }
+  return enqueueSerializedWrite(async () => {
+    const raw = await idbGetRaw(AI_CONFIG_KEY)
+    const unwrapped = unwrapEnvelope<unknown>(raw)
+    const currentRevision = unwrapped?.revision ?? 0
+    const isLegacyUnversioned = unwrapped ? (unwrapped.schemaVersion ?? 1) < 2 : false
+    const currentConfig = unwrapped
+      ? sanitizeAiConfig(unwrapped.data, { migrateLegacyDeepSeek: isLegacyUnversioned })
+      : createEmptyAiConfig()
+    if (currentRevision !== expected.revision || currentConfig.apiKey !== expected.apiKey) {
+      if (unwrapped) observeRevision(AI_CONFIG_KEY, unwrapped.revision)
+      return {
+        ok: false,
+        snapshot: { config: currentConfig, revision: currentRevision, hasStored: Boolean(unwrapped) },
+      }
+    }
+    const nextRevision = Math.max(bumpRevision(AI_CONFIG_KEY), currentRevision + 1)
+    const envelope: StorageEnvelope<AiConfig> = {
+      __v: 1,
+      revision: nextRevision,
+      savedAt: Date.now(),
+      data: validation.config,
+      schemaVersion: 2,
+    }
+    await idbPutRaw(AI_CONFIG_KEY, envelope)
+    observeRevision(AI_CONFIG_KEY, nextRevision)
+    broadcastStorageUpdated(AI_CONFIG_KEY, nextRevision)
+    return { ok: true, config: validation.config, revision: nextRevision }
+  })
 }
 
 export async function clearAiConfig(): Promise<void> {

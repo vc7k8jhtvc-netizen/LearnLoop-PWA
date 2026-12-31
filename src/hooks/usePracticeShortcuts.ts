@@ -104,7 +104,14 @@ export function usePracticeShortcuts(options: UsePracticeShortcutsOptions): void
       if (e.key === 'Enter' && !opts.isSettled && opts.hasActiveRun) {
         const interactiveSelector =
           'button, a, summary, [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="link"]'
-        if (targetEl && (targetEl.matches(interactiveSelector) || targetEl.closest(interactiveSelector))) {
+        // Pointer clicks focus option buttons too; treat that focus as non-keyboard so Enter
+        // still performs the global check/next action instead of activating the native button.
+        const pointerFocusedOption = Boolean(targetEl?.closest('[data-pointer-focus="true"]'))
+        if (
+          !pointerFocusedOption &&
+          targetEl &&
+          (targetEl.matches(interactiveSelector) || targetEl.closest(interactiveSelector))
+        ) {
           return
         }
         e.preventDefault()

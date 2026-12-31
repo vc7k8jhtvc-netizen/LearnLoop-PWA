@@ -27,6 +27,7 @@ import {
   sanitizeRubricScores,
 } from './sanitize/primitives'
 import { validateActiveRun, validateSettledRun } from './sanitize/validateRuns'
+import { MAX_NOTE_TEXT_LEN } from './sanitize/validationShared'
 
 export {
   MAX_OTHER_ANSWERS,
@@ -68,8 +69,18 @@ export interface SanitizeReport {
   droppedRunSnapshots?: DroppedRunSnapshot[]
 }
 
-const MAX_STARRED_TABLES = 5_000
+export const MAX_STARRED_TABLES = 5_000
+export const MAX_ACTIVE_RUNS = 2_000
+export const MAX_SETTLED_RUNS = 20_000
+export const MAX_QUESTION_NOTES = 20_000
+export const MAX_STARRED_QUESTIONS = 20_000
+export const MAX_RUN_TOMBSTONES = 20_000
+export const MAX_APPLIED_CLOUD_CLEARS = 20_000
 const MAX_STARRED_TABLE_ID_LEN = 160
+
+function compareKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
 
 /**
  * Deeply validates imported or stored SyncableProgress snapshots (schemaVersion 1 & 2),
@@ -92,58 +103,96 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   let droppedMeta = 0
   const droppedRunSnapshots: DroppedRunSnapshot[] = []
 
-  const activeRuns: Record<string, ActiveRun> = {}
-  if (isPlainObject(raw.activeRuns)) {
-    for (const [key, val] of Object.entries(raw.activeRuns)) {
-      const clean = isSafeObjectKey(key) ? validateActiveRun(key, val) : null
-      if (clean) activeRuns[key] = clean
-      else {
-        droppedActiveRuns += 1
-        droppedRunSnapshots.push({ kind: 'active', runId: key, raw: val })
+  const collectRuns = <T extends { updatedAt: number }>(
+    rawValue: unknown,
+    maxCount: number,
+    validate: (key: string, val: unknown) => T | null,
+    onDrop: (key: string, val: unknown) => void,
+  ): Record<string, T> => {
+    const entries: Array<{ key: string; value: T; raw: unknown }> = []
+    if (isPlainObject(rawValue)) {
+      for (const [key, val] of Object.entries(rawValue)) {
+        const clean = isSafeObjectKey(key) ? validate(key, val) : null
+        if (clean) entries.push({ key, value: clean, raw: val })
+        else onDrop(key, val)
       }
+    } else if (rawValue !== undefined) {
+      onDrop('', rawValue)
     }
-  } else if (raw.activeRuns !== undefined) {
-    droppedActiveRuns += 1
+    if (entries.length > maxCount) {
+      entries.sort((a, b) => b.value.updatedAt - a.value.updatedAt || compareKeys(a.key, b.key))
+      for (const extra of entries.slice(maxCount)) {
+        onDrop(extra.key, extra.raw)
+      }
+      entries.length = maxCount
+    }
+    const out: Record<string, T> = {}
+    for (const entry of entries) out[entry.key] = entry.value
+    return out
   }
 
-  const settledRuns: Record<string, SettledRun> = {}
-  if (isPlainObject(raw.settledRuns)) {
-    for (const [key, val] of Object.entries(raw.settledRuns)) {
-      const clean = isSafeObjectKey(key) ? validateSettledRun(key, val) : null
-      if (clean) settledRuns[key] = clean
-      else {
-        droppedSettledRuns += 1
-        droppedRunSnapshots.push({ kind: 'settled', runId: key, raw: val })
-      }
-    }
-  } else if (raw.settledRuns !== undefined) {
-    droppedSettledRuns += 1
-  }
+  const activeRuns: Record<string, ActiveRun> = collectRuns<ActiveRun>(
+    raw.activeRuns,
+    MAX_ACTIVE_RUNS,
+    validateActiveRun,
+    (key, val) => {
+      droppedActiveRuns += 1
+      if (key) droppedRunSnapshots.push({ kind: 'active', runId: key, raw: val })
+    },
+  )
+
+  const settledRuns: Record<string, SettledRun> = collectRuns<SettledRun>(
+    raw.settledRuns,
+    MAX_SETTLED_RUNS,
+    validateSettledRun,
+    (key, val) => {
+      droppedSettledRuns += 1
+      if (key) droppedRunSnapshots.push({ kind: 'settled', runId: key, raw: val })
+    },
+  )
 
   const deletedRunIds: Record<string, number> = {}
-  if (isPlainObject(raw.deletedRunIds)) {
-    for (const [key, val] of Object.entries(raw.deletedRunIds)) {
-      if (isSafeObjectKey(key) && isValidBeijingTimestamp(val) && val > 0) {
-        deletedRunIds[key] = val
-      } else {
-        droppedDeletedIds += 1
+  {
+    const entries: Array<{ key: string; ts: number }> = []
+    if (isPlainObject(raw.deletedRunIds)) {
+      for (const [key, val] of Object.entries(raw.deletedRunIds)) {
+        if (isSafeObjectKey(key) && isValidBeijingTimestamp(val) && val > 0) {
+          entries.push({ key, ts: val })
+        } else {
+          droppedDeletedIds += 1
+        }
       }
+    } else if (raw.deletedRunIds !== undefined) {
+      droppedDeletedIds += 1
     }
-  } else if (raw.deletedRunIds !== undefined) {
-    droppedDeletedIds += 1
+    if (entries.length > MAX_RUN_TOMBSTONES) {
+      entries.sort((a, b) => b.ts - a.ts || compareKeys(a.key, b.key))
+      droppedDeletedIds += entries.length - MAX_RUN_TOMBSTONES
+      entries.length = MAX_RUN_TOMBSTONES
+    }
+    for (const entry of entries) deletedRunIds[entry.key] = entry.ts
   }
 
   const restoredRunIds: Record<string, number> = {}
-  if (isPlainObject(raw.restoredRunIds)) {
-    for (const [key, val] of Object.entries(raw.restoredRunIds)) {
-      if (isSafeObjectKey(key) && isValidBeijingTimestamp(val) && val > 0) {
-        restoredRunIds[key] = val
-      } else {
-        droppedRestoredIds += 1
+  {
+    const entries: Array<{ key: string; ts: number }> = []
+    if (isPlainObject(raw.restoredRunIds)) {
+      for (const [key, val] of Object.entries(raw.restoredRunIds)) {
+        if (isSafeObjectKey(key) && isValidBeijingTimestamp(val) && val > 0) {
+          entries.push({ key, ts: val })
+        } else {
+          droppedRestoredIds += 1
+        }
       }
+    } else if (raw.restoredRunIds !== undefined) {
+      droppedRestoredIds += 1
     }
-  } else if (raw.restoredRunIds !== undefined) {
-    droppedRestoredIds += 1
+    if (entries.length > MAX_RUN_TOMBSTONES) {
+      entries.sort((a, b) => b.ts - a.ts || compareKeys(a.key, b.key))
+      droppedRestoredIds += entries.length - MAX_RUN_TOMBSTONES
+      entries.length = MAX_RUN_TOMBSTONES
+    }
+    for (const entry of entries) restoredRunIds[entry.key] = entry.ts
   }
 
   const rawAppliedCloudClears: Record<string, true> = {}
@@ -162,7 +211,14 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   } else if (raw.appliedCloudClears !== undefined) {
     droppedMeta += 1
   }
-  const appliedCloudClears = compactAppliedCloudClears(rawAppliedCloudClears)
+  let appliedCloudClears = compactAppliedCloudClears(rawAppliedCloudClears)
+  if (Object.keys(appliedCloudClears).length > MAX_APPLIED_CLOUD_CLEARS) {
+    const kept = Object.keys(appliedCloudClears).sort(compareKeys).slice(0, MAX_APPLIED_CLOUD_CLEARS)
+    droppedMeta += Object.keys(appliedCloudClears).length - kept.length
+    const capped: Record<string, true> = {}
+    for (const key of kept) capped[key] = true
+    appliedCloudClears = capped
+  }
   for (const runId of Object.keys(activeRuns)) {
     const abandonedAt = getAbandonedActiveAt(appliedCloudClears, runId)
     const activeRestoredAt = activeRuns[runId]?.backupRestoreAt ?? 0
@@ -170,7 +226,14 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   }
 
   // Normalize runId conflicts by timestamp: a newer restoration can outrank an older
-  // deletion tombstone, while settled runs always outrank active drafts.
+  // deletion tombstone, while settled runs always outrank active drafts. Restoration
+  // markers only carry meaning alongside the settled content they restored, so drop
+  // orphan markers before they can delete a legitimate active draft sharing the id.
+  for (const runId of Object.keys(restoredRunIds)) {
+    if (!Object.prototype.hasOwnProperty.call(settledRuns, runId)) {
+      delete restoredRunIds[runId]
+    }
+  }
   const runIdsWithDeletionOrRestore = new Set([...Object.keys(deletedRunIds), ...Object.keys(restoredRunIds)])
   for (const runId of runIdsWithDeletionOrRestore) {
     const deletedAt = getOwn(deletedRunIds, runId) ?? 0
@@ -178,9 +241,10 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     if (deletedAt > 0 && restoredAt <= deletedAt) {
       delete settledRuns[runId]
       delete activeRuns[runId]
-    } else if (restoredAt > 0) {
+    } else if (restoredAt > 0 && restoredAt > deletedAt) {
       // Restored history is settled-only; never let the marker revive an active draft.
-      delete activeRuns[runId]
+      if (Object.prototype.hasOwnProperty.call(settledRuns, runId)) delete activeRuns[runId]
+      else delete restoredRunIds[runId]
     }
   }
   for (const runId of Object.keys(settledRuns)) {
@@ -197,7 +261,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     }
   }
 
-  const questionNotes: Record<string, QuestionNoteRecord> = {}
+  const noteEntries: Array<{ key: string; record: QuestionNoteRecord }> = []
   if (isPlainObject(raw.questionNotes)) {
     for (const [key, val] of Object.entries(raw.questionNotes)) {
       if (
@@ -207,13 +271,17 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         (val.canonicalId as number) > 0 &&
         key === String(val.canonicalId) &&
         typeof val.text === 'string' &&
+        val.text.length <= MAX_NOTE_TEXT_LEN &&
         isValidBeijingTimestamp(val.updatedAt)
       ) {
-        questionNotes[key] = {
-          canonicalId: val.canonicalId as number,
-          text: val.text,
-          updatedAt: val.updatedAt,
-        }
+        noteEntries.push({
+          key,
+          record: {
+            canonicalId: val.canonicalId as number,
+            text: val.text,
+            updatedAt: val.updatedAt,
+          },
+        })
       } else {
         droppedNotes += 1
       }
@@ -221,8 +289,15 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   } else if (raw.questionNotes !== undefined) {
     droppedNotes += 1
   }
+  if (noteEntries.length > MAX_QUESTION_NOTES) {
+    noteEntries.sort((a, b) => b.record.updatedAt - a.record.updatedAt || compareKeys(a.key, b.key))
+    droppedNotes += noteEntries.length - MAX_QUESTION_NOTES
+    noteEntries.length = MAX_QUESTION_NOTES
+  }
+  const questionNotes: Record<string, QuestionNoteRecord> = {}
+  for (const { key, record } of noteEntries) questionNotes[key] = record
 
-  const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  const starredEntries: Array<{ key: string; record: StarredQuestionRecord }> = []
   if (isPlainObject(raw.starredQuestions)) {
     for (const [key, val] of Object.entries(raw.starredQuestions)) {
       if (
@@ -234,11 +309,14 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
         typeof val.starred === 'boolean' &&
         isValidBeijingTimestamp(val.updatedAt)
       ) {
-        starredQuestions[key] = {
-          canonicalId: val.canonicalId as number,
-          starred: val.starred,
-          updatedAt: val.updatedAt,
-        }
+        starredEntries.push({
+          key,
+          record: {
+            canonicalId: val.canonicalId as number,
+            starred: val.starred,
+            updatedAt: val.updatedAt,
+          },
+        })
       } else {
         droppedStarred += 1
       }
@@ -246,6 +324,13 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   } else if (raw.starredQuestions !== undefined) {
     droppedStarred += 1
   }
+  if (starredEntries.length > MAX_STARRED_QUESTIONS) {
+    starredEntries.sort((a, b) => b.record.updatedAt - a.record.updatedAt || compareKeys(a.key, b.key))
+    droppedStarred += starredEntries.length - MAX_STARRED_QUESTIONS
+    starredEntries.length = MAX_STARRED_QUESTIONS
+  }
+  const starredQuestions: Record<string, StarredQuestionRecord> = {}
+  for (const { key, record } of starredEntries) starredQuestions[key] = record
 
   const starredTables: Record<string, StarredTableRecord> = {}
   if (isPlainObject(raw.starredTables)) {
@@ -289,7 +374,11 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   }
 
   let promptTemplate: SyncableProgress['promptTemplate']
-  if (isPlainObject(raw.promptTemplate) && typeof raw.promptTemplate.text === 'string') {
+  if (
+    isPlainObject(raw.promptTemplate) &&
+    typeof raw.promptTemplate.text === 'string' &&
+    raw.promptTemplate.text.length <= MAX_NOTE_TEXT_LEN
+  ) {
     promptTemplate = {
       text: raw.promptTemplate.text,
       updatedAt: isValidBeijingTimestamp(raw.promptTemplate.updatedAt) ? raw.promptTemplate.updatedAt : 0,

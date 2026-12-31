@@ -484,7 +484,9 @@ describe('packLoader validation and integrity recovery', () => {
   it('validates relative question/explanation/option image paths and rejects unsafe URLs or traversal paths', () => {
     const safePack = makeValidPack()
     safePack.questions[0].imagePaths = ['./data/images/fire_technical/1.webp']
+    safePack.questions[0].imageAltTexts = ['题图：湿式报警阀组结构剖面与水流路径']
     safePack.questions[0].explanationImagePaths = ['data/images/fire_technical/1_exp.webp']
+    safePack.questions[0].explanationImageAltTexts = ['解析图：末端试水装置压力表读数与流量对应关系']
     safePack.questions[0].options[0].imagePath = 'data/images/fire_technical/opt_a.webp'
     safePack.questions[0].options[0].imageAltText = '接线图：中性线与保护线全程分开'
     const validated = validateSubjectPack(safePack)
@@ -714,5 +716,249 @@ describe('packLoader validation and integrity recovery', () => {
       { cache: undefined, stamp: 'oldstamp1234' },
       { cache: 'default', stamp: null },
     ])
+  })
+
+  describe('runtime pack and lecture validation parity', () => {
+    const baseManifestSubject = {
+      code: 'fire_technical',
+      name: '消防安全技术实务',
+      shortName: '技术实务',
+      exam: '一级注册消防工程师',
+      file: 'data/fire_technical.json',
+      sha: 'abcdef123456',
+      questionCount: 1,
+      eligibleCount: 1,
+      kpCount: 1,
+      years: ['2026'],
+    }
+
+    function lectureEntry(kpId: number, lessonNo: number, title: string) {
+      return {
+        kpId,
+        code: `fire_technical.lecture2026.lesson${String(kpId).padStart(3, '0')}`,
+        lessonNo,
+        title,
+        chapter: lessonNo === 0 ? '导学 · 科目导学' : '第一篇 消防基础知识',
+        pageStart: 1,
+        pageEnd: 2,
+        outline: ['一、测试'],
+        sections: [
+          {
+            id: 's1',
+            title: '一、测试',
+            pageStart: 1,
+            pageEnd: 2,
+            blocks: [{ kind: 'text', page: 1, text: '测试内容。' }],
+          },
+        ],
+      }
+    }
+
+    function lecturePackWithBlocks(blocks: unknown[]) {
+      return {
+        schemaVersion: 1,
+        subjectCode: 'fire_technical',
+        sourceTitle: '测试讲义',
+        lectures: [
+          {
+            ...lectureEntry(1, 1, '第01讲 测试'),
+            sections: [{ id: 's1', title: '一、测试', pageStart: 1, pageEnd: 2, blocks }],
+          },
+        ],
+      }
+    }
+
+    it('validates manifest updatedAt, examConfig shape and pack examConfig consistency at runtime', () => {
+      expect(() =>
+        validateManifest({
+          schemaVersion: 1,
+          updatedAt: '2026-13-40',
+          subjects: [baseManifestSubject],
+        }),
+      ).toThrow(/updatedAt/)
+      expect(() =>
+        validateManifest({
+          schemaVersion: 1,
+          updatedAt: '2026-11-29',
+          subjects: [
+            {
+              ...baseManifestSubject,
+              examConfig: { fullScore: 100, durationSec: 5400, paperSummary: '100 分', mockPolicy: 123 },
+            },
+          ],
+        }),
+      ).toThrow(/字段缺失/)
+
+      const pack = makeValidPack()
+      pack.examConfig = {
+        fullScore: 100,
+        durationSec: 5400,
+        paperSummary: '100 分 · 测试',
+        mockPolicy: 'standard_80_20',
+      }
+      const expected = { ...baseManifestSubject, examConfig: { ...pack.examConfig } }
+      expect(validateSubjectPack(pack, expected).examConfig).toEqual(pack.examConfig)
+      expect(() =>
+        validateSubjectPack(pack, {
+          ...expected,
+          examConfig: { ...expected.examConfig, mockPolicy: 'case_3_3' },
+        }),
+      ).toThrow(/examConfig 与 manifest 不一致/)
+      expect(() => validateSubjectPack(makeValidPack(), expected)).toThrow(/examConfig 与 manifest 不一致/)
+    })
+
+    it('enforces runtime rubric sums, unique rubric ids, non-empty explanations, image alt counts and notice rules', () => {
+      const makeShortAnswer = () => {
+        const pack = makeValidPack()
+        pack.questions = [
+          {
+            ...pack.questions[0],
+            type: 'short_answer',
+            options: [],
+            correctOptionIds: [],
+            referenceAnswer: '参考答案要点。',
+            maxScore: 2,
+            rubric: [
+              { id: 'r1', text: '要点一', score: 1 },
+              { id: 'r2', text: '要点二', score: 1 },
+            ],
+          },
+        ]
+        return pack
+      }
+      expect(validateSubjectPack(makeShortAnswer()).questions[0].rubric).toHaveLength(2)
+
+      const badSum = makeShortAnswer()
+      badSum.questions[0].rubric![1].score = 0.5
+      expect(() => validateSubjectPack(badSum)).toThrow(/格式错误/)
+
+      const duplicateRubric = makeShortAnswer()
+      duplicateRubric.questions[0].rubric![1].id = 'r1'
+      expect(() => validateSubjectPack(duplicateRubric)).toThrow(/格式错误/)
+
+      const blankExplanation = makeValidPack()
+      blankExplanation.questions[0].explanation = '   '
+      expect(() => validateSubjectPack(blankExplanation)).toThrow(/格式错误/)
+
+      const shortAlt = makeValidPack()
+      shortAlt.questions[0].imagePaths = ['data/images/fire_technical/a.webp', 'data/images/fire_technical/b.webp']
+      shortAlt.questions[0].imageAltTexts = ['仅一条说明']
+      expect(() => validateSubjectPack(shortAlt)).toThrow(/格式错误/)
+      shortAlt.questions[0].imageAltTexts = ['说明一', '说明二', '多余说明']
+      expect(() => validateSubjectPack(shortAlt)).toThrow(/格式错误/)
+
+      const conflictNotice = makeValidPack()
+      conflictNotice.questions[0].notice = { level: 'verification_pending', label: '提示', detail: '按现行规范应选B。' }
+      expect(() => validateSubjectPack(conflictNotice)).toThrow(/notice 明确推荐答案/)
+      conflictNotice.questions[0].notice.detail = '按现行规范答案为A。'
+      expect(validateSubjectPack(conflictNotice).questions[0].notice?.detail).toContain('答案为A')
+
+      const blankNotice = makeValidPack()
+      blankNotice.questions[0].notice = { level: 'verification_pending', label: '提示', detail: '  ' }
+      expect(() => validateSubjectPack(blankNotice)).toThrow(/notice/)
+
+      const unisolated = makeValidPack()
+      unisolated.questions[0].notice = { level: 'substantive_issue', label: '争议', detail: '缺条件' }
+      expect(() => validateSubjectPack(unisolated)).toThrow(/isolated/)
+    })
+
+    it('enforces runtime lecture table markdown, header and image alt rules', () => {
+      const validTable = {
+        caption: '示例表',
+        rows: [
+          {
+            isHeader: true,
+            cells: [
+              { text: '项目', isHeader: true },
+              { text: '数值', isHeader: true },
+            ],
+          },
+          { cells: [{ text: '甲' }, { text: '1' }] },
+        ],
+      }
+      const validBlock = {
+        kind: 'table',
+        page: 1,
+        text: '示例表\n\n| 项目 | 数值 |\n| --- | --- |\n| 甲 | 1 |',
+        table: validTable,
+      }
+      expect(validateLecturePack(lecturePackWithBlocks([validBlock]), 'fire_technical').lectures).toHaveLength(1)
+
+      const missingSeparator = {
+        ...validBlock,
+        text: '示例表\n\n| 项目 | 数值 |\n| -- | -- |\n| 甲 | 1 |',
+      }
+      expect(() => validateLecturePack(lecturePackWithBlocks([missingSeparator]))).toThrow(/分隔行/)
+
+      const rowMismatch = { ...validBlock, text: '示例表\n\n| 项目 | 数值 |\n| --- | --- |' }
+      expect(() => validateLecturePack(lecturePackWithBlocks([rowMismatch]))).toThrow(/行数/)
+
+      const cellMismatch = {
+        ...validBlock,
+        text: '示例表\n\n| 项目 | 数值 |\n| --- | --- |\n| 乙 | 1 |',
+      }
+      expect(() => validateLecturePack(lecturePackWithBlocks([cellMismatch]))).toThrow(/与结构化表格不一致/)
+
+      const noHeaderMarker = {
+        ...validBlock,
+        table: {
+          caption: '示例表',
+          rows: [{ cells: [{ text: '项目' }, { text: '数值' }] }, { cells: [{ text: '甲' }, { text: '1' }] }],
+        },
+        text: '示例表\n\n| 项目 | 数值 |\n| --- | --- |\n| 甲 | 1 |',
+      }
+      expect(() => validateLecturePack(lecturePackWithBlocks([noHeaderMarker]))).toThrow(/isHeader/)
+
+      const firstRowNotHeader = {
+        ...validBlock,
+        table: {
+          caption: '示例表',
+          rows: [
+            { isHeader: false, cells: [{ text: '项目' }, { text: '数值' }] },
+            { isHeader: false, cells: [{ text: '甲', isHeader: true }, { text: '1' }] },
+          ],
+        },
+        text: '示例表\n\n| 项目 | 数值 |\n| --- | --- |\n| 甲 | 1 |',
+      }
+      expect(() => validateLecturePack(lecturePackWithBlocks([firstRowNotHeader]))).toThrow(/首行未标记为表头/)
+
+      const missingAlt = {
+        kind: 'text',
+        page: 1,
+        text: '图示说明。',
+        imagePaths: ['data/images/fire_technical/a.webp', 'data/images/fire_technical/b.webp'],
+        imageAltTexts: ['仅一条'],
+      }
+      expect(() => validateLecturePack(lecturePackWithBlocks([missingAlt]))).toThrow(/无效小节/)
+    })
+
+    it('enforces runtime lecture lessonNo uniqueness, intro ordering and markdown match', () => {
+      const makePack = (lectures: unknown[]) => ({
+        schemaVersion: 1,
+        subjectCode: 'other_safety',
+        sourceTitle: '测试讲义',
+        lectures,
+      })
+      const intro2 = lectureEntry(1, 0, '第0-2讲 科目导学（三）')
+      const intro3 = lectureEntry(2, 0, '第0-3讲 科目导学（二）')
+      const intro4 = lectureEntry(3, 0, '第0-4讲 科目导学（一）')
+      const main = lectureEntry(4, 1, '第01讲 机械安全技术（一）')
+      expect(validateLecturePack(makePack([intro2, intro3, intro4, main]), 'other_safety').lectures).toHaveLength(4)
+
+      const duplicateLessonNo = { ...main, kpId: 5 }
+      expect(() => validateLecturePack(makePack([main, duplicateLessonNo]), 'other_safety')).toThrow(/重复 lessonNo/)
+
+      expect(() => validateLecturePack(makePack([main, intro2]), 'other_safety')).toThrow(/导学讲次|讲次顺序/)
+
+      expect(() => validateLecturePack(makePack([intro4, intro3, intro2, main]), 'other_safety')).toThrow(
+        /导学讲次必须按第0-2、0-3、0-4讲顺序排列/,
+      )
+      expect(() =>
+        validateLecturePack(
+          makePack([{ ...lectureEntry(1, 0, '第0-2讲 普通讲次'), chapter: '专业安全技术' }]),
+          'other_safety',
+        ),
+      ).toThrow(/仅允许用于导学讲次/)
+    })
   })
 })

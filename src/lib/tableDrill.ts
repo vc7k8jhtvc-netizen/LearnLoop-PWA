@@ -48,7 +48,7 @@ function buildTableSearchText(
   block: LectureBlock,
 ): string {
   const parts: string[] = [kpTitle, chapter, sectionTitle, caption]
-  if (block.table) {
+  if (block.table && block.table.rows.length > 0) {
     for (const row of block.table.rows) {
       for (const cell of row.cells) {
         if (cell.text) parts.push(cell.text)

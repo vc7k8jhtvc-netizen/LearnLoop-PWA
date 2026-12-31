@@ -44,6 +44,111 @@ function isValidLectureTableData(raw: unknown): boolean {
   return true
 }
 
+interface LectureTableLike {
+  caption?: string
+  rows: Array<{
+    isHeader?: boolean
+    cells: Array<{ text: string; rowSpan?: number; colSpan?: number; isHeader?: boolean }>
+  }>
+}
+
+function buildLectureTableGrid(table: LectureTableLike) {
+  const occupied = new Map<string, string>()
+  let maxCols = 0
+  for (let r = 0; r < table.rows.length; r += 1) {
+    let c = 0
+    for (const cell of table.rows[r].cells) {
+      while (occupied.has(`${r},${c}`)) c += 1
+      const rowSpan = Number.isInteger(cell.rowSpan) && cell.rowSpan! > 0 ? cell.rowSpan! : 1
+      const colSpan = Number.isInteger(cell.colSpan) && cell.colSpan! > 0 ? cell.colSpan! : 1
+      const text = String(cell.text ?? '')
+        .replace(/\|/g, '｜')
+        .replace(/\n/g, ' ')
+        .trim()
+      for (let dr = 0; dr < rowSpan; dr += 1) {
+        for (let dc = 0; dc < colSpan; dc += 1) {
+          occupied.set(`${r + dr},${c + dc}`, dr === 0 && dc === 0 ? text : '')
+        }
+      }
+      c += colSpan
+      if (c > maxCols) maxCols = c
+    }
+  }
+  const grid = table.rows.map((_, r) => Array.from({ length: maxCols }, (_, c) => occupied.get(`${r},${c}`) ?? ''))
+  return { grid, maxCols }
+}
+
+function renderLectureTableMarkdown(table: LectureTableLike) {
+  const caption = typeof table.caption === 'string' ? table.caption.trim() : ''
+  const { grid, maxCols } = buildLectureTableGrid(table)
+  const lines: string[] = []
+  if (caption) {
+    lines.push(caption)
+    lines.push('')
+  }
+  if (maxCols === 0) return lines.join('\n').trim()
+  grid.forEach((row, rowIndex) => {
+    lines.push(`| ${row.join(' | ')} |`)
+    if (rowIndex === 0) {
+      lines.push(`| ${Array.from({ length: maxCols }, () => '---').join(' | ')} |`)
+    }
+  })
+  return lines.join('\n').trim()
+}
+
+function parseMarkdownTableRow(line: string): string[] {
+  const source = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return source.split('|').map((cell) => cell.trim())
+}
+
+function validateLectureTableBlock(table: LectureTableLike, blockText: string, location: string): void {
+  const hasHeaderMarker = table.rows.some(
+    (row) => row.isHeader === true || row.cells.some((cell) => cell.isHeader === true),
+  )
+  assertPackCondition(hasHeaderMarker, `${location}缺少 isHeader 表头标记`)
+  if (!(table as { keyValue?: boolean }).keyValue) {
+    let seenBodyRow = false
+    table.rows.forEach((row, rowIndex) => {
+      const isHeaderRow = row.isHeader === true || row.cells.every((cell) => cell.isHeader === true)
+      assertPackCondition(!(isHeaderRow && seenBodyRow), `${location}表头行必须连续位于表格顶部`)
+      assertPackCondition(rowIndex > 0 || isHeaderRow, `${location}首行未标记为表头 isHeader`)
+      if (!isHeaderRow) seenBodyRow = true
+    })
+  }
+  const { grid, maxCols } = buildLectureTableGrid(table)
+  const text = blockText.trim()
+  const lines = text.split('\n')
+  const firstPipeIndex = lines.findIndex((line) => line.trim().startsWith('|'))
+  assertPackCondition(firstPipeIndex >= 0, `${location} markdown 缺少表格内容`)
+  const caption = typeof table.caption === 'string' ? table.caption.trim() : ''
+  if (caption) {
+    assertPackCondition(
+      lines.slice(0, firstPipeIndex).some((line) => line.trim() === caption),
+      `${location} markdown 缺少表题 caption`,
+    )
+  }
+  const pipeLines = lines.slice(firstPipeIndex).filter((line) => line.trim().startsWith('|'))
+  assertPackCondition(pipeLines.length === grid.length + 1, `${location} markdown 行数与结构化表格不一致`)
+  const headerCells = parseMarkdownTableRow(pipeLines[0])
+  assertPackCondition(headerCells.length === maxCols, `${location} markdown 列数与结构化表格不一致`)
+  const separatorCells = parseMarkdownTableRow(pipeLines[1])
+  assertPackCondition(
+    separatorCells.length === maxCols && separatorCells.every((cell) => /^:?-{3,}:?$/.test(cell)),
+    `${location} markdown 分隔行缺失或列数不一致`,
+  )
+  for (let rowIndex = 0; rowIndex < grid.length; rowIndex += 1) {
+    const cells = parseMarkdownTableRow(rowIndex === 0 ? pipeLines[0] : pipeLines[rowIndex + 1])
+    assertPackCondition(cells.length === maxCols, `${location} markdown 第 ${rowIndex + 1} 行列数与结构化表格不一致`)
+    for (let colIndex = 0; colIndex < maxCols; colIndex += 1) {
+      assertPackCondition(
+        cells[colIndex] === grid[rowIndex][colIndex],
+        `${location} markdown 第 ${rowIndex + 1} 行第 ${colIndex + 1} 列与结构化表格不一致`,
+      )
+    }
+  }
+  assertPackCondition(text === renderLectureTableMarkdown(table), `${location} markdown 与结构化 table 不一致`)
+}
+
 export function validateLecturePack(raw: unknown, expectedSubjectCode?: string): SubjectLecturePack {
   assertPackCondition(raw && typeof raw === 'object', '讲义包格式无效：不是 JSON 对象')
   const pack = raw as Partial<SubjectLecturePack>
@@ -59,6 +164,10 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
   assertPackCondition(Array.isArray(pack.lectures) && pack.lectures.length > 0, '讲义包内容为空')
 
   const seenLectureKpIds = new Set<number>()
+  const seenPositiveLessonNos = new Set<number>()
+  let seenPositiveLesson = false
+  let previousLessonNo = -1
+  let previousIntroSuffix = -1
   for (const lec of pack.lectures) {
     assertPackCondition(
       lec &&
@@ -66,7 +175,8 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
         lec.kpId > 0 &&
         !seenLectureKpIds.has(lec.kpId) &&
         typeof lec.code === 'string' &&
-        typeof lec.lessonNo === 'number' &&
+        Number.isInteger(lec.lessonNo) &&
+        lec.lessonNo >= 0 &&
         typeof lec.title === 'string' &&
         typeof lec.chapter === 'string' &&
         typeof lec.pageStart === 'number' &&
@@ -81,6 +191,31 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
       `讲义包存在无效讲次（kpId=${String((lec as { kpId?: unknown } | undefined)?.kpId ?? '未知')}）`,
     )
     seenLectureKpIds.add(lec.kpId)
+    assertPackCondition(lec.lessonNo >= previousLessonNo, `讲义包讲次顺序必须按 lessonNo 递增（kpId=${lec.kpId}）`)
+    previousLessonNo = lec.lessonNo
+    if (lec.lessonNo > 0) {
+      assertPackCondition(
+        !seenPositiveLessonNos.has(lec.lessonNo),
+        `讲义包存在重复 lessonNo：${lec.lessonNo}（kpId=${lec.kpId}）`,
+      )
+      seenPositiveLessonNos.add(lec.lessonNo)
+      seenPositiveLesson = true
+    } else {
+      assertPackCondition(!seenPositiveLesson, `导学讲次 lessonNo=0 必须排在正课之前（kpId=${lec.kpId}）`)
+      assertPackCondition(
+        lec.title.includes('导学') || lec.chapter.includes('导学'),
+        `lessonNo=0 仅允许用于导学讲次（kpId=${lec.kpId}）`,
+      )
+      const suffixMatch = lec.title.match(/第0-(\d+)讲/)
+      if (suffixMatch) {
+        const suffix = Number(suffixMatch[1])
+        assertPackCondition(
+          suffix >= previousIntroSuffix,
+          `导学讲次必须按第0-2、0-3、0-4讲顺序排列（kpId=${lec.kpId}）`,
+        )
+        previousIntroSuffix = suffix
+      }
+    }
     const seenSectionIds = new Set<string>()
     for (const sec of lec.sections) {
       assertPackCondition(
@@ -112,11 +247,20 @@ export function validateLecturePack(raw: unknown, expectedSubjectCode?: string):
                   b.imagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)) &&
                   (b.imagePaths.length === 0 ||
                     (Array.isArray(b.imageAltTexts) &&
-                      b.imageAltTexts.length >= b.imagePaths.length &&
+                      b.imageAltTexts.length === b.imagePaths.length &&
                       b.imageAltTexts.every((alt) => typeof alt === 'string' && alt.trim().length > 0))))),
           ),
         `讲义包存在无效小节（kpId=${lec.kpId}）`,
       )
+      for (const block of sec.blocks) {
+        if (block.kind !== 'table') continue
+        assertPackCondition(Boolean(block.table), `讲义包存在无效小节（kpId=${lec.kpId}）`)
+        validateLectureTableBlock(
+          block.table as LectureTableLike,
+          block.text,
+          `讲义包存在无效表格（kpId=${lec.kpId}/${sec.id}）：`,
+        )
+      }
       seenSectionIds.add(sec.id)
     }
   }

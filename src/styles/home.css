@@ -179,3 +179,61 @@
     white-space: nowrap;
   }
 }
+
+/* Entry point for in-progress runs whose subject is hidden in settings */
+.hiddenDraftBanner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.hiddenDraftBannerHead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+
+.hiddenDraftBannerHead span {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.hiddenDraftBannerList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hiddenDraftBannerItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hiddenDraftBannerText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.hiddenDraftBannerTitle {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.hiddenDraftBannerMeta {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}

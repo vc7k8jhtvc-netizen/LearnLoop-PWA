@@ -1,4 +1,4 @@
-import { getActiveSwWorker } from './swRegister'
+import { getActiveSwWorker, withSwHiddenSubjectCodes } from './swRegister'
 
 export interface MediaCacheStatus {
   cached: number
@@ -19,7 +19,10 @@ async function readMediaCacheStatus(): Promise<MediaCacheStatus | null> {
   }
 }
 
-async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'): Promise<MediaCacheStatus | null> {
+async function queryMediaCache(
+  type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA',
+  hiddenSubjectCodes?: readonly string[],
+): Promise<MediaCacheStatus | null> {
   const target = getActiveSwWorker()
   if (!target?.postMessage || typeof MessageChannel !== 'function') return null
   const send = target.postMessage.bind(target)
@@ -47,7 +50,7 @@ async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'
       finish(valid ? data : null)
     }
     try {
-      send({ type }, [channel.port2])
+      send(withSwHiddenSubjectCodes({ type }, hiddenSubjectCodes), [channel.port2])
     } catch {
       channel.port2.close()
       finish(null)
@@ -55,8 +58,9 @@ async function queryMediaCache(type: 'GET_MEDIA_CACHE_STATUS' | 'PRECACHE_MEDIA'
   })
 }
 
-export async function getMediaCacheStatus(): Promise<MediaCacheStatus | null> {
-  return (await queryMediaCache('GET_MEDIA_CACHE_STATUS')) ?? readMediaCacheStatus()
+export async function getMediaCacheStatus(hiddenSubjectCodes?: readonly string[]): Promise<MediaCacheStatus | null> {
+  return (await queryMediaCache('GET_MEDIA_CACHE_STATUS', hiddenSubjectCodes)) ?? readMediaCacheStatus()
 }
 
-export const requestMediaPrecache = () => queryMediaCache('PRECACHE_MEDIA')
+export const requestMediaPrecache = (hiddenSubjectCodes?: readonly string[]) =>
+  queryMediaCache('PRECACHE_MEDIA', hiddenSubjectCodes)

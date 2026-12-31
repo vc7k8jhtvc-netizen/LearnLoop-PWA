@@ -1,4 +1,5 @@
-import { useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useSubjectPackDirectoryState } from '../../hooks/useSubjectPacks'
 import { prepareBackupDownloads, readBackupFiles, type BackupDownload } from '../../lib/backupFile'
 import { formatBeijingFileStamp } from '../../lib/dateTime'
 import { downloadBlobFile, downloadTextFile } from '../../lib/download'
@@ -12,6 +13,49 @@ import { DownloadIcon, FileTextIcon, TrashIcon, UploadIcon } from '../Icons'
 import { ClearRecordsDialog } from './ClearRecordsDialog'
 import { HistoryArchiveSection } from './HistoryArchiveSection'
 import { MediaCacheControls, SwStatusBadge, SwStatusCallouts } from './SwMediaCacheSection'
+
+export interface HandbookSubjectLoadSummary {
+  total: number
+  loaded: number
+  allLoaded: boolean
+  missing: ManifestSubject[]
+  loading: ManifestSubject[]
+  failed: ManifestSubject[]
+}
+
+export function summarizeHandbookSubjectLoad({
+  subjects,
+  packs,
+  loadingSubjects,
+  packErrors,
+}: {
+  subjects: readonly ManifestSubject[]
+  packs: Record<string, SubjectPack>
+  loadingSubjects?: Record<string, boolean>
+  packErrors?: Record<string, string>
+}): HandbookSubjectLoadSummary {
+  let loaded = 0
+  const missing: ManifestSubject[] = []
+  const loading: ManifestSubject[] = []
+  const failed: ManifestSubject[] = []
+  for (const subject of subjects) {
+    if (packs[subject.code]) {
+      loaded += 1
+      continue
+    }
+    missing.push(subject)
+    if (loadingSubjects?.[subject.code]) loading.push(subject)
+    else if (packErrors?.[subject.code]) failed.push(subject)
+  }
+  return {
+    total: subjects.length,
+    loaded,
+    allLoaded: missing.length === 0,
+    missing,
+    loading,
+    failed,
+  }
+}
 
 export function isNonStandaloneIosSafari(): boolean {
   if (typeof navigator === 'undefined') return false
@@ -33,6 +77,8 @@ interface Props {
   progress: SyncableProgress
   subjects: ManifestSubject[]
   packs: Record<string, SubjectPack>
+  loadingSubjects?: Record<string, boolean>
+  packErrors?: Record<string, string>
   swStatus: SwStatus
   syncing?: boolean
   syncConnected?: boolean
@@ -40,6 +86,8 @@ interface Props {
   hasPendingCloudClear?: boolean
   onRetrySw?: () => void
   onApplySwUpdate?: () => void
+  onLoadSubjects?: (codes: readonly string[]) => void
+  onRetrySubjects?: (codes: readonly string[]) => void
   onImportProgress: (imported: SyncableProgress) => RestoreProgressReport
   onRestoreHistoryArchive: (imported: SyncableProgress, opts?: { silent?: boolean }) => number
   onClearProgress: (options: ClearProgressOptions) => Promise<void>
@@ -55,6 +103,8 @@ export function LocalBackupCacheCard({
   progress,
   subjects,
   packs,
+  loadingSubjects,
+  packErrors,
   swStatus,
   syncing = false,
   syncConnected = false,
@@ -62,6 +112,8 @@ export function LocalBackupCacheCard({
   hasPendingCloudClear = false,
   onRetrySw,
   onApplySwUpdate,
+  onLoadSubjects,
+  onRetrySubjects,
   onImportProgress,
   onRestoreHistoryArchive,
   onClearProgress,
@@ -72,6 +124,24 @@ export function LocalBackupCacheCard({
   const sectionTitleRef = useRef<HTMLHeadingElement | null>(null)
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
   const [backupParts, setBackupParts] = useState<BackupDownload[]>([])
+  const [pendingExportScope, setPendingExportScope] = useState<HandbookScope | null>(null)
+  const directoryState = useSubjectPackDirectoryState()
+  const resolvedLoadingSubjects = loadingSubjects ?? directoryState.loadingSubjects
+  const resolvedPackErrors = packErrors ?? directoryState.packErrors
+  const loadMissingSubjects = onLoadSubjects ?? directoryState.loadSubjects
+  const retryMissingSubjects = onRetrySubjects ?? directoryState.retrySubjects
+
+  const subjectLoad = useMemo(
+    () =>
+      summarizeHandbookSubjectLoad({
+        subjects,
+        packs,
+        loadingSubjects: resolvedLoadingSubjects,
+        packErrors: resolvedPackErrors,
+      }),
+    [subjects, packs, resolvedLoadingSubjects, resolvedPackErrors],
+  )
+  const exportBusy = pendingExportScope !== null || subjectLoad.loading.length > 0
 
   const offlineReady = swStatus.state === 'registered' || swStatus.state === 'update_available'
 
@@ -91,20 +161,83 @@ export function LocalBackupCacheCard({
     }
   }
 
+  const runHandbookExport = useCallback(
+    (scope: HandbookScope) => {
+      const result = buildNotesMarkdownHandbook({
+        subjects,
+        packs,
+        progress,
+        scope,
+      })
+      if (result.questionCount === 0) {
+        onNotify('当前暂无可导出的笔记或错题', 'info')
+        return
+      }
+      const prefix = scope === 'notes' ? 'learnloop-notes' : 'learnloop-handbook'
+      downloadTextFile(`${prefix}-${formatBeijingFileStamp()}.md`, result.markdown, 'text/markdown;charset=utf-8')
+      onNotify(`已导出明文 Markdown 手册（共 ${result.questionCount} 题，请妥善保管）`, 'success')
+    },
+    [subjects, packs, progress, onNotify],
+  )
+
   function handleExportHandbook(scope: HandbookScope) {
-    const result = buildNotesMarkdownHandbook({
-      subjects,
-      packs,
-      progress,
-      scope,
-    })
-    if (result.questionCount === 0) {
-      onNotify('当前暂无可导出的笔记或错题', 'info')
+    if (exportBusy) return
+    if (subjectLoad.allLoaded) {
+      runHandbookExport(scope)
       return
     }
-    const prefix = scope === 'notes' ? 'learnloop-notes' : 'learnloop-handbook'
-    downloadTextFile(`${prefix}-${formatBeijingFileStamp()}.md`, result.markdown, 'text/markdown;charset=utf-8')
-    onNotify(`已导出明文 Markdown 手册（共 ${result.questionCount} 题，请妥善保管）`, 'success')
+    const canAutoLoad = Boolean(onLoadSubjects || onRetrySubjects) || directoryState.subjects.length > 0
+    if (!canAutoLoad) {
+      onNotify('部分科目题库尚未加载完成，请稍后重试再导出', 'error')
+      return
+    }
+    const retryCodes = subjectLoad.failed.map((subject) => subject.code)
+    const loader = retryCodes.length > 0 ? (retryMissingSubjects ?? loadMissingSubjects) : loadMissingSubjects
+    if (!loader) {
+      onNotify('部分科目题库尚未加载完成，请稍后重试再导出', 'error')
+      return
+    }
+    setPendingExportScope(scope)
+    loader(retryCodes.length > 0 ? retryCodes : subjectLoad.missing.map((subject) => subject.code))
+    onNotify(
+      `已加载 ${subjectLoad.loaded}/${subjectLoad.total} 科题库，正在加载缺失科目，完成后将自动导出复习手册`,
+      'info',
+    )
+  }
+
+  useEffect(() => {
+    if (!pendingExportScope) return
+    if (subjectLoad.loading.length > 0) return
+    if (subjectLoad.failed.length > 0) {
+      setPendingExportScope(null)
+      onNotify(
+        `仍有 ${subjectLoad.failed.length} 科题库加载失败（${subjectLoad.failed.map((s) => s.shortName).join('、')}），请重试后再导出`,
+        'error',
+      )
+      return
+    }
+    if (!subjectLoad.allLoaded) return
+    const scope = pendingExportScope
+    setPendingExportScope(null)
+    runHandbookExport(scope)
+  }, [pendingExportScope, subjectLoad, runHandbookExport, onNotify])
+
+  function handleLoadMissingSubjects() {
+    if (exportBusy) return
+    const canAutoLoad = Boolean(onLoadSubjects || onRetrySubjects) || directoryState.subjects.length > 0
+    if (!canAutoLoad) {
+      onNotify('请先等待题库加载完成', 'info')
+      return
+    }
+    const retryCodes = subjectLoad.failed.map((subject) => subject.code)
+    const codes = retryCodes.length > 0 ? retryCodes : subjectLoad.missing.map((subject) => subject.code)
+    if (codes.length === 0) return
+    const loader = retryCodes.length > 0 ? (retryMissingSubjects ?? loadMissingSubjects) : loadMissingSubjects
+    loader(codes)
+    onNotify(
+      retryCodes.length > 0 ? `正在重试加载 ${codes.length} 科失败题库` : `正在加载 ${codes.length} 科缺失题库`,
+      'info',
+    )
   }
 
   async function handleFileChange(e: Event) {
@@ -244,16 +377,54 @@ export function LocalBackupCacheCard({
 
       <div className="settingsExportGroup">
         <span className="settingsGroupLabel">导出可读资料</span>
+        {subjectLoad.total > 0 && (
+          <div className="settingsHint exportSubjectStatus" role="status" aria-live="polite">
+            <span>
+              题库加载进度：已加载 {subjectLoad.loaded}/{subjectLoad.total} 科
+              {subjectLoad.loading.length > 0
+                ? `（正在加载：${subjectLoad.loading.map((s) => s.shortName).join('、')}）`
+                : ''}
+              {subjectLoad.failed.length > 0 && subjectLoad.loading.length === 0
+                ? `（加载失败：${subjectLoad.failed.map((s) => s.shortName).join('、')}）`
+                : ''}
+            </span>
+            {!subjectLoad.allLoaded && (
+              <button
+                type="button"
+                className="btn sm soft"
+                disabled={exportBusy || subjectLoad.loading.length > 0}
+                onClick={handleLoadMissingSubjects}
+              >
+                {subjectLoad.failed.length > 0 ? '重试加载失败科目' : '加载缺失科目'}
+              </button>
+            )}
+          </div>
+        )}
         <div className="settingsActions">
-          <button type="button" className="btn ghost" onClick={() => handleExportHandbook('wrong_and_notes')}>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={exportBusy}
+            onClick={() => handleExportHandbook('wrong_and_notes')}
+          >
             <FileTextIcon size={15} />
             <span>导出复习手册 (.md)</span>
           </button>
-          <button type="button" className="btn ghost" onClick={() => handleExportHandbook('notes')}>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={exportBusy}
+            onClick={() => handleExportHandbook('notes')}
+          >
             <FileTextIcon size={15} />
             <span>仅导出笔记 (.md)</span>
           </button>
         </div>
+        {pendingExportScope !== null && (
+          <p className="settingsHint" role="status">
+            正在等待科目题库加载完成，加载完成后会自动继续导出…
+          </p>
+        )}
       </div>
 
       {!clearTrigger && backupPartDownloads}

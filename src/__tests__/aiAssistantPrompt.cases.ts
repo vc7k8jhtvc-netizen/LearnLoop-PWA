@@ -246,6 +246,38 @@ describe('AI prompt construction', () => {
     ])
   })
 
+  it('keeps initial and newest tool state when the budget overflows and reports the omission', () => {
+    const initialTools = [{ index: 'initial', payload: 'i'.repeat(2_600) }]
+    const history = Array.from({ length: 6 }, (_, index) => [
+      { role: 'user' as const, content: `问题${index}` },
+      {
+        role: 'assistant' as const,
+        content: `回复${index}`,
+        serverToolCalls: [{ index, payload: 't'.repeat(1_000) }],
+      },
+    ]).flat()
+    const messages = buildAiFollowUpMessages({
+      systemPrompt: '系统提示',
+      initialPrompt: '题目上下文',
+      initialAnswer: '初始讲解',
+      initialServerToolCalls: initialTools,
+      history,
+      question: '继续追问',
+    })
+    expect(messages[2].serverToolCalls).toEqual(initialTools)
+    const historyAssistants = messages.slice(3, -1).filter((message) => message.role === 'assistant')
+    expect(historyAssistants.at(-1)?.serverToolCalls).toBeDefined()
+    expect(historyAssistants[0]?.serverToolCalls).toBeUndefined()
+    expect(messages[0].content).toContain('已省略部分较早轮次')
+    expect(messages[0].content).toContain('server_tool_calls')
+    const toolChars = messages.reduce((sum, message) => {
+      const tools = message.serverToolCalls ?? message.server_tool_calls
+      return sum + (tools ? JSON.stringify(tools).length + 24 : 0)
+    }, 0)
+    expect(toolChars).toBeLessThanOrEqual(AI_MAX_TOOL_STATE_CHARS)
+    expect(toolChars).toBeGreaterThan(4_000)
+  })
+
   it('bounds long follow-up histories and tool state while retaining the newest turns', () => {
     const history = Array.from({ length: 40 }, (_, index) => [
       { role: 'user' as const, content: `问题${index}-${'u'.repeat(1_000)}` },

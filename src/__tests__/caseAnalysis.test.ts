@@ -1310,15 +1310,18 @@ describe('real public/data/fire_case.json integrity & case_3_3 mock exam', () =>
       expect(tbl917Json).toContain(val)
     }
 
-    for (const [kpId, secId, blkIdx] of [
-      [903, 's1', 3],
-      [907, 's5', 0],
-      [915, 's2', 4],
-      [951, 's3', 13],
+    for (const [kpId, secId, blkIdx, headerText] of [
+      [903, 's1', 3, '规定内容'],
+      [907, 's5', 0, '安装位置'],
+      [915, 's2', 4, '规定内容'],
+      [951, 's3', 13, '场所'],
     ] as const) {
       const blk = lecMap.get(kpId)?.sections.find((s) => s.id === secId)?.blocks[blkIdx]
       expect(blk?.kind).toBe('table')
-      expect(blk?.table?.rows[0].isHeader).toBeFalsy()
+      expect(blk?.table?.rows[0].isHeader).toBe(true)
+      expect(blk?.table?.rows[0].cells[0]?.text).toBe(headerText)
+      expect(blk?.text).toContain(`| ${headerText} |`)
+      expect(blk?.text).toContain('| --- |')
     }
     expect(lecMap.get(930)?.sections.find((s) => s.id === 's2')?.blocks[1]?.table?.keyValue).toBe(true)
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks'
 import { isSafeDataImagePath } from '../../lib/dataContract.mjs'
 import { splitLectureExampleContent } from '../../lib/lectureLink'
-import type { CanonicalQuestionStat, LectureBlock, LectureEntry, LectureSection } from '../../types'
+import type { CanonicalQuestionStat, LectureBlock, LectureEntry, LectureSection, QuestionNotice } from '../../types'
 import { ExplanationText } from '../ExplanationText'
 import { ChevronDownIcon, EyeIcon, PlayIcon, SearchIcon } from '../Icons'
 import { ImageLightbox } from '../ImageLightbox'
 import { OfflineSafeImage } from '../OfflineSafeImage'
+import { QuestionNoticeBadge } from '../QuestionNoticeBadge'
 import {
   renderLectureHighlighted,
   resolveExampleAnswerVisible,
@@ -18,6 +19,7 @@ export interface LectureQuestionMeta {
   year: string
   questionNo: number
   isolated: boolean
+  notice?: QuestionNotice
 }
 
 export interface RenderedLectureSection {
@@ -196,7 +198,9 @@ export function LectureBlockList({
         answerSearchHit,
       })
       const hasBlockImages = Boolean(blk.imagePaths && blk.imagePaths.length > 0)
-      const hasBodyContent = Boolean(body || answer || canPracticeLinked || hasBlockImages)
+      const hasBodyContent = Boolean(
+        body || answer || canPracticeLinked || hasBlockImages || (qMeta?.notice && answerVisible),
+      )
 
       let linkedStatusLabel: string | null = null
       let linkedStatusTone = 'unseen'
@@ -233,6 +237,13 @@ export function LectureBlockList({
               {linkedStatusLabel && (
                 <span className={`lectureExampleStatus ${linkedStatusTone}`}>{linkedStatusLabel}</span>
               )}
+              {qMeta?.notice && (
+                <QuestionNoticeBadge
+                  notice={qMeta.notice}
+                  hint={answerVisible ? '展开查看详细说明' : '查看答案后显示详细说明'}
+                  className="lectureExampleNotice"
+                />
+              )}
               <span className="lectureExamplePage">P{blk.page}</span>
               <span className="lectureExampleStem">{renderLectureHighlighted(stem, searchTokens)}</span>
             </span>
@@ -242,6 +253,12 @@ export function LectureBlockList({
             <div className="lectureExampleBody">
               {body && <p className="lectureExampleText">{renderLectureHighlighted(body, searchTokens)}</p>}
               <LectureBlockImages imagePaths={blk.imagePaths} imageAltTexts={blk.imageAltTexts} />
+              {qMeta?.notice && answerVisible && (
+                <div className="noticePanel lectureExampleNoticePanel">
+                  <strong>{qMeta.notice.label}：</strong>
+                  {qMeta.notice.detail}
+                </div>
+              )}
               {answer && answerVisible && (
                 <div className="lectureExampleAnswerBox">{renderLectureHighlighted(answer, searchTokens)}</div>
               )}

@@ -15,6 +15,7 @@ import {
   createEmptyAiConfig,
   isAiConfigReady,
   loadAiConfig,
+  modelSupportsVision,
   normalizeAiBaseUrl,
   sanitizeAiConfig,
   saveAiConfig,
@@ -113,6 +114,39 @@ describe('AI config validation and persistence', () => {
       VALID_CONFIG,
     )
     expect(isAiConfigReady(fallback)).toBe(false)
+  })
+
+  it('clears stored keys when provider is missing or the base URL is not whitelisted, and allow-lists vision models', () => {
+    const externalWithoutProvider = sanitizeAiConfig({
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      apiKey: 'sk-other-vendor',
+    })
+    expect(externalWithoutProvider).toEqual(createEmptyAiConfig())
+    expect(externalWithoutProvider.apiKey).toBe('')
+    expect(sanitizeAiConfig({ baseUrl: 'http://bad', model: 'deepseek-flash', apiKey: 'sk-http' })).toEqual(
+      createEmptyAiConfig(),
+    )
+    expect(sanitizeAiConfig({ apiKey: 'sk-no-url', model: 'deepseek-flash' })).toEqual(createEmptyAiConfig())
+    // Provider-less records with the whitelisted DeepSeek URL remain supported (existing stored shape).
+    expect(sanitizeAiConfig({ ...VALID_CONFIG }).apiKey).toBe('sk-test-secret-key')
+
+    expect(modelSupportsVision('deepseek-flash')).toBe(true)
+    expect(modelSupportsVision(' DeepSeek/DeepSeek-Flash ')).toBe(true)
+    expect(modelSupportsVision('deepseek:deepseek-flash')).toBe(true)
+    expect(modelSupportsVision('openrouter/deepseek/deepseek-flash')).toBe(true)
+    for (const nonVision of [
+      'deepseek-v4-pro',
+      'deepseek-v4-flash',
+      'deepseek-chat',
+      'deepseek-reasoner',
+      'deepseek/deepseek-chat',
+      'unknown-model',
+      'unknown/flash',
+      '',
+    ]) {
+      expect(modelSupportsVision(nonVision)).toBe(false)
+    }
   })
 
   it('uses balanced DeepSeek defaults and migrates legacy stored config', async () => {

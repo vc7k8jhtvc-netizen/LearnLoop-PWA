@@ -59,7 +59,14 @@ export function AiGradeImportModal({
   onOpenSettings,
   onNotify,
 }: AiGradeImportModalProps) {
-  const validationQuestions = allRunQuestions ?? questions
+  const stateQuestions = useMemo(
+    () =>
+      questions.filter(
+        (question) => question.type === 'short_answer' && (answerTextByQid.get(question.id) ?? '').trim().length > 0,
+      ),
+    [questions, answerTextByQid],
+  )
+  const allRunQuestionsList = allRunQuestions ?? questions
   const [rawText, setRawText] = useState('')
   const [appendCommentToNote, setAppendCommentToNote] = useState(false)
   const [aiLoading, setAiLoading] = useState(false)
@@ -73,9 +80,15 @@ export function AiGradeImportModal({
   const aiSeqRef = useRef(0)
   const autoStartedRef = useRef(false)
   const runIdRef = useRef(runId)
-  const questionsRef = useRef(validationQuestions)
+  const questionsRef = useRef(stateQuestions)
+  const allRunQuestionsRef = useRef(allRunQuestionsList)
+  const gradingPromptCacheRef = useRef<{ runId: string; prompt: string } | null>(null)
+  const promptPrefetchSeqRef = useRef(0)
+  const onBuildGradingPromptRef = useRef(onBuildGradingPrompt)
   runIdRef.current = runId
-  questionsRef.current = validationQuestions
+  questionsRef.current = stateQuestions
+  allRunQuestionsRef.current = allRunQuestionsList
+  onBuildGradingPromptRef.current = onBuildGradingPrompt
   const viewportFit = useVisualViewportFit(open)
 
   useEffect(() => {
@@ -111,30 +124,58 @@ export function AiGradeImportModal({
 
   const binding = useMemo<AiGradeBinding>(() => {
     const answerDigests = new Map<number, string>()
-    for (const [qid, text] of answerTextByQid) {
-      answerDigests.set(qid, computeAnswerDigest(text))
+    for (const question of stateQuestions) {
+      const text = answerTextByQid.get(question.id) ?? ''
+      if (!text.trim()) continue
+      answerDigests.set(question.id, computeAnswerDigest(text))
     }
     return { runId, answerDigests }
-  }, [runId, answerTextByQid])
+  }, [runId, stateQuestions, answerTextByQid])
   const bindingRef = useRef(binding)
   bindingRef.current = binding
 
   const parseResult = useMemo(() => {
     if (!open || !rawText.trim()) return null
-    return parseAiGradePayload(rawText, validationQuestions, binding)
-  }, [open, rawText, validationQuestions, binding])
+    return parseAiGradePayload(rawText, stateQuestions, binding, { allQuestions: allRunQuestionsList })
+  }, [open, rawText, stateQuestions, binding, allRunQuestionsList])
 
-  const subjectiveCount = useMemo(() => questions.filter((q) => q.type === 'short_answer').length, [questions])
+  const subjectiveCount = stateQuestions.length
   const hasGradableQuestions = subjectiveCount > 0
   const alreadyGradedCount = useMemo(
     () =>
-      questions.reduce((count, q) => {
-        if (q.type !== 'short_answer') return count
+      stateQuestions.reduce((count, q) => {
         const current = currentScoreByQid.get(q.id)
         return count + (current && current.gradingStatus && current.gradingStatus !== 'pending' ? 1 : 0)
       }, 0),
-    [questions, currentScoreByQid],
+    [stateQuestions, currentScoreByQid],
   )
+
+  function primeGradingPromptCache() {
+    const builder = onBuildGradingPromptRef.current
+    if (!open || !hasGradableQuestions || !builder) return
+    if (gradingPromptCacheRef.current?.runId === runId) return
+    const seq = ++promptPrefetchSeqRef.current
+    void builder()
+      .then(({ prompt }) => {
+        if (seq !== promptPrefetchSeqRef.current) return
+        gradingPromptCacheRef.current = { runId, prompt }
+      })
+      .catch(() => {
+        // Prefetch failures are surfaced when the user explicitly requests the prompt.
+      })
+  }
+
+  useEffect(() => {
+    gradingPromptCacheRef.current = null
+    promptPrefetchSeqRef.current += 1
+    if (!open || !hasGradableQuestions || !onBuildGradingPromptRef.current) return
+    primeGradingPromptCache()
+    return () => {
+      promptPrefetchSeqRef.current += 1
+    }
+    // The builder is read through a ref so identity churn does not restart prefetching.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, runId, hasGradableQuestions])
 
   const canConfirm = Boolean(
     !aiLoading &&
@@ -169,6 +210,7 @@ export function AiGradeImportModal({
       setAiModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
       const { prompt, expectedQuestionIds } = await onBuildGradingPrompt()
       if (seq !== aiSeqRef.current || controller.signal.aborted || runIdRef.current !== startedRunId) return
+      gradingPromptCacheRef.current = { runId: startedRunId, prompt }
       const res = await requestAiChat(
         config,
         [
@@ -187,7 +229,9 @@ export function AiGradeImportModal({
         return
       }
       setRawText(res.text)
-      const result = parseAiGradePayload(res.text, questionsRef.current, bindingRef.current)
+      const result = parseAiGradePayload(res.text, questionsRef.current, bindingRef.current, {
+        allQuestions: allRunQuestionsRef.current,
+      })
       const missingQuestionIds = findMissingAiGradeQuestionIds(expectedQuestionIds, result.items)
       const incompleteFinish = Boolean(res.finishReason && res.finishReason !== 'stop')
       const incomplete = result.errors.length > 0 || missingQuestionIds.length > 0 || incompleteFinish
@@ -231,7 +275,7 @@ export function AiGradeImportModal({
   }, [open, autoStart, onBuildGradingPrompt, hasGradableQuestions])
 
   async function handleCopySchema() {
-    const snippet = buildAiGradingSchemaSnippet(questions, binding)
+    const snippet = buildAiGradingSchemaSnippet(stateQuestions, binding)
     const ok = await copyTextToClipboard(snippet)
     onNotify(
       ok ? '已复制 JSON 示例模板（含本轮 runId 与作答摘要）' : '复制失败，请检查剪贴板权限',
@@ -239,23 +283,37 @@ export function AiGradeImportModal({
     )
   }
 
-  async function handleCopyGradingPrompt() {
+  function handleCopyGradingPrompt() {
     if (aiLoading || !onBuildGradingPrompt) return
     if (!hasGradableQuestions) {
       onNotify('本轮没有已作答的主观题可批改，请先完成主观题作答或使用手动自评', 'error')
       return
     }
-    try {
-      const { prompt } = await onBuildGradingPrompt()
-      const systemPrompt = buildAiDeepSeekGradingSystemPrompt(subjectName)
-      const ok = await copyTextToClipboard(`${systemPrompt}\n\n${prompt}`)
+    const systemPrompt = buildAiDeepSeekGradingSystemPrompt(subjectName)
+    const notifyCopyResult = (ok: boolean) => {
       onNotify(
         ok ? '已复制本轮判分 Prompt，可发给外部 AI 后把回复粘贴回下方' : '复制失败，请检查剪贴板权限',
         ok ? 'success' : 'error',
       )
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : '生成本轮判分 Prompt 失败，请重试', 'error')
     }
+    const cached = gradingPromptCacheRef.current
+    if (cached && cached.runId === runId) {
+      // Invoke the clipboard write synchronously inside the click gesture for iOS Safari.
+      void copyTextToClipboard(`${systemPrompt}\n\n${cached.prompt}`).then(notifyCopyResult)
+      return
+    }
+    const seq = ++promptPrefetchSeqRef.current
+    void onBuildGradingPrompt()
+      .then(({ prompt }) => {
+        if (seq === promptPrefetchSeqRef.current) {
+          gradingPromptCacheRef.current = { runId, prompt }
+        }
+        return copyTextToClipboard(`${systemPrompt}\n\n${prompt}`)
+      })
+      .then(notifyCopyResult)
+      .catch((err) => {
+        onNotify(err instanceof Error ? err.message : '生成本轮判分 Prompt 失败，请重试', 'error')
+      })
   }
 
   if (!open) return null
@@ -324,7 +382,8 @@ export function AiGradeImportModal({
                     type="button"
                     className="btn sm ghost"
                     disabled={aiLoading || !hasGradableQuestions}
-                    onClick={() => void handleCopyGradingPrompt()}
+                    onPointerDown={() => primeGradingPromptCache()}
+                    onClick={handleCopyGradingPrompt}
                   >
                     复制本轮判分 Prompt
                   </button>

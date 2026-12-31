@@ -3,16 +3,16 @@ import {
   ENCRYPTED_PROGRESS_FORMAT,
   MAX_ENCRYPTED_ENVELOPE_B64_CHARS,
   MAX_ENCRYPTED_ENVELOPE_BYTES,
-  MIN_SYNC_PASSPHRASE_LENGTH,
   base64ToBytes,
   bytesToBase64,
   decryptProgressWithReport,
+  ProgressCryptoError,
   encryptProgress,
   formatByteSize,
   hashPassphraseForCache,
   isEncryptedEnvelope,
-  isValidSyncPassphrase,
 } from '../crypto'
+import { validateSyncPassphrase } from '../syncCredentials'
 import {
   type SanitizeReport,
   canonicalProgressFingerprint,
@@ -26,12 +26,14 @@ import { formatBeijingTimestamp } from '../dateTime'
 import { buildSyncTargetBinding, normalizeStrictSyncPath } from '../storageSettings'
 import {
   GitHubSyncError,
+  type GitHubSyncErrorCode,
   RemoteDroppedRecordsError,
   RemotePlaintextError,
   type SyncOptions,
   createGitHubHttpError,
   parseRetryAfterMs,
 } from './errors'
+import { sanitizeLegacyPlaintextProgress } from './legacyPlaintext'
 
 export const GITHUB_API_BASE = 'https://api.github.com'
 const FETCH_TIMEOUT_MS = 20_000
@@ -85,7 +87,7 @@ export function normalizeGitHubPath(rawPath: string): string {
   if (!clean) {
     throw new GitHubSyncError(
       '同步文件路径无效，请使用合法相对路径（禁止包含 .、..、空段、反斜杠或控制字符，如 progress.json）',
-      { retryable: false },
+      { retryable: false, code: 'CONFIG_INVALID' },
     )
   }
   return clean.split('/').map(encodeURIComponent).join('/')
@@ -95,7 +97,7 @@ function assertRemotePayloadSizeWithinLimit(byteSize: number | undefined, label:
   if (typeof byteSize === 'number' && Number.isFinite(byteSize) && byteSize > MAX_ENCRYPTED_ENVELOPE_BYTES) {
     throw new GitHubSyncError(
       `远端同步${label}体积（${formatByteSize(byteSize)}）超过安全上限（${formatByteSize(MAX_ENCRYPTED_ENVELOPE_BYTES)}），已拒绝解码以保护设备内存`,
-      { retryable: false },
+      { retryable: false, code: 'REMOTE_TOO_LARGE' },
     )
   }
 }
@@ -105,7 +107,7 @@ function assertRemoteBase64WithinLimit(encoded: string): void {
   if (compactLength > MAX_ENCRYPTED_ENVELOPE_B64_CHARS) {
     throw new GitHubSyncError(
       `远端同步文件 Base64 长度超过安全上限（${formatByteSize(MAX_ENCRYPTED_ENVELOPE_BYTES)}），已拒绝解码以保护设备内存`,
-      { retryable: false },
+      { retryable: false, code: 'REMOTE_TOO_LARGE' },
     )
   }
 }
@@ -118,7 +120,7 @@ export function encodeBranchRefPath(rawBranch: string): string {
     .map(encodeURIComponent)
     .join('/')
   if (!encoded) {
-    throw new GitHubSyncError('请先填写同步分支名和文件路径', { retryable: false })
+    throw new GitHubSyncError('请先填写同步分支名和文件路径', { retryable: false, code: 'CONFIG_INVALID' })
   }
   return encoded
 }
@@ -127,7 +129,10 @@ async function readResponseTextWithinLimit(response: Response, maxBytes: number)
   const contentLength = Number(response.headers.get('content-length'))
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     await response.body?.cancel().catch(() => {})
-    throw new GitHubSyncError('GitHub API 响应超过安全上限，已拒绝读取以保护设备内存', { retryable: false })
+    throw new GitHubSyncError('GitHub API 响应超过安全上限，已拒绝读取以保护设备内存', {
+      retryable: false,
+      code: 'REMOTE_RESPONSE_TOO_LARGE',
+    })
   }
 
   if (!response.body) return ''
@@ -145,6 +150,7 @@ async function readResponseTextWithinLimit(response: Response, maxBytes: number)
         await reader.cancel().catch(() => {})
         throw new GitHubSyncError('GitHub API 响应超过安全上限，已拒绝读取以保护设备内存', {
           retryable: false,
+          code: 'REMOTE_RESPONSE_TOO_LARGE',
         })
       }
       textChunks.push(decoder.decode(value, { stream: true }))
@@ -166,7 +172,7 @@ export async function fetchWithTimeout(
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(new GitHubSyncError('GitHub 同步请求超时，请检查网络后重试', { retryable: true }))
+      reject(new GitHubSyncError('GitHub 同步请求超时，请检查网络后重试', { retryable: true, code: 'NETWORK_TIMEOUT' }))
       controller?.abort()
     }, timeoutMs)
   })
@@ -180,7 +186,10 @@ export async function fetchWithTimeout(
         signal: controller?.signal,
       })
       if (response.redirected) {
-        throw new GitHubSyncError('GitHub API 请求被重定向，已中止同步以保护凭据', { retryable: false })
+        throw new GitHubSyncError('GitHub API 请求被重定向，已中止同步以保护凭据', {
+          retryable: false,
+          code: 'NETWORK_REDIRECT',
+        })
       }
       const body = await readResponseTextWithinLimit(response, maxResponseBytes)
       return {
@@ -206,7 +215,10 @@ function decodeUtf8Base64(b64: string): string {
     const bytes = base64ToBytes(b64)
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    throw new GitHubSyncError('远端同步文件编码异常，无法解码 Base64 内容', { retryable: false })
+    throw new GitHubSyncError('远端同步文件编码异常，无法解码 Base64 内容', {
+      retryable: false,
+      code: 'REMOTE_INVALID_ENCODING',
+    })
   }
 }
 
@@ -227,16 +239,16 @@ export function validateSyncConfig(
   const repo = settings.githubRepo.trim()
   const branch = settings.githubBranch.trim()
   if (!owner || !repo) {
-    throw new GitHubSyncError('请先填写 GitHub 用户名和仓库名', { retryable: false })
+    throw new GitHubSyncError('请先填写 GitHub 用户名和仓库名', { retryable: false, code: 'CONFIG_INVALID' })
   }
   if (!/^[A-Za-z0-9-]+$/.test(owner)) {
-    throw new GitHubSyncError('GitHub 用户名只能包含字母、数字与连字符', { retryable: false })
+    throw new GitHubSyncError('GitHub 用户名只能包含字母、数字与连字符', { retryable: false, code: 'CONFIG_INVALID' })
   }
   if (!/^[A-Za-z0-9._-]+$/.test(repo) || repo === '.' || repo === '..') {
-    throw new GitHubSyncError('GitHub 仓库名包含非法字符', { retryable: false })
+    throw new GitHubSyncError('GitHub 仓库名包含非法字符', { retryable: false, code: 'CONFIG_INVALID' })
   }
   if (!branch || !settings.githubPath.trim()) {
-    throw new GitHubSyncError('请先填写同步分支名和文件路径', { retryable: false })
+    throw new GitHubSyncError('请先填写同步分支名和文件路径', { retryable: false, code: 'CONFIG_INVALID' })
   }
   if (!buildSyncTargetBinding(settings)) {
     if (
@@ -244,29 +256,36 @@ export function validateSyncConfig(
       /[\x00-\x20\x7f~^:?*[\]]/.test(branch) ||
       branch.split('/').some((segment) => !segment || segment === '.' || segment === '..')
     ) {
-      throw new GitHubSyncError('GitHub 分支名包含非法路径字符', { retryable: false })
+      throw new GitHubSyncError('GitHub 分支名包含非法路径字符', { retryable: false, code: 'CONFIG_INVALID' })
     }
     throw new GitHubSyncError(
       '同步文件路径无效，请使用合法相对路径（禁止包含 .、..、空段、反斜杠或控制字符，如 progress.json）',
-      { retryable: false },
+      { retryable: false, code: 'CONFIG_INVALID' },
     )
   }
   encodeBranchRefPath(settings.githubBranch)
   normalizeGitHubPath(settings.githubPath)
   const trimmedToken = credentials.githubToken.trim()
   if (!trimmedToken) {
-    throw new GitHubSyncError('请先在设置中填写 GitHub Fine-grained Token', { retryable: false })
+    throw new GitHubSyncError('请先在设置中填写 GitHub Fine-grained Token', {
+      retryable: false,
+      code: 'CONFIG_INVALID',
+    })
   }
   if (!/^[\x21-\x7e]+$/.test(trimmedToken)) {
     throw new GitHubSyncError('GitHub Token 包含空格、换行或其他非法字符，请重新粘贴', {
       retryable: false,
+      code: 'CONFIG_INVALID',
     })
   }
-  if (requirePassphrase && !isValidSyncPassphrase(credentials.syncPassphrase)) {
-    throw new GitHubSyncError(
-      `请先设置去除空白后至少 ${MIN_SYNC_PASSPHRASE_LENGTH} 位的客户端加密口令，同步数据将以 AES-256-GCM 密文上传`,
-      { retryable: false },
-    )
+  if (requirePassphrase) {
+    const passphraseValidation = validateSyncPassphrase(credentials.syncPassphrase)
+    if (!passphraseValidation.ok) {
+      throw new GitHubSyncError(
+        `${passphraseValidation.issue.message}；请先设置符合要求的客户端加密口令，同步数据将以 AES-256-GCM 密文上传`,
+        { retryable: false, code: 'CONFIG_INVALID' },
+      )
+    }
   }
 }
 
@@ -332,13 +351,14 @@ export async function fetchRemoteProgress(
       throw new GitHubSyncError(`远端仓库不存在分支 "${rawBranch}"，请先创建该分支或检查分支名`, {
         status: 404,
         retryable: false,
+        code: 'HTTP_NOT_FOUND',
       })
     }
     if (refRes.status === 409) {
       const refErrText = await refRes.text().catch(() => '')
       throw new GitHubSyncError(
         `远端仓库尚为空仓库或分支 "${rawBranch}" 尚未初始化：请先在 GitHub 初始化仓库（创建首个提交或 README），再创建同步分支 "${rawBranch}" 后重试${refErrText ? `（${refErrText.slice(0, 120)}）` : ''}`,
-        { status: 409, retryable: false },
+        { status: 409, retryable: false, code: 'HTTP_CONFLICT' },
       )
     }
     if (!refRes.ok) {
@@ -370,6 +390,7 @@ export async function fetchRemoteProgress(
   if (Array.isArray(rawResp)) {
     throw new GitHubSyncError('远端同步路径指向目录而非文件，请修改同步文件路径（如 progress.json）', {
       retryable: false,
+      code: 'REMOTE_DIRECTORY',
     })
   }
   const data = (rawResp && typeof rawResp === 'object' ? rawResp : {}) as {
@@ -382,10 +403,14 @@ export async function fetchRemoteProgress(
   if (data.type && data.type !== 'file') {
     throw new GitHubSyncError(`远端同步路径类型为 "${data.type}" 而非普通文件，请检查同步文件路径`, {
       retryable: false,
+      code: 'REMOTE_NOT_FILE',
     })
   }
   if (typeof data.sha !== 'string' || !/^[0-9a-f]{40}$/i.test(data.sha)) {
-    throw new GitHubSyncError('远端文件 SHA 格式无效（缺失或非 40 位十六进制），已拒绝继续同步', { retryable: false })
+    throw new GitHubSyncError('远端文件 SHA 格式无效（缺失或非 40 位十六进制），已拒绝继续同步', {
+      retryable: false,
+      code: 'REMOTE_INVALID_SHA',
+    })
   }
 
   // Fast path: if GitHub reports identical git blob SHA and passphrase matches cache, skip PBKDF2 decrypt
@@ -427,7 +452,10 @@ export async function fetchRemoteProgress(
     const blob = (await blobRes.json()) as { content?: string; size?: number }
     assertRemotePayloadSizeWithinLimit(blob.size, ' Blob ')
     if (typeof blob.content !== 'string') {
-      throw new GitHubSyncError('远端同步文件内容缺失，无法读取学习进度', { retryable: false })
+      throw new GitHubSyncError('远端同步文件内容缺失，无法读取学习进度', {
+        retryable: false,
+        code: 'REMOTE_INVALID_ENCODING',
+      })
     }
     assertRemoteBase64WithinLimit(blob.content)
     rawText = decodeUtf8Base64(blob.content)
@@ -436,7 +464,7 @@ export async function fetchRemoteProgress(
   assertRemotePayloadSizeWithinLimit(new TextEncoder().encode(rawText).byteLength, '解码内容')
 
   if (!rawText.trim()) {
-    throw new GitHubSyncError('远端同步文件为空，无法解析学习进度', { retryable: false })
+    throw new GitHubSyncError('远端同步文件为空，无法解析学习进度', { retryable: false, code: 'REMOTE_EMPTY' })
   }
   let parsedJson: unknown
   try {
@@ -444,6 +472,7 @@ export async function fetchRemoteProgress(
   } catch {
     throw new GitHubSyncError('远端同步文件不是有效的 JSON 格式，已中止同步以保护本地进度', {
       retryable: false,
+      code: 'REMOTE_INVALID_JSON',
     })
   }
 
@@ -453,11 +482,11 @@ export async function fetchRemoteProgress(
       report = await decryptProgressWithReport(parsedJson, credentials.syncPassphrase)
     } catch (err) {
       if (getMatchingRemoteCache(cacheKey)) remoteCache = null
-      throw err instanceof GitHubSyncError
-        ? err
-        : new GitHubSyncError(err instanceof Error ? err.message : '远端数据解密失败', {
-            retryable: false,
-          })
+      if (err instanceof GitHubSyncError) throw err
+      throw new GitHubSyncError(err instanceof Error ? err.message : '远端数据解密失败', {
+        retryable: false,
+        code: mapDecryptErrorCode(err),
+      })
     }
     if (countDroppedSanitizeEntries(report) > 0) {
       if (getMatchingRemoteCache(cacheKey)) remoteCache = null
@@ -493,6 +522,7 @@ export async function fetchRemoteProgress(
   ) {
     throw new GitHubSyncError('远端加密同步文件版本不受支持或加密参数已损坏，请更新应用后再试', {
       retryable: false,
+      code: 'REMOTE_UNSUPPORTED_ENVELOPE',
     })
   }
 
@@ -517,18 +547,37 @@ export async function fetchRemoteProgress(
   }
 
   const rawLegacyPlain = sanitizeImportedProgress(parsedJson)
-  // Strip deletion/restoration tombstones & cloud clear markers from untrusted legacy plaintext
-  const legacyPlain: SyncableProgress = {
-    ...rawLegacyPlain,
-    deletedRunIds: {},
-  }
-  delete legacyPlain.appliedCloudClears
-  delete legacyPlain.restoredRunIds
+  // Legacy plaintext is unauthenticated: strip tombstones, empty-note/unstar LWW claims,
+  // backupRestoreAt markers and future timestamps before they can enter merge.
+  const legacyPlain = sanitizeLegacyPlaintextProgress(rawLegacyPlain)
   return {
     progress: legacyPlain,
     sha: data.sha,
     rawCanonical: canonicalProgressFingerprint(legacyPlain),
     wasPlaintext: true,
+  }
+}
+
+function mapDecryptErrorCode(err: unknown): GitHubSyncErrorCode {
+  if (!(err instanceof ProgressCryptoError)) return 'REMOTE_DECRYPT_FAILED'
+  switch (err.code) {
+    case 'ENVELOPE_ITERATIONS_OUT_OF_RANGE':
+      return 'REMOTE_INVALID_KDF'
+    case 'ENVELOPE_TOO_LARGE':
+      return 'REMOTE_TOO_LARGE'
+    case 'PAYLOAD_FORMAT_INVALID':
+    case 'PAYLOAD_DECOMPRESS_FAILED':
+      return 'REMOTE_CORRUPT_PAYLOAD'
+    case 'ENVELOPE_INVALID':
+    case 'ENVELOPE_PARAMS_INVALID':
+      return 'REMOTE_CORRUPT_ENVELOPE'
+    case 'PASSPHRASE_INVALID':
+    case 'PASSPHRASE_DECRYPT_FAILED':
+      return 'REMOTE_DECRYPT_FAILED'
+    case 'WEB_CRYPTO_UNAVAILABLE':
+      return 'REMOTE_DECRYPT_FAILED'
+    default:
+      return 'REMOTE_DECRYPT_FAILED'
   }
 }
 

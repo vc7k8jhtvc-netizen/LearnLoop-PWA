@@ -101,12 +101,18 @@ describe('other safety real question pack', () => {
     expect(lecturePack.sourceTitle).toContain('其他安全')
     expect(lecturePack.lectures).toHaveLength(79)
     expect(lecturePack.lectures.filter((lecture) => lecture.lessonNo > 0)).toHaveLength(76)
+    expect(lecturePack.lectures.slice(0, 3).map((lecture) => lecture.title)).toEqual([
+      '第0-2讲 科目导学（三）',
+      '第0-3讲 科目导学（二）',
+      '第0-4讲 科目导学（一）',
+    ])
     expect(lecturePack.lectures[0]).toMatchObject({
+      kpId: 2001,
       lessonNo: 0,
-      title: '第0-4讲 科目导学（一）',
+      title: '第0-2讲 科目导学（三）',
       chapter: '导学 · 科目导学',
-      pageStart: 1,
-      pageEnd: 5,
+      pageStart: 9,
+      pageEnd: 14,
     })
     expect(lecturePack.lectures[3].title).toBe('第01讲 机械安全技术（一）')
     expect(lecturePack.lectures.at(-1)?.title).toBe('第76讲 超纲及示例类考点分析（八）')

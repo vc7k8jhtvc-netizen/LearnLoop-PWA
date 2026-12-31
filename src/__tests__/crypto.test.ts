@@ -13,6 +13,7 @@ import {
   encryptProgress,
   formatByteSize,
   isEncryptedEnvelope,
+  isValidSyncPassphrase,
   measureProgressPlaintextBytes,
   normalizeSyncPassphrase,
 } from '../lib/crypto'
@@ -28,7 +29,7 @@ describe('client-side progress encryption', () => {
   it('opens a v1 backup derived from the exact unnormalized passphrase', async () => {
     const progress = createEmptyProgress()
     const passphrase = '  Cafe\u0301-Sync  '
-    const envelope = await encryptProgress(progress, 'ModernPassphrase', 10_000)
+    const envelope = await encryptProgress(progress, 'ModernLegacySync#2026!', 10_000)
     expect(envelope.version).toBe(1)
     const bytes = new TextEncoder()
     const salt = Uint8Array.from(atob(envelope.salt), (character) => character.charCodeAt(0))
@@ -101,14 +102,84 @@ describe('client-side progress encryption', () => {
     expect(DEFAULT_PBKDF2_ITERATIONS).toBeGreaterThanOrEqual(210_000)
   })
 
-  it('assesses passphrase strength beyond the minimum length without blocking legacy passphrases', () => {
+  it('assesses passphrase strength against the 12-character minimum and flags weak passphrases', () => {
     expect(assessSyncPassphraseStrength('short').label).toBe('太短')
-    expect(assessSyncPassphraseStrength('abcdefgh').score).toBe(1)
+    expect(assessSyncPassphraseStrength('abcdefgh').score).toBe(0)
     expect(assessSyncPassphraseStrength('Password#2026').score).toBeLessThanOrEqual(2)
     const strong = assessSyncPassphraseStrength('Fire!Safe#2026-Engineer')
     expect(strong.score).toBe(4)
     expect(strong.label).toBe('强')
     expect(strong.hints.join(' ')).toMatch(/妥善保管/)
+  })
+
+  it('enforces the 12-character policy, rejects weak/invisible passphrases, and still decrypts legacy ciphertexts', async () => {
+    expect(MIN_SYNC_PASSPHRASE_LENGTH).toBe(12)
+    for (const weak of [
+      'short',
+      'abcdefgh',
+      'abcdefghijkl',
+      'aaaaaaaaaaaa',
+      '123456789012',
+      'password1234',
+      'Password#2026',
+      'P@ssw0rd#2026',
+      'qwerty123456',
+      'abc123456789',
+      'learnloop2026',
+      'ValidPass\u200b#2026',
+      'Fire!Safe#2026\u200b',
+      '            ',
+      'a b c d e f',
+    ]) {
+      expect(isValidSyncPassphrase(weak), `${JSON.stringify(weak)} should be rejected`).toBe(false)
+    }
+    expect(isValidSyncPassphrase('Fire!Safe#2026-Engineer')).toBe(true)
+    expect(isValidSyncPassphrase('correct horse battery staple')).toBe(true)
+    expect(isValidSyncPassphrase('ValidPassphrase123!')).toBe(true)
+
+    const progress = createEmptyProgress()
+    await expect(encryptProgress(progress, 'password1234', 10_000)).rejects.toThrow(/弱口令|简单/)
+    await expect(encryptProgress(progress, 'ValidPass\u200b#2026', 10_000)).rejects.toThrow(/不可见|零宽/)
+
+    // Legacy ciphertexts encrypted under the old 8-character policy remain decryptable
+    // so users can still rotate them to a compliant passphrase.
+    const legacyPassphrase = 'Legacy#8'
+    const salt = new Uint8Array(16)
+    const iv = new Uint8Array(12)
+    globalThis.crypto.getRandomValues(salt)
+    globalThis.crypto.getRandomValues(iv)
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(legacyPassphrase), 'PBKDF2', false, [
+      'deriveKey',
+    ])
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', hash: 'SHA-256', iterations: 10_000, salt },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt'],
+    )
+    const ciphertext = await crypto.subtle.encrypt(
+      {
+        name: 'AES-GCM',
+        iv,
+        additionalData: new TextEncoder().encode(ENCRYPTED_PROGRESS_FORMAT + ':v1'),
+      },
+      key,
+      new TextEncoder().encode(JSON.stringify(progress)),
+    )
+    const legacyEnvelope = {
+      format: 'learnloop-encrypted-progress' as const,
+      version: 1 as const,
+      kdf: 'PBKDF2-SHA256' as const,
+      iterations: 10_000,
+      cipher: 'AES-256-GCM' as const,
+      salt: btoa(String.fromCharCode(...salt)),
+      iv: btoa(String.fromCharCode(...iv)),
+      ciphertext: Buffer.from(ciphertext).toString('base64'),
+      updatedAt: 1000,
+    }
+    await expect(decryptProgress(legacyEnvelope, legacyPassphrase)).resolves.toEqual(progress)
+    await expect(encryptProgress(progress, legacyPassphrase, 10_000)).rejects.toThrow(/至少需要 12/)
   })
 
   it('rejects envelopes with invalid decoded salt or iv byte lengths', async () => {
@@ -128,16 +199,16 @@ describe('client-side progress encryption', () => {
       updatedAt: 100,
     }
 
-    expect(normalizeSyncPassphrase('  abcdefgh  ')).toBe('abcdefgh')
-    const envelope = await encryptProgress(progress, 'abcdefgh ', 10_000)
-    const decryptedTrimmed = await decryptProgress(envelope, 'abcdefgh')
-    const decryptedPadded = await decryptProgress(envelope, '  abcdefgh\t')
+    expect(normalizeSyncPassphrase('  StrongPass#2026!  ')).toBe('StrongPass#2026!')
+    const envelope = await encryptProgress(progress, 'StrongPass#2026! ', 10_000)
+    const decryptedTrimmed = await decryptProgress(envelope, 'StrongPass#2026!')
+    const decryptedPadded = await decryptProgress(envelope, '  StrongPass#2026!\t')
 
     expect(decryptedTrimmed).toEqual(progress)
     expect(decryptedPadded).toEqual(progress)
 
-    const envelopeFromPadded = await encryptProgress(progress, '  abcdefgh  ', 10_000)
-    await expect(decryptProgress(envelopeFromPadded, 'abcdefgh')).resolves.toEqual(progress)
+    const envelopeFromPadded = await encryptProgress(progress, '  StrongPass#2026!  ', 10_000)
+    await expect(decryptProgress(envelopeFromPadded, 'StrongPass#2026!')).resolves.toEqual(progress)
   })
 
   it('compresses large payloads into v2 gzip envelopes, rejects compression header tampering, and stays backward-compatible with v1', async () => {

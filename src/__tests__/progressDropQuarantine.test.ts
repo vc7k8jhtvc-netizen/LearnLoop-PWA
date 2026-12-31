@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createEmptyProgress } from '../lib/merge'
+import { createEmptyProgress, sanitizeProgressWithReport } from '../lib/merge'
 import { PROGRESS_LOCAL_KEY } from '../lib/storageBroadcast'
-import { loadProgress, resetStorageStateForTests } from '../lib/storage'
+import { loadProgress, resetProgressStorage, resetStorageStateForTests } from '../lib/storage'
+import { exportRawStorageSnapshot } from '../lib/storageRecovery'
 import {
   PROGRESS_DROP_QUARANTINE_LOCAL_KEY,
+  clearProgressDropQuarantine,
+  getInMemoryProgressDropQuarantine,
+  loadProgressDropQuarantine,
+  quarantineDroppedProgressRuns,
   resetProgressDropNoticeForTests,
   takeProgressDropNotice,
 } from '../lib/progressDropQuarantine'
@@ -145,5 +150,59 @@ describe('local dropped progress quarantine', () => {
       maxScore: 6,
     })
     expect(takeProgressDropNotice()).toBeNull()
+  })
+
+  it('keeps the quarantine record in memory when both persistent backends fail', async () => {
+    const report = sanitizeProgressWithReport({
+      schemaVersion: 1,
+      updatedAt: 1000,
+      activeRuns: { 'bad-run': { id: 'bad-run' } },
+      settledRuns: {},
+      deletedRunIds: {},
+      questionNotes: {},
+    })
+    expect(report.droppedActiveRuns).toBe(1)
+    const throwingStorage = {
+      ...storage,
+      setItem: () => {
+        throw new Error('quota exceeded')
+      },
+    }
+    vi.stubGlobal('localStorage', throwingStorage)
+    vi.stubGlobal('indexedDB', undefined)
+
+    const notice = await quarantineDroppedProgressRuns([{ source: 'test', report }])
+    expect(notice).toMatchObject({ droppedActiveRuns: 1, savedTo: 'memory' })
+    expect(getInMemoryProgressDropQuarantine()?.runs[0]?.runId).toBe('bad-run')
+    expect((await loadProgressDropQuarantine())?.runs[0]?.runId).toBe('bad-run')
+
+    await clearProgressDropQuarantine()
+    expect(getInMemoryProgressDropQuarantine()).toBeNull()
+    expect(await loadProgressDropQuarantine()).toBeNull()
+  })
+
+  it('loads, exports, and reset-clears a successfully stored quarantine record', async () => {
+    const report = sanitizeProgressWithReport({
+      schemaVersion: 1,
+      updatedAt: 1000,
+      activeRuns: { 'bad-run': { id: 'bad-run' } },
+      settledRuns: {},
+      deletedRunIds: {},
+      questionNotes: {},
+    })
+    const notice = await quarantineDroppedProgressRuns([{ source: 'test', report }])
+    expect(notice?.savedTo).toBe('localStorage')
+
+    const loaded = await loadProgressDropQuarantine()
+    expect(loaded?.runs[0]).toMatchObject({ kind: 'active', runId: 'bad-run' })
+    const exported = JSON.parse(await exportRawStorageSnapshot()) as {
+      progressDropQuarantine?: { runs?: Array<{ runId?: string }> }
+    }
+    expect(exported.progressDropQuarantine?.runs?.[0]?.runId).toBe('bad-run')
+
+    await resetProgressStorage()
+    expect(storage.getItem(PROGRESS_DROP_QUARANTINE_LOCAL_KEY)).toBeNull()
+    expect(getInMemoryProgressDropQuarantine()).toBeNull()
+    expect(await loadProgressDropQuarantine()).toBeNull()
   })
 })

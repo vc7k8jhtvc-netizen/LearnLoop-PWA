@@ -151,9 +151,7 @@ function readScriptToken(src: string, cursor: number, ch: '^' | '_', allowSpaces
   if (!next || next === '{' || next === '\\') return null
   let index = cursor
   if ((ch === '^' || allowSpaces) && (next === '-' || next === '+')) {
-    if (!isAsciiDigit(src[index + 1] ?? '')) {
-      return allowSpaces ? next : null
-    }
+    if (!isAsciiDigit(src[index + 1] ?? '')) return null
     index += 1
   }
   if (isAsciiDigit(src[index] ?? '')) {
@@ -219,7 +217,121 @@ function isAtomicRuns(runs: LatexRun[]): boolean {
   return true
 }
 
+function isEmptyRuns(runs: LatexRun[]): boolean {
+  return runs.every((run) => run.type === 'text' && run.text.trim() === '')
+}
+
 const OPERAND_TEXT_END_RE = /[A-Za-z0-9)\]]$/
+
+const BINARY_OPERATOR_CHARS = new Set([
+  '+',
+  '-',
+  '*',
+  '/',
+  '=',
+  '<',
+  '>',
+  '±',
+  '∓',
+  '×',
+  '÷',
+  '·',
+  '≤',
+  '≥',
+  '≈',
+  '≠',
+  '≡',
+  '∝',
+  ',',
+  ';',
+])
+const BINARY_OPERATOR_COMMANDS = new Set([
+  'pm',
+  'mp',
+  'times',
+  'div',
+  'cdot',
+  'le',
+  'leq',
+  'ge',
+  'geq',
+  'leqslant',
+  'geqslant',
+  'ne',
+  'neq',
+  'approx',
+  'equiv',
+  'sim',
+  'propto',
+  'lt',
+  'gt',
+])
+
+/** True when the next token cannot be a command argument (end, closing brace, or binary operator). */
+function isMissingArgumentStart(src: string, pos: number): boolean {
+  if (pos >= src.length) return true
+  const ch = src[pos]
+  if (ch === '}' || ch === ']' || ch === ')' || ch === '&' || ch === '^' || ch === '_') return true
+  if (BINARY_OPERATOR_CHARS.has(ch)) return true
+  if (ch === '\\') {
+    const match = /^\\([A-Za-z]+)/.exec(src.slice(pos))
+    if (match && BINARY_OPERATOR_COMMANDS.has(match[1])) return true
+  }
+  return false
+}
+
+const SUPERSCRIPT_DIGITS: Record<string, string> = {
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+  '+': '⁺',
+  '-': '⁻',
+  '=': '⁼',
+  '(': '⁽',
+  ')': '⁾',
+  n: 'ⁿ',
+  i: 'ⁱ',
+  x: 'ˣ',
+  a: 'ᵃ',
+  b: 'ᵇ',
+  c: 'ᶜ',
+  d: 'ᵈ',
+  e: 'ᵉ',
+  f: 'ᶠ',
+  g: 'ᵍ',
+  h: 'ʰ',
+  j: 'ʲ',
+  k: 'ᵏ',
+  l: 'ˡ',
+  m: 'ᵐ',
+  o: 'ᵒ',
+  p: 'ᵖ',
+  r: 'ʳ',
+  s: 'ˢ',
+  t: 'ᵗ',
+  u: 'ᵘ',
+  v: 'ᵛ',
+  w: 'ʷ',
+  y: 'ʸ',
+  z: 'ᶻ',
+}
+
+function toSuperscript(text: string): string | null {
+  let out = ''
+  for (const ch of text) {
+    const mapped = SUPERSCRIPT_DIGITS[ch]
+    if (!mapped) return null
+    out += mapped
+  }
+  return out || null
+}
 
 /** True when the previous output run ends in an operand that would bind to a following fraction. */
 function endsWithOperand(runs: LatexRun[]): boolean {
@@ -339,10 +451,15 @@ function swallowRemaining(state: ParseState, out: LatexRun[]): void {
   }
 }
 
-function parseArgument(state: ParseState): LatexRun[] {
+function parseArgument(state: ParseState): LatexRun[] | null {
   const { src } = state
+  const argStart = state.pos
   while (state.pos < src.length && /\s/.test(src[state.pos])) state.pos += 1
-  if (state.pos >= src.length) return []
+  if (state.pos >= src.length || isMissingArgumentStart(src, state.pos)) {
+    // Leave the separator/remainder untouched so malformed commands stay readable.
+    state.pos = argStart
+    return null
+  }
   if (src[state.pos] === '{') {
     state.pos += 1
     return parseSequence(state, true, true)
@@ -400,14 +517,15 @@ function parseCommand(state: ParseState, out: LatexRun[]): void {
   }
   state.depth += 1
   state.nodes += 1
+  const commandStart = state.pos
   try {
-    parseCommandBody(state, out)
+    parseCommandBody(state, out, commandStart)
   } finally {
     state.depth -= 1
   }
 }
 
-function parseCommandBody(state: ParseState, out: LatexRun[]): void {
+function parseCommandBody(state: ParseState, out: LatexRun[], commandStart: number): void {
   const { src } = state
   state.pos += 1
   if (state.pos >= src.length) {
@@ -431,8 +549,18 @@ function parseCommandBody(state: ParseState, out: LatexRun[]): void {
     return
   }
   if (name === 'frac' || name === 'dfrac' || name === 'tfrac' || name === 'cfrac') {
+    const numeratorStart = state.pos
     const numerator = parseArgument(state)
+    if (numerator === null) {
+      pushText(out, src.slice(commandStart, numeratorStart))
+      return
+    }
+    const denominatorStart = state.pos
     const denominator = parseArgument(state)
+    if (denominator === null) {
+      pushText(out, src.slice(commandStart, denominatorStart))
+      return
+    }
     if (endsWithOperand(out) || startsWithOperand(src, state.pos)) {
       pushText(out, '(')
       pushFraction(out, numerator, denominator)
@@ -443,16 +571,34 @@ function parseCommandBody(state: ParseState, out: LatexRun[]): void {
     return
   }
   if (name === 'sqrt') {
+    let indexText = ''
     if (src[state.pos] === '[') {
       const close = src.indexOf(']', state.pos + 1)
       if (close !== -1) {
-        const index = src.slice(state.pos + 1, close).trim()
-        if (index) pushText(out, index)
+        indexText = src.slice(state.pos + 1, close).trim()
         state.pos = close + 1
       }
     }
+    const argumentStart = state.pos
     const arg = parseArgument(state)
-    pushText(out, '√')
+    if (arg === null) {
+      pushText(out, src.slice(commandStart, argumentStart))
+      return
+    }
+    let rootPrefix = ''
+    let rootSymbol = '√'
+    if (indexText) {
+      if (indexText === '2') {
+        rootSymbol = '√'
+      } else if (indexText === '3') {
+        rootSymbol = '∛'
+      } else if (indexText === '4') {
+        rootSymbol = '∜'
+      } else {
+        rootPrefix = toSuperscript(indexText) ?? `(${indexText})`
+      }
+    }
+    pushText(out, `${rootPrefix}${rootSymbol}`)
     if (arg.length === 0) return
     if (isSimpleRadicand(arg)) pushRuns(out, arg)
     else {
@@ -467,12 +613,24 @@ function parseCommandBody(state: ParseState, out: LatexRun[]): void {
     return
   }
   if (PASSTHROUGH_COMMANDS.has(name)) {
-    pushRuns(out, parseArgument(state))
+    const argumentStart = state.pos
+    const arg = parseArgument(state)
+    if (arg === null) {
+      pushText(out, src.slice(commandStart, argumentStart))
+      return
+    }
+    pushRuns(out, arg)
     return
   }
   if (name === 'textcolor') {
     readLiteralGroup(state)
-    pushRuns(out, parseArgument(state))
+    const argumentStart = state.pos
+    const arg = parseArgument(state)
+    if (arg === null) {
+      pushText(out, src.slice(commandStart, argumentStart))
+      return
+    }
+    pushRuns(out, arg)
     return
   }
   if (GROUP_SKIP_COMMANDS.has(name)) {
@@ -542,8 +700,21 @@ function parseScript(state: ParseState, out: LatexRun[], ch: '^' | '_', inGroup:
   }
   let arg: LatexRun[]
   if (src[cursor] === '{' || src[cursor] === '\\') {
+    if (isMissingArgumentStart(src, cursor)) {
+      pushText(out, ch)
+      state.pos = start + 1
+      return
+    }
     state.pos = cursor
-    arg = parseArgument(state)
+    const parsedArg = parseArgument(state)
+    if (parsedArg === null) {
+      pushText(out, ch)
+      state.pos = start + 1
+      return
+    }
+    arg = parsedArg
+    // Empty/whitespace-only groups such as `x^{}` must not leak a stray `^`/`_` into the output.
+    if (isEmptyRuns(arg)) return
   } else {
     const token = readScriptToken(src, cursor, ch, allowSpaces)
     if (token === null) {
@@ -553,10 +724,6 @@ function parseScript(state: ParseState, out: LatexRun[], ch: '^' | '_', inGroup:
     }
     state.pos = cursor + token.length
     arg = [textRun(token)]
-  }
-  if (arg.length === 0) {
-    pushText(out, ch)
-    return
   }
   if (ch === '^' && arg.length === 1 && arg[0].type === 'text' && (arg[0].text === '∘' || arg[0].text === '°')) {
     pushText(out, '°')

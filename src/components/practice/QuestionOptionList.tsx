@@ -62,6 +62,7 @@ export function QuestionOptionList({
     time: number
     tap: OptionTap
   } | null>(null)
+  const optionsRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     lastTapRef.current = null
@@ -69,6 +70,9 @@ export function QuestionOptionList({
     setFailedOptionImages({})
     setRetryCounters({})
     onLightboxOpenChange(false)
+    optionsRef.current?.querySelectorAll<HTMLElement>('[data-pointer-focus="true"]').forEach((el) => {
+      delete el.dataset.pointerFocus
+    })
   }, [questionId, onLightboxOpenChange])
 
   useEffect(() => {
@@ -154,7 +158,7 @@ export function QuestionOptionList({
 
   return (
     <>
-      <div className="optionsList" role="group" aria-label="题目选项">
+      <div ref={optionsRef} className="optionsList" role="group" aria-label="题目选项">
         {displayedOptions.map((item) => {
           const opt = item.option
           const stateCls = getOptionStateClass(item.originalId)
@@ -172,6 +176,16 @@ export function QuestionOptionList({
               className={`optBtn ${stateCls}`}
               aria-pressed={isSelected}
               disabled={isRevealed}
+              onPointerDown={(event) => {
+                // Mark pointer-activated focus so Enter still checks/advances instead of re-clicking the option.
+                event.currentTarget.dataset.pointerFocus = 'true'
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter') delete event.currentTarget.dataset.pointerFocus
+              }}
+              onBlur={(event) => {
+                delete event.currentTarget.dataset.pointerFocus
+              }}
               onClick={() => handleOptionButtonClick(item.originalId)}
               onContextMenu={(event) => handleOptionContextMenu(item.originalId, event)}
             >

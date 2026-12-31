@@ -28,11 +28,86 @@ const inFlightPacks = new Map<string, Promise<SubjectPack>>()
 let manifestCache: PackManifest | null = null
 let inFlightManifest: Promise<PackManifest> | null = null
 const SHORT_SHA_RE = /^[0-9a-f]{12}$/
+const DATE_STRING_RE = /^\d{4}-\d{2}-\d{2}$/
+const NOTICE_ANSWER_RE =
+  /(?:答案(?:应为|应是|应选|选|为|改为)|应选|改为)\s*[:：]?\s*([A-E](?:\s*[、,，/和与及]?\s*[A-E])*)/
+
+function isValidDateString(value: unknown): boolean {
+  if (typeof value !== 'string' || !DATE_STRING_RE.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+function isValidExamConfigShape(value: unknown): boolean {
+  const config = value as Record<string, unknown> | undefined
+  return Boolean(
+    config &&
+    typeof config === 'object' &&
+    !Array.isArray(config) &&
+    typeof config.fullScore === 'number' &&
+    Number.isFinite(config.fullScore) &&
+    config.fullScore > 0 &&
+    typeof config.durationSec === 'number' &&
+    Number.isFinite(config.durationSec) &&
+    config.durationSec > 0 &&
+    typeof config.paperSummary === 'string' &&
+    config.paperSummary.trim().length > 0 &&
+    (config.mockPolicy === undefined || (typeof config.mockPolicy === 'string' && config.mockPolicy.trim().length > 0)),
+  )
+}
+
+function deepEqualJson(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (typeof left !== typeof right || left === null || right === null) return false
+  if (typeof left !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    return left.every((item, index) => deepEqualJson(item, right[index]))
+  }
+  const leftRecord = left as Record<string, unknown>
+  const rightRecord = right as Record<string, unknown>
+  const leftKeys = Object.keys(leftRecord).sort()
+  const rightKeys = Object.keys(rightRecord).sort()
+  if (leftKeys.length !== rightKeys.length) return false
+  return leftKeys.every((key, index) => key === rightKeys[index] && deepEqualJson(leftRecord[key], rightRecord[key]))
+}
+
+function validateNoticeFieldsAndConflict(q: NonNullable<SubjectPack['questions'][number]>): void {
+  if (q.notice === undefined) return
+  assertPackCondition(
+    Boolean(
+      q.notice &&
+      typeof q.notice === 'object' &&
+      !Array.isArray(q.notice) &&
+      typeof q.notice.level === 'string' &&
+      q.notice.level.trim().length > 0 &&
+      typeof q.notice.label === 'string' &&
+      q.notice.label.trim().length > 0 &&
+      typeof q.notice.detail === 'string' &&
+      q.notice.detail.trim().length > 0,
+    ),
+    `题库包题目 ${String(q.id ?? '未知')} 的 notice 缺少有效的 level/label/detail`,
+  )
+  const noticeText = `${q.notice.label} ${q.notice.detail}`
+  const match = noticeText.match(NOTICE_ANSWER_RE)
+  if (!match) return
+  const recommended = [...new Set(match[1].match(/[A-E]/g) ?? [])].sort().join('')
+  const actual = [...new Set(q.correctOptionIds.map((id) => id.trim().toUpperCase()))].sort().join('')
+  assertPackCondition(
+    !recommended || recommended === actual,
+    `题目 ${q.id} notice 明确推荐答案 ${recommended}，与 correctOptionIds ${actual} 不一致`,
+  )
+}
 
 export function validateManifest(raw: unknown): PackManifest {
   assertPackCondition(raw && typeof raw === 'object', '题库索引格式无效：不是 JSON 对象')
   const obj = raw as Partial<PackManifest>
   assertPackCondition(obj.schemaVersion === 1, `题库索引版本不受支持：${String(obj.schemaVersion)}`)
+  assertPackCondition(
+    isValidDateString(obj.updatedAt),
+    `题库索引 updatedAt 格式无效（需为 YYYY-MM-DD）：${String(obj.updatedAt)}`,
+  )
   assertPackCondition(Array.isArray(obj.subjects) && obj.subjects.length > 0, '题库索引缺少有效科目列表')
 
   const seenCodes = new Set<string>()
@@ -62,14 +137,7 @@ export function validateManifest(raw: unknown): PackManifest {
         typeof sub.sha === 'string' &&
         SHORT_SHA_RE.test(sub.sha) &&
         validLecture &&
-        (sub.examConfig === undefined ||
-          (sub.examConfig &&
-            typeof sub.examConfig === 'object' &&
-            typeof sub.examConfig.fullScore === 'number' &&
-            sub.examConfig.fullScore > 0 &&
-            typeof sub.examConfig.durationSec === 'number' &&
-            sub.examConfig.durationSec > 0 &&
-            typeof sub.examConfig.paperSummary === 'string')) &&
+        (sub.examConfig === undefined || isValidExamConfigShape(sub.examConfig)) &&
         typeof sub.questionCount === 'number' &&
         typeof sub.eligibleCount === 'number' &&
         typeof sub.kpCount === 'number' &&
@@ -96,6 +164,16 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
   )
   assertPackCondition(Array.isArray(pack.knowledgePoints), '题库包缺少考点数据')
   assertPackCondition(Array.isArray(pack.questions) && pack.questions.length > 0, '题库包题目为空')
+  assertPackCondition(
+    pack.examConfig === undefined || isValidExamConfigShape(pack.examConfig),
+    '题库包 examConfig 格式无效',
+  )
+  if (expected) {
+    assertPackCondition(
+      deepEqualJson(pack.examConfig, expected.examConfig),
+      `题库 examConfig 与 manifest 不一致（${expected.code}）`,
+    )
+  }
 
   const kpIds = new Set<number>()
   for (const kp of pack.knowledgePoints) {
@@ -131,7 +209,11 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
       const validCmImages =
         cm?.imagePaths === undefined ||
         (Array.isArray(cm.imagePaths) &&
-          cm.imagePaths.every((img) => typeof img === 'string' && isSafeDataImagePath(img)))
+          cm.imagePaths.every((img) => typeof img === 'string' && isSafeDataImagePath(img)) &&
+          (cm.imagePaths.length === 0 ||
+            (Array.isArray(cm.imageAltTexts) &&
+              cm.imageAltTexts.length === cm.imagePaths.length &&
+              cm.imageAltTexts.every((alt) => typeof alt === 'string' && alt.trim().length > 0))))
       assertPackCondition(
         cm &&
           typeof cm.id === 'string' &&
@@ -178,11 +260,20 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         )
     const validStemImages =
       q?.imagePaths === undefined ||
-      (Array.isArray(q.imagePaths) && q.imagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)))
+      (Array.isArray(q.imagePaths) &&
+        q.imagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)) &&
+        (q.imagePaths.length === 0 ||
+          (Array.isArray(q.imageAltTexts) &&
+            q.imageAltTexts.length === q.imagePaths.length &&
+            q.imageAltTexts.every((alt) => typeof alt === 'string' && alt.trim().length > 0))))
     const validExplanationImages =
       q?.explanationImagePaths === undefined ||
       (Array.isArray(q.explanationImagePaths) &&
-        q.explanationImagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)))
+        q.explanationImagePaths.every((p) => typeof p === 'string' && isSafeDataImagePath(p)) &&
+        (q.explanationImagePaths.length === 0 ||
+          (Array.isArray(q.explanationImageAltTexts) &&
+            q.explanationImageAltTexts.length === q.explanationImagePaths.length &&
+            q.explanationImageAltTexts.every((alt) => typeof alt === 'string' && alt.trim().length > 0))))
     const optionIds = validOptions ? new Set(q.options.map((opt) => opt.id.trim().toUpperCase())) : null
     const hasUniqueOptionIds = isShortAnswer || Boolean(optionIds && optionIds.size === q.options.length)
     const normalizedCorrectIds =
@@ -206,24 +297,40 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
               normalizedCorrectIds.length >= 1 &&
               normalizedCorrectIds.length <= (q?.options?.length ?? 0))),
         )
-    const validRubric =
-      !isShortAnswer ||
-      (typeof q?.referenceAnswer === 'string' &&
+    let validRubric = !isShortAnswer
+    if (isShortAnswer) {
+      validRubric = Boolean(
+        typeof q?.referenceAnswer === 'string' &&
         q.referenceAnswer.trim().length > 0 &&
         isValidHalfStepScore(q?.maxScore) &&
         (q.maxScore as number) > 0 &&
         Array.isArray(q?.rubric) &&
-        q.rubric.length > 0 &&
-        q.rubric.every(
-          (r) =>
-            r &&
-            typeof r.id === 'string' &&
-            r.id.trim().length > 0 &&
-            typeof r.text === 'string' &&
-            r.text.trim().length > 0 &&
-            isValidHalfStepScore(r.score) &&
-            r.score > 0,
-        ))
+        q.rubric.length > 0,
+      )
+    }
+    if (validRubric && isShortAnswer && q?.rubric) {
+      const rubricIds = new Set<string>()
+      let rubricScoreSum = 0
+      validRubric = q.rubric.every((r) => {
+        const validItem = Boolean(
+          r &&
+          typeof r.id === 'string' &&
+          r.id.trim().length > 0 &&
+          !rubricIds.has(r.id.trim()) &&
+          typeof r.text === 'string' &&
+          r.text.trim().length > 0 &&
+          isValidHalfStepScore(r.score) &&
+          r.score > 0,
+        )
+        if (!validItem) return false
+        rubricIds.add(r.id.trim())
+        rubricScoreSum += r.score
+        return true
+      })
+      if (validRubric) {
+        validRubric = Math.abs(rubricScoreSum - (q.maxScore as number)) <= 1e-6
+      }
+    }
     const rawKpIds = q?.kpIds
     const validKpIds =
       Array.isArray(rawKpIds) &&
@@ -263,6 +370,7 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         typeof q.stem === 'string' &&
         q.stem.trim().length > 0 &&
         typeof q.explanation === 'string' &&
+        q.explanation.trim().length > 0 &&
         validCaseRef &&
         validMaxScore &&
         validOptions &&
@@ -274,6 +382,11 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
         validKpIds &&
         validLectureRef,
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
+    )
+    validateNoticeFieldsAndConflict(q)
+    assertPackCondition(
+      !(q.notice?.level === 'substantive_issue' && q.isolated !== true),
+      `substantive_issue 题目 ${q.id} 必须标记 isolated 为 true`,
     )
     assertPackCondition(!seenQuestionIds.has(q.id), `题库包存在重复题目 id：${q.id}`)
     seenQuestionIds.add(q.id)

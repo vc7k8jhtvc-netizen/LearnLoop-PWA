@@ -32,6 +32,47 @@ interface UsePracticeDerivedStateParams {
   settledIdx: number
 }
 
+export interface CountPracticeRunNotesParams {
+  questions: readonly Question[]
+  activeRun?: ActiveRun
+  settledRun?: SettledRun
+  currentQuestionId?: number
+  currentNoteDraft?: string
+}
+
+/**
+ * Counts questions with a note or settled review note, preferring the live draft
+ * for the current question so header counts update before debounced persistence.
+ */
+export function countPracticeRunNotes({
+  questions,
+  activeRun,
+  settledRun,
+  currentQuestionId,
+  currentNoteDraft,
+}: CountPracticeRunNotesParams): number {
+  if (settledRun) {
+    let count = 0
+    for (const item of settledRun.items) {
+      const isCurrent = currentQuestionId !== undefined && item.questionId === currentQuestionId
+      const hasOriginal = item.note.trim().length > 0
+      const reviewNote = isCurrent ? (currentNoteDraft ?? item.reviewNote ?? '') : (item.reviewNote ?? '')
+      if (hasOriginal || reviewNote.trim().length > 0) count += 1
+    }
+    return count
+  }
+  if (!activeRun) return 0
+  let count = 0
+  for (const question of questions) {
+    const isCurrent = currentQuestionId !== undefined && question.id === currentQuestionId
+    const note = isCurrent
+      ? (currentNoteDraft ?? activeRun.drafts[question.id]?.note ?? '')
+      : (activeRun.drafts[question.id]?.note ?? '')
+    if (note.trim().length > 0) count += 1
+  }
+  return count
+}
+
 /**
  * Derives current question, case material, displayed options, answer/score evaluations,
  * and progress counters for an active or settled practice run.

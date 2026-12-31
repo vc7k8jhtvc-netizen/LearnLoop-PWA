@@ -324,6 +324,35 @@ describe('AI Markdown rendering', () => {
     expect(Date.now() - startedAt).toBeLessThan(1_500)
   })
 
+  it('handles malformed LaTeX parameters without misleading recovery text', () => {
+    const flatten = (runs: ReturnType<typeof parseLatex>): string =>
+      runs
+        .map((run) =>
+          run.type === 'text'
+            ? run.text
+            : run.type === 'sub'
+              ? `_{${flatten(run.children)}}`
+              : `^{${flatten(run.children)}}`,
+        )
+        .join('')
+    expect(flatten(parseLatex('x^{} + y_{}'))).toBe('x + y')
+    expect(flatten(parseLatex('a x^{ } + b'))).toBe('a x + b')
+    expect(flatten(parseLatex('\\sqrt[3]{8}'))).toBe('∛8')
+    expect(flatten(parseLatex('\\sqrt[3]{x+1}'))).toBe('∛(x+1)')
+    expect(flatten(parseLatex('\\sqrt[3]{x^2}'))).toBe('∛(x^{2})')
+    expect(flatten(parseLatex('\\sqrt[2]{x}'))).toBe('√x')
+    expect(flatten(parseLatex('\\sqrt[n]{x}'))).toBe('ⁿ√x')
+    expect(flatten(parseLatex('\\sqrt[13]{x}'))).toBe('¹³√x')
+    expect(flatten(parseLatex('\\sqrt[4]{x}'))).toBe('∜x')
+    expect(flatten(parseLatex('\\frac{1} + x'))).toBe('\\frac{1} + x')
+    expect(flatten(parseLatex('\\frac{1}'))).toBe('\\frac{1}')
+    expect(flatten(parseLatex('\\frac{1} = x'))).toBe('\\frac{1} = x')
+    expect(flatten(parseLatex('\\sqrt + 2'))).toBe('\\sqrt + 2')
+    expect(flatten(parseLatex('\\sqrt[3] + x'))).toBe('\\sqrt[3] + x')
+    expect(flatten(parseLatex('\\sqrt-4'))).toBe('\\sqrt-4')
+    expect(flatten(parseLatex('x^ + y'))).toBe('x^ + y')
+  })
+
   it('preserves raw-mode paths, URLs, identifiers and escaped double backslashes while still typesetting math', () => {
     const flatten = (runs: ReturnType<typeof parseLatex>): string =>
       runs

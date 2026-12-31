@@ -610,6 +610,65 @@ describe('UX improvements — component behaviors', () => {
     expect(dom.container.querySelector('.searchExpandPanel')).toBeTruthy()
   })
 
+  it('shows question notice labels in WrongBankTab before expanding and full detail inside the answer panel', () => {
+    clearHomeTabStateCacheForTests()
+    const basePack = makeSampleSubjectPack()
+    const q = {
+      ...basePack.questions[0],
+      notice: { level: 'verification_pending' as const, label: '现行标准提示', detail: '详细说明待核对' },
+    }
+    const pack = { ...basePack, questions: [q, ...basePack.questions.slice(1)] }
+    const stats = new Map<number, CanonicalQuestionStat>([
+      [
+        q.canonicalId,
+        {
+          canonicalId: q.canonicalId,
+          attemptCount: 1,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 1,
+          consecutiveCorrect: 0,
+          reviewStage: 'wrong',
+          isDueForReview: true,
+          latestOutcome: 'wrong',
+          latestSettledAt: 100,
+          hasWrong: true,
+          hasOmission: false,
+        },
+      ],
+    ])
+    renderComponent(
+      h(WrongBankTab, {
+        pack,
+        eligibleQuestions: [q],
+        stats,
+        questionNotes: {},
+        starredQuestions: {},
+        bankFilter: 'current_wrong',
+        bankCounts: {
+          currentWrong: 1,
+          dueReview: 1,
+          allWrong: 1,
+          wrongOnly: 1,
+          omissionOnly: 0,
+          withNotes: 0,
+          starred: 0,
+        },
+        onChangeBankFilter: vi.fn(),
+        onStartRun: vi.fn(),
+      }),
+      dom.container,
+    )
+    expect(dom.container.textContent).toContain('现行标准提示')
+    expect(dom.container.textContent).not.toContain('详细说明待核对')
+    const expandBtn = Array.from(dom.container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('查看答案与解析'),
+    )
+    expect(expandBtn).toBeTruthy()
+    expandBtn!.click()
+    expect(dom.container.textContent).toContain('详细说明待核对')
+  })
+
   it('restores a subject-specific wrong-bank filter without overwriting its cached controls', async () => {
     const pack = makeSampleSubjectPack()
     const otherPack = { ...pack, subject: { ...pack.subject, code: 'fire_comprehensive' } }

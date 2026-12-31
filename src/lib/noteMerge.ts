@@ -2,6 +2,26 @@ export const REVIEW_NOTE_TAG = '[复盘补记]'
 export const ACTIVE_RUN_NOTE_TAG = '[本轮笔记]'
 
 /**
+ * Checks for an exact tagged section (tag + content) delimited by string or line
+ * boundaries, so a bare substring inside unrelated text never suppresses a merge.
+ */
+function containsTaggedSegment(text: string, tag: string, content: string): boolean {
+  if (!content) return false
+  const segment = `${tag} ${content}`
+  let from = 0
+  while (from <= text.length) {
+    const idx = text.indexOf(segment, from)
+    if (idx < 0) return false
+    const beforeOk = idx === 0 || text[idx - 1] === '\n'
+    const end = idx + segment.length
+    const afterOk = end === text.length || text[end] === '\n'
+    if (beforeOk && afterOk) return true
+    from = idx + 1
+  }
+  return false
+}
+
+/**
  * Merges a settled review note into the canonical question note without discarding
  * earlier notes or other tabs' updates. A `[复盘补记]` block is added or replaced
  * in place, leaving any historical and `[本轮笔记]` sections untouched.
@@ -36,7 +56,7 @@ export function mergeReviewNoteIntoCanonicalNote(opts: {
   }
 
   if (!nextReview) return existing
-  if (existing.includes(nextReview)) return existing
+  if (containsTaggedSegment(existing, REVIEW_NOTE_TAG, nextReview)) return existing
   return `${existing}\n${REVIEW_NOTE_TAG} ${nextReview}`
 }
 
@@ -73,7 +93,7 @@ export function mergeActiveRunNoteIntoCanonicalNote(opts: {
   }
 
   if (!nextRun) return existing
-  if (existing.includes(`\n${ACTIVE_RUN_NOTE_TAG} ${nextRun}`)) return existing
+  if (containsTaggedSegment(existing, ACTIVE_RUN_NOTE_TAG, nextRun)) return existing
   return `${existing}\n${ACTIVE_RUN_NOTE_TAG} ${nextRun}`
 }
 

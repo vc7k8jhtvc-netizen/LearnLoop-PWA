@@ -22,6 +22,7 @@ import {
 } from './primitives'
 import {
   MAX_AI_COMMENT_LEN,
+  MAX_NOTE_TEXT_LEN,
   MAX_TEXT_ANSWER_LEN,
   SCORE_EPSILON,
   VALID_MODES,
@@ -31,7 +32,7 @@ import {
   validateMistakeAnnotation,
 } from './validationShared'
 
-export { MAX_TEXT_ANSWER_LEN } from './validationShared'
+export { MAX_NOTE_TEXT_LEN, MAX_TEXT_ANSWER_LEN } from './validationShared'
 export { validateActiveRun } from './validateActive'
 
 function isOutcomeConsistentWithScore(
@@ -130,7 +131,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   ) {
     return null
   }
-  if (typeof raw.note !== 'string') return null
+  if (typeof raw.note !== 'string' || raw.note.length > MAX_NOTE_TEXT_LEN) return null
   if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
 
   if (isSubjective) {
@@ -198,6 +199,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
     }
 
     const rawReviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
+    if (rawReviewNote !== undefined && rawReviewNote.length > MAX_NOTE_TEXT_LEN) return null
     const reviewNoteUpdatedAt =
       rawReviewNote !== undefined && isValidBeijingTimestamp(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
         ? raw.reviewNoteUpdatedAt
@@ -261,6 +263,7 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   }
 
   const rawReviewNote = typeof raw.reviewNote === 'string' ? raw.reviewNote : undefined
+  if (rawReviewNote !== undefined && rawReviewNote.length > MAX_NOTE_TEXT_LEN) return null
   const reviewNoteUpdatedAt =
     rawReviewNote !== undefined && isValidBeijingTimestamp(raw.reviewNoteUpdatedAt) && raw.reviewNoteUpdatedAt > 0
       ? (raw.reviewNoteUpdatedAt as number)

@@ -669,3 +669,18 @@ textarea.noteTextarea:focus {
   font-size: var(--fs-xs);
   font-weight: 700;
 }
+
+.questionNoticeBadge {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
+.questionNoticeBadge > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lectureExampleNoticePanel {
+  margin-top: 10px;
+}

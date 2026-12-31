@@ -52,7 +52,12 @@ describe('AI grading receipt binding', () => {
     expect(matchesAiGradeBinding({ runId: 'run-1', answerDigest: computeAnswerDigest('乙') }, 'run-1', '甲')).toBe(
       false,
     )
-    expect(matchesAiGradeBinding({}, 'run-1', '甲')).toBe(true)
+    // Missing binding fields or an unanswered target must never be treated as a match.
+    expect(matchesAiGradeBinding({}, 'run-1', '甲')).toBe(false)
+    expect(matchesAiGradeBinding({ runId: 'run-1' }, 'run-1', '甲')).toBe(false)
+    expect(matchesAiGradeBinding({ answerDigest: computeAnswerDigest('甲') }, 'run-1', '甲')).toBe(false)
+    expect(matchesAiGradeBinding({ runId: 'run-1', answerDigest: computeAnswerDigest('') }, 'run-1', '')).toBe(false)
+    expect(matchesAiGradeBinding({ runId: '', answerDigest: computeAnswerDigest('甲') }, '', '甲')).toBe(false)
   })
 
   it('identifies every expected question omitted from an automatic grade response', () => {

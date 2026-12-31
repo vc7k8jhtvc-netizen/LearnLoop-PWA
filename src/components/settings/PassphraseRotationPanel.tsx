@@ -1,5 +1,11 @@
 import { useState } from 'preact/hooks'
-import { assessSyncPassphraseStrength, isValidSyncPassphrase, normalizeSyncPassphrase } from '../../lib/crypto'
+import {
+  MIN_SYNC_PASSPHRASE_LENGTH,
+  assessSyncPassphraseStrength,
+  getSyncPassphraseIssue,
+  isValidSyncPassphrase,
+  normalizeSyncPassphrase,
+} from '../../lib/syncCredentials'
 import { EyeIcon, EyeOffIcon } from '../Icons'
 
 interface PassphraseRotationPanelProps {
@@ -29,6 +35,7 @@ export function PassphraseRotationPanel({
   const [showNext, setShowNext] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
   const rotationStrength = assessSyncPassphraseStrength(rotationNext)
+  const rotationIssue = getSyncPassphraseIssue(rotationNext)
   const canConfirm =
     !rotating &&
     !syncing &&
@@ -41,7 +48,7 @@ export function PassphraseRotationPanel({
       先用当前口令解密远端并重新加密上传；失败则保持不变。
       <div className="fieldGrid2 rotationFieldGrid">
         <div className="fieldGroup">
-          <label htmlFor="rotation-passphrase">新加密口令</label>
+          <label htmlFor="rotation-passphrase">新加密口令（至少 {MIN_SYNC_PASSPHRASE_LENGTH} 位）</label>
           <div className="secretInputWrap">
             {showNext ? (
               <input
@@ -116,7 +123,7 @@ export function PassphraseRotationPanel({
           <div className="passphraseStrengthTrack" aria-hidden="true">
             <span style={{ width: `${Math.max(8, rotationStrength.score * 25)}%` }} />
           </div>
-          <p>{rotationStrength.hints.join('；')}</p>
+          <p>{rotationIssue ? rotationIssue.message : rotationStrength.hints.join('；')}</p>
         </div>
       )}
       <div className="settingsActions">

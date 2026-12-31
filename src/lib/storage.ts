@@ -17,7 +17,7 @@ import {
 import { canonicalProgressFingerprint } from './merge/fingerprint'
 import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
 import { type SanitizeReport, createEmptyProgress, sanitizeProgressWithReport } from './progressSanitize'
-import { quarantineDroppedProgressRuns } from './progressDropQuarantine'
+import { clearProgressDropQuarantine, quarantineDroppedProgressRuns } from './progressDropQuarantine'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -405,6 +405,7 @@ export async function resetProgressStorage(): Promise<void> {
       // The IndexedDB reset generation also excludes a stale mirror.
     }
     if (!idbReset && !localReset) throw new Error('无法将本地进度重置写入浏览器存储')
+    await clearProgressDropQuarantine()
     setProgressResetGeneration(generation)
     broadcastProgressReset(generation)
   })()

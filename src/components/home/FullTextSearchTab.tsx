@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useSubjectPackDirectoryState } from '../../hooks/useSubjectPacks'
 import { loadSubjectLecturePack } from '../../lib/lecturePackLoader'
 import { clearPackCache } from '../../lib/packLoader'
 import {
@@ -34,12 +35,16 @@ interface Props {
   pack: SubjectPack
   packs?: Record<string, SubjectPack>
   subjects?: ManifestSubject[]
+  loadingSubjects?: Record<string, boolean>
+  packErrors?: Record<string, string>
   questionNotes: Record<string, QuestionNoteRecord>
   starredQuestions?: Record<string, StarredQuestionRecord>
   stats: Map<number, CanonicalQuestionStat>
   statsBySubject?: Record<string, Map<number, CanonicalQuestionStat>>
   onToggleStar?: (canonicalId: number) => void
   onEnsureAllSubjectsLoaded?: () => void
+  onLoadSubjects?: (codes: readonly string[]) => void
+  onRetrySubjects?: (codes: readonly string[]) => void
   onStartRun: (opts: {
     subjectCode?: string
     title: string
@@ -50,19 +55,91 @@ interface Props {
   onOpenLecture?: (req: LectureOpenRequest) => void
 }
 
+export interface CrossSubjectLoadSummary {
+  total: number
+  loaded: number
+  allLoaded: boolean
+  missingCodes: string[]
+  loadingCodes: string[]
+  failed: Array<{ code: string; shortName: string; message: string }>
+}
+
+export function summarizeCrossSubjectLoad({
+  subjects,
+  currentSubjectCode,
+  packs,
+  loadingSubjects,
+  packErrors,
+}: {
+  subjects: readonly Pick<ManifestSubject, 'code' | 'shortName'>[]
+  currentSubjectCode: string
+  packs?: Record<string, SubjectPack>
+  loadingSubjects?: Record<string, boolean>
+  packErrors?: Record<string, string>
+}): CrossSubjectLoadSummary {
+  const targetSubjects = subjects.length > 0 ? subjects : [{ code: currentSubjectCode, shortName: currentSubjectCode }]
+  let loaded = 0
+  const missingCodes: string[] = []
+  const loadingCodes: string[] = []
+  const failed: CrossSubjectLoadSummary['failed'] = []
+  for (const sub of targetSubjects) {
+    if (sub.code === currentSubjectCode || Boolean(packs?.[sub.code])) {
+      loaded += 1
+      continue
+    }
+    missingCodes.push(sub.code)
+    if (loadingSubjects?.[sub.code]) {
+      loadingCodes.push(sub.code)
+    } else if (packErrors?.[sub.code]) {
+      failed.push({ code: sub.code, shortName: sub.shortName, message: packErrors[sub.code] })
+    }
+  }
+  return {
+    total: targetSubjects.length,
+    loaded,
+    allLoaded: missingCodes.length === 0,
+    missingCodes,
+    loadingCodes,
+    failed,
+  }
+}
+
+export function resolveSearchTypeAfterLoads<T extends string>({
+  searchType,
+  availableQuestionTypes,
+  allSubjectsLoaded,
+}: {
+  searchType: T
+  availableQuestionTypes: ReadonlySet<string>
+  allSubjectsLoaded: boolean
+}): T | null {
+  if (!allSubjectsLoaded) return null
+  if (searchType !== 'all' && !availableQuestionTypes.has(searchType)) return 'all' as T
+  return null
+}
+
 export function FullTextSearchTab({
   pack,
   packs,
   subjects = [],
+  loadingSubjects,
+  packErrors,
   questionNotes,
   starredQuestions,
   stats,
   statsBySubject,
   onToggleStar,
   onEnsureAllSubjectsLoaded,
+  onLoadSubjects,
+  onRetrySubjects,
   onStartRun,
   onOpenLecture,
 }: Props) {
+  const directoryState = useSubjectPackDirectoryState()
+  const resolvedLoadingSubjects = loadingSubjects ?? directoryState.loadingSubjects
+  const resolvedPackErrors = packErrors ?? directoryState.packErrors
+  const loadMissingSubjects = onLoadSubjects ?? directoryState.loadSubjects
+  const retryMissingSubjects = onRetrySubjects ?? directoryState.retrySubjects
   const initialCache = getSearchTabState(pack.subject.code)
   const [searchQuery, setSearchQuery] = useState(initialCache?.query ?? '')
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(initialCache?.query ?? '')
@@ -106,18 +183,37 @@ export function FullTextSearchTab({
   }, [loadedCrossPacks])
 
   const canCrossSearch = subjects.length > 1 || loadedCrossPacks.length > 1
+  const crossLoadSummary = useMemo(
+    () =>
+      summarizeCrossSubjectLoad({
+        subjects,
+        currentSubjectCode: pack.subject.code,
+        packs,
+        loadingSubjects: resolvedLoadingSubjects,
+        packErrors: resolvedPackErrors,
+      }),
+    [subjects, pack.subject.code, packs, resolvedLoadingSubjects, resolvedPackErrors],
+  )
+  const allCrossSubjectsLoaded = crossLoadSummary.allLoaded
 
   useEffect(() => {
-    if (crossSubject && canCrossSearch && loadedCrossPacks.length < subjects.length) {
-      onEnsureAllSubjectsLoaded?.()
+    if (!crossSubject || !canCrossSearch || allCrossSubjectsLoaded) return
+    if (onEnsureAllSubjectsLoaded) {
+      onEnsureAllSubjectsLoaded()
+    } else if (crossLoadSummary.missingCodes.length > 0) {
+      loadMissingSubjects(crossLoadSummary.missingCodes)
     }
-  }, [crossSubject, canCrossSearch, loadedCrossPacks.length, subjects.length, onEnsureAllSubjectsLoaded])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crossSubject, canCrossSearch, allCrossSubjectsLoaded, onEnsureAllSubjectsLoaded, loadMissingSubjects])
 
   const crossSubjectLabel = useMemo(() => {
-    if (subjects.length >= 3) return `全科联查（${subjects.length}科）`
-    if (subjects.length === 2) return `两科联查（${subjects.map((s) => s.shortName).join('+')}）`
-    return `全科联查（${loadedCrossPacks.length}科）`
-  }, [subjects, loadedCrossPacks.length])
+    if (!allCrossSubjectsLoaded) {
+      return `跨科联查（已加载 ${crossLoadSummary.loaded}/${crossLoadSummary.total} 科）`
+    }
+    if (crossLoadSummary.total >= 3) return `全科联查（${crossLoadSummary.total}科）`
+    if (crossLoadSummary.total === 2) return `两科联查（${subjects.map((s) => s.shortName).join('+')}）`
+    return `全科联查（${crossLoadSummary.total}科）`
+  }, [allCrossSubjectsLoaded, crossLoadSummary.loaded, crossLoadSummary.total, subjects])
   const lectureQuestionsBySubject = useMemo(() => {
     const subjects = new Map<string, Map<number, number[]>>()
     for (const subjectPack of loadedCrossPacks) {
@@ -438,11 +534,24 @@ export function FullTextSearchTab({
     return set
   }, [crossSubject, canCrossSearch, loadedCrossPacks, pack])
 
+  const allTypesLoaded = !crossSubject || !canCrossSearch || allCrossSubjectsLoaded
   useEffect(() => {
-    if (searchType !== 'all' && !availableQuestionTypes.has(searchType)) {
-      setSearchType('all')
-    }
-  }, [availableQuestionTypes, searchType])
+    const next = resolveSearchTypeAfterLoads({
+      searchType,
+      availableQuestionTypes,
+      allSubjectsLoaded: allTypesLoaded,
+    })
+    if (next) setSearchType(next)
+  }, [availableQuestionTypes, searchType, allTypesLoaded])
+
+  // While subjects are still loading, keep the selected type visible even if its
+  // only matching questions live in a pack that has not arrived yet.
+  const displayedQuestionTypes = useMemo(() => {
+    if (allTypesLoaded || searchType === 'all') return availableQuestionTypes
+    const extended = new Set(availableQuestionTypes)
+    extended.add(searchType)
+    return extended
+  }, [allTypesLoaded, searchType, availableQuestionTypes])
 
   const hasCaseMaterials = useMemo(() => {
     const targetPacks = crossSubject && canCrossSearch ? loadedCrossPacks : [pack]
@@ -451,6 +560,18 @@ export function FullTextSearchTab({
 
   const isMultiSubjectResult = crossSubject && canCrossSearch && matchesBySubject.length > 1
   const activeQuery = debouncedSearchQuery.trim() || searchQuery.trim()
+
+  function handleRetryCrossSubjects() {
+    if (crossLoadSummary.failed.length > 0) {
+      retryMissingSubjects(crossLoadSummary.failed.map((item) => item.code))
+      return
+    }
+    if (crossLoadSummary.missingCodes.length > 0) {
+      loadMissingSubjects(crossLoadSummary.missingCodes)
+      return
+    }
+    onEnsureAllSubjectsLoaded?.()
+  }
 
   return (
     <section>
@@ -469,7 +590,7 @@ export function FullTextSearchTab({
         crossSubjectCount={loadedCrossPacks.length}
         crossSubjectLabel={crossSubjectLabel}
         hasCaseMaterials={hasCaseMaterials}
-        availableQuestionTypes={availableQuestionTypes}
+        availableQuestionTypes={displayedQuestionTypes}
         hasLoadedTargetLectures={hasLoadedTargetLectures}
         searchTokens={searchTokens}
         isQueryPending={isQueryPending}
@@ -512,6 +633,23 @@ export function FullTextSearchTab({
         onChangeLectureScope={setLectureScope}
         onStartSearchPractice={startSearchPracticeForHits}
       />
+
+      {crossSubject && canCrossSearch && !allCrossSubjectsLoaded && (
+        <div className="searchCrossLoadNotice" role="status" aria-live="polite">
+          <span>
+            已加载 {crossLoadSummary.loaded}/{crossLoadSummary.total} 科
+            {crossLoadSummary.loadingCodes.length > 0 ? '，正在加载其余科目题库…' : ''}
+            {crossLoadSummary.failed.length > 0
+              ? `，加载失败：${crossLoadSummary.failed.map((item) => item.shortName).join('、')}`
+              : ''}
+          </span>
+          {crossLoadSummary.loadingCodes.length === 0 && (
+            <button type="button" className="btn sm soft" onClick={handleRetryCrossSubjects}>
+              {crossLoadSummary.failed.length > 0 ? '重试加载' : '加载其余科目'}
+            </button>
+          )}
+        </div>
+      )}
 
       {isQueryPending ? (
         <div className="emptyState" style={{ marginTop: 14 }} role="status">
