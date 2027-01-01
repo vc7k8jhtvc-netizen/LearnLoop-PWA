@@ -1,7 +1,6 @@
 import { useCallback } from 'preact/hooks'
-import { type StartRunOptions, buildSettledRunFromActive } from '../../lib/runBuilder'
+import { buildSettledRunFromActive } from '../../lib/runBuilder'
 import type { DraftItem, PracticeMode, QuestionType } from '../../types'
-import { buildActiveRun } from './activeRunBuilder'
 import {
   applyChangeIndex,
   applyChangeRunMode,
@@ -12,13 +11,8 @@ import {
   applyToggleOption,
   applyUpdateRunTimer,
 } from './activeRunMutations'
-import {
-  type OptionTap,
-  type UseProgressActionsOptions,
-  generateRunId,
-  getOwnRecord,
-  resolveSchemaVersion,
-} from './shared'
+import { type OptionTap, type UseProgressActionsOptions, getOwnRecord, resolveSchemaVersion } from './shared'
+import { useStartRunCommand } from './useStartRunCommand'
 
 /**
  * Practice session lifecycle and active-run interaction handlers: starting runs,
@@ -35,39 +29,16 @@ export function usePracticeRunActions({
   onNavigateToPractice,
   notify,
 }: UseProgressActionsOptions) {
-  const handleStartRun = useCallback(
-    (opts: StartRunOptions) => {
-      const subjectCode = opts.subjectCode ?? currentSubjectCode
-      const pack = packsRef.current[subjectCode]
-      const now = Date.now()
-      const runId = generateRunId()
-      const built = buildActiveRun({
-        options: opts,
-        subjectCode,
-        pack,
-        settings: settingsRef.current,
-        runId,
-        now,
-      })
-      if (built.notice) {
-        if (built.notice.durationMs !== undefined) {
-          notify(built.notice.message, built.notice.tone, built.notice.durationMs)
-        } else {
-          notify(built.notice.message, built.notice.tone)
-        }
-      }
-      const run = built.run
-      if (!run) return
-      commitProgress((prev) => ({
-        ...prev,
-        updatedAt: Math.max(prev.updatedAt, now),
-        activeRuns: { ...prev.activeRuns, [runId]: run },
-      }))
-      setCurrentSubjectCode(subjectCode)
-      onNavigateToPractice(runId, false)
-    },
-    [commitProgress, currentSubjectCode, notify, onNavigateToPractice, packsRef, setCurrentSubjectCode, settingsRef],
-  )
+  const handleStartRun = useStartRunCommand({
+    currentSubjectCode,
+    packsRef,
+    progressRef,
+    settingsRef,
+    commitProgress,
+    setCurrentSubjectCode,
+    onNavigateToPractice,
+    notify,
+  })
 
   const handleUpdateDraft = useCallback(
     (runId: string, questionId: number, patch: Partial<DraftItem>) => {

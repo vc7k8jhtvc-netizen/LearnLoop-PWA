@@ -1,135 +1,25 @@
-import type { RefObject } from 'preact'
-import { useMemo } from 'preact/hooks'
-import type { MutableRef } from 'preact/hooks'
+import { useMemo, useRef } from 'preact/hooks'
 import type { OptionTap, SubjectiveGradeUpdate } from '../../hooks/progress/shared'
-import type { SyncVisualMeta } from '../../lib/autoSync'
-import type { DisplayedOption } from '../../lib/shuffle'
+import type { ActiveRun, Question } from '../../types'
 import type {
-  ActiveRun,
-  CanonicalQuestionStat,
-  CaseMaterial,
-  DraftItem,
-  Question,
-  QuestionOutcome,
-  ResolvedTheme,
-  SettledItem,
-  SettledRun,
-  SyncVisualState,
-} from '../../types'
-import type { PracticeContextValue } from './PracticeContext'
-import type { PracticeTimerHandle } from './PracticeTimerButton'
+  PracticeActionsContextValue,
+  PracticeChromeContextValue,
+  PracticeSessionContextValue,
+} from './PracticeContext'
 import type { GridFilter } from './QuestionGridPanel'
 
-export interface UsePracticeContextValueParams {
-  run: ActiveRun | SettledRun
-  activeRun?: ActiveRun
-  settledRun?: SettledRun
-  isSettled: boolean
-  isRevealed: boolean
-  questions: Question[]
-  caseMaterialsById: ReadonlyMap<string, CaseMaterial>
-  activeCaseMaterial?: CaseMaterial
-  missingQuestionCount: number
-  currentIndex: number
-  questionTransitionDir: 'next' | 'prev' | null
-  currentQuestion: Question
-  currentDraft?: DraftItem
-  qStat?: CanonicalQuestionStat
-  currentSettledItem?: SettledItem
-  currentOutcome?: QuestionOutcome
-  settledByQid: Map<number, SettledItem>
-  displayedOptions: DisplayedOption[]
-  currentSelected: string[]
-  currentExcluded: string[]
-  currentFlagged: boolean
-  currentStarred: boolean
-  effectiveCorrectOptionIds: string[]
-  effectiveAcceptedAnswerSets?: string[][]
-  resetTapToken: number
-  effectiveAnsweredCount: number
-  effectiveUnansweredCount: number
-  pendingCount: number
-  pendingMaxScore?: number
-  flaggedCount: number
-  wrongOrSkipCount: number
-  hasSubjectiveQuestions: boolean
-  effectiveProgressAnswered: number
-  effectiveProgressPct: number
-  gridFilter: GridFilter
-  drawerOpen: boolean
-  summaryOpen: boolean
-  summaryTriggerRef: MutableRef<HTMLElement | null>
-  summaryFallbackRestoreRef: RefObject<HTMLElement>
-  theme: ResolvedTheme
-  syncConnected: boolean
-  syncing: boolean
-  resolvedSyncState: SyncVisualState
-  syncMeta: SyncVisualMeta
-  isOnline: boolean
-  timerRef: MutableRef<PracticeTimerHandle | null>
-  isDesktop: boolean
-  sidePaneOpen: boolean
-  isSidePaneOverlay: boolean
-  autoAdvanceOnCorrect: boolean
-  instantCheckSingleChoice?: boolean
-  autoAdvancePending?: boolean
-  disableCharacterShortcuts: boolean
+export interface UsePracticeSessionContextValueParams extends Omit<
+  PracticeSessionContextValue,
+  'filteredIndices' | 'filteredPosition' | 'hasPrevQuestion' | 'hasNextQuestion'
+> {
   filteredIndices?: number[]
   filteredPosition?: number
   hasPrevQuestion?: boolean
   hasNextQuestion?: boolean
-  canSwitchRunMode?: boolean
-  canQuickSubmit?: boolean
-  otherPendingCount?: number
-  onToggleFlag?: (runId: string, questionId: number) => void
-  onToggleStar?: (canonicalId: number) => void
-  onToggleAutoAdvance?: () => void
-  onToggleInstantCheckSingleChoice?: () => void
-  cancelAutoAdvance: () => void
-  onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
-  onSyncNow?: () => void
-  onFlushPracticeEdits: () => void
-  onToggleTheme: () => void
-  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
-  onToggleOption: (
-    runId: string,
-    questionId: number,
-    questionType: Question['type'],
-    optionId: string,
-  ) => OptionTap | undefined
-  onToggleExclude: (runId: string, questionId: number, optionId: string, override?: OptionTap) => void
-  onUpdateSubjectiveGrade: (
-    runId: string,
-    questionId: number,
-    update: SubjectiveGradeUpdate,
-    isSettled: boolean,
-  ) => void
-  setSummaryOpen: (open: boolean) => void
-  setDrawerOpen: (open: boolean) => void
-  setSidePanePref: (open: boolean) => void
-  setGridFilter: (filter: GridFilter) => void
-  setOptionLightboxOpen: (open: boolean) => void
-  onExit: () => void
-  onOpenAiImport: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
-  onCheckCurrentInStudyMode: () => void
-  onGoToIndex: (index: number) => void
-  onGoPrev?: () => void
-  onGoNext?: () => void
-  onJumpNextPending?: () => void
-  onScrollToSettledReport?: () => void
-  onSubmitClick: (event?: Event) => void
-  onQuickSubmit?: () => void
-  onSwitchRunMode?: (mode: 'exam' | 'study') => void
-  onConfirmSubmit: () => void
-  onEditQuestionFromSummary: (index: number) => void
-  onCloseSidePane: () => void
 }
 
-/**
- * Builds the practice context with explicit dependencies. Keeping this out of the
- * 1,000-line view component makes stale-closure risks visible to ESLint and review.
- */
-export function usePracticeContextValue({
+/** Derived run/question state. Excludes UI chrome and commands so updates stay scoped. */
+export function usePracticeSessionContextValue({
   run,
   activeRun,
   settledRun,
@@ -148,86 +38,36 @@ export function usePracticeContextValue({
   currentOutcome,
   settledByQid,
   displayedOptions,
-  currentSelected,
-  currentExcluded,
-  currentFlagged,
-  currentStarred,
+  selected,
+  excluded,
+  flagged,
+  starred,
   effectiveCorrectOptionIds,
   effectiveAcceptedAnswerSets,
   resetTapToken,
-  effectiveAnsweredCount,
-  effectiveUnansweredCount,
+  answeredCount,
+  unansweredCount,
   pendingCount,
-  pendingMaxScore = 0,
+  pendingMaxScore,
   flaggedCount,
   wrongOrSkipCount,
   hasSubjectiveQuestions,
-  effectiveProgressAnswered,
-  effectiveProgressPct,
-  gridFilter,
-  drawerOpen,
-  summaryOpen,
-  summaryTriggerRef,
-  summaryFallbackRestoreRef,
-  theme,
-  syncConnected,
-  syncing,
-  resolvedSyncState,
-  syncMeta,
-  isOnline,
-  timerRef,
-  isDesktop,
-  sidePaneOpen,
-  isSidePaneOverlay,
+  progressAnswered,
+  progressPct,
   autoAdvanceOnCorrect,
-  instantCheckSingleChoice = false,
-  autoAdvancePending = false,
-  disableCharacterShortcuts,
+  instantCheckSingleChoice,
+  autoAdvancePending,
   filteredIndices,
   filteredPosition,
   hasPrevQuestion,
   hasNextQuestion,
-  canSwitchRunMode = false,
-  canQuickSubmit = false,
-  otherPendingCount = 0,
-  onToggleFlag,
-  onToggleStar,
-  onToggleAutoAdvance,
-  onToggleInstantCheckSingleChoice,
-  cancelAutoAdvance,
-  onUpdateRunTimer,
-  onSyncNow,
-  onFlushPracticeEdits,
-  onToggleTheme,
-  onNotify,
-  onToggleOption,
-  onToggleExclude,
-  onUpdateSubjectiveGrade,
-  setSummaryOpen,
-  setDrawerOpen,
-  setSidePanePref,
-  setGridFilter,
-  setOptionLightboxOpen,
-  onExit,
-  onOpenAiImport,
-  onCheckCurrentInStudyMode,
-  onGoToIndex,
-  onGoPrev,
-  onGoNext,
-  onJumpNextPending,
-  onScrollToSettledReport,
-  onSubmitClick,
-  onQuickSubmit,
-  onSwitchRunMode,
-  onConfirmSubmit,
-  onEditQuestionFromSummary,
-  onCloseSidePane,
-}: UsePracticeContextValueParams): PracticeContextValue {
+  canSwitchRunMode,
+  canQuickSubmit,
+  otherPendingCount,
+  disableCharacterShortcuts,
+}: UsePracticeSessionContextValueParams): PracticeSessionContextValue {
   return useMemo(() => {
     const fallbackFiltered = filteredIndices ?? questions.map((_, idx) => idx)
-    const fallbackPos = filteredPosition ?? fallbackFiltered.indexOf(currentIndex)
-    const resolvedHasPrev = hasPrevQuestion ?? currentIndex > 0
-    const resolvedHasNext = hasNextQuestion ?? currentIndex < questions.length - 1
     return {
       run,
       activeRun,
@@ -247,100 +87,33 @@ export function usePracticeContextValue({
       currentOutcome,
       settledByQid,
       displayedOptions,
-      selected: currentSelected,
-      excluded: currentExcluded,
-      flagged: currentFlagged,
-      starred: currentStarred,
+      selected,
+      excluded,
+      flagged,
+      starred,
       effectiveCorrectOptionIds,
       effectiveAcceptedAnswerSets,
       resetTapToken,
-      answeredCount: effectiveAnsweredCount,
-      unansweredCount: effectiveUnansweredCount,
+      answeredCount,
+      unansweredCount,
       pendingCount,
       pendingMaxScore,
       flaggedCount,
       wrongOrSkipCount,
       hasSubjectiveQuestions,
-      progressAnswered: effectiveProgressAnswered,
-      progressPct: effectiveProgressPct,
-      gridFilter,
-      drawerOpen,
-      summaryOpen,
-      summaryTriggerEl: summaryTriggerRef.current,
-      summaryFallbackRestoreRef,
-      theme,
-      syncConnected,
-      syncing,
-      resolvedSyncState,
-      syncMeta,
-      isOnline,
-      timerRef,
-      showSidePaneToggle: isDesktop,
-      sidePaneOpen,
-      isSidePaneOverlay,
+      progressAnswered,
+      progressPct,
       autoAdvanceOnCorrect,
       instantCheckSingleChoice,
       autoAdvancePending,
-      disableCharacterShortcuts,
       filteredIndices: fallbackFiltered,
-      filteredPosition: fallbackPos,
-      hasPrevQuestion: resolvedHasPrev,
-      hasNextQuestion: resolvedHasNext,
+      filteredPosition: filteredPosition ?? fallbackFiltered.indexOf(currentIndex),
+      hasPrevQuestion: hasPrevQuestion ?? currentIndex > 0,
+      hasNextQuestion: hasNextQuestion ?? currentIndex < questions.length - 1,
       canSwitchRunMode,
       canQuickSubmit,
       otherPendingCount,
-      hasToggleFlag: Boolean(onToggleFlag),
-      hasToggleStar: Boolean(onToggleStar),
-      hasToggleAutoAdvance: Boolean(onToggleAutoAdvance),
-      hasToggleInstantCheck: Boolean(onToggleInstantCheckSingleChoice),
-      onExit,
-      onUpdateRunTimer,
-      onSyncNow,
-      onFlushPracticeEdits,
-      onToggleTheme,
-      onToggleSidePane: () => setSidePanePref(!sidePaneOpen),
-      onCloseSidePane,
-      onSubmitClick,
-      onQuickSubmit: onQuickSubmit ?? (() => onSubmitClick()),
-      onSwitchRunMode: onSwitchRunMode ?? (() => {}),
-      onNotify,
-      onToggleFlag: () => {
-        if (activeRun && currentQuestion) onToggleFlag?.(activeRun.id, currentQuestion.id)
-      },
-      onToggleStar: () => {
-        if (currentQuestion) onToggleStar?.(currentQuestion.canonicalId)
-      },
-      onToggleOption: (optId) => {
-        if (!activeRun || !currentQuestion || currentQuestion.type === 'short_answer') return
-        return onToggleOption(activeRun.id, currentQuestion.id, currentQuestion.type, optId)
-      },
-      onToggleExclude: (optId, override) => {
-        if (!activeRun || !currentQuestion || currentQuestion.type === 'short_answer') return
-        onToggleExclude(activeRun.id, currentQuestion.id, optId, override)
-      },
-      onUpdateSubjectiveGrade: (update) => {
-        onUpdateSubjectiveGrade(run.id, currentQuestion.id, update, isSettled)
-      },
-      onOpenAiImport,
-      onCheckCurrentInStudyMode,
-      onToggleAutoAdvance,
-      onToggleInstantCheckSingleChoice,
-      onGoToIndex,
-      onGoPrev: onGoPrev ?? (() => onGoToIndex(Math.max(0, currentIndex - 1))),
-      onGoNext: onGoNext ?? (() => onGoToIndex(Math.min(questions.length - 1, currentIndex + 1))),
-      onJumpNextPending: onJumpNextPending ?? (() => {}),
-      onScrollToSettledReport: onScrollToSettledReport ?? (() => {}),
-      onCancelAutoAdvance: cancelAutoAdvance,
-      onLightboxOpenChange: setOptionLightboxOpen,
-      onChangeGridFilter: setGridFilter,
-      onOpenDrawer: () => {
-        cancelAutoAdvance()
-        setDrawerOpen(true)
-      },
-      onCloseDrawer: () => setDrawerOpen(false),
-      onCloseSummary: () => setSummaryOpen(false),
-      onEditQuestionFromSummary,
-      onConfirmSubmit,
+      disableCharacterShortcuts,
     }
   }, [
     run,
@@ -361,41 +134,25 @@ export function usePracticeContextValue({
     currentOutcome,
     settledByQid,
     displayedOptions,
-    currentSelected,
-    currentExcluded,
-    currentFlagged,
-    currentStarred,
+    selected,
+    excluded,
+    flagged,
+    starred,
     effectiveCorrectOptionIds,
     effectiveAcceptedAnswerSets,
     resetTapToken,
-    effectiveAnsweredCount,
-    effectiveUnansweredCount,
+    answeredCount,
+    unansweredCount,
     pendingCount,
     pendingMaxScore,
     flaggedCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,
-    effectiveProgressAnswered,
-    effectiveProgressPct,
-    gridFilter,
-    drawerOpen,
-    summaryOpen,
-    summaryTriggerRef,
-    summaryFallbackRestoreRef,
-    theme,
-    syncConnected,
-    syncing,
-    resolvedSyncState,
-    syncMeta,
-    isOnline,
-    timerRef,
-    isDesktop,
-    sidePaneOpen,
-    isSidePaneOverlay,
+    progressAnswered,
+    progressPct,
     autoAdvanceOnCorrect,
     instantCheckSingleChoice,
     autoAdvancePending,
-    disableCharacterShortcuts,
     filteredIndices,
     filteredPosition,
     hasPrevQuestion,
@@ -403,37 +160,220 @@ export function usePracticeContextValue({
     canSwitchRunMode,
     canQuickSubmit,
     otherPendingCount,
-    onToggleFlag,
-    onToggleStar,
-    onToggleAutoAdvance,
-    onToggleInstantCheckSingleChoice,
-    cancelAutoAdvance,
-    onUpdateRunTimer,
-    onSyncNow,
-    onFlushPracticeEdits,
-    onToggleTheme,
-    onNotify,
-    onToggleOption,
-    onToggleExclude,
-    onUpdateSubjectiveGrade,
-    setSummaryOpen,
-    setDrawerOpen,
-    setSidePanePref,
-    setGridFilter,
-    setOptionLightboxOpen,
-    onExit,
-    onOpenAiImport,
-    onCheckCurrentInStudyMode,
-    onGoToIndex,
-    onGoPrev,
-    onGoNext,
-    onJumpNextPending,
-    onScrollToSettledReport,
-    onSubmitClick,
-    onQuickSubmit,
-    onSwitchRunMode,
-    onConfirmSubmit,
-    onEditQuestionFromSummary,
-    onCloseSidePane,
+    disableCharacterShortcuts,
   ])
+}
+
+/** UI/sync chrome state, deliberately separate from question values and commands. */
+export function usePracticeChromeContextValue({
+  gridFilter,
+  drawerOpen,
+  summaryOpen,
+  summaryTriggerEl,
+  summaryFallbackRestoreRef,
+  theme,
+  syncConnected,
+  syncing,
+  resolvedSyncState,
+  syncMeta,
+  isOnline,
+  timerRef,
+  showSidePaneToggle,
+  sidePaneOpen,
+  isSidePaneOverlay,
+  hasToggleFlag,
+  hasToggleStar,
+  hasToggleAutoAdvance,
+  hasToggleInstantCheck,
+  canSyncNow,
+}: PracticeChromeContextValue): PracticeChromeContextValue {
+  return useMemo(
+    () => ({
+      gridFilter,
+      drawerOpen,
+      summaryOpen,
+      summaryTriggerEl,
+      summaryFallbackRestoreRef,
+      theme,
+      syncConnected,
+      syncing,
+      resolvedSyncState,
+      syncMeta,
+      isOnline,
+      timerRef,
+      showSidePaneToggle,
+      sidePaneOpen,
+      isSidePaneOverlay,
+      hasToggleFlag,
+      hasToggleStar,
+      hasToggleAutoAdvance,
+      hasToggleInstantCheck,
+      canSyncNow,
+    }),
+    [
+      gridFilter,
+      drawerOpen,
+      summaryOpen,
+      summaryTriggerEl,
+      summaryFallbackRestoreRef,
+      theme,
+      syncConnected,
+      syncing,
+      resolvedSyncState,
+      syncMeta,
+      isOnline,
+      timerRef,
+      showSidePaneToggle,
+      sidePaneOpen,
+      isSidePaneOverlay,
+      hasToggleFlag,
+      hasToggleStar,
+      hasToggleAutoAdvance,
+      hasToggleInstantCheck,
+      canSyncNow,
+    ],
+  )
+}
+
+export interface UsePracticeActionsContextValueParams {
+  runId: string
+  activeRun?: ActiveRun
+  currentQuestion: Question
+  currentIndex: number
+  questionsLength: number
+  isSettled: boolean
+  sidePaneOpen: boolean
+  onExit: () => void
+  onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
+  onSyncNow?: () => void
+  onFlushPracticeEdits: () => void
+  onToggleTheme: () => void
+  setSidePanePref: (open: boolean) => void
+  onCloseSidePane: () => void
+  onSubmitClick: (event?: Event) => void
+  onQuickSubmit?: () => void
+  onSwitchRunMode?: (mode: 'exam' | 'study') => void
+  onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+  onToggleFlag?: (runId: string, questionId: number) => void
+  onToggleStar?: (canonicalId: number) => void
+  onToggleOption: (
+    runId: string,
+    questionId: number,
+    questionType: Question['type'],
+    optionId: string,
+  ) => OptionTap | undefined
+  onToggleExclude: (runId: string, questionId: number, optionId: string, override?: OptionTap) => void
+  onUpdateSubjectiveGrade: (
+    runId: string,
+    questionId: number,
+    update: SubjectiveGradeUpdate,
+    isSettled: boolean,
+  ) => void
+  onOpenAiImport: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
+  onCheckCurrentInStudyMode: () => void
+  onToggleAutoAdvance?: () => void
+  onToggleInstantCheckSingleChoice?: () => void
+  onGoToIndex: (index: number) => void
+  onGoPrev?: () => void
+  onGoNext?: () => void
+  onJumpNextPending?: () => void
+  onScrollToSettledReport?: () => void
+  cancelAutoAdvance: () => void
+  setOptionLightboxOpen: (open: boolean) => void
+  setGridFilter: (filter: GridFilter) => void
+  setDrawerOpen: (open: boolean) => void
+  setSummaryOpen: (open: boolean) => void
+  onEditQuestionFromSummary: (index: number) => void
+  onConfirmSubmit: () => void
+}
+
+/**
+ * Commands stay referentially stable for the lifetime of a practice view. Capability
+ * flags live in the chrome context; each command reads the latest inputs from a ref.
+ */
+export function usePracticeActionsContextValue(
+  params: UsePracticeActionsContextValueParams,
+): PracticeActionsContextValue {
+  const latestRef = useRef(params)
+  latestRef.current = params
+
+  return useMemo<PracticeActionsContextValue>(
+    () => ({
+      onExit: () => latestRef.current.onExit(),
+      onUpdateRunTimer: (runId, patch) => latestRef.current.onUpdateRunTimer?.(runId, patch),
+      onSyncNow: () => latestRef.current.onSyncNow?.(),
+      onFlushPracticeEdits: () => latestRef.current.onFlushPracticeEdits(),
+      onToggleTheme: () => latestRef.current.onToggleTheme(),
+      onToggleSidePane: () => {
+        const latest = latestRef.current
+        latest.setSidePanePref(!latest.sidePaneOpen)
+      },
+      onCloseSidePane: () => latestRef.current.onCloseSidePane(),
+      onSubmitClick: (event) => latestRef.current.onSubmitClick(event),
+      onQuickSubmit: () => {
+        const latest = latestRef.current
+        if (latest.onQuickSubmit) latest.onQuickSubmit()
+        else latest.onSubmitClick()
+      },
+      onSwitchRunMode: (mode) => latestRef.current.onSwitchRunMode?.(mode),
+      onNotify: (message, tone) => latestRef.current.onNotify(message, tone),
+      onToggleFlag: () => {
+        const latest = latestRef.current
+        if (latest.activeRun) latest.onToggleFlag?.(latest.activeRun.id, latest.currentQuestion.id)
+      },
+      onToggleStar: () => {
+        const latest = latestRef.current
+        latest.onToggleStar?.(latest.currentQuestion.canonicalId)
+      },
+      onToggleOption: (optionId) => {
+        const latest = latestRef.current
+        if (!latest.activeRun || latest.currentQuestion.type === 'short_answer') return undefined
+        return latest.onToggleOption(
+          latest.activeRun.id,
+          latest.currentQuestion.id,
+          latest.currentQuestion.type,
+          optionId,
+        )
+      },
+      onToggleExclude: (optionId, tap) => {
+        const latest = latestRef.current
+        if (!latest.activeRun || latest.currentQuestion.type === 'short_answer') return
+        latest.onToggleExclude(latest.activeRun.id, latest.currentQuestion.id, optionId, tap)
+      },
+      onUpdateSubjectiveGrade: (update) => {
+        const latest = latestRef.current
+        latest.onUpdateSubjectiveGrade(latest.runId, latest.currentQuestion.id, update, latest.isSettled)
+      },
+      onOpenAiImport: (triggerEl, opts) => latestRef.current.onOpenAiImport(triggerEl, opts),
+      onCheckCurrentInStudyMode: () => latestRef.current.onCheckCurrentInStudyMode(),
+      onToggleAutoAdvance: () => latestRef.current.onToggleAutoAdvance?.(),
+      onToggleInstantCheckSingleChoice: () => latestRef.current.onToggleInstantCheckSingleChoice?.(),
+      onGoToIndex: (index) => latestRef.current.onGoToIndex(index),
+      onGoPrev: () => {
+        const latest = latestRef.current
+        if (latest.onGoPrev) latest.onGoPrev()
+        else latest.onGoToIndex(Math.max(0, latest.currentIndex - 1))
+      },
+      onGoNext: () => {
+        const latest = latestRef.current
+        if (latest.onGoNext) latest.onGoNext()
+        else latest.onGoToIndex(Math.min(latest.questionsLength - 1, latest.currentIndex + 1))
+      },
+      onJumpNextPending: () => latestRef.current.onJumpNextPending?.(),
+      onScrollToSettledReport: () => latestRef.current.onScrollToSettledReport?.(),
+      onCancelAutoAdvance: () => latestRef.current.cancelAutoAdvance(),
+      onLightboxOpenChange: (open) => latestRef.current.setOptionLightboxOpen(open),
+      onChangeGridFilter: (filter) => latestRef.current.setGridFilter(filter),
+      onOpenDrawer: () => {
+        const latest = latestRef.current
+        latest.cancelAutoAdvance()
+        latest.setDrawerOpen(true)
+      },
+      onCloseDrawer: () => latestRef.current.setDrawerOpen(false),
+      onCloseSummary: () => latestRef.current.setSummaryOpen(false),
+      onEditQuestionFromSummary: (index) => latestRef.current.onEditQuestionFromSummary(index),
+      onConfirmSubmit: () => latestRef.current.onConfirmSubmit(),
+    }),
+    [],
+  )
 }

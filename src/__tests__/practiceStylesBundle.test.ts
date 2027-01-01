@@ -17,4 +17,13 @@ describe('practice eager style bundle (issue #42 P3-14)', () => {
     const lazyCase = readCssBundle('src/styles/practice-case.css')
     expect(lazyCase).not.toContain('.qGridCaseHeader')
   })
+
+  it('keeps practice print fallbacks in practice-owned stylesheets', () => {
+    const eager = readCssBundle('src/styles/practice.css')
+    const lazyCase = readCssBundle('src/styles/practice-case.css')
+
+    expect(eager).toMatch(/@media print[\s\S]*?\.questionCard/)
+    expect(eager).toMatch(/@media print[\s\S]*?\.settledOverview/)
+    expect(lazyCase).toMatch(/@media print[\s\S]*?\.casePane\s*\{[\s\S]*?border-color:\s*var\(--print-line\)/)
+  })
 })

@@ -492,15 +492,6 @@ select,
   padding-bottom: calc(var(--bottom-nav-h) + 168px + max(10px, var(--safe-bottom)));
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .bottomTabBar {
-    background: var(--surface);
-    border-color: var(--line-strong);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
-
 @media (min-width: 768px) {
   html {
     scroll-padding-top: calc(80px + var(--safe-top));
@@ -706,4 +697,213 @@ select,
   letter-spacing: -0.02em;
   line-height: 1.18;
   color: var(--ink);
+}
+
+/* Responsive shell, motion, transparency, contrast, and print fallbacks */
+@media (hover: hover) {
+  .desktopNavItem:not(.active):hover,
+  .appShell .desktopNavItem:not(.active):hover,
+  .appShell .topbar .shellToolBtn:hover,
+  .topbar .shellToolBtn:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+
+  .iconToolBtn:not(.shellToolBtn):hover {
+    border-color: var(--line-strong);
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+}
+
+@media (max-width: 767px) {
+  .topbar {
+    margin: max(8px, var(--safe-top)) 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .topbar::before,
+  .topbar::after {
+    display: none;
+  }
+
+  .topbarInner {
+    min-height: 54px;
+    padding: 0 max(2px, var(--safe-right)) 0 max(2px, var(--safe-left));
+  }
+
+  .brandBtn {
+    min-height: var(--control-h);
+    gap: 9px;
+    padding: 0;
+  }
+
+  .brandMark {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    box-shadow:
+      0 6px 16px -10px rgba(0, 122, 255, 0.62),
+      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+
+  .brandName {
+    font-size: var(--fs-lg);
+    letter-spacing: -0.02em;
+  }
+
+  .topbarTools {
+    gap: 0;
+  }
+
+  .topbar .shellToolBtn,
+  .topbar .iconToolBtn {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .topbar .shellToolBtn:active,
+  .topbar .iconToolBtn:active {
+    background: var(--surface-soft);
+  }
+
+  @media (hover: hover) {
+    .topbar .shellToolBtn:hover,
+    .topbar .iconToolBtn:hover {
+      background: var(--surface-soft);
+      color: var(--ink);
+    }
+  }
+
+  .topbar .syncBadgeDot {
+    top: 8px;
+    right: 8px;
+    box-shadow: 0 0 0 2px var(--bg);
+  }
+
+  .pageWrap {
+    padding-top: 16px;
+  }
+
+  .pageTitle {
+    font-size: clamp(1.5rem, 6.4vw, 1.75rem);
+  }
+
+  .bottomTabBar {
+    right: max(10px, var(--safe-right));
+    left: max(10px, var(--safe-left));
+    border-radius: var(--radius-xl);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  button:not(:disabled):active {
+    transform: none !important;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .appShell .topbar,
+  .topbar,
+  .bottomTabBar {
+    background: var(--surface);
+    border-color: var(--line-strong);
+  }
+
+  .topbar::before,
+  .topbar::after,
+  .bottomTabBar::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .appShell .topbar,
+  .topbar,
+  .topbar .shellToolBtn,
+  .bottomTabBar,
+  .desktopNav,
+  .iconToolBtn {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .bottomTabItem.active,
+  .desktopNavItem.active,
+  .appShell .desktopNavItem.active {
+    background: var(--surface-soft);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .topbar::before,
+  .topbar::after,
+  .bottomTabBar::before,
+  .bottomTabSpringPill,
+  .desktopNavSpringPill {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .appShell .topbar .shellToolBtn:hover,
+    .topbar .shellToolBtn:hover,
+    .iconToolBtn:hover {
+      background: var(--surface-hover);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+}
+
+@media (prefers-contrast: more) {
+  .topbar,
+  .appShell .topbar,
+  .bottomTabBar,
+  .desktopNav {
+    border-color: var(--line-strong);
+  }
+}
+
+@media print {
+  .topbar,
+  .bottomTabBar {
+    display: none;
+  }
+
+  body::before {
+    display: none;
+  }
+
+  html,
+  body,
+  .appShell {
+    background: var(--print-bg);
+    color: var(--print-ink);
+    border-color: var(--print-line);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }

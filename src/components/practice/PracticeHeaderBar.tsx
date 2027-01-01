@@ -2,7 +2,12 @@ import { useEffect, useRef } from 'preact/hooks'
 import { memo } from 'preact/compat'
 import { handleGlassPointerLeave, handleGlassPointerMove } from '../AppShellChrome'
 import { ChevronLeftIcon, CloudIcon, CloudOffIcon, GridIcon, MoonIcon, RefreshIcon, SunIcon } from '../Icons'
-import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
+import {
+  usePracticeActionsContext,
+  usePracticeChromeContext,
+  usePracticeNoteContext,
+  usePracticeSessionContext,
+} from './PracticeContext'
 import { PracticeTimerButton } from './PracticeTimerButton'
 import { formatScoreValue } from './SettledOverviewCard'
 
@@ -22,6 +27,8 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
     flaggedCount,
     progressAnswered,
     progressPct,
+  } = usePracticeSessionContext()
+  const {
     theme,
     syncConnected,
     syncing,
@@ -29,17 +36,20 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
     syncMeta,
     isOnline,
     timerRef,
+    showSidePaneToggle,
+    sidePaneOpen,
+    canSyncNow,
+  } = usePracticeChromeContext()
+  const {
     onExit,
     onUpdateRunTimer,
     onSyncNow,
     onFlushPracticeEdits: onFlushNote,
     onToggleTheme,
     onSubmitClick,
-    showSidePaneToggle,
-    sidePaneOpen,
     onToggleSidePane,
     onNotify,
-  } = usePracticeContext()
+  } = usePracticeActionsContext()
   const { noteCount, hasSidePaneIndicator } = usePracticeNoteContext()
   const questionsLength = questions.length
   const titleRef = useRef<HTMLHeadingElement | null>(null)
@@ -86,7 +96,7 @@ export const PracticeHeaderBar = memo(function PracticeHeaderBar() {
             />
           )}
 
-          {syncConnected && onSyncNow && (
+          {syncConnected && canSyncNow && (
             <button
               type="button"
               className={`iconToolBtn sm syncIconBtn connected${syncMeta.modifierClass}`}

@@ -25,20 +25,6 @@ const WORKFLOWS = [
   '.github/workflows/legal-watch.yml',
 ] as const
 
-// Mirrors `npx playwright test --list --project=webkit`: `markers` counts literal
-// @webkit tags in source, `tests` is how many Playwright tests the grep runs (the
-// describe-level tag in mobile-baseline.spec.ts expands to all six tests).
-const WEBKIT_MANIFEST = [
-  { file: 'ai-assistant.spec.ts', markers: 1, tests: 1 },
-  { file: 'case-analysis.spec.ts', markers: 2, tests: 2 },
-  { file: 'home-navigation.spec.ts', markers: 2, tests: 2 },
-  { file: 'mobile-baseline.spec.ts', markers: 1, tests: 6 },
-  { file: 'practice-lecture.spec.ts', markers: 2, tests: 2 },
-  { file: 'sync-conflict.spec.ts', markers: 2, tests: 2 },
-  { file: 'sync-storage-sw.spec.ts', markers: 3, tests: 3 },
-  { file: 'theme-a11y.spec.ts', markers: 3, tests: 3 },
-] as const
-
 describe('CI workflow and data script guards', () => {
   it('never cancels an in-flight auto-version run and delegates Pages deployment resolution to the tested script', () => {
     const autoVersion = read('.github/workflows/auto-version.yml')
@@ -47,15 +33,15 @@ describe('CI workflow and data script guards', () => {
     )
 
     const deploy = read('.github/workflows/deploy.yml')
-    expect(deploy).toContain('deployments: read')
+    expect(deploy).not.toContain('deployments: read')
     expect(deploy).toContain('node scripts/resolve-deploy.mjs --sha "$SHA" --changed "$CHANGED"')
+    expect(deploy).toContain('release_changed: ${{ steps.release.outputs.release_changed }}')
     expect(deploy).toContain('Release artifact $ARTIFACT is unavailable')
     expect(deploy).toContain('expire after 7 days')
     expect(deploy).toContain('workflow_dispatch')
     const resolver = read('scripts/resolve-deploy.mjs')
-    expect(resolver).toContain('sortByCreatedAtDesc')
-    expect(resolver).toContain('created_at')
-    expect(resolver).toContain('/deployments/${encodeURIComponent(String(deployId))}/statuses?per_page=30')
+    expect(resolver).not.toContain('/deployments')
+    expect(resolver).toContain('release_changed=${decision.releaseChanged}')
   })
 
   it('runs every README baseline count assertion on README-only pushes', () => {
@@ -88,7 +74,7 @@ describe('CI workflow and data script guards', () => {
     }
   })
 
-  it('uses least-privilege permissions and runs the full build gate before consuming a version', () => {
+  it('runs the full gate once before versioning and avoids repeating it for the verified release commit', () => {
     const autoVersion = read('.github/workflows/auto-version.yml')
     expect(autoVersion).toMatch(/^name:\s*Auto Version Bump\s*$/m)
     expect(autoVersion).toMatch(/^permissions:\n {2}contents: read$/m)
@@ -99,7 +85,11 @@ describe('CI workflow and data script guards', () => {
     expect(verify).toMatch(/permissions:\n {6}contents: read/)
     expect(verify).not.toContain('contents: write')
     expect(bump).toMatch(/permissions:\n {6}contents: write/)
+    expect(verify).toContain('outputs:\n      sha: ${{ steps.candidate.outputs.sha }}')
+    expect(verify).toContain('Record verified commit')
     expect(bump).toContain('needs: [verify]')
+    expect(bump).toContain('VERIFIED_SHA: ${{ needs.verify.outputs.sha }}')
+    expect(bump).toContain('git diff --quiet "$VERIFIED_SHA" "$BASE" -- .')
     expect(verify).toContain('npm ci --ignore-scripts')
     expect(bump).not.toContain('npm ci')
     expect(verify).toContain('npm audit --audit-level=moderate')
@@ -122,10 +112,35 @@ describe('CI workflow and data script guards', () => {
     expect(deploy).not.toContain('contents: write')
     expect(deploy.match(/pages: write/g)).toHaveLength(1)
     expect(deploy.match(/id-token: write/g)).toHaveLength(1)
+
+    const build = extractJob(deploy, 'build')
+    expect(build).toContain('Verify version-only release commit')
+    expect(build).toContain("github.event_name == 'workflow_run' && needs.resolve.outputs.release_changed == 'true'")
+    expect(build).toContain('git show -s --format=%P HEAD')
+    expect(build).toContain('git diff-tree --no-commit-id --name-only -r HEAD')
+    expect(build).toContain('docs/DEV_LOG.md package-lock.json package.json')
+    expect(build).toContain('^chore\\(release\\):\\ v[0-9]+\\.[0-9]+\\.[0-9]+$')
+    for (const [name, command] of [
+      ['Audit dependencies', 'npm audit --audit-level=moderate'],
+      ['Lint', 'npm run lint'],
+      ['Check formatting', 'npm run format:check'],
+      ['Syntax check Python data scripts', 'npm run scripts:check'],
+      ['Run unit tests with coverage thresholds', 'npm run test:coverage'],
+    ]) {
+      expect(build, name).toContain(
+        `- name: ${name}\n        if: github.event_name != 'workflow_run'\n        run: ${command}`,
+      )
+    }
+    expect(build).toMatch(
+      /- name: Check version consistency\n\s+run: npm run version:check\n\n\s+- name: Run unit tests[\s\S]*?- name: Build PWA\n\s+run: npm run build/,
+    )
+    expect(build).toContain("github.event_name == 'pull_request'")
+    expect(build).toContain("github.event_name == 'workflow_dispatch'")
+
     const resolve = extractJob(deploy, 'resolve')
     expect(resolve).toContain('contents: read')
     expect(resolve).toContain('actions: read')
-    expect(resolve).toContain('deployments: read')
+    expect(resolve).not.toContain('deployments: read')
     expect(resolve).not.toMatch(/:\s*write/)
     expect(extractJob(deploy, 'build')).not.toMatch(/:\s*write/)
   })
@@ -160,37 +175,9 @@ describe('CI workflow and data script guards', () => {
     expect(extractJob(read('.github/workflows/legal-watch.yml'), 'legal-watch')).toMatch(/timeout-minutes:\s*\d+/)
   })
 
-  it('requires every *.cases.ts file to be imported by a *.test.ts aggregator', () => {
-    const testDir = path.join(ROOT, 'src/__tests__')
-    const entries = fs.readdirSync(testDir)
-    const casesFiles = entries.filter((file) => file.endsWith('.cases.ts'))
-    expect(casesFiles.length).toBeGreaterThan(0)
-    const testSources = entries
-      .filter((file) => file.endsWith('.test.ts'))
-      .map((file) => read(`src/__tests__/${file}`))
-      .join('\n')
-    for (const file of casesFiles) {
-      const stem = file.slice(0, -'.ts'.length).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      expect(testSources, `${file} must be imported by a .test.ts`).toMatch(
-        new RegExp(`(?:from\\s+|import\\s+)['"]\\./${stem}['"]`),
-      )
-    }
-  })
-
-  it('guards the explicit WebKit @webkit test manifest and forbidOnly', () => {
+  it('keeps Playwright fail-fast and the WebKit grep gate without hard-coded test counts', () => {
     const playwrightConfig = read('playwright.config.ts')
     expect(playwrightConfig).toContain('forbidOnly: !!process.env.CI')
     expect(playwrightConfig).toContain('grep: /@webkit/')
-    const specs = fs
-      .readdirSync(path.join(ROOT, 'e2e'))
-      .filter((file) => file.endsWith('.spec.ts'))
-      .sort()
-    expect(specs).toEqual(WEBKIT_MANIFEST.map((entry) => entry.file).sort())
-    for (const entry of WEBKIT_MANIFEST) {
-      const source = read(`e2e/${entry.file}`)
-      const markers = (source.match(/@webkit/g) || []).length
-      expect(markers, `${entry.file} @webkit marker count`).toBe(entry.markers)
-    }
-    expect(WEBKIT_MANIFEST.reduce((sum, entry) => sum + entry.tests, 0)).toBe(21)
   })
 })

@@ -18,7 +18,7 @@ import { QuestionReadingCard } from './QuestionReadingCard'
 import { ResultExplanationPanel } from './ResultExplanationPanel'
 import { SettledOverviewCard } from './SettledOverviewCard'
 import { SubmitSummaryModal } from './SubmitSummaryModal'
-import { usePracticeContext } from './PracticeContext'
+import { usePracticeActionsContext, usePracticeChromeContext, usePracticeSessionContext } from './PracticeContext'
 
 const CaseMaterialPane = lazy(() => import('./CaseMaterialPane').then((m) => ({ default: m.CaseMaterialPane })))
 
@@ -96,14 +96,10 @@ export const PracticeWorkspace = memo(function PracticeWorkspace({
     wrongOrSkipCount,
     hasSubjectiveQuestions,
     otherPendingCount,
-    sidePaneOpen,
-    isSidePaneOverlay,
-    onUpdateSubjectiveGrade,
-    onOpenAiImport,
-    onJumpNextPending,
-    onCancelAutoAdvance,
-    onCloseSidePane,
-  } = usePracticeContext()
+  } = usePracticeSessionContext()
+  const { sidePaneOpen, isSidePaneOverlay } = usePracticeChromeContext()
+  const { onUpdateSubjectiveGrade, onOpenAiImport, onJumpNextPending, onCancelAutoAdvance, onCloseSidePane } =
+    usePracticeActionsContext()
 
   const workspaceClass = [
     'practiceWorkspace',

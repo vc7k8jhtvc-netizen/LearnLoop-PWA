@@ -50,6 +50,7 @@
   --radius-xl: 24px;
   --radius-2xl: 28px;
   --radius-hero: 32px;
+  --kp-list-radius: calc(var(--radius-2xl) - 1px);
 
   --z-pane-backdrop: 45;
   --z-pane-overlay: 46;
@@ -327,4 +328,143 @@
 
 :root[data-font-scale='xlarge'] {
   --reading-scale: 1.24;
+}
+
+@media (max-width: 767px) {
+  :root {
+    --kp-list-radius: calc(var(--radius-xl) - 1px);
+  }
+}
+
+/* Accessibility, reduced-transparency, contrast, and print token overrides */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root[data-theme='light'],
+  :root[data-theme='dark'] {
+    --glass-fill-strong: var(--surface);
+    --glass-optical-base: var(--surface);
+    --glass-optical-sheen: none;
+    --glass-optical-rim: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  :root[data-theme='light'] {
+    --line: rgba(16, 25, 40, 0.34);
+    --line-strong: rgba(16, 25, 40, 0.56);
+    --input-border: var(--contrast-light-input);
+    --glass-border: rgba(16, 25, 40, 0.42);
+    --surface-card-border: rgba(16, 25, 40, 0.38);
+    --glass-fill-strong: rgba(255, 255, 255, 0.96);
+    --glass-optical-base: var(--contrast-light-surface);
+    --glass-optical-sheen: none;
+    --glass-optical-rim: none;
+    --surface-elevated: var(--contrast-light-surface);
+  }
+
+  :root[data-theme='dark'] {
+    --line: rgba(235, 242, 255, 0.34);
+    --line-strong: rgba(235, 242, 255, 0.56);
+    --input-border: var(--contrast-dark-input);
+    --glass-border: rgba(235, 242, 255, 0.44);
+    --surface-card-border: rgba(235, 242, 255, 0.38);
+    --glass-fill-strong: rgba(18, 25, 36, 0.98);
+    --glass-optical-base: var(--contrast-dark-surface);
+    --glass-optical-sheen: none;
+    --glass-optical-rim: none;
+    --surface-elevated: var(--contrast-dark-surface);
+  }
+}
+
+@media print {
+  :root,
+  :root[data-theme='light'],
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-soft: #ffffff;
+    --surface-soft-subtle: #ffffff;
+    --surface-hover: #ffffff;
+    --surface-elevated: #ffffff;
+    --dock-glass-bg: #ffffff;
+    --surface-card-border: #bbbbbb;
+    --line: #bbbbbb;
+    --line-strong: #777777;
+    --chart-neutral: #333333;
+    --input-border: #666666;
+    --ink: #000000;
+    --ink-secondary: #111111;
+    --muted: #333333;
+    --dim: #333333;
+    --brand: #00408f;
+    --brand-solid: #00408f;
+    --brand-grad: #00408f;
+    --brand-ink: #ffffff;
+    --brand-soft: #ffffff;
+    --brand-border: #777777;
+    --brand-shadow: none;
+    --brand-shadow-hover: none;
+    --focus-ring: transparent;
+    --focus-outline: #000000;
+    --selected-bg: #ffffff;
+    --selected-hover: #ffffff;
+    --selected-border: #333333;
+    --seal: #8a1c26;
+    --seal-solid: #8a1c26;
+    --seal-underline: #8a1c26;
+    --teal: #075b63;
+    --teal-solid: #075b63;
+    --teal-soft: #ffffff;
+    --teal-border: #777777;
+    --ai-bg: #ffffff;
+    --ai-border: #777777;
+    --ai-ink: #3b2a8f;
+    --ai-solid: #3b2a8f;
+    --ok: #0b5a2e;
+    --correct: #0b5a2e;
+    --correct-solid: #0b5a2e;
+    --correct-bg: #ffffff;
+    --correct-border: #666666;
+    --wrong: #8a1420;
+    --wrong-solid: #8a1420;
+    --wrong-bg: #ffffff;
+    --wrong-bg-soft: #ffffff;
+    --wrong-border: #666666;
+    --omission: #6a4400;
+    --omission-bg: #ffffff;
+    --omission-bg-soft: #ffffff;
+    --omission-border: #666666;
+    --highlight-bg: #ffffff;
+    --highlight-ink: #000000;
+    --media-canvas: #ffffff;
+    --note-dot: #6a4400;
+    --marker-ring: #ffffff;
+    --hero-gradient: #ffffff;
+    --hero-glow-a: transparent;
+    --hero-glow-b: transparent;
+    --hero-btn-ink: #000000;
+    --hero-btn-ink-hover: #000000;
+    --hero-ring-fill: #ffffff;
+    --hero-ring-pass: #0b5a2e;
+    --hero-ring-warn: #6a4400;
+    --progress-grad: #333333;
+    --lecture-header-bg: #ffffff;
+    --glass-fill-strong: #ffffff;
+    --glass-border: #777777;
+    --glass-inner-current: none;
+    --glass-shadow-current: none;
+    --glass-filter: none;
+    --glass-filter-strong: none;
+    --glass-optical-base: #ffffff;
+    --glass-bar-fill: #ffffff;
+    --glass-optical-sheen: none;
+    --glass-optical-rim: none;
+    --glass-optical-shadow: none;
+    --glass-glint-color: transparent;
+    --shadow-xs: none;
+    --shadow-card: none;
+    --shadow-float: none;
+  }
 }

@@ -5,13 +5,18 @@ import { getQuestionTypeLabel, isDraftAnswered, isSubjectiveQuestion } from '../
 import { buildDisplayedOptions, formatDisplayedAnswerIds } from '../../lib/shuffle'
 import { FlagIcon, XIcon } from '../Icons'
 import { QuestionNoticeBadge } from '../QuestionNoticeBadge'
-import { usePracticeContext, usePracticeDraftContext, usePracticeNoteContext } from './PracticeContext'
+import {
+  usePracticeActionsContext,
+  usePracticeChromeContext,
+  usePracticeDraftContext,
+  usePracticeNoteContext,
+  usePracticeSessionContext,
+} from './PracticeContext'
 
 type SummaryFilter = 'all' | 'unanswered' | 'flagged'
 
 export function SubmitSummaryModal() {
   const {
-    summaryOpen: open,
     activeRun,
     isSettled,
     questions,
@@ -20,12 +25,17 @@ export function SubmitSummaryModal() {
     answeredCount,
     unansweredCount,
     flaggedCount,
+  } = usePracticeSessionContext()
+  const {
+    summaryOpen: open,
     summaryTriggerEl: triggerEl,
     summaryFallbackRestoreRef: fallbackRestoreRef,
+  } = usePracticeChromeContext()
+  const {
     onCloseSummary: onClose,
     onEditQuestionFromSummary: onEditQuestion,
     onConfirmSubmit,
-  } = usePracticeContext()
+  } = usePracticeActionsContext()
   const { noteDraft, noteCount } = usePracticeNoteContext()
   const { textAnswer } = usePracticeDraftContext()
   const currentQuestionId = currentQuestion.id

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { usePracticeContextValue } from '../components/practice/usePracticeContextValue'
+import {
+  usePracticeActionsContextValue,
+  usePracticeChromeContextValue,
+  usePracticeSessionContextValue,
+} from '../components/practice/usePracticeContextValue'
 import { usePracticeDerivedState } from '../components/practice/usePracticeDerivedState'
 import { usePracticePromptActions } from '../components/practice/usePracticePromptActions'
 import { usePracticeUiState } from '../components/practice/usePracticeUiState'
@@ -298,7 +302,7 @@ describe('PracticeView decomposed state hooks', () => {
     mockFlushMistakeAnnotation.mockReturnValue(null)
   })
 
-  it('wires decomposed context callbacks to the active run, question, and UI setters', () => {
+  it('wires decomposed context slices to the active run, question, and UI setters', () => {
     const pack = makeSampleSubjectPack()
     const question = pack.questions[0]
     const activeRun: ActiveRun = {
@@ -324,107 +328,139 @@ describe('PracticeView decomposed state hooks', () => {
     const onToggleExclude = vi.fn()
     const cancelAutoAdvance = vi.fn()
     const onUpdateSubjectiveGrade = vi.fn()
+    const onGoToIndex = vi.fn()
+    const sessionParams = {
+      run: activeRun,
+      activeRun,
+      isSettled: false,
+      isRevealed: true,
+      questions: [question],
+      caseMaterialsById: new Map(),
+      missingQuestionCount: 0,
+      currentIndex: 0,
+      questionTransitionDir: null,
+      currentQuestion: question,
+      currentDraft: undefined,
+      settledByQid: new Map(),
+      displayedOptions: [],
+      selected: ['A'],
+      excluded: [],
+      flagged: false,
+      starred: false,
+      effectiveCorrectOptionIds: ['A'],
+      resetTapToken: 0,
+      answeredCount: 1,
+      unansweredCount: 0,
+      pendingCount: 0,
+      pendingMaxScore: 0,
+      flaggedCount: 0,
+      wrongOrSkipCount: 0,
+      hasSubjectiveQuestions: false,
+      progressAnswered: 1,
+      progressPct: 100,
+      autoAdvanceOnCorrect: false,
+      instantCheckSingleChoice: false,
+      autoAdvancePending: false,
+      canSwitchRunMode: false,
+      canQuickSubmit: false,
+      otherPendingCount: 0,
+      disableCharacterShortcuts: false,
+    }
+    const chromeParams = {
+      gridFilter: 'all' as const,
+      drawerOpen: false,
+      summaryOpen: false,
+      summaryTriggerEl: null,
+      summaryFallbackRestoreRef: { current: null },
+      theme: 'light' as const,
+      syncConnected: false,
+      syncing: false,
+      resolvedSyncState: 'disconnected' as const,
+      syncMeta: getSyncVisualMeta('disconnected'),
+      isOnline: true,
+      timerRef: { current: null },
+      showSidePaneToggle: true,
+      sidePaneOpen: true,
+      isSidePaneOverlay: false,
+      hasToggleFlag: true,
+      hasToggleStar: true,
+      hasToggleAutoAdvance: false,
+      hasToggleInstantCheck: false,
+      canSyncNow: false,
+    }
+    const actionParams = {
+      runId: activeRun.id,
+      activeRun,
+      currentQuestion: question,
+      currentIndex: 0,
+      questionsLength: 1,
+      isSettled: false,
+      sidePaneOpen: true,
+      onExit: vi.fn(),
+      onUpdateRunTimer: vi.fn(),
+      onSyncNow: vi.fn(),
+      onFlushPracticeEdits: vi.fn(),
+      onToggleTheme: vi.fn(),
+      setSidePanePref,
+      onCloseSidePane: vi.fn(),
+      onSubmitClick: vi.fn(),
+      onSwitchRunMode: vi.fn(),
+      onNotify: vi.fn(),
+      onToggleFlag,
+      onToggleStar,
+      onToggleOption,
+      onToggleExclude,
+      onUpdateSubjectiveGrade,
+      onOpenAiImport: vi.fn(),
+      onCheckCurrentInStudyMode: vi.fn(),
+      onGoToIndex,
+      cancelAutoAdvance,
+      setOptionLightboxOpen: vi.fn(),
+      setGridFilter: vi.fn(),
+      setDrawerOpen,
+      setSummaryOpen,
+      onEditQuestionFromSummary: vi.fn(),
+      onConfirmSubmit: vi.fn(),
+    }
     const hook = renderHook(
-      () =>
-        usePracticeContextValue({
-          run: activeRun,
-          activeRun,
-          isSettled: false,
-          isRevealed: true,
-          questions: [question],
-          caseMaterialsById: new Map(),
-          missingQuestionCount: 0,
-          currentIndex: 0,
-          questionTransitionDir: null,
-          currentQuestion: question,
-          currentDraft: undefined,
-          settledByQid: new Map(),
-          displayedOptions: [],
-          currentSelected: ['A'],
-          currentExcluded: [],
-          currentFlagged: false,
-          currentStarred: false,
-          effectiveCorrectOptionIds: ['A'],
-          resetTapToken: 0,
-          effectiveAnsweredCount: 1,
-          effectiveUnansweredCount: 0,
-          pendingCount: 0,
-          flaggedCount: 0,
-          wrongOrSkipCount: 0,
-          hasSubjectiveQuestions: false,
-          effectiveProgressAnswered: 1,
-          effectiveProgressPct: 100,
-          gridFilter: 'all',
-          drawerOpen: false,
-          summaryOpen: false,
-          summaryTriggerRef: { current: null },
-          summaryFallbackRestoreRef: { current: null },
-          theme: 'light',
-          syncConnected: false,
-          syncing: false,
-          resolvedSyncState: 'disconnected',
-          syncMeta: getSyncVisualMeta('disconnected'),
-          isOnline: true,
-          timerRef: { current: null },
-          isDesktop: true,
-          sidePaneOpen: true,
-          isSidePaneOverlay: false,
-          autoAdvanceOnCorrect: false,
-          disableCharacterShortcuts: false,
-          onToggleFlag,
-          onToggleStar,
-          onToggleAutoAdvance: vi.fn(),
-          cancelAutoAdvance,
-          onUpdateRunTimer: vi.fn(),
-          onSyncNow: vi.fn(),
-          onFlushPracticeEdits: vi.fn(),
-          onToggleTheme: vi.fn(),
-          onNotify: vi.fn(),
-          onToggleOption,
-          onToggleExclude,
-          onUpdateSubjectiveGrade,
-          setSummaryOpen,
-          setDrawerOpen,
-          setSidePanePref,
-          setGridFilter: vi.fn(),
-          setOptionLightboxOpen: vi.fn(),
-          onExit: vi.fn(),
-          onOpenAiImport: vi.fn(),
-          onCheckCurrentInStudyMode: vi.fn(),
-          onGoToIndex: vi.fn(),
-          onSubmitClick: vi.fn(),
-          onConfirmSubmit: vi.fn(),
-          onEditQuestionFromSummary: vi.fn(),
-          onCloseSidePane: vi.fn(),
-        }),
+      () => ({
+        session: usePracticeSessionContextValue(sessionParams),
+        chrome: usePracticeChromeContextValue(chromeParams),
+        actions: usePracticeActionsContextValue(actionParams),
+      }),
       {},
       dom,
     )
     const ctx = hook.result.current
 
-    ctx.onToggleSidePane()
+    expect(ctx.session.currentQuestion.id).toBe(question.id)
+    expect(ctx.chrome.sidePaneOpen).toBe(true)
+    ctx.actions.onToggleSidePane()
     expect(setSidePanePref).toHaveBeenCalledWith(false)
-    ctx.onToggleFlag()
+    ctx.actions.onToggleFlag()
     expect(onToggleFlag).toHaveBeenCalledWith(activeRun.id, question.id)
-    ctx.onToggleStar()
+    ctx.actions.onToggleStar()
     expect(onToggleStar).toHaveBeenCalledWith(question.canonicalId)
-    ctx.onToggleOption('A')
+    ctx.actions.onToggleOption('A')
     expect(onToggleOption).toHaveBeenCalledWith(activeRun.id, question.id, question.type, 'A')
-    ctx.onToggleExclude('B')
+    ctx.actions.onToggleExclude('B')
     expect(onToggleExclude).toHaveBeenCalledWith(activeRun.id, question.id, 'B', undefined)
-    ctx.onUpdateSubjectiveGrade({ rubricScores: {}, gradingStatus: 'self' })
+    ctx.actions.onUpdateSubjectiveGrade({ rubricScores: {}, gradingStatus: 'self' })
     expect(onUpdateSubjectiveGrade).toHaveBeenCalledWith(activeRun.id, question.id, expect.any(Object), false)
-    ctx.onOpenDrawer()
+    ctx.actions.onOpenDrawer()
     expect(setDrawerOpen).toHaveBeenLastCalledWith(true)
-    ctx.onCloseDrawer()
+    expect(cancelAutoAdvance).toHaveBeenCalled()
+    ctx.actions.onCloseDrawer()
     expect(setDrawerOpen).toHaveBeenLastCalledWith(false)
-    ctx.onCloseSummary()
+    ctx.actions.onCloseSummary()
     expect(setSummaryOpen).toHaveBeenCalledWith(false)
-    ctx.onQuickSubmit()
-    ctx.onSwitchRunMode('exam')
-    ctx.onGoPrev()
-    ctx.onGoNext()
-    ctx.onJumpNextPending()
-    ctx.onScrollToSettledReport()
+    ctx.actions.onQuickSubmit()
+    ctx.actions.onSwitchRunMode('exam')
+    ctx.actions.onGoPrev()
+    ctx.actions.onGoNext()
+    expect(onGoToIndex).toHaveBeenNthCalledWith(1, 0)
+    expect(onGoToIndex).toHaveBeenNthCalledWith(2, 0)
+    ctx.actions.onJumpNextPending()
+    ctx.actions.onScrollToSettledReport()
   })
 })

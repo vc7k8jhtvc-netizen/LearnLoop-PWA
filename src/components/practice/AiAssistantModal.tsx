@@ -4,26 +4,15 @@ import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useVisualViewportFit } from '../../hooks/useVisualViewportFit'
 import { AI_MAX_FOLLOW_UP_QUESTION_CHARS as MAX_FOLLOW_UP_CHARS, clipAiText } from '../../lib/aiBudget'
 import { copyTextToClipboard } from '../../lib/clipboard'
-import {
-  AiRequestError,
-  getAiAssistantMaxTokens,
-  requestAiChat,
-  type AiCitation,
-  type AiMessageContentPart,
-} from '../../lib/aiClient'
+import { AiRequestError, getAiAssistantMaxTokens, type AiCitation, type AiMessageContentPart } from '../../lib/aiClient'
 import { loadAiImageParts, type AiImageSource } from '../../lib/aiImages'
-import {
-  AI_PROVIDER_LABEL,
-  buildVisionUnsupportedMessage,
-  isAiConfigReady,
-  loadAiConfig,
-  modelSupportsVision,
-} from '../../lib/aiConfig'
+import { AI_PROVIDER_LABEL, buildVisionUnsupportedMessage, loadAiConfig, modelSupportsVision } from '../../lib/aiConfig'
 import { AI_TUTOR_SYSTEM_PROMPT, buildAiFollowUpMessages } from '../../lib/aiPrompts'
 import { uniqueCitations } from './AiAssistantCitations'
 import { AiAssistantConversation } from './AiAssistantConversation'
 import type { AiAssistantMode, AssistantResponseMeta, ChatTurn, ModeError } from './aiAssistantTypes'
 export type { AiAssistantMode } from './aiAssistantTypes'
+import { useAiRequest } from './useAiRequest'
 import { ActionDialog } from '../ActionDialog'
 import { XIcon } from '../Icons'
 import '../../styles/practice-ai.css'
@@ -134,8 +123,6 @@ export function AiAssistantModal({
   const dialogRef = useRef<HTMLElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
-  const abortRef = useRef<Partial<Record<AiAssistantMode, AbortController | null>>>({})
-  const seqRef = useRef<Record<AiAssistantMode, number>>({ explain: 0, mistake: 0 })
   const followUpAttemptedRef = useRef<Partial<Record<AiAssistantMode, boolean>>>({})
   const messageIdRef = useRef(
     Object.values(initialSession?.threads ?? {})
@@ -145,12 +132,10 @@ export function AiAssistantModal({
   const initialPromptRef = useRef<Partial<Record<AiAssistantMode, PreparedAiPrompt>>>({})
   const openModeReadyRef = useRef(false)
   const autoRequestModeRef = useRef<AiAssistantMode | null>(null)
+  const { run: runAiRequest, abort: abortAiRequest } = useAiRequest()
 
   function abortMode(targetMode: AiAssistantMode) {
-    seqRef.current[targetMode] += 1
-    const controller = abortRef.current[targetMode]
-    abortRef.current[targetMode] = null
-    controller?.abort()
+    abortAiRequest(targetMode)
   }
 
   function clearPendingFollowUp(targetMode: AiAssistantMode) {
@@ -215,19 +200,7 @@ export function AiAssistantModal({
     }
     // mode is intentionally not a dependency: switching tabs must not abort the other mode's request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialMode])
-
-  useEffect(() => {
-    const seqSlots = seqRef.current
-    const abortSlots = abortRef.current
-    return () => {
-      for (const modeKey of ['explain', 'mistake'] as const) {
-        seqSlots[modeKey] += 1
-        abortSlots[modeKey]?.abort()
-        abortSlots[modeKey] = null
-      }
-    }
-  }, [])
+  }, [open, initialMode, abortAiRequest])
 
   useEffect(() => {
     if (!open) return
@@ -244,76 +217,64 @@ export function AiAssistantModal({
   }, [open, mode, initialResults, threads, errors, loadingStages, pendingFollowUps])
 
   async function runInitialRequest(targetMode: AiAssistantMode) {
-    const seq = (seqRef.current[targetMode] = seqRef.current[targetMode] + 1)
-    abortRef.current[targetMode]?.abort()
-    const controller = new AbortController()
-    abortRef.current[targetMode] = controller
-    setLoadingStages((prev) => ({ ...prev, [targetMode]: 'initial' }))
-    clearPendingFollowUp(targetMode)
-    setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
-    try {
-      const config = await loadAiConfig()
-      if (seq !== seqRef.current[targetMode]) return
-      if (!isAiConfigReady(config)) {
+    await runAiRequest<PreparedAiPrompt>({
+      key: targetMode,
+      fallbackErrorMessage: 'AI 请求失败，请稍后重试',
+      onStart: () => {
+        setLoadingStages((prev) => ({ ...prev, [targetMode]: 'initial' }))
+        clearPendingFollowUp(targetMode)
+        setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
+      },
+      onConfigReady: (config) => {
+        setShowCitations(Boolean(config.showCitations))
+        setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
+      },
+      prepare: async (config, signal) => {
+        const prompt = await buildPrompt(targetMode)
+        if (signal.aborted) return null
+        const preparedPrompt = await prepareAiPrompt(prompt, getPromptImageSources, signal, config.model)
+        if (signal.aborted) return null
+        return {
+          messages: [
+            { role: 'system', content: AI_TUTOR_SYSTEM_PROMPT },
+            { role: 'user', content: buildUserMessageContent(preparedPrompt) },
+          ],
+          options: {
+            maxTokens: getAiAssistantMaxTokens(config.reasoningEffort),
+            webSearch: true,
+          },
+          context: preparedPrompt,
+        }
+      },
+      onSuccess: (res, preparedPrompt) => {
+        initialPromptRef.current[targetMode] = preparedPrompt
+        followUpAttemptedRef.current[targetMode] = false
+        setInitialResults((prev) => ({ ...prev, [targetMode]: res.text }))
+        setInitialMeta((prev) => ({
+          ...prev,
+          [targetMode]: {
+            ...(res.citations ? { citations: res.citations } : {}),
+            ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
+            webSearchUsed: Boolean(res.webSearchUsed),
+            ...(res.usage ? { usage: res.usage } : {}),
+          },
+        }))
+        setThreads((prev) => ({ ...prev, [targetMode]: [] }))
+      },
+      onError: (failure) => {
         setErrors((prev) => ({
           ...prev,
           [targetMode]: {
-            message: '尚未配置 AI 助手。请先在「设置 → AI 助手」填写模型名称与 API Key。',
-            code: 'not_configured',
+            message: failure.message,
+            ...(failure.code ? { code: failure.code } : {}),
             stage: 'initial',
           },
         }))
-        return
-      }
-      setShowCitations(Boolean(config.showCitations))
-      setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
-      const prompt = await buildPrompt(targetMode)
-      if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
-      const preparedPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal, config.model)
-      if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
-      const res = await requestAiChat(
-        config,
-        [
-          { role: 'system', content: AI_TUTOR_SYSTEM_PROMPT },
-          { role: 'user', content: buildUserMessageContent(preparedPrompt) },
-        ],
-        {
-          maxTokens: getAiAssistantMaxTokens(config.reasoningEffort),
-          webSearch: true,
-          signal: controller.signal,
-        },
-      )
-      if (seq !== seqRef.current[targetMode]) return
-      initialPromptRef.current[targetMode] = preparedPrompt
-      followUpAttemptedRef.current[targetMode] = false
-      setInitialResults((prev) => ({ ...prev, [targetMode]: res.text }))
-      setInitialMeta((prev) => ({
-        ...prev,
-        [targetMode]: {
-          ...(res.citations ? { citations: res.citations } : {}),
-          ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
-          webSearchUsed: Boolean(res.webSearchUsed),
-          ...(res.usage ? { usage: res.usage } : {}),
-        },
-      }))
-      setThreads((prev) => ({ ...prev, [targetMode]: [] }))
-    } catch (err) {
-      if (seq !== seqRef.current[targetMode]) return
-      if (err instanceof AiRequestError && err.code === 'aborted') return
-      setErrors((prev) => ({
-        ...prev,
-        [targetMode]: {
-          message: err instanceof Error ? err.message : 'AI 请求失败，请稍后重试',
-          ...(err instanceof AiRequestError ? { code: err.code } : {}),
-          stage: 'initial',
-        },
-      }))
-    } finally {
-      if (seq === seqRef.current[targetMode]) {
-        if (abortRef.current[targetMode] === controller) abortRef.current[targetMode] = null
+      },
+      onFinally: () => {
         setLoadingStages((prev) => ({ ...prev, [targetMode]: null }))
-      }
-    }
+      },
+    })
   }
 
   async function runFollowUpRequest(targetMode: AiAssistantMode, rawQuestion: string) {
@@ -322,95 +283,82 @@ export function AiAssistantModal({
     if (!question || !initialAnswer) return
 
     const history = threads[targetMode] ?? []
-    const seq = (seqRef.current[targetMode] = seqRef.current[targetMode] + 1)
-    abortRef.current[targetMode]?.abort()
-    const controller = new AbortController()
-    abortRef.current[targetMode] = controller
-    followUpAttemptedRef.current[targetMode] = true
-    setLoadingStages((prev) => ({ ...prev, [targetMode]: 'follow-up' }))
-    setPendingFollowUps((prev) => ({ ...prev, [targetMode]: question }))
-    setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
-    try {
-      const config = await loadAiConfig()
-      if (seq !== seqRef.current[targetMode]) return
-      if (!isAiConfigReady(config)) {
+    await runAiRequest<string>({
+      key: targetMode,
+      fallbackErrorMessage: 'AI 追问失败，请稍后重试',
+      onStart: () => {
+        followUpAttemptedRef.current[targetMode] = true
+        setLoadingStages((prev) => ({ ...prev, [targetMode]: 'follow-up' }))
+        setPendingFollowUps((prev) => ({ ...prev, [targetMode]: question }))
+        setErrors((prev) => ({ ...prev, [targetMode]: undefined }))
+      },
+      onConfigReady: (config) => {
+        setShowCitations(Boolean(config.showCitations))
+        setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
+      },
+      prepare: async (config, signal) => {
+        let initialPrompt = initialPromptRef.current[targetMode]
+        if (!initialPrompt) {
+          const prompt = await buildPrompt(targetMode)
+          if (signal.aborted) return null
+          initialPrompt = await prepareAiPrompt(prompt, getPromptImageSources, signal, config.model)
+          if (signal.aborted) return null
+          initialPromptRef.current[targetMode] = initialPrompt
+        } else if (initialPrompt.imageParts.length > 0 && !modelSupportsVision(config.model)) {
+          throw new AiRequestError('invalid_config', buildVisionUnsupportedMessage(config.model))
+        }
+        return {
+          messages: buildAiFollowUpMessages({
+            systemPrompt: AI_TUTOR_SYSTEM_PROMPT,
+            initialPrompt: initialPrompt.text,
+            initialImageParts: initialPrompt.imageParts,
+            initialAnswer,
+            initialServerToolCalls: initialMeta[targetMode]?.serverToolCalls,
+            history,
+            question,
+          }),
+          options: {
+            maxTokens: getAiAssistantMaxTokens(config.reasoningEffort),
+            webSearch: true,
+          },
+          context: question,
+        }
+      },
+      onSuccess: (res, sentQuestion) => {
+        const pair: ChatTurn[] = [
+          { id: ++messageIdRef.current, role: 'user', content: sentQuestion },
+          {
+            id: ++messageIdRef.current,
+            role: 'assistant',
+            content: res.text,
+            ...(res.citations ? { citations: res.citations } : {}),
+            ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
+            webSearchUsed: Boolean(res.webSearchUsed),
+            ...(res.usage ? { usage: res.usage } : {}),
+          },
+        ]
+        setThreads((prev) => ({ ...prev, [targetMode]: [...(prev[targetMode] ?? []), ...pair] }))
+        setFollowUpDrafts((prev) => {
+          const current = clipAiText((prev[targetMode] ?? '').trim(), MAX_FOLLOW_UP_CHARS)
+          return current === sentQuestion ? { ...prev, [targetMode]: '' } : prev
+        })
+        clearPendingFollowUp(targetMode)
+      },
+      onError: (failure) => {
         clearPendingFollowUp(targetMode)
         setErrors((prev) => ({
           ...prev,
           [targetMode]: {
-            message: '尚未配置 AI 助手。请先在「设置 → AI 助手」填写模型名称与 API Key。',
-            code: 'not_configured',
+            message: failure.message,
+            ...(failure.code ? { code: failure.code } : {}),
             stage: 'follow-up',
           },
         }))
-        return
-      }
-      setShowCitations(Boolean(config.showCitations))
-      setModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
-      let initialPrompt = initialPromptRef.current[targetMode]
-      if (!initialPrompt) {
-        const prompt = await buildPrompt(targetMode)
-        if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
-        initialPrompt = await prepareAiPrompt(prompt, getPromptImageSources, controller.signal, config.model)
-        if (seq !== seqRef.current[targetMode] || controller.signal.aborted) return
-        initialPromptRef.current[targetMode] = initialPrompt
-      } else if (initialPrompt.imageParts.length > 0 && !modelSupportsVision(config.model)) {
-        throw new AiRequestError('invalid_config', buildVisionUnsupportedMessage(config.model))
-      }
-      const res = await requestAiChat(
-        config,
-        buildAiFollowUpMessages({
-          systemPrompt: AI_TUTOR_SYSTEM_PROMPT,
-          initialPrompt: initialPrompt.text,
-          initialImageParts: initialPrompt.imageParts,
-          initialAnswer,
-          initialServerToolCalls: initialMeta[targetMode]?.serverToolCalls,
-          history,
-          question,
-        }),
-        {
-          maxTokens: getAiAssistantMaxTokens(config.reasoningEffort),
-          webSearch: true,
-          signal: controller.signal,
-        },
-      )
-      if (seq !== seqRef.current[targetMode]) return
-      const pair: ChatTurn[] = [
-        { id: ++messageIdRef.current, role: 'user', content: question },
-        {
-          id: ++messageIdRef.current,
-          role: 'assistant',
-          content: res.text,
-          ...(res.citations ? { citations: res.citations } : {}),
-          ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
-          webSearchUsed: Boolean(res.webSearchUsed),
-          ...(res.usage ? { usage: res.usage } : {}),
-        },
-      ]
-      setThreads((prev) => ({ ...prev, [targetMode]: [...(prev[targetMode] ?? []), ...pair] }))
-      setFollowUpDrafts((prev) => {
-        const current = clipAiText((prev[targetMode] ?? '').trim(), MAX_FOLLOW_UP_CHARS)
-        return current === question ? { ...prev, [targetMode]: '' } : prev
-      })
-      clearPendingFollowUp(targetMode)
-    } catch (err) {
-      if (seq !== seqRef.current[targetMode]) return
-      if (err instanceof AiRequestError && err.code === 'aborted') return
-      clearPendingFollowUp(targetMode)
-      setErrors((prev) => ({
-        ...prev,
-        [targetMode]: {
-          message: err instanceof Error ? err.message : 'AI 追问失败，请稍后重试',
-          ...(err instanceof AiRequestError ? { code: err.code } : {}),
-          stage: 'follow-up',
-        },
-      }))
-    } finally {
-      if (seq === seqRef.current[targetMode]) {
-        if (abortRef.current[targetMode] === controller) abortRef.current[targetMode] = null
+      },
+      onFinally: () => {
         setLoadingStages((prev) => ({ ...prev, [targetMode]: null }))
-      }
-    }
+      },
+    })
   }
 
   const runInitialRequestRef = useRef(runInitialRequest)
@@ -457,10 +405,7 @@ export function AiAssistantModal({
 
   function handleRegenerate() {
     const targetMode = mode
-    seqRef.current[targetMode] += 1
-    const previousController = abortRef.current[targetMode]
-    abortRef.current[targetMode] = null
-    previousController?.abort()
+    abortAiRequest(targetMode)
     delete initialPromptRef.current[targetMode]
     followUpAttemptedRef.current[targetMode] = false
     const nextInitialResults = { ...initialResults }

@@ -11,7 +11,12 @@ import {
   StarIcon,
 } from '../Icons'
 import { QuestionStem } from '../QuestionStem'
-import { usePracticeContext, usePracticeDraftContext } from './PracticeContext'
+import {
+  usePracticeActionsContext,
+  usePracticeChromeContext,
+  usePracticeDraftContext,
+  usePracticeSessionContext,
+} from './PracticeContext'
 import { QuestionOptionList } from './QuestionOptionList'
 
 const SubjectiveAnswerCard = lazy(() =>
@@ -49,10 +54,9 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
     hasNextQuestion,
     canQuickSubmit,
     otherPendingCount,
-    hasToggleFlag,
-    hasToggleStar,
-    hasToggleAutoAdvance,
-    hasToggleInstantCheck,
+  } = usePracticeSessionContext()
+  const { hasToggleFlag, hasToggleStar, hasToggleAutoAdvance, hasToggleInstantCheck } = usePracticeChromeContext()
+  const {
     onToggleFlag,
     onToggleStar,
     onToggleOption,
@@ -68,7 +72,7 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
     onQuickSubmit,
     onCancelAutoAdvance,
     onLightboxOpenChange,
-  } = usePracticeContext()
+  } = usePracticeActionsContext()
   const { textAnswer, onChangeTextAnswer, onBlurTextAnswer } = usePracticeDraftContext()
   const questionsLength = questions.length
   const shuffleOptions = Boolean(run.shuffleOptions)

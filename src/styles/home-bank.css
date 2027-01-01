@@ -352,3 +352,15 @@
   font-size: var(--fs-xs);
   color: var(--ink-secondary);
 }
+
+@media print {
+  .bankItem,
+  .bankHeaderCard {
+    background: var(--print-bg);
+    color: var(--print-ink);
+    border-color: var(--print-line);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

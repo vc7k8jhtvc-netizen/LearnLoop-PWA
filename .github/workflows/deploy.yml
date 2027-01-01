@@ -49,12 +49,12 @@ jobs:
     permissions:
       contents: read
       actions: read
-      deployments: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.release.outputs.sha }}
       proceed: ${{ steps.release.outputs.proceed }}
+      release_changed: ${{ steps.release.outputs.release_changed }}
     steps:
       - name: Checkout resolver script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,7 +68,6 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          GITHUB_TOKEN: ${{ github.token }}
           RELEASE_RUN: ${{ github.event.workflow_run.id }}
           RELEASE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RELEASE_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
@@ -121,6 +120,27 @@ jobs:
             exit 1
           fi
 
+      - name: Verify version-only release commit
+        if: github.event_name == 'workflow_run' && needs.resolve.outputs.release_changed == 'true'
+        run: |
+          set -euo pipefail
+          if [ "$(git show -s --format=%P HEAD | wc -w)" -ne 1 ]; then
+            echo "::error::Release commit must have exactly one parent."
+            exit 1
+          fi
+          SUBJECT=$(git show -s --format=%s HEAD)
+          if [[ ! "$SUBJECT" =~ ^chore\(release\):\ v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unexpected release commit subject: $SUBJECT"
+            exit 1
+          fi
+          ACTUAL=$(git diff-tree --no-commit-id --name-only -r HEAD | LC_ALL=C sort)
+          EXPECTED=$(printf '%s\n' docs/DEV_LOG.md package-lock.json package.json | LC_ALL=C sort)
+          if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+            echo "::error::Release commit must only change docs/DEV_LOG.md, package-lock.json, and package.json."
+            printf 'Actual files:\n%s\n' "${ACTUAL:-<none>}"
+            exit 1
+          fi
+
       - name: Record built commit
         id: identity
         run: |
@@ -136,22 +156,30 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
+      # Auto Version Bump's verify job already ran these gates on the exact candidate.
+      # Only the version commit scope, version consistency and build are repeated here;
+      # pull_request and workflow_dispatch still run the complete gate below.
       - name: Audit dependencies
+        if: github.event_name != 'workflow_run'
         run: npm audit --audit-level=moderate
 
       - name: Lint
+        if: github.event_name != 'workflow_run'
         run: npm run lint
 
       - name: Check formatting
+        if: github.event_name != 'workflow_run'
         run: npm run format:check
 
       - name: Syntax check Python data scripts
+        if: github.event_name != 'workflow_run'
         run: npm run scripts:check
 
       - name: Check version consistency
         run: npm run version:check
 
       - name: Run unit tests with coverage thresholds
+        if: github.event_name != 'workflow_run'
         run: npm run test:coverage
 
       # Single build entry point: data:check + tsc --noEmit + vite build + perf budget check.

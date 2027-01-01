@@ -20,7 +20,7 @@ import type {
 import type { PracticeTimerHandle } from './PracticeTimerButton'
 import type { GridFilter } from './QuestionGridPanel'
 
-export interface PracticeContextValue {
+export interface PracticeSessionContextValue {
   run: ActiveRun | SettledRun
   activeRun?: ActiveRun
   settledRun?: SettledRun
@@ -55,6 +55,21 @@ export interface PracticeContextValue {
   hasSubjectiveQuestions: boolean
   progressAnswered: number
   progressPct: number
+  autoAdvanceOnCorrect: boolean
+  instantCheckSingleChoice: boolean
+  autoAdvancePending: boolean
+  filteredIndices: number[]
+  filteredPosition: number
+  hasPrevQuestion: boolean
+  hasNextQuestion: boolean
+  canSwitchRunMode: boolean
+  canQuickSubmit: boolean
+  otherPendingCount: number
+  disableCharacterShortcuts: boolean
+}
+
+/** UI chrome, sync status, layout and capability flags kept separate from answer data. */
+export interface PracticeChromeContextValue {
   gridFilter: GridFilter
   drawerOpen: boolean
   summaryOpen: boolean
@@ -70,24 +85,18 @@ export interface PracticeContextValue {
   showSidePaneToggle: boolean
   sidePaneOpen: boolean
   isSidePaneOverlay: boolean
-  autoAdvanceOnCorrect: boolean
-  instantCheckSingleChoice: boolean
-  autoAdvancePending: boolean
-  disableCharacterShortcuts: boolean
-  filteredIndices: number[]
-  filteredPosition: number
-  hasPrevQuestion: boolean
-  hasNextQuestion: boolean
-  canSwitchRunMode: boolean
-  canQuickSubmit: boolean
-  otherPendingCount: number
   hasToggleFlag: boolean
   hasToggleStar: boolean
   hasToggleAutoAdvance: boolean
   hasToggleInstantCheck: boolean
+  canSyncNow: boolean
+}
+
+/** Stable command surface. Implementations read latest inputs through a ref. */
+export interface PracticeActionsContextValue {
   onExit: () => void
-  onUpdateRunTimer?: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
-  onSyncNow?: () => void
+  onUpdateRunTimer: (runId: string, patch: { elapsedMs?: number; timerLimitSec?: number }) => void
+  onSyncNow: () => void
   onFlushPracticeEdits: () => void
   onToggleTheme: () => void
   onToggleSidePane: () => void
@@ -103,8 +112,8 @@ export interface PracticeContextValue {
   onUpdateSubjectiveGrade: (update: SubjectiveGradeUpdate) => void
   onOpenAiImport: (triggerEl: HTMLElement | null, opts?: { autoStart?: boolean }) => void
   onCheckCurrentInStudyMode: () => void
-  onToggleAutoAdvance?: () => void
-  onToggleInstantCheckSingleChoice?: () => void
+  onToggleAutoAdvance: () => void
+  onToggleInstantCheckSingleChoice: () => void
   onGoToIndex: (index: number) => void
   onGoPrev: () => void
   onGoNext: () => void
@@ -146,18 +155,38 @@ export interface PracticeDraftContextValue {
   onBlurTextAnswer: () => void
 }
 
-const PracticeContext = createContext<PracticeContextValue | null>(null)
+const PracticeSessionContext = createContext<PracticeSessionContextValue | null>(null)
+const PracticeChromeContext = createContext<PracticeChromeContextValue | null>(null)
+const PracticeActionsContext = createContext<PracticeActionsContextValue | null>(null)
 const PracticeNoteContext = createContext<PracticeNoteContextValue | null>(null)
 const PracticeDraftContext = createContext<PracticeDraftContextValue | null>(null)
 
-export const PracticeProvider = PracticeContext.Provider
+export const PracticeSessionProvider = PracticeSessionContext.Provider
+export const PracticeChromeProvider = PracticeChromeContext.Provider
+export const PracticeActionsProvider = PracticeActionsContext.Provider
 export const PracticeNoteProvider = PracticeNoteContext.Provider
 export const PracticeDraftProvider = PracticeDraftContext.Provider
 
-export function usePracticeContext(): PracticeContextValue {
-  const ctx = useContext(PracticeContext)
+export function usePracticeSessionContext(): PracticeSessionContextValue {
+  const ctx = useContext(PracticeSessionContext)
   if (!ctx) {
-    throw new Error('usePracticeContext must be used inside PracticeProvider')
+    throw new Error('usePracticeSessionContext must be used inside PracticeSessionProvider')
+  }
+  return ctx
+}
+
+export function usePracticeChromeContext(): PracticeChromeContextValue {
+  const ctx = useContext(PracticeChromeContext)
+  if (!ctx) {
+    throw new Error('usePracticeChromeContext must be used inside PracticeChromeProvider')
+  }
+  return ctx
+}
+
+export function usePracticeActionsContext(): PracticeActionsContextValue {
+  const ctx = useContext(PracticeActionsContext)
+  if (!ctx) {
+    throw new Error('usePracticeActionsContext must be used inside PracticeActionsProvider')
   }
   return ctx
 }

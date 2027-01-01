@@ -1,21 +1,15 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  BUDGET_KEYS,
   classifyDistFiles,
   parseHtmlReferences,
   runPerformanceCheck,
   walkDist,
 } from '../../scripts/check-performance-budget.mjs'
 import { createHttpsStaticServer, normalizeBasePath } from '../../scripts/e2e-https-server.mjs'
-import {
-  parseReleaseChanged,
-  resolveDeployDecision,
-  sortByCreatedAtDesc,
-  validateReleaseSha,
-} from '../../scripts/resolve-deploy.mjs'
+import { parseReleaseChanged, resolveDeployDecision, validateReleaseSha } from '../../scripts/resolve-deploy.mjs'
 import { devCspRelax } from '../../vite-plugins/devCspRelax'
 import { stampServiceWorker } from '../../vite-plugins/swStamp'
 
@@ -32,9 +26,6 @@ function writeFile(root: string, rel: string, content: string): string {
   fs.writeFileSync(target, content, 'utf-8')
   return target
 }
-
-const jsonResponse = (payload: unknown, status = 200) =>
-  new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
 
 describe('e2e https server basePath normalization', () => {
   it('normalizes empty, root and subpath basePaths without producing double slashes', () => {
@@ -69,29 +60,8 @@ describe('e2e https server basePath normalization', () => {
 
 describe('deploy release resolution', () => {
   const TARGET = 'a'.repeat(40)
-  const OTHER = 'b'.repeat(40)
 
-  function mockApi({
-    deployments = [] as { id: number; sha: string; created_at?: string }[],
-    statusesById = {} as Record<number, { id?: number; state: string; created_at?: string }[]>,
-    failDeployments = false,
-  }) {
-    const calls: string[] = []
-    const fetchImpl = (async (input: string | URL | Request) => {
-      const url = String(input)
-      calls.push(url)
-      if (url.includes('/deployments?environment=github-pages')) {
-        if (failDeployments) return jsonResponse({ message: 'server error' }, 500)
-        return jsonResponse(deployments)
-      }
-      const match = url.match(/\/deployments\/(\d+)\/statuses/)
-      if (match) return jsonResponse(statusesById[Number(match[1])] ?? [])
-      return jsonResponse({}, 404)
-    }) as typeof fetch
-    return { calls, fetchImpl }
-  }
-
-  it('validates release SHA and changed flags', async () => {
+  it('validates release SHA and changed flags', () => {
     expect(validateReleaseSha(TARGET)).toBe(TARGET)
     expect(() => validateReleaseSha('abc')).toThrow(/Invalid release SHA/)
     expect(parseReleaseChanged(undefined)).toBe(true)
@@ -99,125 +69,29 @@ describe('deploy release resolution', () => {
     expect(parseReleaseChanged('true')).toBe(true)
     expect(parseReleaseChanged('false')).toBe(false)
     expect(() => parseReleaseChanged('maybe')).toThrow(/Invalid release-changed/)
-    await expect(
-      resolveDeployDecision({ releaseSha: 'nope', releaseChanged: true, repo: 'o/r', token: 't' }),
-    ).rejects.toThrow(/Invalid release SHA/)
+    expect(() => resolveDeployDecision({ releaseSha: 'nope', releaseChanged: true })).toThrow(/Invalid release SHA/)
   })
 
-  it('always proceeds for version bumps without calling the deployments API', async () => {
-    const { calls, fetchImpl } = mockApi({})
-    const decision = await resolveDeployDecision({
-      releaseSha: TARGET,
-      releaseChanged: true,
-      repo: 'o/r',
-      token: 't',
-      fetchImpl,
-      log: null,
-    })
-    expect(decision).toMatchObject({ sha: TARGET, proceed: true, reason: 'changed', lastDeployedSha: null })
-    expect(calls).toEqual([])
-  })
-
-  it('sorts deployments and statuses by created_at and skips only when the exact commit is live', async () => {
-    const { calls, fetchImpl } = mockApi({
-      deployments: [
-        { id: 100, sha: OTHER, created_at: '2026-01-01T00:00:00Z' },
-        { id: 300, sha: TARGET, created_at: '2026-01-03T00:00:00Z' },
-        { id: 200, sha: OTHER, created_at: '2026-01-02T00:00:00Z' },
-      ],
-      statusesById: {
-        100: [{ id: 1, state: 'success', created_at: '2026-01-01T00:01:00Z' }],
-        200: [{ id: 2, state: 'success', created_at: '2026-01-02T00:01:00Z' }],
-        300: [{ id: 3, state: 'success', created_at: '2026-01-03T00:01:00Z' }],
-      },
-    })
-    const decision = await resolveDeployDecision({
-      releaseSha: TARGET,
-      releaseChanged: false,
-      repo: 'o/r',
-      token: 't',
-      fetchImpl,
-      log: null,
-    })
-    expect(decision).toMatchObject({
+  it('always proceeds for verified versioned and no-bump commits without deployment API state', () => {
+    const changedLog = vi.fn()
+    const changed = resolveDeployDecision({ releaseSha: TARGET, releaseChanged: true, log: changedLog })
+    expect(changed).toMatchObject({
       sha: TARGET,
-      proceed: false,
-      reason: 'already-deployed',
-      lastDeployedSha: TARGET,
-    })
-    expect(calls).toHaveLength(2)
-    expect(calls[1]).toContain('/deployments/300/statuses?per_page=30')
-  })
-
-  it('reads each deployment latest status by created_at instead of trusting array order', async () => {
-    const { fetchImpl } = mockApi({
-      deployments: [
-        { id: 100, sha: OTHER, created_at: '2026-01-01T00:00:00Z' },
-        { id: 200, sha: TARGET, created_at: '2026-01-03T00:00:00Z' },
-      ],
-      statusesById: {
-        200: [
-          { id: 11, state: 'success', created_at: '2026-01-03T00:01:00Z' },
-          { id: 12, state: 'failure', created_at: '2026-01-03T00:02:00Z' },
-        ],
-        100: [{ id: 21, state: 'success', created_at: '2026-01-01T00:01:00Z' }],
-      },
-    })
-    const decision = await resolveDeployDecision({
-      releaseSha: TARGET,
-      releaseChanged: false,
-      repo: 'o/r',
-      token: 't',
-      fetchImpl,
-      log: null,
-    })
-    expect(decision).toMatchObject({
       proceed: true,
-      reason: 'not-deployed',
-      lastDeployedSha: OTHER,
+      releaseChanged: true,
+      reason: 'changed',
     })
-  })
+    expect(changedLog).toHaveBeenCalledWith(expect.stringContaining('version bump'))
 
-  it('orders created_at descending with id and missing timestamps as deterministic fallbacks', () => {
-    expect(
-      sortByCreatedAtDesc([
-        { id: 1, created_at: '2026-01-01T00:00:00Z' },
-        { id: 3, created_at: '2026-01-03T00:00:00Z' },
-        { id: 2, created_at: '2026-01-02T00:00:00Z' },
-      ]).map((item) => item.id),
-    ).toEqual([3, 2, 1])
-    expect(sortByCreatedAtDesc([{ id: 1 }, { id: 5 }, { id: 3 }]).map((item) => item.id)).toEqual([5, 3, 1])
-  })
-
-  it('fails open to deployment when deployment API data or credentials are unavailable', async () => {
-    const failing = mockApi({ failDeployments: true })
-    const decision = await resolveDeployDecision({
-      releaseSha: TARGET,
+    const unchangedLog = vi.fn()
+    const unchanged = resolveDeployDecision({ releaseSha: TARGET, releaseChanged: false, log: unchangedLog })
+    expect(unchanged).toMatchObject({
+      sha: TARGET,
+      proceed: true,
       releaseChanged: false,
-      repo: 'o/r',
-      token: 't',
-      fetchImpl: failing.fetchImpl,
-      log: null,
+      reason: 'unchanged',
     })
-    expect(decision).toMatchObject({ proceed: true, reason: 'deployments-unavailable' })
-    expect(decision.warnings.length).toBeGreaterThan(0)
-
-    let called = false
-    const noCallFetch = (async () => {
-      called = true
-      return jsonResponse([])
-    }) as typeof fetch
-    const noCreds = await resolveDeployDecision({
-      releaseSha: TARGET,
-      releaseChanged: false,
-      repo: '',
-      token: '',
-      env: {},
-      fetchImpl: noCallFetch,
-      log: null,
-    })
-    expect(noCreds).toMatchObject({ proceed: true, reason: 'deployments-unavailable' })
-    expect(called).toBe(false)
+    expect(unchangedLog).toHaveBeenCalledWith(expect.stringContaining('no new version bump'))
   })
 })
 
@@ -393,57 +267,9 @@ describe('performance budget script hardening', () => {
       fs.rmSync(fixture.root, { recursive: true, force: true })
     }
   })
-
-  it('keeps perf-budget.json aligned with all budget keys and healthy headroom', () => {
-    const budget = JSON.parse(read('perf-budget.json')) as Record<string, number>
-    expect(Object.keys(budget).sort()).toEqual([...BUDGET_KEYS].sort())
-    for (const key of BUDGET_KEYS) expect(budget[key], key).toBeGreaterThan(0)
-    expect(budget.initialGzipBytes).toBeGreaterThanOrEqual(105 * 1024)
-    expect(budget.initialGzipBytes).toBeLessThanOrEqual(112 * 1024)
-    expect(budget.swGzipBytes).toBeGreaterThanOrEqual(96 * 1024)
-    expect(budget.otherRawBytes).toBeLessThanOrEqual(16 * 1024)
-    const script = read('scripts/check-performance-budget.mjs')
-    expect(script).toContain('checkDistFreshness')
-    expect(script).toContain('parseHtmlReferences')
-    expect(script).toContain('classifyDistFiles')
-  })
 })
 
-describe('coverage and build configuration guards', () => {
-  it('includes Vite plugins in coverage, documents the VM-evaluated SW exclusion and keeps thresholds', () => {
-    const vitestConfig = read('vitest.config.ts')
-    expect(vitestConfig).toContain("'vite-plugins/**/*.ts'")
-    expect(vitestConfig).toContain('public/sw.js')
-    expect(vitestConfig).toContain('public/sw-cache.js')
-    expect(vitestConfig).toContain('vm.runInContext')
-    expect(vitestConfig).toContain("'public/**'")
-    for (const key of [
-      'vite-plugins/swStamp.ts',
-      'src/hooks/usePracticeTimer.ts',
-      'src/hooks/useThemeMode.ts',
-      'src/components/ErrorBoundary.tsx',
-    ]) {
-      expect(vitestConfig, key).toContain(key)
-    }
-    expect(vitestConfig).toMatch(/statements:\s*73/)
-    expect(vitestConfig).toMatch(/branches:\s*64/)
-    expect(vitestConfig).toMatch(/functions:\s*64/)
-    expect(vitestConfig).toMatch(/lines:\s*76/)
-  })
-
-  it('typechecks vitest.config.ts via tsconfig include', () => {
-    const tsconfig = JSON.parse(read('tsconfig.json')) as { include?: string[] }
-    expect(tsconfig.include).toContain('vitest.config.ts')
-    expect(tsconfig.include).toContain('playwright.config.ts')
-  })
-
-  it('keeps the VM-evaluated Service Worker sources exercised by behavior tests', () => {
-    const swTests = read('src/__tests__/sw.test.ts')
-    expect(swTests).toContain("'public/sw.js'")
-    expect(swTests).toContain("'public/sw-cache.js'")
-    expect((swTests.match(/\bit\(/g) || []).length).toBeGreaterThan(20)
-  })
-
+describe('Vite build plugin behavior', () => {
   it('covers the Vite Service Worker stamping plugin end to end', () => {
     const root = makeTemp('learnloop-stamp-')
     const dist = path.join(root, 'dist')

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 from difflib import SequenceMatcher
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -26,22 +25,23 @@ import tempfile
 from typing import Any
 import unicodedata
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPT_DIR / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from pdf_extract import atomic_write_lf  # noqa: E402
-
-
-def _load_table_helpers():
-    spec = importlib.util.spec_from_file_location("reextract_lecture_tables", SCRIPT_DIR / "reextract-lecture-tables.py")
-    if spec is None or spec.loader is None:
-        raise RuntimeError("无法加载 scripts/reextract-lecture-tables.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-TBL = _load_table_helpers()
+from lecture_tables import (  # noqa: E402
+    BROKEN_NUM_SPACE_RE as DIGIT_SPACE_DIGIT_RE,
+    DOUBLE_SEMICOLON_RE as MULTI_SEMICOLON_RE,
+    LEADING_BAD_PUNCT_RE,
+    _rem_row0_looks_like_header,
+    build_markdown_fallback,
+    caption_id,
+    clean_cell_text,
+    cluster_coords,
+    extract_caption_above,
+    find_nearest_index,
+    is_key_value_table,
+    normalize_for_similarity,
+    table_body_text,
+)
 
 SOURCE_TITLE = "2026 消防安全案例分析 教材精讲班 黄明峰"
 LECTURE_GROUP = "2026教材精讲班"
@@ -64,9 +64,6 @@ NOTE_LINE_RE = re.compile(r"^(?:口诀|记忆口诀|速记|总结|提示|注意|
 LIST_START_RE = re.compile(r"^(?:\d+[.．、）)]|[（(]\d+[)）]|[①-⑩]|•\s*)")
 
 # 严格对齐 src/__tests__/structuredTable.test.ts 校验正则
-LEADING_BAD_PUNCT_RE = re.compile(r"^[、，。；：！？）》】]+")
-MULTI_SEMICOLON_RE = re.compile(r"[；;]{2,}")
-DIGIT_SPACE_DIGIT_RE = re.compile(r"(?<=\d)\s+(?=\d)")
 HEADER_NUMBERED_ROW_RE = re.compile(r"^(?:\d+[.．、）)]|（\d+）)")
 
 
@@ -156,7 +153,7 @@ def normalize_prose_text(text: str) -> str:
 
 
 def clean_table_cell_strict(raw: str) -> str:
-    txt = TBL.clean_cell_text(raw)
+    txt = clean_cell_text(raw)
     txt = normalize_prose_text(txt)
     txt = LEADING_BAD_PUNCT_RE.sub("", txt).strip()
     txt = MULTI_SEMICOLON_RE.sub("；", txt)
@@ -171,8 +168,8 @@ def build_strict_grid_rows(page: Any, tbl: Any) -> tuple[list[dict[str, Any]], i
     cell_bboxes = [c for c in tbl.cells if c is not None]
     if not cell_bboxes:
         return None
-    xs = TBL.cluster_coords([c[0] for c in cell_bboxes] + [c[2] for c in cell_bboxes])
-    ys = TBL.cluster_coords([c[1] for c in cell_bboxes] + [c[3] for c in cell_bboxes])
+    xs = cluster_coords([c[0] for c in cell_bboxes] + [c[2] for c in cell_bboxes])
+    ys = cluster_coords([c[1] for c in cell_bboxes] + [c[3] for c in cell_bboxes])
     if len(xs) < 2 or len(ys) < 2:
         return None
     num_rows = len(ys) - 1
@@ -182,12 +179,12 @@ def build_strict_grid_rows(page: Any, tbl: Any) -> tuple[list[dict[str, Any]], i
     anchors: dict[tuple[int, int], dict[str, Any]] = {}
 
     # 按位置顺序放入网格，严格防止重叠或越界
-    ordered_bboxes = sorted(cell_bboxes, key=lambda c: (TBL.find_nearest_index(ys, c[1]), TBL.find_nearest_index(xs, c[0])))
+    ordered_bboxes = sorted(cell_bboxes, key=lambda c: (find_nearest_index(ys, c[1]), find_nearest_index(xs, c[0])))
     for cx0, ctop, cx1, cbot in ordered_bboxes:
-        r0 = max(0, min(num_rows - 1, TBL.find_nearest_index(ys, ctop)))
-        r1 = max(r0 + 1, min(num_rows, TBL.find_nearest_index(ys, cbot)))
-        c0 = max(0, min(num_cols - 1, TBL.find_nearest_index(xs, cx0)))
-        c1 = max(c0 + 1, min(num_cols, TBL.find_nearest_index(xs, cx1)))
+        r0 = max(0, min(num_rows - 1, find_nearest_index(ys, ctop)))
+        r1 = max(r0 + 1, min(num_rows, find_nearest_index(ys, cbot)))
+        c0 = max(0, min(num_cols - 1, find_nearest_index(xs, cx0)))
+        c1 = max(c0 + 1, min(num_cols, find_nearest_index(xs, cx1)))
 
         if occupied[r0][c0]:
             continue
@@ -273,7 +270,7 @@ def finalize_table_data(rows: list[dict[str, Any]], total_cols: int, caption: st
     if len(rows) >= 2 and len(rows[0]["cells"]) >= 2 and int(rows[0]["cells"][0].get("rowSpan", 1)) >= len(rows):
         side_title = rows[0]["cells"][0]["text"].replace("\n", " ").strip()
         rem_row0 = rows[0]["cells"][1:]
-        if side_title and len(side_title) <= 40 and TBL._rem_row0_looks_like_header(rem_row0, len(rows)):
+        if side_title and len(side_title) <= 40 and _rem_row0_looks_like_header(rem_row0, len(rows)):
             if not caption:
                 caption = side_title
             elif side_title not in caption:
@@ -299,7 +296,7 @@ def finalize_table_data(rows: list[dict[str, Any]], total_cols: int, caption: st
         or (not any(int(c.get("colSpan", 1)) > 1 for c in row0_cells) and any(int(c.get("rowSpan", 1)) > 1 for c in row0_cells))
     )
 
-    kv = sidebar_kv or row0_is_data or TBL.is_key_value_table(rows)
+    kv = sidebar_kv or row0_is_data or is_key_value_table(rows)
     table_data: dict[str, Any] = {"rows": rows}
     if caption:
         table_data["caption"] = caption
@@ -308,7 +305,7 @@ def finalize_table_data(rows: list[dict[str, Any]], total_cols: int, caption: st
         table_data["keyValue"] = True
         if sidebar_kv:
             rows[0]["cells"][0]["isHeader"] = True
-        elif row0_is_data and not TBL.is_key_value_table(rows):
+        elif row0_is_data and not is_key_value_table(rows):
             if len(row0_cells) >= 2 and len(row0_cells[0]["text"]) <= 22 and not HEADER_NUMBERED_ROW_RE.match(row0_cells[0]["text"].strip()):
                 for r in rows:
                     if r["cells"] and len(r["cells"][0]["text"]) <= 22 and not HEADER_NUMBERED_ROW_RE.match(r["cells"][0]["text"].strip()):
@@ -470,13 +467,13 @@ def extract_pdf_pages_cached(pdf_path: Path, cache_path: Path | None) -> list[di
                 if built is None:
                     continue
                 rows, total_cols = built
-                caption = normalize_prose_text(TBL.extract_caption_above(page, tbl.bbox))
+                caption = normalize_prose_text(extract_caption_above(page, tbl.bbox))
                 table_data = finalize_table_data(rows, total_cols, caption)
                 if table_data is None:
                     # 1x1 装饰框等：不作为表格排除，保留其中文本进正文
                     continue
                 excluded_bboxes.append(tuple(float(v) for v in tbl.bbox))
-                md = TBL.build_markdown_fallback(table_data)
+                md = build_markdown_fallback(table_data)
                 if md.startswith("【表】"):
                     md = md[3:].lstrip()
                 page_tables.append(
@@ -486,7 +483,7 @@ def extract_pdf_pages_cached(pdf_path: Path, cache_path: Path | None) -> list[di
                         "caption": table_data.get("caption", ""),
                         "table_data": table_data,
                         "markdown": md,
-                        "plain_text": TBL.table_body_text(table_data["rows"]),
+                        "plain_text": table_body_text(table_data["rows"]),
                     }
                 )
 
@@ -533,12 +530,12 @@ def merge_cross_page_tables(pages_data: list[dict[str, Any]]) -> list[dict[str, 
         c2 = max(sum(int(c.get("colSpan", 1)) for c in r["cells"]) for r in nxt["table_data"]["rows"])
         if c1 != c2:
             continue
-        cap1 = TBL.caption_id(last_tbl["caption"])
-        cap2 = TBL.caption_id(nxt["caption"])
+        cap1 = caption_id(last_tbl["caption"])
+        cap2 = caption_id(nxt["caption"])
         if cap2 and cap1 != cap2:
             continue
-        r0_1 = tuple(TBL.normalize_for_similarity(c["text"]) for c in last_tbl["table_data"]["rows"][0]["cells"])
-        r0_2 = tuple(TBL.normalize_for_similarity(c["text"]) for c in nxt["table_data"]["rows"][0]["cells"])
+        r0_1 = tuple(normalize_for_similarity(c["text"]) for c in last_tbl["table_data"]["rows"][0]["cells"])
+        r0_2 = tuple(normalize_for_similarity(c["text"]) for c in nxt["table_data"]["rows"][0]["cells"])
         if not cap2 and nxt["caption"]:
             continue
         if cap1 == cap2 or (any(r0_1) and r0_1 == r0_2):
@@ -559,7 +556,7 @@ def merge_cross_page_tables(pages_data: list[dict[str, Any]]) -> list[dict[str, 
                 cand_data["keyValue"] = True
             if verify_structured_table_invariants(cand_data):
                 last_tbl["table_data"] = cand_data
-                last_tbl["markdown"] = TBL.build_markdown_fallback(cand_data)
+                last_tbl["markdown"] = build_markdown_fallback(cand_data)
                 skip_next_first.add((pno + 1, 0))
 
     for p in pages_data:
@@ -1339,7 +1336,7 @@ def polish_lecture_and_case(
                 ):
                     rebuilt = build_clean_kp917_table_251()
                     blk["table"] = rebuilt
-                    blk["text"] = TBL.build_markdown_fallback(rebuilt)
+                    blk["text"] = build_markdown_fallback(rebuilt)
                     continue
 
                 # KP929 消防给水管道选材表清洗
@@ -1360,7 +1357,7 @@ def polish_lecture_and_case(
                             )
                             ct = ct.replace("热浸锌加厚钢管热浸锌无缝钢管", "热浸锌加厚钢管、热浸锌无缝钢管")
                             cell["text"] = ct
-                    blk["text"] = TBL.build_markdown_fallback(blk["table"])
+                    blk["text"] = build_markdown_fallback(blk["table"])
                     continue
 
                 # KP946 机械加压送风量公式与系数表修复
@@ -1385,7 +1382,7 @@ def polish_lecture_and_case(
                             for cell in row["cells"]:
                                 if "0.6" in cell["text"] and "A" in cell["text"]:
                                     cell["text"] = "0.6(Al/Ag+1)"
-                        blk["text"] = TBL.build_markdown_fallback(blk["table"])
+                        blk["text"] = build_markdown_fallback(blk["table"])
                         continue
 
                 # KP947 最小清晰高度公式修复

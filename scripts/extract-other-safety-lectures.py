@@ -23,10 +23,19 @@ import tempfile
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from pdf_extract import atomic_write_lf, normalize_newlines, replace_files_atomically  # noqa: E402
+from pdf_extract import atomic_write_lf, replace_files_atomically  # noqa: E402
+from lecture_tables import (  # noqa: E402
+    INLINE_LIST_START_RE as LIST_START_RE,
+    build_inline_markdown_table,
+    clean_inline_cell_text,
+    clean_inline_text,
+    cluster_coords,
+    find_nearest_index,
+    join_inline_text,
+)
 
 import pdfplumber
 from pdfplumber.utils import extract_text
@@ -46,9 +55,6 @@ ANSWER_LINE_RE = re.compile(r"^(?:【(?:参考)?答案】|【解析】|【答案
 OPTION_LINE_RE = re.compile(r"^[A-H][.．、]\s*\S+")
 NOTE_START_RE = re.compile(
     r"^(?:考点注释|考点提示|冷门纠错考点|应试要求|模糊规范法|记忆口诀|口诀|备考提示|重要提示|注意[:：]|提示[:：])"
-)
-LIST_START_RE = re.compile(
-    r"^(?:[（(]\d+[)）]|\d+[.．、）)]|\d+级[（(]|[①-⑳]|[一二三四五六七八九十]+、|考生疑问|[A-H][.．、]\s*)"
 )
 SECTION_START_RES = (
     re.compile(r"^知识体系[一二三四五六七八九十]+、\S+"),
@@ -151,26 +157,6 @@ class TableItem:
 Item = LineItem | TableItem
 
 
-def clean_inline(text: str) -> str:
-    text = text.replace("\x00", "").replace("\u200b", "").replace("\ufeff", "")
-    text = text.replace("\u00a0", " ").replace("\u3000", " ")
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", text)
-    text = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[，。；：、（）《》【】！？])", "", text)
-    text = re.sub(r"(?<=[，。；：、（）《》【】！？])\s+(?=[\u4e00-\u9fff])", "", text)
-    return text.strip()
-
-
-def join_text(prev: str, nxt: str) -> str:
-    if not prev:
-        return nxt
-    if not nxt:
-        return prev
-    if re.search(r"[A-Za-z0-9]$", prev) and re.match(r"^[A-Za-z0-9]", nxt):
-        return prev + " " + nxt
-    return prev + nxt
-
-
 def dedupe_fake_bold_chars(chars: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """PDF 用同一字错位重绘模拟粗体；按同行同字近坐标去重，保留正常重复字。"""
     kept: list[dict[str, Any]] = []
@@ -210,7 +196,7 @@ def extract_lines(chars: list[dict[str, Any]], page_no: int) -> tuple[list[LineI
     for row_chars in rows:
         row_chars.sort(key=lambda c: float(c["x0"]))
         raw = extract_text(row_chars, x_tolerance=2.0, y_tolerance=3.5, layout=False) or ""
-        text = clean_inline(raw)
+        text = clean_inline_text(raw)
         if not text:
             continue
         if "考友之家" in text and "微信" in text:
@@ -223,35 +209,6 @@ def extract_lines(chars: list[dict[str, Any]], page_no: int) -> tuple[list[LineI
         colors = collections.Counter(str(c.get("non_stroking_color")) for c in row_chars)
         lines.append(LineItem(top=top, page=page_no, text=text, size=dominant_size, color=colors.most_common(1)[0][0]))
     return lines, deduped
-
-
-def clean_cell_text(raw: str) -> str:
-    raw = normalize_newlines(raw)
-    output: list[str] = []
-    for line in raw.split("\n"):
-        line = clean_inline(line)
-        if not line:
-            continue
-        if not output:
-            output.append(line)
-        elif LIST_START_RE.match(line) or re.match(r"^[（(]\d+[)）]", line):
-            output.append(line)
-        else:
-            output[-1] = join_text(output[-1], line)
-    return "\n".join(output).strip()
-
-
-def cluster_values(values: Iterable[float], tolerance: float = 2.0) -> list[float]:
-    vals = sorted(values)
-    if not vals:
-        return []
-    clusters: list[list[float]] = [[vals[0]]]
-    for value in vals[1:]:
-        if value - clusters[-1][-1] <= tolerance:
-            clusters[-1].append(value)
-        else:
-            clusters.append([value])
-    return [sum(c) / len(c) for c in clusters]
 
 
 def chars_in_bbox(chars: list[dict[str, Any]], bbox: tuple[float, float, float, float]) -> list[dict[str, Any]]:
@@ -274,7 +231,7 @@ def extract_table_items(page: Any, page_no: int, deduped_chars: list[dict[str, A
             for cell in row.cells:
                 if cell is not None:
                     x_values.extend([float(cell[0]), float(cell[2])])
-        x_grid = cluster_values(x_values, 2.0)
+        x_grid = cluster_coords(x_values, 2.0)
         if len(x_grid) < 2:
             continue
 
@@ -286,9 +243,9 @@ def extract_table_items(page: Any, page_no: int, deduped_chars: list[dict[str, A
                     continue
                 cell_chars = chars_in_bbox(deduped_chars, (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])))
                 raw = extract_text(cell_chars, x_tolerance=2.0, y_tolerance=3.5, layout=False) or ""
-                text = clean_cell_text(raw)
-                start = min(range(len(x_grid)), key=lambda i: abs(x_grid[i] - float(bbox[0])))
-                end = min(range(len(x_grid)), key=lambda i: abs(x_grid[i] - float(bbox[2])))
+                text = clean_inline_cell_text(raw)
+                start = find_nearest_index(x_grid, float(bbox[0]))
+                end = find_nearest_index(x_grid, float(bbox[2]))
                 col_span = max(1, end - start)
                 cell_data: dict[str, Any] = {"text": text}
                 if col_span > 1:
@@ -324,15 +281,7 @@ def extract_table_items(page: Any, page_no: int, deduped_chars: list[dict[str, A
             and all(len(t) <= 32 for t in first_col_texts)
         )
 
-        md_lines: list[str] = []
-        for idx, row in enumerate(table_rows):
-            texts: list[str] = []
-            for cell in row["cells"]:
-                texts.append(cell["text"].replace("\n", "<br>"))
-                texts.extend([""] * (int(cell.get("colSpan", 1)) - 1))
-            md_lines.append("| " + " | ".join(texts) + " |")
-            if idx == 0 and has_header:
-                md_lines.append("| " + " | ".join("---" for _ in range(max_cols)) + " |")
+        markdown = build_inline_markdown_table(table_rows, has_header=has_header, max_cols=max_cols)
 
         table_data: dict[str, Any] = {"rows": table_rows}
         if key_value:
@@ -342,7 +291,7 @@ def extract_table_items(page: Any, page_no: int, deduped_chars: list[dict[str, A
                 top=float(table.bbox[1]),
                 bottom=float(table.bbox[3]),
                 page=page_no,
-                text="\n".join(md_lines),
+                text=markdown,
                 table=table_data,
             )
         )
@@ -420,7 +369,7 @@ def new_block_reason(text: str) -> bool:
 def append_example_line(current: str, line: str) -> str:
     if OPTION_LINE_RE.match(line) or ANSWER_LINE_RE.match(line):
         return current + "\n" + line
-    return join_text(current, line)
+    return join_inline_text(current, line)
 
 
 
@@ -522,7 +471,7 @@ def build_blocks(items: list[Item], lecture_kp_id: int, lecture_title: str) -> t
                 if current.get("kind") == "example":
                     current["text"] = append_example_line(current["text"], text)
                 else:
-                    current["text"] = join_text(current["text"], text)
+                    current["text"] = join_inline_text(current["text"], text)
 
             prev_top = item.top
             prev_page = item.page

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
+import { DIST_FILE_GROUPS } from './dist-manifest.mjs'
 
 const MIB = 1024 * 1024
 const KIB = 1024
@@ -14,14 +15,6 @@ export const BUDGET_KEYS = Object.freeze([
   'offlineRawBytes',
   'otherRawBytes',
   'distRawBytes',
-])
-
-const APP_SHELL_ROOT_FILES = new Set([
-  'index.html',
-  'frame-blocker.css',
-  'manifest.webmanifest',
-  'theme-init.js',
-  'sw-cache.js',
 ])
 
 // Budgets intentionally keep modest (roughly 5%–15%) headroom over the current release so a
@@ -63,6 +56,10 @@ export function walkDist(dir) {
 
 function toRel(distDir, file) {
   return path.relative(distDir, file).split(path.sep).join('/')
+}
+
+function startsWithAny(value, prefixes) {
+  return prefixes.some((prefix) => value.startsWith(prefix))
 }
 
 function parseAttributes(source) {
@@ -131,10 +128,17 @@ export function classifyDistFiles(distDir, files) {
   }
   for (const file of files) {
     const rel = toRel(distDir, file)
-    if (rel === 'sw.js') buckets.swFiles.push(file)
-    else if (rel.startsWith('data/images/')) buckets.mediaFiles.push(file)
-    else if (rel.startsWith('data/') && rel.endsWith('.json')) buckets.dataFiles.push(file)
-    else if (rel.startsWith('assets/') || rel.startsWith('icons/') || APP_SHELL_ROOT_FILES.has(rel)) {
+    if (DIST_FILE_GROUPS.serviceWorker.files.includes(rel)) buckets.swFiles.push(file)
+    else if (startsWithAny(rel, DIST_FILE_GROUPS.media.prefixes)) buckets.mediaFiles.push(file)
+    else if (
+      startsWithAny(rel, DIST_FILE_GROUPS.data.prefixes) &&
+      DIST_FILE_GROUPS.data.extensions.some((extension) => rel.endsWith(extension))
+    ) {
+      buckets.dataFiles.push(file)
+    } else if (
+      startsWithAny(rel, DIST_FILE_GROUPS.appShell.directoryPrefixes) ||
+      DIST_FILE_GROUPS.appShell.rootFiles.includes(rel)
+    ) {
       buckets.appShellFiles.push(file)
     } else buckets.otherFiles.push(file)
   }

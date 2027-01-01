@@ -2,7 +2,12 @@ import { useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { GridIcon, XIcon } from '../Icons'
 import { PracticeNoteEditor } from './PracticeNoteEditor'
-import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
+import {
+  usePracticeActionsContext,
+  usePracticeChromeContext,
+  usePracticeNoteContext,
+  usePracticeSessionContext,
+} from './PracticeContext'
 import { computeExtendedGridCounts, type GridFilter, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
@@ -17,18 +22,19 @@ export function PracticeSidePane() {
     currentQuestion,
     answeredCount,
     isSettled,
-    gridFilter,
     filteredIndices,
     canSwitchRunMode,
     activeRun,
     settledByQid,
-    isSidePaneOverlay,
+    disableCharacterShortcuts,
+  } = usePracticeSessionContext()
+  const { gridFilter, isSidePaneOverlay } = usePracticeChromeContext()
+  const {
     onCloseSidePane,
     onChangeGridFilter,
     onSwitchRunMode,
     onGoToIndex: onSelectIndex,
-    disableCharacterShortcuts,
-  } = usePracticeContext()
+  } = usePracticeActionsContext()
   const { noteDraft } = usePracticeNoteContext()
   const [noteCollapsed, setNoteCollapsed] = useState(false)
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)

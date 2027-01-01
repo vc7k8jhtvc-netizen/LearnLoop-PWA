@@ -7,6 +7,7 @@ import { APP_CACHE_PREFIX } from '../src/lib/cacheNames.ts'
 import { selectVisibleSubjects } from '../src/lib/examFocus.ts'
 import { shouldAutoPrecacheBulkAssets } from '../src/lib/networkPolicy.ts'
 import type { ManifestSubject } from '../src/types/index.ts'
+import { APP_SHELL_STATIC_FILES, BUILD_ASSETS_DIRECTORY } from '../scripts/dist-manifest.mjs'
 
 export function collectManifestDataAssets(rootDir: string): string[] {
   const manifestPath = path.join(rootDir, 'data', 'manifest.json')
@@ -52,7 +53,7 @@ export function collectManifestDataAssets(rootDir: string): string[] {
 }
 
 export function collectDistAssets(distDir: string): string[] {
-  const assetsDir = path.join(distDir, 'assets')
+  const assetsDir = path.join(distDir, BUILD_ASSETS_DIRECTORY)
   if (!fs.existsSync(assetsDir)) return []
   const collected: string[] = []
 
@@ -72,21 +73,17 @@ export function collectDistAssets(distDir: string): string[] {
   return collected.sort()
 }
 
-const APP_SHELL_STATIC_FILES = [
-  'index.html',
-  'frame-blocker.css',
-  'manifest.webmanifest',
-  'theme-init.js',
-  'sw-cache.js',
-  'icons/icon.svg',
-  'icons/icon-192.png',
-  'icons/icon-512.png',
-  'icons/icon-maskable-192.png',
-  'icons/icon-maskable-512.png',
-  'icons/apple-touch-icon.png',
-] as const
-
 const TEXT_APP_SHELL_EXTS = new Set(['.html', '.css', '.js', '.webmanifest', '.svg'])
+
+export interface MediaAssetScan {
+  paths: string[]
+  hashes: Record<string, string>
+  stamp: string
+}
+
+export interface StampServiceWorkerOptions {
+  media?: MediaAssetScan
+}
 
 export function minifyDistDataFiles(distDir: string): void {
   const manifestPath = path.join(distDir, 'data', 'manifest.json')
@@ -173,6 +170,27 @@ export function collectMediaAssets(distDir: string): string[] {
   return collected.sort()
 }
 
+function updateMediaStampHash(hash: ReturnType<typeof crypto.createHash>, cleanRel: string, bytes: Buffer): void {
+  hash.update(`\n--media:${cleanRel}\n`, 'utf-8')
+  hash.update(bytes)
+}
+
+// One directory scan and one file read per asset produce both the cache stamp and integrity map.
+export function scanMediaAssets(distDir: string): MediaAssetScan {
+  const paths = collectMediaAssets(distDir)
+  if (paths.length === 0) return { paths, hashes: {}, stamp: 'v1' }
+
+  const hashes: Record<string, string> = {}
+  const stampHash = crypto.createHash('sha256')
+  for (const rel of paths) {
+    const clean = rel.replace(/^\.\//, '')
+    const bytes = fs.readFileSync(path.join(distDir, clean))
+    hashes[rel] = crypto.createHash('sha256').update(bytes).digest('hex')
+    updateMediaStampHash(stampHash, clean, bytes)
+  }
+  return { paths, hashes, stamp: stampHash.digest('hex').slice(0, 12) }
+}
+
 export function computeMediaHashes(distDir: string, mediaAssets: string[]): Record<string, string> {
   return Object.fromEntries(
     mediaAssets.map((asset) => {
@@ -194,8 +212,7 @@ export function computeMediaStamp(distDir: string, mediaAssets: string[]): strin
     const clean = rel.replace(/^\.\//, '')
     const abs = path.join(distDir, clean)
     if (!fs.existsSync(abs)) continue
-    hash.update(`\n--media:${clean}\n`, 'utf-8')
-    hash.update(fs.readFileSync(abs))
+    updateMediaStampHash(hash, clean, fs.readFileSync(abs))
   }
   return hash.digest('hex').slice(0, 12)
 }
@@ -222,7 +239,18 @@ export function computeAppShellBuildStamp(distDir: string, buildAssets: string[]
   return hash.digest('hex').slice(0, 12)
 }
 
-export function stampServiceWorker(): Plugin {
+function assertScannedMediaAssetsInDist(distDir: string, media: MediaAssetScan): void {
+  for (const rel of media.paths) {
+    const clean = rel.replace(/^\.\//, '')
+    const abs = path.join(distDir, clean)
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false })
+    if (!stat?.isFile()) {
+      throw new Error(`Media asset missing or not a regular file after build scan: ${abs}`)
+    }
+  }
+}
+
+export function stampServiceWorker(options: StampServiceWorkerOptions = {}): Plugin {
   let resolvedOutDir = path.resolve(import.meta.dirname, 'dist')
 
   return {
@@ -246,15 +274,15 @@ export function stampServiceWorker(): Plugin {
       const hasCss = buildAssets.some((f) => f.endsWith('.css'))
       if (!hasJs || !hasCss) {
         throw new Error(
-          `Service Worker precache injection failed: expected JS and CSS in ${path.join(distDir, 'assets')}, got [${buildAssets.join(', ')}]`,
+          `Service Worker precache injection failed: expected JS and CSS in ${path.join(distDir, BUILD_ASSETS_DIRECTORY)}, got [${buildAssets.join(', ')}]`,
         )
       }
 
       // Deterministic build & media stamps derived from bundled assets and image bytes
       const buildStamp = computeAppShellBuildStamp(distDir, buildAssets)
-      const mediaAssets = collectMediaAssets(distDir)
-      const mediaStamp = computeMediaStamp(distDir, mediaAssets)
-      const mediaHashes = computeMediaHashes(distDir, mediaAssets)
+      const media = options.media ?? scanMediaAssets(distDir)
+      if (options.media) assertScannedMediaAssetsInDist(distDir, media)
+      const { paths: mediaAssets, hashes: mediaHashes, stamp: mediaStamp } = media
 
       let content = fs.readFileSync(swPath, 'utf-8')
       if (

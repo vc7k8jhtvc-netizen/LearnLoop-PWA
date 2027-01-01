@@ -405,7 +405,6 @@
 }
 
 .kpList {
-  --kp-list-radius: calc(var(--radius-2xl) - 1px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--surface-card-border);

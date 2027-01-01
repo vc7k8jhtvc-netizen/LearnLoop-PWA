@@ -3,21 +3,21 @@ import path from 'node:path'
 import { defineConfig } from 'vitest/config'
 import preact from '@preact/preset-vite'
 import { mediaCacheName } from './src/lib/cacheNames.ts'
-import { collectMediaAssets, computeMediaStamp } from './vite-plugins/swStamp.ts'
+import { scanMediaAssets } from './vite-plugins/swStamp.ts'
 
 const pkgJson = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')) as {
   version?: string
 }
 const publicDir = path.resolve(import.meta.dirname, 'public')
-const mediaPaths = collectMediaAssets(publicDir)
+const mediaSnapshot = scanMediaAssets(publicDir)
 
 export default defineConfig({
   plugins: [preact()],
   define: {
     __APP_VERSION__: JSON.stringify(pkgJson.version ?? '0.0.0'),
     __OFFLINE_MEDIA__: JSON.stringify({
-      cacheName: mediaCacheName(computeMediaStamp(publicDir, mediaPaths)),
-      paths: mediaPaths,
+      cacheName: mediaCacheName(mediaSnapshot.stamp),
+      paths: mediaSnapshot.paths,
     }),
   },
   test: {

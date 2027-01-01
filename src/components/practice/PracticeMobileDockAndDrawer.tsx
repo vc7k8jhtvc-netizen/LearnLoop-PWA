@@ -4,7 +4,12 @@ import { useExitTransition } from '../../hooks/useExitTransition'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { isSubjectiveQuestion } from '../../lib/scoring'
 import { ChevronLeftIcon, ChevronRightIcon, GridIcon, XIcon } from '../Icons'
-import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
+import {
+  usePracticeActionsContext,
+  usePracticeChromeContext,
+  usePracticeNoteContext,
+  usePracticeSessionContext,
+} from './PracticeContext'
 import { computeExtendedGridCounts, type GridFilter, QuestionGridPanel } from './QuestionGridPanel'
 
 /**
@@ -29,10 +34,11 @@ export function PracticeMobileDockAndDrawer() {
     canQuickSubmit,
     canSwitchRunMode,
     otherPendingCount,
-    drawerOpen,
-    gridFilter,
     activeRun,
     settledByQid,
+  } = usePracticeSessionContext()
+  const { drawerOpen, gridFilter } = usePracticeChromeContext()
+  const {
     onOpenDrawer,
     onCloseDrawer,
     onChangeGridFilter,
@@ -46,7 +52,7 @@ export function PracticeMobileDockAndDrawer() {
     onSwitchRunMode,
     onJumpNextPending,
     onScrollToSettledReport,
-  } = usePracticeContext()
+  } = usePracticeActionsContext()
   const { noteDraft } = usePracticeNoteContext()
   const currentQuestionId = currentQuestion.id
   const currentNoteLive = noteDraft.trim().length > 0

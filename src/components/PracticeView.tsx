@@ -25,9 +25,11 @@ import type { ProgressSaveState } from '../hooks/useProgressPersistence'
 import type { StartRunOptions } from '../hooks/progress/shared'
 import type { LectureOpenRequest } from './LectureDrawer'
 import {
+  PracticeActionsProvider,
+  PracticeChromeProvider,
   PracticeDraftProvider,
   PracticeNoteProvider,
-  PracticeProvider,
+  PracticeSessionProvider,
   type PracticeNoteContextValue,
 } from './practice/PracticeContext'
 import { PracticeOverlays } from './practice/PracticeOverlays'
@@ -37,7 +39,11 @@ import type { PracticeTimerHandle } from './practice/PracticeTimerButton'
 import { computeFilteredQuestionIndices, resolveSteppedQuestionIndex } from './practice/QuestionGridPanel'
 import { selectPracticeAiGradingQuestions } from './practice/practiceAiScope'
 import { usePracticeAutoAdvance } from './practice/usePracticeAutoAdvance'
-import { usePracticeContextValue } from './practice/usePracticeContextValue'
+import {
+  usePracticeActionsContextValue,
+  usePracticeChromeContextValue,
+  usePracticeSessionContextValue,
+} from './practice/usePracticeContextValue'
 import { countPracticeRunNotes, usePracticeDerivedState } from './practice/usePracticeDerivedState'
 import { usePracticePromptActions } from './practice/usePracticePromptActions'
 import { usePracticeUiState, type PracticeReturnSnapshot } from './practice/usePracticeUiState'
@@ -1048,7 +1054,7 @@ export function PracticeView({
   )
   const aiSessionKey = currentQuestion ? `${run.id}:${currentQuestion.id}:${isSettled ? 'settled' : 'active'}` : ''
 
-  const practiceContextValue = usePracticeContextValue({
+  const practiceSessionContextValue = usePracticeSessionContextValue({
     run,
     activeRun,
     settledRun,
@@ -1067,26 +1073,40 @@ export function PracticeView({
     currentOutcome: currentScore?.outcome,
     settledByQid,
     displayedOptions,
-    currentSelected,
-    currentExcluded,
-    currentFlagged,
-    currentStarred,
+    selected: currentSelected,
+    excluded: currentExcluded,
+    flagged: currentFlagged,
+    starred: currentStarred,
     effectiveCorrectOptionIds,
     effectiveAcceptedAnswerSets,
     resetTapToken,
-    effectiveAnsweredCount,
-    effectiveUnansweredCount,
+    answeredCount: effectiveAnsweredCount,
+    unansweredCount: effectiveUnansweredCount,
     pendingCount,
     pendingMaxScore,
     flaggedCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,
-    effectiveProgressAnswered,
-    effectiveProgressPct,
+    progressAnswered: effectiveProgressAnswered,
+    progressPct: effectiveProgressPct,
+    autoAdvanceOnCorrect,
+    instantCheckSingleChoice,
+    autoAdvancePending,
+    filteredIndices,
+    filteredPosition,
+    hasPrevQuestion,
+    hasNextQuestion,
+    canSwitchRunMode,
+    canQuickSubmit,
+    otherPendingCount,
+    disableCharacterShortcuts,
+  })
+
+  const practiceChromeContextValue = usePracticeChromeContextValue({
     gridFilter,
     drawerOpen,
     summaryOpen,
-    summaryTriggerRef,
+    summaryTriggerEl: summaryTriggerRef.current,
     summaryFallbackRestoreRef: summaryTriggerRef,
     theme,
     syncConnected,
@@ -1095,52 +1115,56 @@ export function PracticeView({
     syncMeta,
     isOnline,
     timerRef,
-    isDesktop,
+    showSidePaneToggle: isDesktop,
     sidePaneOpen,
     isSidePaneOverlay,
-    autoAdvanceOnCorrect,
-    instantCheckSingleChoice,
-    autoAdvancePending,
-    disableCharacterShortcuts,
-    filteredIndices,
-    filteredPosition,
-    hasPrevQuestion,
-    hasNextQuestion,
-    canSwitchRunMode,
-    canQuickSubmit,
-    otherPendingCount,
-    onToggleFlag,
-    onToggleStar,
-    onToggleAutoAdvance,
-    onToggleInstantCheckSingleChoice,
-    cancelAutoAdvance,
+    hasToggleFlag: Boolean(onToggleFlag),
+    hasToggleStar: Boolean(onToggleStar),
+    hasToggleAutoAdvance: Boolean(onToggleAutoAdvance),
+    hasToggleInstantCheck: Boolean(onToggleInstantCheckSingleChoice),
+    canSyncNow: Boolean(onSyncNow),
+  })
+
+  const practiceActionsContextValue = usePracticeActionsContextValue({
+    runId: run.id,
+    activeRun,
+    currentQuestion,
+    currentIndex,
+    questionsLength: questions.length,
+    isSettled,
+    sidePaneOpen,
+    onExit: handleExitView,
     onUpdateRunTimer,
     onSyncNow,
     onFlushPracticeEdits: flushPracticeEdits,
     onToggleTheme,
+    setSidePanePref,
+    onCloseSidePane: handleCloseSidePane,
+    onSubmitClick: handleSubmitClick,
+    onQuickSubmit: handleQuickSubmit,
+    onSwitchRunMode: handleSwitchRunMode,
     onNotify,
+    onToggleFlag,
+    onToggleStar,
     onToggleOption: handleToggleOption,
     onToggleExclude,
     onUpdateSubjectiveGrade,
-    setSummaryOpen,
-    setDrawerOpen,
-    setSidePanePref,
-    setGridFilter,
-    setOptionLightboxOpen,
-    onExit: handleExitView,
     onOpenAiImport: handleOpenAiImport,
     onCheckCurrentInStudyMode: handleCheckCurrentInStudyMode,
+    onToggleAutoAdvance,
+    onToggleInstantCheckSingleChoice,
     onGoToIndex: goToIndex,
     onGoPrev: handleGoPrev,
     onGoNext: handleGoNext,
     onJumpNextPending: handleJumpNextPending,
     onScrollToSettledReport: handleScrollToSettledReport,
-    onSubmitClick: handleSubmitClick,
-    onQuickSubmit: handleQuickSubmit,
-    onSwitchRunMode: handleSwitchRunMode,
-    onConfirmSubmit: handleFinalSubmit,
+    cancelAutoAdvance,
+    setOptionLightboxOpen,
+    setGridFilter,
+    setDrawerOpen,
+    setSummaryOpen,
     onEditQuestionFromSummary: handleSummaryEdit,
-    onCloseSidePane: handleCloseSidePane,
+    onConfirmSubmit: handleFinalSubmit,
   })
 
   if (!currentQuestion) {
@@ -1159,97 +1183,101 @@ export function PracticeView({
   }
 
   return (
-    <PracticeProvider value={practiceContextValue}>
-      <PracticeDraftStateHost
-        runId={run.id}
-        isSettled={isSettled}
-        currentQuestion={currentQuestion}
-        activeRun={activeRun}
-        committedText={currentTextAnswer}
-        cancelAutoAdvance={cancelAutoAdvance}
-        onCommitTextAnswer={commitTextAnswerImmediate}
-        draftSnapshotRef={textDraftStateRef}
-        actionsRef={textActionsRef}
-        onContentStateChange={handlePendingTextStateChange}
-      >
-        <PracticeNoteStateHost
-          runId={run.id}
-          isSettled={isSettled}
-          questions={questions}
-          activeRun={activeRun}
-          settledRun={settledRun}
-          currentQuestion={currentQuestion}
-          currentSettledItem={currentSettledItem}
-          currentRunNoteForEditor={currentRunNoteForEditor}
-          originalSettledNote={originalSettledNote}
-          isRevealed={isRevealed}
-          questionNotes={progress.questionNotes}
-          saveState={saveState}
-          cancelAutoAdvance={cancelAutoAdvance}
-          onCommitActiveNote={handleCommitActiveNote}
-          onCommitSettledReviewNote={onUpdateSettledReviewNote}
-          onUpdateMistakeAnnotation={onUpdateMistakeAnnotation}
-          draftSnapshotRef={noteDraftStateRef}
-          actionsRef={noteActionsRef}
-          onContentStateChange={handleNoteContentStateChange}
-        >
-          <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
-            <PracticeWorkspace
-              pack={pack}
-              stats={stats}
-              settledRun={settledRun}
-              currentScore={currentScore}
-              linkedKps={linkedKps}
-              autoAdvancePending={autoAdvancePending}
-              settledMixedCount={settledMixedCount}
-              hasAnsweredSubjective={hasAnsweredSubjective}
-              settledOverviewCollapsed={settledOverviewCollapsed}
-              onToggleSettledOverview={handleToggleSettledOverview}
-              reportTitleRef={reportTitleRef}
-              readingPaneRef={readingPaneRef}
-              isDesktop={isDesktop}
-              onOpenAiAssistant={handleOpenAiAssistant}
-              onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
-              onOpenLecture={onOpenLecture}
-              onJumpToFirstPending={handleJumpToFirstPending}
-              onRetestWrongFromRun={onRetestWrongFromRun}
-              setCaseLightboxOpen={setCaseLightboxOpen}
-              setCaseDrawerOpen={setCaseDrawerOpen}
-              onCaseExpandedChange={setCaseExpandedOpen}
-              onQuestionFocusWithinChange={handleQuestionFocusWithinChange}
-            />
-
-            <PracticeOverlays
+    <PracticeSessionProvider value={practiceSessionContextValue}>
+      <PracticeChromeProvider value={practiceChromeContextValue}>
+        <PracticeActionsProvider value={practiceActionsContextValue}>
+          <PracticeDraftStateHost
+            runId={run.id}
+            isSettled={isSettled}
+            currentQuestion={currentQuestion}
+            activeRun={activeRun}
+            committedText={currentTextAnswer}
+            cancelAutoAdvance={cancelAutoAdvance}
+            onCommitTextAnswer={commitTextAnswerImmediate}
+            draftSnapshotRef={textDraftStateRef}
+            actionsRef={textActionsRef}
+            onContentStateChange={handlePendingTextStateChange}
+          >
+            <PracticeNoteStateHost
               runId={run.id}
-              subjectName={pack.subject.name}
               isSettled={isSettled}
-              questions={aiGradingQuestions}
-              allRunQuestions={questions}
-              answerTextByQid={answerTextByQid}
-              currentScoreByQid={currentScoreByQid}
-              currentQuestionId={currentQuestion.id}
-              currentQuestionSourceLabel={currentQuestion.sourceLabel}
-              currentIndex={currentIndex}
-              hasSubjectiveQuestions={hasSubjectiveQuestions}
-              aiImportState={aiImportState}
-              aiAssistantMounted={aiAssistantMounted}
-              aiAssistantState={aiAssistantState}
-              aiSessionKey={aiSessionKey}
-              aiInitialSession={aiSessionCacheRef.current.get(aiSessionKey)}
-              onAiSessionChange={handleAiSessionChange}
-              onAppendAiReplyToNote={handleAppendAiReplyToNote}
-              onCloseAiImport={handleCloseAiImport}
-              onApplyAiGrades={handleApplyAiGradesFromOverlay}
-              onBuildGradingPrompt={stableBuildGradingPrompt}
-              buildSingleAiPrompt={stableBuildSingleAiPrompt}
-              getSingleAiPromptImageSources={stableGetSingleAiPromptImageSources}
-              onCloseAiAssistant={handleCloseAiAssistant}
-              onOpenSettingsFromModal={onOpenSettings ? handleOpenSettingsFromModal : undefined}
-              onNotify={onNotify}
-            />
-          </div>
-        </PracticeNoteStateHost>
-      </PracticeDraftStateHost>
-    </PracticeProvider>
+              questions={questions}
+              activeRun={activeRun}
+              settledRun={settledRun}
+              currentQuestion={currentQuestion}
+              currentSettledItem={currentSettledItem}
+              currentRunNoteForEditor={currentRunNoteForEditor}
+              originalSettledNote={originalSettledNote}
+              isRevealed={isRevealed}
+              questionNotes={progress.questionNotes}
+              saveState={saveState}
+              cancelAutoAdvance={cancelAutoAdvance}
+              onCommitActiveNote={handleCommitActiveNote}
+              onCommitSettledReviewNote={onUpdateSettledReviewNote}
+              onUpdateMistakeAnnotation={onUpdateMistakeAnnotation}
+              draftSnapshotRef={noteDraftStateRef}
+              actionsRef={noteActionsRef}
+              onContentStateChange={handleNoteContentStateChange}
+            >
+              <div className="practiceShell" data-keyboard-open={keyboardOpen ? 'true' : 'false'}>
+                <PracticeWorkspace
+                  pack={pack}
+                  stats={stats}
+                  settledRun={settledRun}
+                  currentScore={currentScore}
+                  linkedKps={linkedKps}
+                  autoAdvancePending={autoAdvancePending}
+                  settledMixedCount={settledMixedCount}
+                  hasAnsweredSubjective={hasAnsweredSubjective}
+                  settledOverviewCollapsed={settledOverviewCollapsed}
+                  onToggleSettledOverview={handleToggleSettledOverview}
+                  reportTitleRef={reportTitleRef}
+                  readingPaneRef={readingPaneRef}
+                  isDesktop={isDesktop}
+                  onOpenAiAssistant={handleOpenAiAssistant}
+                  onStartKpPractice={onStartRun ? handleStartKpPractice : undefined}
+                  onOpenLecture={onOpenLecture}
+                  onJumpToFirstPending={handleJumpToFirstPending}
+                  onRetestWrongFromRun={onRetestWrongFromRun}
+                  setCaseLightboxOpen={setCaseLightboxOpen}
+                  setCaseDrawerOpen={setCaseDrawerOpen}
+                  onCaseExpandedChange={setCaseExpandedOpen}
+                  onQuestionFocusWithinChange={handleQuestionFocusWithinChange}
+                />
+
+                <PracticeOverlays
+                  runId={run.id}
+                  subjectName={pack.subject.name}
+                  isSettled={isSettled}
+                  questions={aiGradingQuestions}
+                  allRunQuestions={questions}
+                  answerTextByQid={answerTextByQid}
+                  currentScoreByQid={currentScoreByQid}
+                  currentQuestionId={currentQuestion.id}
+                  currentQuestionSourceLabel={currentQuestion.sourceLabel}
+                  currentIndex={currentIndex}
+                  hasSubjectiveQuestions={hasSubjectiveQuestions}
+                  aiImportState={aiImportState}
+                  aiAssistantMounted={aiAssistantMounted}
+                  aiAssistantState={aiAssistantState}
+                  aiSessionKey={aiSessionKey}
+                  aiInitialSession={aiSessionCacheRef.current.get(aiSessionKey)}
+                  onAiSessionChange={handleAiSessionChange}
+                  onAppendAiReplyToNote={handleAppendAiReplyToNote}
+                  onCloseAiImport={handleCloseAiImport}
+                  onApplyAiGrades={handleApplyAiGradesFromOverlay}
+                  onBuildGradingPrompt={stableBuildGradingPrompt}
+                  buildSingleAiPrompt={stableBuildSingleAiPrompt}
+                  getSingleAiPromptImageSources={stableGetSingleAiPromptImageSources}
+                  onCloseAiAssistant={handleCloseAiAssistant}
+                  onOpenSettingsFromModal={onOpenSettings ? handleOpenSettingsFromModal : undefined}
+                  onNotify={onNotify}
+                />
+              </div>
+            </PracticeNoteStateHost>
+          </PracticeDraftStateHost>
+        </PracticeActionsProvider>
+      </PracticeChromeProvider>
+    </PracticeSessionProvider>
   )
 }

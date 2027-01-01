@@ -645,6 +645,15 @@
     break-inside: avoid;
     border: 1px solid var(--print-line);
   }
+
+  .settledOverview {
+    background: var(--print-bg);
+    color: var(--print-ink);
+    border-color: var(--print-line);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .gridFilterSegment {

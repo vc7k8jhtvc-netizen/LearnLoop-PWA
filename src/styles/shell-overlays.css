@@ -230,3 +230,31 @@
 .emptyState strong {
   font-family: var(--font-serif);
 }
+
+@media (prefers-reduced-transparency: reduce) {
+  .updateBanner,
+  .emptyState,
+  .toast:not(.error):not(.success) {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media print {
+  .toast,
+  .updateBannerWrap {
+    display: none;
+  }
+
+  .updateBanner,
+  .emptyState {
+    background: var(--print-bg);
+    color: var(--print-ink);
+    border-color: var(--print-line);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   MIN_SYNC_PASSPHRASE_LENGTH,
   assessSyncPassphraseStrength,
@@ -9,31 +9,30 @@ import {
 import { EyeIcon, EyeOffIcon } from '../Icons'
 
 interface PassphraseRotationPanelProps {
-  rotationNext: string
-  rotationConfirm: string
-  rotating: boolean
+  open: boolean
   syncing: boolean
-  onChangeNext: (value: string) => void
-  onChangeConfirm: (value: string) => void
+  onBusyChange?: (busy: boolean) => void
   onCancel: () => void
-  onConfirm: () => void
+  onConfirm: (nextPassphrase: string, confirmPassphrase: string) => Promise<boolean> | boolean
 }
 
 /**
  * Explicit passphrase rotation form with live strength assessment and atomic update guidance.
+ * Input and in-flight state stay local so the parent only coordinates visibility and submission.
  */
 export function PassphraseRotationPanel({
-  rotationNext,
-  rotationConfirm,
-  rotating,
+  open,
   syncing,
-  onChangeNext,
-  onChangeConfirm,
+  onBusyChange,
   onCancel,
   onConfirm,
 }: PassphraseRotationPanelProps) {
+  const [rotationNext, setRotationNext] = useState('')
+  const [rotationConfirm, setRotationConfirm] = useState('')
   const [showNext, setShowNext] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
+  const [rotating, setRotating] = useState(false)
+  const mountedRef = useRef(true)
   const rotationStrength = assessSyncPassphraseStrength(rotationNext)
   const rotationIssue = getSyncPassphraseIssue(rotationNext)
   const canConfirm =
@@ -41,6 +40,45 @@ export function PassphraseRotationPanel({
     !syncing &&
     isValidSyncPassphrase(rotationNext) &&
     normalizeSyncPassphrase(rotationNext) === normalizeSyncPassphrase(rotationConfirm)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (open) return
+    setShowNext(false)
+    setShowConfirm(false)
+  }, [open])
+
+  function handleCancel() {
+    setRotationNext('')
+    setRotationConfirm('')
+    setShowNext(false)
+    setShowConfirm(false)
+    onCancel()
+  }
+
+  async function handleConfirm() {
+    if (!canConfirm) return
+    setRotating(true)
+    onBusyChange?.(true)
+    try {
+      const succeeded = await onConfirm(rotationNext, rotationConfirm)
+      if (succeeded && mountedRef.current) {
+        setRotationNext('')
+        setRotationConfirm('')
+      }
+    } finally {
+      if (mountedRef.current) setRotating(false)
+      onBusyChange?.(false)
+    }
+  }
+
+  if (!open) return null
 
   return (
     <div className="securityCallout passphraseRotationPanel" role="region" aria-label="轮换同步加密口令">
@@ -57,7 +95,7 @@ export function PassphraseRotationPanel({
                 className="textInput"
                 autoComplete="new-password"
                 value={rotationNext}
-                onInput={(e) => onChangeNext((e.target as HTMLInputElement).value)}
+                onInput={(e) => setRotationNext((e.target as HTMLInputElement).value)}
               />
             ) : (
               <input
@@ -66,7 +104,7 @@ export function PassphraseRotationPanel({
                 className="textInput"
                 autoComplete="new-password"
                 value={rotationNext}
-                onInput={(e) => onChangeNext((e.target as HTMLInputElement).value)}
+                onInput={(e) => setRotationNext((e.target as HTMLInputElement).value)}
               />
             )}
             <button
@@ -90,7 +128,7 @@ export function PassphraseRotationPanel({
                 className="textInput"
                 autoComplete="new-password"
                 value={rotationConfirm}
-                onInput={(e) => onChangeConfirm((e.target as HTMLInputElement).value)}
+                onInput={(e) => setRotationConfirm((e.target as HTMLInputElement).value)}
               />
             ) : (
               <input
@@ -99,7 +137,7 @@ export function PassphraseRotationPanel({
                 className="textInput"
                 autoComplete="new-password"
                 value={rotationConfirm}
-                onInput={(e) => onChangeConfirm((e.target as HTMLInputElement).value)}
+                onInput={(e) => setRotationConfirm((e.target as HTMLInputElement).value)}
               />
             )}
             <button
@@ -127,10 +165,10 @@ export function PassphraseRotationPanel({
         </div>
       )}
       <div className="settingsActions">
-        <button type="button" className="btn ghost" disabled={rotating} onClick={onCancel}>
+        <button type="button" className="btn ghost" disabled={rotating} onClick={handleCancel}>
           取消
         </button>
-        <button type="button" className="btn primary" disabled={!canConfirm} onClick={onConfirm}>
+        <button type="button" className="btn primary" disabled={!canConfirm} onClick={() => void handleConfirm()}>
           {rotating ? '正在轮换并上传…' : '确认轮换口令'}
         </button>
       </div>

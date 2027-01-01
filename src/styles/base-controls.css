@@ -302,9 +302,6 @@
 
 /* Form controls */
 .textInput,
-.noteTextarea,
-.archivePolicySelect,
-.searchInput,
 input[type='text'],
 input[type='email'],
 input[type='password'],
@@ -340,9 +337,6 @@ textarea::placeholder {
 }
 
 .textInput:focus,
-.noteTextarea:focus,
-.archivePolicySelect:focus,
-.searchInput:focus,
 input:not([type='checkbox']):not([type='radio']):focus,
 textarea:focus,
 select:focus {
@@ -733,5 +727,142 @@ input[type='search']::-webkit-search-results-decoration {
   .summaryOutcomeBar,
   .summaryOutcomeSeg.pending {
     border: 1px solid Highlight;
+  }
+}
+
+/* Responsive controls, pointer targets, transparency, and print fallbacks */
+@media (hover: hover) {
+  .btn:where(
+      :not(:disabled):not(.primary):not(.ai):not(.danger):not(.dangerGhost):not(.dangerOutline):not(.paperMainBtn):not(
+          .paperSubBtn
+        ):not(.sidePaneToggleBtn)
+    ):hover {
+    border-color: var(--brand-border);
+    background: var(--surface-hover);
+    color: var(--ink);
+    box-shadow:
+      var(--shadow-xs),
+      0 8px 20px -16px rgba(20, 46, 83, 0.36);
+  }
+
+  .btn.danger:not(:disabled):hover {
+    border-color: var(--wrong-solid);
+    background: var(--wrong-solid);
+    color: var(--solid-ink);
+    filter: brightness(1.06);
+  }
+
+  .btn.dangerGhost:hover {
+    color: var(--wrong);
+    background: var(--wrong-bg);
+  }
+
+  .btn.primary:not(:disabled):hover {
+    background: var(--brand-grad);
+    color: var(--brand-ink);
+    box-shadow: var(--brand-shadow-hover);
+  }
+
+  .btn.ai:not(:disabled):hover {
+    border-color: var(--ai-border);
+    background: var(--surface-hover);
+    color: var(--ai-ink);
+  }
+
+  .btn.soft:not(:disabled):hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+
+  .btn.ghost:not(:disabled):hover {
+    background: var(--surface-soft);
+    color: var(--ink);
+  }
+}
+
+@media (max-width: 767px) {
+  .sectionCard {
+    border-radius: var(--radius-xl);
+  }
+}
+
+@media (max-width: 440px) {
+  /* iOS Safari auto-zooms focused form controls below 16px. Keep user zoom enabled.
+     :not() 抬高优先级以压过 .noteTextarea / .kpSortSelect 等类选择器的小字号；主观题保留 reading-scale 放大。 */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  textarea:not(.subjectiveTextarea),
+  select:not([multiple]) {
+    font-size: var(--fs-lg);
+  }
+}
+
+@media (pointer: coarse) {
+  .btn.sm,
+  button.chip,
+  a.chip,
+  .pillTab,
+  .shuffleToggleChip {
+    min-height: var(--control-h);
+  }
+
+  .modeSegment button,
+  .modeSegment.compact button {
+    min-height: 44px;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .actionDialog {
+    background: var(--surface);
+    border-color: var(--line-strong);
+  }
+
+  .actionDialogBackdrop {
+    background: rgba(11, 17, 29, 0.72);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .modeSegment,
+  .actionDialog,
+  .sectionCard,
+  .pillTab:not(.active),
+  .btn:where(
+    :not(.primary):not(.danger):not(.ai):not(.ghost):not(.active):not(.dangerOutline):not(.paperMainBtn):not(
+        .paperSubBtn
+      )
+  ) {
+    background: var(--surface);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .modeSegment button.active {
+    background: var(--surface-soft);
+    border-color: var(--line-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .actionDialogBackdrop {
+    background: rgba(7, 13, 24, 0.72);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media print {
+  .actionDialogBackdrop {
+    display: none;
+  }
+
+  .sectionCard {
+    background: var(--print-bg);
+    color: var(--print-ink);
+    border-color: var(--print-line);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

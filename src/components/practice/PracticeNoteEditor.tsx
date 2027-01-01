@@ -1,7 +1,7 @@
 import { AI_NOTE_MAX_CHARS } from '../../lib/aiNote'
 import { EditNoteIcon } from '../Icons'
 import { MistakeAnnotationPanel } from './MistakeAnnotationPanel'
-import { usePracticeContext, usePracticeNoteContext } from './PracticeContext'
+import { usePracticeActionsContext, usePracticeNoteContext, usePracticeSessionContext } from './PracticeContext'
 
 export const NOTE_MAX_CHARS = AI_NOTE_MAX_CHARS
 
@@ -31,18 +31,9 @@ interface Props {
  * along with previous note insertion and settled mistake annotation controls.
  */
 export function PracticeNoteEditor({ idSuffix, collapsible = false, collapsed = false, onToggleCollapsed }: Props) {
-  const {
-    run,
-    activeRun,
-    currentQuestion,
-    isSettled,
-    isRevealed,
-    currentDraft,
-    currentSettledItem,
-    currentOutcome,
-    onCancelAutoAdvance,
-    onNotify,
-  } = usePracticeContext()
+  const { run, activeRun, currentQuestion, isSettled, isRevealed, currentDraft, currentSettledItem, currentOutcome } =
+    usePracticeSessionContext()
+  const { onCancelAutoAdvance, onNotify } = usePracticeActionsContext()
   const {
     originalSettledNote,
     noteDraft,

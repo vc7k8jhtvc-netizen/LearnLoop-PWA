@@ -7,8 +7,7 @@ import {
   normalizeSyncPassphrase,
   validateSyncPassphrase,
 } from '../../lib/syncCredentials'
-import { clearPendingPassphraseRotation, savePendingPassphraseRotation } from '../../lib/githubSync/pendingRotation'
-import { isIdbUnavailableError } from '../../lib/idbClient'
+import { clearPendingPassphraseRotation } from '../../lib/githubSync/pendingRotation'
 import { buildSyncTargetBinding } from '../../lib/storageSettings'
 import { installUnsavedClickGuard } from '../../lib/unsavedFormGuard'
 import type { LocalSettings, SyncCredentials, SyncVisualState } from '../../types'
@@ -164,9 +163,7 @@ export function CloudSyncSettingsCard({
   const [showRotation, setShowRotation] = useState(false)
   const [showToken, setShowToken] = useState(false)
   const [showPassphrase, setShowPassphrase] = useState(false)
-  const [rotationNext, setRotationNext] = useState('')
-  const [rotationConfirm, setRotationConfirm] = useState('')
-  const [rotating, setRotating] = useState(false)
+  const [rotationBusy, setRotationBusy] = useState(false)
   const [clearCredsTrigger, setClearCredsTrigger] = useState<HTMLButtonElement | null>(null)
 
   function markSyncDirty(dirty: boolean) {
@@ -311,85 +308,45 @@ export function CloudSyncSettingsCard({
     markSyncDirty(true)
   }
 
-  async function handleRotatePassphrase() {
+  async function handleRotatePassphrase(rotationNext: string, rotationConfirm: string): Promise<boolean> {
     const validation = validateSyncPassphrase(rotationNext)
     if (!validation.ok) {
       onNotify(`新口令无效：${validation.issue.message}`, 'error')
-      return
+      return false
     }
     const next = validation.normalized
     if (next !== normalizeSyncPassphrase(rotationConfirm)) {
       onNotify('两次输入的新口令不一致', 'error')
-      return
+      return false
+    }
+    if (!onRotatePassphrase) {
+      onNotify('当前无法轮换口令，请刷新页面后重试', 'error')
+      return false
     }
 
-    setRotating(true)
     try {
-      let saved: boolean
-      if (onRotatePassphrase) {
-        const res = await onRotatePassphrase(next, onUpdateCredentials)
-        saved =
-          res.credentialsSaved !== undefined
-            ? res.credentialsSaved
-            : await onUpdateCredentials({
-                ...syncCredentials,
-                syncPassphrase: next,
-              })
-      } else {
-        const { rotateSyncPassphrase, isRetryableSyncError } = await import('../../lib/githubSync')
-        const target = buildSyncTargetBinding(settings)
-        let pendingWritten = false
-        if (target) {
-          try {
-            await savePendingPassphraseRotation({
-              version: 1,
-              target,
-              previousPassphrase: syncCredentials.syncPassphrase,
-              nextPassphrase: next,
-              startedAt: Date.now(),
+      const res = await onRotatePassphrase(next, onUpdateCredentials)
+      const saved =
+        res.credentialsSaved !== undefined
+          ? res.credentialsSaved
+          : await onUpdateCredentials({
+              ...syncCredentials,
+              syncPassphrase: next,
             })
-            pendingWritten = true
-          } catch (err) {
-            if (!isIdbUnavailableError(err)) {
-              throw new Error(
-                `无法写入本机口令轮换恢复记录，已中止轮换：${err instanceof Error ? err.message : '未知错误'}`,
-                { cause: err },
-              )
-            }
-          }
-        }
-        try {
-          await rotateSyncPassphrase(settings, syncCredentials, next)
-        } catch (err) {
-          if (pendingWritten && !isRetryableSyncError(err)) {
-            await clearPendingPassphraseRotation()
-          }
-          throw err
-        }
-        saved = await onUpdateCredentials({
-          ...syncCredentials,
-          syncPassphrase: next,
-        })
-        if (saved) {
-          await clearPendingPassphraseRotation()
-        }
-      }
       if (!saved) {
         setCredForm((prev) => ({ ...prev, syncPassphrase: next }))
         markCredDirty(true)
         onNotify('云端密文已改用新口令，但本机密钥保存失败；请保持当前页面并重新保存新口令', 'error')
-        return
+        return false
       }
       setCredForm((prev) => ({ ...prev, syncPassphrase: next }))
       markCredDirty(false)
-      setRotationNext('')
-      setRotationConfirm('')
       setShowRotation(false)
       onNotify('云端密文已使用新口令重新加密并原子更新，本机密钥已同步保存', 'success')
+      return true
     } catch (err) {
       onNotify(err instanceof Error ? `口令轮换失败：${err.message}` : '口令轮换失败', 'error')
-    } finally {
-      setRotating(false)
+      return false
     }
   }
 
@@ -596,9 +553,11 @@ export function CloudSyncSettingsCard({
         <button
           type="button"
           className="btn ghost"
-          disabled={syncing || rotating || !canRotatePassphrase || hasUnsavedChanges}
+          disabled={syncing || rotationBusy || !canRotatePassphrase || !onRotatePassphrase || hasUnsavedChanges}
           onClick={() => setShowRotation((v) => !v)}
-          title={hasUnsavedChanges ? '请先保存当前配置再轮换口令' : undefined}
+          title={
+            hasUnsavedChanges ? '请先保存当前配置再轮换口令' : !onRotatePassphrase ? '云同步控制器尚未就绪' : undefined
+          }
         >
           轮换加密口令…
         </button>
@@ -621,22 +580,13 @@ export function CloudSyncSettingsCard({
         </div>
       )}
 
-      {showRotation && (
-        <PassphraseRotationPanel
-          rotationNext={rotationNext}
-          rotationConfirm={rotationConfirm}
-          rotating={rotating}
-          syncing={syncing}
-          onChangeNext={setRotationNext}
-          onChangeConfirm={setRotationConfirm}
-          onCancel={() => {
-            setShowRotation(false)
-            setRotationNext('')
-            setRotationConfirm('')
-          }}
-          onConfirm={() => void handleRotatePassphrase()}
-        />
-      )}
+      <PassphraseRotationPanel
+        open={showRotation}
+        syncing={syncing}
+        onBusyChange={setRotationBusy}
+        onCancel={() => setShowRotation(false)}
+        onConfirm={handleRotatePassphrase}
+      />
 
       <SyncRepoAdvancedSection
         lastSyncedAt={settings.lastSyncedAt}

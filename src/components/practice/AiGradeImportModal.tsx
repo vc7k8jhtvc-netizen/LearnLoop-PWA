@@ -15,13 +15,16 @@ import {
   parseAiGradePayload,
   type ParsedAiGradeItem,
 } from '../../lib/aiGradeImport'
-import { AiRequestError, getAiGradingMaxTokens, requestAiChat, type AiRequestErrorCode } from '../../lib/aiClient'
-import { AI_PROVIDER_LABEL, isAiConfigReady, loadAiConfig } from '../../lib/aiConfig'
+import { getAiGradingMaxTokens } from '../../lib/aiClient'
+import { AI_PROVIDER_LABEL } from '../../lib/aiConfig'
 import { buildAiDeepSeekGradingSystemPrompt } from '../../lib/aiPrompts'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import type { Question } from '../../types'
 import { AlertTriangleIcon, CheckCircleIcon, SparklesIcon, XIcon } from '../Icons'
+import { useAiRequest, type AiRequestFailure } from './useAiRequest'
 import '../../styles/practice-ai.css'
+
+const AI_GRADE_REQUEST_KEY = 'grade-import'
 
 interface AiGradeImportModalProps {
   open: boolean
@@ -80,13 +83,11 @@ export function AiGradeImportModal({
   const [appendCommentToNote, setAppendCommentToNote] = useState(false)
   const [aiLoading, setAiLoading] = useState(false)
   const [aiAutoGradeIncomplete, setAiAutoGradeIncomplete] = useState(false)
-  const [aiError, setAiError] = useState<{ message: string; code?: AiRequestErrorCode } | null>(null)
+  const [aiError, setAiError] = useState<AiRequestFailure | null>(null)
   const [aiModelLabel, setAiModelLabel] = useState('')
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const aiAbortRef = useRef<AbortController | null>(null)
-  const aiSeqRef = useRef(0)
   const autoStartedRef = useRef(false)
   const runIdRef = useRef(runId)
   const questionsRef = useRef(stateQuestions)
@@ -97,6 +98,7 @@ export function AiGradeImportModal({
   const gradingPromptCacheRef = useRef<{ runId: string; targetSignature: string; prompt: string } | null>(null)
   const promptPrefetchSeqRef = useRef(0)
   const onBuildGradingPromptRef = useRef(onBuildGradingPrompt)
+  const { run: runAiRequest, abort: abortAiRequest } = useAiRequest()
   runIdRef.current = runId
   questionsRef.current = stateQuestions
   allRunQuestionsRef.current = allRunQuestionsList
@@ -118,19 +120,9 @@ export function AiGradeImportModal({
       setAiModelLabel('')
       autoStartedRef.current = false
       capturedGradingSnapshotRef.current = null
-      aiSeqRef.current += 1
-      aiAbortRef.current?.abort()
-      aiAbortRef.current = null
+      abortAiRequest(AI_GRADE_REQUEST_KEY)
     }
-  }, [open])
-
-  useEffect(() => {
-    return () => {
-      aiSeqRef.current += 1
-      aiAbortRef.current?.abort()
-      aiAbortRef.current = null
-    }
-  }, [])
+  }, [open, abortAiRequest])
 
   useFocusTrap({
     active: open,
@@ -246,84 +238,73 @@ export function AiGradeImportModal({
     const startedRunId = runIdRef.current
     const startedTargetSignature = targetSignatureRef.current
     captureCurrentGradingSnapshot()
-    const seq = ++aiSeqRef.current
-    aiAbortRef.current?.abort()
-    const controller = new AbortController()
-    aiAbortRef.current = controller
-    setAiLoading(true)
-    setAiAutoGradeIncomplete(false)
-    setAiError(null)
-    setRawText('')
-    try {
-      const config = await loadAiConfig()
-      if (seq !== aiSeqRef.current || runIdRef.current !== startedRunId) return
-      if (!isAiConfigReady(config)) {
-        setAiError({
-          message: '尚未配置 AI 助手。请先在「设置 → AI 助手」填写模型名称与 API Key。',
-          code: 'not_configured',
+    await runAiRequest<{ expectedQuestionIds: number[] }>({
+      key: AI_GRADE_REQUEST_KEY,
+      fallbackErrorMessage: 'AI 自动批改失败，请稍后重试',
+      isCurrent: () => runIdRef.current === startedRunId,
+      onStart: () => {
+        setAiLoading(true)
+        setAiAutoGradeIncomplete(false)
+        setAiError(null)
+        setRawText('')
+      },
+      onConfigReady: (config) => {
+        setAiModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
+      },
+      prepare: async (config, signal) => {
+        const { prompt, expectedQuestionIds } = await onBuildGradingPrompt()
+        if (signal.aborted || runIdRef.current !== startedRunId) return null
+        gradingPromptCacheRef.current = {
+          runId: startedRunId,
+          targetSignature: startedTargetSignature,
+          prompt,
+        }
+        return {
+          messages: [
+            { role: 'system', content: buildAiDeepSeekGradingSystemPrompt(subjectName) },
+            { role: 'user', content: prompt },
+          ],
+          options: {
+            maxTokens: getAiGradingMaxTokens(expectedQuestionIds.length, config.reasoningEffort),
+            responseFormat: { type: 'json_object' as const },
+          },
+          context: { expectedQuestionIds },
+        }
+      },
+      onSuccess: (res, { expectedQuestionIds }) => {
+        setRawText(res.text)
+        const result = parseAiGradePayload(res.text, questionsRef.current, bindingRef.current, {
+          allQuestions: allRunQuestionsRef.current,
         })
-        return
-      }
-      setAiModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
-      const { prompt, expectedQuestionIds } = await onBuildGradingPrompt()
-      if (seq !== aiSeqRef.current || controller.signal.aborted || runIdRef.current !== startedRunId) return
-      gradingPromptCacheRef.current = {
-        runId: startedRunId,
-        targetSignature: startedTargetSignature,
-        prompt,
-      }
-      const res = await requestAiChat(
-        config,
-        [
-          { role: 'system', content: buildAiDeepSeekGradingSystemPrompt(subjectName) },
-          { role: 'user', content: prompt },
-        ],
-        {
-          maxTokens: getAiGradingMaxTokens(expectedQuestionIds.length, config.reasoningEffort),
-          responseFormat: { type: 'json_object' as const },
-          signal: controller.signal,
-        },
-      )
-      if (seq !== aiSeqRef.current) return
-      if (runIdRef.current !== startedRunId) {
-        aiSeqRef.current += 1
-        return
-      }
-      setRawText(res.text)
-      const result = parseAiGradePayload(res.text, questionsRef.current, bindingRef.current, {
-        allQuestions: allRunQuestionsRef.current,
-      })
-      const missingQuestionIds = findMissingAiGradeQuestionIds(expectedQuestionIds, result.items)
-      const incompleteFinish = Boolean(res.finishReason && res.finishReason !== 'stop')
-      const incomplete = result.errors.length > 0 || missingQuestionIds.length > 0 || incompleteFinish
-      setAiAutoGradeIncomplete(incomplete)
-      if (incomplete) {
-        const details = [
-          missingQuestionIds.length > 0
-            ? `缺少 ${missingQuestionIds.length} 道题（${missingQuestionIds.join('、')}）`
-            : '',
-          res.finishReason === 'length' ? '模型输出达到 token 上限' : '',
-          result.errors.length > 0 ? '返回内容未通过评分回执校验' : '',
-          incompleteFinish && res.finishReason !== 'length' ? '模型未正常结束响应' : '',
-        ].filter(Boolean)
-        const message = `AI 自动批改结果不完整（${details.join('；')}），已阻止一键回填。可重试，或编辑 JSON 后按预览手动确认。`
-        setAiError({ message, code: 'bad_response' })
-        onNotify('AI 自动批改结果不完整，已阻止一键回填', 'error')
-        return
-      }
-      setAiError(null)
-      onNotify('AI 已返回评分结果，已自动生成解析预览，请核对后确认回填', 'success')
-    } catch (err) {
-      if (seq !== aiSeqRef.current) return
-      if (err instanceof AiRequestError && err.code === 'aborted') return
-      setAiError({
-        message: err instanceof Error ? err.message : 'AI 自动批改失败，请稍后重试',
-        ...(err instanceof AiRequestError ? { code: err.code } : {}),
-      })
-      onNotify('AI 自动批改未完成，请查看弹窗内提示', 'error')
-    } finally {
-      if (seq === aiSeqRef.current) setAiLoading(false)
-    }
+        const missingQuestionIds = findMissingAiGradeQuestionIds(expectedQuestionIds, result.items)
+        const incompleteFinish = Boolean(res.finishReason && res.finishReason !== 'stop')
+        const incomplete = result.errors.length > 0 || missingQuestionIds.length > 0 || incompleteFinish
+        setAiAutoGradeIncomplete(incomplete)
+        if (incomplete) {
+          const details = [
+            missingQuestionIds.length > 0
+              ? `缺少 ${missingQuestionIds.length} 道题（${missingQuestionIds.join('、')}）`
+              : '',
+            res.finishReason === 'length' ? '模型输出达到 token 上限' : '',
+            result.errors.length > 0 ? '返回内容未通过评分回执校验' : '',
+            incompleteFinish && res.finishReason !== 'length' ? '模型未正常结束响应' : '',
+          ].filter(Boolean)
+          const message = `AI 自动批改结果不完整（${details.join('；')}），已阻止一键回填。可重试，或编辑 JSON 后按预览手动确认。`
+          setAiError({ message, code: 'bad_response' })
+          onNotify('AI 自动批改结果不完整，已阻止一键回填', 'error')
+          return
+        }
+        setAiError(null)
+        onNotify('AI 已返回评分结果，已自动生成解析预览，请核对后确认回填', 'success')
+      },
+      onError: (failure) => {
+        setAiError(failure)
+        if (failure.code !== 'not_configured') {
+          onNotify('AI 自动批改未完成，请查看弹窗内提示', 'error')
+        }
+      },
+      onFinally: () => setAiLoading(false),
+    })
   }
 
   const handleAiAutoGradeRef = useRef(handleAiAutoGrade)

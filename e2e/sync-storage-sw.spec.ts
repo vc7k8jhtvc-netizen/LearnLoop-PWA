@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { createHttpsStaticServer } from '../scripts/e2e-https-server.mjs'
+import { installGitHubSyncMock } from './githubSyncMock'
 import { decryptProgress, type EncryptedProgressEnvelope } from '../src/lib/crypto'
 import {
   clickMainNavigation,
@@ -364,85 +365,9 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       context,
       browserName,
     }) => {
-      let remoteContent = ''
-      let remoteSha = ''
-      let remoteEtag = ''
-      let putCount = 0
-      let lastUploadedRaw = ''
-
-      await context.route('https://api.github.com/**', async (route) => {
-        const req = route.request()
-        const url = req.url()
-        const method = req.method()
-        const corsHeaders = {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
-          'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-GitHub-Api-Version, If-None-Match',
-          'Access-Control-Expose-Headers': 'ETag',
-        }
-
-        if (method === 'OPTIONS') {
-          await route.fulfill({ status: 204, headers: corsHeaders })
-          return
-        }
-
-        if (method === 'GET' && url.includes('/git/ref/heads/')) {
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            headers: corsHeaders,
-            body: JSON.stringify({ ref: 'refs/heads/sync' }),
-          })
-          return
-        }
-
-        if (method === 'GET' && url.includes('/contents/')) {
-          if (!remoteContent) {
-            await route.fulfill({
-              status: 404,
-              contentType: 'application/json',
-              headers: corsHeaders,
-              body: JSON.stringify({ message: 'Not Found' }),
-            })
-            return
-          }
-          if (browserName !== 'webkit' && remoteEtag && req.headers()['if-none-match'] === remoteEtag) {
-            await route.fulfill({ status: 304, headers: corsHeaders })
-            return
-          }
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            headers: remoteEtag ? { ...corsHeaders, ETag: remoteEtag } : corsHeaders,
-            body: JSON.stringify({
-              type: 'file',
-              sha: remoteSha,
-              encoding: 'base64',
-              content: Buffer.from(remoteContent, 'utf-8').toString('base64'),
-            }),
-          })
-          return
-        }
-
-        if (method === 'PUT' && url.includes('/contents/')) {
-          const body = JSON.parse(req.postData() ?? '{}') as { content?: string }
-          lastUploadedRaw = Buffer.from(body.content ?? '', 'base64').toString('utf-8')
-          remoteContent = lastUploadedRaw
-          putCount += 1
-          remoteSha = putCount.toString(16).padStart(40, '0')
-          remoteEtag = `"e2e-etag-${putCount}"`
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            headers: corsHeaders,
-            body: JSON.stringify({ content: { sha: remoteSha } }),
-          })
-          return
-        }
-
-        await route.fulfill({ status: 404, headers: corsHeaders, body: '{}' })
+      const syncMock = await installGitHubSyncMock(context, {
+        disableConditionalGet: browserName === 'webkit',
       })
-
       const hostOffline = await page.evaluate(() => navigator.onLine === false)
       if (hostOffline) {
         await context.addInitScript(() => {
@@ -472,7 +397,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       let cachedUploadedRaw = ''
       let cachedProgress: Awaited<ReturnType<typeof decryptProgress>> | null = null
       const readUploadedProgress = async () => {
-        const raw = lastUploadedRaw
+        const raw = syncMock.lastUploadedRaw
         if (!raw) return null
         if (raw === cachedUploadedRaw) return cachedProgress
         try {
@@ -521,7 +446,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       // Wait for startup auto-sync to settle before making edits so later assertions don't race it
       await expect(page.locator('.syncMetaFooter b')).not.toHaveText('尚未同步', { timeout: 15_000 })
       await expect(page.getByRole('button', { name: '立即同步' })).toBeEnabled()
-      const putsAfterStartup = putCount
+      const putsAfterStartup = syncMock.putCount
 
       // 2. Start unfinished exam run, answer Q1 without submitting -> debounced auto-sync uploads encrypted envelope
       await clickMainNavigation(page, '学习')
@@ -532,9 +457,9 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       await expect(page.locator('header.practiceBar .syncIconBtn')).toBeVisible()
 
       await waitForRemoteRun((snap) => snap.currentIndex === 0 && snap.answeredCount >= 1)
-      await expect.poll(() => putCount).toBeGreaterThan(putsAfterStartup)
-      expect(lastUploadedRaw).not.toContain('2026 年真题卷')
-      const uploadedEnv = JSON.parse(lastUploadedRaw) as { format?: string }
+      await expect.poll(() => syncMock.putCount).toBeGreaterThan(putsAfterStartup)
+      expect(syncMock.lastUploadedRaw).not.toContain('2026 年真题卷')
+      const uploadedEnv = JSON.parse(syncMock.lastUploadedRaw) as { format?: string }
       expect(uploadedEnv.format).toBe('learnloop-encrypted-progress')
 
       // 3. Move to Q2, select option, and exit -> exit_practice flushes immediately (no 20s wait)
@@ -577,7 +502,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
 
       // 5. Offline edit defers silently with explicit offline-dirty indicator, then online reconnect flushes
       await expect(page.locator('header.practiceBar .syncIconBtn.syncing')).toHaveCount(0)
-      const putCountBeforeOffline = putCount
+      const putCountBeforeOffline = syncMock.putCount
       await setNetworkOffline(true)
       await expect(page.locator('header.practiceBar .syncIconBtn.offline')).toBeVisible()
       await jumpToQuestion(page, 3)
@@ -598,12 +523,12 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
           return false
         }
       })
-      expect(putCount).toBe(putCountBeforeOffline)
+      expect(syncMock.putCount).toBe(putCountBeforeOffline)
       await expect(page.locator('.toast.error')).toHaveCount(0)
 
       await setNetworkOffline(false)
       await waitForRemoteRun((snap) => snap.currentIndex === 2 && snap.answeredCount >= 3)
-      await expect.poll(() => putCount).toBeGreaterThan(putCountBeforeOffline)
+      await expect.poll(() => syncMock.putCount).toBeGreaterThan(putCountBeforeOffline)
       await expect(page.locator('header.practiceBar .syncIconBtn.offlineDirty')).toHaveCount(0)
     })
   })

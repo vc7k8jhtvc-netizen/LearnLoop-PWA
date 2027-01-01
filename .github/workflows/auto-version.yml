@@ -35,12 +35,18 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.candidate.outputs.sha }}
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
+
+      - name: Record verified commit
+        id: candidate
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -107,6 +113,7 @@ jobs:
         env:
           BUMP_MODE: ${{ inputs.bump || 'auto' }}
           GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ needs.verify.outputs.sha }}
         run: |
           set -euo pipefail
           case "$BUMP_MODE" in auto|patch|minor|major) ;; *) exit 1 ;; esac
@@ -124,6 +131,10 @@ jobs:
             git_auth fetch --no-tags origin refs/heads/main
             BASE=$(git rev-parse FETCH_HEAD)
             git switch --detach "$BASE"
+            if [ -z "$VERIFIED_SHA" ] || ! git diff --quiet "$VERIFIED_SHA" "$BASE" -- . ':(exclude)docs/**' ':(exclude)AGENTS.md' ':(exclude)README.md'; then
+              echo "::error::Main advanced with application changes after verification ($VERIFIED_SHA -> $BASE); wait for the newer Auto Version Bump run."
+              exit 1
+            fi
             RESULT=$(node scripts/bump-version.mjs "--$BUMP_MODE" --json)
             echo "$RESULT"
             if ! git diff --quiet -- package.json package-lock.json docs/DEV_LOG.md; then

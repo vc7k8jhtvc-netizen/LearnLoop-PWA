@@ -46,6 +46,8 @@ function renderComposedActions(dom: MiniDomHandle, pack: SubjectPack, progress: 
   const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
     progressRef.current = updater(progressRef.current)
   })
+  const setCurrentSubjectCode = vi.fn()
+  const onNavigateToPractice = vi.fn()
   const hook = renderHook(
     (props) => useComposedProgressActions(props),
     {
@@ -54,13 +56,22 @@ function renderComposedActions(dom: MiniDomHandle, pack: SubjectPack, progress: 
       progressRef,
       settingsRef,
       commitProgress,
-      setCurrentSubjectCode: vi.fn(),
-      onNavigateToPractice: vi.fn(),
+      setCurrentSubjectCode,
+      onNavigateToPractice,
       notify,
     },
     dom,
   )
-  return { ...hook, progressRef, packsRef, notify }
+  return {
+    ...hook,
+    pack,
+    progressRef,
+    packsRef,
+    commitProgress,
+    setCurrentSubjectCode,
+    onNavigateToPractice,
+    notify,
+  }
 }
 
 describe('Progress action hooks with MiniDOM', () => {
@@ -77,34 +88,13 @@ describe('Progress action hooks with MiniDOM', () => {
     dom.teardown()
   })
 
-  it('drives full practice lifecycle through useProgressActions and its split sub-hooks', () => {
-    const pack = makeSampleSubjectPack()
-    const packsRef = { current: { fire_technical: pack } as Record<string, SubjectPack> }
-    const progressRef = { current: createEmptyProgress() }
-    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
-    const setCurrentSubjectCode = vi.fn()
-    const onNavigateToPractice = vi.fn()
-    const notify = vi.fn()
-    const commitProgress = vi.fn((updater: (prev: SyncableProgress) => SyncableProgress) => {
-      progressRef.current = updater(progressRef.current)
-    })
-
-    const { result, unmount } = renderHook(
-      (props) => useComposedProgressActions(props),
-      {
-        currentSubjectCode: 'fire_technical',
-        packsRef,
-        progressRef,
-        settingsRef,
-        commitProgress,
-        setCurrentSubjectCode,
-        onNavigateToPractice,
-        notify,
-      },
+  it('starts a validated run and applies draft, timer, subjective, and AI interactions', () => {
+    const { pack, result, progressRef, notify, onNavigateToPractice, unmount } = renderComposedActions(
       dom,
+      makeSampleSubjectPack(),
+      createEmptyProgress(),
     )
 
-    // Isolated/missing filter rejects when no eligible question remains
     result.current.handleStartRun({
       title: '全隔离',
       subtitle: '共 1 题',
@@ -113,7 +103,6 @@ describe('Progress action hooks with MiniDOM', () => {
     })
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('已被隔离'), 'info')
 
-    // Start eligible run (with mixed isolated id filtered out)
     result.current.handleStartRun({
       title: '2025练习',
       subtitle: '共 4 题',
@@ -125,13 +114,11 @@ describe('Progress action hooks with MiniDOM', () => {
     expect(progressRef.current.activeRuns[runId].questionIds).toEqual([1, 2, 3])
     expect(progressRef.current.activeRuns[runId].timerLimitSec).toBe(9000)
 
-    // Toggle option, exclude, flag, timer, draft note, text answer, index, star, starTable
     const tap = result.current.handleToggleOption(runId, 1, 'single_choice', 'B')
     expect(tap?.resultingDraft.selected).toEqual(['B'])
     result.current.handleToggleExclude(runId, 1, 'B', tap)
     expect(progressRef.current.activeRuns[runId].drafts[1].excluded).toEqual(['B'])
     expect(progressRef.current.activeRuns[runId].drafts[1].selected).toEqual([])
-
     expect(result.current.handleToggleOption(runId, 3, 'short_answer', 'A')).toBeUndefined()
     result.current.handleToggleOption(runId, 2, 'multiple_choice', 'A')
     result.current.handleToggleOption(runId, 2, 'multiple_choice', 'B')
@@ -142,20 +129,15 @@ describe('Progress action hooks with MiniDOM', () => {
     expect(progressRef.current.activeRuns[runId].drafts[1].flagged).toBe(true)
     result.current.handleToggleFlag(runId, 1)
     expect(progressRef.current.activeRuns[runId].drafts[1].flagged).toBeUndefined()
-
     result.current.handleUpdateRunTimer(runId, { elapsedMs: 12_500, timerLimitSec: 3600 })
-    expect(progressRef.current.activeRuns[runId].elapsedMs).toBe(12_500)
-    expect(progressRef.current.activeRuns[runId].timerLimitSec).toBe(3600)
+    expect(progressRef.current.activeRuns[runId]).toMatchObject({ elapsedMs: 12_500, timerLimitSec: 3600 })
 
-    result.current.handleUpdateDraft(runId, 1, { note: '' }) // noop empty note
+    result.current.handleUpdateDraft(runId, 1, { note: '' })
     result.current.handleUpdateDraft(runId, 1, { note: '笔记1' })
     expect(progressRef.current.questionNotes['1']?.text).toBe('笔记1')
-
     result.current.handleChangeTextAnswer(runId, 3, '主观作答内容')
     expect(progressRef.current.activeRuns[runId].drafts[3].textAnswer).toBe('主观作答内容')
     expect(progressRef.current.schemaVersion).toBe(2)
-
-    // Subjective grading & AI backfill before settle
     result.current.handleUpdateSubjectiveGrade(runId, 3, {
       rubricScores: { r1: 1, r2: 0 },
       gradingStatus: 'self',
@@ -180,56 +162,65 @@ describe('Progress action hooks with MiniDOM', () => {
     )
     result.current.handleApplyAiGrades(runId, parsedAi.items, false, { appendCommentToNote: true })
     expect(progressRef.current.activeRuns[runId].drafts[3].aiComment).toBe('不错')
-
-    // Bound items from an old run or old answer digest are rejected as defense-in-depth
     result.current.handleApplyAiGrades(
       runId,
-      [
-        {
-          ...parsedAi.items[0],
-          runId: 'run-old',
-          answerDigest: '0000000000000000',
-          comment: '旧轮次回执',
-        },
-      ],
+      [{ ...parsedAi.items[0], runId: 'run-old', answerDigest: '0000000000000000', comment: '旧轮次回执' }],
+      false,
+    )
+    result.current.handleApplyAiGrades(
+      runId,
+      [{ ...parsedAi.items[0], runId, answerDigest: 'ffffffffffffffff', comment: '旧作答回执' }],
       false,
     )
     expect(progressRef.current.activeRuns[runId].drafts[3].aiComment).toBe('不错')
-    result.current.handleApplyAiGrades(
-      runId,
-      [
-        {
-          ...parsedAi.items[0],
-          runId,
-          answerDigest: 'ffffffffffffffff',
-          comment: '旧作答回执',
-        },
-      ],
-      false,
-    )
-    expect(progressRef.current.activeRuns[runId].drafts[3].aiComment).toBe('不错')
+    unmount()
+  })
 
-    // Star question & norm table
+  it('toggles stars, settles a run, and applies review and retest operations', () => {
+    const { pack, result, packsRef, progressRef, notify, onNavigateToPractice, unmount } = renderComposedActions(
+      dom,
+      makeSampleSubjectPack(),
+      createEmptyProgress(),
+    )
+    result.current.handleStartRun({
+      title: '复盘练习',
+      subtitle: '共 3 题',
+      scopeKind: 'kp',
+      questionIds: [1, 2, 3],
+    })
+    const runId = onNavigateToPractice.mock.calls[0][0] as string
+    result.current.handleChangeTextAnswer(runId, 3, '主观作答内容')
+    const parsedAi = parseAiGradePayload(
+      JSON.stringify({
+        runId,
+        grades: [
+          {
+            questionId: 3,
+            answerDigest: computeAnswerDigest('主观作答内容'),
+            rubricScores: { r1: 1, r2: 0.5 },
+            manualScoreOverride: 3.5,
+            comment: '不错',
+          },
+        ],
+      }),
+      pack.questions,
+      { runId, answerDigests: new Map([[3, computeAnswerDigest('主观作答内容')]]) },
+    )
+
     result.current.handleToggleStar(1)
     expect(progressRef.current.starredQuestions?.['1']?.starred).toBe(true)
     result.current.handleToggleStar(1)
     expect(progressRef.current.starredQuestions?.['1']?.starred).toBe(false)
-
     result.current.handleToggleStarTable('  fire_technical:kp1:t0 ')
     expect(progressRef.current.starredTables?.['fire_technical:kp1:t0']?.starred).toBe(true)
     result.current.handleToggleStarTable('fire_technical:kp1:t0')
     expect(progressRef.current.starredTables?.['fire_technical:kp1:t0']?.starred).toBe(false)
 
-    // Submit active run -> settled run
     result.current.handleSubmitRun(runId, 15_000)
     expect(progressRef.current.activeRuns[runId]).toBeUndefined()
     expect(progressRef.current.settledRuns[runId]).toBeDefined()
-
-    // Debounced note save after remote settle falls back to settled reviewNote
     result.current.handleUpdateDraft(runId, 2, { note: '迟到笔记' })
     expect(progressRef.current.settledRuns[runId].items.find((i) => i.questionId === 2)?.reviewNote).toBe('迟到笔记')
-
-    // Settled review note, mistake annotation, settled AI grade backfill, retest wrong
     result.current.handleUpdateSettledReviewNote(runId, 1, 1, '复盘笔记')
     result.current.handleUpdateMistakeAnnotation(runId, 1, ['concept_confused'], '区分概念')
     result.current.handleUpdateSubjectiveGrade(
@@ -239,6 +230,7 @@ describe('Progress action hooks with MiniDOM', () => {
       true,
     )
     result.current.handleApplyAiGrades(runId, parsedAi.items, true, { appendCommentToNote: true })
+
     retestWrongFromRun(progressRef.current.settledRuns[runId], packsRef.current, {
       notify,
       startRun: (opts) => result.current.handleStartRun(opts),
@@ -247,8 +239,15 @@ describe('Progress action hooks with MiniDOM', () => {
     const retestRunId = onNavigateToPractice.mock.calls[2][0] as string
     progressRef.current = abandonActiveRun(progressRef.current, retestRunId)
     expect(progressRef.current.activeRuns[retestRunId]).toBeUndefined()
+    unmount()
+  })
 
-    // Import backup, restore archive, archive settled runs, clear records, delete
+  it('imports, archives, prunes, and clears progress records through maintenance and hook actions', () => {
+    const { result, progressRef, commitProgress, unmount } = renderComposedActions(
+      dom,
+      makeSampleSubjectPack(),
+      createEmptyProgress(),
+    )
     const importedSnap = createEmptyProgress()
     importedSnap.questionNotes['99'] = { canonicalId: 99, text: '导入笔记', updatedAt: 123 }
     const restoreReport = applyImportedProgress(commitProgress, importedSnap)
@@ -256,16 +255,28 @@ describe('Progress action hooks with MiniDOM', () => {
 
     const archiveSnap = createEmptyProgress()
     archiveSnap.settledRuns['arch_1'] = {
-      ...progressRef.current.settledRuns[runId],
       id: 'arch_1',
+      subjectCode: 'fire_technical',
+      title: '归档练习',
+      subtitle: '1 题',
+      scopeKind: 'kp',
+      mode: 'study',
+      questionIds: [1],
+      items: [],
+      totalScore: 0,
+      maxScore: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1,
       settledAt: 500,
       updatedAt: 500,
     }
     expect(applyHistoryArchiveRestore(commitProgress, archiveSnap, { silent: true })).toBe(1)
-    expect(
-      applyArchiveSettledRuns(commitProgress, { [runId]: stableJson(progressRef.current.settledRuns[runId]) }, 9999),
-    ).toBe(1)
-
+    expect(applyArchiveSettledRuns(commitProgress, { arch_1: stableJson(archiveSnap.settledRuns.arch_1) }, 9999)).toBe(
+      1,
+    )
     pruneSettledRun(commitProgress, 'arch_1')
     expect(progressRef.current.settledRuns['arch_1']).toBeUndefined()
 
@@ -278,10 +289,8 @@ describe('Progress action hooks with MiniDOM', () => {
     })
     expect(cleared!.changed).toBe(true)
     expect(progressRef.current.starredTables?.['fire_technical:t9']?.starred).toBe(false)
-
     unmount()
   })
-
   it('clamps flag, timer, start, and submit timestamps monotonically against fast-clock remote state', () => {
     const pack = makeSampleSubjectPack()
     const future = Date.now() + 3_600_000
