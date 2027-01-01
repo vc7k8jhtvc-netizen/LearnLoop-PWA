@@ -12,6 +12,7 @@ import {
 } from '../lib/historyDiagnostics'
 import { formatDurationHuman } from '../lib/stats'
 import { displayScorePercent, pendingScore, isSubjectiveSettledItem } from '../lib/scoring'
+import { runUsesEstimatedScore } from '../lib/estimatedScore'
 import type { StartRunOptions } from '../hooks/progress/shared'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
@@ -422,6 +423,7 @@ export function HistoryView({
                     </span>
                   )}
                   {hasPending && <span className="chip warn">待自评 {run.pendingCount}</span>}
+                  {runUsesEstimatedScore(run, packs[run.subjectCode]) && <span className="chip">估算配分</span>}
                   {Math.max(0, run.skippedCount - (run.pendingCount ?? 0)) > 0 && (
                     <span className="chip">跳过 {Math.max(0, run.skippedCount - (run.pendingCount ?? 0))}</span>
                   )}

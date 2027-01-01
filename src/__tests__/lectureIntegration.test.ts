@@ -268,7 +268,12 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
   type AuditLectureData = {
     lectures: Array<{ kpId: number; sections: Array<{ id: string; blocks: AuditBlock[] }> }>
   }
-  type AuditQuestion = { id: number; correctOptionIds: string[]; explanation: string }
+  type AuditQuestion = {
+    id: number
+    correctOptionIds: string[]
+    explanation: string
+    notice?: { level?: string; detail?: string }
+  }
   type AuditQuestionData = { questions: AuditQuestion[] }
 
   const dataPath = (file: string) => path.join(ROOT_DIR, 'public/data', file)
@@ -566,14 +571,15 @@ describe('other safety and hidden fire lecture data audit fixes', () => {
     expect(fireQuestion(fireComp, 903345).explanation).toContain('4000×0.75/100=30m')
     expect(fireQuestion(fireComp, 903345).explanation).not.toContain('.075')
 
-    for (const [data, id] of [
-      [fireTech, 902697],
-      [fireTech, 902952],
-      [fireComp, 903528],
+    for (const [data, id, standard] of [
+      [fireTech, 902697, 'GB 4351-2023'],
+      [fireTech, 902952, 'GB 50219-2014'],
+      [fireComp, 903528, 'GB 35181-2025'],
     ] as const) {
-      const explanation = fireQuestion(data, id).explanation
-      expect(explanation).not.toMatch(/\bnotice\b/i)
-      expect(explanation).toContain('解析区提示')
+      const question = fireQuestion(data, id)
+      expect(question.explanation).not.toMatch(/\bnotice\b/i)
+      expect(question.notice?.level).toBe('resolved_update')
+      expect(question.notice?.detail).toContain(standard)
     }
 
     const formula711 = fireLectureBlock(fireTechLectures, 711, 'A1=10×0.110×1404^(2/3)')

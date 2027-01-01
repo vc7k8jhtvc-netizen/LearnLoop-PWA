@@ -7,6 +7,7 @@ import type {
   SubjectPack,
 } from '../../types'
 import { getPrimaryKnowledgePointId } from '../adaptive'
+import { runUsesEstimatedScore } from '../estimatedScore'
 import { getKnowledgePointCategory } from '../lectureLink'
 import { buildCanonicalMistakeAnnotations, MISTAKE_REASON_OPTIONS } from '../mistakeAnnotations'
 import { displayScorePercent, isSubjectiveSettledItem, roundToHalf } from '../scoring'
@@ -62,6 +63,7 @@ function buildTrendDiagnostics(
     maxScore: r.maxScore,
     pct: r.maxScore > 0 ? displayScorePercent((r.totalScore / r.maxScore) * 100) : 0,
     isFullExam: isFullExamRun(r),
+    ...(runUsesEstimatedScore(r, packs[r.subjectCode]) ? { hasEstimatedScore: true } : {}),
   }))
   return { trendPoints, hasFullExamTrend }
 }

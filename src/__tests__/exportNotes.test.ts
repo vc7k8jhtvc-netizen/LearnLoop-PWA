@@ -686,4 +686,40 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(exported.markdown).toContain('\\![图](https://evil.example/track.png)')
     expect(exported.markdown).toContain('\\[ref]:')
   })
+
+  it('keeps the estimated-rubric marker in exported subjective question headings', () => {
+    const estimatedPack: SubjectPack = {
+      ...pack,
+      questions: [
+        {
+          id: 301,
+          canonicalId: 301,
+          sourceKey: 'case|2026|301',
+          year: '2026',
+          questionNo: 1,
+          sourceLabel: '2026年真题 第301题',
+          type: 'short_answer',
+          stem: '简述估算配分的评分要点。',
+          options: [],
+          correctOptionIds: [],
+          referenceAnswer: '答出完整评分要点。',
+          rubric: [{ id: 'r1', text: '完整答出本题参考评分要点', score: 4 }],
+          maxScore: 4,
+          scoreSource: 'estimated',
+          explanation: '规范依据。',
+          kpIds: [1],
+        },
+      ],
+    }
+    const progress = createEmptyProgress()
+    progress.questionNotes['301'] = { canonicalId: 301, text: '复盘笔记', updatedAt: 1000 }
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: estimatedPack },
+      progress,
+      scope: 'notes',
+      nowMs: 2000,
+    })
+    expect(exported.markdown).toContain('4分 · 估算配分')
+  })
 })

@@ -585,8 +585,9 @@ export function buildNotesMarkdownHandbook(opts: {
       const typeLabel = getQuestionTypeLabel(item.q.type)
       const starMark = item.starred ? ' · ★ 已收藏' : ''
       if (item.q.type === 'short_answer') {
+        const scoreSourceLabel = item.q.scoreSource === 'estimated' ? ' · 估算配分' : ''
         lines.push(
-          `##### ${item.q.sourceLabel}（${typeLabel} · ${item.q.maxScore ?? 4}分 · ${item.statusLabel}${starMark}）`,
+          `##### ${item.q.sourceLabel}（${typeLabel} · ${item.q.maxScore ?? 4}分${scoreSourceLabel} · ${item.statusLabel}${starMark}）`,
           '',
           item.q.stem,
           '',

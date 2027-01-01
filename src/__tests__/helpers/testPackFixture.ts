@@ -107,8 +107,8 @@ export function makeSampleSubjectPack(): SubjectPack {
         caseId: 'case-1',
         maxScore: 4,
         rubric: [
-          { id: 'r1', text: '要点1', score: 2, keywords: ['防烟'] },
-          { id: 'r2', text: '要点2', score: 2, keywords: ['排烟'] },
+          { id: 'r1', text: '完整说明防烟分区设置要求', score: 2, keywords: ['防烟'] },
+          { id: 'r2', text: '完整说明排烟系统控制要求', score: 2, keywords: ['排烟'] },
         ],
       },
       {

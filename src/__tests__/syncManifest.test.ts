@@ -251,7 +251,7 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(fs.readFileSync(manifestPath).equals(fixedManifestBytes)).toBe(true)
   })
 
-  it('rejects missing image files, non-isolated substantive issues, duplicate canonicalId, and duplicate correctOptionIds', () => {
+  it('rejects missing image files, duplicate canonicalId, and duplicate correctOptionIds while allowing visible issue markers', () => {
     const tmp = makeTempDir()
     const dataDir = path.join(tmp, 'data')
     fs.mkdirSync(dataDir, { recursive: true })
@@ -327,16 +327,21 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(missingExpAltRes.ok).toBe(false)
     expect(missingExpAltRes.stderr).toContain('纯图解析缺少具体替代文本')
 
-    // 2) substantive_issue without isolated: true
-    const unisolatedPack = makeSamplePack()
-    unisolatedPack.questions[0] = {
-      ...unisolatedPack.questions[0],
+    // 2) substantive_issue remains a visible marker and does not force isolation.
+    const markedNoticePack = makeSamplePack()
+    markedNoticePack.questions[0] = {
+      ...markedNoticePack.questions[0],
       notice: { level: 'substantive_issue', label: '原题争议', detail: '缺条件' },
     }
-    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), JSON.stringify(unisolatedPack, null, 2) + '\n')
-    const unisolatedRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
-    expect(unisolatedRes.ok).toBe(false)
-    expect(unisolatedRes.stderr).toContain('isolated: true')
+    const markedPackBytes = Buffer.from(JSON.stringify(markedNoticePack, null, 2) + '\n')
+    const markedSha = crypto.createHash('sha256').update(markedPackBytes).digest('hex').slice(0, 12)
+    fs.writeFileSync(path.join(dataDir, 'fire_technical.json'), markedPackBytes)
+    fs.writeFileSync(
+      path.join(dataDir, 'manifest.json'),
+      JSON.stringify({ ...manifestObj, subjects: [{ ...manifestObj.subjects[0], sha: markedSha }] }, null, 2) + '\n',
+    )
+    const markedNoticeRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(markedNoticeRes.ok, markedNoticeRes.stderr).toBe(true)
 
     // 3) Duplicate canonicalId
     const dupCanonicalPack = makeSamplePack({
@@ -534,7 +539,7 @@ describe('scripts/sync-manifest.mjs', () => {
     const noticeConflict = makeSamplePack()
     noticeConflict.questions[0] = {
       ...noticeConflict.questions[0],
-      notice: { level: 'verification_pending', label: '规范已更新', detail: '按现行规范答案应为B。' },
+      notice: { level: 'resolved_update', label: '规范已更新', detail: '按现行规范答案应为B。' },
     }
     writePack(noticeConflict)
     const noticeRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])

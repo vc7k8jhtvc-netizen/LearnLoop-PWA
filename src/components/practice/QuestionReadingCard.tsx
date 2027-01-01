@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense } from 'preact/compat'
 import { getQuestionMaxScore, getQuestionTypeLabel, isSubjectiveQuestion } from '../../lib/scoring'
+import { getQuestionNoticeTone } from '../../lib/questionNotice'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -145,7 +146,8 @@ export const QuestionReadingCard = memo(function QuestionReadingCard() {
             )}
             {question.notice && (
               <span
-                className="chip warn"
+                className={`chip ${getQuestionNoticeTone(question.notice.level)}`}
+                data-notice-level={question.notice.level}
                 title={isRevealed ? question.notice.label : '核对答案或交卷后将在解析区显示详细说明'}
               >
                 <AlertTriangleIcon size={12} />

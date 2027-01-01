@@ -39,7 +39,9 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
 
   const trendAria =
     trendPoints.length > 0
-      ? `得分率走势图，共${trendPoints.length}次记录，最新${trendPoints[trendPoints.length - 1].pct}%`
+      ? `得分率走势图，共${trendPoints.length}次记录，最新${trendPoints[trendPoints.length - 1].pct}%${
+          trendPoints.some((pt) => pt.hasEstimatedScore) ? '，部分记录含估算配分' : ''
+        }`
       : '暂无走势数据'
 
   return (
@@ -77,6 +79,7 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
                 <span>
                   {formatBeijingShortDate(pt.settledAt)} · {pt.score}/{pt.gradedMaxScore ?? pt.maxScore} 分
                 </span>
+                {pt.hasEstimatedScore && <span className="chip">估算配分</span>}
               </div>
               <div className="trendSingleTrack" aria-hidden="true">
                 <i className={passed ? 'pass' : 'warn'} style={{ width: `${Math.max(4, Math.min(100, pt.pct))}%` }} />
@@ -124,6 +127,7 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
                     <title>
                       {pt.title}：{pt.score}/{pt.gradedMaxScore ?? pt.maxScore} 分 ({pt.pct}%)
                       {pt.pendingCount ? ` · 含 ${pt.pendingCount} 题待批` : ''}
+                      {pt.hasEstimatedScore ? ' · 含估算配分' : ''}
                     </title>
                   </circle>
                   {showLabel && (
@@ -134,6 +138,7 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
                   {showLabel && (
                     <text x={x} y={svgH - 6} text-anchor="middle" className="trendAxisText">
                       {formatBeijingShortDate(pt.settledAt)}
+                      {pt.hasEstimatedScore ? '·估' : ''}
                     </text>
                   )}
                 </g>
@@ -146,6 +151,7 @@ export function TrendChartCard({ trendPoints, hasFullExamTrend }: TrendChartCard
               <li key={`sr-${pt.runId}`}>
                 {formatBeijingShortDate(pt.settledAt)} {pt.title}：{pt.pct}%
                 {pt.pendingCount ? `（含 ${pt.pendingCount} 题待批）` : ''}
+                {pt.hasEstimatedScore ? '（含估算配分）' : ''}
               </li>
             ))}
           </ol>

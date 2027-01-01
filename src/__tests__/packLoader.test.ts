@@ -212,7 +212,7 @@ describe('packLoader validation and integrity recovery', () => {
         options: [],
         correctOptionIds: [],
         referenceAnswer: '参考答案',
-        rubric: [{ id: 'r1', text: '要点', score: 1 }],
+        rubric: [{ id: 'r1', text: '完整答出关键处置步骤及依据', score: 1 }],
         maxScore: 1,
         acceptedAnswerSets: [['A']],
       },
@@ -819,8 +819,8 @@ describe('packLoader validation and integrity recovery', () => {
             referenceAnswer: '参考答案要点。',
             maxScore: 2,
             rubric: [
-              { id: 'r1', text: '要点一', score: 1 },
-              { id: 'r2', text: '要点二', score: 1 },
+              { id: 'r1', text: '完整答出第一项关键处置要求', score: 1 },
+              { id: 'r2', text: '完整答出第二项关键处置要求', score: 1 },
             ],
           },
         ]
@@ -848,7 +848,7 @@ describe('packLoader validation and integrity recovery', () => {
       expect(() => validateSubjectPack(shortAlt)).toThrow(/格式错误/)
 
       const conflictNotice = makeValidPack()
-      conflictNotice.questions[0].notice = { level: 'verification_pending', label: '提示', detail: '按现行规范应选B。' }
+      conflictNotice.questions[0].notice = { level: 'resolved_update', label: '提示', detail: '按现行规范应选B。' }
       expect(() => validateSubjectPack(conflictNotice)).toThrow(/notice 明确推荐答案/)
       conflictNotice.questions[0].notice.detail = '按现行规范答案为A。'
       expect(validateSubjectPack(conflictNotice).questions[0].notice?.detail).toContain('答案为A')
@@ -857,9 +857,25 @@ describe('packLoader validation and integrity recovery', () => {
       blankNotice.questions[0].notice = { level: 'verification_pending', label: '提示', detail: '  ' }
       expect(() => validateSubjectPack(blankNotice)).toThrow(/notice/)
 
-      const unisolated = makeValidPack()
-      unisolated.questions[0].notice = { level: 'substantive_issue', label: '争议', detail: '缺条件' }
-      expect(() => validateSubjectPack(unisolated)).toThrow(/isolated/)
+      const markedIssue = makeValidPack()
+      markedIssue.questions[0].notice = { level: 'substantive_issue', label: '争议', detail: '缺条件' }
+      expect(validateSubjectPack(markedIssue).questions[0].isolated).toBeUndefined()
+
+      for (const level of ['source_pending', 'verification_pending', 'answer_disputed', 'substantive_issue'] as const) {
+        const marked = makeValidPack()
+        marked.questions[0].notice = { level, label: '待处理', detail: '该题已标记，请结合现行标准核对。' }
+        expect(validateSubjectPack(marked).questions[0].isolated, level).toBeUndefined()
+      }
+
+      const acceptedRisk = makeValidPack()
+      acceptedRisk.questions[0].options.push({ id: 'C', text: '选项C' })
+      acceptedRisk.questions[0].acceptedAnswerSets = [['C']]
+      acceptedRisk.questions[0].notice = {
+        level: 'resolved_update',
+        label: '双解已登记',
+        detail: '现行标准下存在双解，已配置两种可接受答案。',
+      }
+      expect(validateSubjectPack(acceptedRisk).questions[0].acceptedAnswerSets).toEqual([['C']])
     })
 
     it('enforces runtime lecture table markdown, header and image alt rules', () => {

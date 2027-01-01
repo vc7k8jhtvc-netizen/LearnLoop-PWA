@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { QUESTION_NOTICE_LEVELS } from '../lib/dataQualityRules.mjs'
 import { validateLecturePack } from '../lib/lecturePackLoader'
 import { normalizeLineEndingsToLfBytes, validateManifest, validateSubjectPack } from '../lib/packLoader'
 
@@ -141,9 +142,7 @@ describe('question bank and manifest integrity', () => {
           expect(kpIds.has(kpId), `orphan kpId ${kpId} in question ${q.id}`).toBe(true)
         }
 
-        if (q.notice?.level === 'substantive_issue') {
-          expect(q.isolated, `substantive_issue question ${q.id} must be isolated`).toBe(true)
-        }
+        expect(q.isolated, `real question ${q.id} must remain visible without isolation`).not.toBe(true)
 
         const mentionsMissingTable = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/.test(q.explanation)
         if (mentionsMissingTable && !q.explanation.includes('| --- |')) {
@@ -160,7 +159,7 @@ describe('question bank and manifest integrity', () => {
     }
   })
 
-  it('guards deep-audit source fixes and limits unresolved notices to historical-standard cases', () => {
+  it('guards deep-audit source fixes and keeps risk markers visible without isolation', () => {
     const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
     const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
     for (const subject of manifest.subjects) {
@@ -220,50 +219,190 @@ describe('question bank and manifest integrity', () => {
     }
 
     const allQuestions = [...technical.values(), ...comprehensive.values()]
-    expect(
-      allQuestions
-        .filter((q) => q.notice?.level === 'verification_pending')
-        .map((q) => q.id)
-        .sort((a, b) => a - b),
-    ).toEqual([
-      902667, 902675, 902677, 902684, 902697, 902709, 902729, 902731, 902738, 902742, 902751, 902754, 902765, 902787,
-      902789, 902790, 902798, 902801, 902803, 902806, 902812, 902818, 902821, 902824, 902828, 902845, 902848, 902854,
-      902885, 902886, 902888, 902889, 902892, 902896, 902940, 902944, 902947, 902952, 902967, 902973, 902975, 902990,
-      902991, 903022, 903047, 903079, 903080, 903090, 903138, 903147, 903166, 903172, 903190, 903192, 903193, 903194,
-      903198, 903199, 903202, 903203, 903206, 903207, 903217, 903220, 903224, 903229, 903233, 903234, 903237, 903240,
-      903243, 903248, 903249, 903250, 903251, 903256, 903259, 903262, 903263, 903265, 903269, 903271, 903272, 903286,
-      903288, 903289, 903293, 903297, 903300, 903305, 903306, 903313, 903321, 903339, 903344, 903350, 903354, 903355,
-      903357, 903358, 903377, 903383, 903385, 903390, 903395, 903403, 903407, 903436, 903439, 903442, 903444, 903470,
-      903516, 903517, 903521, 903523, 903526, 903527, 903528, 903543, 903558, 903559, 903611, 903622, 903667, 903678,
-      903732, 903741, 903746, 903751, 903772, 903796, 903805, 903825, 903826, 903854, 903855, 903858,
-    ])
+    for (const q of allQuestions) {
+      expect(q.isolated, `${q.id} must remain available`).not.toBe(true)
+      if (q.notice) {
+        expect(QUESTION_NOTICE_LEVELS, `question ${q.id} notice level`).toContain(q.notice.level)
+      }
+    }
     expect(technical.get(902773)?.notice).toBeUndefined()
     expect(technical.get(902939)?.notice).toBeUndefined()
     expect(comprehensive.get(903242)?.notice).toBeUndefined()
-    expect(technical.get(903756)?.notice?.level).toBe('source_pending')
-    expect(comprehensive.get(903353)?.notice?.level).toBe('source_pending')
+    expect(technical.get(903756)?.notice?.level).toBe('resolved_update')
+    expect(comprehensive.get(903353)?.notice?.level).toBe('resolved_update')
+    expect(technical.get(903138)?.notice?.level).toBe('answer_disputed')
+    expect(technical.get(903147)?.notice?.level).toBe('answer_disputed')
+    expect(comprehensive.get(903858)?.notice?.level).toBe('answer_disputed')
   })
 
-  it('keeps visible notice hints for flagged legal-verification questions without isolating them', () => {
+  it('guards Issue #44 answers, paper balance, rubric rewrites, text fixes, and non-isolated markers', () => {
     const manifest = validateManifest(JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'manifest.json'), 'utf-8')))
-    const byId = new Map<number, { id: number; isolated?: boolean; notice?: { label?: string; detail?: string } }>()
+    const packs = new Map<string, ReturnType<typeof validateSubjectPack>>()
     for (const subject of manifest.subjects) {
-      const packPath = path.join(DATA_DIR, subject.file.replace(/^data\//, ''))
-      const pack = JSON.parse(fs.readFileSync(packPath, 'utf-8')) as {
-        questions: Array<{ id: number; isolated?: boolean; notice?: { label?: string; detail?: string } }>
-      }
-      for (const q of pack.questions) byId.set(q.id, q)
+      packs.set(
+        subject.code,
+        validateSubjectPack(JSON.parse(fs.readFileSync(path.resolve(PUBLIC_DIR, subject.file), 'utf-8')), subject),
+      )
     }
-    const flaggedIds = [911231, 903521, 903772, 903250, 903470, 910188, 902952, 902697, 903528, 911090, 911129, 911281]
-    for (const id of flaggedIds) {
-      const q = byId.get(id)
-      expect(q, `question ${id} should exist`).toBeDefined()
-      expect(q?.notice?.label?.trim(), `question ${id} notice label`).toBeTruthy()
-      expect(q?.notice?.detail?.trim(), `question ${id} notice detail`).toBeTruthy()
-      expect(q?.isolated, `question ${id} should stay eligible and rely on its notice`).not.toBe(true)
-    }
-  })
+    const technical = new Map(packs.get('fire_technical')!.questions.map((q) => [q.id, q]))
+    const comprehensive = new Map(packs.get('fire_comprehensive')!.questions.map((q) => [q.id, q]))
+    const fireCase = new Map(packs.get('fire_case')!.questions.map((q) => [q.id, q]))
+    const otherSafety = new Map(packs.get('other_safety')!.questions.map((q) => [q.id, q]))
+    const allQuestions = [...packs.values()].flatMap((pack) => pack.questions)
 
+    for (const q of allQuestions) {
+      expect(q.isolated, `real question ${q.id} must not be isolated`).not.toBe(true)
+    }
+    const observedNoticeLevels = new Set(allQuestions.flatMap((q) => (q.notice ? [q.notice.level] : [])))
+    for (const level of [
+      'resolved_update',
+      'historical_only',
+      'verification_pending',
+      'answer_disputed',
+      'substantive_issue',
+    ] as const) {
+      expect(observedNoticeLevels.has(level), `notice level ${level} should be used semantically`).toBe(true)
+    }
+    expect(allQuestions.some((q) => q.notice?.level === 'source_pending')).toBe(false)
+
+    const p0ObjectiveIds = [
+      902697, 902709, 902952, 903067, 903669, 903250, 903439, 903470, 903521, 903528, 911044, 911055, 911090, 911129,
+      911166, 911231, 911243, 911273, 911279, 911281,
+    ]
+    for (const id of p0ObjectiveIds) {
+      const q = allQuestions.find((item) => item.id === id)
+      expect(q, `Issue #44 question ${id} should exist`).toBeDefined()
+      expect(q?.notice?.label?.trim(), `question ${id} should carry a visible risk marker`).toBeTruthy()
+      expect(q?.notice?.detail?.trim(), `question ${id} marker detail`).toBeTruthy()
+      expect(q?.isolated, `question ${id} should remain in the visible pool`).not.toBe(true)
+    }
+
+    expect(technical.get(902697)?.acceptedAnswerSets).toEqual([['A'], ['D']])
+    expect(technical.get(902709)?.correctOptionIds).toEqual(['A'])
+    expect(technical.get(902709)?.options.find((o) => o.id === 'D')?.text).toContain('10.0lx')
+    expect(technical.get(902952)?.correctOptionIds).toEqual(['A', 'B', 'C', 'E'])
+    expect(technical.get(903067)?.correctOptionIds).toEqual(['C'])
+    expect(technical.get(903669)?.notice?.level).toBe('substantive_issue')
+    expect(technical.get(903669)?.notice?.detail).toContain('不存在唯一')
+
+    expect(comprehensive.get(903250)?.correctOptionIds).toEqual(['A', 'B', 'C', 'E'])
+    expect(comprehensive.get(903439)?.correctOptionIds).toEqual(['C'])
+    expect(comprehensive.get(903470)?.correctOptionIds).toEqual(['D'])
+    expect(comprehensive.get(903521)?.correctOptionIds).toEqual(['C'])
+    expect(comprehensive.get(903521)?.options.find((o) => o.id === 'C')?.text).toContain('生产安全事故应急条例')
+    expect(comprehensive.get(903528)?.correctOptionIds).toEqual(['B'])
+    expect(comprehensive.get(903854)?.type).toBe('multiple_choice')
+    expect(comprehensive.get(903854)?.correctOptionIds).toEqual(['B', 'C'])
+    expect(comprehensive.get(903854)?.notice?.level).toBe('resolved_update')
+    const comprehensive2026 = packs.get('fire_comprehensive')!.questions.filter((q) => q.year === '2026')
+    expect(comprehensive2026.filter((q) => q.type === 'single_choice')).toHaveLength(80)
+    expect(comprehensive2026.filter((q) => q.type === 'multiple_choice')).toHaveLength(20)
+    expect(
+      comprehensive2026.reduce(
+        (total, q) => total + (q.type === 'single_choice' ? 1 : q.type === 'multiple_choice' ? 2 : 0),
+        0,
+      ),
+    ).toBe(120)
+
+    expect(otherSafety.get(911044)?.correctOptionIds).toEqual(['D'])
+    expect(otherSafety.get(911044)?.options.find((o) => o.id === 'D')?.text).toContain('无火花型')
+    expect(otherSafety.get(911055)?.correctOptionIds).toEqual(['B'])
+    expect(otherSafety.get(911090)?.correctOptionIds).toEqual(['C'])
+    expect(otherSafety.get(911129)?.correctOptionIds).toEqual(['A'])
+    expect(otherSafety.get(911129)?.options.find((o) => o.id === 'D')?.text).toContain('2～3年')
+    expect(otherSafety.get(911166)?.correctOptionIds).toEqual(['D'])
+    expect(otherSafety.get(911166)?.options.find((o) => o.id === 'B')?.text).toContain('防越程装置')
+    expect(otherSafety.get(911231)?.correctOptionIds).toEqual(['A'])
+    expect(otherSafety.get(911231)?.options.find((o) => o.id === 'D')?.text).toContain('无需')
+    expect(otherSafety.get(911243)?.notice?.level).toBe('substantive_issue')
+    expect(otherSafety.get(911273)?.correctOptionIds).toEqual(['B'])
+    expect(otherSafety.get(911273)?.stem).toContain('应急管理部令第10号')
+    expect(otherSafety.get(911273)?.options.find((o) => o.id === 'B')?.text).toBe('①④')
+    expect(otherSafety.get(911279)?.correctOptionIds).toEqual(['D'])
+    expect(otherSafety.get(911279)?.options.find((o) => o.id === 'D')?.text).toContain('绝缘材料')
+    expect(otherSafety.get(911281)?.notice?.level).toBe('substantive_issue')
+
+    const rewrittenSubjectiveIds = [
+      911065, 911066, 911067, 911105, 911114, 911142, 911143, 911149, 911184, 911222, 911223, 911259, 911260, 911261,
+      911265, 911146,
+    ]
+    for (const id of rewrittenSubjectiveIds) {
+      const q = otherSafety.get(id)
+      expect(q?.notice?.level, `question ${id} should document the current-standard rewrite`).toBe('resolved_update')
+      expect(q?.referenceAnswer, `question ${id} legacy template`).not.toContain('本题按原真题口径整理')
+      expect(q?.explanation, `question ${id} legacy explanation`).not.toContain('本题按原真题口径整理')
+      expect(q?.rubric?.length ?? 0, `question ${id} rubric count`).toBeGreaterThan(0)
+      expect(
+        q?.rubric?.reduce((sum, r) => sum + r.score, 0),
+        `question ${id} rubric sum`,
+      ).toBe(q?.maxScore)
+    }
+    expect(otherSafety.get(911265)?.referenceAnswer).toContain('人员管理')
+    expect(otherSafety.get(911265)?.referenceAnswer).toContain('基础保障')
+    expect(otherSafety.get(911265)?.referenceAnswer).toContain('安全风险分级管控')
+    expect(otherSafety.get(911265)?.referenceAnswer).toContain('应急准备和处置')
+    expect(otherSafety.get(911146)?.referenceAnswer).toContain('TSG 51-2023')
+    expect(otherSafety.get(911146)?.referenceAnswer).toContain('TSG 08-2026')
+    expect(otherSafety.get(911146)?.referenceAnswer).not.toContain('TSG Q5001-2009')
+    expect(otherSafety.get(911222)?.referenceAnswer).toContain('防毒、防窒息')
+
+    expect(fireCase.get(910036)?.referenceAnswer).toContain('灭火器箱')
+    expect(fireCase.get(910036)?.referenceAnswer).not.toContain('筒体有凹坑')
+    expect(fireCase.get(910207)?.referenceAnswer).toContain('20×5%=1')
+    expect(fireCase.get(910207)?.referenceAnswer).not.toContain('至少喷 2 瓶')
+    expect(fireCase.get(910118)?.referenceAnswer).toContain('解决方法')
+    expect(fireCase.get(910199)?.rubric?.[0]?.text).toContain('直立型或干式下垂型')
+    expect(fireCase.get(910199)?.rubric).toHaveLength(2)
+    expect(fireCase.get(910242)?.referenceAnswer).toContain('地下部分耐火等级应为一级')
+    expect(fireCase.get(910157)?.referenceAnswer).toContain('22000÷5000=4.4')
+    expect(fireCase.get(910157)?.referenceAnswer).toContain('至少划分5个')
+    expect(fireCase.get(910072)?.referenceAnswer).toContain('消防电梯')
+    expect(fireCase.get(910077)?.referenceAnswer).toContain('选择正确')
+
+    expect(technical.get(903076)?.explanation).toContain('长径比')
+    expect(technical.get(903076)?.explanation).not.toContain('10kV')
+    expect(technical.get(902865)?.explanation).toContain('g/m³')
+    expect(technical.get(902865)?.explanation).not.toMatch(/（g\/m(?!³)/)
+    expect(comprehensive.get(903391)?.explanation).not.toContain('3m.。')
+    expect(otherSafety.get(911125)?.stem).not.toContain('起来重')
+    expect(otherSafety.get(911125)?.stem).toContain('起重伤害事故')
+    expect(otherSafety.get(911125)?.explanation).not.toContain('钢（（铁）')
+
+    const caseMaterials = new Map((packs.get('fire_case')!.caseMaterials ?? []).map((item) => [item.id, item]))
+    expect(caseMaterials.get('2025-C6')?.content).not.toContain('气体灭火防给水系统')
+    expect(caseMaterials.get('2025-C6')?.content).not.toContain('情系统')
+    expect(caseMaterials.get('2024-C4')?.content).not.toContain('消防车登高操作场地及室内经营该宾馆地下二层为')
+    expect(caseMaterials.get('2024-C4')?.content).toContain('消防车登高操作场地及室内经营业态平面布置也进行了调整')
+
+    expect(technical.get(903148)?.explanationImageAltTexts?.[0]).toContain('0.5h')
+    expect(technical.get(903148)?.explanationImageAltTexts?.[0]).toContain('0.4h')
+    expect(technical.get(903092)?.explanationImageAltTexts?.[0]).toContain('80 L/s')
+    expect(technical.get(903154)?.explanationImageAltTexts?.[0]).toContain('1.0h')
+    expect(technical.get(903154)?.explanationImageAltTexts?.[0]).toContain('0.5h')
+    for (const id of [903083, 902686, 902880]) {
+      expect(technical.get(id)?.lectureRef, `question ${id} lecture topic`).toMatchObject({
+        kpId: 711,
+        page: 153,
+        sectionId: 's4',
+        sectionTitle: '第四节 爆炸危险环境电气防爆',
+      })
+    }
+    expect(fireCase.get(910187)?.lectureRef, '910187 lecture topic').toMatchObject({
+      kpId: 959,
+      page: 283,
+      sectionId: 's1',
+    })
+    expect(fireCase.get(910132)?.lectureRef, '910132 lecture topic').toMatchObject({
+      kpId: 959,
+      page: 284,
+      sectionId: 's1',
+    })
+    expect(fireCase.get(910111)?.lectureRef, '910111 lecture topic').toMatchObject({
+      kpId: 913,
+      page: 69,
+      sectionId: 's3',
+    })
+  })
   it('keeps README question bank baseline counts synchronized with manifest.json', () => {
     const manifestPath = path.join(DATA_DIR, 'manifest.json')
     const manifest = validateManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')))

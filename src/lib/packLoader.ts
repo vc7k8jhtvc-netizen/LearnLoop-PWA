@@ -93,10 +93,12 @@ function validateNoticeFieldsAndConflict(q: NonNullable<SubjectPack['questions']
   const match = noticeText.match(NOTICE_ANSWER_RE)
   if (!match) return
   const recommended = [...new Set(match[1].match(/[A-E]/g) ?? [])].sort().join('')
-  const actual = [...new Set(q.correctOptionIds.map((id) => id.trim().toUpperCase()))].sort().join('')
+  const acceptedSets = [q.correctOptionIds, ...(q.acceptedAnswerSets ?? [])].map((answerSet) =>
+    [...new Set(answerSet.map((id) => id.trim().toUpperCase()))].sort().join(''),
+  )
   assertPackCondition(
-    !recommended || recommended === actual,
-    `题目 ${q.id} notice 明确推荐答案 ${recommended}，与 correctOptionIds ${actual} 不一致`,
+    !recommended || acceptedSets.includes(recommended),
+    `题目 ${q.id} notice 明确推荐答案 ${recommended}，与可接受答案 ${[...new Set(acceptedSets)].join(' / ')} 不一致`,
   )
 }
 
@@ -384,10 +386,6 @@ export function validateSubjectPack(raw: unknown, expected?: ManifestSubject): S
       `题库包存在格式错误的题目（id=${String((q as { id?: unknown } | undefined)?.id ?? '未知')}）`,
     )
     validateNoticeFieldsAndConflict(q)
-    assertPackCondition(
-      !(q.notice?.level === 'substantive_issue' && q.isolated !== true),
-      `substantive_issue 题目 ${q.id} 必须标记 isolated 为 true`,
-    )
     assertPackCondition(!seenQuestionIds.has(q.id), `题库包存在重复题目 id：${q.id}`)
     seenQuestionIds.add(q.id)
     assertPackCondition(!seenCanonicalIds.has(q.canonicalId), `题库包存在重复 canonicalId：${q.canonicalId}`)

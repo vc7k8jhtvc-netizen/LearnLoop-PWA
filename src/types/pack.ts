@@ -39,8 +39,16 @@ export interface QuestionOption {
   imageAltText?: string
 }
 
+export type QuestionNoticeLevel =
+  | 'resolved_update'
+  | 'historical_only'
+  | 'source_pending'
+  | 'verification_pending'
+  | 'answer_disputed'
+  | 'substantive_issue'
+
 export interface QuestionNotice {
-  level: 'substantive_issue' | 'source_pending' | 'verification_pending' | (string & {})
+  level: QuestionNoticeLevel
   label: string
   detail: string
 }

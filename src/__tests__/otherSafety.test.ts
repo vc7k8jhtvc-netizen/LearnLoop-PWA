@@ -358,7 +358,7 @@ describe('other safety real question pack', () => {
     expect(byKey.get('other-safety|2021|Q18')?.explanation).toContain('对振动敏感性小')
     expect(byKey.get('other-safety|2022-11|Q25')?.explanation).toContain('阻燃工作服（用于')
     expect(byKey.get('other-safety|2022-11|Q28-S4')?.referenceAnswer).toContain('（7）现场设置安全标志')
-    expect(byKey.get('other-safety|2022-11|Q27-S3')?.referenceAnswer).toContain('防毒防窒息')
+    expect(byKey.get('other-safety|2022-11|Q27-S3')?.referenceAnswer).toContain('防毒、防窒息')
     expect(byKey.get('other-safety|2022-11|Q27-S3')?.referenceAnswer).not.toContain('室息')
     expect(byKey.get('other-safety|2026|Q28-S1')?.rubric?.[1].text).not.toContain('607.5 L')
 
@@ -587,7 +587,11 @@ describe('other safety real question pack', () => {
     for (const [rawId, fragment] of Object.entries(expectedNoticeFragments)) {
       const id = Number(rawId)
       const question = byId.get(id)
-      expect(question?.notice?.level, `question ${id} should carry a verification notice`).toBe('verification_pending')
+      expect(
+        ['resolved_update', 'historical_only', 'verification_pending', 'answer_disputed', 'substantive_issue'],
+        `question ${id} should carry a valid semantic notice`,
+      ).toContain(question?.notice?.level)
+      expect(question?.isolated, `question ${id} should remain visible without quarantine`).not.toBe(true)
       expect(
         `${question?.notice?.label ?? ''} ${question?.notice?.detail ?? ''}`,
         `question ${id} should identify the current legal baseline`,
@@ -649,14 +653,17 @@ describe('other safety real question pack', () => {
         count: 4,
         fragments: ['市场监督管理部门', '事故发生单位概况', '直接经济损失', '事故调查组', '技术鉴定报告'],
       },
-      911067: { count: 4, fragments: ['直接原因', '防爆工器具', '通风设施', '可燃气体探测器'] },
+      911067: {
+        count: 4,
+        fragments: ['直接原因', '防爆工器具', '保持通风除尘系统运行', '连续检测可燃气体浓度', '消防器材'],
+      },
       911187: { count: 4, fragments: ['架空敷设', '直埋（穿管）敷设', '电缆沟敷设', '0.7m', '监护人在场'] },
       911226: { count: 4, fragments: ['安全隐患', '安全出口', '甲级防火门', '不燃材料', '1.0m'] },
       911106: { count: 4, fragments: ['11.2t', '16.8t', '临界量为10t', '告知牌', '标志标识'] },
       911218: { count: 4, fragments: ['危险有害因素辨识', '未停止运行', '监护失误', '未及时清点作业工器具'] },
       911223: {
-        count: 6,
-        fragments: ['检查项目', '检查内容', '检查标准', '检查结果及评价', '检查发现的问题', '有关注意事项'],
+        count: 5,
+        fragments: ['爆炸危险区域划分', '通风除尘系统', '电气设备防爆', '安全标志', '检查结果、问题整改和复查闭环'],
       },
       911224: { count: 4, fragments: ['地下管线资料', '不得明示或者暗示', '合格承包商', '统一协调、管理'] },
       911112: { count: 4, fragments: ['夜间作业安全交底', '审核J公司资质', '作业风险分析', '疏散出口'] },
@@ -804,7 +811,8 @@ describe('other safety real question pack', () => {
       expect(combined, `${id} should explain both scenarios`).toContain('双极开关')
       expect(combined, `${id} should explain both scenarios`).toContain('中性线上不应装有熔断器')
       expect(combined, `${id} should cite GB 50257`).toContain('GB 50257')
-      expect(question.notice?.level).toBe('verification_pending')
+      expect(['resolved_update', 'historical_only']).toContain(question.notice?.level)
+      expect(question.isolated).not.toBe(true)
     }
     expect(byId.get(911159)?.explanation).toContain('相线和中性线上均应装熔断器和双极开关')
     expect(byId.get(911286)?.explanation).toContain('单相设备的相线和中性线上应装熔断器和双极开关')
@@ -813,13 +821,16 @@ describe('other safety real question pack', () => {
     expect(q004.explanation).toContain('不得小于3m')
     expect(q004.explanation).not.toContain('不得小于1m')
 
-    for (const id of [911242, 911146]) {
-      const question = byId.get(id)!
-      expect(question.notice?.label).toBe('检查口径已更新')
-      expect(question.notice?.detail).toContain('TSG 51-2023')
-      expect(question.notice?.detail).toContain('TSG 08-2026')
-      expect(question.explanation).toContain('TSG Q5001-2009')
-    }
+    const q242 = byId.get(911242)!
+    expect(q242.notice?.label).toBe('检查口径已更新')
+    expect(q242.notice?.detail).toContain('TSG 51-2023')
+    expect(q242.notice?.detail).toContain('TSG 08-2026')
+    expect(q242.explanation).toContain('TSG Q5001-2009')
+    const q146 = byId.get(911146)!
+    expect(q146.notice?.level).toBe('resolved_update')
+    expect(q146.notice?.detail).toContain('TSG 51-2023')
+    expect(q146.notice?.detail).toContain('TSG 08-2026')
+    expect(q146.referenceAnswer).not.toContain('TSG Q5001-2009')
     const q084 = byId.get(911084)!
     expect(q084.notice?.label).toBe('旧规范要求已删除')
     expect(q084.notice?.detail).toContain('GB/T 13955-2017')
@@ -831,7 +842,11 @@ describe('other safety real question pack', () => {
     ]
     for (const id of outdatedNoticeIds) {
       const question = byId.get(id)!
-      expect(question.notice?.level, `${id} should carry a verification notice`).toBe('verification_pending')
+      expect(
+        ['resolved_update', 'historical_only', 'verification_pending', 'answer_disputed'],
+        `${id} should carry a semantic notice`,
+      ).toContain(question.notice?.level)
+      expect(question.isolated, `${id} should remain visible without quarantine`).not.toBe(true)
       expect(question.notice?.detail, `${id} should state the answer was revised`).toContain('修订')
       expect(question.notice?.detail, `${id} should not claim the original wording is retained`).not.toContain(
         '保留原口径',

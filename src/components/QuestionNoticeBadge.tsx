@@ -1,5 +1,6 @@
 import { AlertTriangleIcon } from './Icons'
 import type { QuestionNotice } from '../types'
+import { getQuestionNoticeTone } from '../lib/questionNotice'
 
 interface Props {
   notice: QuestionNotice
@@ -14,9 +15,11 @@ interface Props {
  * checked/revealed or the answer panel is expanded.
  */
 export function QuestionNoticeBadge({ notice, hint, className }: Props) {
+  const tone = getQuestionNoticeTone(notice.level)
   return (
     <span
-      className={`chip warn questionNoticeBadge${className ? ` ${className}` : ''}`}
+      className={`chip ${tone} questionNoticeBadge${className ? ` ${className}` : ''}`}
+      data-notice-level={notice.level}
       title={`${notice.label}：${hint}`}
     >
       <AlertTriangleIcon size={12} />

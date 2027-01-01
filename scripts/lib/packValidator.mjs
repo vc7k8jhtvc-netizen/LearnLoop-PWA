@@ -7,6 +7,11 @@ import {
   isValidHalfStepScore,
   isValidQuestionType,
 } from '../../src/lib/dataContract.mjs'
+import {
+  getQuestionNoticeSemanticViolation,
+  hasConsistentRubricKeywords,
+  isValidRubricText,
+} from '../../src/lib/dataQualityRules.mjs'
 
 const MISSING_TABLE_RE = /(见下表|见下列表|如下表|根据下表|根据下列表|从下表|依据下表)/
 const FULLWIDTH_TRUNCATED_RE = /[（【《]$/
@@ -222,6 +227,12 @@ function validateQuestionAnswersAndRubric(q, optIds, subCode) {
       ) {
         throw new Error(`${subCode}: 主观题 ${q.id} 存在无效或重复评分要点`)
       }
+      if (!isValidRubricText(r.text)) {
+        throw new Error(`${subCode}: 主观题 ${q.id} 评分要点 ${r.id} 少于 10 字或属于泛化表述`)
+      }
+      if (!hasConsistentRubricKeywords(r.text, r.keywords)) {
+        throw new Error(`${subCode}: 主观题 ${q.id} 评分要点 ${r.id} 的 keywords 为空、重复或未出现在要点文本中`)
+      }
       seenRubricIds.add(r.id)
       rubricScoreSum += r.score
     }
@@ -304,12 +315,25 @@ function validateNoticeAnswerConsistency(q, subCode) {
     throw new Error(`${subCode}: 题目 ${q.id} notice 缺少有效的 level/label/detail`)
   }
   const noticeText = `${String(q.notice.label ?? '')} ${String(q.notice.detail ?? '')}`
+  const semanticViolation = getQuestionNoticeSemanticViolation({
+    level: q.notice.level,
+    text: noticeText,
+    hasAcceptedAnswerSets: Array.isArray(q.acceptedAnswerSets) && q.acceptedAnswerSets.length > 0,
+    isolated: q.isolated === true,
+  })
+  if (semanticViolation) {
+    throw new Error(`${subCode}: 题目 ${q.id} ${semanticViolation}`)
+  }
   const match = noticeText.match(NOTICE_ANSWER_RE)
   if (!match) return
   const recommended = [...new Set(match[1].match(/[A-E]/g) ?? [])].sort().join('')
-  const actual = [...new Set(q.correctOptionIds.map((id) => id.trim().toUpperCase()))].sort().join('')
-  if (recommended && recommended !== actual) {
-    throw new Error(`${subCode}: 题目 ${q.id} notice 明确推荐答案 ${recommended}，与 correctOptionIds ${actual} 不一致`)
+  const acceptedSets = [q.correctOptionIds, ...(q.acceptedAnswerSets ?? [])].map((answerSet) =>
+    [...new Set(answerSet.map((id) => id.trim().toUpperCase()))].sort().join(''),
+  )
+  if (recommended && !acceptedSets.includes(recommended)) {
+    throw new Error(
+      `${subCode}: 题目 ${q.id} notice 明确推荐答案 ${recommended}，与可接受答案 ${[...new Set(acceptedSets)].join(' / ')} 不一致`,
+    )
   }
 }
 
@@ -743,10 +767,6 @@ function validatePackQuestion(q, ctx) {
     ) {
       throw new Error(`${subCode}: 题目 ${q.id} lectureRef 格式或归属无效`)
     }
-  }
-
-  if (q.notice?.level === 'substantive_issue' && q.isolated !== true) {
-    throw new Error(`${subCode}: substantive_issue 题目 ${q.id} 必须标记 isolated: true`)
   }
 
   if (MISSING_TABLE_RE.test(q.explanation) && !q.explanation.includes('| --- |')) {

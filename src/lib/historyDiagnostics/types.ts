@@ -11,6 +11,7 @@ export interface TrendPoint {
   pendingCount?: number
   pct: number
   isFullExam: boolean
+  hasEstimatedScore?: boolean
 }
 
 export interface TypeBreakdown {
