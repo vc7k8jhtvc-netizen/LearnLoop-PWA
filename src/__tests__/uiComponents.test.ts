@@ -12,6 +12,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { HistorySummaryDashboard } from '../components/history/HistorySummaryDashboard'
 import { ExamCountdownBanner } from '../components/home/ExamCountdownBanner'
 import { LearningHeroCard, type SubjectOverviewMetrics } from '../components/home/LearningHeroCard'
+import { MockExamDialog } from '../components/home/MockExamDialog'
 import { MistakeAnnotationPanel } from '../components/practice/MistakeAnnotationPanel'
 import { getSyncVisualMeta } from '../lib/autoSync'
 import { buildHistorySummary } from '../lib/historyDiagnostics'
@@ -38,6 +39,38 @@ describe('UI components with MiniDOM', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     dom.teardown()
+  })
+
+  it('keeps the mock exam dialog mounted until asynchronous run creation completes', async () => {
+    const trigger = dom.document.createElement('button')
+    dom.document.body.appendChild(trigger)
+    let resolveStart!: () => void
+    const onStartMockExam = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = resolve
+        }),
+    )
+    const onClose = vi.fn()
+    renderComponent(
+      h(MockExamDialog, {
+        triggerEl: trigger as unknown as HTMLButtonElement,
+        onClose,
+        onStartMockExam,
+      }),
+      dom.container,
+    )
+    dom.flushRaf()
+    const startButton = Array.from(dom.document.querySelectorAll('[role="dialog"] button')).find((button) =>
+      button.textContent.includes('开始仿真模考'),
+    )
+    startButton?.click()
+    expect(onStartMockExam).toHaveBeenCalledWith('balanced')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(dom.document.querySelector('[role="dialog"]')?.textContent).toContain('正在组卷')
+    resolveStart()
+    await flushMicrotasks()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('renders AppTopBar, AppBottomTabBar, AppUpdateBanner and throttles Liquid Glass pointer glint with rAF', () => {

@@ -342,7 +342,7 @@ export function HomeView({
           onOpenCatalog={() => openLearningTab('kp')}
           onStartAdaptiveReview={!loadingPack && adaptiveReview.questions.length > 0 ? startAdaptiveReview : undefined}
           onStartMockExam={
-            !loadingPack && eligibleQuestions.length >= 20 ? (strategy) => void startMockExam(strategy) : undefined
+            !loadingPack && eligibleQuestions.length >= 20 ? (strategy) => startMockExam(strategy) : undefined
           }
           onResumeRun={onResumeRun}
           onAbandonRun={onAbandonRun}

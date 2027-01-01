@@ -194,7 +194,7 @@ interface LearningHeroCardProps {
   onOpenWrongBank: () => void
   onOpenCatalog: () => void
   onStartAdaptiveReview?: () => void
-  onStartMockExam?: (strategy: 'balanced' | 'weak_first') => void
+  onStartMockExam?: (strategy: 'balanced' | 'weak_first') => void | Promise<void>
   onResumeRun: (runId: string) => void
   onAbandonRun: (runId: string) => void
 }
