@@ -1,4 +1,5 @@
 import { Suspense, lazy } from 'preact/compat'
+import type { AiGradeQuestionScore, AiGradeVersionSnapshot } from '../../lib/aiGradeBinding'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
 import type { AiImageSource } from '../../lib/aiImages'
 import type { Question } from '../../types'
@@ -15,7 +16,7 @@ interface PracticeOverlaysProps {
   questions: Question[]
   allRunQuestions?: Question[]
   answerTextByQid: ReadonlyMap<number, string>
-  currentScoreByQid: ReadonlyMap<number, { earnedScore?: number; gradingStatus?: string }>
+  currentScoreByQid: ReadonlyMap<number, AiGradeQuestionScore>
   currentQuestionId: number
   currentQuestionSourceLabel: string
   currentIndex: number
@@ -28,7 +29,10 @@ interface PracticeOverlaysProps {
   onAiSessionChange?: (sessionKey: string, snapshot: AiAssistantSessionSnapshot) => void
   onAppendAiReplyToNote?: (text: string) => void
   onCloseAiImport: () => void
-  onApplyAiGrades: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
+  onApplyAiGrades: (
+    items: readonly ParsedAiGradeItem[],
+    opts: { appendCommentToNote: boolean; gradingVersionSnapshot?: AiGradeVersionSnapshot },
+  ) => void
   onBuildGradingPrompt: () => Promise<{ prompt: string; expectedQuestionIds: number[] }>
   buildSingleAiPrompt: (mode: AiAssistantMode) => Promise<string>
   getSingleAiPromptImageSources?: () => AiImageSource[]

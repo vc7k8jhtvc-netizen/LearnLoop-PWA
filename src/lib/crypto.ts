@@ -10,7 +10,12 @@ import {
   measureProgressPlaintextBytes,
   measureUtf8JsonBytes,
 } from './payloadMetrics'
-import { LEGACY_MIN_SYNC_PASSPHRASE_LENGTH, normalizeSyncPassphrase, validateSyncPassphrase } from './syncCredentials'
+import {
+  LEGACY_MIN_SYNC_PASSPHRASE_LENGTH,
+  isLegacyCompatibleSyncPassphrase,
+  normalizeSyncPassphrase,
+  validateSyncPassphrase,
+} from './syncCredentials'
 
 export {
   MAX_DECOMPRESSED_BYTES,
@@ -131,14 +136,21 @@ function assertValidPassphraseForEncryption(passphrase: string): string {
   return result.normalized
 }
 
-// Existing remote files may have been encrypted under the previous 8-character
-// policy; allow decrypting them so users can still rotate or migrate safely.
-function assertValidPassphraseForDecryption(passphrase: string): string {
+// Existing v1 remote files may have been encrypted under the previous raw 8-character
+// policy; allow decrypting them so users can still rotate or migrate safely. V2 keeps
+// the strict normalized-length rule and never applies the raw-length compatibility path.
+function assertValidPassphraseForDecryption(passphrase: string, version: 1 | 2): string {
   const normalized = normalizeSyncPassphrase(passphrase)
-  if (normalized.length < LEGACY_MIN_SYNC_PASSPHRASE_LENGTH) {
+  const valid =
+    version === LEGACY_ENCRYPTED_PROGRESS_VERSION
+      ? isLegacyCompatibleSyncPassphrase(passphrase)
+      : normalized.length >= LEGACY_MIN_SYNC_PASSPHRASE_LENGTH
+  if (!valid) {
     throw new ProgressCryptoError(
       'PASSPHRASE_INVALID',
-      `同步加密口令去除首尾空白后至少需要 ${LEGACY_MIN_SYNC_PASSPHRASE_LENGTH} 个字符`,
+      version === LEGACY_ENCRYPTED_PROGRESS_VERSION
+        ? `同步加密口令至少需要 ${LEGACY_MIN_SYNC_PASSPHRASE_LENGTH} 个原始字符且不能全部为空白`
+        : `同步加密口令去除首尾空白后至少需要 ${LEGACY_MIN_SYNC_PASSPHRASE_LENGTH} 个字符`,
     )
   }
   return normalized
@@ -417,10 +429,10 @@ export async function decryptProgressWithReport(
   envelope: EncryptedProgressEnvelope,
   passphrase: string,
 ): Promise<SanitizeReport> {
-  const normalizedPassphrase = assertValidPassphraseForDecryption(passphrase)
   if (!isEncryptedEnvelope(envelope)) {
     throw new ProgressCryptoError('ENVELOPE_INVALID', '远端加密数据格式无效')
   }
+  const normalizedPassphrase = assertValidPassphraseForDecryption(passphrase, envelope.version)
   if (envelope.iterations < MIN_ITERATIONS || envelope.iterations > MAX_ITERATIONS) {
     throw new ProgressCryptoError('ENVELOPE_ITERATIONS_OUT_OF_RANGE', '远端加密参数超出安全范围')
   }

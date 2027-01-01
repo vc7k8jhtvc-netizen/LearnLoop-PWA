@@ -110,6 +110,7 @@ function createMockSwHarness(
   }
 
   const cachesMock = {
+    has: async (name: string) => cacheStore.has(name),
     open: async (name: string) => makeCache(name),
     keys: async () => Array.from(cacheStore.keys()),
     delete: async (name: string) => cacheStore.delete(name),
@@ -2038,5 +2039,140 @@ describe('service worker and CSP security configuration', () => {
       { postMessage: (value: unknown) => statuses.push(value) },
     )
     expect(statuses[2]).toEqual({ cached: 2, total: 2, caching: false })
+  })
+
+  it('reads persisted hidden subjects during SW upgrade/activate and never background-fetches those packs or images', async () => {
+    const baseHref = 'https://example.github.io/LearnLoop-PWA/'
+    const oldBuild = 'oldhidden01'
+    const oldData = 'oldhidden01'
+    const newBuild = 'newhidden01'
+    const newData = 'newhidden01'
+    const manifestJson = JSON.stringify({ schemaVersion: 1, subjects: [] })
+    const oldVisible = JSON.stringify({ release: 'visible-v1' })
+    const newVisible = JSON.stringify({ release: 'visible-v2' })
+    const cachedHidden = JSON.stringify({ release: 'hidden-cached' })
+    const cachedHiddenLectures = JSON.stringify({ release: 'hidden-cached-lectures' })
+    const missingHiddenLectures = JSON.stringify({ release: 'hidden-missing-lectures' })
+    const visibleImage = './data/images/other_safety/v.webp'
+    const hiddenImage = './data/images/fire_technical/v.webp'
+    const dataHashes = {
+      './data/manifest.json': fullSha256(manifestJson),
+      './data/other_safety.json': fullSha256(newVisible),
+      './data/fire_technical.json': fullSha256(cachedHidden),
+      './data/fire_technical_lectures.json': fullSha256(cachedHiddenLectures),
+      './data/fire_case_lectures.json': fullSha256(missingHiddenLectures),
+    }
+    const mediaHashes = {
+      [visibleImage]: fullSha256('visible-image'),
+      [hiddenImage]: fullSha256('hidden-image'),
+    }
+    const sharedStore = new Map<string, Map<string, Response>>()
+    sharedStore.set(
+      `learnloop-pwa-${oldBuild}-${oldData}`,
+      new Map([
+        [
+          `${baseHref}index.html`,
+          new Response('<html>old</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+        ],
+      ]),
+    )
+    sharedStore.set(
+      `learnloop-pwa-data-${oldData}`,
+      new Map([
+        [
+          `${baseHref}data/other_safety.json`,
+          new Response(oldVisible, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+        [
+          `${baseHref}data/fire_technical.json`,
+          new Response(cachedHidden, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+        [
+          `${baseHref}data/fire_technical_lectures.json`,
+          new Response(cachedHiddenLectures, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+        ],
+      ]),
+    )
+    sharedStore.set(
+      'learnloop-pwa-prefs',
+      new Map([
+        [
+          `${baseHref}__learnloop_sw_prefs__`,
+          new Response(JSON.stringify({ hiddenSubjectCodes: ['fire_technical', 'fire_case'] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ],
+      ]),
+    )
+
+    const fetchedPaths: string[] = []
+    const harness = createMockSwHarness(
+      async (req) => {
+        const pathname = new URL(req.url).pathname
+        fetchedPaths.push(pathname)
+        if (pathname.endsWith('/data/manifest.json')) {
+          return new Response(manifestJson, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/other_safety.json')) {
+          return new Response(newVisible, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/fire_technical.json')) {
+          return new Response(cachedHidden, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/fire_technical_lectures.json')) {
+          return new Response(cachedHiddenLectures, { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (pathname.endsWith('/data/fire_case_lectures.json')) {
+          return new Response(missingHiddenLectures, {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        if (pathname.endsWith('/data/images/other_safety/v.webp')) {
+          return new Response('visible-image', { status: 200, headers: { 'Content-Type': 'image/webp' } })
+        }
+        if (pathname.endsWith('/data/images/fire_technical/v.webp')) {
+          return new Response('hidden-image', { status: 200, headers: { 'Content-Type': 'image/webp' } })
+        }
+        return new Response('shell', { status: 200 })
+      },
+      {
+        buildStamp: newBuild,
+        dataStamp: newData,
+        dataAssets: [
+          './data/other_safety.json',
+          './data/fire_technical.json',
+          './data/fire_technical_lectures.json',
+          './data/fire_case_lectures.json',
+        ],
+        dataHashes,
+        visibleSubjectCodes: ['other_safety', 'fire_technical', 'fire_case'],
+        mediaAssets: [visibleImage, hiddenImage],
+        mediaHashes,
+        sharedCacheStore: sharedStore,
+      },
+    )
+
+    await harness.dispatchLifecycle('install')
+    await harness.dispatchLifecycle('activate')
+
+    expect(fetchedPaths).toContain('/LearnLoop-PWA/data/other_safety.json')
+    expect(fetchedPaths.some((pathname) => /\/(?:fire_technical|fire_case)/.test(pathname))).toBe(false)
+    const newDataBucket = sharedStore.get(`learnloop-pwa-data-${newData}`)
+    expect(await newDataBucket?.get(`${baseHref}data/other_safety.json`)?.clone().text()).toBe(newVisible)
+    // Previously cached hidden packs/lectures that still match the current hashes are migrated
+    // without a network request; missing hidden packs stay absent.
+    expect(await newDataBucket?.get(`${baseHref}data/fire_technical.json`)?.clone().text()).toBe(cachedHidden)
+    expect(await newDataBucket?.get(`${baseHref}data/fire_technical_lectures.json`)?.clone().text()).toBe(
+      cachedHiddenLectures,
+    )
+    expect(newDataBucket?.has(`${baseHref}data/fire_case_lectures.json`)).toBe(false)
+    expect(sharedStore.has('learnloop-pwa-prefs')).toBe(true)
+
+    // A message without an explicit list falls back to the persisted hidden scope.
+    await harness.dispatchMessage({ type: 'AUTO_PRECACHE_MEDIA' })
+    expect(fetchedPaths).toContain('/LearnLoop-PWA/data/images/other_safety/v.webp')
+    expect(fetchedPaths).not.toContain('/LearnLoop-PWA/data/images/fire_technical/v.webp')
   })
 })

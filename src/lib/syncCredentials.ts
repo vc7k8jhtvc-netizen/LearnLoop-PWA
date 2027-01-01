@@ -181,9 +181,13 @@ export function isValidSyncPassphrase(passphrase: unknown): passphrase is string
   return validateSyncPassphrase(passphrase).ok
 }
 
-/** Whether existing stored credentials can still decrypt legacy ciphertext (8+ chars). */
+/** Whether a passphrase satisfies the legacy 8+ raw-character policy used by v1 ciphertexts. */
 export function isLegacyCompatibleSyncPassphrase(passphrase: unknown): boolean {
-  return normalizeSyncPassphrase(passphrase).length >= LEGACY_MIN_SYNC_PASSPHRASE_LENGTH
+  return (
+    typeof passphrase === 'string' &&
+    passphrase.length >= LEGACY_MIN_SYNC_PASSPHRASE_LENGTH &&
+    passphrase.trim().length > 0
+  )
 }
 
 export function hasValidSyncCredentials(creds: SyncCredentials): boolean {

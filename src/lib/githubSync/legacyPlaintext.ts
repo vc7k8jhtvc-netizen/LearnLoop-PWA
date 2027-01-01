@@ -28,6 +28,12 @@ function sanitizeLegacyDraft(draft: DraftItem, now: number): DraftItem {
     selected: [...draft.selected],
     excluded: [...draft.excluded],
     updatedAt: stripUnknownFutureTimestamp(draft.updatedAt, now) ?? draft.updatedAt,
+    ...(draft.selectionUpdatedAt !== undefined
+      ? { selectionUpdatedAt: stripUnknownFutureTimestamp(draft.selectionUpdatedAt, now) }
+      : {}),
+    ...(draft.flaggedUpdatedAt !== undefined
+      ? { flaggedUpdatedAt: stripUnknownFutureTimestamp(draft.flaggedUpdatedAt, now) }
+      : {}),
     ...(draft.noteUpdatedAt !== undefined
       ? { noteUpdatedAt: stripUnknownFutureTimestamp(draft.noteUpdatedAt, now) }
       : {}),
@@ -103,7 +109,7 @@ function sanitizeLegacySettledRun(run: SettledRun, now: number): SettledRun {
     items: run.items.map((item) => sanitizeLegacySettledItem(item, now)),
     startedAt: clampFutureTimestamp(run.startedAt, now),
     settledAt: clampFutureTimestamp(run.settledAt, now),
-    updatedAt: clampFutureTimestamp(run.updatedAt, now),
+    updatedAt: stripUnknownFutureTimestamp(run.updatedAt, now) ?? run.updatedAt,
   }
 }
 

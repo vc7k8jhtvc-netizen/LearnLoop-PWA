@@ -12,7 +12,7 @@ import {
   sanitizeProgressWithReport,
 } from '../lib/merge'
 import { mergeSettledRun } from '../lib/merge/crdtRuns'
-import type { SyncableProgress } from '../types'
+import type { SettledRun, SyncableProgress } from '../types'
 
 describe('mergeProgress', () => {
   it('keeps the submitted note immutable while merging post-settlement review notes and mistake annotations', () => {
@@ -1477,7 +1477,7 @@ describe('mergeProgress', () => {
   })
 
   it('uses same-reference fast path in mergeSettledRun without mutating original', () => {
-    const run = {
+    const run: SettledRun = {
       id: 'same_ref_run',
       subjectCode: 'fire_technical',
       title: '2026年真题',
@@ -1499,6 +1499,59 @@ describe('mergeProgress', () => {
     const merged = mergeSettledRun(run, run)
     expect(merged).not.toBe(run)
     expect(merged).toEqual(run)
+  })
+
+  it('keeps field-level merging for conflicting updates with the same immutable settled identity', () => {
+    const item = {
+      questionId: 1,
+      canonicalId: 1,
+      selected: ['A'],
+      correctOptionIds: ['A'],
+      outcome: 'correct' as const,
+      earnedScore: 1,
+      maxScore: 1,
+      note: '',
+      noteUpdatedAt: 100,
+    }
+    const run = {
+      id: 'same_identity_run',
+      subjectCode: 'fire_technical',
+      title: '2026年真题',
+      subtitle: '技术实务',
+      scopeKind: 'annual' as const,
+      mode: 'exam' as const,
+      questionIds: [1],
+      items: [item],
+      totalScore: 1,
+      maxScore: 1,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 100,
+      settledAt: 200,
+      updatedAt: 200,
+    }
+    const withReview: SettledRun = {
+      ...run,
+      updatedAt: 250,
+      items: [{ ...item, reviewNote: 'A 端复盘', reviewNoteUpdatedAt: 250 }],
+    }
+    const withMistake: SettledRun = {
+      ...run,
+      updatedAt: 400,
+      items: [
+        {
+          ...item,
+          mistakeAnnotation: { reasons: ['concept_unclear'], note: 'B 端错因', updatedAt: 350 },
+        },
+      ],
+    }
+
+    const merged = mergeSettledRun(withReview, withMistake, { preferNewerOnConflict: true })
+    expect(merged.updatedAt).toBe(400)
+    expect(merged.items[0].reviewNote).toBe('A 端复盘')
+    expect(merged.items[0].mistakeAnnotation?.note).toBe('B 端错因')
   })
 
   it('converges deterministically regardless of mistakeAnnotation.reasons order and omits empty rubricScores', () => {

@@ -11,6 +11,18 @@ export function restoredDraftId(id: string, at: number): string {
   return `${id}-restored-${at}`
 }
 
+/**
+ * Returns the next deterministic identity in a draft's tombstone-restored lineage.
+ * Repeated tombstone collisions increment the suffix so direct and stepwise remaps converge.
+ */
+export function nextTombstoneRestoredDraftId(id: string): string {
+  const match = /^(.*)-restored(?:-([1-9]\d*))?$/.exec(id)
+  if (!match || !match[1]) return `${id}-restored`
+  const generation = match[2] ? Number(match[2]) : 1
+  if (!Number.isSafeInteger(generation) || generation < 1) return `${id}-restored`
+  return `${match[1]}-restored-${generation + 1}`
+}
+
 export function abandonActiveRun(progress: SyncableProgress, runId: string, now = Date.now()): SyncableProgress {
   const run = getOwn(progress.activeRuns, runId)
   if (!run) return progress

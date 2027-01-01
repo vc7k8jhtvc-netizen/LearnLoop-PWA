@@ -91,6 +91,7 @@ export const PracticeWorkspace = memo(function PracticeWorkspace({
     effectiveCorrectOptionIds,
     effectiveAcceptedAnswerSets,
     pendingCount,
+    pendingMaxScore,
     flaggedCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,
@@ -147,6 +148,7 @@ export const PracticeWorkspace = memo(function PracticeWorkspace({
               wrongOrSkipCount={wrongOrSkipCount}
               flaggedCount={flaggedCount}
               pendingCount={pendingCount}
+              pendingMaxScore={pendingMaxScore}
               hasSubjectiveQuestions={hasSubjectiveQuestions}
               hasAnsweredSubjective={hasAnsweredSubjective}
               onJumpToFirstPending={pendingCount > 0 ? onJumpToFirstPending : undefined}

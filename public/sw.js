@@ -2,6 +2,8 @@ const CACHE_PREFIX = /*__CACHE_PREFIX__*/ 'learnloop-pwa-'
 const CACHE_NAME = `${CACHE_PREFIX}__BUILD_STAMP__-__DATA_STAMP__`
 const DATA_CACHE_NAME = `${CACHE_PREFIX}data-__DATA_STAMP__`
 const MEDIA_CACHE_NAME = `${CACHE_PREFIX}media-__MEDIA_STAMP__`
+const SW_PREFS_CACHE_NAME = `${CACHE_PREFIX}prefs`
+const SW_PREFS_ENTRY = './__learnloop_sw_prefs__'
 const MAX_MEDIA_CACHE_ENTRIES = 200
 const NAVIGATE_TIMEOUT_MS = 3500
 const PRECACHE_TIMEOUT_MS = 20_000
@@ -86,6 +88,25 @@ function filterMediaAssetsByHidden(assets, hidden) {
     const code = mediaAssetSubjectCode(asset)
     return !code || !hidden.has(code)
   })
+}
+
+async function readPersistedHiddenSubjectCodes() {
+  try {
+    if (typeof caches === 'undefined') return new Set()
+    if (typeof caches.has === 'function' && !(await caches.has(SW_PREFS_CACHE_NAME))) return new Set()
+    const prefsCache = await caches.open(SW_PREFS_CACHE_NAME)
+    const response = await prefsCache.match(resolveAssetUrl(SW_PREFS_ENTRY), { ignoreVary: true })
+    if (!response) return new Set()
+    const payload = await response.json()
+    return normalizeHiddenSubjectCodes(payload?.hiddenSubjectCodes)
+  } catch {
+    return new Set()
+  }
+}
+
+async function resolveMessageHiddenSubjectCodes(data) {
+  if (Array.isArray(data.hiddenSubjectCodes)) return normalizeHiddenSubjectCodes(data.hiddenSubjectCodes)
+  return readPersistedHiddenSubjectCodes()
 }
 
 let trimMediaCacheInFlight = null
@@ -197,36 +218,35 @@ self.addEventListener('message', (event) => {
   if (!isTrustedMessageEvent(event)) return
   const data = event.data
   if (!data || typeof data !== 'object') return
-  const hidden = normalizeHiddenSubjectCodes(data.hiddenSubjectCodes)
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting()
   } else if (data.type === 'PREPARE_OFFLINE' && event.ports?.[0]) {
     const port = event.ports[0]
-    const deferBulk = Boolean(data.auto) && !shouldAutoPrecacheBulkAssets()
-    const dataTask = deferBulk
-      ? precacheDataManifest()
-      : hidden.size > 0
-        ? precacheDataPacksExcluding(hidden)
-        : precacheDataPacks()
-    event.waitUntil(
-      Promise.all([precacheAppShell(), dataTask]).then(
-        () => port.postMessage(deferBulk ? { ready: true, dataDeferred: true } : { ready: true }),
-        () => port.postMessage({ ready: false }),
-      ),
-    )
+    const task = (async () => {
+      const hidden = await resolveMessageHiddenSubjectCodes(data)
+      const deferBulk = Boolean(data.auto) && !shouldAutoPrecacheBulkAssets()
+      const dataTask = deferBulk ? precacheDataManifest() : precacheDataPacksExcluding(hidden)
+      await Promise.all([precacheAppShell(), dataTask])
+      port.postMessage(deferBulk ? { ready: true, dataDeferred: true } : { ready: true })
+    })().catch(() => port.postMessage({ ready: false }))
+    event.waitUntil(task)
   } else if (data.type === 'AUTO_PRECACHE_MEDIA') {
-    const p = (hidden.size > 0 ? maybePrecacheMediaAssetsExcluding(hidden) : maybePrecacheMediaAssets()).catch(() => {})
+    const p = (async () => {
+      const hidden = await resolveMessageHiddenSubjectCodes(data)
+      await maybePrecacheMediaAssetsExcluding(hidden)
+    })().catch(() => {})
     if (typeof event.waitUntil === 'function') {
       event.waitUntil(p)
     }
   } else if (data.type === 'GET_MEDIA_CACHE_STATUS' || data.type === 'PRECACHE_MEDIA') {
     const port = event.ports?.[0]
     const p = (async () => {
+      const hidden = await resolveMessageHiddenSubjectCodes(data)
       if (data.type === 'PRECACHE_MEDIA') {
-        await (hidden.size > 0 ? precacheMediaAssetsExcluding(hidden) : precacheMediaAssets())
+        await precacheMediaAssetsExcluding(hidden)
       }
       if (port) {
-        port.postMessage(await (hidden.size > 0 ? getMediaCacheStatusExcluding(hidden) : getMediaCacheStatus()))
+        port.postMessage(await getMediaCacheStatusExcluding(hidden))
       }
     })().catch(() => port?.postMessage(null))
     if (typeof event.waitUntil === 'function') {
@@ -315,21 +335,27 @@ async function migrateMatchingDataAssets(previousDataNames, targets) {
   }
 }
 
-async function precacheUpgradedDataPacks(existingKeys) {
+async function precacheUpgradedDataPacks(existingKeys, hidden = new Set()) {
   const allowBulk = shouldAutoPrecacheBulkAssets()
   const previousShells = getPreviousShellCaches(existingKeys)
   const previousDataNames = previousShells.map(dataCacheForShell).filter((name) => existingKeys.includes(name))
-  // 移动端/省流量升级不新增预缓存，但必须刷新用户旧版已缓存的题库，避免升级后离线打不开。
-  const requiredAssets = new Set(
-    allowBulk ? VISIBLE_DATA_ASSETS.filter((asset) => Boolean(DATA_HASHES[asset]) || !HAS_DATA_HASHES) : [],
-  )
-  for (const asset of await collectPreviouslyCachedDataAssets(previousDataNames)) {
-    requiredAssets.add(asset)
-  }
+  const previouslyCachedAssets = Array.from(await collectPreviouslyCachedDataAssets(previousDataNames))
+  const visibleCachedAssets = filterDataAssetsByHidden(previouslyCachedAssets, hidden)
+  const visibleCachedSet = new Set(visibleCachedAssets)
+  const hiddenCachedAssets = previouslyCachedAssets.filter((asset) => !visibleCachedSet.has(asset))
+  // 移动端/省流量升级不新增预缓存，但必须刷新用户旧版已缓存的可见题库，避免升级后离线打不开。
+  const bulkAssets = allowBulk
+    ? filterDataAssetsByHidden(VISIBLE_DATA_ASSETS, hidden).filter(
+        (asset) => Boolean(DATA_HASHES[asset]) || !HAS_DATA_HASHES,
+      )
+    : []
+  const requiredAssets = new Set([...bulkAssets, ...visibleCachedAssets])
+  const migrationTargets = new Set([...requiredAssets, ...hiddenCachedAssets])
   // manifest 刷新失败会中止安装，让旧版本继续激活以保留可用的离线题库。
   await precacheDataManifestStrict()
+  if (migrationTargets.size === 0) return
+  await migrateMatchingDataAssets(previousDataNames, migrationTargets)
   if (requiredAssets.size === 0) return
-  await migrateMatchingDataAssets(previousDataNames, requiredAssets)
   await precacheDataAssets(['./data/manifest.json', ...requiredAssets])
 }
 
@@ -364,12 +390,15 @@ async function migrateMatchingMediaAssets(oldMediaKeys) {
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const hadExistingShellCache = await hasExistingAppCaches()
+      const [hadExistingShellCache, existingKeys, hidden] = await Promise.all([
+        hasExistingAppCaches(),
+        caches.keys(),
+        readPersistedHiddenSubjectCodes(),
+      ])
       const isReleaseUpgrade = Boolean(self.registration && self.registration.active) || hadExistingShellCache
-      const existingKeys = await caches.keys()
       const install = await Promise.allSettled([
         precacheAppShell(),
-        isReleaseUpgrade ? precacheUpgradedDataPacks(existingKeys) : precacheDataManifest(),
+        isReleaseUpgrade ? precacheUpgradedDataPacks(existingKeys, hidden) : precacheDataManifest(),
       ])
       const failure = install.find((result) => result.status === 'rejected')
       if (failure) {
@@ -408,6 +437,7 @@ self.addEventListener('activate', (event) => {
                 k !== CACHE_NAME &&
                 k !== DATA_CACHE_NAME &&
                 k !== MEDIA_CACHE_NAME &&
+                k !== SW_PREFS_CACHE_NAME &&
                 !previousShellSet.has(k) &&
                 !previousDataSet.has(k),
             )
@@ -415,7 +445,11 @@ self.addEventListener('activate', (event) => {
         )
       })
       .then(() => self.clients.claim())
-      .then(() => (shouldAutoPrecacheBulkAssets() ? precacheDataPacks().catch(() => {}) : undefined)),
+      .then(async () => {
+        if (!shouldAutoPrecacheBulkAssets()) return
+        const hidden = await readPersistedHiddenSubjectCodes()
+        await precacheDataPacksExcluding(hidden).catch(() => {})
+      }),
   )
 })
 

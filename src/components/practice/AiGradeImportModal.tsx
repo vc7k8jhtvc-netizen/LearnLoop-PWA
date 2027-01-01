@@ -2,7 +2,13 @@ import { createPortal } from 'preact/compat'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useVisualViewportFit } from '../../hooks/useVisualViewportFit'
-import { computeAnswerDigest, type AiGradeBinding } from '../../lib/aiGradeBinding'
+import {
+  captureAiGradeVersionSnapshot,
+  computeAnswerDigest,
+  type AiGradeBinding,
+  type AiGradeQuestionScore,
+  type AiGradeVersionSnapshot,
+} from '../../lib/aiGradeBinding'
 import {
   buildAiGradingSchemaSnippet,
   findMissingAiGradeQuestionIds,
@@ -25,10 +31,13 @@ interface AiGradeImportModalProps {
   questions: readonly Question[]
   allRunQuestions?: readonly Question[]
   answerTextByQid: ReadonlyMap<number, string>
-  currentScoreByQid: ReadonlyMap<number, { earnedScore?: number; gradingStatus?: string }>
+  currentScoreByQid: ReadonlyMap<number, AiGradeQuestionScore>
   triggerEl: HTMLElement | null
   onClose: () => void
-  onApply: (items: readonly ParsedAiGradeItem[], opts: { appendCommentToNote: boolean }) => void
+  onApply: (
+    items: readonly ParsedAiGradeItem[],
+    opts: { appendCommentToNote: boolean; gradingVersionSnapshot?: AiGradeVersionSnapshot },
+  ) => void
   onBuildGradingPrompt?: () => Promise<{ prompt: string; expectedQuestionIds: number[] }>
   onOpenSettings?: () => void
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
@@ -82,13 +91,21 @@ export function AiGradeImportModal({
   const runIdRef = useRef(runId)
   const questionsRef = useRef(stateQuestions)
   const allRunQuestionsRef = useRef(allRunQuestionsList)
-  const gradingPromptCacheRef = useRef<{ runId: string; prompt: string } | null>(null)
+  const currentGradeVersionsRef = useRef(currentScoreByQid)
+  const capturedGradingSnapshotRef = useRef<AiGradeVersionSnapshot | null>(null)
+  const snapshotRunIdRef = useRef(runId)
+  const gradingPromptCacheRef = useRef<{ runId: string; targetSignature: string; prompt: string } | null>(null)
   const promptPrefetchSeqRef = useRef(0)
   const onBuildGradingPromptRef = useRef(onBuildGradingPrompt)
   runIdRef.current = runId
   questionsRef.current = stateQuestions
   allRunQuestionsRef.current = allRunQuestionsList
+  currentGradeVersionsRef.current = currentScoreByQid
   onBuildGradingPromptRef.current = onBuildGradingPrompt
+  if (snapshotRunIdRef.current !== runId) {
+    snapshotRunIdRef.current = runId
+    capturedGradingSnapshotRef.current = null
+  }
   const viewportFit = useVisualViewportFit(open)
 
   useEffect(() => {
@@ -100,6 +117,7 @@ export function AiGradeImportModal({
       setAiError(null)
       setAiModelLabel('')
       autoStartedRef.current = false
+      capturedGradingSnapshotRef.current = null
       aiSeqRef.current += 1
       aiAbortRef.current?.abort()
       aiAbortRef.current = null
@@ -133,6 +151,30 @@ export function AiGradeImportModal({
   }, [runId, stateQuestions, answerTextByQid])
   const bindingRef = useRef(binding)
   bindingRef.current = binding
+  const targetSignature = useMemo(
+    () =>
+      Array.from(binding.answerDigests.entries())
+        .sort(([a], [b]) => a - b)
+        .map(([questionId, digest]) => `${questionId}:${digest}`)
+        .join('|'),
+    [binding],
+  )
+  const targetSignatureRef = useRef(targetSignature)
+  targetSignatureRef.current = targetSignature
+
+  function captureCurrentGradingSnapshot(): AiGradeVersionSnapshot {
+    const snapshot = captureAiGradeVersionSnapshot(
+      runIdRef.current,
+      questionsRef.current.map((question) => question.id),
+      currentGradeVersionsRef.current,
+    )
+    capturedGradingSnapshotRef.current = snapshot
+    return snapshot
+  }
+
+  function ensurePasteGradingSnapshot(): void {
+    if (!capturedGradingSnapshotRef.current) captureCurrentGradingSnapshot()
+  }
 
   const parseResult = useMemo(() => {
     if (!open || !rawText.trim()) return null
@@ -153,12 +195,25 @@ export function AiGradeImportModal({
   function primeGradingPromptCache() {
     const builder = onBuildGradingPromptRef.current
     if (!open || !hasGradableQuestions || !builder) return
-    if (gradingPromptCacheRef.current?.runId === runId) return
+    if (
+      gradingPromptCacheRef.current?.runId === runId &&
+      gradingPromptCacheRef.current.targetSignature === targetSignatureRef.current
+    ) {
+      return
+    }
+    const startedRunId = runIdRef.current
+    const startedSignature = targetSignatureRef.current
     const seq = ++promptPrefetchSeqRef.current
     void builder()
       .then(({ prompt }) => {
-        if (seq !== promptPrefetchSeqRef.current) return
-        gradingPromptCacheRef.current = { runId, prompt }
+        if (
+          seq !== promptPrefetchSeqRef.current ||
+          runIdRef.current !== startedRunId ||
+          targetSignatureRef.current !== startedSignature
+        ) {
+          return
+        }
+        gradingPromptCacheRef.current = { runId: startedRunId, targetSignature: startedSignature, prompt }
       })
       .catch(() => {
         // Prefetch failures are surfaced when the user explicitly requests the prompt.
@@ -189,6 +244,8 @@ export function AiGradeImportModal({
   async function handleAiAutoGrade() {
     if (aiLoading || !onBuildGradingPrompt || !hasGradableQuestions) return
     const startedRunId = runIdRef.current
+    const startedTargetSignature = targetSignatureRef.current
+    captureCurrentGradingSnapshot()
     const seq = ++aiSeqRef.current
     aiAbortRef.current?.abort()
     const controller = new AbortController()
@@ -210,7 +267,11 @@ export function AiGradeImportModal({
       setAiModelLabel(`${AI_PROVIDER_LABEL} · ${config.model}`)
       const { prompt, expectedQuestionIds } = await onBuildGradingPrompt()
       if (seq !== aiSeqRef.current || controller.signal.aborted || runIdRef.current !== startedRunId) return
-      gradingPromptCacheRef.current = { runId: startedRunId, prompt }
+      gradingPromptCacheRef.current = {
+        runId: startedRunId,
+        targetSignature: startedTargetSignature,
+        prompt,
+      }
       const res = await requestAiChat(
         config,
         [
@@ -290,6 +351,7 @@ export function AiGradeImportModal({
       return
     }
     const systemPrompt = buildAiDeepSeekGradingSystemPrompt(subjectName)
+    captureCurrentGradingSnapshot()
     const notifyCopyResult = (ok: boolean) => {
       onNotify(
         ok ? '已复制本轮判分 Prompt，可发给外部 AI 后把回复粘贴回下方' : '复制失败，请检查剪贴板权限',
@@ -297,16 +359,22 @@ export function AiGradeImportModal({
       )
     }
     const cached = gradingPromptCacheRef.current
-    if (cached && cached.runId === runId) {
+    if (cached && cached.runId === runId && cached.targetSignature === targetSignatureRef.current) {
       // Invoke the clipboard write synchronously inside the click gesture for iOS Safari.
       void copyTextToClipboard(`${systemPrompt}\n\n${cached.prompt}`).then(notifyCopyResult)
       return
     }
+    const startedRunId = runIdRef.current
+    const startedSignature = targetSignatureRef.current
     const seq = ++promptPrefetchSeqRef.current
     void onBuildGradingPrompt()
       .then(({ prompt }) => {
-        if (seq === promptPrefetchSeqRef.current) {
-          gradingPromptCacheRef.current = { runId, prompt }
+        if (
+          seq === promptPrefetchSeqRef.current &&
+          runIdRef.current === startedRunId &&
+          targetSignatureRef.current === startedSignature
+        ) {
+          gradingPromptCacheRef.current = { runId: startedRunId, targetSignature: startedSignature, prompt }
         }
         return copyTextToClipboard(`${systemPrompt}\n\n${prompt}`)
       })
@@ -463,8 +531,15 @@ export function AiGradeImportModal({
               placeholder={
                 '粘贴 AI 回复全文或 JSON，例如：\n{"runId":"<本轮 runId>","grades":[{"questionId":910025,"answerDigest":"<该题 answerDigest>","rubricScores":{"r1":1,"r2":0.5},"comment":"要点1准确"}]}'
               }
+              onPaste={() => ensurePasteGradingSnapshot()}
               onInput={(e) => {
-                setRawText((e.target as HTMLTextAreaElement).value)
+                const nextValue = (e.target as HTMLTextAreaElement).value
+                if (!nextValue.trim()) {
+                  capturedGradingSnapshotRef.current = null
+                } else {
+                  ensurePasteGradingSnapshot()
+                }
+                setRawText(nextValue)
                 setAiAutoGradeIncomplete(false)
                 setAiError(null)
               }}
@@ -573,7 +648,12 @@ export function AiGradeImportModal({
             disabled={!canConfirm}
             onClick={() => {
               if (!parseResult || !canConfirm) return
-              onApply(parseResult.items, { appendCommentToNote })
+              onApply(parseResult.items, {
+                appendCommentToNote,
+                ...(capturedGradingSnapshotRef.current
+                  ? { gradingVersionSnapshot: capturedGradingSnapshotRef.current }
+                  : {}),
+              })
               onClose()
             }}
           >

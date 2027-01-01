@@ -214,6 +214,7 @@ export function SettingsView({
             progress={progress}
             subjects={subjects}
             packs={packs}
+            hiddenSubjectCodes={settings.hiddenSubjectCodes ?? []}
             swStatus={swStatus}
             syncing={syncing}
             syncConnected={syncConnected}

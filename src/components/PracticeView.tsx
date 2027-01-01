@@ -111,10 +111,13 @@ function PracticeNoteStateHost({
   onContentStateChange,
   children,
 }: PracticeNoteStateHostProps) {
+  const currentNoteCanonicalId = isSettled
+    ? (currentSettledItem?.canonicalId ?? currentQuestion?.canonicalId)
+    : currentQuestion?.canonicalId
   const { noteDraft, noteDirty, handleNoteInput, flushNote } = useDebouncedNote({
     runId,
     questionId: currentQuestion?.id,
-    canonicalId: currentQuestion?.canonicalId,
+    canonicalId: currentNoteCanonicalId,
     isSettled,
     committedNote: currentRunNoteForEditor,
     onCommitActiveNote,
@@ -167,7 +170,8 @@ function PracticeNoteStateHost({
   const prevSavedNote = useMemo(() => {
     // Keep answer-bearing notes out of both note editors until feedback is available.
     if (!currentQuestion || !isRevealed) return ''
-    const canonical = questionNotes[String(currentQuestion.canonicalId)]?.text ?? ''
+    const canonical =
+      currentNoteCanonicalId !== undefined ? (questionNotes[String(currentNoteCanonicalId)]?.text ?? '') : ''
     if (!canonical.trim()) return ''
     const currentOriginalNote = isSettled ? (currentSettledItem?.note ?? '') : currentRunNoteForEditor
     const history = extractHistoricalNote(canonical, {
@@ -179,6 +183,7 @@ function PracticeNoteStateHost({
     return history
   }, [
     currentQuestion,
+    currentNoteCanonicalId,
     questionNotes,
     noteDraft,
     isRevealed,
@@ -487,6 +492,7 @@ export function PracticeView({
     currentScoreByQid,
     answeredCount,
     pendingCount,
+    pendingMaxScore,
     flaggedCount,
     settledMixedCount,
     wrongOrSkipCount,
@@ -521,9 +527,13 @@ export function PracticeView({
     setCaseExpandedOpen(false)
   }, [activeCaseMaterial?.id])
 
-  const canonicalQuestionNote = currentQuestion
-    ? progress.questionNotes[String(currentQuestion.canonicalId)]?.text
-    : undefined
+  const currentQuestionCanonicalId = isSettled
+    ? (currentSettledItem?.canonicalId ?? currentQuestion?.canonicalId)
+    : currentQuestion?.canonicalId
+  const canonicalQuestionNote =
+    currentQuestionCanonicalId !== undefined
+      ? progress.questionNotes[String(currentQuestionCanonicalId)]?.text
+      : undefined
   // Active drafts store only the current run's note; legacy snapshots may still
   // contain the full canonical note, so load just this round's section.
   const currentRunNoteForEditor = !isSettled
@@ -1067,6 +1077,7 @@ export function PracticeView({
     effectiveAnsweredCount,
     effectiveUnansweredCount,
     pendingCount,
+    pendingMaxScore,
     flaggedCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,

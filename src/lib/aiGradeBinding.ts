@@ -3,6 +3,60 @@ export interface AiGradeBinding {
   answerDigests: ReadonlyMap<number, string>
 }
 
+/** Grading fields shared by active drafts and settled subjective items. */
+export interface AiGradeQuestionVersion {
+  gradingStatus?: string
+  selfGradedAt?: number
+  rubricScores?: Readonly<Record<string, number>>
+  manualScoreOverride?: number
+  aiComment?: string
+}
+
+/** Optional display score plus the grading fields used for stale-request detection. */
+export interface AiGradeQuestionScore extends AiGradeQuestionVersion {
+  earnedScore?: number
+}
+
+/** Immutable per-question grading versions captured when an AI request/prompt/paste begins. */
+export interface AiGradeVersionSnapshot {
+  runId: string
+  versionsByQuestionId: ReadonlyMap<number, string>
+}
+
+function normalizeVersionNumber(value: number | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+/** Stable fingerprint for subjective grading state, independent of note or answer edits. */
+export function computeAiGradeVersion(state: AiGradeQuestionVersion | undefined): string {
+  const status = state?.gradingStatus && state.gradingStatus !== 'pending' ? state.gradingStatus : 'pending'
+  const rubricEntries = state?.rubricScores
+    ? Object.entries(state.rubricScores)
+        .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    : []
+  const rubric = rubricEntries.length > 0 ? rubricEntries : null
+  const override =
+    typeof state?.manualScoreOverride === 'number' && Number.isFinite(state.manualScoreOverride)
+      ? state.manualScoreOverride
+      : null
+  const comment = state?.aiComment?.trim() || null
+  return JSON.stringify([status, normalizeVersionNumber(state?.selfGradedAt), rubric, override, comment])
+}
+
+/** Captures the current version of every question in the AI grading target scope. */
+export function captureAiGradeVersionSnapshot(
+  runId: string,
+  targetQuestionIds: Iterable<number>,
+  currentByQuestionId: ReadonlyMap<number, AiGradeQuestionVersion | undefined>,
+): AiGradeVersionSnapshot {
+  const versionsByQuestionId = new Map<number, string>()
+  for (const questionId of targetQuestionIds) {
+    versionsByQuestionId.set(questionId, computeAiGradeVersion(currentByQuestionId.get(questionId)))
+  }
+  return { runId, versionsByQuestionId }
+}
+
 /** Normalizes line endings/trailing whitespace so formatting-only edits don't invalidate receipts. */
 function normalizeAnswerForDigest(raw: string | undefined): string {
   return (raw ?? '')

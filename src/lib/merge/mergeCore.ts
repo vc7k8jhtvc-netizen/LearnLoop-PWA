@@ -7,14 +7,25 @@ import type {
   SyncableProgress,
 } from '../../types'
 import { getAbandonedActiveAt, getOwn, hasSubjectiveProgressData, isSafeObjectKey } from '../progressSanitize'
-import { mergeActiveRun, mergeQuestionNote, mergeSettledRun, mergeStarredQuestion, mergeStarredTable } from './crdtRuns'
+import {
+  type MergeSettledRunOptions,
+  mergeActiveRun,
+  mergeQuestionNote,
+  mergeSettledRun,
+  mergeStarredQuestion,
+  mergeStarredTable,
+} from './crdtRuns'
 import { cloneActiveRun, cloneAppliedCloudClears, cloneSettledRun, compareStrings } from './fingerprint'
 
 /**
  * Deterministically merges two SyncableProgress snapshots without losing runs or notes.
  * Commutative, associative & idempotent across multi-device merges.
  */
-export function mergeProgress(local: SyncableProgress, remote: SyncableProgress): SyncableProgress {
+export function mergeProgress(
+  local: SyncableProgress,
+  remote: SyncableProgress,
+  opts?: MergeSettledRunOptions,
+): SyncableProgress {
   const deletedKeys = Array.from(
     new Set([...Object.keys(local.deletedRunIds || {}), ...Object.keys(remote.deletedRunIds || {})]),
   )
@@ -77,7 +88,7 @@ export function mergeProgress(local: SyncableProgress, remote: SyncableProgress)
     if (a && b) {
       if (aRestoredAt > bRestoredAt) merged = cloneSettledRun(a)
       else if (bRestoredAt > aRestoredAt) merged = cloneSettledRun(b)
-      else merged = mergeSettledRun(a, b)
+      else merged = mergeSettledRun(a, b, opts)
     } else {
       merged = cloneSettledRun((a ?? b)!)
     }

@@ -6,7 +6,7 @@ import { fakeIdb } from './helpers/aiAssistantIdbMock'
 import { AiAssistantModal } from '../components/practice/AiAssistantModal'
 import { AiGradeImportModal } from '../components/practice/AiGradeImportModal'
 import { saveAiConfig } from '../lib/aiConfig'
-import { computeAnswerDigest } from '../lib/aiGradeBinding'
+import { computeAiGradeVersion, computeAnswerDigest } from '../lib/aiGradeBinding'
 import type { Question } from '../types'
 import { flushMicrotasks, installMiniDom, MiniEvent, renderComponent } from './helpers/miniDom'
 import { ROOT, VALID_CONFIG, jsonResponse } from './helpers/aiAssistantTestSupport'
@@ -546,6 +546,238 @@ describe('AI grade import stale preview handling', () => {
       expect(dom.document.body.querySelector('#ai-grade-json-input')!.value).toBe('')
       expect(dom.document.body.querySelector('button.summarySubmit')!.disabled).toBe(true)
       expect(dom.document.body.textContent).not.toContain('旧预览')
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('captures grading-version snapshots when copying the prompt or first pasting a receipt', async () => {
+    const question: Question = {
+      id: 515253,
+      canonicalId: 515253,
+      sourceKey: 'fire-case|2026|snapshot-1',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '简述防火分区要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参考答案',
+      rubric: [{ id: 'r1', text: '要点', score: 2 }],
+      explanation: '解析',
+      kpIds: [],
+    }
+    const answer = '我的作答'
+    const payload = JSON.stringify({
+      runId: 'run-snapshot-copy',
+      grades: [
+        {
+          questionId: question.id,
+          answerDigest: computeAnswerDigest(answer),
+          rubricScores: { r1: 1 },
+          comment: '评分',
+        },
+      ],
+    })
+    const pendingVersion = computeAiGradeVersion({ gradingStatus: 'pending' })
+    const dom = installMiniDom()
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async () => undefined) } })
+    try {
+      const onApply = vi.fn()
+      const renderCopyModal = (scoreMap: ReadonlyMap<number, { gradingStatus?: string; selfGradedAt?: number }>) =>
+        renderComponent(
+          h(AiGradeImportModal, {
+            open: true,
+            runId: 'run-snapshot-copy',
+            questions: [question],
+            answerTextByQid: new Map([[question.id, answer]]),
+            currentScoreByQid: scoreMap,
+            triggerEl: null,
+            onClose: vi.fn(),
+            onApply,
+            onBuildGradingPrompt: async () => ({ prompt: '批改提示', expectedQuestionIds: [question.id] }),
+            onNotify: vi.fn(),
+          }),
+          dom.container,
+        )
+
+      renderCopyModal(new Map([[question.id, { gradingStatus: 'pending' }]]))
+      await flushMicrotasks()
+      const copyButton = Array.from(dom.document.body.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes('复制本轮判分 Prompt'),
+      )!
+      copyButton.click()
+      await flushMicrotasks()
+
+      renderCopyModal(new Map([[question.id, { gradingStatus: 'self', selfGradedAt: 200 }]]))
+      const textarea = dom.document.body.querySelector('#ai-grade-json-input')!
+      textarea.dispatchEvent(new MiniEvent('paste', { bubbles: true }))
+      textarea.value = payload
+      textarea.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+      dom.document.body.querySelector('button.summarySubmit')!.click()
+
+      expect(onApply).toHaveBeenCalledOnce()
+      expect(onApply.mock.calls[0]?.[1]).toMatchObject({
+        appendCommentToNote: false,
+        gradingVersionSnapshot: {
+          runId: 'run-snapshot-copy',
+          versionsByQuestionId: new Map([[question.id, pendingVersion]]),
+        },
+      })
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('captures a grading-version snapshot at first paste when no prompt copy or request preceded it', async () => {
+    const question: Question = {
+      id: 515254,
+      canonicalId: 515254,
+      sourceKey: 'fire-case|2026|snapshot-2',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '简述排烟要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参考答案',
+      rubric: [{ id: 'r1', text: '要点', score: 2 }],
+      explanation: '解析',
+      kpIds: [],
+    }
+    const answer = '我的作答'
+    const payload = JSON.stringify({
+      runId: 'run-snapshot-paste',
+      grades: [
+        {
+          questionId: question.id,
+          answerDigest: computeAnswerDigest(answer),
+          rubricScores: { r1: 1 },
+          comment: '评分',
+        },
+      ],
+    })
+    const pendingVersion = computeAiGradeVersion({ gradingStatus: 'pending' })
+    const dom = installMiniDom()
+    try {
+      const onApply = vi.fn()
+      const renderPasteModal = (scoreMap: ReadonlyMap<number, { gradingStatus?: string; selfGradedAt?: number }>) =>
+        renderComponent(
+          h(AiGradeImportModal, {
+            open: true,
+            runId: 'run-snapshot-paste',
+            questions: [question],
+            answerTextByQid: new Map([[question.id, answer]]),
+            currentScoreByQid: scoreMap,
+            triggerEl: null,
+            onClose: vi.fn(),
+            onApply,
+            onNotify: vi.fn(),
+          }),
+          dom.container,
+        )
+
+      renderPasteModal(new Map([[question.id, { gradingStatus: 'pending' }]]))
+      const textarea = dom.document.body.querySelector('#ai-grade-json-input')!
+      textarea.dispatchEvent(new MiniEvent('paste', { bubbles: true }))
+      textarea.value = payload
+      textarea.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+
+      renderPasteModal(new Map([[question.id, { gradingStatus: 'self', selfGradedAt: 300 }]]))
+      dom.document.body.querySelector('button.summarySubmit')!.click()
+
+      expect(onApply).toHaveBeenCalledOnce()
+      expect(onApply.mock.calls[0]?.[1].gradingVersionSnapshot?.versionsByQuestionId.get(question.id)).toBe(
+        pendingVersion,
+      )
+    } finally {
+      dom.teardown()
+    }
+  })
+
+  it('captures the grading-version snapshot when a direct AI auto-grade request starts', async () => {
+    await saveAiConfig(VALID_CONFIG)
+    const question: Question = {
+      id: 515255,
+      canonicalId: 515255,
+      sourceKey: 'fire-case|2026|snapshot-3',
+      year: '2026',
+      questionNo: 1,
+      sourceLabel: '2026年真题 案例第1问',
+      type: 'short_answer',
+      stem: '简述应急照明要求。',
+      options: [],
+      correctOptionIds: [],
+      referenceAnswer: '参考答案',
+      rubric: [{ id: 'r1', text: '要点', score: 2 }],
+      explanation: '解析',
+      kpIds: [],
+    }
+    const answer = '我的作答'
+    const payload = JSON.stringify({
+      runId: 'run-snapshot-auto',
+      grades: [
+        {
+          questionId: question.id,
+          answerDigest: computeAnswerDigest(answer),
+          rubricScores: { r1: 1 },
+          comment: '自动评分',
+        },
+      ],
+    })
+    const pendingVersion = computeAiGradeVersion({ gradingStatus: 'pending' })
+    let resolveFetch!: (response: Response) => void
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const dom = installMiniDom()
+    try {
+      const onApply = vi.fn()
+      const renderAutoModal = (scoreMap: ReadonlyMap<number, { gradingStatus?: string; selfGradedAt?: number }>) =>
+        renderComponent(
+          h(AiGradeImportModal, {
+            open: true,
+            runId: 'run-snapshot-auto',
+            questions: [question],
+            answerTextByQid: new Map([[question.id, answer]]),
+            currentScoreByQid: scoreMap,
+            triggerEl: null,
+            onClose: vi.fn(),
+            onApply,
+            onBuildGradingPrompt: async () => ({ prompt: '自动批改提示', expectedQuestionIds: [question.id] }),
+            onNotify: vi.fn(),
+          }),
+          dom.container,
+        )
+
+      renderAutoModal(new Map([[question.id, { gradingStatus: 'pending' }]]))
+      await flushMicrotasks()
+      dom.document.body.querySelector('button.ai')!.click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+      await flushMicrotasks()
+      expect(fetchMock).toHaveBeenCalledOnce()
+      expect(typeof resolveFetch).toBe('function')
+
+      renderAutoModal(new Map([[question.id, { gradingStatus: 'self', selfGradedAt: 400 }]]))
+      resolveFetch(jsonResponse({ choices: [{ message: { content: payload }, finish_reason: 'stop' }] }))
+      await flushMicrotasks()
+      await flushMicrotasks()
+      await flushMicrotasks()
+      dom.document.body.querySelector('button.summarySubmit')!.click()
+
+      expect(onApply).toHaveBeenCalledOnce()
+      expect(onApply.mock.calls[0]?.[1].gradingVersionSnapshot?.versionsByQuestionId.get(question.id)).toBe(
+        pendingVersion,
+      )
     } finally {
       dom.teardown()
     }

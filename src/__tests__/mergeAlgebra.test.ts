@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ActiveRun, DraftItem, RubricHitState, SettledItem, SettledRun, SyncableProgress } from '../types'
 import { mergeProgress } from '../lib/merge/mergeCore'
-import { mergeProgressWithTombstoneProtection } from '../lib/merge/tombstoneProtection'
+import {
+  mergeProgressWithTombstoneProtection,
+  preserveNewerLocalRunsAgainstTombstones,
+} from '../lib/merge/tombstoneProtection'
 import { canonicalProgressFingerprint } from '../lib/merge/fingerprint'
 import {
   sanitizeProgressWithReport,
@@ -461,6 +464,123 @@ describe('merge algebra regression', () => {
     expect(Object.values(forward.activeRuns)).toHaveLength(1)
     expect(Object.values(forward.activeRuns)[0]?.id).not.toBe('draft')
     expect(forward.activeRuns.draft).toBeUndefined()
+  })
+
+  it('converges tombstone-restored active drafts under one stable identity and merges same-lineage copies', () => {
+    const draftA: ActiveRun = {
+      ...active('draft', 500),
+      drafts: { 1: { selected: ['A'], excluded: [], note: 'A 端', updatedAt: 500 } },
+    }
+    const draftB: ActiveRun = {
+      ...active('draft', 600),
+      drafts: { 1: { selected: ['B'], excluded: [], note: 'B 端', updatedAt: 600 } },
+    }
+    const tombstone = (at: number) => base({ deletedRunIds: { draft: at } })
+
+    const deviceA = mergeProgressWithTombstoneProtection(base({ activeRuns: { draft: draftA } }), tombstone(50))
+    const deviceB = mergeProgressWithTombstoneProtection(base({ activeRuns: { draft: draftB } }), tombstone(60))
+    expect(Object.keys(deviceA.activeRuns)).toEqual(['draft-restored'])
+    expect(Object.keys(deviceB.activeRuns)).toEqual(['draft-restored'])
+
+    const converged = mergeProgressWithTombstoneProtection(deviceA, deviceB)
+    expect(Object.keys(converged.activeRuns)).toEqual(['draft-restored'])
+    expect(converged.activeRuns['draft-restored']).toMatchObject({
+      id: 'draft-restored',
+      updatedAt: 600,
+      drafts: { 1: { selected: ['B'], note: 'B 端', updatedAt: 600 } },
+    })
+    expect(fp(mergeProgressWithTombstoneProtection(converged, converged))).toBe(fp(converged))
+
+    const collided = preserveNewerLocalRunsAgainstTombstones(
+      base({
+        activeRuns: {
+          draft: draftA,
+          'draft-restored': {
+            ...active('draft-restored', 450),
+            drafts: { 1: { selected: ['C'], excluded: [], note: '旧恢复副本', updatedAt: 450 } },
+          },
+        },
+      }),
+      tombstone(50),
+    )
+    expect(Object.keys(collided.activeRuns)).toEqual(['draft-restored'])
+    expect(collided.activeRuns['draft-restored'].drafts[1]).toMatchObject({
+      selected: ['A'],
+      note: 'A 端',
+      updatedAt: 500,
+    })
+
+    // A direct skip over both tombstoned names must land on the same generation as
+    // remapping the draft one collision at a time.
+    const nestedTombstone = base({ deletedRunIds: { draft: 60, 'draft-restored': 60 } })
+    const directNested = mergeProgressWithTombstoneProtection(base({ activeRuns: { draft: draftA } }), nestedTombstone)
+    const stepwiseNested = mergeProgressWithTombstoneProtection(deviceA, nestedTombstone)
+    expect(Object.keys(directNested.activeRuns)).toEqual(['draft-restored-2'])
+    expect(fp(stepwiseNested)).toBe(fp(directNested))
+  })
+
+  it('keeps tombstone-protected settled conflicts associative across merge orders', () => {
+    const tombstone = base({ deletedRunIds: { r: 30 } })
+    const earlier = base({ settledRuns: { r: { ...settled('r', 20), updatedAt: 20 } } })
+    const later = base({ settledRuns: { r: { ...settled('r', 40), updatedAt: 40 } } })
+    const results = [
+      mergeProgressWithTombstoneProtection(mergeProgressWithTombstoneProtection(tombstone, earlier), later),
+      mergeProgressWithTombstoneProtection(tombstone, mergeProgressWithTombstoneProtection(earlier, later)),
+      mergeProgressWithTombstoneProtection(mergeProgressWithTombstoneProtection(tombstone, later), earlier),
+      mergeProgressWithTombstoneProtection(later, mergeProgressWithTombstoneProtection(tombstone, earlier)),
+    ]
+
+    for (const result of results) {
+      expect(fp(result)).toBe(fp(results[0]))
+      expect(result.settledRuns.r?.settledAt).toBe(40)
+      expect(result.settledRuns.r?.updatedAt).toBe(40)
+      expect(result.restoredRunIds).toEqual({ r: 31 })
+    }
+    expect(fp(mergeProgressWithTombstoneProtection(results[0], results[0]))).toBe(fp(results[0]))
+    expect(fp(mergeProgressWithTombstoneProtection(earlier, tombstone))).toBe(
+      fp(mergeProgressWithTombstoneProtection(tombstone, earlier)),
+    )
+  })
+
+  it('prefers newer conflict time before lifecycle class so mixed subjective/objective triples stay associative', () => {
+    const tombstone = base({ deletedRunIds: { r: 30 } })
+    const subjectiveRun: SettledRun = {
+      ...settled('r', 20),
+      items: [
+        {
+          ...settledItem(1),
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          textAnswer: '',
+        },
+      ],
+      totalScore: 0,
+      maxScore: 4,
+      correctCount: 0,
+      skippedCount: 1,
+      pendingCount: 1,
+      updatedAt: 20,
+    }
+    const earlierSubjective = base({ settledRuns: { r: subjectiveRun } })
+    const laterObjective = base({ settledRuns: { r: { ...settled('r', 40), updatedAt: 40 } } })
+
+    const left = mergeProgressWithTombstoneProtection(
+      mergeProgressWithTombstoneProtection(tombstone, earlierSubjective),
+      laterObjective,
+    )
+    const right = mergeProgressWithTombstoneProtection(
+      tombstone,
+      mergeProgressWithTombstoneProtection(earlierSubjective, laterObjective),
+    )
+    expect(fp(left)).toBe(fp(right))
+    expect(left.settledRuns.r?.settledAt).toBe(40)
+    expect(left.settledRuns.r?.items[0].questionType).toBe('single_choice')
+    expect(left.restoredRunIds).toEqual({ r: 31 })
   })
 
   it('restores ordinary backups without current-time authority so newer remote edits survive sync', () => {

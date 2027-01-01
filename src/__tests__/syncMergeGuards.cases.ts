@@ -6,7 +6,13 @@ import { extractJsonCandidates } from '../lib/aiGradeImport'
 import { assertBackupBundleSize } from '../lib/backupFile'
 import { decryptProgress, ENCRYPTED_PROGRESS_FORMAT, ENCRYPTED_PROGRESS_VERSION } from '../lib/crypto'
 import { buildNotesMarkdownHandbook } from '../lib/exportNotes'
-import { clearGitHubSyncCache, GitHubSyncError, RemotePlaintextError, syncWithGitHub } from '../lib/githubSync'
+import {
+  clearGitHubSyncCache,
+  GitHubSyncError,
+  RemotePlaintextError,
+  promotePostClearLocalRecords,
+  syncWithGitHub,
+} from '../lib/githubSync'
 import { buildHistoryDiagnostics } from '../lib/historyDiagnostics'
 import {
   clearProgressRecords,
@@ -188,6 +194,42 @@ describe('audit batch 1–3 regression suite', () => {
     expect(mergeProgress(mergedAB, newerDel).settledRuns['run-orig']).toBeUndefined()
     // Backup restore avoids colliding with the older tombstone via a fresh runId
     expect(mergeProgress(restored, cleared).settledRuns[restoredId]).toBeDefined()
+  })
+
+  it('F-01b: post-clear draft promotion uses a tombstone-independent id and merges same lineage', () => {
+    const makeDraft = (updatedAt: number, note: string): ActiveRun => ({
+      ...makeActiveRun({ id: 'act-1', updatedAt }),
+      drafts: {
+        101: {
+          selected: [],
+          excluded: [],
+          note,
+          textAnswer: '甲',
+          textAnswerUpdatedAt: updatedAt,
+          updatedAt,
+        },
+      },
+    })
+    const localA = createEmptyProgress()
+    localA.activeRuns['act-1'] = makeDraft(1000, 'A 端')
+    const localB = createEmptyProgress()
+    localB.activeRuns['act-1'] = makeDraft(1200, 'B 端')
+    const remoteA = createEmptyProgress()
+    remoteA.deletedRunIds['act-1'] = 500
+    const remoteB = createEmptyProgress()
+    remoteB.deletedRunIds['act-1'] = 600
+
+    const promotedA = promotePostClearLocalRecords(localA, remoteA, 500, {})
+    const promotedB = promotePostClearLocalRecords(localB, remoteB, 600, {})
+    expect(Object.keys(promotedA.activeRuns)).toEqual(['act-1-restored'])
+    expect(Object.keys(promotedB.activeRuns)).toEqual(['act-1-restored'])
+
+    const converged = mergeProgress(promotedA, promotedB)
+    expect(Object.keys(converged.activeRuns)).toEqual(['act-1-restored'])
+    expect(converged.activeRuns['act-1-restored'].drafts[101]).toMatchObject({
+      note: 'B 端',
+      updatedAt: 1200,
+    })
   })
 
   it('F-03: DraftItem textAnswerUpdatedAt merges independently from selfGradedAt and updatedAt', () => {

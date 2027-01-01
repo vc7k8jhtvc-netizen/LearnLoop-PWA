@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildHistoryDiagnostics, buildHistorySummary } from '../lib/historyDiagnostics'
 import type { SettledItem, SettledRun } from '../types'
+import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
 function makeItem(overrides: Partial<SettledItem> = {}): SettledItem {
   return {
@@ -333,5 +334,62 @@ describe('buildHistorySummary', () => {
     expect(summary.recentRuns).toEqual([
       { id: 'pure-pending', title: '练习 1', pct: null, passed: false, pending: true },
     ])
+  })
+
+  it('ignores pending items removed from a loaded pack and keeps stored fallback when the pack is absent', () => {
+    const pack = makeSampleSubjectPack()
+    const trimmedPack = {
+      ...pack,
+      questions: pack.questions.filter((question) => question.id !== 3),
+    }
+    const run = makeRun({
+      id: 'run-removed-pending',
+      title: '移除待评题',
+      questionIds: [1, 3],
+      pendingCount: 1,
+      totalScore: 1,
+      maxScore: 5,
+      correctCount: 1,
+      skippedCount: 1,
+      items: [
+        makeItem({ questionId: 1, canonicalId: 1, outcome: 'correct', earnedScore: 1, maxScore: 1 }),
+        makeItem({
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          textAnswer: '待自评作答',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+        }),
+      ],
+    })
+
+    const fallback = buildHistorySummary([run])
+    expect(fallback).toMatchObject({
+      pendingRunCount: 1,
+      gradedRunCount: 0,
+      totalAnswered: 2,
+      pendingAnsweredItems: 1,
+      hasGradedScore: false,
+    })
+    expect(fallback.recentRuns[0]).toMatchObject({ pending: true, pct: null, passed: false })
+
+    const stillPending = buildHistorySummary([run], { fire_technical: pack })
+    expect(stillPending).toMatchObject({ pendingRunCount: 1, gradedRunCount: 0, pendingAnsweredItems: 1 })
+
+    const resolved = buildHistorySummary([run], { fire_technical: trimmedPack })
+    expect(resolved).toMatchObject({
+      pendingRunCount: 0,
+      gradedRunCount: 1,
+      totalAnswered: 1,
+      pendingAnsweredItems: 0,
+      hasGradedScore: true,
+      avgPct: 20,
+    })
+    expect(resolved.recentRuns[0]).toMatchObject({ pending: false, pct: 20, passed: false })
   })
 })

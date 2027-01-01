@@ -22,6 +22,7 @@ interface Props {
   wrongOrSkipCount: number
   flaggedCount: number
   pendingCount?: number
+  pendingMaxScore?: number
   hasSubjectiveQuestions?: boolean
   hasAnsweredSubjective?: boolean
   onJumpToFirstPending?: () => void
@@ -38,6 +39,7 @@ export function SettledOverviewCard({
   wrongOrSkipCount,
   flaggedCount,
   pendingCount = 0,
+  pendingMaxScore,
   hasSubjectiveQuestions = false,
   hasAnsweredSubjective = true,
   onJumpToFirstPending,
@@ -56,9 +58,10 @@ export function SettledOverviewCard({
   const gapToPass = Math.max(0, Math.round((passLineScore - settledRun.totalScore) * 10) / 10)
   const passLineName = isStandardFullExam ? '整卷 60% 参考线' : '本轮 60% 参考线'
   const passLineScoreLabel = `${formatScoreValue(passLineScore)} 分`
+  const resolvedPendingScore = pendingMaxScore ?? pendingScore(settledRun.items)
   const passHeadline =
     pendingCount > 0
-      ? `尚有 ${pendingCount} 道主观题待自评（共 ${pendingScore(settledRun.items)} 分），评完后判定达标情况`
+      ? `尚有 ${pendingCount} 道主观题待自评（共 ${resolvedPendingScore} 分），评完后判定达标情况`
       : settledPct >= 80
         ? `表现出色！远超${passLineName}（${passLineScoreLabel}）`
         : settledPassed

@@ -7,6 +7,7 @@ import {
   type AdaptiveReviewSelection,
 } from '../../lib/adaptive'
 import { buildCanonicalMistakeAnnotations } from '../../lib/mistakeAnnotations'
+import { getSettledRunAvailability } from '../../lib/settledRunAvailability'
 import { buildYearSummaries } from '../../lib/stats'
 import type {
   CanonicalQuestionStat,
@@ -69,15 +70,22 @@ export function useHomeDashboard({
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }, [progress.activeRuns, currentSubjectCode])
 
-  const pendingSettledRuns = useMemo(() => {
+  const pendingSettledRunEntries = useMemo(() => {
     return Object.values(progress.settledRuns)
-      .filter((r) => r.subjectCode === currentSubjectCode && (r.pendingCount ?? 0) > 0)
-      .sort((a, b) => b.settledAt - a.settledAt)
-  }, [progress.settledRuns, currentSubjectCode])
+      .filter((run) => run.subjectCode === currentSubjectCode)
+      .map((run) => ({ run, pendingCount: getSettledRunAvailability(run, pack).pendingCount }))
+      .filter((entry) => entry.pendingCount > 0)
+      .sort((a, b) => b.run.settledAt - a.run.settledAt)
+  }, [progress.settledRuns, currentSubjectCode, pack])
+
+  const pendingSettledRuns = useMemo(
+    () => pendingSettledRunEntries.map((entry) => entry.run),
+    [pendingSettledRunEntries],
+  )
 
   const pendingSubjectiveTotal = useMemo(
-    () => pendingSettledRuns.reduce((sum, run) => sum + (run.pendingCount ?? 0), 0),
-    [pendingSettledRuns],
+    () => pendingSettledRunEntries.reduce((sum, entry) => sum + entry.pendingCount, 0),
+    [pendingSettledRunEntries],
   )
 
   const eligibleQuestions = useMemo(() => (pack ? pack.questions.filter((q) => !q.isolated) : []), [pack])

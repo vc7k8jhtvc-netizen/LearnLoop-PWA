@@ -554,7 +554,22 @@ function mergeSettledItemMutableFields(
   }
 }
 
-function compareSettledRunPriority(a: SettledRun, b: SettledRun, keyA: string, keyB: string): number {
+export interface MergeSettledRunOptions {
+  /** Prefer newer updatedAt after subjective/objective priority when immutable identities conflict. */
+  preferNewerOnConflict?: boolean
+}
+
+function compareSettledRunPriority(
+  a: SettledRun,
+  b: SettledRun,
+  keyA: string,
+  keyB: string,
+  preferNewerOnConflict: boolean,
+): number {
+  // Tombstone filtering compares updatedAt first. When protected merges prefer the
+  // newer immutable version, that order must also lead here or binary joins become
+  // order-dependent across mixed subjective/objective conflict copies.
+  if (preferNewerOnConflict && a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? -1 : 1
   const subjA = a.items.some((it) => isSubjectiveSettledItem(it))
   const subjB = b.items.some((it) => isSubjectiveSettledItem(it))
   if (subjA !== subjB) return subjA ? -1 : 1
@@ -562,7 +577,7 @@ function compareSettledRunPriority(a: SettledRun, b: SettledRun, keyA: string, k
   return compareStrings(keyA, keyB)
 }
 
-export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
+export function mergeSettledRun(a: SettledRun, b: SettledRun, opts?: MergeSettledRunOptions): SettledRun {
   if (a === b) return cloneSettledRun(a)
   const keyA = settledRunImmutableKey(a)
   const keyB = settledRunImmutableKey(b)
@@ -572,7 +587,11 @@ export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
   // converge on one deterministic winner. Only fields excluded from the immutable
   // key (review notes, mistake annotations, alternate answers) merge across them,
   // which keeps the binary operation associative and idempotent.
-  const winner = sameImmutableIdentity ? a : compareSettledRunPriority(a, b, keyA, keyB) <= 0 ? a : b
+  const winner = sameImmutableIdentity
+    ? a
+    : compareSettledRunPriority(a, b, keyA, keyB, opts?.preferNewerOnConflict === true) <= 0
+      ? a
+      : b
   const other = winner === a ? b : a
   const otherByQid = new Map<number, SettledItem>(other.items.map((it) => [it.questionId, it]))
   const mergedItems: SettledItem[] = winner.items.map((item) => {
@@ -598,7 +617,7 @@ export function mergeSettledRun(a: SettledRun, b: SettledRun): SettledRun {
       ...winner,
       questionIds: [...winner.questionIds],
       items: mergedItems,
-      updatedAt: Math.max(a.updatedAt, b.updatedAt),
+      updatedAt: winner.updatedAt,
     }
   }
 

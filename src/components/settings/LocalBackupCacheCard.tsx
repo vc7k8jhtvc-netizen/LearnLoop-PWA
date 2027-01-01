@@ -79,6 +79,7 @@ interface Props {
   packs: Record<string, SubjectPack>
   loadingSubjects?: Record<string, boolean>
   packErrors?: Record<string, string>
+  hiddenSubjectCodes?: readonly string[]
   swStatus: SwStatus
   syncing?: boolean
   syncConnected?: boolean
@@ -105,6 +106,7 @@ export function LocalBackupCacheCard({
   packs,
   loadingSubjects,
   packErrors,
+  hiddenSubjectCodes = [],
   swStatus,
   syncing = false,
   syncConnected = false,
@@ -125,6 +127,7 @@ export function LocalBackupCacheCard({
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(null)
   const [backupParts, setBackupParts] = useState<BackupDownload[]>([])
   const [pendingExportScope, setPendingExportScope] = useState<HandbookScope | null>(null)
+  const dispatchedLoadStateRef = useRef<HandbookSubjectLoadSummary | null>(null)
   const directoryState = useSubjectPackDirectoryState()
   const resolvedLoadingSubjects = loadingSubjects ?? directoryState.loadingSubjects
   const resolvedPackErrors = packErrors ?? directoryState.packErrors
@@ -142,6 +145,27 @@ export function LocalBackupCacheCard({
     [subjects, packs, resolvedLoadingSubjects, resolvedPackErrors],
   )
   const exportBusy = pendingExportScope !== null || subjectLoad.loading.length > 0
+
+  const loadSubjectBatch = useCallback(
+    (failedCodes: readonly string[], missingCodes: readonly string[]): boolean => {
+      const failed = Array.from(new Set(failedCodes))
+      const missing = Array.from(new Set(missingCodes))
+      if (failed.length === 0 && missing.length === 0) return false
+      dispatchedLoadStateRef.current = subjectLoad
+      if (retryMissingSubjects) {
+        if (failed.length > 0) retryMissingSubjects(failed)
+        if (missing.length > 0) {
+          if (!loadMissingSubjects) return false
+          loadMissingSubjects(missing)
+        }
+        return true
+      }
+      if (!loadMissingSubjects) return false
+      loadMissingSubjects([...failed, ...missing])
+      return true
+    },
+    [loadMissingSubjects, retryMissingSubjects, subjectLoad],
+  )
 
   const offlineReady = swStatus.state === 'registered' || swStatus.state === 'update_available'
 
@@ -180,25 +204,35 @@ export function LocalBackupCacheCard({
     [subjects, packs, progress, onNotify],
   )
 
+  const pendingSubjectGroups = useCallback(() => {
+    const loadingCodes = new Set(subjectLoad.loading.map((subject) => subject.code))
+    const failedCodes = subjectLoad.failed
+      .filter((subject) => !loadingCodes.has(subject.code))
+      .map((subject) => subject.code)
+    const failedSet = new Set(failedCodes)
+    const missingCodes = subjectLoad.missing
+      .filter((subject) => !loadingCodes.has(subject.code) && !failedSet.has(subject.code))
+      .map((subject) => subject.code)
+    return { failedCodes, missingCodes }
+  }, [subjectLoad])
+
   function handleExportHandbook(scope: HandbookScope) {
     if (exportBusy) return
     if (subjectLoad.allLoaded) {
       runHandbookExport(scope)
       return
     }
-    const canAutoLoad = Boolean(onLoadSubjects || onRetrySubjects) || directoryState.subjects.length > 0
+    const canAutoLoad = Boolean(loadMissingSubjects || retryMissingSubjects) || directoryState.subjects.length > 0
     if (!canAutoLoad) {
       onNotify('部分科目题库尚未加载完成，请稍后重试再导出', 'error')
       return
     }
-    const retryCodes = subjectLoad.failed.map((subject) => subject.code)
-    const loader = retryCodes.length > 0 ? (retryMissingSubjects ?? loadMissingSubjects) : loadMissingSubjects
-    if (!loader) {
+    const { failedCodes, missingCodes } = pendingSubjectGroups()
+    if (!loadSubjectBatch(failedCodes, missingCodes)) {
       onNotify('部分科目题库尚未加载完成，请稍后重试再导出', 'error')
       return
     }
     setPendingExportScope(scope)
-    loader(retryCodes.length > 0 ? retryCodes : subjectLoad.missing.map((subject) => subject.code))
     onNotify(
       `已加载 ${subjectLoad.loaded}/${subjectLoad.total} 科题库，正在加载缺失科目，完成后将自动导出复习手册`,
       'info',
@@ -209,6 +243,8 @@ export function LocalBackupCacheCard({
     if (!pendingExportScope) return
     if (subjectLoad.loading.length > 0) return
     if (subjectLoad.failed.length > 0) {
+      if (dispatchedLoadStateRef.current === subjectLoad) return
+      dispatchedLoadStateRef.current = null
       setPendingExportScope(null)
       onNotify(
         `仍有 ${subjectLoad.failed.length} 科题库加载失败（${subjectLoad.failed.map((s) => s.shortName).join('、')}），请重试后再导出`,
@@ -216,28 +252,43 @@ export function LocalBackupCacheCard({
       )
       return
     }
-    if (!subjectLoad.allLoaded) return
+    if (!subjectLoad.allLoaded) {
+      const { missingCodes } = pendingSubjectGroups()
+      if (missingCodes.length === 0 || !loadSubjectBatch([], missingCodes)) {
+        setPendingExportScope(null)
+        onNotify('部分科目题库尚未加载完成，请稍后重试再导出', 'error')
+      }
+      return
+    }
     const scope = pendingExportScope
+    dispatchedLoadStateRef.current = null
     setPendingExportScope(null)
     runHandbookExport(scope)
-  }, [pendingExportScope, subjectLoad, runHandbookExport, onNotify])
+  }, [pendingExportScope, subjectLoad, runHandbookExport, onNotify, loadSubjectBatch, pendingSubjectGroups])
 
   function handleLoadMissingSubjects() {
     if (exportBusy) return
-    const canAutoLoad = Boolean(onLoadSubjects || onRetrySubjects) || directoryState.subjects.length > 0
+    const canAutoLoad = Boolean(loadMissingSubjects || retryMissingSubjects) || directoryState.subjects.length > 0
     if (!canAutoLoad) {
       onNotify('请先等待题库加载完成', 'info')
       return
     }
-    const retryCodes = subjectLoad.failed.map((subject) => subject.code)
-    const codes = retryCodes.length > 0 ? retryCodes : subjectLoad.missing.map((subject) => subject.code)
-    if (codes.length === 0) return
-    const loader = retryCodes.length > 0 ? (retryMissingSubjects ?? loadMissingSubjects) : loadMissingSubjects
-    loader(codes)
-    onNotify(
-      retryCodes.length > 0 ? `正在重试加载 ${codes.length} 科失败题库` : `正在加载 ${codes.length} 科缺失题库`,
-      'info',
-    )
+    const { failedCodes, missingCodes } = pendingSubjectGroups()
+    if (failedCodes.length === 0 && missingCodes.length === 0) return
+    if (!loadSubjectBatch(failedCodes, missingCodes)) {
+      onNotify('部分科目题库尚未加载完成，请稍后重试', 'error')
+      return
+    }
+    if (failedCodes.length > 0 && missingCodes.length > 0) {
+      onNotify(`正在重试加载 ${failedCodes.length} 科失败题库，并继续加载 ${missingCodes.length} 科缺失题库`, 'info')
+    } else {
+      onNotify(
+        failedCodes.length > 0
+          ? `正在重试加载 ${failedCodes.length} 科失败题库`
+          : `正在加载 ${missingCodes.length} 科缺失题库`,
+        'info',
+      )
+    }
   }
 
   async function handleFileChange(e: Event) {
@@ -349,6 +400,7 @@ export function LocalBackupCacheCard({
       <MediaCacheControls
         offlineReady={offlineReady}
         dataDeferred={swStatus.state === 'registered' && Boolean(swStatus.dataDeferred)}
+        hiddenSubjectCodes={hiddenSubjectCodes}
         isOnline={isOnline}
         onNotify={onNotify}
       />

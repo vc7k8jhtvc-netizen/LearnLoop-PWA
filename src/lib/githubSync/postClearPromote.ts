@@ -1,7 +1,8 @@
 import type { SyncableProgress } from '../../types'
 import type { ClearProgressOptions, ClearScopeCutoffs } from '../merge'
-import { getOwn } from '../progressSanitize'
-import { restoredDraftId } from '../merge/abandonRun'
+import { getAbandonedActiveAt, getOwn } from '../progressSanitize'
+import { nextTombstoneRestoredDraftId } from '../merge/abandonRun'
+import { mergeActiveRun } from '../merge/crdtRuns'
 import { preserveNewerLocalRunsAgainstTombstones } from '../merge/tombstoneProtection'
 
 export { preserveNewerLocalRunsAgainstTombstones }
@@ -25,7 +26,8 @@ export function promotePostClearLocalRecords(
   // deletion. Only counter a tombstone from this clear, never a later explicit delete.
   const restoredRunIds = { ...local.restoredRunIds }
   const activeRuns = { ...local.activeRuns }
-  for (const [id, deletedAt] of Object.entries(remote.deletedRunIds)) {
+  for (const id of Object.keys(remote.deletedRunIds).sort().reverse()) {
+    const deletedAt = getOwn(remote.deletedRunIds, id) ?? 0
     const confirmedAt = versions ? (getOwn(versions, 'active:' + id) ?? getOwn(versions, 'settled:' + id)) : undefined
     if (versions && confirmedAt === undefined) continue
     const maxClearDeletedAt = Math.max(clearRequestedAt, (confirmedAt ?? 0) + 1)
@@ -35,21 +37,22 @@ export function promotePostClearLocalRecords(
       restoredRunIds[id] = deletedAt + 1
       changed = true
     }
-    const draft = getOwn(local.activeRuns, id)
+    const draft = getOwn(activeRuns, id)
     if (draft && after('active:' + id, draft.updatedAt)) {
-      let freshId = restoredDraftId(id, deletedAt)
-      let suffix = 1
+      let freshId = nextTombstoneRestoredDraftId(id)
       while (
-        getOwn(activeRuns, freshId) !== undefined ||
         getOwn(local.settledRuns, freshId) !== undefined ||
         getOwn(remote.settledRuns, freshId) !== undefined ||
         getOwn(local.deletedRunIds, freshId) !== undefined ||
-        getOwn(remote.deletedRunIds, freshId) !== undefined
+        getOwn(remote.deletedRunIds, freshId) !== undefined ||
+        getAbandonedActiveAt(local.appliedCloudClears, freshId) > 0 ||
+        getAbandonedActiveAt(remote.appliedCloudClears, freshId) > 0
       ) {
-        suffix += 1
-        freshId = `${restoredDraftId(id, deletedAt)}-${suffix}`
+        freshId = nextTombstoneRestoredDraftId(freshId)
       }
-      activeRuns[freshId] = { ...draft, id: freshId }
+      const movedDraft = { ...draft, id: freshId }
+      const existing = getOwn(activeRuns, freshId)
+      activeRuns[freshId] = existing ? mergeActiveRun(existing, movedDraft) : movedDraft
       delete activeRuns[id]
       changed = true
     }

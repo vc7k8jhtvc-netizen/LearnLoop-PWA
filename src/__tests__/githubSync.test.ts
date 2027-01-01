@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MAX_ENCRYPTED_ENVELOPE_BYTES, decryptProgress, encryptProgress, isEncryptedEnvelope } from '../lib/crypto'
 import { GITHUB_API_BASE, fetchWithTimeout } from '../lib/githubSync/transport'
+import { sanitizeLegacyPlaintextProgress } from '../lib/githubSync/legacyPlaintext'
 import {
   GitHubSyncError,
   RemoteDroppedRecordsError,
@@ -13,10 +14,16 @@ import {
   testGitHubConnection,
   verifySyncPassphraseForRemote,
 } from '../lib/githubSync'
-import { clearProgressRecords, canonicalProgressFingerprint, createEmptyProgress, mergeProgress } from '../lib/merge'
+import {
+  clearProgressRecords,
+  canonicalProgressFingerprint,
+  createEmptyProgress,
+  mergeProgress,
+  mergeProgressWithTombstoneProtection,
+} from '../lib/merge'
 import { gunzipWithLimit } from '../lib/gunzip'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
-import type { SyncCredentials, SyncableProgress } from '../types'
+import type { DraftItem, SyncCredentials, SyncableProgress } from '../types'
 
 function encodeUtf8Base64(text: string): string {
   const bytes = new TextEncoder().encode(text)
@@ -1591,6 +1598,101 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
     expect(renamedDraft![1].drafts[1]?.noteUpdatedAt).toBe(0)
     expect(uploadedRaw).not.toContain('历史明文笔记')
     expect(isEncryptedEnvelope(JSON.parse(uploadedRaw))).toBe(true)
+  })
+
+  it('strips future legacy draft selection/flag versions and settled updatedAt claims before merge', () => {
+    const now = Date.parse('2026-12-31T00:00:00Z')
+    const future = now + 86_400_000
+    const makeDraftRun = (draft: DraftItem) => ({
+      id: 'draft',
+      subjectCode: 'fire_technical',
+      title: '草稿',
+      subtitle: '',
+      scopeKind: 'annual' as const,
+      mode: 'study' as const,
+      questionIds: [1],
+      currentIndex: 0,
+      drafts: { 1: draft },
+      createdAt: 100,
+      updatedAt: 500,
+    })
+    const local: SyncableProgress = {
+      ...createEmptyProgress(),
+      updatedAt: 500,
+      activeRuns: {
+        draft: makeDraftRun({
+          selected: ['A'],
+          excluded: [],
+          selectionUpdatedAt: 500,
+          flagged: true,
+          flaggedUpdatedAt: 500,
+          note: '本机草稿',
+          noteUpdatedAt: 500,
+          updatedAt: 500,
+        }),
+      },
+      deletedRunIds: { run: 500 },
+    }
+    const legacy: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      updatedAt: future,
+      activeRuns: {
+        draft: makeDraftRun({
+          selected: ['B'],
+          excluded: [],
+          selectionUpdatedAt: future,
+          flagged: false,
+          flaggedUpdatedAt: future,
+          note: '旧明文草稿',
+          noteUpdatedAt: 500,
+          updatedAt: 500,
+        }),
+      },
+      settledRuns: {
+        run: {
+          id: 'run',
+          subjectCode: 'fire_technical',
+          title: '已交卷',
+          subtitle: '',
+          scopeKind: 'annual',
+          mode: 'exam',
+          questionIds: [1],
+          items: [
+            {
+              questionId: 1,
+              canonicalId: 1,
+              questionType: 'single_choice',
+              selected: ['B'],
+              correctOptionIds: ['A'],
+              outcome: 'wrong',
+              earnedScore: 0,
+              maxScore: 1,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 0,
+          maxScore: 1,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 1,
+          skippedCount: 0,
+          startedAt: 100,
+          settledAt: 200,
+          updatedAt: future,
+        },
+      },
+    }
+
+    const sanitized = sanitizeLegacyPlaintextProgress(legacy, now)
+    expect(sanitized.activeRuns.draft?.drafts[1].selectionUpdatedAt).toBe(0)
+    expect(sanitized.activeRuns.draft?.drafts[1].flaggedUpdatedAt).toBe(0)
+    expect(sanitized.settledRuns.run?.updatedAt).toBe(0)
+
+    const merged = mergeProgressWithTombstoneProtection(local, sanitized)
+    expect(merged.activeRuns.draft?.drafts[1]).toMatchObject({ selected: ['A'], flagged: true })
+    expect(merged.settledRuns.run).toBeUndefined()
   })
 
   it('renames legacy plaintext settled runs that collide on ID with different immutable identity instead of overwriting local settled history (P2-1)', async () => {

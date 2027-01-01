@@ -12,6 +12,7 @@ import {
 } from '../lib/historyDiagnostics'
 import { formatDurationHuman } from '../lib/stats'
 import { displayScorePercent, pendingScore, isSubjectiveSettledItem } from '../lib/scoring'
+import { getSettledRunAvailability, type SettledRunAvailability } from '../lib/settledRunAvailability'
 import { runUsesEstimatedScore } from '../lib/estimatedScore'
 import type { StartRunOptions } from '../hooks/progress/shared'
 import type { LectureOpenRequest } from './LectureDrawer'
@@ -151,12 +152,30 @@ export function HistoryView({
     return visibleSubjectRuns.filter((r) => filterSubject === 'all' || r.subjectCode === filterSubject)
   }, [visibleSubjectRuns, filterSubject])
 
-  const pendingRunsCount = useMemo(() => runs.filter((r) => (r.pendingCount ?? 0) > 0).length, [runs])
+  const runAvailabilityById = useMemo(() => {
+    const map = new Map<string, SettledRunAvailability>()
+    for (const run of runs) {
+      map.set(run.id, getSettledRunAvailability(run, packs[run.subjectCode]))
+    }
+    return map
+  }, [runs, packs])
+
+  const pendingRunsCount = useMemo(
+    () => runs.filter((r) => (runAvailabilityById.get(r.id)?.pendingCount ?? 0) > 0).length,
+    [runs, runAvailabilityById],
+  )
+
+  useEffect(() => {
+    if (historyFilter === 'pending' && pendingRunsCount === 0) {
+      setHistoryFilter('all')
+      setVisibleCount(HISTORY_PAGE_SIZE)
+    }
+  }, [historyFilter, pendingRunsCount])
 
   const filteredRuns = useMemo(() => {
     const kw = historyQuery.trim().toLowerCase()
     return runs.filter((r) => {
-      if (historyFilter === 'pending' && (r.pendingCount ?? 0) === 0) return false
+      if (historyFilter === 'pending' && (runAvailabilityById.get(r.id)?.pendingCount ?? 0) === 0) return false
       if (historyFilter === 'exam_paper' && r.scopeKind !== 'annual' && r.scopeKind !== 'mock') return false
       if (historyFilter === 'kp' && r.scopeKind !== 'kp') return false
       if (
@@ -173,11 +192,11 @@ export function HistoryView({
       }
       return true
     })
-  }, [runs, historyFilter, historyQuery])
+  }, [runs, runAvailabilityById, historyFilter, historyQuery])
 
   const visibleRuns = filteredRuns.slice(0, visibleCount)
 
-  const summary = useMemo(() => buildHistorySummary(runs), [runs])
+  const summary = useMemo(() => buildHistorySummary(runs, packs), [runs, packs])
 
   const diagnostics = useMemo(
     () => buildHistoryDiagnostics(runs, shownPacks, filterSubject, statsBySubject),
@@ -375,14 +394,17 @@ export function HistoryView({
             已交卷练习（{filteredRuns.length}）
           </h2>
           {visibleRuns.map((run) => {
+            const availability = runAvailabilityById.get(run.id)
+            const effectivePendingCount = availability?.pendingCount ?? run.pendingCount ?? 0
+            const storedPendingCount = run.pendingCount ?? 0
             const wrongOrSkip = run.wrongCount + run.omissionCount + run.skippedCount
             const flaggedCount = run.items.filter((it) => it.flagged).length
             const ratio = run.maxScore > 0 ? run.totalScore / run.maxScore : 0
             const pct = displayScorePercent(ratio * 100)
-            const pending = pendingScore(run.items)
+            const pending = availability?.pendingScore ?? pendingScore(run.items)
             const passed = !pending && ratio >= 0.6
             const hasSubjective = run.items.some(isSubjectiveSettledItem)
-            const hasPending = (run.pendingCount ?? 0) > 0
+            const hasPending = effectivePendingCount > 0
             return (
               <article key={run.id} className="historyCard">
                 <div className="historyTop">
@@ -422,10 +444,10 @@ export function HistoryView({
                       {hasSubjective ? '零分' : '错选'} {run.wrongCount}
                     </span>
                   )}
-                  {hasPending && <span className="chip warn">待自评 {run.pendingCount}</span>}
+                  {hasPending && <span className="chip warn">待自评 {effectivePendingCount}</span>}
                   {runUsesEstimatedScore(run, packs[run.subjectCode]) && <span className="chip">估算配分</span>}
-                  {Math.max(0, run.skippedCount - (run.pendingCount ?? 0)) > 0 && (
-                    <span className="chip">跳过 {Math.max(0, run.skippedCount - (run.pendingCount ?? 0))}</span>
+                  {Math.max(0, run.skippedCount - storedPendingCount) > 0 && (
+                    <span className="chip">跳过 {Math.max(0, run.skippedCount - storedPendingCount)}</span>
                   )}
                   {flaggedCount > 0 && (
                     <span className="chip">
@@ -444,7 +466,7 @@ export function HistoryView({
                       <BookOpenIcon size={14} />
                       <span>{hasPending ? '去自评 / 解析' : '查看解析'}</span>
                     </button>
-                    {wrongOrSkip > (run.pendingCount ?? 0) && (
+                    {wrongOrSkip > storedPendingCount && (
                       <button type="button" className="btn sm soft" onClick={() => onRetestWrongFromRun(run)}>
                         <RotateCcwIcon size={13} />
                         <span>重练错题</span>

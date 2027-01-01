@@ -15,8 +15,10 @@ import { countPracticeRunNotes } from '../components/practice/usePracticeDerived
 import {
   FullTextSearchTab,
   resolveSearchTypeAfterLoads,
+  resolveSearchYearAfterLoads,
   summarizeCrossSubjectLoad,
 } from '../components/home/FullTextSearchTab'
+import { useHomeDashboard } from '../components/home/useHomeDashboard'
 import {
   clearHomeTabStateCacheForTests,
   getSearchTabState,
@@ -27,17 +29,16 @@ import { HistoryView } from '../components/HistoryView'
 import { LocalBackupCacheCard, summarizeHandbookSubjectLoad } from '../components/settings/LocalBackupCacheCard'
 import { resetSubjectPackDirectoryForTests, useSubjectPacks } from '../hooks/useSubjectPacks'
 import { useFocusTrap, resetFocusTrapForTests } from '../hooks/useFocusTrap'
-import { useHashRoute } from '../hooks/useHashRoute'
+import { readRouteHistoryMeta, useHashRoute } from '../hooks/useHashRoute'
 import { usePracticeShortcuts } from '../hooks/usePracticeShortcuts'
 import {
   getSwHiddenSubjectCodes,
   resetSwStatusForTests,
   registerAppServiceWorker,
-  requestMediaPrecache,
   requestOfflineDataPrecache,
   setSwHiddenSubjectCodes,
 } from '../lib/swRegister'
-import { getMediaCacheStatus } from '../lib/mediaCacheStatus'
+import { getMediaCacheStatus, requestMediaPrecache } from '../lib/mediaCacheStatus'
 import { collectRunsForHiddenSubjects, collectRunsOutsideSubjects } from '../lib/examFocus'
 import { createEmptyProgress } from '../lib/progressSanitize'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
@@ -137,6 +138,42 @@ function makeSettledRun(overrides: Partial<SettledRun> = {}, itemOverrides: Part
   }
 }
 
+function installStatefulHistory(dom: MiniDomHandle, initialHash: string, initialState: unknown = null) {
+  const locationObj = dom.window.location as { hash: string }
+  locationObj.hash = initialHash
+  const entries: Array<{ hash: string; state: unknown }> = [{ hash: initialHash, state: initialState }]
+  let index = 0
+  const emitPopstate = () => dom.document.windowTarget.dispatchEvent(new MiniEvent('popstate'))
+  const historyMock = {
+    get length() {
+      return entries.length
+    },
+    get state() {
+      return entries[index]?.state ?? null
+    },
+    pushState(state: unknown, _title: string, url?: string | URL | null) {
+      const hash = typeof url === 'string' ? url : (entries[index]?.hash ?? '')
+      entries.splice(index + 1)
+      entries.push({ hash, state })
+      index = entries.length - 1
+      locationObj.hash = hash
+    },
+    replaceState(state: unknown, _title: string, url?: string | URL | null) {
+      const hash = typeof url === 'string' ? url : (entries[index]?.hash ?? '')
+      entries[index] = { hash, state }
+      locationObj.hash = hash
+    },
+    back() {
+      if (index <= 0) return
+      index -= 1
+      locationObj.hash = entries[index].hash
+      emitPopstate()
+    },
+  }
+  dom.window.history = historyMock
+  return { entries, historyMock, getIndex: () => index, locationObj }
+}
+
 function makeViewActionParams(overrides: Partial<UsePracticeViewActionsParams> = {}): UsePracticeViewActionsParams {
   const pack = makeSampleSubjectPack()
   const activeRun = makeActiveRun()
@@ -218,8 +255,8 @@ describe('UI/PWA audit fixes', () => {
     dom.teardown()
   })
 
-  it('blocks browser back changes when a settings form is dirty and restores hash on cancel (U1)', () => {
-    ;(dom.window.location as { hash: string }).hash = '#/home'
+  it('blocks dirty browser back, restores the current history state, and allows a confirmed exit (U1)', () => {
+    const history = installStatefulHistory(dom, '#/home', { origin: 'home' })
     const confirm = vi.fn(() => false)
     ;(dom.window as unknown as { confirm: typeof confirm }).confirm = confirm
     const cleanup = installUnsavedClickGuard(
@@ -229,17 +266,21 @@ describe('UI/PWA audit fixes', () => {
     const hook = renderHook(() => useHashRoute(), undefined, dom)
     expect(hook.result.current.route).toEqual({ view: 'home' })
 
-    ;(dom.window.location as { hash: string }).hash = '#/settings'
-    dom.document.windowTarget.dispatchEvent(new MiniEvent('popstate'))
+    hook.result.current.navigateRoute({ view: 'settings' })
+    const settingsState = history.entries[history.getIndex()]?.state
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+
+    history.historyMock.back()
     expect(confirm).toHaveBeenCalledWith('当前有未保存的修改，确定离开吗？')
-    expect(hook.result.current.route).toEqual({ view: 'home' })
-    expect((dom.window.location as { hash: string }).hash).toBe('#/home')
+    expect(hook.result.current.route).toEqual({ view: 'settings' })
+    expect(history.locationObj.hash).toBe('#/settings')
+    expect(history.entries[history.getIndex()]?.state).toEqual(settingsState)
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
 
     confirm.mockReturnValue(true)
-    ;(dom.window.location as { hash: string }).hash = '#/settings'
-    dom.document.windowTarget.dispatchEvent(new MiniEvent('hashchange'))
-    expect(hook.result.current.route).toEqual({ view: 'settings' })
-    expect((dom.window.location as { hash: string }).hash).toBe('#/settings')
+    history.historyMock.back()
+    expect(hook.result.current.route).toEqual({ view: 'home' })
+    expect(history.locationObj.hash).toBe('#/home')
 
     cleanup()
     hook.unmount()
@@ -247,9 +288,9 @@ describe('UI/PWA audit fixes', () => {
     expect(confirmUnsavedFormLeave()).toBe(true)
   })
 
-  it('closes the topmost focus-trapped overlay on browser back without changing route (U1)', () => {
-    ;(dom.window.location as { hash: string }).hash = '#/practice/run-1'
-    const onEscape = vi.fn()
+  it('adds a same-hash sentinel to the first history entry and closes its overlay on back (U1)', () => {
+    const history = installStatefulHistory(dom, '#/practice/run-1', { origin: 'first-entry' })
+    const onBack = vi.fn()
     const dialogEl = dom.document.createElement('div')
     dialogEl.appendChild(dom.document.createElement('button'))
     dom.document.body.appendChild(dialogEl)
@@ -257,7 +298,7 @@ describe('UI/PWA audit fixes', () => {
     const hook = renderHook(
       () => {
         const route = useHashRoute()
-        useFocusTrap({ active: true, containerRef, onEscape })
+        useFocusTrap({ active: true, containerRef, onEscape: vi.fn(), onBack })
         return route
       },
       undefined,
@@ -265,12 +306,154 @@ describe('UI/PWA audit fixes', () => {
     )
     dom.flushRaf()
     expect(hook.result.current.route).toEqual({ view: 'practice', runId: 'run-1', settled: false })
+    expect(history.entries.map((entry) => entry.hash)).toEqual(['#/practice/run-1', '#/practice/run-1'])
+    expect(history.getIndex()).toBe(1)
 
-    ;(dom.window.location as { hash: string }).hash = '#/home'
-    dom.document.windowTarget.dispatchEvent(new MiniEvent('popstate'))
-    expect(onEscape).toHaveBeenCalledTimes(1)
+    history.historyMock.back()
+    expect(onBack).toHaveBeenCalledTimes(1)
     expect(hook.result.current.route).toEqual({ view: 'practice', runId: 'run-1', settled: false })
-    expect((dom.window.location as { hash: string }).hash).toBe('#/practice/run-1')
+    expect(history.locationObj.hash).toBe('#/practice/run-1')
+    expect(history.getIndex()).toBe(0)
+    hook.unmount()
+  })
+
+  it('keeps route back metadata intact across nested overlay sentinels and browser back (U1)', () => {
+    const history = installStatefulHistory(dom, '#/home', { origin: 'home' })
+    const practiceRoute = { view: 'practice' as const, runId: 'run-1', settled: false }
+    const outerBack = vi.fn()
+    const innerBack = vi.fn()
+    const outerEl = dom.document.createElement('div')
+    const innerEl = dom.document.createElement('div')
+    outerEl.appendChild(dom.document.createElement('button'))
+    innerEl.appendChild(dom.document.createElement('button'))
+    dom.document.body.appendChild(outerEl)
+    dom.document.body.appendChild(innerEl)
+    const outerRef = { current: outerEl as unknown as HTMLElement }
+    const innerRef = { current: innerEl as unknown as HTMLElement }
+    const hook = renderHook(
+      (props: { outer: boolean; inner: boolean }) => {
+        const route = useHashRoute()
+        useFocusTrap({ active: props.outer, containerRef: outerRef, onEscape: vi.fn(), onBack: outerBack })
+        useFocusTrap({ active: props.inner, containerRef: innerRef, onEscape: vi.fn(), onBack: innerBack })
+        return route
+      },
+      { outer: false, inner: false },
+      dom,
+    )
+
+    hook.result.current.navigateRoute(practiceRoute)
+    const baseRouteState = history.entries[history.getIndex()]?.state
+    hook.rerender({ outer: true, inner: false })
+    hook.rerender({ outer: true, inner: true })
+    dom.flushRaf()
+    expect(history.getIndex()).toBe(3)
+    expect(history.entries[3]?.hash).toBe('#/practice/run-1')
+    expect(readRouteHistoryMeta(history.entries[3]?.state)).toEqual(readRouteHistoryMeta(baseRouteState))
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+
+    history.historyMock.back()
+    expect(innerBack).toHaveBeenCalledTimes(1)
+    expect(outerBack).not.toHaveBeenCalled()
+    expect(history.getIndex()).toBe(2)
+    expect(hook.result.current.route).toEqual(practiceRoute)
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+
+    hook.rerender({ outer: true, inner: false })
+    dom.flushRaf()
+    expect(history.getIndex()).toBe(2)
+
+    history.historyMock.back()
+    expect(outerBack).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.route).toEqual(practiceRoute)
+    expect(history.locationObj.hash).toBe('#/practice/run-1')
+    expect(history.getIndex()).toBe(1)
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+    hook.unmount()
+  })
+
+  it('replaces an active overlay sentinel when navigation dismisses the overlay (U1)', () => {
+    const history = installStatefulHistory(dom, '#/home', { origin: 'home' })
+    const practiceRoute = { view: 'practice' as const, runId: 'run-1', settled: false }
+    const settingsRoute = { view: 'settings' as const, section: 'ai' as const }
+    const overlayEl = dom.document.createElement('div')
+    overlayEl.appendChild(dom.document.createElement('button'))
+    dom.document.body.appendChild(overlayEl)
+    const overlayRef = { current: overlayEl as unknown as HTMLElement }
+    const hook = renderHook(
+      (props: { active: boolean }) => {
+        const route = useHashRoute()
+        useFocusTrap({ active: props.active, containerRef: overlayRef, onEscape: vi.fn() })
+        return route
+      },
+      { active: false },
+      dom,
+    )
+
+    hook.result.current.navigateRoute(practiceRoute)
+    hook.rerender({ active: true })
+    dom.flushRaf()
+    expect(history.entries.map((entry) => entry.hash)).toEqual(['#/home', '#/practice/run-1', '#/practice/run-1'])
+    expect(history.getIndex()).toBe(2)
+
+    // Navigating while the overlay is mounted should replace its same-hash sentinel
+    // instead of leaving an extra practice entry between settings and the original route.
+    hook.result.current.navigateRoute(settingsRoute)
+    expect(history.entries.map((entry) => entry.hash)).toEqual(['#/home', '#/practice/run-1', '#/settings?section=ai'])
+    expect(history.getIndex()).toBe(2)
+    expect(readRouteHistoryMeta(history.entries[2]?.state)?.fromHash).toBe('#/practice/run-1')
+    expect(hook.result.current.canGoBackTo(practiceRoute)).toBe(true)
+
+    hook.rerender({ active: false })
+    dom.flushRaf()
+    expect(history.getIndex()).toBe(2)
+    history.historyMock.back()
+    expect(history.getIndex()).toBe(1)
+    expect(hook.result.current.route).toEqual(practiceRoute)
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+    hook.unmount()
+  })
+
+  it('removes only the closed overlay sentinel on manual close and keeps the lower overlay active (U1)', () => {
+    const history = installStatefulHistory(dom, '#/home', { origin: 'home' })
+    const practiceRoute = { view: 'practice' as const, runId: 'run-1', settled: false }
+    const outerBack = vi.fn()
+    const innerBack = vi.fn()
+    const outerEl = dom.document.createElement('div')
+    const innerEl = dom.document.createElement('div')
+    outerEl.appendChild(dom.document.createElement('button'))
+    innerEl.appendChild(dom.document.createElement('button'))
+    dom.document.body.appendChild(outerEl)
+    dom.document.body.appendChild(innerEl)
+    const outerRef = { current: outerEl as unknown as HTMLElement }
+    const innerRef = { current: innerEl as unknown as HTMLElement }
+    const hook = renderHook(
+      (props: { outer: boolean; inner: boolean }) => {
+        const route = useHashRoute()
+        useFocusTrap({ active: props.outer, containerRef: outerRef, onEscape: vi.fn(), onBack: outerBack })
+        useFocusTrap({ active: props.inner, containerRef: innerRef, onEscape: vi.fn(), onBack: innerBack })
+        return route
+      },
+      { outer: false, inner: false },
+      dom,
+    )
+
+    hook.result.current.navigateRoute(practiceRoute)
+    hook.rerender({ outer: true, inner: true })
+    dom.flushRaf()
+    expect(history.getIndex()).toBe(3)
+
+    hook.rerender({ outer: true, inner: false })
+    dom.flushRaf()
+    expect(history.getIndex()).toBe(2)
+    expect(innerBack).not.toHaveBeenCalled()
+    expect(outerBack).not.toHaveBeenCalled()
+    expect(hook.result.current.route).toEqual(practiceRoute)
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+
+    history.historyMock.back()
+    expect(outerBack).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.route).toEqual(practiceRoute)
+    expect(history.getIndex()).toBe(1)
     hook.unmount()
   })
 
@@ -561,6 +744,89 @@ describe('UI/PWA audit fixes', () => {
     expect(getSearchTabState('fire_technical')?.type).toBe('all')
   })
 
+  it('resets an out-of-scope search year only after cross-subject packs are fully loaded (U5)', async () => {
+    expect(
+      resolveSearchYearAfterLoads({
+        searchYear: '2026',
+        availableYears: ['2025'],
+        allSubjectsLoaded: false,
+      }),
+    ).toBeNull()
+    expect(
+      resolveSearchYearAfterLoads({
+        searchYear: '2026',
+        availableYears: ['2025'],
+        allSubjectsLoaded: true,
+      }),
+    ).toBe('all')
+
+    const pack = { ...makeSampleSubjectPack(), years: ['2025'] }
+    const fireCasePack: SubjectPack = {
+      ...pack,
+      subject: { ...pack.subject, code: 'fire_case', name: '消防安全案例分析', shortName: '案例分析' },
+      years: ['2026'],
+    }
+    const subjects = [makeManifestSubject('fire_technical', '技术实务'), makeManifestSubject('fire_case', '案例分析')]
+    const baseProps = {
+      pack,
+      subjects,
+      questionNotes: {},
+      stats: new Map(),
+      onLoadSubjects: vi.fn(),
+      onRetrySubjects: vi.fn(),
+      onEnsureAllSubjectsLoaded: vi.fn(),
+      onStartRun: vi.fn(),
+    }
+    setSearchTabState('fire_technical', {
+      query: '防火',
+      target: 'questions',
+      scope: 'all',
+      lectureScope: 'all',
+      type: 'all',
+      year: '2026',
+      crossSubject: true,
+      visibleLimit: 60,
+      expandedIds: {},
+    })
+
+    renderComponent(
+      h(FullTextSearchTab, {
+        ...baseProps,
+        packs: { fire_technical: pack },
+        loadingSubjects: { fire_case: true },
+        packErrors: {},
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+    expect(getSearchTabState('fire_technical')?.year).toBe('2026')
+
+    renderComponent(
+      h(FullTextSearchTab, {
+        ...baseProps,
+        packs: { fire_technical: pack, fire_case: fireCasePack },
+        loadingSubjects: {},
+        packErrors: {},
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+    expect(getSearchTabState('fire_technical')?.year).toBe('2026')
+
+    const currentOnlyButton = Array.from(dom.container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('仅当前科'),
+    )
+    expect(currentOnlyButton).toBeTruthy()
+    currentOnlyButton!.click()
+    await flushMicrotasks()
+    expect(getSearchTabState('fire_technical')?.crossSubject).toBe(false)
+    expect(getSearchTabState('fire_technical')?.year).toBe('all')
+    const allYearsButton = Array.from(dom.container.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === '全部年份',
+    )
+    expect(allYearsButton?.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('waits for missing subject packs before exporting handbooks and surfaces progress/retry (U6)', async () => {
     const pack = makeSampleSubjectPack()
     const fireCasePack: SubjectPack = {
@@ -818,6 +1084,249 @@ describe('UI/PWA audit fixes', () => {
     expect(onGoStudy).toHaveBeenCalledTimes(1)
   })
 
+  it('uses resolvable pending items for home counts and keeps the stored fallback while the pack is unavailable', () => {
+    const basePack = makeSampleSubjectPack()
+    const trimmedPack: SubjectPack = {
+      ...basePack,
+      questions: basePack.questions.filter((question) => question.id !== 3),
+    }
+    const pendingRun = makeSettledRun({
+      id: 'home-pending',
+      questionIds: [1, 3],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          textAnswer: '待自评作答',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 5,
+      correctCount: 1,
+      skippedCount: 1,
+      pendingCount: 1,
+    })
+    const progress = { ...createEmptyProgress(), settledRuns: { [pendingRun.id]: pendingRun } }
+    const hook = renderHook(
+      (props: { pack: SubjectPack | null }) =>
+        useHomeDashboard({
+          currentSubjectCode: 'fire_technical',
+          pack: props.pack,
+          progress,
+          stats: new Map(),
+          onStartRun: vi.fn(),
+          onNotify: vi.fn(),
+        }),
+      { pack: trimmedPack as SubjectPack | null },
+      dom,
+    )
+
+    expect(hook.result.current.pendingSettledRuns).toHaveLength(0)
+    expect(hook.result.current.pendingSubjectiveTotal).toBe(0)
+
+    hook.rerender({ pack: null })
+    expect(hook.result.current.pendingSettledRuns).toHaveLength(1)
+    expect(hook.result.current.pendingSubjectiveTotal).toBe(1)
+
+    hook.rerender({ pack: basePack })
+    expect(hook.result.current.pendingSettledRuns).toHaveLength(1)
+    expect(hook.result.current.pendingSubjectiveTotal).toBe(1)
+    hook.unmount()
+  })
+
+  it('recomputes History pending cards against loaded packs and resets the hidden pending filter (U5)', async () => {
+    const basePack = makeSampleSubjectPack()
+    const trimmedPack: SubjectPack = {
+      ...basePack,
+      questions: basePack.questions.filter((question) => question.id !== 3),
+    }
+    const pendingRun = makeSettledRun({
+      id: 'history-pending',
+      title: '待评案例卷',
+      questionIds: [1, 3],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          textAnswer: '待自评作答',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 5,
+      correctCount: 1,
+      skippedCount: 1,
+      pendingCount: 1,
+    })
+    const progress = { ...createEmptyProgress(), settledRuns: { [pendingRun.id]: pendingRun } }
+    const onOpenSettledRun = vi.fn()
+    const baseProps = {
+      subjects: [makeManifestSubject('fire_technical', '技术实务')],
+      progress,
+      commitProgress: vi.fn(),
+      onOpenSettledRun,
+      onGoStudy: vi.fn(),
+      onNotify: vi.fn(),
+    }
+
+    renderComponent(h(HistoryView, { ...baseProps, packs: {} }), dom.container)
+    await flushMicrotasks()
+    expect(dom.container.textContent).toContain('待自评 (1)')
+    expect(dom.container.querySelector('.historyCard .chip.warn')?.textContent).toContain('待自评 1')
+    expect(dom.container.querySelector('.historyScoreRate')?.textContent).toContain('待评 4 分')
+
+    const pendingFilter = Array.from(dom.container.querySelectorAll('.historyFilterRow button')).find((button) =>
+      button.textContent?.includes('待自评 (1)'),
+    )
+    pendingFilter!.click()
+    await flushMicrotasks()
+    const openPendingButton = Array.from(dom.container.querySelectorAll('.historyCard button')).find((button) =>
+      button.textContent?.includes('去自评 / 解析'),
+    )
+    expect(openPendingButton).toBeTruthy()
+    openPendingButton!.click()
+    expect(onOpenSettledRun).toHaveBeenLastCalledWith('history-pending', true)
+
+    renderComponent(h(HistoryView, { ...baseProps, packs: { fire_technical: trimmedPack } }), dom.container)
+    await flushMicrotasks()
+    expect(dom.container.textContent).not.toContain('待自评 (1)')
+    expect(dom.container.querySelector('.historyCard .chip.warn')).toBeNull()
+    expect(dom.container.querySelector('.historyScoreRate')?.textContent).not.toContain('待评')
+    expect(dom.container.querySelector('.historyEmpty')).toBeNull()
+    const viewButton = Array.from(dom.container.querySelectorAll('.historyCard button')).find((button) =>
+      button.textContent?.includes('查看解析'),
+    )
+    expect(viewButton).toBeTruthy()
+    viewButton!.click()
+    expect(onOpenSettledRun).toHaveBeenLastCalledWith('history-pending', false)
+  })
+
+  it('falls back to all records when switching away from a pending-only subject filter (U5)', async () => {
+    const fireTechnicalPack: SubjectPack = { ...makeSampleSubjectPack(), years: ['2025'] }
+    const fireCasePack: SubjectPack = {
+      ...fireTechnicalPack,
+      subject: {
+        ...fireTechnicalPack.subject,
+        code: 'fire_case',
+        name: '消防安全案例分析',
+        shortName: '案例分析',
+      },
+    }
+    const pendingRun = makeSettledRun({
+      id: 'technical-pending',
+      subjectCode: 'fire_technical',
+      title: '技术待评卷',
+      questionIds: [3],
+      items: [
+        {
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'pending',
+          textAnswer: '待自评',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 0,
+      maxScore: 4,
+      correctCount: 0,
+      skippedCount: 1,
+      pendingCount: 1,
+    })
+    const completedRun = makeSettledRun({
+      id: 'case-completed',
+      subjectCode: 'fire_case',
+      title: '案例已完成卷',
+      settledAt: 3000,
+    })
+    const progress = {
+      ...createEmptyProgress(),
+      settledRuns: {
+        [pendingRun.id]: pendingRun,
+        [completedRun.id]: completedRun,
+      },
+    }
+    renderComponent(
+      h(HistoryView, {
+        subjects: [makeManifestSubject('fire_technical', '技术实务'), makeManifestSubject('fire_case', '案例分析')],
+        packs: { fire_technical: fireTechnicalPack, fire_case: fireCasePack },
+        progress,
+        commitProgress: vi.fn(),
+        onOpenSettledRun: vi.fn(),
+        onGoStudy: vi.fn(),
+        onNotify: vi.fn(),
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+
+    const pendingFilter = Array.from(dom.container.querySelectorAll('.historyFilterRow button')).find((button) =>
+      button.textContent?.includes('待自评 (1)'),
+    )
+    pendingFilter!.click()
+    await flushMicrotasks()
+    expect(dom.container.querySelector('.historyCard')?.textContent).toContain('技术待评卷')
+    expect(dom.container.textContent).not.toContain('案例已完成卷')
+
+    const caseSubjectButton = Array.from(dom.container.querySelectorAll('.homeScopeBar button')).find((button) =>
+      button.textContent?.includes('案例分析'),
+    )
+    caseSubjectButton!.click()
+    await flushMicrotasks()
+    expect(dom.container.querySelector('.historyEmpty')).toBeNull()
+    expect(dom.container.querySelector('.historyCard')?.textContent).toContain('案例已完成卷')
+    expect(dom.container.textContent).not.toContain('待自评 (1)')
+    const allFilter = Array.from(dom.container.querySelectorAll('.historyFilterRow button')).find(
+      (button) => button.textContent?.trim() === '全部',
+    )
+    expect(allFilter?.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('attaches hiddenSubjectCodes to SW precache messages only when configured (P3-5)', async () => {
     setSwHiddenSubjectCodes(['fire_case'])
     const messages: Array<{ message: Record<string, unknown>; ports?: MessagePort[] }> = []
@@ -886,9 +1395,11 @@ describe('UI/PWA audit fixes', () => {
     await requestMediaPrecache()
     expect(messages.find((entry) => entry.message.type === 'PREPARE_OFFLINE')?.message).toEqual({
       type: 'PREPARE_OFFLINE',
+      hiddenSubjectCodes: [],
     })
     expect(messages.find((entry) => entry.message.type === 'PRECACHE_MEDIA')?.message).toEqual({
       type: 'PRECACHE_MEDIA',
+      hiddenSubjectCodes: [],
     })
   })
 

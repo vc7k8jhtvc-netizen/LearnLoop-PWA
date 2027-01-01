@@ -1,11 +1,14 @@
-import type { SettledRun } from '../../types'
+import type { SettledRun, SubjectPack } from '../../types'
 import { displayScorePercent, isSettledItemAnswered, isSettledItemPending } from '../scoring'
+import { getSettledRunAvailability } from '../settledRunAvailability'
 import type { HistorySummaryMetrics, HistorySummaryRunPoint } from './types'
+
+type HistorySummaryPackMap = Readonly<Record<string, Pick<SubjectPack, 'questions'> | undefined>>
 
 /**
  * Computes high-level overview and instrument gauge metrics for settled runs.
  */
-export function buildHistorySummary(runs: readonly SettledRun[]): HistorySummaryMetrics {
+export function buildHistorySummary(runs: readonly SettledRun[], packs?: HistorySummaryPackMap): HistorySummaryMetrics {
   const sorted = [...runs].sort((a, b) => {
     if (a.settledAt !== b.settledAt) return a.settledAt - b.settledAt
     if (a.id === b.id) return 0
@@ -25,10 +28,10 @@ export function buildHistorySummary(runs: readonly SettledRun[]): HistorySummary
   const allRunPoints: HistorySummaryRunPoint[] = []
 
   for (const r of sorted) {
-    let runPending = 0
-    for (const it of r.items) {
+    const availability = getSettledRunAvailability(r, packs?.[r.subjectCode])
+    const runPending = availability.pendingCount
+    for (const it of availability.items) {
       if (isSettledItemPending(it)) {
-        runPending += 1
         if ((it.textAnswer ?? '').trim().length > 0) {
           totalAnswered += 1
           pendingAnsweredItems += 1

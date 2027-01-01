@@ -8,6 +8,7 @@ import {
   MAX_ENCRYPT_PLAINTEXT_BYTES,
   MAX_ITERATIONS,
   MIN_SYNC_PASSPHRASE_LENGTH,
+  type EncryptedProgressEnvelope,
   decryptProgress,
   decryptProgressWithReport,
   encryptProgress,
@@ -24,6 +25,50 @@ import type { SyncableProgress } from '../types'
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+async function createExactPassphraseEnvelope(
+  progress: SyncableProgress,
+  passphrase: string,
+  version: 1 | 2,
+): Promise<EncryptedProgressEnvelope> {
+  const salt = new Uint8Array(16)
+  const iv = new Uint8Array(12)
+  globalThis.crypto.getRandomValues(salt)
+  globalThis.crypto.getRandomValues(iv)
+  const bytes = new TextEncoder()
+  const material = await crypto.subtle.importKey('raw', bytes.encode(passphrase), 'PBKDF2', false, ['deriveKey'])
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', iterations: 10_000, salt },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt'],
+  )
+  const compression = version === 2 ? 'none' : undefined
+  const ciphertext = await crypto.subtle.encrypt(
+    {
+      name: 'AES-GCM',
+      iv,
+      additionalData: bytes.encode(
+        version === 1 ? `${ENCRYPTED_PROGRESS_FORMAT}:v1` : `${ENCRYPTED_PROGRESS_FORMAT}:v2:${compression}`,
+      ),
+    },
+    key,
+    bytes.encode(JSON.stringify(progress)),
+  )
+  return {
+    format: ENCRYPTED_PROGRESS_FORMAT,
+    version,
+    ...(compression ? { compression } : {}),
+    kdf: 'PBKDF2-SHA256',
+    iterations: 10_000,
+    cipher: 'AES-256-GCM',
+    salt: btoa(String.fromCharCode(...salt)),
+    iv: btoa(String.fromCharCode(...iv)),
+    ciphertext: Buffer.from(ciphertext).toString('base64'),
+    updatedAt: progress.updatedAt || 1000,
+  }
+}
 
 describe('client-side progress encryption', () => {
   it('opens a v1 backup derived from the exact unnormalized passphrase', async () => {
@@ -50,6 +95,26 @@ describe('client-side progress encryption', () => {
     const legacy = { ...envelope, ciphertext: Buffer.from(ciphertext).toString('base64') }
     await expect(decryptProgress(legacy, passphrase)).resolves.toEqual(progress)
     await expect(decryptProgress(legacy, normalizeSyncPassphrase(passphrase))).rejects.toThrow(/口令错误/)
+  })
+
+  it('decrypts a v1 envelope with a raw passphrase whose trimmed length is below eight', async () => {
+    const progress = createEmptyProgress()
+    const paddedPassphrase = ' abcdef '
+    const exactLegacy = await createExactPassphraseEnvelope(progress, paddedPassphrase, 1)
+    const trimmedLegacy = await createExactPassphraseEnvelope(progress, 'abcdef', 1)
+
+    await expect(decryptProgress(exactLegacy, paddedPassphrase)).resolves.toEqual(progress)
+    await expect(decryptProgress(trimmedLegacy, paddedPassphrase)).resolves.toEqual(progress)
+  })
+
+  it('keeps rejecting whitespace-only passphrases and never applies the v1 raw-length bypass to v2', async () => {
+    const progress = createEmptyProgress()
+    const legacy = await createExactPassphraseEnvelope(progress, ' abcdef ', 1)
+    const v2 = await createExactPassphraseEnvelope(progress, ' abcdef ', 2)
+
+    await expect(decryptProgress(legacy, '        ')).rejects.toMatchObject({ code: 'PASSPHRASE_INVALID' })
+    await expect(decryptProgress(v2, ' abcdef ')).rejects.toMatchObject({ code: 'PASSPHRASE_INVALID' })
+    await expect(decryptProgress(v2, '        ')).rejects.toMatchObject({ code: 'PASSPHRASE_INVALID' })
   })
 
   it('encrypts and decrypts a progress snapshot round-trip with PBKDF2 + AES-256-GCM', async () => {

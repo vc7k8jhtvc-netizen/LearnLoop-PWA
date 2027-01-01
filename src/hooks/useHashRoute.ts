@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { confirmUnsavedFormLeave, hasUnsavedFormGuard } from '../lib/unsavedFormGuard'
-import { consumeTopOverlayBack } from './useFocusTrap'
+import {
+  consumeOverlayHistoryCleanupTraversal,
+  consumeTopOverlayBack,
+  hasOverlayHistorySentinel,
+  stripOverlayHistorySentinel,
+} from './useFocusTrap'
 
 export type HomeTabId = 'kp' | 'annual' | 'bank' | 'search'
 
@@ -135,6 +140,9 @@ export function useHashRoute() {
   const routeRef = useRef(route)
   routeRef.current = route
   const lastHashRef = useRef(typeof window !== 'undefined' ? window.location.hash : '')
+  const currentEntryStateRef = useRef<unknown>(
+    typeof window !== 'undefined' && window.history ? window.history.state : null,
+  )
   const sessionIdRef = useRef<string>('')
   if (!sessionIdRef.current) sessionIdRef.current = getRouteSessionId()
 
@@ -145,17 +153,27 @@ export function useHashRoute() {
     const currentHash = window.location.hash || routeToHash(routeRef.current)
     lastHashRef.current = nextHash
     if (window.location.hash !== nextHash) {
-      const existingMeta = readRouteHistoryMeta(window.history.state)
-      const fromHash = opts?.replace ? (existingMeta?.fromHash ?? currentHash) : currentHash
-      const state = buildHistoryState(window.history.state, {
+      const rawState = window.history.state
+      const overlaySentinel = hasOverlayHistorySentinel(rawState)
+      const baseState = stripOverlayHistorySentinel(rawState)
+      const existingMeta = readRouteHistoryMeta(baseState)
+      const preserveOrigin = opts?.replace === true
+      // A route navigation that also dismisses an overlay replaces the same-hash
+      // sentinel so the underlying page remains the true browser-back target.
+      const shouldReplace = preserveOrigin || overlaySentinel
+      const fromHash = preserveOrigin ? (existingMeta?.fromHash ?? currentHash) : currentHash
+      const state = buildHistoryState(baseState, {
         sessionId: sessionIdRef.current,
         fromHash,
       })
-      if (opts?.replace) {
+      if (shouldReplace) {
         window.history.replaceState(state, '', nextHash)
       } else {
         window.history.pushState(state, '', nextHash)
       }
+      currentEntryStateRef.current = state
+    } else {
+      currentEntryStateRef.current = window.history?.state ?? null
     }
     try {
       window.dispatchEvent(new Event('learnloop:routechange'))
@@ -186,11 +204,13 @@ export function useHashRoute() {
     } else {
       lastHashRef.current = window.location.hash
     }
+    currentEntryStateRef.current = window.history?.state ?? null
     const restorePreviousHash = (prevHash: string) => {
+      const previousState = currentEntryStateRef.current
       lastHashRef.current = prevHash
       try {
         if (typeof window.history?.pushState === 'function') {
-          window.history.pushState(window.history.state, '', prevHash)
+          window.history.pushState(previousState, '', prevHash)
         } else {
           window.location.hash = prevHash
         }
@@ -200,6 +220,7 @@ export function useHashRoute() {
     }
     const syncFromHash = (event?: Event) => {
       const currentHash = window.location.hash
+      if (consumeOverlayHistoryCleanupTraversal()) return
       if (currentHash === lastHashRef.current) {
         // Same-hash history traversal (e.g. an overlay opened on the initial entry) still closes the top overlay.
         if (event?.type === 'popstate') consumeTopOverlayBack()
@@ -215,6 +236,7 @@ export function useHashRoute() {
         restorePreviousHash(prevHash)
         return
       }
+      currentEntryStateRef.current = window.history?.state ?? null
       lastHashRef.current = currentHash
       setRoute(parseHashToRoute(currentHash))
       try {

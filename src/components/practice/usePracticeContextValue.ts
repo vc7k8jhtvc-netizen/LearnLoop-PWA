@@ -49,6 +49,7 @@ export interface UsePracticeContextValueParams {
   effectiveAnsweredCount: number
   effectiveUnansweredCount: number
   pendingCount: number
+  pendingMaxScore?: number
   flaggedCount: number
   wrongOrSkipCount: number
   hasSubjectiveQuestions: boolean
@@ -157,6 +158,7 @@ export function usePracticeContextValue({
   effectiveAnsweredCount,
   effectiveUnansweredCount,
   pendingCount,
+  pendingMaxScore = 0,
   flaggedCount,
   wrongOrSkipCount,
   hasSubjectiveQuestions,
@@ -255,6 +257,7 @@ export function usePracticeContextValue({
       answeredCount: effectiveAnsweredCount,
       unansweredCount: effectiveUnansweredCount,
       pendingCount,
+      pendingMaxScore,
       flaggedCount,
       wrongOrSkipCount,
       hasSubjectiveQuestions,
@@ -368,6 +371,7 @@ export function usePracticeContextValue({
     effectiveAnsweredCount,
     effectiveUnansweredCount,
     pendingCount,
+    pendingMaxScore,
     flaggedCount,
     wrongOrSkipCount,
     hasSubjectiveQuestions,

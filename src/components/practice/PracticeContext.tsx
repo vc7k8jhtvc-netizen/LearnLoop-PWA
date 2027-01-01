@@ -49,6 +49,7 @@ export interface PracticeContextValue {
   answeredCount: number
   unansweredCount: number
   pendingCount: number
+  pendingMaxScore: number
   flaggedCount: number
   wrongOrSkipCount: number
   hasSubjectiveQuestions: boolean

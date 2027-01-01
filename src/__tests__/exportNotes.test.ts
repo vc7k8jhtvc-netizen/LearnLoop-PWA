@@ -150,6 +150,110 @@ describe('buildNotesMarkdownHandbook', () => {
     expect(combined.markdown).toContain('错选待修')
   })
 
+  it('uses subjective repair labels for partial and zero-score short answers', () => {
+    const subjectivePack: SubjectPack = {
+      ...pack,
+      questions: [
+        {
+          id: 201,
+          canonicalId: 201,
+          sourceKey: 'ft|2026|201',
+          year: '2026',
+          questionNo: 1,
+          sourceLabel: '2026年真题 第201题',
+          type: 'short_answer',
+          stem: '简述防火分区划分要求。',
+          options: [],
+          correctOptionIds: [],
+          referenceAnswer: '按规范划分防火分区。',
+          rubric: [{ id: 'r1', text: '完整说明防火分区要求', score: 4 }],
+          maxScore: 4,
+          explanation: '规范要求。',
+          kpIds: [1],
+        },
+        {
+          id: 202,
+          canonicalId: 202,
+          sourceKey: 'ft|2026|202',
+          year: '2026',
+          questionNo: 2,
+          sourceLabel: '2026年真题 第202题',
+          type: 'short_answer',
+          stem: '简述安全疏散宽度要求。',
+          options: [],
+          correctOptionIds: [],
+          referenceAnswer: '按规范计算疏散宽度。',
+          rubric: [{ id: 'r1', text: '完整说明疏散宽度要求', score: 4 }],
+          maxScore: 4,
+          explanation: '规范要求。',
+          kpIds: [1],
+        },
+      ],
+    }
+    const progress = createEmptyProgress()
+    progress.settledRuns.subjective_repair = {
+      id: 'subjective_repair',
+      subjectCode: 'fire_technical',
+      title: '主观题练习',
+      subtitle: '技术实务',
+      scopeKind: 'annual',
+      mode: 'exam',
+      questionIds: [201, 202],
+      items: [
+        {
+          questionId: 201,
+          canonicalId: 201,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'self',
+          textAnswer: '部分作答',
+          outcome: 'omission',
+          earnedScore: 2,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 202,
+          canonicalId: 202,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          gradingStatus: 'self',
+          textAnswer: '错误作答',
+          outcome: 'wrong',
+          earnedScore: 1,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 3,
+      maxScore: 8,
+      correctCount: 0,
+      omissionCount: 1,
+      wrongCount: 1,
+      skippedCount: 0,
+      startedAt: 1000,
+      settledAt: 2000,
+      updatedAt: 2000,
+    }
+
+    const exported = buildNotesMarkdownHandbook({
+      subjects,
+      packs: { fire_technical: subjectivePack },
+      progress,
+      scope: 'wrong_and_notes',
+      nowMs: 3000,
+    })
+    expect(exported.questionCount).toBe(2)
+    expect(exported.markdown).toContain('部分得分待修')
+    expect(exported.markdown).toContain('未得分待修')
+    expect(exported.markdown).not.toContain('少选待修')
+    expect(exported.markdown).not.toContain('错选待修')
+  })
+
   it('aggregates 3-part notes from settledRuns, deduplicates canonicalId, uses primary KP, and keeps groups contiguous (P1-11)', () => {
     const complexPack: SubjectPack = {
       ...pack,

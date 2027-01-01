@@ -37,7 +37,11 @@ vi.mock('../lib/githubSync', () => ({
 
 import { useSettingsSyncConfig } from '../components/app/useSettingsSyncConfig'
 import { CloudSyncSettingsCard } from '../components/settings/CloudSyncSettingsCard'
+import { decryptProgress, ENCRYPTED_PROGRESS_FORMAT } from '../lib/crypto'
+import { createEmptyProgress } from '../lib/merge'
 import { DEFAULT_LOCAL_SETTINGS, THEME_LOCAL_KEY } from '../lib/storage'
+import { hasLegacyCompatibleSyncCredentials, isLegacyCompatibleSyncPassphrase } from '../lib/syncCredentials'
+import type { SyncableProgress } from '../types'
 import {
   MiniEvent,
   type MiniDomHandle,
@@ -55,6 +59,59 @@ function deferred<T>() {
     reject = rej
   })
   return { promise, resolve, reject }
+}
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i])
+  return btoa(binary)
+}
+
+function decodeUtf8Base64(value: string): string {
+  const binary = atob(value.replace(/\s+/g, ''))
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return new TextDecoder().decode(bytes)
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+async function createRawKeyV1Envelope(progress: SyncableProgress, passphrase: string) {
+  const salt = new Uint8Array(16)
+  const iv = new Uint8Array(12)
+  crypto.getRandomValues(salt)
+  crypto.getRandomValues(iv)
+  const bytes = new TextEncoder()
+  const material = await crypto.subtle.importKey('raw', bytes.encode(passphrase), 'PBKDF2', false, ['deriveKey'])
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', iterations: 10_000, salt },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt'],
+  )
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: bytes.encode(`${ENCRYPTED_PROGRESS_FORMAT}:v1`) },
+    key,
+    bytes.encode(JSON.stringify(progress)),
+  )
+  return {
+    format: ENCRYPTED_PROGRESS_FORMAT,
+    version: 1 as const,
+    kdf: 'PBKDF2-SHA256' as const,
+    iterations: 10_000,
+    cipher: 'AES-256-GCM' as const,
+    salt: btoa(String.fromCharCode(...salt)),
+    iv: btoa(String.fromCharCode(...iv)),
+    ciphertext: Buffer.from(ciphertext).toString('base64'),
+    updatedAt: progress.updatedAt || 1000,
+  }
 }
 
 describe('useSettingsSyncConfig persistence coordination', () => {
@@ -534,5 +591,104 @@ describe('CloudSyncSettingsCard target validation and unsaved drafts', () => {
     await flushMicrotasks()
     expect(onRotatePassphrase).toHaveBeenCalledWith('RotatedSync#2026!', expect.any(Function))
     expect(ctx.onNotify).toHaveBeenCalledWith(expect.stringContaining('新口令'), 'success')
+  })
+
+  it('keeps passphrase rotation available for a raw-padded legacy passphrase', async () => {
+    const onRotatePassphrase = vi.fn(async () => ({
+      rotatedAt: 1000,
+      sha: 'c'.repeat(40),
+      credentialsSaved: true,
+    }))
+    mountCard({
+      syncCredentials: { githubToken: 'github_pat_rotation', syncPassphrase: ' abcdef ' },
+      onRotatePassphrase,
+    })
+    const rotateBtn = Array.from(dom.container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('轮换加密口令'),
+    )!
+    expect(rotateBtn.disabled).toBe(false)
+    rotateBtn.click()
+    await flushMicrotasks()
+
+    const nextInput = dom.container.querySelector('#rotation-passphrase') as unknown as {
+      value: string
+      dispatchEvent: (event: unknown) => void
+    }
+    const confirmInput = dom.container.querySelector('#rotation-confirm') as unknown as {
+      value: string
+      dispatchEvent: (event: unknown) => void
+    }
+    for (const input of [nextInput, confirmInput]) {
+      input.value = 'RotatedSync#2026!'
+      input.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+      await flushMicrotasks()
+    }
+    const confirmBtn = Array.from(dom.container.querySelectorAll('button')).find((btn) =>
+      btn.textContent?.includes('确认轮换口令'),
+    )!
+    expect(confirmBtn.disabled).toBe(false)
+    confirmBtn.click()
+    await flushMicrotasks()
+    await flushMicrotasks()
+    expect(onRotatePassphrase).toHaveBeenCalledWith('RotatedSync#2026!', expect.any(Function))
+  })
+})
+
+describe('legacy sync passphrase compatibility', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('recognizes a raw-padded legacy passphrase and completes rotateSyncPassphrase', async () => {
+    const legacyPassphrase = ' abcdef '
+    const currentCredentials = { githubToken: 'github_pat_legacy', syncPassphrase: legacyPassphrase }
+    const nextPassphrase = 'RotatedSync#2026!'
+
+    expect(isLegacyCompatibleSyncPassphrase(legacyPassphrase)).toBe(true)
+    expect(isLegacyCompatibleSyncPassphrase('        ')).toBe(false)
+    expect(hasLegacyCompatibleSyncCredentials(currentCredentials)).toBe(true)
+    expect(hasLegacyCompatibleSyncCredentials({ ...currentCredentials, syncPassphrase: '        ' })).toBe(false)
+
+    const { rotateSyncPassphrase, clearGitHubSyncCache } =
+      await vi.importActual<typeof import('../lib/githubSync')>('../lib/githubSync')
+    clearGitHubSyncCache()
+    const progress: SyncableProgress = { ...createEmptyProgress(), updatedAt: 4200 }
+    const legacyEnvelope = await createRawKeyV1Envelope(progress, legacyPassphrase)
+    const oldSha = 'a'.repeat(40)
+    const newSha = 'b'.repeat(40)
+    let uploadedRaw = ''
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        if (url.includes('/contents/') && method === 'GET') {
+          return jsonResponse({
+            sha: oldSha,
+            encoding: 'base64',
+            content: encodeUtf8Base64(JSON.stringify(legacyEnvelope)),
+          })
+        }
+        if (url.includes('/contents/') && method === 'PUT') {
+          const payload = JSON.parse(String(init?.body)) as { content: string; sha?: string }
+          expect(payload.sha).toBe(oldSha)
+          uploadedRaw = decodeUtf8Base64(payload.content)
+          return jsonResponse({ content: { sha: newSha } })
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      }),
+    )
+
+    try {
+      const result = await rotateSyncPassphrase(DEFAULT_LOCAL_SETTINGS, currentCredentials, nextPassphrase, 5000)
+      expect(result).toEqual({ rotatedAt: 5000, sha: newSha })
+      const rotatedEnvelope = JSON.parse(uploadedRaw)
+      await expect(decryptProgress(rotatedEnvelope, nextPassphrase)).resolves.toEqual(progress)
+      await expect(decryptProgress(rotatedEnvelope, legacyPassphrase)).rejects.toThrow(/口令错误|损坏/)
+    } finally {
+      clearGitHubSyncCache()
+    }
   })
 })

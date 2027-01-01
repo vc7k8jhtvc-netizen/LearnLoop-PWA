@@ -519,11 +519,16 @@ export function buildNotesMarkdownHandbook(opts: {
       const primaryKpId = getPrimaryKnowledgePointId(pack, q, kpById)
       const kp = primaryKpId !== undefined ? (kpById.get(primaryKpId) ?? null) : null
       const groupLabel = kp?.group || '其他专题'
+      const isSubjective = q.type === 'short_answer'
       const statusLabel =
         st?.latestOutcome === 'wrong'
-          ? '错选待修'
+          ? isSubjective
+            ? '未得分待修'
+            : '错选待修'
           : st?.latestOutcome === 'omission'
-            ? '少选待修'
+            ? isSubjective
+              ? '部分得分待修'
+              : '少选待修'
             : st?.reviewStage === 'consolidating'
               ? '二刷巩固中'
               : st?.latestOutcome === 'correct'

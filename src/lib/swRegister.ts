@@ -1,3 +1,4 @@
+import { APP_CACHE_PREFIX } from './cacheNames'
 import { hasOfflineData } from './swOfflineProbe'
 
 export type SwStatus =
@@ -56,6 +57,8 @@ export interface CheckSwUpdateOptions {
 const DEFAULT_APPLY_UPDATE_TIMEOUT_MS = 2500
 const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60_000
 const ROUTE_CHANGE_EVENT = 'learnloop:routechange'
+const SW_PREFS_CACHE_NAME = `${APP_CACHE_PREFIX}prefs`
+const SW_PREFS_ENTRY = './__learnloop_sw_prefs__'
 
 let currentStatus: SwStatus = { state: 'idle' }
 let inFlightPromise: Promise<SwStatus> | null = null
@@ -75,6 +78,8 @@ let applyUpdateInProgress = false
 let lastUpdateCheckAt = 0
 let offlineStatusProbe = 0
 let hiddenSubjectCodesForSw: string[] = []
+let swPreferencesWriteChain: Promise<void> = Promise.resolve()
+let swPreferencesGeneration = 0
 
 function normalizeHiddenSubjectCodes(codes: readonly string[] | null | undefined): string[] {
   const normalized: string[] = []
@@ -89,23 +94,69 @@ function normalizeHiddenSubjectCodes(codes: readonly string[] | null | undefined
   return normalized
 }
 
-/** Updates the hidden-subject list attached to SW precache messages. */
+function swPreferencesRequestUrl(): string {
+  const base =
+    typeof location !== 'undefined' && location.href
+      ? location.href
+      : typeof document !== 'undefined' && document.baseURI
+        ? document.baseURI
+        : ''
+  if (!base) return SW_PREFS_ENTRY
+  try {
+    return new URL(SW_PREFS_ENTRY, base).href
+  } catch {
+    return SW_PREFS_ENTRY
+  }
+}
+
+async function persistSwHiddenSubjectCodes(codes: readonly string[]): Promise<void> {
+  if (typeof caches === 'undefined') return
+  try {
+    const cache = await caches.open(SW_PREFS_CACHE_NAME)
+    await cache.put(
+      swPreferencesRequestUrl(),
+      new Response(JSON.stringify({ hiddenSubjectCodes: codes }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+  } catch {
+    // Preference persistence is best-effort; message payloads still carry the active scope.
+  }
+}
+
+/** Updates and persists the hidden-subject list used by future Service Worker lifecycles. */
 export function setSwHiddenSubjectCodes(codes: readonly string[] | null | undefined): void {
   hiddenSubjectCodesForSw = normalizeHiddenSubjectCodes(codes)
+  const snapshot = [...hiddenSubjectCodesForSw]
+  const generation = ++swPreferencesGeneration
+  swPreferencesWriteChain = swPreferencesWriteChain
+    .catch(() => {})
+    .then(() => {
+      if (generation !== swPreferencesGeneration) return
+      return persistSwHiddenSubjectCodes(snapshot)
+    })
+}
+
+export function flushSwHiddenSubjectCodesPersistence(): Promise<void> {
+  return swPreferencesWriteChain.catch(() => {})
 }
 
 export function getSwHiddenSubjectCodes(): string[] {
   return [...hiddenSubjectCodesForSw]
 }
 
-/** Attaches `hiddenSubjectCodes` only when the user has hidden at least one subject. */
+/**
+ * Attaches hidden subjects to SW messages. Explicit lists (including an empty list) are
+ * preserved so the worker can override its persisted scope for that request.
+ */
 export function withSwHiddenSubjectCodes<T extends Record<string, unknown>>(
   message: T,
   codes?: readonly string[] | null,
-): T & { hiddenSubjectCodes?: string[] } {
-  const hidden = codes === undefined ? hiddenSubjectCodesForSw : normalizeHiddenSubjectCodes(codes)
-  if (hidden.length === 0) return message
-  return { ...message, hiddenSubjectCodes: hidden }
+): T & { hiddenSubjectCodes: string[] } {
+  const hidden = codes !== undefined ? normalizeHiddenSubjectCodes(codes) : hiddenSubjectCodesForSw
+  // Always send an explicit list, including [], so a just-unhidden subject never
+  // falls back to a stale persisted scope while the preference write is in flight.
+  return { ...message, hiddenSubjectCodes: [...hidden] }
 }
 
 function defaultShouldDeferReload(): boolean {
@@ -223,8 +274,6 @@ export async function requestOfflineDataPrecache(hiddenSubjectCodes?: readonly s
   return ready
 }
 
-export { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from './mediaCacheStatus'
-
 /**
  * Triggers activation of a waiting Service Worker and reloads once on controllerchange,
  * with a 2500ms fallback timeout to guarantee reload even if controllerchange is missed.
@@ -298,6 +347,7 @@ export async function checkForServiceWorkerUpdate(opts?: CheckSwUpdateOptions): 
     return false
   }
   lastUpdateCheckAt = now
+  await swPreferencesWriteChain.catch(() => {})
   try {
     await activeRegistration.update()
     return true
@@ -489,6 +539,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
   const swUrl = options?.swUrl ?? './sw.js'
   const run = (async (): Promise<SwStatus> => {
     try {
+      await swPreferencesWriteChain.catch(() => {})
       const reg = await container.register(swUrl, { updateViaCache: 'none' })
       activeRegistration = reg
       let updateError: string | undefined
@@ -574,5 +625,7 @@ export function resetSwStatusForTests(): void {
   applyUpdateInProgress = false
   lastUpdateCheckAt = 0
   offlineStatusProbe = 0
+  swPreferencesGeneration += 1
+  swPreferencesWriteChain = Promise.resolve()
   hiddenSubjectCodesForSw = []
 }

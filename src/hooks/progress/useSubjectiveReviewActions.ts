@@ -1,5 +1,10 @@
 import { useCallback } from 'preact/hooks'
-import { computeAnswerDigest, matchesAiGradeBinding } from '../../lib/aiGradeBinding'
+import {
+  computeAiGradeVersion,
+  computeAnswerDigest,
+  matchesAiGradeBinding,
+  type AiGradeVersionSnapshot,
+} from '../../lib/aiGradeBinding'
 import type { ParsedAiGradeItem } from '../../lib/aiGradeImport'
 import { AI_NOTE_MAX_CHARS } from '../../lib/aiNote'
 import { clipAiText } from '../../lib/aiBudget'
@@ -54,26 +59,26 @@ function matchesStrictAiGradeBinding(
 
 /**
  * Appends an `[AI评语]` block to a note while enforcing the shared 12000-char note cap.
- * Existing note content is kept first; the appended comment is clipped to the remaining budget.
+ * Existing note content is never shortened: when no room remains, the append is refused.
  */
-function appendAiCommentToNote(baseRaw: string, comment: string): { note: string; truncated: boolean } | null {
-  const base = baseRaw.trim()
-  const tag = `[AI评语] ${comment}`
-  if (base.includes(tag)) return null
-  const full = base ? `${base}\n${tag}` : tag
-  if (full.length <= AI_NOTE_MAX_CHARS) return { note: full, truncated: false }
+type AppendAiCommentResult =
+  { status: 'appended'; note: string; truncated: boolean } | { status: 'skipped' } | { status: 'note_full' }
+
+function appendAiCommentToNote(baseRaw: string, comment: string): AppendAiCommentResult {
+  const commentText = comment.trim()
+  if (!commentText) return { status: 'skipped' }
   const header = '[AI评语] '
-  const separator = base ? '\n' : ''
-  const available = AI_NOTE_MAX_CHARS - base.length - separator.length - header.length
-  if (available >= 1) {
-    const clippedComment = clipAiText(comment, available)
-    return { note: `${base}${separator}${header}${clippedComment}`, truncated: true }
+  if (baseRaw.includes(`${header}${commentText}`)) return { status: 'skipped' }
+  const separator = baseRaw.length > 0 ? '\n' : ''
+  const available = AI_NOTE_MAX_CHARS - baseRaw.length - separator.length - header.length
+  if (available < 1) return { status: 'note_full' }
+  const fitsFully = commentText.length <= available
+  const appendedComment = fitsFully ? commentText : clipAiText(commentText, available)
+  return {
+    status: 'appended',
+    note: `${baseRaw}${separator}${header}${appendedComment}`,
+    truncated: !fitsFully,
   }
-  const noteSuffix = `${header}${clipAiText(comment, 1)}`
-  const maxBase = Math.max(0, AI_NOTE_MAX_CHARS - noteSuffix.length - (base ? 1 : 0))
-  const clippedBase = maxBase > 0 ? clipAiText(base, maxBase) : ''
-  const combined = clippedBase ? `${clippedBase}\n${noteSuffix}` : noteSuffix
-  return { note: clipAiText(combined, AI_NOTE_MAX_CHARS), truncated: true }
 }
 
 function freezeDraftFieldVersions(draft: DraftItem): Pick<DraftItem, 'selectionUpdatedAt' | 'flaggedUpdatedAt'> {
@@ -234,7 +239,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
       runId: string,
       parsedItems: readonly ParsedAiGradeItem[],
       isSettled: boolean,
-      opts?: { appendCommentToNote?: boolean },
+      opts?: { appendCommentToNote?: boolean; gradingVersionSnapshot?: AiGradeVersionSnapshot },
     ) => {
       if (parsedItems.length === 0) return
       const now = Date.now()
@@ -243,8 +248,11 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
       let ignoredOutOfScopeCount = 0
       let missingRubricCount = 0
       let truncatedNoteCount = 0
+      let fullNoteCount = 0
+      let changedGradingCount = 0
       const byQid = new Map(parsedItems.map((it) => [it.questionId, it]))
       const appendComment = Boolean(opts?.appendCommentToNote)
+      const gradingVersionSnapshot = opts?.gradingVersionSnapshot
 
       commitProgress(
         (prev) => {
@@ -263,13 +271,23 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
                 )
                 .map((item) => item.questionId),
             )
-            const restrictToPending = pendingSubjectiveIds.size > 0
+            const restrictToPending = !gradingVersionSnapshot && pendingSubjectiveIds.size > 0
             let latestTs = existing.updatedAt
             const nextNotes = { ...prev.questionNotes }
 
             const nextItems = existing.items.map((it) => {
               const parsed = byQid.get(it.questionId)
               if (!parsed || !isSubjectiveSettledItem(it)) return it
+              if (gradingVersionSnapshot) {
+                if (gradingVersionSnapshot.runId !== runId) {
+                  changedGradingCount += 1
+                  return it
+                }
+                if (!gradingVersionSnapshot.versionsByQuestionId.has(it.questionId)) {
+                  ignoredOutOfScopeCount += 1
+                  return it
+                }
+              }
               if ((it.textAnswer ?? '').trim().length === 0) {
                 ignoredOutOfScopeCount += 1
                 return it
@@ -280,6 +298,13 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               }
               if (!matchesStrictAiGradeBinding(parsed, runId, it.textAnswer)) {
                 rejectedBindingCount += 1
+                return it
+              }
+              if (
+                gradingVersionSnapshot &&
+                gradingVersionSnapshot.versionsByQuestionId.get(it.questionId) !== computeAiGradeVersion(it)
+              ) {
+                changedGradingCount += 1
                 return it
               }
               const question = qById.get(it.questionId)
@@ -315,7 +340,9 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               let nextReviewNoteUpdatedAt = it.reviewNoteUpdatedAt
               if (appendComment && parsed.comment) {
                 const appended = appendAiCommentToNote(it.reviewNote ?? '', parsed.comment)
-                if (appended) {
+                if (appended.status === 'note_full') {
+                  fullNoteCount += 1
+                } else if (appended.status === 'appended') {
                   if (appended.truncated) truncatedNoteCount += 1
                   nextReviewNote = appended.note
                   nextReviewNoteUpdatedAt = Math.max(gradedAt, (it.reviewNoteUpdatedAt ?? 0) + 1)
@@ -404,12 +431,29 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               note: '',
               updatedAt: 0,
             }
+            if (gradingVersionSnapshot) {
+              if (gradingVersionSnapshot.runId !== runId) {
+                changedGradingCount += 1
+                continue
+              }
+              if (!gradingVersionSnapshot.versionsByQuestionId.has(qid)) {
+                ignoredOutOfScopeCount += 1
+                continue
+              }
+            }
             if ((oldDraft.textAnswer ?? '').trim().length === 0) {
               ignoredOutOfScopeCount += 1
               continue
             }
             if (!matchesStrictAiGradeBinding(parsed, runId, oldDraft.textAnswer)) {
               rejectedBindingCount += 1
+              continue
+            }
+            if (
+              gradingVersionSnapshot &&
+              gradingVersionSnapshot.versionsByQuestionId.get(qid) !== computeAiGradeVersion(oldDraft)
+            ) {
+              changedGradingCount += 1
               continue
             }
             const hasRubric = Boolean(question.rubric && question.rubric.length > 0)
@@ -435,7 +479,9 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
               // Keep the draft note scoped to the current run; the canonical note
               // stores it as a separate `[本轮笔记]` section alongside history.
               const appended = appendAiCommentToNote(currentRunNote, parsed.comment)
-              if (appended) {
+              if (appended.status === 'note_full') {
+                fullNoteCount += 1
+              } else if (appended.status === 'appended') {
                 if (appended.truncated) truncatedNoteCount += 1
                 nextNote = appended.note
                 nextNoteUpdatedAt = Math.max(
@@ -503,11 +549,15 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const hints: string[] = []
         if (ignoredOutOfScopeCount > 0) hints.push(`已忽略 ${ignoredOutOfScopeCount} 道非待评题`)
         if (missingRubricCount > 0) hints.push(`已跳过 ${missingRubricCount} 道缺少评分细则题`)
+        if (changedGradingCount > 0) hints.push(`已跳过 ${changedGradingCount} 道评分已变化的主观题`)
         if (truncatedNoteCount > 0) hints.push(`${truncatedNoteCount} 条 AI 评语超过 ${AI_NOTE_MAX_CHARS} 字已截断`)
+        if (fullNoteCount > 0) hints.push(`${fullNoteCount} 条因笔记已满未追加`)
         const hint = hints.length > 0 ? `，${hints.join('，')}` : ''
         notify(`已成功回填 ${appliedCount} 道主观题 AI 评分${hint}`, 'success')
       } else if (rejectedBindingCount > 0) {
         notify('AI 评分回执与当前练习轮次或作答摘要不匹配，未回填任何评分', 'error')
+      } else if (changedGradingCount > 0) {
+        notify(`AI 批改期间有 ${changedGradingCount} 道题的评分已变化，已保留最新评分，未回填任何结果`, 'info')
       } else if (missingRubricCount > 0) {
         notify(`已跳过 ${missingRubricCount} 道缺少评分细则的主观题，未回填任何评分`, 'error')
       } else if (ignoredOutOfScopeCount > 0) {
@@ -528,7 +578,9 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
         const targetItem = existing.items.find((item) => item.questionId === questionId)
         if (!targetItem) return prev
         if ((targetItem.reviewNote ?? '') === note) return prev
-        const existingCanonical = getOwnRecord(prev.questionNotes, String(canonicalId))
+        const resolvedCanonicalId =
+          Number.isFinite(targetItem.canonicalId) && targetItem.canonicalId > 0 ? targetItem.canonicalId : canonicalId
+        const existingCanonical = getOwnRecord(prev.questionNotes, String(resolvedCanonicalId))
         const editedAt = Math.max(now, (targetItem.reviewNoteUpdatedAt ?? 0) + 1)
         const nextCanonicalText = mergeReviewNoteIntoCanonicalNote({
           existingCanonicalText: existingCanonical?.text,
@@ -546,8 +598,8 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           questionNotes: shouldUpdateCanonical
             ? {
                 ...prev.questionNotes,
-                [String(canonicalId)]: {
-                  canonicalId,
+                [String(resolvedCanonicalId)]: {
+                  canonicalId: resolvedCanonicalId,
                   text: nextCanonicalText,
                   updatedAt: nextCanonicalAt,
                 },

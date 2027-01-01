@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { AI_DEEPSEEK_GRADING_USER_TEMPLATE } from '../lib/aiPrompts'
-import { computeAnswerDigest, matchesAiGradeBinding, type AiGradeBinding } from '../lib/aiGradeBinding'
+import {
+  captureAiGradeVersionSnapshot,
+  computeAiGradeVersion,
+  computeAnswerDigest,
+  matchesAiGradeBinding,
+  type AiGradeBinding,
+} from '../lib/aiGradeBinding'
 import { buildAiGradingSchemaSnippet, findMissingAiGradeQuestionIds, parseAiGradePayload } from '../lib/aiGradeImport'
 import { buildReviewPrompt, PROMPT_PRESETS, type ReviewEntry } from '../lib/prompt'
 import type { Question } from '../types'
@@ -64,6 +70,34 @@ describe('AI grading receipt binding', () => {
     const items = [{ questionId: 910025 }]
     expect(findMissingAiGradeQuestionIds([910025, 910026], items)).toEqual([910026])
     expect(findMissingAiGradeQuestionIds([910025, 910026], [...items, { questionId: 910026 }])).toEqual([])
+  })
+
+  it('captures stable per-question grading versions and detects concurrent grading changes', () => {
+    const pendingVersion = computeAiGradeVersion({ gradingStatus: 'pending' })
+    expect(pendingVersion).toBe(computeAiGradeVersion(undefined))
+    expect(computeAiGradeVersion({ gradingStatus: 'self', selfGradedAt: 100 })).not.toBe(
+      computeAiGradeVersion({ gradingStatus: 'self', selfGradedAt: 200 }),
+    )
+    expect(
+      computeAiGradeVersion({
+        gradingStatus: 'ai_assisted',
+        selfGradedAt: 200,
+        rubricScores: { r1: 1, r2: 0.5 },
+      }),
+    ).not.toBe(
+      computeAiGradeVersion({
+        gradingStatus: 'ai_assisted',
+        selfGradedAt: 200,
+        rubricScores: { r1: 1, r2: 0 },
+      }),
+    )
+
+    const source = new Map([[910025, { gradingStatus: 'pending', selfGradedAt: 0 }]])
+    const snapshot = captureAiGradeVersionSnapshot('run-current-2', [910025], source)
+    source.set(910025, { gradingStatus: 'self', selfGradedAt: 999 })
+    expect(Array.from(snapshot.versionsByQuestionId.keys())).toEqual([910025])
+    expect(snapshot.versionsByQuestionId.get(910025)).toBe(pendingVersion)
+    expect(snapshot.versionsByQuestionId.has(910026)).toBe(false)
   })
 
   it('accepts a receipt bound to the current run and answer digest', () => {

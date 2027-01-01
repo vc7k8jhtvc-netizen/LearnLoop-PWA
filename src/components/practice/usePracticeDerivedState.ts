@@ -1,4 +1,5 @@
 import { useMemo } from 'preact/hooks'
+import type { AiGradeQuestionScore } from '../../lib/aiGradeBinding'
 import {
   classifyAnswer,
   formatAnswerMatchLabel,
@@ -105,6 +106,11 @@ export function usePracticeDerivedState({
   )
 
   const hasSubjectiveQuestions = useMemo(() => questions.some((q) => q.type === 'short_answer'), [questions])
+  const resolvedSettledItems = useMemo(() => {
+    if (!settledRun) return []
+    const resolvedQuestionIds = new Set(questions.map((question) => question.id))
+    return settledRun.items.filter((item) => resolvedQuestionIds.has(item.questionId))
+  }, [settledRun, questions])
 
   const rawIndex =
     activeRun && !isSettled
@@ -238,26 +244,26 @@ export function usePracticeDerivedState({
 
   const answeredCount = useMemo(() => {
     if (settledRun) {
-      return settledRun.items.filter((it) => isSettledItemAnswered(it)).length
+      return resolvedSettledItems.filter((it) => isSettledItemAnswered(it)).length
     }
     if (!activeRun) return 0
     return questions.filter((q) => isDraftAnswered(q, activeRun.drafts[q.id])).length
-  }, [activeRun, settledRun, questions])
+  }, [activeRun, resolvedSettledItems, settledRun, questions])
 
   const pendingCount = useMemo(() => {
     if (settledRun) {
-      return settledRun.items.filter((it) => isSettledItemPending(it)).length
+      return resolvedSettledItems.filter((it) => isSettledItemPending(it)).length
     }
     return 0
-  }, [settledRun])
+  }, [resolvedSettledItems, settledRun])
 
   const flaggedCount = useMemo(() => {
     if (settledRun) {
-      return settledRun.items.filter((it) => Boolean(it.flagged)).length
+      return resolvedSettledItems.filter((it) => Boolean(it.flagged)).length
     }
     if (!activeRun) return 0
     return questions.filter((q) => Boolean(activeRun.drafts[q.id]?.flagged)).length
-  }, [activeRun, settledRun, questions])
+  }, [activeRun, resolvedSettledItems, settledRun, questions])
 
   const unansweredCount = Math.max(0, questions.length - answeredCount)
 
@@ -272,7 +278,12 @@ export function usePracticeDerivedState({
     }, 0)
   }, [settledRun, qById])
 
-  const wrongOrSkipCount = settledRun ? settledRun.wrongCount + settledRun.omissionCount + settledRun.skippedCount : 0
+  const wrongOrSkipCount = settledRun
+    ? resolvedSettledItems.filter((item) => item.gradingStatus === 'pending' || item.outcome !== 'correct').length
+    : 0
+  const pendingMaxScore = settledRun
+    ? resolvedSettledItems.reduce((sum, item) => sum + (isSettledItemPending(item) ? item.maxScore : 0), 0)
+    : 0
   const progressAnswered = isSettled ? questions.length : answeredCount
   const progressPct = questions.length > 0 ? Math.round((progressAnswered / questions.length) * 100) : 0
   const qStat = currentQuestion ? stats.get(currentQuestion.canonicalId) : undefined
@@ -285,10 +296,17 @@ export function usePracticeDerivedState({
   )
 
   const currentScoreByQid = useMemo(() => {
-    const map = new Map<number, { earnedScore?: number; gradingStatus?: string }>()
+    const map = new Map<number, AiGradeQuestionScore>()
     if (settledRun) {
       for (const it of settledRun.items) {
-        map.set(it.questionId, { earnedScore: it.earnedScore, gradingStatus: it.gradingStatus })
+        map.set(it.questionId, {
+          earnedScore: it.earnedScore,
+          gradingStatus: it.gradingStatus,
+          selfGradedAt: it.selfGradedAt,
+          rubricScores: it.rubricScores,
+          manualScoreOverride: it.manualScoreOverride,
+          aiComment: it.aiComment,
+        })
       }
       return map
     }
@@ -297,7 +315,13 @@ export function usePracticeDerivedState({
         if (q.type !== 'short_answer') continue
         const d = activeRun.drafts[q.id]
         if (!d || (d.gradingStatus !== 'self' && d.gradingStatus !== 'ai_assisted')) {
-          map.set(q.id, { gradingStatus: 'pending' })
+          map.set(q.id, {
+            gradingStatus: 'pending',
+            selfGradedAt: d?.selfGradedAt,
+            rubricScores: d?.rubricScores,
+            manualScoreOverride: d?.manualScoreOverride,
+            aiComment: d?.aiComment,
+          })
           continue
         }
         const scored = scoreSubjectiveQuestion({
@@ -307,7 +331,14 @@ export function usePracticeDerivedState({
           manualScoreOverride: d.manualScoreOverride,
           gradingStatus: d.gradingStatus,
         })
-        map.set(q.id, { earnedScore: scored.earnedScore, gradingStatus: d.gradingStatus })
+        map.set(q.id, {
+          earnedScore: scored.earnedScore,
+          gradingStatus: d.gradingStatus,
+          selfGradedAt: d.selfGradedAt,
+          rubricScores: d.rubricScores,
+          manualScoreOverride: d.manualScoreOverride,
+          aiComment: d.aiComment,
+        })
       }
     }
     return map
@@ -343,6 +374,7 @@ export function usePracticeDerivedState({
     currentScoreByQid,
     answeredCount,
     pendingCount,
+    pendingMaxScore,
     flaggedCount,
     unansweredCount,
     settledMixedCount,

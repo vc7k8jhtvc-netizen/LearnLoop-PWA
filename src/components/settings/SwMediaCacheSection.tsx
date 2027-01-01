@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { getMediaCacheStatus, requestMediaPrecache, type MediaCacheStatus } from '../../lib/mediaCacheStatus'
-import { getSwHiddenSubjectCodes, requestOfflineDataPrecache, type SwStatus } from '../../lib/swRegister'
+import { requestOfflineDataPrecache, type SwStatus } from '../../lib/swRegister'
 import { DownloadIcon, RefreshIcon } from '../Icons'
 
 interface SwStatusBadgeProps {
@@ -82,62 +82,115 @@ export function SwStatusCallouts({ swStatus, onRetrySw, onApplySwUpdate }: SwSta
 interface MediaCacheControlsProps {
   offlineReady: boolean
   dataDeferred?: boolean
+  hiddenSubjectCodes?: readonly string[]
   isOnline: boolean
   onNotify: (msg: string, tone?: 'info' | 'success' | 'error') => void
+}
+
+function normalizeHiddenCodes(codes: readonly string[] | undefined): string[] {
+  const normalized = new Set<string>()
+  for (const code of codes ?? []) {
+    if (typeof code !== 'string') continue
+    const trimmed = code.trim()
+    if (trimmed) normalized.add(trimmed)
+  }
+  return Array.from(normalized).sort()
 }
 
 export function MediaCacheControls({
   offlineReady,
   dataDeferred = false,
+  hiddenSubjectCodes,
   isOnline,
   onNotify,
 }: MediaCacheControlsProps) {
   const [mediaCaching, setMediaCaching] = useState(false)
   const [dataCaching, setDataCaching] = useState(false)
   const [fullOfflineCaching, setFullOfflineCaching] = useState(false)
+  const [dataScopeDirty, setDataScopeDirty] = useState(false)
   const [mediaStatus, setMediaStatus] = useState<MediaCacheStatus | null>(null)
+  const hidden = normalizeHiddenCodes(hiddenSubjectCodes)
+  const hiddenKey = hidden.join('\u0000')
+  const previousHiddenKeyRef = useRef(hiddenKey)
+  const pendingScopeRenewalRef = useRef<string | null>(null)
 
   useEffect(() => {
+    const currentHidden = hiddenKey ? hiddenKey.split('\u0000') : []
+    if (previousHiddenKeyRef.current !== hiddenKey) {
+      const previousHidden = previousHiddenKeyRef.current ? previousHiddenKeyRef.current.split('\u0000') : []
+      const currentHiddenSet = new Set(currentHidden)
+      const expandedVisibility = previousHidden.some((code) => !currentHiddenSet.has(code))
+      previousHiddenKeyRef.current = hiddenKey
+      pendingScopeRenewalRef.current = expandedVisibility && !dataDeferred ? hiddenKey : null
+      setMediaStatus(null)
+      setDataScopeDirty(expandedVisibility)
+    }
     if (!offlineReady) return
+
     let active = true
     let interval: number | null = null
+    let renewInFlight = false
     const stopPolling = () => {
       if (interval !== null) {
         window.clearInterval(interval)
         interval = null
       }
     }
-    const refresh = async () => {
-      if (document.visibilityState === 'hidden') return
-      const status = await getMediaCacheStatus(getSwHiddenSubjectCodes())
-      if (!active) return
-      if (status) {
-        setMediaStatus((prev) =>
-          prev && prev.cached === status.cached && prev.total === status.total && prev.caching === status.caching
-            ? prev
-            : status,
-        )
-        if (status.cached === status.total && !status.caching) {
-          stopPolling()
-        }
+    const applyStatus = (status: MediaCacheStatus, stopWhenComplete = true) => {
+      setMediaStatus((prev) =>
+        prev && prev.cached === status.cached && prev.total === status.total && prev.caching === status.caching
+          ? prev
+          : status,
+      )
+      if (stopWhenComplete && !renewInFlight && status.cached === status.total && !status.caching) {
+        stopPolling()
       }
     }
+    const refresh = async () => {
+      if (document.visibilityState === 'hidden') return
+      const status = await getMediaCacheStatus(currentHidden)
+      if (!active || !status) return
+      applyStatus(status)
+    }
+    const renewScope = async () => {
+      renewInFlight = true
+      let completed = false
+      try {
+        const [dataOk, status] = await Promise.all([
+          requestOfflineDataPrecache(currentHidden),
+          requestMediaPrecache(currentHidden),
+        ])
+        if (!active) return
+        if (dataOk) setDataScopeDirty(false)
+        if (status) applyStatus(status)
+        else await refresh()
+        completed = dataOk && status !== null && status.cached >= status.total
+      } finally {
+        renewInFlight = false
+        if (active && !completed) pendingScopeRenewalRef.current = hiddenKey
+      }
+    }
+
     void refresh()
     interval = window.setInterval(refresh, 5000)
     document.addEventListener('visibilitychange', refresh)
+    if (isOnline && !dataDeferred && pendingScopeRenewalRef.current === hiddenKey) {
+      pendingScopeRenewalRef.current = null
+      void renewScope()
+    }
     return () => {
       active = false
       stopPolling()
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [offlineReady])
+  }, [offlineReady, hiddenKey, isOnline, dataDeferred])
 
   if (!offlineReady) return null
 
   async function handlePrecacheMedia() {
     setMediaCaching(true)
     try {
-      const status = await requestMediaPrecache(getSwHiddenSubjectCodes())
+      const status = await requestMediaPrecache(hidden)
       if (status) setMediaStatus(status)
       if (!status || status.cached < status.total) {
         onNotify('部分题图尚未缓存，请联网重试', 'error')
@@ -150,7 +203,8 @@ export function MediaCacheControls({
   async function handlePrecacheData() {
     setDataCaching(true)
     try {
-      const ok = await requestOfflineDataPrecache(getSwHiddenSubjectCodes())
+      const ok = await requestOfflineDataPrecache(hidden)
+      if (ok) setDataScopeDirty(false)
       onNotify(ok ? '已缓存全部科目题库与离线讲义' : '全量题库缓存未完成，请联网重试', ok ? 'success' : 'error')
     } finally {
       setDataCaching(false)
@@ -160,9 +214,8 @@ export function MediaCacheControls({
   async function handlePrepareAllOffline() {
     setFullOfflineCaching(true)
     try {
-      const hidden = getSwHiddenSubjectCodes()
-      const dataOk = dataDeferred ? await requestOfflineDataPrecache(hidden) : true
-      const status = await requestMediaPrecache(hidden)
+      const [dataOk, status] = await Promise.all([requestOfflineDataPrecache(hidden), requestMediaPrecache(hidden)])
+      if (dataOk) setDataScopeDirty(false)
       if (status) setMediaStatus(status)
       const mediaOk = status !== null && status.cached >= status.total
       if (dataOk && mediaOk) {
@@ -188,7 +241,7 @@ export function MediaCacheControls({
       <span className="sectionSub" role="status">
         {mediaStatus ? `离线图片缓存 ${mediaStatus.cached}/${mediaStatus.total}` : '离线图片缓存状态暂不可用'}
       </span>
-      {(dataDeferred || !allMediaCached) && (
+      {(dataDeferred || dataScopeDirty || !allMediaCached) && (
         <button
           type="button"
           className="btn sm primary"

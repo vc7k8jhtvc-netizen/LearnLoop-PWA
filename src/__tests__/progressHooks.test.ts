@@ -4,7 +4,7 @@ import { usePracticeRunActions } from '../hooks/progress/usePracticeRunActions'
 import type { UseProgressActionsOptions } from '../hooks/progress/shared'
 import { useStarActions } from '../hooks/progress/useStarActions'
 import { useSubjectiveReviewActions } from '../hooks/progress/useSubjectiveReviewActions'
-import { computeAnswerDigest } from '../lib/aiGradeBinding'
+import { captureAiGradeVersionSnapshot, computeAnswerDigest } from '../lib/aiGradeBinding'
 import { AI_NOTE_MAX_CHARS } from '../lib/aiNote'
 import { parseAiGradePayload } from '../lib/aiGradeImport'
 import {
@@ -1693,5 +1693,353 @@ describe('Progress action hooks with MiniDOM', () => {
       })
     }
     active.unmount()
+  })
+
+  it('never shortens existing notes when an AI comment has no remaining space', () => {
+    const pack = makeSampleSubjectPack()
+    const fullBaseNote = `${'旧'.repeat(AI_NOTE_MAX_CHARS - 1)} `
+    expect(fullBaseNote).toHaveLength(AI_NOTE_MAX_CHARS)
+
+    const activeRunId = 'ai-note-full-active'
+    const activeProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      activeRuns: {
+        [activeRunId]: {
+          id: activeRunId,
+          subjectCode: pack.subject.code,
+          title: 'AI 评语已满',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [3],
+          currentIndex: 0,
+          drafts: {
+            3: {
+              selected: [],
+              excluded: [],
+              note: fullBaseNote,
+              noteUpdatedAt: 100,
+              textAnswer: '作答',
+              textAnswerUpdatedAt: 100,
+              updatedAt: 100,
+            },
+          },
+          createdAt: 10,
+          updatedAt: 100,
+        },
+      },
+    }
+    const active = renderComposedActions(dom, pack, activeProgress)
+    active.result.current.handleApplyAiGrades(
+      activeRunId,
+      [
+        {
+          questionId: 3,
+          runId: activeRunId,
+          answerDigest: computeAnswerDigest('作答'),
+          sourceLabel: '2025年·第3题',
+          maxScore: 4,
+          rubricScores: { r1: 1, r2: 1 },
+          computedScore: 4,
+          comment: '无法追加的 AI 评语',
+          warnings: [],
+        },
+      ],
+      false,
+      { appendCommentToNote: true },
+    )
+    expect(active.progressRef.current.activeRuns[activeRunId].drafts[3].note).toBe(fullBaseNote)
+    expect(active.progressRef.current.activeRuns[activeRunId].drafts[3].gradingStatus).toBe('ai_assisted')
+    expect(active.progressRef.current.questionNotes['3']).toBeUndefined()
+    expect(active.notify).toHaveBeenCalledWith(expect.stringContaining('1 条因笔记已满未追加'), 'success')
+    active.unmount()
+
+    const settledRunId = 'ai-note-full-settled'
+    const settledProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      settledRuns: {
+        [settledRunId]: {
+          id: settledRunId,
+          subjectCode: pack.subject.code,
+          title: 'AI 评语已满已交卷',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [3],
+          items: [
+            {
+              questionId: 3,
+              canonicalId: 3,
+              questionType: 'short_answer',
+              selected: [],
+              correctOptionIds: [],
+              textAnswer: '作答',
+              gradingStatus: 'pending',
+              outcome: 'skipped',
+              earnedScore: 0,
+              maxScore: 4,
+              note: '',
+              noteUpdatedAt: 0,
+              reviewNote: fullBaseNote,
+              reviewNoteUpdatedAt: 100,
+            },
+          ],
+          totalScore: 0,
+          maxScore: 4,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 1,
+          pendingCount: 1,
+          startedAt: 10,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+      },
+    }
+    const settled = renderComposedActions(dom, pack, settledProgress)
+    settled.result.current.handleApplyAiGrades(
+      settledRunId,
+      [
+        {
+          questionId: 3,
+          runId: settledRunId,
+          answerDigest: computeAnswerDigest('作答'),
+          sourceLabel: '2025年·第3题',
+          maxScore: 4,
+          rubricScores: { r1: 1, r2: 1 },
+          computedScore: 4,
+          comment: '无法追加的 AI 评语',
+          warnings: [],
+        },
+      ],
+      true,
+      { appendCommentToNote: true },
+    )
+    const settledItem = settled.progressRef.current.settledRuns[settledRunId].items[0]
+    expect(settledItem.reviewNote).toBe(fullBaseNote)
+    expect(settledItem.gradingStatus).toBe('ai_assisted')
+    expect(settled.progressRef.current.questionNotes['3']).toBeUndefined()
+    expect(settled.notify).toHaveBeenCalledWith(expect.stringContaining('1 条因笔记已满未追加'), 'success')
+    settled.unmount()
+  })
+
+  it('skips AI grade backfill when the captured grading version changed, while keeping explicit unchanged overrides', () => {
+    const pack = makeSampleSubjectPack()
+    const runId = 'ai-version-settled'
+    const answer = '我的主观题作答'
+    const settledProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      settledRuns: {
+        [runId]: {
+          id: runId,
+          subjectCode: pack.subject.code,
+          title: '评分版本冲突',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [3],
+          items: [
+            {
+              questionId: 3,
+              canonicalId: 3,
+              questionType: 'short_answer',
+              selected: [],
+              correctOptionIds: [],
+              textAnswer: answer,
+              gradingStatus: 'pending',
+              outcome: 'skipped',
+              earnedScore: 0,
+              maxScore: 4,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 0,
+          maxScore: 4,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 1,
+          pendingCount: 1,
+          startedAt: 10,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+      },
+    }
+    const settled = renderComposedActions(dom, pack, settledProgress)
+    const pendingSnapshot = captureAiGradeVersionSnapshot(runId, [3], new Map([[3, { gradingStatus: 'pending' }]]))
+
+    settled.result.current.handleUpdateSubjectiveGrade(
+      runId,
+      3,
+      { rubricScores: { r1: 1, r2: 1 }, gradingStatus: 'self' },
+      true,
+    )
+    const manualItem = settled.progressRef.current.settledRuns[runId].items[0]
+    expect(manualItem).toMatchObject({ gradingStatus: 'self', earnedScore: 4 })
+
+    const parsedItem = {
+      questionId: 3,
+      runId,
+      answerDigest: computeAnswerDigest(answer),
+      sourceLabel: '2025年·第3题',
+      maxScore: 4,
+      rubricScores: { r1: 0 as const, r2: 0 as const },
+      computedScore: 0,
+      comment: '迟到的 AI 评分',
+      warnings: [],
+    }
+    settled.result.current.handleApplyAiGrades(runId, [parsedItem], true, {
+      gradingVersionSnapshot: pendingSnapshot,
+    })
+    expect(settled.progressRef.current.settledRuns[runId].items[0]).toMatchObject({
+      gradingStatus: 'self',
+      earnedScore: 4,
+      selfGradedAt: manualItem.selfGradedAt,
+    })
+    expect(settled.progressRef.current.settledRuns[runId].items[0].aiComment).toBeUndefined()
+    expect(settled.notify).toHaveBeenCalledWith(expect.stringContaining('评分已变化'), 'info')
+
+    const unchangedSnapshot = captureAiGradeVersionSnapshot(runId, [3], new Map([[3, manualItem]]))
+    settled.result.current.handleApplyAiGrades(
+      runId,
+      [
+        {
+          ...parsedItem,
+          rubricScores: { r1: 1 as const, r2: 1 as const },
+          computedScore: 4,
+          comment: '显式重评',
+        },
+      ],
+      true,
+      { gradingVersionSnapshot: unchangedSnapshot },
+    )
+    expect(settled.progressRef.current.settledRuns[runId].items[0]).toMatchObject({
+      gradingStatus: 'ai_assisted',
+      earnedScore: 4,
+      aiComment: '显式重评',
+    })
+    settled.unmount()
+
+    const activeRunId = 'ai-version-active'
+    const activeProgress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      activeRuns: {
+        [activeRunId]: {
+          id: activeRunId,
+          subjectCode: pack.subject.code,
+          title: '进行中评分版本冲突',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [3],
+          currentIndex: 0,
+          drafts: {
+            3: {
+              selected: [],
+              excluded: [],
+              note: '',
+              textAnswer: answer,
+              textAnswerUpdatedAt: 100,
+              updatedAt: 100,
+            },
+          },
+          createdAt: 10,
+          updatedAt: 100,
+        },
+      },
+    }
+    const active = renderComposedActions(dom, pack, activeProgress)
+    const activePendingSnapshot = captureAiGradeVersionSnapshot(
+      activeRunId,
+      [3],
+      new Map([[3, { gradingStatus: 'pending' }]]),
+    )
+    active.result.current.handleUpdateSubjectiveGrade(
+      activeRunId,
+      3,
+      { rubricScores: { r1: 1, r2: 1 }, gradingStatus: 'self' },
+      false,
+    )
+    active.result.current.handleApplyAiGrades(activeRunId, [{ ...parsedItem, runId: activeRunId }], false, {
+      gradingVersionSnapshot: activePendingSnapshot,
+    })
+    expect(active.progressRef.current.activeRuns[activeRunId].drafts[3].gradingStatus).toBe('self')
+    expect(active.progressRef.current.activeRuns[activeRunId].drafts[3].aiComment).toBeUndefined()
+    active.unmount()
+  })
+
+  it('writes settled review notes to the authoritative settled-item canonical id', () => {
+    const pack = makeSampleSubjectPack()
+    const remappedPack: SubjectPack = {
+      ...pack,
+      questions: pack.questions.map((question) => (question.id === 3 ? { ...question, canonicalId: 300 } : question)),
+    }
+    const runId = 'settled-canonical-mapping'
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      questionNotes: {
+        '30': { canonicalId: 30, text: '原题历史笔记', updatedAt: 100 },
+        '300': { canonicalId: 300, text: '另一道题历史笔记', updatedAt: 100 },
+      },
+      settledRuns: {
+        [runId]: {
+          id: runId,
+          subjectCode: pack.subject.code,
+          title: '历史映射变化',
+          subtitle: '共 1 题',
+          scopeKind: 'kp',
+          mode: 'exam',
+          questionIds: [3],
+          items: [
+            {
+              questionId: 3,
+              canonicalId: 30,
+              questionType: 'short_answer',
+              selected: [],
+              correctOptionIds: [],
+              textAnswer: '作答',
+              gradingStatus: 'pending',
+              outcome: 'skipped',
+              earnedScore: 0,
+              maxScore: 4,
+              note: '',
+              noteUpdatedAt: 0,
+            },
+          ],
+          totalScore: 0,
+          maxScore: 4,
+          correctCount: 0,
+          omissionCount: 0,
+          wrongCount: 0,
+          skippedCount: 1,
+          pendingCount: 1,
+          startedAt: 10,
+          settledAt: 200,
+          updatedAt: 200,
+        },
+      },
+    }
+    const settled = renderComposedActions(dom, remappedPack, progress)
+    settled.result.current.handleUpdateSettledReviewNote(runId, 3, 300, '复盘结论')
+
+    expect(settled.progressRef.current.questionNotes['30']).toMatchObject({
+      canonicalId: 30,
+      text: '原题历史笔记\n[复盘补记] 复盘结论',
+    })
+    expect(settled.progressRef.current.questionNotes['300']).toEqual({
+      canonicalId: 300,
+      text: '另一道题历史笔记',
+      updatedAt: 100,
+    })
+    expect(settled.progressRef.current.settledRuns[runId].items[0].reviewNote).toBe('复盘结论')
+    settled.unmount()
   })
 })

@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getMediaCacheStatus, requestMediaPrecache } from '../lib/mediaCacheStatus'
 import {
   applyServiceWorkerUpdate,
   checkForServiceWorkerUpdate,
-  getMediaCacheStatus,
+  flushSwHiddenSubjectCodesPersistence,
+  getSwHiddenSubjectCodes,
   getSwStatus,
   registerAppServiceWorker,
-  requestMediaPrecache,
   requestOfflineDataPrecache,
   resetSwStatusForTests,
+  setSwHiddenSubjectCodes,
   subscribeSwStatus,
+  withSwHiddenSubjectCodes,
   type SwStatus,
   type SwWorkerLike,
 } from '../lib/swRegister'
@@ -109,7 +112,9 @@ describe('swRegister status and failure reporting', () => {
     worker.state = 'activated'
     worker.dispatchEvent(new Event('statechange'))
 
-    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE', auto: true }, [expect.any(MessagePort)])
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE', auto: true, hiddenSubjectCodes: [] }, [
+      expect.any(MessagePort),
+    ])
     await vi.waitFor(() => expect(getSwStatus()).toEqual({ state: 'registered' }))
   })
 
@@ -125,7 +130,9 @@ describe('swRegister status and failure reporting', () => {
       },
     })
     await expect(requestMediaPrecache()).resolves.toEqual(status)
-    expect(postMessage).toHaveBeenCalledWith({ type: 'PRECACHE_MEDIA' }, [expect.any(MessagePort)])
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PRECACHE_MEDIA', hiddenSubjectCodes: [] }, [
+      expect.any(MessagePort),
+    ])
   })
 
   it('detects update_available, applies SKIP_WAITING with single reload on controllerchange, and deduplicates updatefound listeners', async () => {
@@ -337,7 +344,7 @@ describe('swRegister status and failure reporting', () => {
     for (const fn of Array.from(controllerListeners)) fn()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(onReload).not.toHaveBeenCalled()
-    expect(postMessage).toHaveBeenCalledWith({ type: 'AUTO_PRECACHE_MEDIA' })
+    expect(postMessage).toHaveBeenCalledWith({ type: 'AUTO_PRECACHE_MEDIA', hiddenSubjectCodes: [] })
 
     for (const fn of Array.from(controllerListeners)) fn()
     expect(onReload).toHaveBeenCalledTimes(1)
@@ -535,12 +542,16 @@ describe('mediaCacheStatus offline fallback and MessageChannel handling', () => 
 
     await registerAppServiceWorker({ container })
     await vi.waitFor(() => expect(getSwStatus()).toEqual({ state: 'registered', dataDeferred: true }))
-    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE', auto: true }, [expect.any(MessagePort)])
+    expect(postMessage).toHaveBeenCalledWith({ type: 'PREPARE_OFFLINE', auto: true, hiddenSubjectCodes: [] }, [
+      expect.any(MessagePort),
+    ])
 
     const ok = await requestOfflineDataPrecache()
     expect(ok).toBe(true)
     expect(getSwStatus()).toEqual({ state: 'registered' })
-    expect(postMessage).toHaveBeenLastCalledWith({ type: 'PREPARE_OFFLINE' }, [expect.any(MessagePort)])
+    expect(postMessage).toHaveBeenLastCalledWith({ type: 'PREPARE_OFFLINE', hiddenSubjectCodes: [] }, [
+      expect.any(MessagePort),
+    ])
   })
 
   it('defers controllerchange reload during active practice until hashchange and preserves update_available during PREPARE_OFFLINE', async () => {
@@ -640,5 +651,72 @@ describe('mediaCacheStatus offline fallback and MessageChannel handling', () => 
     if (status.state === 'registered') {
       expect(status.updateError).toContain('Server unreachable')
     }
+  })
+
+  it('persists hidden subject codes to the shared SW prefs cache in latest-write order', async () => {
+    const buckets = new Map<string, Map<string, Response>>()
+    const cachePut = vi.fn(async (request: RequestInfo | URL, response: Response) => {
+      const key = typeof request === 'string' ? request : request instanceof URL ? request.href : request.url
+      let bucket = buckets.get('learnloop-pwa-prefs')
+      if (!bucket) {
+        bucket = new Map()
+        buckets.set('learnloop-pwa-prefs', bucket)
+      }
+      bucket.set(key, response.clone())
+    })
+    const open = vi.fn(async (name: string) => {
+      if (name !== 'learnloop-pwa-prefs') throw new Error(`unexpected cache ${name}`)
+      return { put: cachePut } as unknown as Cache
+    })
+    vi.stubGlobal('caches', { open })
+    vi.stubGlobal('location', { href: 'https://example.test/LearnLoop-PWA/#/settings' })
+
+    setSwHiddenSubjectCodes([' fire_case ', 'fire_case', ''])
+    setSwHiddenSubjectCodes(['fire_technical'])
+    await flushSwHiddenSubjectCodesPersistence()
+
+    expect(open).toHaveBeenCalledWith('learnloop-pwa-prefs')
+    expect(getSwHiddenSubjectCodes()).toEqual(['fire_technical'])
+    expect(cachePut).toHaveBeenCalledTimes(1)
+    const stored = buckets.get('learnloop-pwa-prefs')?.get('https://example.test/LearnLoop-PWA/__learnloop_sw_prefs__')
+    expect(await stored?.clone().json()).toEqual({ hiddenSubjectCodes: ['fire_technical'] })
+  })
+
+  it('serializes preference persistence before SW registration and preserves explicit empty scopes', async () => {
+    let releaseWrite!: () => void
+    const writeStarted = new Promise<void>((resolve) => {
+      releaseWrite = resolve
+    })
+    let finishWrite!: () => void
+    const writeFinished = new Promise<void>((resolve) => {
+      finishWrite = resolve
+    })
+    const cachePut = vi.fn(async () => {
+      releaseWrite()
+      await writeFinished
+    })
+    vi.stubGlobal('caches', {
+      open: vi.fn(async () => ({ put: cachePut })),
+    })
+    const register = vi.fn(async () => ({ active: {} }))
+
+    setSwHiddenSubjectCodes(['fire_case'])
+    await writeStarted
+    const registration = registerAppServiceWorker({ container: { register } })
+    await Promise.resolve()
+    expect(register).not.toHaveBeenCalled()
+    finishWrite()
+    await expect(registration).resolves.toEqual({ state: 'registered' })
+    expect(register).toHaveBeenCalledTimes(1)
+
+    expect(withSwHiddenSubjectCodes({ type: 'GET_MEDIA_CACHE_STATUS' }, [])).toEqual({
+      type: 'GET_MEDIA_CACHE_STATUS',
+      hiddenSubjectCodes: [],
+    })
+    setSwHiddenSubjectCodes([])
+    expect(withSwHiddenSubjectCodes({ type: 'GET_MEDIA_CACHE_STATUS' })).toEqual({
+      type: 'GET_MEDIA_CACHE_STATUS',
+      hiddenSubjectCodes: [],
+    })
   })
 })

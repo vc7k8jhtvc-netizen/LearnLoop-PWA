@@ -1,5 +1,8 @@
+import { h } from 'preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PracticeView } from '../components/PracticeView'
 import { usePracticeAutoAdvance } from '../components/practice/usePracticeAutoAdvance'
+import { usePracticeDerivedState } from '../components/practice/usePracticeDerivedState'
 import {
   scrollPracticePaneToTop,
   scrollPracticeQuestionIntoView,
@@ -15,6 +18,7 @@ import { clearHomeTabStateCacheForTests, setBankTabState } from '../components/h
 import { useSubjectBankFilter } from '../components/home/useSubjectBankFilter'
 import { resolveSettingsReturnRoute } from '../lib/settingsReturnRoute'
 import { createEmptyProgress } from '../lib/progressSanitize'
+import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
 import type {
   ActiveRun,
   CanonicalQuestionStat,
@@ -24,7 +28,14 @@ import type {
   SettledRun,
   SyncableProgress,
 } from '../types'
-import { MiniEvent, type MiniDomHandle, flushMicrotasks, installMiniDom, renderHook } from './helpers/miniDom'
+import {
+  MiniEvent,
+  type MiniDomHandle,
+  flushMicrotasks,
+  installMiniDom,
+  renderComponent,
+  renderHook,
+} from './helpers/miniDom'
 import { makeSampleSubjectPack } from './helpers/testPackFixture'
 
 const { flushAllMistakeAnnotations, flushMistakeAnnotation } = vi.hoisted(() => ({
@@ -766,5 +777,222 @@ describe('practice view action and overlay hooks', () => {
       settled: true,
     })
     expect(resolveSettingsReturnRoute({ view: 'practice', runId: 'missing', settled: false }, progress)).toBeNull()
+  })
+
+  it('displays historical settled notes from the settled item canonical id after pack remapping', async () => {
+    const basePack = makeSampleSubjectPack()
+    const pack = {
+      ...basePack,
+      questions: basePack.questions.map((question) =>
+        question.id === 3 ? { ...question, canonicalId: 300 } : question,
+      ),
+    }
+    const runId = 'settled-note-history-display'
+    const settledRun: SettledRun = {
+      id: runId,
+      subjectCode: pack.subject.code,
+      title: '历史笔记映射',
+      subtitle: '共 1 题',
+      scopeKind: 'kp',
+      mode: 'exam',
+      questionIds: [3],
+      items: [
+        {
+          questionId: 3,
+          canonicalId: 30,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '作答',
+          gradingStatus: 'self',
+          rubricScores: { r1: 1, r2: 1 },
+          outcome: 'correct',
+          earnedScore: 4,
+          maxScore: 4,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 4,
+      maxScore: 4,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 0,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      questionNotes: {
+        '30': { canonicalId: 30, text: '原题历史笔记', updatedAt: 100 },
+        '300': { canonicalId: 300, text: '另一道题历史笔记', updatedAt: 100 },
+      },
+      settledRuns: { [runId]: settledRun },
+    }
+    renderComponent(
+      h(PracticeView, {
+        pack,
+        packsRef: { current: { [pack.subject.code]: pack } },
+        progressRef: { current: progress },
+        settingsRef: { current: { ...DEFAULT_LOCAL_SETTINGS } },
+        settledRun,
+        progress,
+        stats: new Map(),
+        theme: 'light',
+        commitProgress: vi.fn(),
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        onToggleTheme: vi.fn(),
+        onExit: vi.fn(),
+        onNotify: vi.fn(),
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+
+    expect(dom.container.textContent).toContain('原题历史笔记')
+    expect(dom.container.textContent).not.toContain('另一道题历史笔记')
+  })
+
+  it('derives settled counts and pending score only from questions resolvable in the current pack', async () => {
+    const basePack = makeSampleSubjectPack()
+    const pack = {
+      ...basePack,
+      questions: basePack.questions.filter((question) => question.id === 1 || question.id === 3),
+    }
+    const runId = 'settled-missing-pack-questions'
+    const settledRun: SettledRun = {
+      id: runId,
+      subjectCode: pack.subject.code,
+      title: '题库移除题计数',
+      subtitle: '共 4 题',
+      scopeKind: 'mock',
+      mode: 'exam',
+      questionIds: [1, 3, 99, 100],
+      items: [
+        {
+          questionId: 1,
+          canonicalId: 1,
+          questionType: 'single_choice',
+          selected: ['A'],
+          correctOptionIds: ['A'],
+          outcome: 'correct',
+          earnedScore: 1,
+          maxScore: 1,
+          flagged: true,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 3,
+          canonicalId: 3,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '可见待评题',
+          gradingStatus: 'pending',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 4,
+          flagged: true,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 99,
+          canonicalId: 99,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '已移除待评题',
+          gradingStatus: 'pending',
+          outcome: 'skipped',
+          earnedScore: 0,
+          maxScore: 10,
+          flagged: true,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+        {
+          questionId: 100,
+          canonicalId: 100,
+          questionType: 'short_answer',
+          selected: [],
+          correctOptionIds: [],
+          textAnswer: '已移除已评题',
+          gradingStatus: 'self',
+          selfGradedAt: 50,
+          rubricScores: { r1: 0 },
+          outcome: 'wrong',
+          earnedScore: 0,
+          maxScore: 5,
+          flagged: true,
+          note: '',
+          noteUpdatedAt: 0,
+        },
+      ],
+      totalScore: 1,
+      maxScore: 20,
+      correctCount: 1,
+      omissionCount: 0,
+      wrongCount: 1,
+      skippedCount: 2,
+      pendingCount: 2,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    }
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      settledRuns: { [runId]: settledRun },
+    }
+    const derived = renderHook(
+      () =>
+        usePracticeDerivedState({
+          pack,
+          settledRun,
+          progress,
+          stats: new Map(),
+          settledIdx: 0,
+        }),
+      {},
+      dom,
+    )
+    expect(derived.result.current.questions).toHaveLength(2)
+    expect(derived.result.current.answeredCount).toBe(1)
+    expect(derived.result.current.pendingCount).toBe(1)
+    expect(derived.result.current.flaggedCount).toBe(2)
+    expect(derived.result.current.wrongOrSkipCount).toBe(1)
+    expect(derived.result.current.pendingMaxScore).toBe(4)
+    derived.unmount()
+
+    renderComponent(
+      h(PracticeView, {
+        pack,
+        packsRef: { current: { [pack.subject.code]: pack } },
+        progressRef: { current: progress },
+        settingsRef: { current: { ...DEFAULT_LOCAL_SETTINGS } },
+        settledRun,
+        progress,
+        stats: new Map(),
+        theme: 'light',
+        commitProgress: vi.fn(),
+        setCurrentSubjectCode: vi.fn(),
+        onNavigateToPractice: vi.fn(),
+        onToggleTheme: vi.fn(),
+        onExit: vi.fn(),
+        onNotify: vi.fn(),
+      }),
+      dom.container,
+    )
+    await flushMicrotasks()
+
+    expect(dom.container.textContent).toContain('尚有 1 道主观题待自评（共 4 分）')
+    expect(dom.container.textContent).not.toContain('共 14 分')
+    expect(dom.container.textContent).toContain('去自评待评题 (1)')
   })
 })

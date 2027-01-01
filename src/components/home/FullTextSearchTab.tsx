@@ -118,6 +118,20 @@ export function resolveSearchTypeAfterLoads<T extends string>({
   return null
 }
 
+export function resolveSearchYearAfterLoads<T extends string>({
+  searchYear,
+  availableYears,
+  allSubjectsLoaded,
+}: {
+  searchYear: T
+  availableYears: readonly string[]
+  allSubjectsLoaded: boolean
+}): T | null {
+  if (!allSubjectsLoaded) return null
+  if (searchYear !== 'all' && !availableYears.includes(searchYear)) return 'all' as T
+  return null
+}
+
 export function FullTextSearchTab({
   pack,
   packs,
@@ -343,6 +357,16 @@ export function FullTextSearchTab({
     }
     return Array.from(set).sort((a, b) => (Number(b) || 0) - (Number(a) || 0))
   }, [crossSubject, canCrossSearch, pack.years, loadedCrossPacks])
+
+  const allYearsLoaded = !crossSubject || !canCrossSearch || allCrossSubjectsLoaded
+  useEffect(() => {
+    const next = resolveSearchYearAfterLoads({
+      searchYear,
+      availableYears,
+      allSubjectsLoaded: allYearsLoaded,
+    })
+    if (next) setSearchYear(next)
+  }, [availableYears, searchYear, allYearsLoaded])
 
   const searchTokens = useMemo(() => tokenizeSearchQuery(debouncedSearchQuery), [debouncedSearchQuery])
   const isQueryPending = searchQuery.trim() !== debouncedSearchQuery.trim()

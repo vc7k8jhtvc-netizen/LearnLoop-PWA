@@ -8,15 +8,88 @@ interface TrapEntry {
   handleEscape: () => void
   handleBack: () => void
   portalRoot: HTMLElement | null
+  historySentinel: OverlayHistorySentinel | null
 }
 
 type InertElement = HTMLElement & { inert?: boolean }
+
+const OVERLAY_SENTINEL_STATE_KEY = '__learnloopOverlaySentinel'
+
+interface OverlayHistorySentinel {
+  token: string
+  hash: string
+}
+
+interface OverlayHistorySentinelState {
+  [OVERLAY_SENTINEL_STATE_KEY]?: OverlayHistorySentinel
+}
+
+let nextOverlaySentinelId = 0
+let pendingHistoryCleanupTraversals = 0
 
 const activeTrapStack: TrapEntry[] = []
 const savedInertState = new WeakMap<HTMLElement, { hadInert: boolean; ariaHidden: string | null }>()
 const managedInertElements = new Set<HTMLElement>()
 let savedBodyOverflow: string | null = null
 let savedHtmlOverflow: string | null = null
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function readOverlayHistorySentinel(state: unknown): OverlayHistorySentinel | null {
+  if (!isRecord(state)) return null
+  const raw = (state as OverlayHistorySentinelState)[OVERLAY_SENTINEL_STATE_KEY]
+  if (!isRecord(raw) || typeof raw.token !== 'string' || typeof raw.hash !== 'string') return null
+  return { token: raw.token, hash: raw.hash }
+}
+
+export function hasOverlayHistorySentinel(state: unknown): boolean {
+  return readOverlayHistorySentinel(state) !== null
+}
+
+export function stripOverlayHistorySentinel<T>(state: T): T | Record<string, unknown> {
+  if (!isRecord(state) || !(OVERLAY_SENTINEL_STATE_KEY in state)) return state
+  const { [OVERLAY_SENTINEL_STATE_KEY]: _sentinel, ...rest } = state
+  return rest
+}
+
+function pushOverlayHistorySentinel(): OverlayHistorySentinel | null {
+  if (typeof window === 'undefined' || typeof window.history?.pushState !== 'function') return null
+  const hash = window.location?.hash || '#/home'
+  const token = `ll-overlay-${++nextOverlaySentinelId}`
+  const previousState = isRecord(window.history.state) ? { ...window.history.state } : {}
+  const sentinel: OverlayHistorySentinel = { token, hash }
+  try {
+    window.history.pushState({ ...previousState, [OVERLAY_SENTINEL_STATE_KEY]: sentinel }, '', hash)
+    return sentinel
+  } catch {
+    return null
+  }
+}
+
+function removeOverlayHistorySentinel(sentinel: OverlayHistorySentinel | null): void {
+  if (!sentinel || typeof window === 'undefined' || typeof window.history?.back !== 'function') return
+  if ((window.location?.hash || '#/home') !== sentinel.hash) return
+  const current = readOverlayHistorySentinel(window.history.state)
+  if (!current || current.token !== sentinel.token) return
+  pendingHistoryCleanupTraversals += 1
+  try {
+    window.history.back()
+  } catch {
+    pendingHistoryCleanupTraversals = Math.max(0, pendingHistoryCleanupTraversals - 1)
+  }
+}
+
+/**
+ * Returns true when the current popstate belongs to a manually removed overlay sentinel.
+ * The router must ignore that traversal so closing an inner overlay cannot close the one below it.
+ */
+export function consumeOverlayHistoryCleanupTraversal(): boolean {
+  if (pendingHistoryCleanupTraversals <= 0) return false
+  pendingHistoryCleanupTraversals -= 1
+  return true
+}
 
 /**
  * Consumes a browser back / edge-swipe gesture for the topmost open overlay instead
@@ -36,6 +109,7 @@ export function hasActiveOverlayTrap(): boolean {
 /** Test-only escape hatch for failed assertions that leave a trap mounted. */
 export function resetFocusTrapForTests(): void {
   activeTrapStack.length = 0
+  pendingHistoryCleanupTraversals = 0
   for (const el of Array.from(managedInertElements)) restoreInert(el)
   if (typeof document !== 'undefined') {
     if (savedBodyOverflow !== null) document.body.style.overflow = savedBodyOverflow
@@ -211,7 +285,8 @@ export function useFocusTrap({
       if (onBackRef.current) onBackRef.current()
       else onEscapeRef.current()
     }
-    const entry: TrapEntry = { handleEscape, handleBack, portalRoot }
+    const historySentinel = pushOverlayHistorySentinel()
+    const entry: TrapEntry = { handleEscape, handleBack, portalRoot, historySentinel }
     if (activeTrapStack.length === 0) {
       savedBodyOverflow = document.body.style.overflow
       savedHtmlOverflow = document.documentElement.style.overflow
@@ -280,6 +355,7 @@ export function useFocusTrap({
         savedHtmlOverflow = null
       }
       syncPortalInertState()
+      removeOverlayHistorySentinel(historySentinel)
       // Read lazily on unmount so callers can swap or mount fallback targets while dialog is open
       // eslint-disable-next-line react-hooks/exhaustive-deps
       const fallbackRestoreTarget = fallbackRestoreRef?.current ?? null

@@ -1,6 +1,7 @@
 import type { SyncableProgress } from '../../types'
 import { getAbandonedActiveAt, getOwn } from '../progressSanitize'
-import { restoredDraftId } from './abandonRun'
+import { nextTombstoneRestoredDraftId } from './abandonRun'
+import { mergeActiveRun } from './crdtRuns'
 import { mergeProgress } from './mergeCore'
 
 /**
@@ -30,7 +31,10 @@ export function preserveNewerLocalRunsAgainstTombstones(
     }
   }
 
-  for (const [id, draft] of Object.entries(local.activeRuns)) {
+  const activeIds = Object.keys(local.activeRuns).sort().reverse()
+  for (const id of activeIds) {
+    const draft = getOwn(activeRuns, id)
+    if (!draft) continue
     const deletedAt = getOwn(remoteDeleted, id) ?? 0
     const abandonedAt = getAbandonedActiveAt(remote.appliedCloudClears, id)
     // Legacy timestamp-less abandonment markers (value 1) only suppress the draft
@@ -43,10 +47,8 @@ export function preserveNewerLocalRunsAgainstTombstones(
     if (cutoff <= 0) continue
     const draftVersion = Math.max(draft.updatedAt ?? 0, draft.backupRestoreAt ?? 0)
     if (draftVersion <= cutoff) continue
-    let freshId = restoredDraftId(id, cutoff)
-    let suffix = 1
+    let freshId = nextTombstoneRestoredDraftId(id)
     while (
-      getOwn(activeRuns, freshId) !== undefined ||
       getOwn(local.settledRuns, freshId) !== undefined ||
       getOwn(remote.settledRuns, freshId) !== undefined ||
       getOwn(local.deletedRunIds, freshId) !== undefined ||
@@ -54,10 +56,11 @@ export function preserveNewerLocalRunsAgainstTombstones(
       getAbandonedActiveAt(local.appliedCloudClears, freshId) > 0 ||
       getAbandonedActiveAt(remote.appliedCloudClears, freshId) > 0
     ) {
-      suffix += 1
-      freshId = `${restoredDraftId(id, cutoff)}-${suffix}`
+      freshId = nextTombstoneRestoredDraftId(freshId)
     }
-    activeRuns[freshId] = { ...draft, id: freshId }
+    const movedDraft = { ...draft, id: freshId }
+    const existing = getOwn(activeRuns, freshId)
+    activeRuns[freshId] = existing ? mergeActiveRun(existing, movedDraft) : movedDraft
     delete activeRuns[id]
     changed = true
   }
@@ -81,5 +84,7 @@ export function mergeProgressWithTombstoneProtection(
 ): SyncableProgress {
   const preservedLocal = preserveNewerLocalRunsAgainstTombstones(local, remote)
   const preservedRemote = preserveNewerLocalRunsAgainstTombstones(remote, local)
-  return mergeProgress(preservedLocal, preservedRemote)
+  // A tombstone filters runs by effective time. Prefer the newer conflicting
+  // version so filtering before or after a binary merge produces the same run.
+  return mergeProgress(preservedLocal, preservedRemote, { preferNewerOnConflict: true })
 }
