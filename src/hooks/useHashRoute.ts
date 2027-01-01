@@ -91,6 +91,12 @@ export interface LearnLoopHistoryState {
   [ROUTE_HISTORY_STATE_KEY]?: RouteHistoryMeta
 }
 
+interface PendingOverlayReplacement {
+  fromHash: string
+  hash: string
+  state: Record<string, unknown>
+}
+
 let fallbackSessionId: string | null = null
 
 function createRouteSessionId(): string {
@@ -143,6 +149,7 @@ export function useHashRoute() {
   const currentEntryStateRef = useRef<unknown>(
     typeof window !== 'undefined' && window.history ? window.history.state : null,
   )
+  const pendingOverlayReplacementRef = useRef<PendingOverlayReplacement | null>(null)
   const sessionIdRef = useRef<string>('')
   if (!sessionIdRef.current) sessionIdRef.current = getRouteSessionId()
 
@@ -166,7 +173,17 @@ export function useHashRoute() {
         sessionId: sessionIdRef.current,
         fromHash,
       })
-      if (shouldReplace) {
+      if (preserveOrigin && overlaySentinel) {
+        // Explicit replacements (for example settling a run while the submit summary is
+        // open) must replace the route beneath the focus-trap sentinel. Neutralize the
+        // top sentinel first so its unmount cleanup cannot traverse twice, then replace
+        // the lower route entry as soon as history.back() lands on it.
+        window.history.replaceState(baseState, '', currentHash)
+        currentEntryStateRef.current = baseState
+        pendingOverlayReplacementRef.current = { fromHash: currentHash, hash: nextHash, state }
+        window.history.back()
+        return
+      } else if (shouldReplace) {
         window.history.replaceState(state, '', nextHash)
       } else {
         window.history.pushState(state, '', nextHash)
@@ -220,6 +237,20 @@ export function useHashRoute() {
     }
     const syncFromHash = (event?: Event) => {
       const currentHash = window.location.hash
+      const pendingReplacement = pendingOverlayReplacementRef.current
+      if (pendingReplacement && currentHash === pendingReplacement.fromHash) {
+        pendingOverlayReplacementRef.current = null
+        window.history.replaceState(pendingReplacement.state, '', pendingReplacement.hash)
+        currentEntryStateRef.current = pendingReplacement.state
+        lastHashRef.current = pendingReplacement.hash
+        setRoute(parseHashToRoute(pendingReplacement.hash))
+        try {
+          window.dispatchEvent(new Event('learnloop:routechange'))
+        } catch {
+          // Ignore custom-event failures in constrained environments.
+        }
+        return
+      }
       if (consumeOverlayHistoryCleanupTraversal()) return
       if (currentHash === lastHashRef.current) {
         // Same-hash history traversal (e.g. an overlay opened on the initial entry) still closes the top overlay.
@@ -248,6 +279,7 @@ export function useHashRoute() {
     window.addEventListener('popstate', syncFromHash)
     window.addEventListener('hashchange', syncFromHash)
     return () => {
+      pendingOverlayReplacementRef.current = null
       window.removeEventListener('popstate', syncFromHash)
       window.removeEventListener('hashchange', syncFromHash)
     }

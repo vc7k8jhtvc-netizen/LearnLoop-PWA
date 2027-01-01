@@ -413,6 +413,48 @@ describe('UI/PWA audit fixes', () => {
     hook.unmount()
   })
 
+  it('replaces the underlying route entry when settling beneath an overlay sentinel (U1)', () => {
+    const history = installStatefulHistory(dom, '#/home', { origin: 'home' })
+    const activeRoute = { view: 'practice' as const, runId: 'run-1', settled: false }
+    const settledRoute = { view: 'practice' as const, runId: 'run-1', settled: true }
+    const overlayEl = dom.document.createElement('div')
+    overlayEl.appendChild(dom.document.createElement('button'))
+    dom.document.body.appendChild(overlayEl)
+    const overlayRef = { current: overlayEl as unknown as HTMLElement }
+    const hook = renderHook(
+      (props: { active: boolean }) => {
+        const route = useHashRoute()
+        useFocusTrap({ active: props.active, containerRef: overlayRef, onEscape: vi.fn() })
+        return route
+      },
+      { active: false },
+      dom,
+    )
+
+    hook.result.current.navigateRoute(activeRoute)
+    hook.rerender({ active: true })
+    dom.flushRaf()
+    expect(history.entries.map((entry) => entry.hash)).toEqual(['#/home', '#/practice/run-1', '#/practice/run-1'])
+    expect(history.getIndex()).toBe(2)
+
+    // Settlement happens while the submit summary sentinel is still on top. It must replace
+    // the active practice entry (not the sentinel), otherwise back reaches a stale run URL.
+    hook.result.current.navigateRoute(settledRoute, { replace: true })
+    expect(history.getIndex()).toBe(1)
+    expect(history.entries[1]?.hash).toBe('#/practice/run-1/settled')
+    expect(readRouteHistoryMeta(history.entries[1]?.state)?.fromHash).toBe('#/home')
+    expect(hook.result.current.route).toEqual(settledRoute)
+    expect(hook.result.current.canGoBackTo({ view: 'home' })).toBe(true)
+
+    hook.rerender({ active: false })
+    dom.flushRaf()
+    expect(history.getIndex()).toBe(1)
+    history.historyMock.back()
+    expect(history.getIndex()).toBe(0)
+    expect(hook.result.current.route).toEqual({ view: 'home' })
+    hook.unmount()
+  })
+
   it('removes only the closed overlay sentinel on manual close and keeps the lower overlay active (U1)', () => {
     const history = installStatefulHistory(dom, '#/home', { origin: 'home' })
     const practiceRoute = { view: 'practice' as const, runId: 'run-1', settled: false }
