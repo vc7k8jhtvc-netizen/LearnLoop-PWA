@@ -207,6 +207,14 @@ describe('run creation hooks', () => {
       questionIds: [1, 4, 999],
     })
     expect(harness.notify).toHaveBeenLastCalledWith(expect.stringContaining('本次实练 1 题'), 'info', 4500)
+
+    const notifyCountBeforeEmpty = harness.notify.mock.calls.length
+    hook.result.current.handleAbandonRuns([])
+    expect(harness.notify).toHaveBeenCalledTimes(notifyCountBeforeEmpty)
+    const remainingRunId = Object.keys(harness.getProgress().activeRuns)[0]
+    hook.result.current.handleAbandonRuns([remainingRunId, remainingRunId])
+    expect(harness.getProgress().activeRuns[remainingRunId]).toBeUndefined()
+    expect(harness.notify).toHaveBeenLastCalledWith('已清除 1 份未完成练习', 'info')
   })
 
   it('uses the same validated builder through the Practice view entry', () => {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  type UsePracticeActionsContextValueParams,
   usePracticeActionsContextValue,
   usePracticeChromeContextValue,
   usePracticeSessionContextValue,
@@ -302,9 +303,11 @@ describe('PracticeView decomposed state hooks', () => {
     mockFlushMistakeAnnotation.mockReturnValue(null)
   })
 
-  it('wires decomposed context slices to the active run, question, and UI setters', () => {
+  it('wires decomposed context slices and command fallbacks to the active run, question, and UI setters', () => {
     const pack = makeSampleSubjectPack()
     const question = pack.questions[0]
+    const subjectiveQuestion = pack.questions.find((candidate) => candidate.type === 'short_answer')
+    expect(subjectiveQuestion).toBeDefined()
     const activeRun: ActiveRun = {
       id: 'run-context',
       subjectCode: pack.subject.code,
@@ -319,16 +322,31 @@ describe('PracticeView decomposed state hooks', () => {
       createdAt: 1,
       updatedAt: 1,
     }
+    const onExit = vi.fn()
+    const onUpdateRunTimer = vi.fn()
+    const onSyncNow = vi.fn()
+    const onFlushPracticeEdits = vi.fn()
+    const onToggleTheme = vi.fn()
     const setSummaryOpen = vi.fn()
     const setDrawerOpen = vi.fn()
     const setSidePanePref = vi.fn()
+    const onCloseSidePane = vi.fn()
+    const onSubmitClick = vi.fn()
+    const onSwitchRunMode = vi.fn()
+    const onNotify = vi.fn()
     const onToggleFlag = vi.fn()
     const onToggleStar = vi.fn()
     const onToggleOption = vi.fn()
     const onToggleExclude = vi.fn()
-    const cancelAutoAdvance = vi.fn()
     const onUpdateSubjectiveGrade = vi.fn()
+    const onOpenAiImport = vi.fn()
+    const onCheckCurrentInStudyMode = vi.fn()
     const onGoToIndex = vi.fn()
+    const cancelAutoAdvance = vi.fn()
+    const setOptionLightboxOpen = vi.fn()
+    const setGridFilter = vi.fn()
+    const onEditQuestionFromSummary = vi.fn()
+    const onConfirmSubmit = vi.fn()
     const sessionParams = {
       run: activeRun,
       activeRun,
@@ -384,11 +402,11 @@ describe('PracticeView decomposed state hooks', () => {
       isSidePaneOverlay: false,
       hasToggleFlag: true,
       hasToggleStar: true,
-      hasToggleAutoAdvance: false,
-      hasToggleInstantCheck: false,
-      canSyncNow: false,
+      hasToggleAutoAdvance: true,
+      hasToggleInstantCheck: true,
+      canSyncNow: true,
     }
-    const actionParams = {
+    let actionParams: UsePracticeActionsContextValueParams = {
       runId: activeRun.id,
       activeRun,
       currentQuestion: question,
@@ -396,31 +414,31 @@ describe('PracticeView decomposed state hooks', () => {
       questionsLength: 1,
       isSettled: false,
       sidePaneOpen: true,
-      onExit: vi.fn(),
-      onUpdateRunTimer: vi.fn(),
-      onSyncNow: vi.fn(),
-      onFlushPracticeEdits: vi.fn(),
-      onToggleTheme: vi.fn(),
+      onExit,
+      onUpdateRunTimer,
+      onSyncNow,
+      onFlushPracticeEdits,
+      onToggleTheme,
       setSidePanePref,
-      onCloseSidePane: vi.fn(),
-      onSubmitClick: vi.fn(),
-      onSwitchRunMode: vi.fn(),
-      onNotify: vi.fn(),
+      onCloseSidePane,
+      onSubmitClick,
+      onSwitchRunMode,
+      onNotify,
       onToggleFlag,
       onToggleStar,
       onToggleOption,
       onToggleExclude,
       onUpdateSubjectiveGrade,
-      onOpenAiImport: vi.fn(),
-      onCheckCurrentInStudyMode: vi.fn(),
+      onOpenAiImport,
+      onCheckCurrentInStudyMode,
       onGoToIndex,
       cancelAutoAdvance,
-      setOptionLightboxOpen: vi.fn(),
-      setGridFilter: vi.fn(),
+      setOptionLightboxOpen,
+      setGridFilter,
       setDrawerOpen,
       setSummaryOpen,
-      onEditQuestionFromSummary: vi.fn(),
-      onConfirmSubmit: vi.fn(),
+      onEditQuestionFromSummary,
+      onConfirmSubmit,
     }
     const hook = renderHook(
       () => ({
@@ -435,32 +453,114 @@ describe('PracticeView decomposed state hooks', () => {
 
     expect(ctx.session.currentQuestion.id).toBe(question.id)
     expect(ctx.chrome.sidePaneOpen).toBe(true)
+    ctx.actions.onExit()
+    expect(onExit).toHaveBeenCalledOnce()
+    ctx.actions.onUpdateRunTimer(activeRun.id, { elapsedMs: 1000 })
+    expect(onUpdateRunTimer).toHaveBeenCalledWith(activeRun.id, { elapsedMs: 1000 })
+    ctx.actions.onSyncNow()
+    expect(onSyncNow).toHaveBeenCalledOnce()
+    ctx.actions.onFlushPracticeEdits()
+    expect(onFlushPracticeEdits).toHaveBeenCalledOnce()
+    ctx.actions.onToggleTheme()
+    expect(onToggleTheme).toHaveBeenCalledOnce()
     ctx.actions.onToggleSidePane()
-    expect(setSidePanePref).toHaveBeenCalledWith(false)
+    expect(setSidePanePref).toHaveBeenLastCalledWith(false)
+    ctx.actions.onCloseSidePane()
+    expect(onCloseSidePane).toHaveBeenCalledOnce()
+    const submitEvent = new Event('click')
+    ctx.actions.onSubmitClick(submitEvent)
+    expect(onSubmitClick).toHaveBeenCalledWith(submitEvent)
+    ctx.actions.onNotify('提示', 'info')
+    expect(onNotify).toHaveBeenCalledWith('提示', 'info')
     ctx.actions.onToggleFlag()
     expect(onToggleFlag).toHaveBeenCalledWith(activeRun.id, question.id)
     ctx.actions.onToggleStar()
     expect(onToggleStar).toHaveBeenCalledWith(question.canonicalId)
-    ctx.actions.onToggleOption('A')
+    expect(ctx.actions.onToggleOption('A')).toBeUndefined()
     expect(onToggleOption).toHaveBeenCalledWith(activeRun.id, question.id, question.type, 'A')
     ctx.actions.onToggleExclude('B')
     expect(onToggleExclude).toHaveBeenCalledWith(activeRun.id, question.id, 'B', undefined)
     ctx.actions.onUpdateSubjectiveGrade({ rubricScores: {}, gradingStatus: 'self' })
     expect(onUpdateSubjectiveGrade).toHaveBeenCalledWith(activeRun.id, question.id, expect.any(Object), false)
+    ctx.actions.onOpenAiImport(null, { autoStart: true })
+    expect(onOpenAiImport).toHaveBeenCalledWith(null, { autoStart: true })
+    ctx.actions.onCheckCurrentInStudyMode()
+    expect(onCheckCurrentInStudyMode).toHaveBeenCalledOnce()
+    ctx.actions.onToggleAutoAdvance()
+    ctx.actions.onToggleInstantCheckSingleChoice()
+    ctx.actions.onGoToIndex(3)
+    expect(onGoToIndex).toHaveBeenCalledWith(3)
+    ctx.actions.onGoPrev()
+    ctx.actions.onGoNext()
+    expect(onGoToIndex).toHaveBeenNthCalledWith(2, 0)
+    expect(onGoToIndex).toHaveBeenNthCalledWith(3, 0)
+    ctx.actions.onJumpNextPending()
+    ctx.actions.onScrollToSettledReport()
+    ctx.actions.onCancelAutoAdvance()
+    expect(cancelAutoAdvance).toHaveBeenCalledOnce()
+    ctx.actions.onLightboxOpenChange(true)
+    expect(setOptionLightboxOpen).toHaveBeenCalledWith(true)
+    ctx.actions.onChangeGridFilter('wrong')
+    expect(setGridFilter).toHaveBeenCalledWith('wrong')
     ctx.actions.onOpenDrawer()
     expect(setDrawerOpen).toHaveBeenLastCalledWith(true)
-    expect(cancelAutoAdvance).toHaveBeenCalled()
+    expect(cancelAutoAdvance).toHaveBeenCalledTimes(2)
     ctx.actions.onCloseDrawer()
     expect(setDrawerOpen).toHaveBeenLastCalledWith(false)
     ctx.actions.onCloseSummary()
     expect(setSummaryOpen).toHaveBeenCalledWith(false)
+    ctx.actions.onEditQuestionFromSummary(2)
+    expect(onEditQuestionFromSummary).toHaveBeenCalledWith(2)
+    ctx.actions.onConfirmSubmit()
+    expect(onConfirmSubmit).toHaveBeenCalledOnce()
     ctx.actions.onQuickSubmit()
+    expect(onSubmitClick).toHaveBeenCalledTimes(2)
     ctx.actions.onSwitchRunMode('exam')
-    ctx.actions.onGoPrev()
-    ctx.actions.onGoNext()
-    expect(onGoToIndex).toHaveBeenNthCalledWith(1, 0)
-    expect(onGoToIndex).toHaveBeenNthCalledWith(2, 0)
-    ctx.actions.onJumpNextPending()
-    ctx.actions.onScrollToSettledReport()
+    expect(onSwitchRunMode).toHaveBeenCalledWith('exam')
+
+    const onQuickSubmit = vi.fn()
+    const onGoPrev = vi.fn()
+    const onGoNext = vi.fn()
+    const onToggleAutoAdvance = vi.fn()
+    const onToggleInstantCheckSingleChoice = vi.fn()
+    const onJumpNextPending = vi.fn()
+    const onScrollToSettledReport = vi.fn()
+    actionParams = {
+      ...actionParams,
+      activeRun: undefined,
+      currentQuestion: subjectiveQuestion!,
+      sidePaneOpen: false,
+      onQuickSubmit,
+      onGoPrev,
+      onGoNext,
+      onToggleAutoAdvance,
+      onToggleInstantCheckSingleChoice,
+      onJumpNextPending,
+      onScrollToSettledReport,
+    }
+    hook.rerender({})
+    const actions = hook.result.current.actions
+    actions.onToggleSidePane()
+    expect(setSidePanePref).toHaveBeenLastCalledWith(true)
+    actions.onQuickSubmit()
+    expect(onQuickSubmit).toHaveBeenCalledOnce()
+    actions.onGoPrev()
+    actions.onGoNext()
+    expect(onGoPrev).toHaveBeenCalledOnce()
+    expect(onGoNext).toHaveBeenCalledOnce()
+    actions.onToggleAutoAdvance()
+    actions.onToggleInstantCheckSingleChoice()
+    actions.onJumpNextPending()
+    actions.onScrollToSettledReport()
+    expect(onToggleAutoAdvance).toHaveBeenCalledOnce()
+    expect(onToggleInstantCheckSingleChoice).toHaveBeenCalledOnce()
+    expect(onJumpNextPending).toHaveBeenCalledOnce()
+    expect(onScrollToSettledReport).toHaveBeenCalledOnce()
+    actions.onToggleFlag()
+    expect(onToggleFlag).toHaveBeenCalledTimes(1)
+    expect(actions.onToggleOption('A')).toBeUndefined()
+    expect(onToggleOption).toHaveBeenCalledTimes(1)
+    actions.onToggleExclude('B')
+    expect(onToggleExclude).toHaveBeenCalledTimes(1)
   })
 })
