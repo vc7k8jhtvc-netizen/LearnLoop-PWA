@@ -761,7 +761,7 @@ test.describe('Sync, Storage, Recovery & Service Worker E2E Suite', () => {
       mimeType: 'application/json',
       buffer: Buffer.from(archiveRaw, 'utf-8'),
     })
-    await expect(page.locator('.toast')).toContainText('历史归档已恢复 1 轮记录')
+    await expect(page.locator('.toast')).toContainText('历史归档已恢复 1 项记录')
     await expect(page.locator('.dataStatChip', { hasText: '已结算轮次' }).locator('strong')).toHaveText('1')
 
     await clickMainNavigation(page, '记录')
