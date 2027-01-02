@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isSafePackDataPath } from '../src/lib/dataContract.mjs'
 import {
   resolveInsidePublicDir,
   validateAndSummarizePack,
@@ -129,13 +130,19 @@ function validateLecturePackLinks(lecturePack, pack, sub, publicDir) {
   }
   const kpIdSet = new Set(pack.knowledgePoints.map((k) => k.id))
   const lectureKpMap = new Map()
+  const seenPositiveLessonNos = new Set()
+  let previousLessonNo = -1
+  let previousIntroSuffix = -1
+  let seenPositiveLesson = false
   for (const lec of lecturePack.lectures) {
     if (
       !lec ||
-      typeof lec.kpId !== 'number' ||
+      !Number.isInteger(lec.kpId) ||
+      lec.kpId <= 0 ||
       !kpIdSet.has(lec.kpId) ||
       typeof lec.code !== 'string' ||
-      typeof lec.lessonNo !== 'number' ||
+      !Number.isInteger(lec.lessonNo) ||
+      lec.lessonNo < 0 ||
       typeof lec.title !== 'string' ||
       typeof lec.chapter !== 'string' ||
       typeof lec.pageStart !== 'number' ||
@@ -149,6 +156,32 @@ function validateLecturePackLinks(lecturePack, pack, sub, publicDir) {
       lec.sections.length === 0
     ) {
       throw new Error(`${sub.code}: 讲义包存在无效或未关联考点的讲次 (kpId=${String(lec?.kpId)})`)
+    }
+    if (lec.lessonNo < previousLessonNo) {
+      throw new Error(`${sub.code}: 讲义包讲次顺序必须按 lessonNo 递增 (kpId=${lec.kpId})`)
+    }
+    previousLessonNo = lec.lessonNo
+    if (lec.lessonNo > 0) {
+      if (seenPositiveLessonNos.has(lec.lessonNo)) {
+        throw new Error(`${sub.code}: 讲义包存在重复 lessonNo ${lec.lessonNo} (kpId=${lec.kpId})`)
+      }
+      seenPositiveLessonNos.add(lec.lessonNo)
+      seenPositiveLesson = true
+    } else {
+      if (seenPositiveLesson) {
+        throw new Error(`${sub.code}: 导学讲次 lessonNo=0 必须排在正课之前 (kpId=${lec.kpId})`)
+      }
+      if (!lec.title.includes('导学') && !lec.chapter.includes('导学')) {
+        throw new Error(`${sub.code}: lessonNo=0 仅允许用于导学讲次 (kpId=${lec.kpId})`)
+      }
+      const suffixMatch = lec.title.match(/第0-(\d+)讲/)
+      if (suffixMatch) {
+        const suffix = Number(suffixMatch[1])
+        if (suffix < previousIntroSuffix) {
+          throw new Error(`${sub.code}: 导学讲次必须按第0-2、0-3、0-4讲顺序排列 (kpId=${lec.kpId})`)
+        }
+        previousIntroSuffix = suffix
+      }
     }
     if (lectureKpMap.has(lec.kpId)) {
       throw new Error(`${sub.code}: 讲义包存在重复 kpId ${lec.kpId}`)
@@ -344,6 +377,9 @@ export function runSyncManifest(options = {}) {
       }
     }
 
+    if (!isSafePackDataPath(sub.file)) {
+      throw new Error(`manifest.json 科目 ${sub.code} file 必须直接位于 data/ 下且为 .json 文件: ${String(sub.file)}`)
+    }
     const packPath = resolveInsidePublicDir(publicDir, sub.file, `${sub.code} file`)
     referencedFiles.add(path.basename(packPath))
     if (seenDataFiles.has(packPath)) {
@@ -380,6 +416,11 @@ export function runSyncManifest(options = {}) {
 
     let lectureSha = sub.lectureSha
     if (sub.lectureFile !== undefined) {
+      if (!isSafePackDataPath(sub.lectureFile)) {
+        throw new Error(
+          `manifest.json 科目 ${sub.code} lectureFile 必须直接位于 data/ 下且为 .json 文件: ${String(sub.lectureFile)}`,
+        )
+      }
       const lecturePath = resolveInsidePublicDir(publicDir, sub.lectureFile, `${sub.code} lectureFile`)
       referencedFiles.add(path.basename(lecturePath))
       if (seenDataFiles.has(lecturePath)) {

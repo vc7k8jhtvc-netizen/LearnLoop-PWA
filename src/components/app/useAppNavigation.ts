@@ -74,7 +74,12 @@ export function useAppNavigation({
     prevRouteRef.current = route
     if (prev.view === 'practice' && !prev.settled && route.view !== 'practice') {
       const run = progressRef.current.activeRuns[prev.runId]
-      if (run && isPristineActiveRun(run) && handledPristineExitRunRef.current !== prev.runId) {
+      if (
+        route.view !== 'settings' &&
+        run &&
+        isPristineActiveRun(run) &&
+        handledPristineExitRunRef.current !== prev.runId
+      ) {
         abandonPristineRunsRef.current(prev.runId)
       }
       handledPristineExitRunRef.current = null

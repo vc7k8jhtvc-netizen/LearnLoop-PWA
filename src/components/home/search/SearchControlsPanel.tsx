@@ -32,6 +32,10 @@ interface Props {
   hasLoadedTargetLectures: boolean
   searchTokens: readonly string[]
   isQueryPending: boolean
+  /** Cross-subject question packs are still loading/failed; don't launch partial sets. */
+  isCrossLoadIncomplete?: boolean
+  /** Target lecture packs are still loading; counts and actions are incomplete. */
+  isLoadingTargetLectures?: boolean
   availableYears: readonly string[]
   searchMatches: readonly CrossSubjectSearchHit[]
   lectureMatchesCount: number
@@ -73,6 +77,8 @@ export function SearchControlsPanel({
   hasLoadedTargetLectures,
   searchTokens,
   isQueryPending,
+  isCrossLoadIncomplete = false,
+  isLoadingTargetLectures = false,
   availableYears,
   searchMatches,
   lectureMatchesCount,
@@ -144,7 +150,10 @@ export function SearchControlsPanel({
                 className={searchTarget === 'questions' ? 'active' : ''}
                 onClick={() => onChangeTarget('questions')}
               >
-                真题题库{searchTarget === 'questions' && searchTokens.length > 0 ? ` (${searchMatches.length})` : ''}
+                真题题库
+                {searchTarget === 'questions' && searchTokens.length > 0 && !isCrossLoadIncomplete
+                  ? ` (${searchMatches.length})`
+                  : ''}
               </button>
               <button
                 type="button"
@@ -153,7 +162,10 @@ export function SearchControlsPanel({
                 onClick={() => onChangeTarget('lectures')}
               >
                 2026 讲义
-                {searchTarget === 'lectures' && hasLoadedTargetLectures && searchTokens.length > 0
+                {searchTarget === 'lectures' &&
+                hasLoadedTargetLectures &&
+                !isLoadingTargetLectures &&
+                searchTokens.length > 0
                   ? ` (${lectureMatchesCount})`
                   : ''}
               </button>
@@ -266,7 +278,7 @@ export function SearchControlsPanel({
                   <button
                     type="button"
                     className="btn sm primary"
-                    disabled={searchMatches.length === 0}
+                    disabled={searchMatches.length === 0 || isCrossLoadIncomplete}
                     onClick={() => {
                       const targetCode = searchMatches[0]?.subjectCode ?? subjectCode
                       const targetShort = searchMatches[0]?.subjectShortName ?? subjectShortName
@@ -280,6 +292,7 @@ export function SearchControlsPanel({
                     <button
                       type="button"
                       className="btn sm soft"
+                      disabled={isCrossLoadIncomplete}
                       onClick={() => {
                         const targetCode = searchMatches[0]?.subjectCode ?? subjectCode
                         const targetShort = searchMatches[0]?.subjectShortName ?? subjectShortName
@@ -296,6 +309,7 @@ export function SearchControlsPanel({
                     key={subCode}
                     type="button"
                     className="btn sm primary"
+                    disabled={isCrossLoadIncomplete}
                     onClick={() => onStartSearchPractice(group.hits, subCode, group.shortName)}
                   >
                     <PlayIcon size={13} />

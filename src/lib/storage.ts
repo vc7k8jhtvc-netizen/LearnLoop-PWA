@@ -16,8 +16,17 @@ import {
 } from './idbClient'
 import { canonicalProgressFingerprint } from './merge/fingerprint'
 import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
-import { type SanitizeReport, createEmptyProgress, sanitizeProgressWithReport } from './progressSanitize'
-import { clearProgressDropQuarantine, quarantineDroppedProgressRuns } from './progressDropQuarantine'
+import {
+  type SanitizeReport,
+  countDroppedSanitizeEntries,
+  createEmptyProgress,
+  sanitizeProgressWithReport,
+} from './progressSanitize'
+import {
+  clearProgressDropQuarantine,
+  createProgressDropQuarantineSource,
+  quarantineDroppedProgressRuns,
+} from './progressDropQuarantine'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -135,21 +144,23 @@ export async function loadProgressWithRevision(): Promise<{
   const local = unwrapEnvelope<unknown>(readLocalStorageRaw(PROGRESS_LOCAL_KEY))
   const idb = idbSnapshot && getResetGeneration(idbSnapshot.resetGeneration) === generation ? idbSnapshot : null
   const mirror = local && getResetGeneration(local.resetGeneration) === generation ? local : null
-  const sanitizeWithReport = (raw: unknown): SanitizeReport | null => {
+  const sanitizeWithReport = (raw: unknown): { report: SanitizeReport | null } => {
     try {
-      return sanitizeProgressWithReport(raw)
+      return { report: sanitizeProgressWithReport(raw) }
     } catch {
-      return null
+      return { report: null }
     }
   }
-  const idbReport = idb ? sanitizeWithReport(idb.data) : null
-  const mirrorReport = mirror ? sanitizeWithReport(mirror.data) : null
-  const droppedSources: Array<{ source: string; report: SanitizeReport }> = []
-  if (idbReport && idbReport.droppedActiveRuns + idbReport.droppedSettledRuns > 0) {
-    droppedSources.push({ source: 'IndexedDB', report: idbReport })
+  const idbSanitized = idb ? sanitizeWithReport(idb.data) : { report: null }
+  const mirrorSanitized = mirror ? sanitizeWithReport(mirror.data) : { report: null }
+  const idbReport = idbSanitized.report
+  const mirrorReport = mirrorSanitized.report
+  const droppedSources = []
+  if (idb && (!idbReport || countDroppedSanitizeEntries(idbReport) > 0)) {
+    droppedSources.push(createProgressDropQuarantineSource('IndexedDB', idb.data, idbReport))
   }
-  if (mirrorReport && mirrorReport.droppedActiveRuns + mirrorReport.droppedSettledRuns > 0) {
-    droppedSources.push({ source: '本地镜像', report: mirrorReport })
+  if (mirror && (!mirrorReport || countDroppedSanitizeEntries(mirrorReport) > 0)) {
+    droppedSources.push(createProgressDropQuarantineSource('本地镜像', mirror.data, mirrorReport))
   }
   if (droppedSources.length > 0) {
     try {
@@ -360,7 +371,6 @@ export function requestPersistentStorage(): void {
 }
 
 export async function resetProgressStorage(): Promise<void> {
-  cancelPendingProgressWrites()
   const prevReset = getActiveResetPromise()
   const runReset = (async () => {
     if (prevReset) {
@@ -406,6 +416,9 @@ export async function resetProgressStorage(): Promise<void> {
     }
     if (!idbReset && !localReset) throw new Error('无法将本地进度重置写入浏览器存储')
     await clearProgressDropQuarantine()
+    // Only cancel queued writes after the reset actually committed, so a failed
+    // reset (for example IDB disk/quota errors) does not discard pending edits.
+    cancelPendingProgressWrites()
     setProgressResetGeneration(generation)
     broadcastProgressReset(generation)
   })()

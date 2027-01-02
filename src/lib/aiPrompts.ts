@@ -29,6 +29,7 @@ export interface AiConversationTurn {
   role: 'user' | 'assistant'
   content: string
   serverToolCalls?: unknown[]
+  serverToolCallsOmitted?: boolean
 }
 
 export interface BuildAiFollowUpMessagesParams {
@@ -37,6 +38,7 @@ export interface BuildAiFollowUpMessagesParams {
   initialImageParts?: readonly AiMessageContentPart[]
   initialAnswer: string
   initialServerToolCalls?: unknown[]
+  initialServerToolCallsOmitted?: boolean
   history: readonly AiConversationTurn[]
   question: string
 }
@@ -166,15 +168,21 @@ export function buildAiFollowUpMessages({
   initialImageParts,
   initialAnswer,
   initialServerToolCalls,
+  initialServerToolCallsOmitted,
   history,
   question,
 }: BuildAiFollowUpMessagesParams): AiChatMessage[] {
   const hasToolState =
     (Array.isArray(initialServerToolCalls) && initialServerToolCalls.length > 0) ||
     history.some(
-      (turn) => turn.role === 'assistant' && Array.isArray(turn.serverToolCalls) && turn.serverToolCalls.length > 0,
+      (turn) =>
+        turn.role === 'assistant' &&
+        ((Array.isArray(turn.serverToolCalls) && turn.serverToolCalls.length > 0) ||
+          Boolean(turn.serverToolCallsOmitted)),
     )
-  const systemPromptLimit = hasToolState
+  const historyOmitted = history.some((turn) => turn.role === 'assistant' && turn.serverToolCallsOmitted)
+  const reserveNotice = hasToolState || Boolean(initialServerToolCallsOmitted)
+  const systemPromptLimit = reserveNotice
     ? AI_MAX_SYSTEM_PROMPT_CHARS - TOOL_STATE_OMITTED_NOTICE.length
     : AI_MAX_SYSTEM_PROMPT_CHARS
   let systemContent = clipAiText(systemPrompt, Math.max(0, systemPromptLimit))
@@ -192,7 +200,7 @@ export function buildAiFollowUpMessages({
     Math.min(AI_MAX_FOLLOW_UP_HISTORY_CHARS, remainingBeforeHistory),
   )
   const toolState = retainToolStateWithinBudget(initialServerToolCalls, turns)
-  if (toolState.dropped) {
+  if (toolState.dropped || initialServerToolCallsOmitted || historyOmitted) {
     const baseLimit = Math.max(0, AI_MAX_SYSTEM_PROMPT_CHARS - TOOL_STATE_OMITTED_NOTICE.length)
     systemContent = `${clipAiText(systemPrompt, baseLimit)}${TOOL_STATE_OMITTED_NOTICE}`
   }

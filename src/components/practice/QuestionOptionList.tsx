@@ -137,6 +137,11 @@ export function QuestionOptionList({
       onToggleOption(optionId)
       return
     }
+    if (isTimedRun) {
+      lastTapRef.current = null
+      onToggleOption(optionId)
+      return
+    }
     const now = Date.now()
     const prevTap = lastTapRef.current
     if (prevTap && prevTap.questionId === questionId && prevTap.optionId === optionId && now - prevTap.time <= 300) {

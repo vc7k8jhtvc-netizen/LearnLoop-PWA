@@ -15,6 +15,7 @@ import {
   isFiniteNum,
   isPlainObject,
   isPositiveIntArray,
+  isSafeSubjectCode,
   isStringArray,
   isValidBeijingTimestamp,
   sanitizeOptionIds,
@@ -98,7 +99,7 @@ function isRubricScoreBundleConsistent(
   return earnedScore <= maxScore - 0.5 + SCORE_EPSILON
 }
 
-function validateSettledItem(raw: unknown): SettledItem | null {
+function validateSettledItem(raw: unknown, onDroppedMeta?: () => void): SettledItem | null {
   if (!isPlainObject(raw)) return null
   if (!Number.isInteger(raw.questionId) || (raw.questionId as number) <= 0) return null
   if (!Number.isInteger(raw.canonicalId) || (raw.canonicalId as number) <= 0) return null
@@ -133,6 +134,8 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   }
   if (typeof raw.note !== 'string' || raw.note.length > MAX_NOTE_TEXT_LEN) return null
   if (raw.flagged !== undefined && typeof raw.flagged !== 'boolean') return null
+  const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
+  if (raw.mistakeAnnotation !== undefined && !mistakeAnnotation) onDroppedMeta?.()
 
   if (isSubjective) {
     if (correctOptionIds.length > 0 || selected.length > 0) return null
@@ -208,7 +211,6 @@ function validateSettledItem(raw: unknown): SettledItem | null {
       rawReviewNote !== undefined && (rawReviewNote !== '' || reviewNoteUpdatedAt !== undefined)
         ? rawReviewNote
         : undefined
-    const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
     return {
       questionId: raw.questionId as number,
       canonicalId: raw.canonicalId as number,
@@ -273,7 +275,6 @@ function validateSettledItem(raw: unknown): SettledItem | null {
       ? rawReviewNote
       : undefined
 
-  const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
   return {
     questionId: raw.questionId as number,
     canonicalId: raw.canonicalId as number,
@@ -293,10 +294,14 @@ function validateSettledItem(raw: unknown): SettledItem | null {
   }
 }
 
-export function validateSettledRun(runKey: string, raw: unknown): SettledRun | null {
+export function validateSettledRun(
+  runKey: string,
+  raw: unknown,
+  opts?: { onDroppedMeta?: () => void },
+): SettledRun | null {
   if (!isPlainObject(raw)) return null
   if (typeof raw.id !== 'string' || !raw.id || raw.id !== runKey) return null
-  if (typeof raw.subjectCode !== 'string' || !raw.subjectCode) return null
+  if (!isSafeSubjectCode(raw.subjectCode)) return null
   if (typeof raw.title !== 'string' || typeof raw.subtitle !== 'string') return null
   if (!VALID_SCOPES.has(raw.scopeKind as RunScopeKind)) return null
   if (!VALID_MODES.has(raw.mode as PracticeMode)) return null
@@ -343,7 +348,7 @@ export function validateSettledRun(runKey: string, raw: unknown): SettledRun | n
   let actualPending = 0
 
   for (const rawItem of raw.items) {
-    const clean = validateSettledItem(rawItem)
+    const clean = validateSettledItem(rawItem, opts?.onDroppedMeta)
     if (!clean) return null
     if (!questionIdSet.has(clean.questionId) || seenItemQids.has(clean.questionId)) {
       return null

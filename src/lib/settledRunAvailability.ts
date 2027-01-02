@@ -19,7 +19,8 @@ export function getSettledRunAvailability(
   run: Pick<SettledRun, 'questionIds' | 'items' | 'pendingCount'>,
   pack?: SettledRunPack | null,
 ): SettledRunAvailability {
-  if (!pack) {
+  const packQuestions = pack && Array.isArray(pack.questions) ? pack.questions : null
+  if (!packQuestions) {
     const pendingItems = run.items.filter((item) => isSettledItemPending(item))
     return {
       packLoaded: false,
@@ -30,7 +31,7 @@ export function getSettledRunAvailability(
     }
   }
 
-  const packQuestionIds = new Set(pack.questions.map((question) => question.id))
+  const packQuestionIds = new Set(packQuestions.map((question) => question.id))
   const resolvableQuestionIds = new Set(run.questionIds.filter((id) => packQuestionIds.has(id)))
   const items = run.items.filter((item) => resolvableQuestionIds.has(item.questionId))
   const pendingItems = items.filter((item) => isSettledItemPending(item))

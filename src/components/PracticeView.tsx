@@ -653,6 +653,10 @@ export function PracticeView({
       }),
     [questions, currentQuestion?.id, gridNoteDraft, gridFilter, activeRun, settledByQid],
   )
+  useEffect(() => {
+    if (gridFilter !== 'all' && filteredIndices.length === 0) setGridFilter('all')
+  }, [filteredIndices.length, gridFilter, setGridFilter])
+
   const filteredPosition = filteredIndices.indexOf(currentIndex)
   const prevSteppedIndex = resolveSteppedQuestionIndex(filteredIndices, currentIndex, 'prev')
   const nextSteppedIndex = resolveSteppedQuestionIndex(filteredIndices, currentIndex, 'next')
@@ -921,6 +925,7 @@ export function PracticeView({
     setAiAssistantMounted,
     setAiAssistantState,
     setQuestionTransitionDir,
+    onResetGridFilter: () => setGridFilter('all'),
   })
 
   useHorizontalSwipe({

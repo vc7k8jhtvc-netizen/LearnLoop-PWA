@@ -131,10 +131,13 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
     return out
   }
 
+  const onDroppedMeta = () => {
+    droppedMeta += 1
+  }
   const activeRuns: Record<string, ActiveRun> = collectRuns<ActiveRun>(
     raw.activeRuns,
     MAX_ACTIVE_RUNS,
-    validateActiveRun,
+    (key, val) => validateActiveRun(key, val, { onDroppedMeta }),
     (key, val) => {
       droppedActiveRuns += 1
       if (key) droppedRunSnapshots.push({ kind: 'active', runId: key, raw: val })
@@ -144,7 +147,7 @@ export function sanitizeProgressWithReport(raw: unknown): SanitizeReport {
   const settledRuns: Record<string, SettledRun> = collectRuns<SettledRun>(
     raw.settledRuns,
     MAX_SETTLED_RUNS,
-    validateSettledRun,
+    (key, val) => validateSettledRun(key, val, { onDroppedMeta }),
     (key, val) => {
       droppedSettledRuns += 1
       if (key) droppedRunSnapshots.push({ kind: 'settled', runId: key, raw: val })

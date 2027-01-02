@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { KnowledgePoint, PracticeMode, ResolvedTheme, SyncableProgress } from './types'
 import type { ClearProgressOptions } from './lib/merge/clearRecords'
 import { buildSyncTargetBinding, isSameSyncTarget } from './lib/storage'
-import { createEmptyProgress } from './lib/progressSanitize'
+import { createEmptyProgress, getOwn } from './lib/progressSanitize'
 import { FOCUS_SUBJECT_CODE } from './lib/examFocus'
 import { MIN_SYNC_PASSPHRASE_LENGTH } from './lib/syncCredentials'
 import { type AppRoute, type HomeTabId, useHashRoute } from './hooks/useHashRoute'
@@ -225,6 +225,7 @@ export function App() {
     setCurrentSubjectCode,
     notify,
     hiddenSubjectCodes,
+    hydrationReady: hydrated,
   })
   const { visibleSubjects, focusedSubjectCode, handleSelectSubject } = useAppSubjectFocus({
     subjects,
@@ -351,6 +352,14 @@ export function App() {
     setTableDrillTrigger(undefined)
   }, [route.view, focusedSubjectCode])
 
+  // Normalize a stale active-URL history entry (for example browser Forward after
+  // settling beneath an overlay sentinel) to the canonical settled report URL.
+  useEffect(() => {
+    if (route.view === 'practice' && !route.settled && practiceSettledRun) {
+      navigateRoute({ view: 'practice', runId: route.runId, settled: true }, { replace: true })
+    }
+  }, [navigateRoute, practiceSettledRun, route])
+
   function handleChangePracticeMode(mode: PracticeMode) {
     void commitSettings((prev) => ({ ...prev, defaultMode: mode }))
   }
@@ -372,7 +381,7 @@ export function App() {
   }
 
   function handleStartLectureKpPractice(subjectCode: string, kp: KnowledgePoint) {
-    const targetPack = packsRef.current[subjectCode]
+    const targetPack = getOwn(packsRef.current, subjectCode)
     if (!targetPack) return
     const qs = targetPack.questions.filter((q) => !q.isolated && q.kpIds.includes(kp.id))
     if (qs.length === 0) {
@@ -389,7 +398,7 @@ export function App() {
   }
 
   function handleStartLectureQuestionPractice(subjectCode: string, questionId: number) {
-    const targetPack = packsRef.current[subjectCode]
+    const targetPack = getOwn(packsRef.current, subjectCode)
     if (!targetPack) return
     const q = targetPack.questions.find((item) => item.id === questionId && !item.isolated)
     if (!q) {
@@ -423,8 +432,8 @@ export function App() {
       <LectureDrawer
         request={lectureReq}
         subject={subjects.find((s) => s.code === lectureReq.subjectCode)}
-        pack={packs[lectureReq.subjectCode] ?? null}
-        stats={statsBySubject[lectureReq.subjectCode]}
+        pack={getOwn(packs, lectureReq.subjectCode) ?? null}
+        stats={getOwn(statsBySubject, lectureReq.subjectCode)}
         inPractice={route.view === 'practice'}
         returnLabel={lectureReturnToDrill ? '返回规范表抽查' : undefined}
         onReturnToPrevious={
@@ -432,7 +441,6 @@ export function App() {
             ? () => {
                 setLectureReq(null)
                 setLectureReturnToDrill(false)
-                setTableDrillTrigger(null)
               }
             : undefined
         }
@@ -476,7 +484,12 @@ export function App() {
   const hasRun = Boolean(practiceActiveRun || practiceSettledRun)
 
   const missingPackMsg = packErrors[practiceSubjectCode] ?? null
-  const loadingPracticePack = !hydrated || loadingManifest || Boolean(loadingSubjects[practiceSubjectCode])
+  const practiceSubjectKnown = subjects.some((subject) => subject.code === practiceSubjectCode)
+  const loadingPracticePack =
+    !hydrated ||
+    loadingManifest ||
+    Boolean(loadingSubjects[practiceSubjectCode]) ||
+    (hasRun && !practicePack && !missingPackMsg && practiceSubjectKnown)
 
   // Practice View renders full-screen without global topbar / bottom tab bar
   if (route.view === 'practice') {

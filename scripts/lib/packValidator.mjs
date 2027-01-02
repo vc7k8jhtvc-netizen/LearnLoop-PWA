@@ -56,6 +56,17 @@ export function resolveInsidePublicDir(publicDir, relPath, label) {
   if (!resolved.startsWith(resolvedPublic + path.sep)) {
     throw new Error(`${label} 越界逃逸出公共目录: ${relPath}`)
   }
+  if (fs.existsSync(resolved)) {
+    const stat = fs.lstatSync(resolved)
+    if (stat.isSymbolicLink()) {
+      throw new Error(`${label} 不得为符号链接: ${relPath}`)
+    }
+    const realRoot = fs.realpathSync(resolvedPublic)
+    const realResolved = fs.realpathSync(resolved)
+    if (realResolved !== realRoot && !realResolved.startsWith(realRoot + path.sep)) {
+      throw new Error(`${label} 实际路径越界逃逸出公共目录: ${relPath}`)
+    }
+  }
   return resolved
 }
 
@@ -100,7 +111,7 @@ function validateCaseMaterials(caseMaterials, packYears, subCode, publicDir) {
       if (
         cm.imagePaths.length > 0 &&
         (!Array.isArray(cm.imageAltTexts) ||
-          cm.imageAltTexts.length < cm.imagePaths.length ||
+          cm.imageAltTexts.length !== cm.imagePaths.length ||
           cm.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
       ) {
         throw new Error(`${subCode}: 案例 ${cm.id} 配图缺少具体替代文本（禁止空值或“题图 N”占位）`)
@@ -164,7 +175,7 @@ function validateQuestionImages(q, trimmedExplanation, subCode, publicDir) {
     if (
       q.imagePaths.length > 0 &&
       (!Array.isArray(q.imageAltTexts) ||
-        q.imageAltTexts.length < q.imagePaths.length ||
+        q.imageAltTexts.length !== q.imagePaths.length ||
         q.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
     ) {
       throw new Error(`${subCode}: 题目 ${q.id} 题图缺少具体替代文本（禁止空值或“题图 N”占位）`)
@@ -182,13 +193,13 @@ function validateQuestionImages(q, trimmedExplanation, subCode, publicDir) {
       }
     }
     if (
-      IMAGE_ONLY_EXPLANATION_RE.test(trimmedExplanation) &&
       q.explanationImagePaths.length > 0 &&
       (!Array.isArray(q.explanationImageAltTexts) ||
-        q.explanationImageAltTexts.length < q.explanationImagePaths.length ||
+        q.explanationImageAltTexts.length !== q.explanationImagePaths.length ||
         q.explanationImageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
     ) {
-      throw new Error(`${subCode}: 题目 ${q.id} 纯图解析缺少具体替代文本（禁止空值或“解析配图 N”占位）`)
+      const label = IMAGE_ONLY_EXPLANATION_RE.test(trimmedExplanation) ? '纯图解析' : '解析配图'
+      throw new Error(`${subCode}: 题目 ${q.id} ${label}缺少具体替代文本（禁止空值或“解析配图 N”占位）`)
     }
   }
 }
@@ -577,7 +588,7 @@ export function validateLectureBlockImages(lecturePack, subCode, publicDir) {
         if (
           block.imagePaths.length > 0 &&
           (!Array.isArray(block.imageAltTexts) ||
-            block.imageAltTexts.length < block.imagePaths.length ||
+            block.imageAltTexts.length !== block.imagePaths.length ||
             block.imageAltTexts.some((alt) => !hasSpecificImageAlt(alt)))
         ) {
           throw new Error(`${location} 配图缺少具体替代文本（禁止空值或“配图 N”占位）`)
@@ -758,12 +769,15 @@ function validatePackQuestion(q, ctx) {
       !q.lectureRef ||
       typeof q.lectureRef !== 'object' ||
       typeof q.lectureRef.kpId !== 'number' ||
+      !Number.isInteger(q.lectureRef.kpId) ||
       !kpMap.has(q.lectureRef.kpId) ||
       !q.kpIds.includes(q.lectureRef.kpId) ||
       typeof q.lectureRef.page !== 'number' ||
       !Number.isInteger(q.lectureRef.page) ||
       q.lectureRef.page <= 0 ||
-      (q.lectureRef.matchType !== 'verbatim' && q.lectureRef.matchType !== 'topic')
+      (q.lectureRef.matchType !== 'verbatim' && q.lectureRef.matchType !== 'topic') ||
+      (q.lectureRef.sectionId !== undefined && typeof q.lectureRef.sectionId !== 'string') ||
+      (q.lectureRef.sectionTitle !== undefined && typeof q.lectureRef.sectionTitle !== 'string')
     ) {
       throw new Error(`${subCode}: 题目 ${q.id} lectureRef 格式或归属无效`)
     }
@@ -859,7 +873,24 @@ export function validateAndSummarizePack(
 
   const kpMap = new Map()
   for (const kp of pack.knowledgePoints) {
-    if (!kp || typeof kp.id !== 'number' || typeof kp.code !== 'string' || typeof kp.title !== 'string') {
+    const validKpPage = (value) => value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+    const validKpPages =
+      validKpPage(kp?.pageStart) &&
+      validKpPage(kp?.pageEnd) &&
+      (typeof kp?.pageStart !== 'number' || typeof kp?.pageEnd !== 'number' || kp.pageStart <= kp.pageEnd)
+    if (
+      !kp ||
+      !Number.isInteger(kp.id) ||
+      kp.id <= 0 ||
+      typeof kp.code !== 'string' ||
+      !kp.code.trim() ||
+      typeof kp.title !== 'string' ||
+      !kp.title.trim() ||
+      typeof kp.kind !== 'string' ||
+      !kp.kind.trim() ||
+      typeof kp.group !== 'string' ||
+      !validKpPages
+    ) {
       throw new Error(`${sub.code}: 存在无效考点记录`)
     }
     if (kpMap.has(kp.id)) {

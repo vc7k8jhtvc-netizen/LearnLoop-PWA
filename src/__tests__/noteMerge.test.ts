@@ -85,6 +85,42 @@ describe('canonical note section merging', () => {
     expect(cleared).toBe(existing)
   })
 
+  it('replaces or clears tagged sections at any position without duplicating old content', () => {
+    const interleaved = `原始问题\n${REVIEW_NOTE_TAG} 旧复盘\n${ACTIVE_RUN_NOTE_TAG} 本轮思路`
+    expect(
+      mergeReviewNoteIntoCanonicalNote({
+        existingCanonicalText: interleaved,
+        originalNote: '本轮思路',
+        prevReviewNote: '旧复盘',
+        nextReviewNote: '新复盘',
+      }),
+    ).toBe(`原始问题\n${REVIEW_NOTE_TAG} 新复盘\n${ACTIVE_RUN_NOTE_TAG} 本轮思路`)
+    expect(
+      mergeReviewNoteIntoCanonicalNote({
+        existingCanonicalText: interleaved,
+        originalNote: '本轮思路',
+        prevReviewNote: '旧复盘',
+        nextReviewNote: '',
+      }),
+    ).toBe(`原始问题\n${ACTIVE_RUN_NOTE_TAG} 本轮思路`)
+
+    const activeBeforeReview = `原始问题\n${ACTIVE_RUN_NOTE_TAG} 本轮思路\n${REVIEW_NOTE_TAG} 旧复盘`
+    expect(
+      mergeActiveRunNoteIntoCanonicalNote({
+        existingCanonicalText: activeBeforeReview,
+        prevRunNote: '本轮思路',
+        nextRunNote: '新思路',
+      }),
+    ).toBe(`原始问题\n${ACTIVE_RUN_NOTE_TAG} 新思路\n${REVIEW_NOTE_TAG} 旧复盘`)
+    expect(
+      mergeActiveRunNoteIntoCanonicalNote({
+        existingCanonicalText: activeBeforeReview,
+        prevRunNote: '本轮思路',
+        nextRunNote: '',
+      }),
+    ).toBe(`原始问题\n${REVIEW_NOTE_TAG} 旧复盘`)
+  })
+
   it('extracts only the current round when re-entering a legacy draft storing the canonical note', () => {
     const canonical = `历史笔记\n${ACTIVE_RUN_NOTE_TAG} 本轮思路\n\n第二段`
     expect(extractCurrentRunNote(canonical, canonical)).toBe('本轮思路\n\n第二段')

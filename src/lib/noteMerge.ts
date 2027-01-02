@@ -1,24 +1,47 @@
 export const REVIEW_NOTE_TAG = '[复盘补记]'
 export const ACTIVE_RUN_NOTE_TAG = '[本轮笔记]'
 
+const TAG_LINE_RE = /^\[(?:本轮笔记|复盘补记)\](?:[ \t]|$)/
+
 /**
  * Checks for an exact tagged section (tag + content) delimited by string or line
  * boundaries, so a bare substring inside unrelated text never suppresses a merge.
  */
 function containsTaggedSegment(text: string, tag: string, content: string): boolean {
-  if (!content) return false
-  const segment = `${tag} ${content}`
-  let from = 0
-  while (from <= text.length) {
-    const idx = text.indexOf(segment, from)
-    if (idx < 0) return false
-    const beforeOk = idx === 0 || text[idx - 1] === '\n'
-    const end = idx + segment.length
-    const afterOk = end === text.length || text[end] === '\n'
-    if (beforeOk && afterOk) return true
-    from = idx + 1
+  return findTaggedSegmentRange(text, tag, content) !== null
+}
+
+function findTaggedSegmentRange(
+  text: string,
+  tag: string,
+  content: string,
+): { lines: string[]; start: number; end: number } | null {
+  if (!content) return null
+  const lines = text.split(/\r?\n/)
+  const target = content.trim()
+  for (let start = 0; start < lines.length; start += 1) {
+    const line = lines[start]
+    if (!line.startsWith(tag)) continue
+    const after = line.charAt(tag.length)
+    if (after !== '' && after !== ' ' && after !== '\t') continue
+    let end = start + 1
+    while (end < lines.length && !TAG_LINE_RE.test(lines[end])) end += 1
+    const firstLine = line.slice(tag.length).trimStart()
+    const segmentContent = [firstLine, ...lines.slice(start + 1, end)].join('\n').trim()
+    if (segmentContent === target) return { lines, start, end }
   }
-  return false
+  return null
+}
+
+/** Replaces or removes a tagged segment at any position while keeping other segments intact. */
+function rewriteTaggedSegment(text: string, tag: string, prevContent: string, nextContent: string): string | null {
+  const found = findTaggedSegmentRange(text, tag, prevContent)
+  if (!found) return null
+  const { lines, start, end } = found
+  const replacement = nextContent.trim()
+  const replacementLines = replacement ? [`${tag} ${replacement}`] : []
+  const nextLines = [...lines.slice(0, start), ...replacementLines, ...lines.slice(end)]
+  return nextLines.join('\n').trim()
 }
 
 /**
@@ -43,12 +66,8 @@ export function mergeReviewNoteIntoCanonicalNote(opts: {
   }
 
   if (prevReview) {
-    const suffix = `\n${REVIEW_NOTE_TAG} ${prevReview}`
-    if (existing.endsWith(suffix)) {
-      const base = existing.slice(0, existing.length - suffix.length).trim()
-      if (nextReview) return base ? `${base}\n${REVIEW_NOTE_TAG} ${nextReview}` : nextReview
-      return base || originalNote
-    }
+    const rewritten = rewriteTaggedSegment(existing, REVIEW_NOTE_TAG, prevReview, nextReview)
+    if (rewritten !== null) return rewritten || originalNote
   }
 
   if (existing === originalNote) {
@@ -81,15 +100,8 @@ export function mergeActiveRunNoteIntoCanonicalNote(opts: {
   }
 
   if (prevRun) {
-    const suffix = `\n${ACTIVE_RUN_NOTE_TAG} ${prevRun}`
-    if (existing.endsWith(suffix)) {
-      const base = existing.slice(0, existing.length - suffix.length).trim()
-      if (!nextRun) return base
-      return base ? `${base}\n${ACTIVE_RUN_NOTE_TAG} ${nextRun}` : `${ACTIVE_RUN_NOTE_TAG} ${nextRun}`
-    }
-    if (existing === `${ACTIVE_RUN_NOTE_TAG} ${prevRun}`) {
-      return nextRun ? `${ACTIVE_RUN_NOTE_TAG} ${nextRun}` : ''
-    }
+    const rewritten = rewriteTaggedSegment(existing, ACTIVE_RUN_NOTE_TAG, prevRun, nextRun)
+    if (rewritten !== null) return rewritten
   }
 
   if (!nextRun) return existing

@@ -12,6 +12,10 @@ import {
   type UsePracticeViewActionsParams,
 } from '../components/practice/usePracticeViewActions'
 import { countPracticeRunNotes } from '../components/practice/usePracticeDerivedState'
+import { resolvePracticeRunForRoute } from '../components/app/useAppPracticeData'
+import { ExamCountdownBanner } from '../components/home/ExamCountdownBanner'
+import { SearchControlsPanel } from '../components/home/search/SearchControlsPanel'
+import { LectureSearchResults } from '../components/home/search/LectureSearchResults'
 import {
   FullTextSearchTab,
   resolveSearchTypeAfterLoads,
@@ -950,6 +954,182 @@ describe('UI/PWA audit fixes', () => {
     expect(modalTsx).toContain('取消请求')
   })
 
+  it('resolves settled runs from stale active practice URLs and resets filters on mode switch', () => {
+    const settled = makeSettledRun({ id: 'run-settled' })
+    const active = makeActiveRun({ id: 'run-active' })
+    const progress = {
+      ...createEmptyProgress(),
+      activeRuns: { [active.id]: active },
+      settledRuns: { [settled.id]: settled },
+    }
+    expect(resolvePracticeRunForRoute('run-settled', false, progress)).toEqual({
+      activeRun: undefined,
+      settledRun: settled,
+    })
+    expect(resolvePracticeRunForRoute('run-active', true, progress)).toEqual({
+      activeRun: active,
+      settledRun: undefined,
+    })
+    expect(resolvePracticeRunForRoute('missing', false, progress)).toEqual({
+      activeRun: undefined,
+      settledRun: undefined,
+    })
+
+    const onResetGridFilter = vi.fn()
+    const onChangeRunMode = vi.fn()
+    const hook = renderHook(
+      () =>
+        usePracticeViewActions(
+          makeViewActionParams({
+            onChangeRunMode,
+            onResetGridFilter,
+            activeRun: makeActiveRun({ mode: 'study', scopeKind: 'kp' }),
+          }),
+        ),
+      {},
+      dom,
+    )
+    hook.result.current.handleSwitchRunMode('exam')
+    expect(onResetGridFilter).toHaveBeenCalledTimes(1)
+    expect(onChangeRunMode).toHaveBeenCalledWith('run-1', 'exam')
+    hook.unmount()
+  })
+
+  it('blocks double-click exclusion in timed runs and disables partial search practice actions', () => {
+    vi.spyOn(Date, 'now').mockReturnValueOnce(1000).mockReturnValueOnce(1100)
+    const tap = {
+      previousSelected: [],
+      wasExcluded: false,
+      resultingDraft: { selected: ['A'], excluded: [], updatedAt: 1 },
+    }
+    const onToggleOption = vi.fn(() => tap)
+    const onToggleExclude = vi.fn()
+    renderComponent(
+      h(QuestionOptionList, {
+        questionId: 201,
+        questionType: 'multiple_choice',
+        displayedOptions: [{ originalId: 'A', displayLetter: 'A', option: { id: 'A', text: '选项 A' } }],
+        selected: [],
+        excluded: [],
+        isRevealed: false,
+        shuffleOptions: false,
+        isTimedRun: true,
+        effectiveCorrectOptionIds: ['A'],
+        resetTapToken: 0,
+        onToggleOption,
+        onToggleExclude,
+        onCancelAutoAdvance: vi.fn(),
+        onLightboxOpenChange: vi.fn(),
+      }),
+      dom.container,
+    )
+    const option = dom.container.querySelector('button.optBtn')!
+    option.click()
+    option.click()
+    expect(onToggleOption).toHaveBeenCalledTimes(2)
+    expect(onToggleExclude).not.toHaveBeenCalled()
+
+    const searchBaseProps = {
+      subjectCode: 'fire_technical',
+      subjectShortName: '技术实务',
+      searchQuery: '防火',
+      searchTarget: 'questions' as const,
+      searchScope: 'all' as const,
+      lectureScope: 'all' as const,
+      searchType: 'all' as const,
+      searchYear: 'all',
+      crossSubject: true,
+      canSearchLectures: true,
+      canCrossSearch: true,
+      hasLoadedTargetLectures: true,
+      searchTokens: ['防火'],
+      isQueryPending: false,
+      availableYears: ['2026'],
+      searchMatches: [{} as never],
+      lectureMatchesCount: 0,
+      matchesBySubject: [['fire_technical', { shortName: '技术实务', hits: [{} as never] }]] as [
+        string,
+        { shortName: string; hits: never[] },
+      ][],
+      isMultiSubjectResult: true,
+      onQueryInput: vi.fn(),
+      onClearQuery: vi.fn(),
+      onSelectHotKeyword: vi.fn(),
+      onChangeTarget: vi.fn(),
+      onChangeCrossSubject: vi.fn(),
+      onChangeSearchScope: vi.fn(),
+      onChangeSearchType: vi.fn(),
+      onChangeSearchYear: vi.fn(),
+      onChangeLectureScope: vi.fn(),
+      onStartSearchPractice: vi.fn(),
+    }
+    renderComponent(h(SearchControlsPanel, { ...searchBaseProps, isCrossLoadIncomplete: true }), dom.container)
+    const partialButton = Array.from(dom.container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('刷技术实务'),
+    )!
+    expect(partialButton.disabled).toBe(true)
+    renderComponent(h(SearchControlsPanel, { ...searchBaseProps, isCrossLoadIncomplete: false }), dom.container)
+    const readyButton = Array.from(dom.container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('刷技术实务'),
+    )!
+    expect(readyButton.disabled).toBe(false)
+
+    const lectureMatch = {
+      subjectCode: 'fire_technical',
+      subjectShortName: '技术实务',
+      lecture: {
+        kpId: 10,
+        code: 'L10',
+        lessonNo: 10,
+        title: '防火间距',
+        chapter: '总平面布局',
+        pageStart: 1,
+        pageEnd: 2,
+        outline: [],
+        sections: [],
+      },
+      page: 1,
+      matchedKinds: ['text'] as ['text'],
+      snippet: '防火间距 12',
+      snippetKind: 'text' as const,
+      score: 1,
+      hitCount: 1,
+    }
+    renderComponent(
+      h(LectureSearchResults, {
+        subjectCode: 'fire_technical',
+        lectureCount: 1,
+        tableCount: 0,
+        searchTokens: ['防火'],
+        activeQuery: '防火',
+        lectureScope: 'all',
+        crossSubject: true,
+        canCrossSearch: true,
+        visibleLimit: 60,
+        isLoadingTargetLectures: false,
+        isCrossLoadIncomplete: true,
+        hasLoadedTargetLectures: true,
+        targetLectureErrors: [],
+        lectureMatches: [lectureMatch],
+        lectureQuestionsBySubject: new Map([['fire_technical', new Map([[10, [1]]])]]),
+        onRetryLectures: vi.fn(),
+        onShowMore: vi.fn(),
+        onStartRun: vi.fn(),
+      }),
+      dom.container,
+    )
+    expect(dom.container.textContent).toContain('以下结果暂不完整')
+    const lecturePracticeButton = Array.from(dom.container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('刷本讲真题'),
+    )!
+    expect(lecturePracticeButton.disabled).toBe(true)
+
+    renderComponent(h(ExamCountdownBanner, { examName: '一级注册消防工程师' }), dom.container)
+    expect(dom.container.querySelector('.examCountdown')).toBeNull()
+    renderComponent(h(ExamCountdownBanner, { examName: '中级注册安全工程师' }), dom.container)
+    expect(dom.container.querySelector('.examCountdown')).not.toBeNull()
+  })
+
   it('keeps practice action handlers stable, clamps notes, and counts settled review notes (U8/P3)', () => {
     const hook = renderHook(
       (props: { noteDraft: string }) => usePracticeViewActions(makeViewActionParams(props)),
@@ -1472,6 +1652,37 @@ describe('UI/PWA audit fixes', () => {
     await flushMicrotasks()
     expect(getSwHiddenSubjectCodes()).toEqual(['fire_case', 'fire_technical'])
     hook.unmount()
+  })
+
+  it('waits for local settings hydration before loading packs or overwriting SW hidden preferences', async () => {
+    const fetchMock = vi.fn(async () => new Response('offline', { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+    setSwHiddenSubjectCodes(['fire_case'])
+    const currentSubjectCodeRef = { current: 'other_safety' }
+    const setCurrentSubjectCode = vi.fn()
+    const notify = vi.fn()
+    const hook = renderHook(
+      (props: { hydrationReady: boolean; hiddenSubjectCodes: string[] }) =>
+        useSubjectPacks({
+          currentSubjectCodeRef,
+          setCurrentSubjectCode,
+          notify,
+          hiddenSubjectCodes: props.hiddenSubjectCodes,
+          hydrationReady: props.hydrationReady,
+        }),
+      { hydrationReady: false, hiddenSubjectCodes: ['fire_technical'] },
+      dom,
+    )
+    await flushMicrotasks()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(getSwHiddenSubjectCodes()).toEqual(['fire_case'])
+
+    hook.rerender({ hydrationReady: true, hiddenSubjectCodes: ['fire_technical'] })
+    await flushMicrotasks()
+    expect(fetchMock).toHaveBeenCalled()
+    expect(getSwHiddenSubjectCodes()).toEqual(['fire_technical'])
+    hook.unmount()
+    setSwHiddenSubjectCodes([])
   })
 
   it('keeps touch targets at least 44px on coarse pointers (P3)', () => {

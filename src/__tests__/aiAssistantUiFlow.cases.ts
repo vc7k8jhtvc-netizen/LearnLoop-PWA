@@ -81,6 +81,7 @@ describe('AI assistant UI integration guards', () => {
     expect(assistantModal).toContain('MAX_FOLLOW_UP_CHARS')
     expect(assistantModal).toContain('webSearch: true')
     expect(assistantModal).toContain('serverToolCalls')
+    expect(assistantModal).toContain('serverToolCallsOmitted')
     expect(assistantModal).not.toMatch(/opencode/i)
     expect(assistantModal).not.toContain('provider')
     expect(assistantConversation).toContain('AiCitationList')

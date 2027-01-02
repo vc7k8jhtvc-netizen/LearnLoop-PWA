@@ -1,4 +1,5 @@
 import { pruneSettledRuns, restoreHistoryArchive } from './historyArchiveOps'
+import { getOwn } from './sanitize/primitives'
 import { type RestoreProgressReport, restoreProgressFromBackup } from './merge'
 import { type StartRunOptions, filterEligibleQuestionIds, formatSkippedQuestionsNotice } from './runEligibility'
 import type { SettledRun, SubjectPack, SyncableProgress } from '../types'
@@ -27,7 +28,7 @@ export function planRetestWrongFromRun(run: SettledRun, packs: Readonly<Record<s
       tone: 'info',
     }
   }
-  const pack = packs[run.subjectCode]
+  const pack = getOwn(packs, run.subjectCode)
   if (!pack) {
     return {
       kind: 'notice',
@@ -109,18 +110,25 @@ export function applyHistoryArchiveRestore(
   opts?: { silent?: boolean; notify?: NotifyFn },
 ): number {
   let restoredCount = 0
+  let restoredRunCount = 0
+  let restoredNoteCount = 0
   commitProgress((prev) => {
     const restored = restoreHistoryArchive(prev, imported)
     restoredCount = restored.restoredCount
+    restoredRunCount = restored.restoredRunIds.length
+    restoredNoteCount = restored.restoredNoteCount
     return restoredCount > 0 ? restored.progress : prev
   })
   if (!opts?.silent) {
-    opts?.notify?.(
-      restoredCount > 0
-        ? `已从历史归档恢复 ${restoredCount} 轮记录，并将恢复状态同步到云端合并逻辑`
-        : '归档中没有可恢复的历史轮次',
-      restoredCount > 0 ? 'success' : 'info',
-    )
+    const detail =
+      restoredRunCount > 0 && restoredNoteCount > 0
+        ? `已从历史归档恢复 ${restoredRunCount} 轮记录和 ${restoredNoteCount} 条笔记，并将恢复状态同步到云端合并逻辑`
+        : restoredRunCount > 0
+          ? `已从历史归档恢复 ${restoredRunCount} 轮记录，并将恢复状态同步到云端合并逻辑`
+          : restoredNoteCount > 0
+            ? `已从历史归档恢复 ${restoredNoteCount} 条笔记，并将恢复状态同步到云端合并逻辑`
+            : '归档中没有可恢复的历史轮次或笔记'
+    opts?.notify?.(detail, restoredCount > 0 ? 'success' : 'info')
   }
   return restoredCount
 }

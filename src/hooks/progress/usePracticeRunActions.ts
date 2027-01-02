@@ -1,4 +1,5 @@
 import { useCallback } from 'preact/hooks'
+import { getOwn } from '../../lib/progressSanitize'
 import { buildSettledRunFromActive } from '../../lib/runBuilder'
 import type { DraftItem, PracticeMode, QuestionType } from '../../types'
 import {
@@ -99,7 +100,7 @@ export function usePracticeRunActions({
     (runId: string, finalElapsedMs?: number) => {
       const active = getOwnRecord(progressRef.current.activeRuns, runId)
       if (!active) return
-      const pack = packsRef.current[active.subjectCode]
+      const pack = getOwn(packsRef.current, active.subjectCode)
       if (!pack) return
       const now = Date.now()
       const { settled, missingQuestionIds } = buildSettledRunFromActive(

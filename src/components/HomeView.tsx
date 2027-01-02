@@ -285,7 +285,7 @@ export function HomeView({
         )}
       </header>
 
-      <ExamCountdownBanner />
+      {currentSubject?.exam === '中级注册安全工程师' && <ExamCountdownBanner examName={currentSubject.exam} />}
 
       {hiddenActiveRuns.length > 0 && (
         <section className="hiddenDraftBanner" aria-label="已隐藏科目的进行中练习">

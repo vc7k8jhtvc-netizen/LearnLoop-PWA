@@ -13,6 +13,7 @@ import { useReviewRefreshSchedule } from '../hooks/useReviewRefreshClock'
 import { useSubjectPacks } from '../hooks/useSubjectPacks'
 import { useThemeMode } from '../hooks/useThemeMode'
 import { collectHiddenSubjectCodesWithRecords, resolveNeededSubjectCodes } from '../lib/examFocus'
+import { clearPendingPassphraseRotation, savePendingPassphraseRotation } from '../lib/githubSync/pendingRotation'
 import { createEmptyProgress } from '../lib/merge'
 import { clearPackCache } from '../lib/packLoader'
 import { DEFAULT_LOCAL_SETTINGS } from '../lib/storage'
@@ -249,6 +250,7 @@ describe('App & practice hooks with MiniDOM', () => {
     cloudSyncRuntimeMock.constructorError = null
     cloudSyncRuntimeMock.constructorOptions = undefined
     clearPackCache()
+    void clearPendingPassphraseRotation()
     dom.teardown()
   })
 
@@ -1277,6 +1279,45 @@ describe('App & practice hooks with MiniDOM', () => {
 
     unmount()
     expect(cloudSyncRuntimeMock.methods.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('loads the runtime to recover a pending rotation even when stored credentials are legacy/invalid', async () => {
+    await savePendingPassphraseRotation({
+      version: 1,
+      target: {
+        owner: DEFAULT_LOCAL_SETTINGS.githubOwner,
+        repo: DEFAULT_LOCAL_SETTINGS.githubRepo,
+        branch: DEFAULT_LOCAL_SETTINGS.githubBranch,
+        path: DEFAULT_LOCAL_SETTINGS.githubPath,
+      },
+      previousPassphrase: 'legacy88',
+      nextPassphrase: 'RotatedSync#2026',
+      startedAt: 1000,
+    })
+    const legacyCreds = { githubToken: 'github_pat_legacy', syncPassphrase: 'legacy88' }
+    const progressRef = { current: createEmptyProgress() }
+    const settingsRef = { current: { ...DEFAULT_LOCAL_SETTINGS } as LocalSettings }
+    const { result, unmount } = renderHook(
+      (props) => useCloudSync(props),
+      {
+        progressRef,
+        settingsRef,
+        syncCreds: legacyCreds,
+        syncCredsRef: { current: legacyCreds },
+        hydrated: true,
+        persistSettingsOnly: async () => true,
+        setProgress: vi.fn(),
+        reconcileActiveRouteAfterMerge: vi.fn(),
+        persistRecoveredCredentials: async () => true,
+        notify: vi.fn(),
+      },
+      dom,
+    )
+    await waitUntil(() => cloudSyncRuntimeMock.methods.onStartup.mock.calls.length > 0)
+    expect(result.current.syncConnected).toBe(false)
+    expect(cloudSyncRuntimeMock.methods.start).toHaveBeenCalledOnce()
+    expect(cloudSyncRuntimeMock.methods.onStartup).toHaveBeenCalledOnce()
+    unmount()
   })
 
   it('shares an in-flight runtime load and ignores load errors after unmount', async () => {

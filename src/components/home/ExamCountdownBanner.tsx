@@ -2,7 +2,14 @@ import { useEffect, useState } from 'preact/hooks'
 import { getExamCountdown, getNextBeijingMidnightDelayMs } from '../../lib/examCountdown'
 import { ClockIcon } from '../Icons'
 
-export function ExamCountdownBanner() {
+export interface ExamCountdownBannerProps {
+  /** Exam name from the active subject metadata; omit to show the default countdown. */
+  examName?: string
+}
+
+const COUNTDOWN_EXAM_NAME = '中级注册安全工程师'
+
+export function ExamCountdownBanner({ examName }: ExamCountdownBannerProps) {
   const [nowMs, setNowMs] = useState(() => Date.now())
 
   useEffect(() => {
@@ -21,6 +28,8 @@ export function ExamCountdownBanner() {
     }
   }, [nowMs])
 
+  if (examName && examName !== COUNTDOWN_EXAM_NAME) return null
+
   const countdown = getExamCountdown(nowMs)
   const summary =
     countdown.phase === 'upcoming'
@@ -35,7 +44,7 @@ export function ExamCountdownBanner() {
         <ClockIcon size={18} />
       </span>
       <span className="examCountdownCopy">
-        <span className="examCountdownTitle">中级注册安全工程师考试</span>
+        <span className="examCountdownTitle">{COUNTDOWN_EXAM_NAME}考试</span>
         <span className="examCountdownDate">{countdown.targetDateLabel} · 北京时间</span>
       </span>
       <span className="examCountdownReadout">

@@ -86,6 +86,8 @@ export interface UseSubjectPacksOptions {
   setCurrentSubjectCode: (code: string) => void
   notify: (msg: string, tone?: 'info' | 'success' | 'error', durationMs?: number) => void
   hiddenSubjectCodes?: HiddenSubjectCodes
+  /** Wait for local settings hydration so restored subject/hidden preferences are authoritative. */
+  hydrationReady?: boolean
 }
 
 /**
@@ -97,6 +99,7 @@ export function useSubjectPacks({
   setCurrentSubjectCode,
   notify,
   hiddenSubjectCodes,
+  hydrationReady = true,
 }: UseSubjectPacksOptions) {
   const [subjects, setSubjects] = useState<ManifestSubject[]>([])
   const [packs, setPacks] = useState<Record<string, SubjectPack>>({})
@@ -168,6 +171,7 @@ export function useSubjectPacks({
   )
 
   useEffect(() => {
+    if (!hydrationReady) return
     let cancelled = false
     let idleKind: 'idle' | 'timeout' | null = null
     let idleId: number | null = null
@@ -325,7 +329,7 @@ export function useSubjectPacks({
         }
       }
     }
-  }, [retryNonce, notify, loadSingleSubject, currentSubjectCodeRef, setCurrentSubjectCode])
+  }, [retryNonce, hydrationReady, notify, loadSingleSubject, currentSubjectCodeRef, setCurrentSubjectCode])
 
   const handleRetryBootstrap = useCallback(() => {
     clearPackCache()
@@ -388,8 +392,9 @@ export function useSubjectPacks({
   const hiddenSubjectCodesKey = hiddenSubjectCodes ? Array.from(hiddenSubjectCodes).sort().join('\u0000') : ''
 
   useEffect(() => {
+    if (!hydrationReady) return
     setSwHiddenSubjectCodes(hiddenSubjectCodesKey ? hiddenSubjectCodesKey.split('\u0000') : [])
-  }, [hiddenSubjectCodesKey])
+  }, [hiddenSubjectCodesKey, hydrationReady])
 
   useEffect(() => {
     publishSubjectPackDirectory({

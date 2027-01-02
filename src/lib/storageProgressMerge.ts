@@ -10,6 +10,14 @@ import {
 } from './idbClient'
 import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
 import { sanitizeProgressWithReport } from './progressSanitize'
+import {
+  PROGRESS_DROP_QUARANTINE_KEY,
+  buildProgressDropQuarantineRecord,
+  createProgressDropQuarantineSource,
+  rememberProgressDropQuarantineRecord,
+  type ProgressDropQuarantineRecord,
+  type ProgressDropSource,
+} from './progressDropQuarantine'
 import { ProgressResetError } from './storageErrors'
 import { PROGRESS_KEY, PROGRESS_LOCAL_KEY, newestResetGeneration, readLocalResetGeneration } from './storageBroadcast'
 
@@ -39,6 +47,7 @@ export interface IdbPutProgressResult {
   mirrorRaw: string | null
   mirrorRevision?: number
   mirrorWriteId?: string
+  quarantineRecord?: ProgressDropQuarantineRecord | null
 }
 
 export function parseEnvelopeFromString(raw: string | null): ReturnType<typeof unwrapEnvelope<unknown>> {
@@ -65,7 +74,7 @@ export async function idbPutProgressMerged(
   if (!hasIndexedDb()) {
     throw new Error('IndexedDB unavailable')
   }
-  return withDbRetry(
+  const result = await withDbRetry(
     (db) =>
       new Promise<IdbPutProgressResult>((resolve, reject) => {
         let settled = false
@@ -108,11 +117,33 @@ export async function idbPutProgressMerged(
             const existingUnwrapped = idbGeneration === generation ? existing : null
             let finalData = progress
             let mergedExternal = false
+            const droppedSources: ProgressDropSource[] = []
+            const reportDrops = (raw: unknown, source: string): SyncableProgress | null => {
+              try {
+                const report = sanitizeProgressWithReport(raw)
+                let reportsDrops = false
+                for (const key of [
+                  'droppedNotes',
+                  'droppedDeletedIds',
+                  'droppedRestoredIds',
+                  'droppedStarred',
+                  'droppedMeta',
+                ] as const) {
+                  if ((report[key] ?? 0) > 0) reportsDrops = true
+                }
+                if (report.droppedActiveRuns > 0 || report.droppedSettledRuns > 0) reportsDrops = true
+                if (reportsDrops) droppedSources.push(createProgressDropQuarantineSource(source, raw, report))
+                return report.progress
+              } catch {
+                droppedSources.push(createProgressDropQuarantineSource(source, raw, null))
+                return null
+              }
+            }
             const shouldMerge = Boolean(
               existingUnwrapped && (!hasApplied || existingUnwrapped.revision > baseAppliedRev),
             )
             if (shouldMerge && existingUnwrapped) {
-              const existingProgress = sanitizeProgressSnapshot(existingUnwrapped.data)
+              const existingProgress = reportDrops(existingUnwrapped.data, 'IndexedDB 合并')
               if (existingProgress) {
                 finalData = mergeProgressWithTombstoneProtection(existingProgress, progress)
                 mergedExternal = true
@@ -127,12 +158,13 @@ export async function idbPutProgressMerged(
                 ((!hasApplied || mirror.revision > baseAppliedRev) &&
                   mirror.revision >= (existingUnwrapped?.revision ?? 0)))
             ) {
-              const mirrorProgress = sanitizeProgressSnapshot(mirror.data)
+              const mirrorProgress = reportDrops(mirror.data, '本地镜像合并')
               if (mirrorProgress) {
                 finalData = mergeProgressWithTombstoneProtection(finalData, mirrorProgress)
                 mergedExternal = true
               }
             }
+            const quarantineRecord = buildProgressDropQuarantineRecord(droppedSources)
             const finalRevision = Math.max(
               (existingUnwrapped?.revision ?? 0) + 1,
               (mirror?.revision ?? 0) + 1,
@@ -154,6 +186,10 @@ export async function idbPutProgressMerged(
               mirrorRaw,
               mirrorRevision: mirror?.revision,
               mirrorWriteId: mirror?.mirrorWriteId,
+              ...(quarantineRecord ? { quarantineRecord } : {}),
+            }
+            if (quarantineRecord) {
+              store.put(quarantineRecord, PROGRESS_DROP_QUARANTINE_KEY)
             }
             const putReq = store.put(envelope, PROGRESS_KEY)
             putReq.onsuccess = () => {
@@ -172,4 +208,8 @@ export async function idbPutProgressMerged(
         }
       }),
   )
+  if (result.quarantineRecord) {
+    rememberProgressDropQuarantineRecord(result.quarantineRecord, 'indexedDB')
+  }
+  return result
 }

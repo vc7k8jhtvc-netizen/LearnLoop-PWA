@@ -576,6 +576,17 @@ describe('AI client request handling', () => {
     expect(usageResult2.usage).toEqual({ totalTokens: 3 })
   })
 
+  it('normalizes finish_reason casing so callers can compare against stop/length', async () => {
+    const result = await requestAiChat(VALID_CONFIG, [{ role: 'user', content: 'hi' }], {
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [{ message: { content: '完成' }, finish_reason: '  STOP  ' }],
+        })) as unknown as typeof fetch,
+    })
+    expect(result.text).toBe('完成')
+    expect(result.finishReason).toBe('stop')
+  })
+
   it('reports when oversized server tool state is omitted instead of silently dropping it', async () => {
     const oversizedTools = [
       {

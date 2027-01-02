@@ -915,16 +915,14 @@ describe('legal watch failure, parser and budget hardening', () => {
     expect(calls.some((call) => call.method === 'PATCH' && call.url.endsWith('/issues/5'))).toBe(false)
   })
 
-  it('closes an open issue and exits zero when every expected source succeeds without findings', async () => {
+  it('closes an open issue only after a full-scope successful sweep without findings', async () => {
     const calls: { url: string; method: string; body?: Record<string, unknown> }[] = []
+    const sourceFetchImpl = sourceFetch()
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method || 'GET'
       const body = parseJsonBody(init?.body)
       calls.push({ url, method, body })
-      if (url === URLS.gbQuery) {
-        return jsonResponse({ rows: [{ C_STD_CODE: 'GB 39800.1-2020', STATE: '现行' }] })
-      }
       if (url.startsWith('https://api.github.com/repos/o/r/issues?')) {
         return jsonResponse([
           {
@@ -937,10 +935,10 @@ describe('legal watch failure, parser and budget hardening', () => {
         ])
       }
       if (url.startsWith('https://api.github.com/')) return jsonResponse({})
-      return new Response('not found', { status: 404 })
+      return sourceFetchImpl(input, init)
     }) as typeof fetch
     const result = await runWatchCli({
-      argv: ['--only=gb'],
+      argv: [],
       env: { GITHUB_REPOSITORY: 'o/r', GITHUB_TOKEN: 't', LEGAL_WATCH_FULL_STANDARDS: 'true' },
       baseline: fixtureBaseline,
       now: new Date('2026-12-30T13:00:00Z'),
@@ -951,6 +949,86 @@ describe('legal watch failure, parser and budget hardening', () => {
     expect(result.exitCode).toBe(0)
     const patch = calls.find((call) => call.method === 'PATCH' && call.url.endsWith('/issues/5'))
     expect(patch?.body).toMatchObject({ state: 'closed' })
+  })
+
+  it('never auto-closes from a partial GB rotation batch or a partial --only scope', async () => {
+    const partialRotation = await runWatch({
+      baseline: fixtureBaseline,
+      gbBatch: 0,
+      gbBatchCount: 4,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch(),
+      log: null,
+    })
+    expect(partialRotation.data.failures).toEqual([])
+    expect(partialRotation.allSourcesSucceeded).toBe(true)
+    expect(partialRotation.allowClose).toBe(false)
+
+    const partialScope = await runWatch({
+      baseline: fixtureBaseline,
+      only: 'regs',
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch(),
+      log: null,
+    })
+    expect(partialScope.data.failures).toEqual([])
+    expect(partialScope.allSourcesSucceeded).toBe(true)
+    expect(partialScope.allowClose).toBe(false)
+
+    const partialGc = await runWatchCli({
+      argv: ['--only=gb', '--dry-run'],
+      env: { LEGAL_WATCH_FULL_STANDARDS: 'true' },
+      baseline: fixtureBaseline,
+      now: new Date('2026-12-30T13:00:00Z'),
+      fetchImpl: sourceFetch(),
+      log: null,
+    })
+    expect(partialGc.issueResult).toEqual({ action: 'skipped', detail: '--dry-run' })
+    expect(partialGc.allowClose).toBe(false)
+  })
+
+  it('does not auto-close while a baseline standard is still missing or the rotation batch is empty', async () => {
+    const missingBaseline: WatchBaseline = {
+      ...fixtureBaseline,
+      standards: [
+        { source: 'gb', code: 'GB 39800.1', year: 2020 },
+        { source: 'hb', code: 'XF 95', year: 2015 },
+        { source: 'manual', code: 'GB 50016', year: 2014 },
+      ],
+    }
+    const missing = await runWatch({
+      baseline: missingBaseline,
+      fullGb: true,
+      gbIntervalMs: 0,
+      hbIntervalMs: 0,
+      fetchImpl: sourceFetch({
+        [URLS.gbQuery]: () =>
+          jsonResponse({ rows: [{ C_STD_CODE: 'GB 12345-2020', C_C_NAME: '其他标准', STATE: '现行' }] }),
+      }),
+      log: null,
+    })
+    expect(missing.data.notFound).toEqual([{ code: 'GB 39800.1', year: 2020, source: 'gb' }])
+    expect(missing.data.failures).toEqual([])
+    expect(missing.allowClose).toBe(false)
+
+    const oneStandardBaseline: WatchBaseline = {
+      ...fixtureBaseline,
+      standards: [{ source: 'gb', code: 'GB 39800.1', year: 2020 }],
+      // no hb items in this fixture to keep the empty-batch case isolated
+    }
+    const emptyBatch = await runWatch({
+      baseline: oneStandardBaseline,
+      only: 'gb',
+      gbBatch: 1,
+      gbBatchCount: 4,
+      gbIntervalMs: 0,
+      fetchImpl: sourceFetch(),
+      log: null,
+    })
+    expect(emptyBatch.data.counts.gbScheduled).toBe(0)
+    expect(emptyBatch.allowClose).toBe(false)
   })
 
   it('exits non-zero and keeps the open issue when every expected source fails in the CLI', async () => {

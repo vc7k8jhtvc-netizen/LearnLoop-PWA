@@ -210,24 +210,28 @@ function trimMediaCache(cache, reserve = 0, repairQuota = false) {
   pendingMediaTrimRepair = pendingMediaTrimRepair || Boolean(repairQuota)
   if (trimMediaCacheInFlight) return trimMediaCacheInFlight
   trimMediaCacheInFlight = (async () => {
-    while (pendingMediaTrimReserve > 0 || pendingMediaTrimRepair) {
-      const curReserve = pendingMediaTrimReserve
-      const curRepair = pendingMediaTrimRepair
-      pendingMediaTrimReserve = 0
-      pendingMediaTrimRepair = false
-      const keys = await cache.keys()
-      const removable = keys.filter((request) => !pinnedMediaUrls.has(request.url))
-      const budget = Math.max(MAX_MEDIA_CACHE_ENTRIES, pinnedMediaUrls.size)
-      const excess = curRepair ? removable.length : Math.max(0, keys.length - budget + curReserve)
-      if (excess > 0) {
-        await Promise.all(removable.slice(0, excess).map((req) => cache.delete(req)))
+    try {
+      while (pendingMediaTrimReserve > 0 || pendingMediaTrimRepair) {
+        const curReserve = pendingMediaTrimReserve
+        const curRepair = pendingMediaTrimRepair
+        pendingMediaTrimReserve = 0
+        pendingMediaTrimRepair = false
+        const keys = await cache.keys()
+        const removable = keys.filter((request) => !pinnedMediaUrls.has(request.url))
+        const budget = Math.max(MAX_MEDIA_CACHE_ENTRIES, pinnedMediaUrls.size)
+        const excess = curRepair ? removable.length : Math.max(0, keys.length - budget + curReserve)
+        if (excess > 0) {
+          await Promise.all(removable.slice(0, excess).map((req) => cache.delete(req)))
+        }
+      }
+    } finally {
+      trimMediaCacheInFlight = null
+      // A caller can reserve space after the loop exits but before this cleanup runs.
+      if (pendingMediaTrimReserve > 0 || pendingMediaTrimRepair) {
+        void trimMediaCache(cache).catch(() => {})
       }
     }
-  })().finally(() => {
-    trimMediaCacheInFlight = null
-    pendingMediaTrimReserve = 0
-    pendingMediaTrimRepair = false
-  })
+  })()
   return trimMediaCacheInFlight
 }
 

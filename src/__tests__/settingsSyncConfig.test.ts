@@ -498,6 +498,22 @@ describe('CloudSyncSettingsCard target validation and unsaved drafts', () => {
     )
     expect(values.has('learnloop:cloud-sync-draft-v1')).toBe(false)
   })
+  it('clears the unsaved indicator when edited credentials are reverted to saved values', async () => {
+    mountCard({ syncCredentials: { githubToken: 'github_pat_saved', syncPassphrase: 'Saved#Passphrase1' } })
+    const tokenInput = dom.container.querySelector('#gh-token') as unknown as {
+      value: string
+      dispatchEvent: (event: unknown) => void
+    }
+    tokenInput.value = 'github_pat_changed'
+    tokenInput.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+    await flushMicrotasks()
+    expect(dom.container.textContent).toContain('有未保存更改')
+    tokenInput.value = 'github_pat_saved'
+    tokenInput.dispatchEvent(new MiniEvent('input', { bubbles: true }))
+    await flushMicrotasks()
+    expect(dom.container.textContent).not.toContain('有未保存更改')
+  })
+
   it('rejects short, weak, and invisible passphrases before saving with explicit feedback', async () => {
     const ctx = mountCard()
     const input = dom.container.querySelector('#sync-passphrase') as unknown as {

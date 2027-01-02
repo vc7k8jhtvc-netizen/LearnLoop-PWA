@@ -28,8 +28,8 @@ def atomic_write_lf(path: Path, text: str) -> None:
 
 def replace_files_atomically(replacements: list[tuple[Path, str]]) -> None:
     """Replaces several files as one transaction, rolling back earlier targets if a later write fails."""
-    staged: list[tuple[Path, Path, Path]] = []
-    replaced: list[tuple[Path, Path]] = []
+    staged: list[tuple[Path, Path, Path, bool]] = []
+    replaced: list[tuple[Path, Path, bool]] = []
     retained: set[Path] = set()
     try:
         for target, content in replacements:
@@ -37,24 +37,28 @@ def replace_files_atomically(replacements: list[tuple[Path, str]]) -> None:
             directory = Path(tempfile.mkdtemp(prefix=".learnloop-", dir=target.parent))
             backup = directory / "original"
             replacement = directory / "replacement"
-            staged.append((target, backup, replacement))
-            if target.exists():
+            existed = target.exists()
+            staged.append((target, backup, replacement, existed))
+            if existed:
                 shutil.copy2(target, backup)
             replacement.write_text(normalize_newlines(content), encoding="utf-8", newline="\n")
-        for target, backup, replacement in staged:
+        for target, backup, replacement, existed in staged:
             os.replace(replacement, target)
-            replaced.append((target, backup))
+            replaced.append((target, backup, existed))
     except BaseException:
-        for target, backup in reversed(replaced):
-            if not backup.exists():
-                continue
+        for target, backup, existed in reversed(replaced):
             try:
-                os.replace(backup, target)
+                if existed:
+                    if not backup.exists():
+                        raise OSError("backup missing")
+                    os.replace(backup, target)
+                else:
+                    target.unlink(missing_ok=True)
             except OSError as error:
                 retained.add(backup.parent)
                 print(f"[ERROR] 恢复 {target} 失败，请从 {backup} 恢复: {error}", file=sys.stderr)
         raise
     finally:
-        for _, backup, _ in staged:
+        for _, backup, _, _ in staged:
             if backup.parent not in retained and backup.parent.exists():
                 shutil.rmtree(backup.parent, ignore_errors=True)

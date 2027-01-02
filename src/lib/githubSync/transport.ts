@@ -386,7 +386,15 @@ export async function fetchRemoteProgress(
   }
 
   const responseEtag = res.headers?.get?.('etag') ?? undefined
-  const rawResp: unknown = await res.json()
+  let rawResp: unknown
+  try {
+    rawResp = await res.json()
+  } catch {
+    throw new GitHubSyncError('远端同步文件不是有效的 JSON 格式，已中止同步以保护本地进度', {
+      retryable: false,
+      code: 'REMOTE_INVALID_JSON',
+    })
+  }
   if (Array.isArray(rawResp)) {
     throw new GitHubSyncError('远端同步路径指向目录而非文件，请修改同步文件路径（如 progress.json）', {
       retryable: false,
@@ -449,7 +457,15 @@ export async function fetchRemoteProgress(
         Boolean(blobRes.headers?.get?.('retry-after')),
       )
     }
-    const blob = (await blobRes.json()) as { content?: string; size?: number }
+    let blob: { content?: string; size?: number }
+    try {
+      blob = (await blobRes.json()) as { content?: string; size?: number }
+    } catch {
+      throw new GitHubSyncError('远端同步文件数据不是有效的 JSON 格式，已中止同步以保护本地进度', {
+        retryable: false,
+        code: 'REMOTE_INVALID_JSON',
+      })
+    }
     assertRemotePayloadSizeWithinLimit(blob.size, ' Blob ')
     if (typeof blob.content !== 'string') {
       throw new GitHubSyncError('远端同步文件内容缺失，无法读取学习进度', {

@@ -610,6 +610,74 @@ describe('scripts/sync-manifest.mjs', () => {
     expect(duplicateRes.stderr).toContain('重复题目 id 101')
   })
 
+  it('rejects pack paths outside data/ and validator-invalid knowledge points', () => {
+    const tmp = makeTempDir()
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir, { recursive: true })
+    const packPath = path.join(dataDir, 'fire_technical.json')
+    const manifest = {
+      schemaVersion: 1,
+      updatedAt: '2026-12-20',
+      subjects: [
+        {
+          code: 'fire_technical',
+          name: '消防安全技术实务',
+          shortName: '技术实务',
+          exam: '一级注册消防工程师',
+          file: 'data/fire_technical.json',
+          sha: '000000000000',
+          questionCount: 2,
+          eligibleCount: 2,
+          kpCount: 1,
+          years: ['2026', '2025'],
+        },
+      ],
+    }
+    const manifestPath = path.join(dataDir, 'manifest.json')
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+
+    const badKp = makeSamplePack()
+    badKp.knowledgePoints[0] = { ...badKp.knowledgePoints[0], id: 1.5 }
+    fs.writeFileSync(packPath, JSON.stringify(badKp, null, 2) + '\n')
+    const badKpRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(badKpRes.ok).toBe(false)
+    expect(badKpRes.stderr).toContain('无效考点记录')
+
+    const badAlt = makeSamplePack()
+    badAlt.questions[0] = {
+      ...badAlt.questions[0],
+      explanationImagePaths: ['data/images/missing-exp.jpg'],
+      explanationImageAltTexts: [],
+    }
+    fs.writeFileSync(packPath, JSON.stringify(badAlt, null, 2) + '\n')
+    const badAltRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(badAltRes.ok).toBe(false)
+    expect(badAltRes.stderr).toContain('解析配图文件不存在')
+
+    const outsidePack = makeSamplePack()
+    fs.writeFileSync(packPath, JSON.stringify(outsidePack, null, 2) + '\n')
+    fs.writeFileSync(path.join(tmp, 'fire_technical.json'), JSON.stringify(outsidePack, null, 2) + '\n')
+    fs.writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...manifest, subjects: [{ ...manifest.subjects[0], file: 'fire_technical.json' }] }, null, 2) +
+        '\n',
+    )
+    const outsideRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(outsideRes.ok).toBe(false)
+    expect(outsideRes.stderr).toContain('直接位于 data/')
+
+    const imageJsonManifest = {
+      ...manifest,
+      subjects: [{ ...manifest.subjects[0], file: 'data/images/fire_technical.json' }],
+    }
+    fs.mkdirSync(path.join(dataDir, 'images'), { recursive: true })
+    fs.writeFileSync(path.join(dataDir, 'images', 'fire_technical.json'), JSON.stringify(outsidePack, null, 2) + '\n')
+    fs.writeFileSync(manifestPath, JSON.stringify(imageJsonManifest, null, 2) + '\n')
+    const imageJsonRes = runFixture(['--check', '--data-dir', dataDir, '--public-dir', tmp])
+    expect(imageJsonRes.ok).toBe(false)
+    expect(imageJsonRes.stderr).toContain('直接位于 data/')
+  })
+
   function buildStrictFixture() {
     const tmp = makeTempDir()
     const dataDir = path.join(tmp, 'data')

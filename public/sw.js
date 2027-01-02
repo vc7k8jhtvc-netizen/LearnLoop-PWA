@@ -130,11 +130,7 @@ function isTrustedMessageEvent(event) {
   try {
     const baseUrl = new URL('./', self.location.href)
     const selfOrigin = self.location.origin || baseUrl.origin
-    if (!event) return false
-    // Legacy test harnesses and pre-standard embeddings may omit both Web fields;
-    // real browser message events always populate origin (and normally source).
-    if (event.source === undefined && event.origin === undefined) return true
-    if (event.origin !== undefined && event.origin !== selfOrigin) return false
+    if (!event || typeof event.origin !== 'string' || event.origin !== selfOrigin) return false
     const source = event.source
     if (!source || typeof source !== 'object' || typeof source.url !== 'string' || !source.url) return false
     const sourceUrl = new URL(source.url)
@@ -360,31 +356,36 @@ async function precacheUpgradedDataPacks(existingKeys, hidden = new Set()) {
 }
 
 async function migrateMatchingMediaAssets(oldMediaKeys) {
-  if (!oldMediaKeys.length || !Array.isArray(MEDIA_ASSETS) || MEDIA_ASSETS.length === 0) return
+  const failedKeys = new Set()
+  if (!oldMediaKeys.length || !Array.isArray(MEDIA_ASSETS) || MEDIA_ASSETS.length === 0) return failedKeys
+  let destCache
   try {
-    const destCache = await caches.open(MEDIA_CACHE_NAME)
-    const validAssets = new Set(MEDIA_ASSETS.filter((asset) => Boolean(MEDIA_HASHES[asset])))
-    for (const oldKey of oldMediaKeys) {
-      try {
-        const oldCache = await caches.open(oldKey)
-        const requests = await oldCache.keys()
-        for (const req of requests) {
-          const asset = resolveRelativeAsset(new URL(req.url).pathname)
-          if (!asset || !validAssets.has(asset)) continue
-          const existing = await destCache.match(asset, { ignoreVary: true })
-          if (existing && (await matchesMediaHash(asset, existing))) continue
-          const candidate = await oldCache.match(req, { ignoreVary: true })
-          if (candidate && (await matchesMediaHash(asset, candidate))) {
-            await destCache.put(req, candidate.clone())
-          }
-        }
-      } catch {
-        // Best-effort migration per old media bucket
-      }
-    }
+    destCache = await caches.open(MEDIA_CACHE_NAME)
   } catch {
-    // Best-effort media migration; runtime fetch repopulates misses
+    for (const key of oldMediaKeys) failedKeys.add(key)
+    return failedKeys
   }
+  const validAssets = new Set(MEDIA_ASSETS.filter((asset) => Boolean(MEDIA_HASHES[asset])))
+  for (const oldKey of oldMediaKeys) {
+    try {
+      const oldCache = await caches.open(oldKey)
+      const requests = await oldCache.keys()
+      for (const req of requests) {
+        const asset = resolveRelativeAsset(new URL(req.url).pathname)
+        if (!asset || !validAssets.has(asset)) continue
+        const existing = await destCache.match(asset, { ignoreVary: true })
+        if (existing && (await matchesMediaHash(asset, existing))) continue
+        const candidate = await oldCache.match(req, { ignoreVary: true })
+        if (candidate && (await matchesMediaHash(asset, candidate))) {
+          await destCache.put(req, candidate.clone())
+        }
+      }
+    } catch {
+      // Retain this bucket and retry on the next activation instead of risking quota-related loss.
+      failedKeys.add(oldKey)
+    }
+  }
+  return failedKeys
 }
 
 self.addEventListener('install', (event) => {
@@ -428,7 +429,7 @@ self.addEventListener('activate', (event) => {
         const previousShellSet = new Set(previousShells)
         const previousDataSet = new Set(previousShells.map(dataCacheForShell))
         const oldMediaKeys = keys.filter((k) => k.startsWith(`${CACHE_PREFIX}media-`) && k !== MEDIA_CACHE_NAME)
-        await migrateMatchingMediaAssets(oldMediaKeys)
+        const retainedMediaKeys = await migrateMatchingMediaAssets(oldMediaKeys)
         return Promise.all(
           keys
             .filter(
@@ -439,7 +440,8 @@ self.addEventListener('activate', (event) => {
                 k !== MEDIA_CACHE_NAME &&
                 k !== SW_PREFS_CACHE_NAME &&
                 !previousShellSet.has(k) &&
-                !previousDataSet.has(k),
+                !previousDataSet.has(k) &&
+                !retainedMediaKeys.has(k),
             )
             .map((k) => caches.delete(k)),
         )

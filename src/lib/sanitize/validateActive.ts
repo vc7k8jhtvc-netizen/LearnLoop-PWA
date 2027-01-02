@@ -13,13 +13,14 @@ import {
   isFiniteNum,
   isPlainObject,
   isPositiveIntArray,
+  isSafeSubjectCode,
   isStringArray,
   isValidBeijingTimestamp,
   sanitizeOptionIds,
   sanitizeRubricScores,
 } from './primitives'
 
-export function validateDraftItem(raw: unknown): DraftItem | null {
+export function validateDraftItem(raw: unknown, onDroppedMeta?: () => void): DraftItem | null {
   if (!isPlainObject(raw)) return null
   if (!isStringArray(raw.selected) || !isStringArray(raw.excluded)) return null
   if (typeof raw.note !== 'string' || raw.note.length > MAX_NOTE_TEXT_LEN || !isValidBeijingTimestamp(raw.updatedAt)) {
@@ -82,6 +83,7 @@ export function validateDraftItem(raw: unknown): DraftItem | null {
   }
 
   const mistakeAnnotation = validateMistakeAnnotation(raw.mistakeAnnotation)
+  if (raw.mistakeAnnotation !== undefined && !mistakeAnnotation) onDroppedMeta?.()
 
   return {
     selected: sanitizeOptionIds(raw.selected),
@@ -107,10 +109,14 @@ export function validateDraftItem(raw: unknown): DraftItem | null {
   }
 }
 
-export function validateActiveRun(runKey: string, raw: unknown): ActiveRun | null {
+export function validateActiveRun(
+  runKey: string,
+  raw: unknown,
+  opts?: { onDroppedMeta?: () => void },
+): ActiveRun | null {
   if (!isPlainObject(raw)) return null
   if (typeof raw.id !== 'string' || !raw.id || raw.id !== runKey) return null
-  if (typeof raw.subjectCode !== 'string' || !raw.subjectCode) return null
+  if (!isSafeSubjectCode(raw.subjectCode)) return null
   if (typeof raw.title !== 'string' || typeof raw.subtitle !== 'string') return null
   if (!VALID_SCOPES.has(raw.scopeKind as RunScopeKind)) return null
   if (!VALID_MODES.has(raw.mode as PracticeMode)) return null
@@ -136,7 +142,7 @@ export function validateActiveRun(runKey: string, raw: unknown): ActiveRun | nul
     if (!Number.isInteger(qid) || qid <= 0 || String(qid) !== k || !questionIdSet.has(qid)) {
       return null
     }
-    const cleanDraft = validateDraftItem(v)
+    const cleanDraft = validateDraftItem(v, opts?.onDroppedMeta)
     if (!cleanDraft) return null
     drafts[qid] = cleanDraft
   }

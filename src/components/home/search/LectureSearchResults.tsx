@@ -33,6 +33,8 @@ interface Props {
   canCrossSearch: boolean
   visibleLimit: number
   isLoadingTargetLectures: boolean
+  /** Cross-subject question packs are still loading, so kp-practice actions may be incomplete. */
+  isCrossLoadIncomplete?: boolean
   hasLoadedTargetLectures: boolean
   targetLectureErrors: ReadonlyArray<{ sub: ManifestSubject; msg: string }>
   lectureMatches: readonly CrossSubjectLectureHit[]
@@ -63,6 +65,7 @@ export function LectureSearchResults({
   canCrossSearch,
   visibleLimit,
   isLoadingTargetLectures,
+  isCrossLoadIncomplete = false,
   hasLoadedTargetLectures,
   targetLectureErrors,
   lectureMatches,
@@ -122,8 +125,16 @@ export function LectureSearchResults({
     )
   }
 
+  const resultsIncomplete = isLoadingTargetLectures || isCrossLoadIncomplete
+
   return (
     <>
+      {resultsIncomplete && (
+        <div className="noticePanel" style={{ marginTop: 12 }} role="status" aria-live="polite">
+          <AlertTriangleIcon size={14} />
+          <span>仍有科目题库或讲义正在加载，以下结果暂不完整，加载完成后会自动更新。</span>
+        </div>
+      )}
       {targetLectureErrors.length > 0 && (
         <div className="noticePanel" style={{ marginTop: 12 }} role="alert">
           <AlertTriangleIcon size={14} />
@@ -207,6 +218,8 @@ export function LectureSearchResults({
                   <button
                     type="button"
                     className="btn sm soft"
+                    disabled={resultsIncomplete}
+                    title={resultsIncomplete ? '等待其余科目加载完成后再开始练习' : undefined}
                     onClick={() =>
                       onStartRun({
                         subjectCode: match.subjectCode,

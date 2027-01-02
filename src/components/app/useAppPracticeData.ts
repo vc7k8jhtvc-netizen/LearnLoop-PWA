@@ -9,6 +9,29 @@ import type { CanonicalQuestionStat, ManifestSubject, SubjectPack, SyncableProgr
 
 const EMPTY_STATS = new Map<number, CanonicalQuestionStat>()
 
+/**
+ * Resolves a practice run from either active or settled storage. Browser history
+ * can expose a stale active URL after a run was settled beneath an overlay
+ * sentinel, so URL flags must not make an existing settled report disappear.
+ */
+export function resolvePracticeRunForRoute(
+  runId: string,
+  routeSettled: boolean,
+  progress: Pick<SyncableProgress, 'activeRuns' | 'settledRuns'>,
+): {
+  activeRun: SyncableProgress['activeRuns'][string] | undefined
+  settledRun: SyncableProgress['settledRuns'][string] | undefined
+} {
+  const activeRun = Object.prototype.hasOwnProperty.call(progress.activeRuns, runId)
+    ? progress.activeRuns[runId]
+    : undefined
+  const settledRun = Object.prototype.hasOwnProperty.call(progress.settledRuns, runId)
+    ? progress.settledRuns[runId]
+    : undefined
+  const useSettled = Boolean(settledRun) && (routeSettled || !activeRun)
+  return useSettled ? { activeRun: undefined, settledRun } : { activeRun, settledRun: undefined }
+}
+
 interface UseAppPracticeDataParams {
   subjects: ManifestSubject[]
   packs: Record<string, SubjectPack>
@@ -51,18 +74,12 @@ export function useAppPracticeData({
   const currentStats = statsBySubject[focusedSubjectCode] ?? EMPTY_STATS
   const currentSubject = visibleSubjects.find((subject) => subject.code === focusedSubjectCode)
 
-  const practiceActiveRun =
-    route.view === 'practice' &&
-    !route.settled &&
-    Object.prototype.hasOwnProperty.call(progress.activeRuns, route.runId)
-      ? progress.activeRuns[route.runId]
-      : undefined
-  const practiceSettledRun =
-    route.view === 'practice' &&
-    route.settled &&
-    Object.prototype.hasOwnProperty.call(progress.settledRuns, route.runId)
-      ? progress.settledRuns[route.runId]
-      : undefined
+  const routeRun =
+    route.view === 'practice'
+      ? resolvePracticeRunForRoute(route.runId, route.settled, progress)
+      : { activeRun: undefined, settledRun: undefined }
+  const practiceActiveRun = routeRun.activeRun
+  const practiceSettledRun = routeRun.settledRun
   const practiceSubjectCode = practiceActiveRun?.subjectCode ?? practiceSettledRun?.subjectCode ?? focusedSubjectCode
   const practicePack = packs[practiceSubjectCode] ?? null
   const practiceStats = statsBySubject[practiceSubjectCode] ?? EMPTY_STATS

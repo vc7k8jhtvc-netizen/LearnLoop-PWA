@@ -14,6 +14,7 @@ import { formatDurationHuman } from '../lib/stats'
 import { displayScorePercent, pendingScore, isSubjectiveSettledItem } from '../lib/scoring'
 import { getSettledRunAvailability, type SettledRunAvailability } from '../lib/settledRunAvailability'
 import { runUsesEstimatedScore } from '../lib/estimatedScore'
+import { getOwn } from '../lib/sanitize/primitives'
 import type { StartRunOptions } from '../hooks/progress/shared'
 import type { LectureOpenRequest } from './LectureDrawer'
 import { ActionDialog } from './ActionDialog'
@@ -87,7 +88,7 @@ export function HistoryView({
       const code = run.subjectCode
       if (!code || isSubjectEntryVisible(code, hiddenSubjectCodes) || seen.has(code)) continue
       seen.add(code)
-      list.push({ code, shortName: packs[code]?.subject.shortName ?? code })
+      list.push({ code, shortName: getOwn(packs, code)?.subject.shortName ?? code })
     }
     return list.sort((a, b) => a.code.localeCompare(b.code))
   }, [progress.settledRuns, packs, hiddenSubjectCodes])
@@ -115,7 +116,7 @@ export function HistoryView({
         if (isSubjectEntryVisible(run.subjectCode, hiddenSubjectCodes)) inferred.add(run.subjectCode)
       }
       for (const code of inferred) {
-        list.push({ code, shortName: packs[code]?.subject.shortName ?? code })
+        list.push({ code, shortName: getOwn(packs, code)?.subject.shortName ?? code })
       }
     }
     for (const hidden of historicalHiddenSubjects) {
@@ -155,7 +156,7 @@ export function HistoryView({
   const runAvailabilityById = useMemo(() => {
     const map = new Map<string, SettledRunAvailability>()
     for (const run of runs) {
-      map.set(run.id, getSettledRunAvailability(run, packs[run.subjectCode]))
+      map.set(run.id, getSettledRunAvailability(run, getOwn(packs, run.subjectCode)))
     }
     return map
   }, [runs, packs])
@@ -242,7 +243,7 @@ export function HistoryView({
               .slice(0, 3)
               .map(
                 (run) =>
-                  `${packs[run.subjectCode ?? '']?.subject.shortName ?? run.subjectCode ?? '已隐藏科目'}「${run.title}」`,
+                  `${getOwn(packs, run.subjectCode ?? '')?.subject.shortName ?? run.subjectCode ?? '已隐藏科目'}「${run.title}」`,
               )
               .join('、')}
             {hiddenActiveRuns.length > 3 ? ' 等' : ''}。请前往学习主页继续练习。
@@ -445,7 +446,7 @@ export function HistoryView({
                     </span>
                   )}
                   {hasPending && <span className="chip warn">待自评 {effectivePendingCount}</span>}
-                  {runUsesEstimatedScore(run, packs[run.subjectCode]) && <span className="chip">估算配分</span>}
+                  {runUsesEstimatedScore(run, getOwn(packs, run.subjectCode)) && <span className="chip">估算配分</span>}
                   {Math.max(0, run.skippedCount - storedPendingCount) > 0 && (
                     <span className="chip">跳过 {Math.max(0, run.skippedCount - storedPendingCount)}</span>
                   )}

@@ -11,7 +11,7 @@ import { clipAiText } from '../../lib/aiBudget'
 import { compareStrings } from '../../lib/merge/fingerprint'
 import { MISTAKE_REASON_OPTIONS } from '../../lib/mistakeAnnotations'
 import { mergeActiveRunNoteIntoCanonicalNote, mergeReviewNoteIntoCanonicalNote } from '../../lib/noteMerge'
-import { sanitizeRubricScores } from '../../lib/progressSanitize'
+import { getOwn, sanitizeRubricScores } from '../../lib/progressSanitize'
 import { recomputeSettledRunTotals } from '../../lib/runBuilder'
 import { getQuestionMaxScore, isSubjectiveSettledItem, roundToHalf, scoreSubjectiveQuestion } from '../../lib/scoring'
 import type { DraftItem, MistakeReason, RubricHitState, RubricItem } from '../../types'
@@ -103,7 +103,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           if (!existing) return prev
           const targetItem = existing.items.find((it) => it.questionId === questionId)
           if (!targetItem || !isSubjectiveSettledItem(targetItem)) return prev
-          const pack = packsRef.current[existing.subjectCode]
+          const pack = getOwn(packsRef.current, existing.subjectCode)
           const question = pack?.questions.find((q) => q.id === questionId)
           const maxScore = question ? getQuestionMaxScore(question) : targetItem.maxScore
           const override =
@@ -175,7 +175,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           note: '',
           updatedAt: 0,
         }
-        const pack = packsRef.current[existingRun.subjectCode]
+        const pack = getOwn(packsRef.current, existingRun.subjectCode)
         const question = pack?.questions.find((q) => q.id === questionId)
         const maxScore = question ? getQuestionMaxScore(question) : 4
         const override =
@@ -259,7 +259,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
           if (isSettled) {
             const existing = getOwnRecord(prev.settledRuns, runId)
             if (!existing) return prev
-            const pack = packsRef.current[existing.subjectCode]
+            const pack = getOwn(packsRef.current, existing.subjectCode)
             const qById = new Map((pack?.questions ?? []).map((q) => [q.id, q]))
             const pendingSubjectiveIds = new Set(
               existing.items
@@ -411,7 +411,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
 
           const existingRun = getOwnRecord(prev.activeRuns, runId)
           if (!existingRun) return prev
-          const pack = packsRef.current[existingRun.subjectCode]
+          const pack = getOwn(packsRef.current, existingRun.subjectCode)
           const qById = new Map((pack?.questions ?? []).map((q) => [q.id, q]))
           const nextDrafts = { ...existingRun.drafts }
           const nextNotes = { ...prev.questionNotes }
@@ -547,6 +547,7 @@ export function useSubjectiveReviewActions({ packsRef, commitProgress, notify }:
 
       if (appliedCount > 0) {
         const hints: string[] = []
+        if (rejectedBindingCount > 0) hints.push(`已跳过 ${rejectedBindingCount} 道轮次或作答摘要不匹配的题`)
         if (ignoredOutOfScopeCount > 0) hints.push(`已忽略 ${ignoredOutOfScopeCount} 道非待评题`)
         if (missingRubricCount > 0) hints.push(`已跳过 ${missingRubricCount} 道缺少评分细则题`)
         if (changedGradingCount > 0) hints.push(`已跳过 ${changedGradingCount} 道评分已变化的主观题`)

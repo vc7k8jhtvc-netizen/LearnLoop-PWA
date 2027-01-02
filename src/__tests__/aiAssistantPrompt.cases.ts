@@ -278,6 +278,20 @@ describe('AI prompt construction', () => {
     expect(toolChars).toBeGreaterThan(4_000)
   })
 
+  it('injects the omission notice when the initial server tool state was already omitted at parse time', () => {
+    const messages = buildAiFollowUpMessages({
+      systemPrompt: '系统提示',
+      initialPrompt: '题目上下文',
+      initialAnswer: '初始讲解',
+      initialServerToolCallsOmitted: true,
+      history: [],
+      question: '继续追问',
+    })
+    expect(messages[0].content).toContain('已省略部分较早轮次')
+    expect(messages[0].content).toContain('server_tool_calls')
+    expect(messages[2].serverToolCalls).toBeUndefined()
+  })
+
   it('bounds long follow-up histories and tool state while retaining the newest turns', () => {
     const history = Array.from({ length: 40 }, (_, index) => [
       { role: 'user' as const, content: `问题${index}-${'u'.repeat(1_000)}` },

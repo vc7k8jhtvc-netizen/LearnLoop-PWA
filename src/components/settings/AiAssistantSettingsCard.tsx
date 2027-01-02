@@ -557,12 +557,16 @@ export function AiAssistantSettingsCard({ onNotify }: Props) {
             id="ai-show-citations"
             type="checkbox"
             checked={form.showCitations}
-            disabled={!loaded || saving || testing}
+            disabled={!loaded || saving || testing || !configured}
             onChange={(e) => void handleToggleShowCitations((e.target as HTMLInputElement).checked)}
           />
           <span className="checkboxText">
             <strong>在回复下方显示参考来源</strong>
-            <small>默认开启；关闭后仍会按需联网搜索，只是不展示来源。</small>
+            <small>
+              {configured
+                ? '默认开启；关闭后仍会按需联网搜索，只是不展示来源。'
+                : '配置并保存 API Key 后可修改此偏好。'}
+            </small>
           </span>
         </label>
       </div>

@@ -7,6 +7,13 @@ export function isSafeRelativeDataPath(file) {
     .every((part) => part !== '' && part !== '.' && part !== '..')
 }
 
+/** Strict allow-list for subject/lecture pack files served through the SW /data/ namespace. */
+export function isSafePackDataPath(file) {
+  if (!isSafeRelativeDataPath(file)) return false
+  const clean = file.replace(/^\.\//, '')
+  return /^data\/[a-z0-9_]+\.json$/.test(clean)
+}
+
 /** Strict allow-list for bundled question-bank images under data/images/. */
 const DATA_IMAGE_PATH_RE = /^(?:\.\/)?data\/images\/[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g|gif|svg|avif)$/i
 

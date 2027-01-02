@@ -530,6 +530,37 @@ describe('githubSync integration', { timeout: 15_000 }, () => {
     expect(seenAuth).toBe('Bearer github_pat_trimmed_123')
   })
 
+  it('rejects a non-JSON HTTP 200 remote response as non-retryable invalid JSON', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html>portal</html>', { status: 200, headers: { 'content-type': 'text/html' } })),
+    )
+    await expect(syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toMatchObject({
+      code: 'REMOTE_INVALID_JSON',
+      retryable: false,
+    })
+  })
+
+  it('rejects a non-JSON HTTP 200 blob response as non-retryable invalid JSON', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        const url = String(input)
+        if (url.includes('/contents/')) {
+          return jsonResponse({ sha: fakeSha(2), type: 'file', size: 20 }, 200)
+        }
+        if (url.includes('/git/blobs/')) {
+          return new Response('<html>portal</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      }),
+    )
+    await expect(syncWithGitHub(createEmptyProgress(), DEFAULT_LOCAL_SETTINGS, TEST_CREDS)).rejects.toMatchObject({
+      code: 'REMOTE_INVALID_JSON',
+      retryable: false,
+    })
+  })
+
   it('classifies HTTP 408, 502, 503, and 504 gateway/timeout responses as retryable', async () => {
     for (const statusCode of [408, 502, 503, 504]) {
       vi.stubGlobal(

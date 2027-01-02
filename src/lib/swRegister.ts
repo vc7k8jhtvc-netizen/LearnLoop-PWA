@@ -574,7 +574,7 @@ export async function registerAppServiceWorker(options?: RegisterSwOptions): Pro
         attachWorkerStatusListener(installing, reg, container)
       }
       const active = reg.active ?? container.controller
-      const ready = Boolean(container.controller && (await hasOfflineData()))
+      const ready = Boolean(container.controller && (await hasOfflineData(getSwHiddenSubjectCodes())))
       if (reg.waiting && container.controller) {
         attachWorkerStatusListener(reg.waiting, reg, container)
         return updateStatus({ state: 'update_available' }, true)

@@ -618,6 +618,8 @@ export function FullTextSearchTab({
         hasLoadedTargetLectures={hasLoadedTargetLectures}
         searchTokens={searchTokens}
         isQueryPending={isQueryPending}
+        isCrossLoadIncomplete={crossSubject && canCrossSearch && !allCrossSubjectsLoaded}
+        isLoadingTargetLectures={searchTarget === 'lectures' && isLoadingTargetLectures}
         availableYears={availableYears}
         searchMatches={searchMatches}
         lectureMatchesCount={lectureMatches.length}
@@ -691,6 +693,7 @@ export function FullTextSearchTab({
           canCrossSearch={canCrossSearch}
           visibleLimit={visibleLimit}
           isLoadingTargetLectures={isLoadingTargetLectures}
+          isCrossLoadIncomplete={crossSubject && canCrossSearch && !allCrossSubjectsLoaded}
           hasLoadedTargetLectures={hasLoadedTargetLectures}
           targetLectureErrors={targetLectureErrors}
           lectureMatches={lectureMatches}

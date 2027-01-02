@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { applyChangeTextAnswer, applyDraftPatch } from '../hooks/progress/activeRunMutations'
 import { isSafeDataImagePath } from '../lib/dataContract.mjs'
 import { promotePostClearLocalRecords } from '../lib/githubSync/postClearPromote'
-import { createEmptyProgress, restoreProgressFromBackup } from '../lib/merge'
+import { createEmptyProgress, restoreProgressFromBackup, sanitizeProgressWithReport } from '../lib/merge'
 import { MAX_TEXT_ANSWER_LEN, validateActiveRun, validateSettledRun } from '../lib/sanitize/validateRuns'
 import { DEFAULT_LOCAL_SETTINGS, sanitizeSettingsForStorage } from '../lib/storageSettings'
-import type { QuestionNoteRecord, SyncableProgress } from '../types'
+import { buildHistorySummary } from '../lib/historyDiagnostics/summary'
+import { getSettledRunAvailability } from '../lib/settledRunAvailability'
+import type { QuestionNoteRecord, SettledRun, SyncableProgress } from '../types'
 
 type Raw = Record<string, unknown>
 
@@ -278,7 +280,7 @@ describe('validateSettledRun hardening', () => {
     expect(validateSettledRun('run-1', settledRaw([overMax], { maxScore: 6, totalScore: 4 }))).toBeNull()
   })
 
-  it('drops malformed optional annotations without discarding the item', () => {
+  it('drops malformed optional annotations without discarding the item and reports metadata loss', () => {
     const item = objectiveItemRaw({
       outcome: 'wrong',
       selected: ['B'],
@@ -290,6 +292,15 @@ describe('validateSettledRun hardening', () => {
     expect(run?.items).toHaveLength(1)
     expect(run?.items[0]).not.toHaveProperty('mistakeAnnotation')
     expect(run?.items[0]).not.toHaveProperty('reviewNote')
+
+    const report = sanitizeProgressWithReport({
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      settledRuns: { 'run-1': settledRaw([item]) },
+    })
+    expect(report.droppedSettledRuns).toBe(0)
+    expect(report.droppedMeta).toBe(1)
+    expect(report.progress.settledRuns['run-1']?.items).toHaveLength(1)
   })
 
   it.each<[string, () => Raw]>([
@@ -539,6 +550,47 @@ describe('promotePostClearLocalRecords hardening', () => {
       lastSubjectCode: 123 as unknown as string,
     })
     expect(invalidType.lastSubjectCode).toBeUndefined()
+  })
+
+  it('rejects prototype-named subject codes and keeps history pack lookups prototype-safe', () => {
+    const report = sanitizeProgressWithReport({
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      activeRuns: { 'bad-active': activeRaw({ id: 'bad-active', subjectCode: 'toString' }) },
+      settledRuns: {
+        'bad-settled': settledRaw([objectiveItemRaw()], { id: 'bad-settled', subjectCode: 'constructor' }),
+      },
+    })
+    expect(report.droppedActiveRuns).toBe(1)
+    expect(report.droppedSettledRuns).toBe(1)
+    expect(Object.keys(report.progress.activeRuns)).toEqual([])
+    expect(Object.keys(report.progress.settledRuns)).toEqual([])
+
+    const malformedRun = {
+      id: 'legacy-malformed',
+      subjectCode: 'toString',
+      title: '历史异常记录',
+      subtitle: '1 题',
+      scopeKind: 'kp',
+      mode: 'exam',
+      questionIds: [1],
+      items: [],
+      totalScore: 0,
+      maxScore: 1,
+      correctCount: 0,
+      omissionCount: 0,
+      wrongCount: 0,
+      skippedCount: 1,
+      startedAt: 1,
+      settledAt: 2,
+      updatedAt: 2,
+    } as unknown as SettledRun
+    expect(getSettledRunAvailability(malformedRun, Object.prototype.toString as never)).toMatchObject({
+      packLoaded: false,
+      pendingCount: 0,
+    })
+    expect(() => buildHistorySummary([malformedRun], {})).not.toThrow()
+    expect(buildHistorySummary([malformedRun], {}).count).toBe(1)
   })
 
   it('sanitizes hiddenSubjectCodes (trims, deduplicates, drops invalid entries and omits when empty)', () => {

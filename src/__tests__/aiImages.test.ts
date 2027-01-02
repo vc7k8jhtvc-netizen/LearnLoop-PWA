@@ -35,6 +35,19 @@ describe('AI image preparation', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('rejects an explicit unsupported Content-Type even when the path has an image extension', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response('<html>SPA fallback</html>', {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(loadAiImageParts([{ path: 'data/images/fallback.png', label: '伪装图' }])).rejects.toThrow(
+      '格式不受 DeepSeek 支持',
+    )
+  })
+
   it('falls back to extension then magic bytes when the response MIME type is missing or generic', async () => {
     const fetchMock = vi
       .fn()
@@ -95,9 +108,12 @@ describe('AI image preparation', () => {
       { path: 'data/images/big2.png', label: '大图2' },
       { path: 'data/images/big3.png', label: '大图3' },
     ])
-    // Two 4MB images fit the 16MB request-body budget; the third is skipped before base64.
-    expect(parts).toHaveLength(4)
+    // Two 4MB images fit the 16MB request-body budget; the third is skipped with an explicit omission notice.
+    expect(parts).toHaveLength(5)
     expect(arrayBuffer).toHaveBeenCalledTimes(2)
+    expect(parts[4]).toMatchObject({ type: 'text' })
+    expect((parts[4] as { text?: string }).text).toContain('大图3')
+    expect((parts[4] as { text?: string }).text).toContain('未附上')
 
     const tinyFetch = vi.fn(async () => ({
       ok: true,
@@ -115,6 +131,26 @@ describe('AI image preparation', () => {
       undefined,
       { maxTotalEncodedChars: 300 },
     )
-    expect(limited).toHaveLength(2)
+    expect(limited).toHaveLength(3)
+    expect((limited[2] as { text?: string }).text).toContain('小图2')
+    expect((limited[2] as { text?: string }).text).toContain('未附上')
+  })
+
+  it('reports images omitted by the per-request count cap instead of silently dropping them', async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'Content-Type': 'image/jpeg' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const sources = Array.from({ length: 10 }, (_, index) => ({
+      path: `data/images/img-${index + 1}.jpg`,
+      label: `图示${index + 1}`,
+    }))
+    const parts = await loadAiImageParts(sources)
+    expect(fetchMock).toHaveBeenCalledTimes(8)
+    expect(parts).toHaveLength(8 * 2 + 1)
+    const notice = (parts[parts.length - 1] as { text?: string }).text ?? ''
+    expect(notice).toContain('2 张图片')
+    expect(notice).toContain('图示9')
+    expect(notice).toContain('图示10')
   })
 })

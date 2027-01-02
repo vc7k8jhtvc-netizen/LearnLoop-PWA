@@ -147,13 +147,14 @@ export function checkVersionConsistency(rootDir = ROOT_DIR) {
     }
   }
   const logPath = path.join(rootDir, 'docs', 'DEV_LOG.md')
-  if (fs.existsSync(logPath)) {
-    const content = fs.readFileSync(logPath, 'utf-8').replace(/\r\n/g, '\n')
-    const expectedLabel = '`v' + pkg.version + '`'
-    const baselineRow = DEV_LOG_BASELINE_RE.exec(content)?.[0]
-    if (!baselineRow?.includes(expectedLabel)) {
-      throw new Error(`Version mismatch: DEV_LOG.md baseline row does not contain ${expectedLabel}`)
-    }
+  if (!fs.existsSync(logPath)) {
+    throw new Error(`Version check failed: ${path.relative(rootDir, logPath)} is missing`)
+  }
+  const content = fs.readFileSync(logPath, 'utf-8').replace(/\r\n/g, '\n')
+  const expectedLabel = '`v' + pkg.version + '`'
+  const baselineRow = DEV_LOG_BASELINE_RE.exec(content)?.[0]
+  if (!baselineRow?.includes(expectedLabel)) {
+    throw new Error(`Version mismatch: DEV_LOG.md baseline row does not contain ${expectedLabel}`)
   }
   return pkg.version
 }

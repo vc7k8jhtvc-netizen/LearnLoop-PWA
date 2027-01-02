@@ -4,6 +4,7 @@ import { buildSyncRequestOptions, planPostSyncContinuation } from './syncRunPlan
 import { captureClearVersions } from '../../lib/merge/clearRecords'
 import {
   GitHubSyncError,
+  RemoteDroppedRecordsError,
   RemotePlaintextError,
   clearGitHubSyncCache,
   getSyncRetryAfterMs,
@@ -599,9 +600,23 @@ export class CloudSyncController {
       if (!verified.sha || verified.wasPlaintext) remoteHasNoFile = true
       else remoteUsesNext = true
     } catch (err) {
-      if (err instanceof RemotePlaintextError) remoteHasNoFile = true
-      else if (isPassphraseVerificationSkippableError(err)) unknown = true
-      else remoteUsesNext = false
+      if (err instanceof RemotePlaintextError) {
+        remoteHasNoFile = true
+      } else if (
+        err instanceof RemoteDroppedRecordsError ||
+        (err instanceof GitHubSyncError && err.code === 'REMOTE_CORRUPT_PAYLOAD')
+      ) {
+        // Decryption with the next passphrase succeeded; only payload validation failed.
+        // Persist the new passphrase so a later retry can still decrypt the remote file.
+        remoteUsesNext = true
+      } else if (isPassphraseVerificationSkippableError(err)) {
+        unknown = true
+      } else if (err instanceof GitHubSyncError && err.code === 'REMOTE_DECRYPT_FAILED') {
+        remoteUsesNext = false
+      } else {
+        // Do not discard the recovery marker when the remote state could not be determined.
+        unknown = true
+      }
     }
     if (unknown) {
       this.deps.notify('上次口令轮换结果待确认，恢复联网后请使用新口令重试或重新轮换', 'info')

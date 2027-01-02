@@ -7,6 +7,7 @@ import type {
   SubjectPack,
 } from '../../types'
 import { getPrimaryKnowledgePointId } from '../adaptive'
+import { getOwn } from '../sanitize/primitives'
 import { runUsesEstimatedScore } from '../estimatedScore'
 import { getKnowledgePointCategory } from '../lectureLink'
 import { buildCanonicalMistakeAnnotations, MISTAKE_REASON_OPTIONS } from '../mistakeAnnotations'
@@ -36,7 +37,7 @@ function buildTrendDiagnostics(
     if (run.isFullPaper === false) return false
     if (run.mode !== 'exam') return false
     if (/(多选|客观案例|主观案例|不定项|未做|错题)/.test(run.title)) return false
-    const pack = packs[run.subjectCode]
+    const pack = getOwn(packs, run.subjectCode)
     const examConfig = pack?.examConfig
     const fullScore = examConfig?.fullScore ?? 120
     const isCasePack = examConfig?.mockPolicy === 'case_3_3' || (pack?.caseMaterials?.length ?? 0) > 0
@@ -63,7 +64,7 @@ function buildTrendDiagnostics(
     maxScore: r.maxScore,
     pct: r.maxScore > 0 ? displayScorePercent((r.totalScore / r.maxScore) * 100) : 0,
     isFullExam: isFullExamRun(r),
-    ...(runUsesEstimatedScore(r, packs[r.subjectCode]) ? { hasEstimatedScore: true } : {}),
+    ...(runUsesEstimatedScore(r, getOwn(packs, r.subjectCode)) ? { hasEstimatedScore: true } : {}),
   }))
   return { trendPoints, hasFullExamTrend }
 }
@@ -230,9 +231,8 @@ function buildMasteryAndMistakeDiagnostics(
 } {
   const partBreakdown: PartBreakdownEntry[] = []
   const weakKps: WeakKpEntry[] = []
-  const targetPacks = (
-    filterSubject === 'all' ? Object.values(packs) : packs[filterSubject] ? [packs[filterSubject]] : []
-  ).sort(
+  const selectedPack = filterSubject === 'all' ? undefined : getOwn(packs, filterSubject)
+  const targetPacks = (filterSubject === 'all' ? Object.values(packs) : selectedPack ? [selectedPack] : []).sort(
     (a, b) =>
       subjectRank(a.subject.code) - subjectRank(b.subject.code) ||
       (a.subject.code < b.subject.code ? -1 : a.subject.code > b.subject.code ? 1 : 0),

@@ -2,7 +2,7 @@ import type { ManifestSubject, PackManifest, SubjectPack } from '../types'
 import {
   isAnswerSetSizeValid,
   isSafeDataImagePath,
-  isSafeRelativeDataPath as isSafeRelativePackPath,
+  isSafePackDataPath,
   isValidHalfStepScore,
   isValidQuestionType,
 } from './dataContract.mjs'
@@ -126,7 +126,7 @@ export function validateManifest(raw: unknown): PackManifest {
     const validLecture =
       sub?.lectureFile === undefined ||
       (typeof sub.lectureFile === 'string' &&
-        isSafeRelativePackPath(sub.lectureFile) &&
+        isSafePackDataPath(sub.lectureFile) &&
         typeof sub.lectureSha === 'string' &&
         SHORT_SHA_RE.test(sub.lectureSha))
     assertPackCondition(
@@ -135,7 +135,7 @@ export function validateManifest(raw: unknown): PackManifest {
         typeof sub.name === 'string' &&
         typeof sub.shortName === 'string' &&
         typeof sub.file === 'string' &&
-        isSafeRelativePackPath(sub.file) &&
+        isSafePackDataPath(sub.file) &&
         typeof sub.sha === 'string' &&
         SHORT_SHA_RE.test(sub.sha) &&
         validLecture &&

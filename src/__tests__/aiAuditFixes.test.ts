@@ -81,6 +81,31 @@ describe('AI grading receipt audit regressions', () => {
     expect(singleRes.errors.join(' ')).toMatch(/模板|示例/)
   })
 
+  it('accepts the plausible sample comment on a concrete receipt and preserves curly quotes inside values', () => {
+    const sampleRes = parseAiGradePayload(
+      JSON.stringify({
+        runId: binding.runId,
+        grades: [grade(q1.id, binding.answerDigests.get(q1.id)!, '命中点与遗漏点')],
+      }),
+      [q1],
+      binding,
+    )
+    expect(sampleRes.errors).toEqual([])
+    expect(sampleRes.items[0]).toMatchObject({ questionId: q1.id, comment: '命中点与遗漏点' })
+
+    const smartQuotePayload =
+      '{“runId”: “' +
+      binding.runId +
+      '”, “grades”: [{“questionId”: ' +
+      q1.id +
+      ', “answerDigest”: “' +
+      binding.answerDigests.get(q1.id)! +
+      '”, “rubricScores”: {“r1”: 1, “r2”: 0.5}, “comment”: “所谓“命中”即可”,}]}'
+    const smartQuoteRes = parseAiGradePayload(smartQuotePayload, [q1], binding)
+    expect(smartQuoteRes.errors).toEqual([])
+    expect(smartQuoteRes.items[0]?.comment).toBe('所谓“命中”即可')
+  })
+
   it('prefers the complete binding receipt over a later partial receipt', () => {
     const complete = {
       runId: binding.runId,

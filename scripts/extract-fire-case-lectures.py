@@ -23,10 +23,15 @@ import shutil
 import sys
 import tempfile
 from typing import Any
+
+
+def require(condition: object, message: object = '解析校验失败') -> None:
+    if not condition:
+        raise ValueError(str(message))
 import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
-from pdf_extract import atomic_write_lf  # noqa: E402
+from pdf_extract import replace_files_atomically  # noqa: E402
 from lecture_tables import (  # noqa: E402
     BROKEN_NUM_SPACE_RE as DIGIT_SPACE_DIGIT_RE,
     DOUBLE_SEMICOLON_RE as MULTI_SEMICOLON_RE,
@@ -766,7 +771,7 @@ def extract_lectures_structure(pages_data: list[dict[str, Any]]) -> list[dict[st
 
     def ensure_section(title: str, pno: int) -> None:
         nonlocal cur_sec
-        assert cur_lec is not None
+        require(cur_lec is not None)
         flush_text_buffer(cur_sec["blocks"] if cur_sec else [], text_buf)
         flush_active_example_buffers()
         sec_idx = len(cur_lec["sections"]) + 1
@@ -1426,7 +1431,7 @@ def polish_lecture_and_case(
                         tbl["keyValue"] = True
                         rows[0].pop("isHeader", None)
                         rows[0]["cells"][0]["isHeader"] = True
-                    assert verify_structured_table_invariants(tbl), f"表格不变量校验失败: KP{kp_id} {sec['id']}"
+                    require(verify_structured_table_invariants(tbl), f"表格不变量校验失败: KP{kp_id} {sec['id']}")
 
     # 2. 同步 case_pack.knowledgePoints 标题与讲义一致
     for kp in case_pack.get("knowledgePoints", []):
@@ -1484,11 +1489,11 @@ def polish_lecture_and_case(
                 q = q_by_id[qid]
                 if q["type"] == "indefinite_choice":
                     m = re.search(r"(?:【(?:参考)?答案】|答案[：:])\s*([A-E]{1,5})", blk["text"])
-                    assert m, f"讲义例题缺少答案标记: KP{lec['kpId']} Q{qid}"
+                    require(m, f"讲义例题缺少答案标记: KP{lec['kpId']} Q{qid}")
                     lec_ans = "".join(sorted(set(m.group(1))))
                     pack_ans = "".join(sorted(q["correctOptionIds"]))
-                    assert lec_ans == pack_ans, (
-                        f"verbatim 答案不一致 Q{qid} (KP{lec['kpId']}): pack={pack_ans} vs lec={lec_ans}"
+                    require(lec_ans == pack_ans, (
+                        f"verbatim 答案不一致 Q{qid} (KP{lec['kpId']}): pack={pack_ans} vs lec={lec_ans}")
                     )
 
     return lecture_pack, case_pack
@@ -1547,8 +1552,12 @@ def main() -> int:
             f"zero_kps={len(zero_kps)}"
         )
         if not args.dry_run:
-            atomic_write_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
-            atomic_write_lf(args.case_json, json.dumps(case_pack, ensure_ascii=False, indent=2) + "\n")
+            replace_files_atomically(
+                [
+                    (args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n"),
+                    (args.case_json, json.dumps(case_pack, ensure_ascii=False, indent=2) + "\n"),
+                ]
+            )
         return 0
 
     if not args.pdf or (not args.pdf.is_file() and not (args.cache and args.cache.is_file())):
@@ -1585,8 +1594,12 @@ def main() -> int:
     print("zero_question_kps:", zero_kps)
 
     if not args.dry_run:
-        atomic_write_lf(args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n")
-        atomic_write_lf(args.case_json, json.dumps(remapped_case, ensure_ascii=False, indent=2) + "\n")
+        replace_files_atomically(
+            [
+                (args.output_lectures, json.dumps(lecture_pack, ensure_ascii=False, indent=2) + "\n"),
+                (args.case_json, json.dumps(remapped_case, ensure_ascii=False, indent=2) + "\n"),
+            ]
+        )
     return 0
 
 

@@ -4,6 +4,7 @@ import type { AutoSyncTrigger } from '../lib/autoSync'
 import type { CloudSyncState } from '../features/cloudSync/controller'
 import type { CloudSyncRuntime } from '../features/cloudSync/runtime'
 import type { ClearProgressOptions } from '../lib/merge'
+import { loadPendingPassphraseRotation } from '../lib/githubSync/pendingRotation'
 import { hasValidSyncCredentials } from '../lib/syncCredentials'
 import { buildSyncTargetBinding } from '../lib/storageSettings'
 import { getSyncVisualMeta } from '../lib/syncVisual'
@@ -56,11 +57,13 @@ export function useCloudSync({
     syncError: false,
   })
   const [hasPendingCloudClear, setHasPendingCloudClear] = useState(false)
+  const [hasPendingRotationRecovery, setHasPendingRotationRecovery] = useState(false)
   const mountedRef = useRef(true)
   const runtimeRef = useRef<CloudSyncRuntime | null>(null)
   const runtimePromiseRef = useRef<Promise<CloudSyncRuntime> | null>(null)
   const pendingCloudClearRef = useRef<PendingCloudClear | PendingCloudClear[] | null | undefined>(undefined)
   const startupSyncDoneRef = useRef(false)
+  const pendingRotationAttemptedRef = useRef(false)
   const latestCallbacksRef = useRef({
     persistSettingsOnly,
     setProgress,
@@ -161,7 +164,27 @@ export function useCloudSync({
 
   const syncTargetValid = Boolean(buildSyncTargetBinding(settingsRef.current))
   const syncConnected = hasValidSyncCredentials(syncCreds) && syncTargetValid
-  const shouldLoadRuntime = hydrated && (syncConnected || hasPendingCloudClear)
+
+  // A crash can leave an interrupted passphrase rotation marker while local
+  // credentials are still legacy/invalid. Load the runtime to recover it even
+  // when normal sync is not yet connected.
+  useEffect(() => {
+    if (!hydrated || hasPendingRotationRecovery || !syncCreds.githubToken.trim() || !syncTargetValid) return
+    let cancelled = false
+    void loadPendingPassphraseRotation()
+      .then((pending) => {
+        if (cancelled || !pending) return
+        setHasPendingRotationRecovery(true)
+      })
+      .catch(() => {
+        // A persisted marker read failure must not block app startup.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [hydrated, hasPendingRotationRecovery, syncCreds.githubToken, syncTargetValid])
+
+  const shouldLoadRuntime = hydrated && (syncConnected || hasPendingCloudClear || hasPendingRotationRecovery)
 
   useEffect(() => {
     if (!shouldLoadRuntime) return
@@ -190,6 +213,28 @@ export function useCloudSync({
       cancelled = true
     }
   }, [ensureRuntime, hydrated, syncConnected])
+
+  useEffect(() => {
+    if (!hydrated || !hasPendingRotationRecovery || syncConnected) return
+    if (!isOnline) {
+      pendingRotationAttemptedRef.current = false
+      return
+    }
+    if (pendingRotationAttemptedRef.current) return
+    pendingRotationAttemptedRef.current = true
+    let cancelled = false
+    void ensureRuntime()
+      .then((runtime) => {
+        if (cancelled) return
+        runtime.onStartup()
+      })
+      .catch(() => {
+        // The runtime load effect above surfaces feature-chunk failures.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [ensureRuntime, hasPendingRotationRecovery, hydrated, isOnline, syncConnected])
 
   const runSync = useCallback(
     async (

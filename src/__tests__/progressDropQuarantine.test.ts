@@ -152,6 +152,46 @@ describe('local dropped progress quarantine', () => {
     expect(takeProgressDropNotice()).toBeNull()
   })
 
+  it('quarantines an unreadable whole snapshot and metadata-only drops instead of silently overwriting', async () => {
+    storage.setItem(
+      PROGRESS_LOCAL_KEY,
+      JSON.stringify({ __v: 1, revision: 3, savedAt: 1000, data: { schemaVersion: 99, activeRuns: [] } }),
+    )
+    const loaded = await loadProgress()
+    expect(Object.keys(loaded.activeRuns)).toEqual([])
+    const notice = takeProgressDropNotice()
+    expect(notice).toMatchObject({ droppedTotal: 1, savedTo: 'localStorage' })
+    const quarantined = JSON.parse(storage.getItem(PROGRESS_DROP_QUARANTINE_LOCAL_KEY) ?? '{}') as {
+      runs?: Array<{ raw?: unknown }>
+    }
+    expect(quarantined.runs?.[0]?.raw).toEqual({ schemaVersion: 99, activeRuns: [] })
+
+    storage.clear()
+    resetStorageStateForTests()
+    resetProgressDropNoticeForTests()
+    const noteLossRaw = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      updatedAt: 2000,
+      questionNotes: {
+        '1': { canonicalId: 1, text: '保留', updatedAt: 2000 },
+        '2': { canonicalId: 2, text: 'x'.repeat(100_001), updatedAt: 2000 },
+      },
+    }
+    storage.setItem(PROGRESS_LOCAL_KEY, JSON.stringify({ __v: 1, revision: 4, savedAt: 2000, data: noteLossRaw }))
+    const partial = await loadProgress()
+    expect(partial.questionNotes['1']?.text).toBe('保留')
+    expect(partial.questionNotes['2']).toBeUndefined()
+    const partialNotice = takeProgressDropNotice()
+    expect(partialNotice?.droppedTotal).toBeGreaterThan(0)
+    const partialQuarantine = JSON.parse(storage.getItem(PROGRESS_DROP_QUARANTINE_LOCAL_KEY) ?? '{}') as {
+      runs?: Array<{ raw?: unknown }>
+    }
+    expect(partialQuarantine.runs?.some((entry) => JSON.stringify(entry.raw) === JSON.stringify(noteLossRaw))).toBe(
+      true,
+    )
+  })
+
   it('keeps the quarantine record in memory when both persistent backends fail', async () => {
     const report = sanitizeProgressWithReport({
       schemaVersion: 1,

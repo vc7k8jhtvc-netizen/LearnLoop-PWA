@@ -1091,15 +1091,28 @@ export async function runWatch({
   // with zero failures.
   const failedSources = new Set(failures.map((failure) => failure.source))
   const allSourcesFailed = expectedSources.length > 0 && expectedSources.every((source) => failedSources.has(source))
+  const gbCovered = !requestedSources.includes('gb') || gbChecked === gbItems.length
+  const hbCovered = !requestedSources.includes('hb') || hbChecked === hbItems.length
+  const regSourcesCovered = REG_SOURCES.every(
+    (source) => !requestedSources.includes(source) || !failedSources.has(source),
+  )
   const allSourcesSucceeded =
     failures.length === 0 &&
     requestedSources.length > 0 &&
-    requestedSources.every((source) => {
-      if (source === 'gb' && gbItems.length === 0) return false
-      if (source === 'hb' && hbItems.length === 0) return false
-      return !failedSources.has(source)
-    })
-  const allowClose = allSourcesSucceeded
+    gbCovered &&
+    hbCovered &&
+    regSourcesCovered &&
+    !failedSources.has('gb') &&
+    !failedSources.has('hb')
+  // Weekly GB rotation only inspects one batch, so a clean partial run cannot prove
+  // that findings recorded in another batch are resolved. Auto-close requires a
+  // full-scope sweep with every requested source checked and no unresolved lookups.
+  const fullCoverage =
+    only == null &&
+    (gbAll.length === 0 || (batch == null && gbChecked === gbAll.length)) &&
+    (hbItems.length === 0 || hbChecked === hbItems.length) &&
+    REG_SOURCES.every((source) => !failedSources.has(source))
+  const allowClose = allSourcesSucceeded && fullCoverage && notFound.length === 0
 
   if (log) log(JSON.stringify({ counts, findings: hasFindings(data), failures, expectedSources }, null, 2))
   return { data, allSourcesFailed, allSourcesSucceeded, allowClose, expectedSources }
@@ -1133,6 +1146,11 @@ export async function runWatchCli({
   const findings = hasFindings(data)
   const issueBody = findings ? renderIssueBody(data) : ''
   const timestampText = formatBeijingTime(now)
+  const notFoundDetails = data.notFound.map((item) => ({
+    source: item.source,
+    message: `基线标准 ${item.code}-${item.year} 未在平台检索到，需人工确认`,
+  }))
+  const closeFailureDetails = [...data.failures, ...notFoundDetails]
 
   let issueResult
   if (args.dryRun) {
@@ -1145,7 +1163,7 @@ export async function runWatchCli({
       hasChanges: findings,
       timestampText,
       allowClose,
-      failures: data.failures,
+      failures: closeFailureDetails,
       fetchImpl,
     })
   }

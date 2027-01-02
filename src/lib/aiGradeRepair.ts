@@ -5,11 +5,9 @@ export const MAX_COMMENT_CODEPOINTS = 1000
 export const MAX_IMPORT_ERRORS = 50
 export const AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT = '简述命中点与遗漏点（纯文本，<=200字）'
 export const AI_DEEPSEEK_GRADING_SAMPLE_COMMENT = '命中点与遗漏点'
-export const TEMPLATE_PLACEHOLDER_COMMENTS = new Set([
-  AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT,
-  AI_DEEPSEEK_GRADING_SAMPLE_COMMENT,
-  '简要点评命中点与失分点',
-])
+// Only the explicit long schema instruction is a safe template signal. Short plausible
+// sample comments may legitimately be echoed by the model in real receipts.
+export const TEMPLATE_PLACEHOLDER_COMMENTS = new Set([AI_GRADING_SCHEMA_PLACEHOLDER_COMMENT])
 export const TEMPLATE_RUN_IDS = new Set(['本轮 runId', '本轮 runId（原样复制）'])
 export const TEMPLATE_ANSWER_DIGESTS = new Set(['题目块中的 answerDigest', '该题 answerDigest（原样复制）'])
 export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
@@ -106,6 +104,67 @@ export function stripCommentsAndTrailingCommas(text: string): string {
   return out.join('')
 }
 
+/**
+ * Converts smart quotes used as JSON string delimiters into ASCII quotes while keeping
+ * curly quotes inside string values (for example Chinese “引号”) intact.
+ */
+function normalizeSmartQuoteDelimiters(text: string): string {
+  let out = ''
+  let inString = false
+  let quoteStyle: '"' | 'smart' = '"'
+  let escaped = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (inString) {
+      if (quoteStyle === 'smart') {
+        if (escaped) {
+          out += ch
+          escaped = false
+          continue
+        }
+        if (ch === '\\') {
+          out += ch
+          escaped = true
+          continue
+        }
+        if (ch === '”') {
+          let j = i + 1
+          while (j < text.length && /\s/.test(text[j])) j += 1
+          const next = text[j]
+          if (j >= text.length || next === ',' || next === '}' || next === ']' || next === ':') {
+            out += '"'
+            inString = false
+            continue
+          }
+        }
+        out += ch
+        continue
+      }
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '“' || ch === '”') {
+      out += '"'
+      inString = true
+      quoteStyle = 'smart'
+      escaped = false
+      continue
+    }
+    if (ch === '"') {
+      out += '"'
+      inString = true
+      quoteStyle = '"'
+      escaped = false
+      continue
+    }
+    out += ch
+  }
+  return out
+}
+
 export function tryParseJsonCandidate(cand: string): { obj: unknown; repaired: boolean } | null {
   try {
     return { obj: safeJsonParse(cand), repaired: false }
@@ -114,9 +173,9 @@ export function tryParseJsonCandidate(cand: string): { obj: unknown; repaired: b
     try {
       return { obj: safeJsonParse(stripCommentsAndTrailingCommas(cand)), repaired: true }
     } catch {
-      // Fallback 2: smart quotes normalized + comments + trailing commas
+      // Fallback 2: smart quote delimiters normalized + comments + trailing commas
       try {
-        const normalizedQuotes = cand.replace(/[“”]/g, '"').replace(/[‘’]/g, "'")
+        const normalizedQuotes = normalizeSmartQuoteDelimiters(cand).replace(/[‘’]/g, "'")
         return { obj: safeJsonParse(stripCommentsAndTrailingCommas(normalizedQuotes)), repaired: true }
       } catch {
         return null

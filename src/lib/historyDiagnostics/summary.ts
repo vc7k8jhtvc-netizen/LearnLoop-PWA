@@ -1,5 +1,6 @@
 import type { SettledRun, SubjectPack } from '../../types'
 import { displayScorePercent, isSettledItemAnswered, isSettledItemPending } from '../scoring'
+import { getOwn } from '../sanitize/primitives'
 import { getSettledRunAvailability } from '../settledRunAvailability'
 import type { HistorySummaryMetrics, HistorySummaryRunPoint } from './types'
 
@@ -28,7 +29,7 @@ export function buildHistorySummary(runs: readonly SettledRun[], packs?: History
   const allRunPoints: HistorySummaryRunPoint[] = []
 
   for (const r of sorted) {
-    const availability = getSettledRunAvailability(r, packs?.[r.subjectCode])
+    const availability = getSettledRunAvailability(r, getOwn(packs, r.subjectCode))
     const runPending = availability.pendingCount
     for (const it of availability.items) {
       if (isSettledItemPending(it)) {

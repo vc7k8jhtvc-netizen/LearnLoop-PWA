@@ -562,6 +562,64 @@ describe('CloudSyncRuntime', () => {
     runtime.dispose()
   })
 
+  it('persists the next passphrase when the remote decrypts with it but contains dropped records', async () => {
+    const oldPassphrase = 'SyncRuntime#2026'
+    const nextPassphrase = 'RotatedSync#2026'
+    const credentials: SyncCredentials = { githubToken: 'github_pat_test', syncPassphrase: oldPassphrase }
+    const damagedProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      settledRuns: { broken: { id: 'broken' } },
+    }
+    const nextEnv = await encryptProgress(damagedProgress as unknown as SyncableProgress, nextPassphrase, 10_000)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              type: 'file',
+              sha: 'a'.repeat(40),
+              encoding: 'base64',
+              content: btoa(JSON.stringify(nextEnv)),
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    )
+    const clearPending = vi.fn(async () => {})
+    const recovered: SyncCredentials[] = []
+    const notify = vi.fn()
+    const fixture = makeControllerDeps({
+      getCredentials: () => credentials,
+      notify,
+      loadPendingPassphraseRotationFn: async () => ({
+        version: 1,
+        target: {
+          owner: DEFAULT_LOCAL_SETTINGS.githubOwner,
+          repo: DEFAULT_LOCAL_SETTINGS.githubRepo,
+          branch: DEFAULT_LOCAL_SETTINGS.githubBranch,
+          path: DEFAULT_LOCAL_SETTINGS.githubPath,
+        },
+        previousPassphrase: oldPassphrase,
+        nextPassphrase,
+        startedAt: 1000,
+      }),
+      clearPendingPassphraseRotationFn: clearPending,
+      persistRecoveredCredentialsFn: async (next) => {
+        recovered.push(next)
+        return true
+      },
+    })
+    const runtime = new CloudSyncRuntime({ controllerDeps: fixture.controllerDeps })
+    runtime.onStartup()
+    await vi.waitFor(() => expect(recovered).toHaveLength(1))
+    expect(recovered[0]).toEqual({ githubToken: 'github_pat_test', syncPassphrase: nextPassphrase })
+    expect(clearPending).toHaveBeenCalledTimes(1)
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('已完成上次口令轮换'), 'success')
+    runtime.dispose()
+  })
+
   it('clears a pending rotation marker when active credentials already hold the next passphrase', async () => {
     const credentials: SyncCredentials = { githubToken: 'github_pat_test', syncPassphrase: 'RotatedSync#2026' }
     const clearPending = vi.fn(async () => {})

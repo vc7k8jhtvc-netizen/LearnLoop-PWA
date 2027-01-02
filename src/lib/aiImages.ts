@@ -82,9 +82,16 @@ function sniffImageMime(bytes: Uint8Array): string | null {
 function resolveImageMimeType(blobType: string, path: string, bytes: Uint8Array): string | null {
   const normalizedBlobType = blobType.split(';')[0]?.trim().toLowerCase() ?? ''
   if (SUPPORTED_IMAGE_TYPES.has(normalizedBlobType)) return normalizedBlobType
+  // An explicit contradictory server type (for example text/html SPA fallback with a
+  // .png path) must not be overridden by the filename extension.
+  const isGenericType =
+    !normalizedBlobType ||
+    normalizedBlobType === 'application/octet-stream' ||
+    normalizedBlobType === 'binary/octet-stream'
+  if (!isGenericType) return null
   const inferred = inferMimeType(path)
-  if (inferred) return inferred
-  return sniffImageMime(bytes)
+  const sniffed = sniffImageMime(bytes)
+  return sniffed ?? inferred
 }
 
 function encodeBase64(buffer: ArrayBuffer): string {
@@ -179,7 +186,8 @@ export async function loadAiImageParts(
   options: LoadAiImageOptions = {},
 ): Promise<Array<AiTextContentPart | AiImageContentPart>> {
   const boundedSources = sources.slice(0, MAX_INLINE_IMAGE_COUNT)
-  if (boundedSources.length === 0) return []
+  const omittedLabels = sources.slice(MAX_INLINE_IMAGE_COUNT).map((source) => source.label)
+  if (boundedSources.length === 0 && omittedLabels.length === 0) return []
   for (const source of boundedSources) {
     if (!isSafeDataImagePath(source.path)) {
       throw new Error(`题目图片路径无效：${source.path}`)
@@ -192,13 +200,14 @@ export async function loadAiImageParts(
   // Enforce a cumulative encoded-size budget before allocating base64 payloads.
   let totalEncodedChars = 0
   const accepted: LoadedImageBlob[] = []
-  for (const item of loaded) {
+  for (let index = 0; index < loaded.length; index += 1) {
+    const item = loaded[index]
     const estimatedChars = Math.ceil(item.blob.size / 3) * 4 + IMAGE_DATA_URL_PREFIX_ALLOWANCE
     if (totalEncodedChars + estimatedChars > maxTotalEncodedChars) {
       if (accepted.length === 0) {
         throw new Error('题目图片总大小超出单次 AI 请求上限，请减少图片数量或压缩图片后重试。')
       }
-      // Keep the leading images that fit the request-body budget and stop adding more.
+      omittedLabels.push(...loaded.slice(index).map((entry) => entry.source.label))
       break
     }
     totalEncodedChars += estimatedChars
@@ -216,6 +225,12 @@ export async function loadAiImageParts(
       { type: 'text', text: `[${item.source.label}]` },
       { type: 'image_url', image_url: { url: dataUrl, detail: 'high' } },
     )
+  }
+  if (omittedLabels.length > 0) {
+    parts.push({
+      type: 'text',
+      text: `[系统提示] 以下 ${omittedLabels.length} 张图片因单次 AI 请求数量或大小上限未附上：${omittedLabels.join('、')}。请仅依据已提供的图片与文字说明作答，并明确提醒用户图片不完整。`,
+    })
   }
   return parts
 }

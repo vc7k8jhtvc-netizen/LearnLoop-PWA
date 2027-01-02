@@ -132,6 +132,15 @@ describe('packLoader validation and integrity recovery', () => {
         ],
       }),
     ).toThrow(/字段缺失/)
+    for (const badFile of ['fire_technical.json', 'data/images/fire_technical.json', './data/sub/fire.json']) {
+      expect(() =>
+        validateManifest({
+          schemaVersion: 1,
+          updatedAt: '2026-11-29',
+          subjects: [{ ...baseSub, file: badFile }],
+        }),
+      ).toThrow(/字段缺失/)
+    }
   })
 
   it('rejects questions missing explanation, sourceLabel, duplicate options, or invalid choice answer counts', () => {

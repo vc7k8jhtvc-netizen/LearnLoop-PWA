@@ -615,7 +615,7 @@ export async function requestAiChat(
     text: extracted.text,
     model:
       typeof (payload as { model?: unknown }).model === 'string' ? (payload as { model: string }).model : modelName,
-    ...(extracted.finishReason ? { finishReason: extracted.finishReason } : {}),
+    ...(finishReason ? { finishReason } : {}),
     ...(extracted.citations ? { citations: extracted.citations } : {}),
     ...(extracted.serverToolCalls ? { serverToolCalls: extracted.serverToolCalls } : {}),
     ...(extracted.serverToolCallsOmitted ? { serverToolCallsOmitted: true } : {}),

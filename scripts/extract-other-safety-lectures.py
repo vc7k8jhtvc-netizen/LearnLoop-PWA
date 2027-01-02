@@ -44,7 +44,7 @@ SOURCE_TITLE = "2026 中级注册安全工程师《安全生产专业实务（�
 LECTURE_GROUP = "2026教材精讲班"
 LECTURE_KP_BASE = 2001
 EXPECTED_LECTURES = 79
-EXPECTED_TABLES = 11
+EXPECTED_TABLES = 22
 
 LECTURE_HEADING_RE = re.compile(r"^第(0-\d|\d{1,2})讲\s*(.+)$")
 FOOTER_RE = re.compile(r"^\d+\s*/\s*227$")

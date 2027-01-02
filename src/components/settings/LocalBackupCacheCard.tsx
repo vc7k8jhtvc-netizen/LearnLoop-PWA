@@ -307,7 +307,7 @@ export function LocalBackupCacheCard({
       const droppedSuffix = droppedTotal > 0 ? `（另有 ${droppedTotal} 条格式异常条目被自动隔离跳过）` : ''
       if (isHistoryArchive) {
         const recoveredTotal = onRestoreHistoryArchive(report.progress, { silent: true })
-        onNotify(`历史归档已恢复 ${recoveredTotal} 轮记录${droppedSuffix}`, recoveredTotal > 0 ? 'success' : 'info')
+        onNotify(`历史归档已恢复 ${recoveredTotal} 项记录${droppedSuffix}`, recoveredTotal > 0 ? 'success' : 'info')
       } else {
         const restored = onImportProgress(report.progress)
         const recoveredTotal =

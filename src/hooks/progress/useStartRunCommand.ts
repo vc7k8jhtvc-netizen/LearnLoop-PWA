@@ -1,5 +1,6 @@
 import { useCallback } from 'preact/hooks'
 import type { MutableRef } from 'preact/hooks'
+import { getOwn } from '../../lib/progressSanitize'
 import type { StartRunOptions } from '../../lib/runEligibility'
 import type { LocalSettings, SubjectPack, SyncableProgress } from '../../types'
 import { buildActiveRun } from './activeRunBuilder'
@@ -62,7 +63,7 @@ export function useStartRunCommand({
   return useCallback(
     (opts: StartRunOptions) => {
       const subjectCode = opts.subjectCode ?? currentSubjectCode
-      const pack = packsRef.current[subjectCode]
+      const pack = getOwn(packsRef.current, subjectCode)
       const now = Date.now()
       const runId = generateRunId()
       const built = buildActiveRun({

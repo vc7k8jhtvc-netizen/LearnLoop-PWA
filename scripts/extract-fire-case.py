@@ -22,6 +22,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+
+def require(condition: object, message: object = '解析校验失败') -> None:
+    if not condition:
+        raise ValueError(str(message))
+
 # 12 张经人工视觉核验的题干/案例原理图与参数表（已排除广告与二维码）
 VERIFIED_IMAGES: dict[str, tuple[str, str, str]] = {
     '2026-C2': (
@@ -603,7 +608,7 @@ def parse_options_block(block: str) -> tuple[str, list[dict[str, str]]]:
         if idx < len(expected_letters) and m.group(1) == expected_letters[idx]:
             ordered.append(m)
             idx += 1
-    assert len(ordered) >= 4, f'选项解析失败（仅找到 {len(ordered)} 个）: {block[:200]}'
+    require(len(ordered) >= 4, f'选项解析失败（仅找到 {len(ordered)} 个）: {block[:200]}')
     stem_raw = block[: ordered[0].start()]
     opts: list[dict[str, str]] = []
     for i, m in enumerate(ordered):
@@ -611,7 +616,7 @@ def parse_options_block(block: str) -> tuple[str, list[dict[str, str]]]:
         end = ordered[i + 1].start() if i + 1 < len(ordered) else len(block)
         opt_text = clean_ocr_text(block[start:end]).replace('\n', ' ').strip()
         opt_text = re.sub(rf'^{m.group(1)}\s*[\.．、]\s*', '', opt_text).strip()
-        assert opt_text, f'空选项 {m.group(1)} in {block[:120]}'
+        require(opt_text, f'空选项 {m.group(1)} in {block[:120]}')
         opts.append({'id': m.group(1), 'text': opt_text})
     return clean_stem(stem_raw), opts
 
@@ -731,7 +736,7 @@ def allocate_half_scores(weights: list[float], target: float) -> list[float]:
     """按权重将 target 分配为 strictly > 0 的 0.5 分整数倍，总和精确等于 target。"""
     n = len(weights)
     target_units = int(round(target * 2))
-    assert target_units >= n, f'无法为 {n} 条要点分配总分 {target}'
+    require(target_units >= n, f'无法为 {n} 条要点分配总分 {target}')
     total_w = sum(max(w, 0.1) for w in weights)
     raw_units = [max(w, 0.1) / total_w * target_units for w in weights]
     units = [max(1, int(math.floor(u))) for u in raw_units]
@@ -745,7 +750,7 @@ def allocate_half_scores(weights: list[float], target: float) -> list[float]:
             candidates = [i for i in range(n) if units[i] > 1]
             best = min(candidates, key=lambda i: raw_units[i] - units[i])
             units[best] -= 1
-    assert sum(units) == target_units
+    require(sum(units) == target_units)
     return [u / 2.0 for u in units]
 
 
@@ -820,8 +825,8 @@ def build_rubric(ans_text: str, max_score: float, source_key: str | None = None)
     """构建 0.5 分步长的评分要点数组，保证总分精确等于 max_score。"""
     if source_key and source_key in MANUAL_RUBRIC_OVERRIDES:
         override = MANUAL_RUBRIC_OVERRIDES[source_key]
-        assert abs(sum(sc for _, sc in override) - max_score) < 1e-6, (
-            f'MANUAL_RUBRIC_OVERRIDES 总分不匹配 {source_key}: {sum(sc for _, sc in override)} vs {max_score}'
+        require(abs(sum(sc for _, sc in override) - max_score) < 1e-6, (
+            f'MANUAL_RUBRIC_OVERRIDES 总分不匹配 {source_key}: {sum(sc for _, sc in override)} vs {max_score}')
         )
         return [
             {
@@ -966,7 +971,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
             txt = txt[:cut_pos]
 
     case_matches = list(re.finditer(r'案例([一二三四五六])（(不定项|主观题)）', txt))
-    assert len(case_matches) == 6, f'2026 案例数异常: {len(case_matches)}'
+    require(len(case_matches) == 6, f'2026 案例数异常: {len(case_matches)}')
 
     materials: list[dict[str, Any]] = []
     questions: list[dict[str, Any]] = []
@@ -989,7 +994,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
             q_starts: list[tuple[int, int]] = []
             for qno in qrange:
                 m = re.search(rf'(?:^|\n)\s*{qno}\s*[、\.．]\s*', seg)
-                assert m, f'2026 案例{cno} 未找到第 {qno} 题'
+                require(m, f'2026 案例{cno} 未找到第 {qno} 题')
                 q_starts.append((qno, m.start()))
             body_raw = seg[: q_starts[0][1]]
             body = clean_case_body(body_raw)
@@ -1011,7 +1016,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
                 end_pos = q_starts[qi + 1][1] if qi + 1 < len(q_starts) else len(seg)
                 q_block = seg[pos:end_pos].strip()
                 ans_m = re.search(r'【答案】\s*[:：]?\s*([A-Ea-e,，、\s]+)', q_block)
-                assert ans_m, f'2026 Q{qno} 缺少【答案】'
+                require(ans_m, f'2026 Q{qno} 缺少【答案】')
                 correct = parse_answer_letters(ans_m.group(1))
                 stem_opts_part = q_block[: ans_m.start()]
                 exp_part = q_block[ans_m.end() :]
@@ -1019,7 +1024,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
                 exp_part = re.sub(r'^\s*【解析\s*】?\s*[:：]?\s*', '', exp_part.strip())
                 stem, options = parse_options_block(stem_opts_part)
                 explanation = clean_ocr_text(exp_part)
-                assert explanation, f'2026 Q{qno} 解析为空'
+                require(explanation, f'2026 Q{qno} 解析为空')
                 source_key = f'fire-case|2026|C{cno}-Q{qno}'
                 notice = detect_notice(source_key, q_block, '2026', cno, None)
                 q_obj: dict[str, Any] = {
@@ -1041,7 +1046,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
                 questions.append(q_obj)
         else:
             ans_split = re.search(r'(?:^|\n)\s*参考答案\s*[:：]\s*', seg)
-            assert ans_split, f'2026 案例{cno} 缺少参考答案'
+            require(ans_split, f'2026 案例{cno} 缺少参考答案')
             q_part = seg[: ans_split.start()]
             a_part = seg[ans_split.end() :]
             # 移除重复的 `参考答案：`
@@ -1056,7 +1061,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
                 search_from = intro_m.end()
             for sno in range(1, 7):
                 m = re.search(rf'(?:^|\n)\s*{sno}\s*[、\.．]\s*', q_part[search_from:])
-                assert m, f'2026 案例{cno} 未找到小题 {sno}'
+                require(m, f'2026 案例{cno} 未找到小题 {sno}')
                 abs_pos = search_from + m.start()
                 sub_q_starts.append((sno, abs_pos))
                 search_from = abs_pos + len(m.group(0))
@@ -1086,7 +1091,7 @@ def parse_2026(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
             a_from = 0
             for sno in range(1, 7):
                 m = re.search(rf'(?:^|\n)\s*{sno}\s*[、\.．]\s*', a_part[a_from:])
-                assert m, f'2026 案例{cno} 未找到答案小题 {sno}\n{a_part[:400]}'
+                require(m, f'2026 案例{cno} 未找到答案小题 {sno}\n{a_part[:400]}')
                 abs_pos = a_from + m.start()
                 sub_a_starts.append((sno, abs_pos))
                 a_from = abs_pos + len(m.group(0))
@@ -1142,7 +1147,7 @@ def split_2125_objective_answers(ans_chunk: str, total_obj: int, year: str) -> d
     pos = 0
     for qno in range(1, total_obj + 1):
         m = re.search(rf'(?:^|\n)\s*{qno}\s*[、\.．]\s*【答案】\s*([A-Ea-e,，、\s]+)', ans_chunk[pos:])
-        assert m, f'{year} 答案区未找到客观题 {qno}'
+        require(m, f'{year} 答案区未找到客观题 {qno}')
         starts.append((qno, pos + m.start(), pos + m.end()))
         pos = pos + m.end()
 
@@ -1162,7 +1167,7 @@ def split_2125_objective_answers(ans_chunk: str, total_obj: int, year: str) -> d
         correct = parse_answer_letters(header_line.split('【答案】', 1)[1])
         exp_raw = ans_chunk[after_ans:nxt].strip()
         exp = clean_ocr_text(exp_raw)
-        assert exp, f'{year} Q{qno} 解析为空'
+        require(exp, f'{year} Q{qno} 解析为空')
         out[qno] = (correct, exp)
     return out
 
@@ -1177,7 +1182,7 @@ def split_2125_subjective_answers(ans_chunk: str, first_subj_no: int, year: str)
             re.search(r'(?:^|\n)\s*1\.\s*餐厅机械排烟系统的排烟风机选型是否正确', ans_chunk),
             re.search(r'(?:^|\n)\s*1\.\s*根据现行国家标准[，,]指出图中维护管理', ans_chunk),
         ]
-        assert all(markers), '2025 主观题答案定位失败'
+        require(all(markers), '2025 主观题答案定位失败')
         spans = [
             (25, markers[0].start(), markers[1].start()),
             (26, markers[1].start(), markers[2].start()),
@@ -1189,7 +1194,7 @@ def split_2125_subjective_answers(ans_chunk: str, first_subj_no: int, year: str)
             cur = 0
             for sno in range(1, 7):
                 m = re.search(rf'(?:^|\n)\s*{sno}\s*[\.．、]\s*', block[cur:])
-                assert m, f'2025 大题{big_no} 答案未找到第 {sno} 问'
+                require(m, f'2025 大题{big_no} 答案未找到第 {sno} 问')
                 sub_pos.append(cur + m.start())
                 cur = cur + m.end()
             subs: list[str] = []
@@ -1208,7 +1213,7 @@ def split_2125_subjective_answers(ans_chunk: str, first_subj_no: int, year: str)
         m25 = re.search(r'(?:^|\n)\s*25\s*1\.\s*答案', ans_chunk)
         m26 = re.search(r'(?:^|\n)\s*26\s+1\.\s*（1）排烟防火阀', ans_chunk)
         m27 = re.search(r'(?:^|\n)\s*27\s*1\.\s*答案', ans_chunk)
-        assert m25 and m26 and m27, '2024 主观题答案定位失败'
+        require(m25 and m26 and m27, '2024 主观题答案定位失败')
         b25 = ans_chunk[m25.start() : m26.start()]
         b26 = ans_chunk[m26.start() : m27.start()]
         b27 = ans_chunk[m27.start() :]
@@ -1221,7 +1226,7 @@ def split_2125_subjective_answers(ans_chunk: str, first_subj_no: int, year: str)
             cur = 0
             for pat in anchors:
                 m = re.search(pat, b[cur:])
-                assert m, f'2024 锚点未匹配: {pat}\n{b[cur:cur+160]}'
+                require(m, f'2024 锚点未匹配: {pat}\n{b[cur:cur+160]}')
                 pts.append(cur + m.start())
                 cur = cur + m.end()
             out_s: list[str] = []
@@ -1255,7 +1260,7 @@ def split_2125_subjective_answers(ans_chunk: str, first_subj_no: int, year: str)
         if not m:
             # 2021 兼容: 可能 `22、` 后换行才是 `【第 1 问】`
             m = re.search(rf'(?:^|\n)\s*{bno}\s*[、\.．]?\s*(?:\n\s*)?【第\s*1\s*问】', ans_chunk[cur:])
-        assert m, f'{year} 主观大题 {bno} 答案未找到'
+        require(m, f'{year} 主观大题 {bno} 答案未找到')
         big_starts.append((bno, cur + m.start()))
         cur = cur + m.end()
 
@@ -1266,7 +1271,7 @@ def split_2125_subjective_answers(ans_chunk: str, first_subj_no: int, year: str)
         sub_cur = 0
         for sno in range(1, 7):
             m = re.search(rf'【第\s*{sno}\s*\n?\s*问】', block[sub_cur:])
-            assert m, f'{year} 大题{bno} 答案缺少 【第{sno}问】\n{block[:300]}'
+            require(m, f'{year} 大题{bno} 答案缺少 【第{sno}问】\n{block[:300]}')
             q_marks.append((sub_cur + m.start(), sub_cur + m.end()))
             sub_cur = sub_cur + m.end()
         subs = []
@@ -1286,14 +1291,14 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
     q_headers = []
     for y in years_order:
         m = re.search(rf'(?:^|\n)\s*{y}年一级消防工程师《消防安全案例分析》真题及答案解析', txt)
-        assert m, f'未找到 {y} 年题干标题'
+        require(m, f'未找到 {y} 年题干标题')
         q_headers.append((y, m.start(), m.end()))
 
     # 切分 5 年答案区
     a_headers = []
     for y in years_order:
         m = re.search(rf'(?:^|\n)\s*{y}\s*年答案解析', txt)
-        assert m, f'未找到 {y} 年答案标题'
+        require(m, f'未找到 {y} 年答案标题')
         a_headers.append((y, m.start(), m.end()))
 
     year_q_blocks: dict[str, str] = {}
@@ -1349,7 +1354,7 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
         q_blk = year_q_blocks[y]
         a_blk = year_a_blocks[y]
         sec2_m = re.search(r'(?:^|\n)\s*第\s*2\s*题\s*案例题', q_blk)
-        assert sec2_m, f'{y} 缺少第 2 题（主观题）分隔'
+        require(sec2_m, f'{y} 缺少第 2 题（主观题）分隔')
         obj_q_blk = q_blk[: sec2_m.start()]
         subj_q_blk = q_blk[sec2_m.end() :]
 
@@ -1362,7 +1367,7 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
         case_positions: list[int] = []
         for cno, _, c_pat, _ in specs:
             m = re.search(c_pat, obj_q_blk)
-            assert m, f'{y} 案例{cno} 起始锚点未匹配: {c_pat}'
+            require(m, f'{y} 案例{cno} 起始锚点未匹配: {c_pat}')
             case_positions.append(m.start())
 
         for ci, (cno, qrange, _, first_q_pat) in enumerate(specs):
@@ -1370,12 +1375,12 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
             seg_e = case_positions[ci + 1] if ci + 1 < len(specs) else len(obj_q_blk)
             seg = obj_q_blk[seg_s:seg_e]
             fq_m = re.search(first_q_pat, seg)
-            assert fq_m, f'{y} 案例{cno} 首题锚点未匹配: {first_q_pat}'
+            require(fq_m, f'{y} 案例{cno} 首题锚点未匹配: {first_q_pat}')
             q_starts: list[tuple[int, int]] = [(qrange.start, fq_m.start())]
             search_cur = fq_m.end()
             for qno in list(qrange)[1:]:
                 m = re.search(rf'(?:^|\n)\s*{qno}\s*[、\.．]\s*', seg[search_cur:])
-                assert m, f'{y} 案例{cno} 未找到第 {qno} 题'
+                require(m, f'{y} 案例{cno} 未找到第 {qno} 题')
                 q_starts.append((qno, search_cur + m.start()))
                 search_cur = search_cur + m.end()
 
@@ -1425,7 +1430,7 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
         b_cur = 0
         for bno in big_nos:
             m = re.search(rf'(?:^|\n)\s*{bno}\s*[、\.．]\s*', subj_q_blk[b_cur:])
-            assert m, f'{y} 主观题干未找到大题 {bno}'
+            require(m, f'{y} 主观题干未找到大题 {bno}')
             big_pos.append(b_cur + m.start())
             b_cur = b_cur + m.end()
 
@@ -1437,13 +1442,13 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
             # 若无“根据以上材料”，从第 1 问前开始搜（避开背景中的小数）
             if not intro_m:
                 m1 = re.search(r'(?:^|\n)\s*1\s*[\.．、]\s*(?=[\u4e00-\u9fff])', seg[max(0, len(seg) // 3) :])
-                assert m1, f'{y} 主观大题 {bno} 未定位到第 1 问'
+                require(m1, f'{y} 主观大题 {bno} 未定位到第 1 问')
                 s_cur = max(0, len(seg) // 3) + m1.start()
 
             sub_pos: list[int] = []
             for sno in range(1, 7):
                 m = re.search(rf'(?:^|\n)\s*{sno}\s*[\.．、]+\s*(?=[\u4e00-\u9fff0-9A-Za-z])', seg[s_cur:])
-                assert m, f'{y} 主观大题 {bno} 未找到第 {sno} 问\n{seg[s_cur:s_cur+200]}'
+                require(m, f'{y} 主观大题 {bno} 未找到第 {sno} 问\n{seg[s_cur:s_cur+200]}')
                 sub_pos.append(s_cur + m.start())
                 s_cur = s_cur + m.end()
 
@@ -1470,7 +1475,7 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
                 sub_stems.append(clean_stem(seg[st:en]))
 
             sub_ans_list = subj_answers[bno]
-            assert len(sub_ans_list) == 6, f'{y} 大题{bno} 答案数异常: {len(sub_ans_list)}'
+            require(len(sub_ans_list) == 6, f'{y} 大题{bno} 答案数异常: {len(sub_ans_list)}')
 
             target_total = SUBJECTIVE_CASE_TARGETS[(y, cno)]
             has_official = all((y, cno, sno) in OFFICIAL_SUB_SCORES for sno in range(1, 7))
@@ -1494,7 +1499,7 @@ def parse_2021_2025(raw_text: str) -> tuple[list[dict[str, Any]], list[dict[str,
                 sub_scores = allocate_half_scores([max(1.0, math.sqrt(len(a))) for a in sub_ans_list], float(target_total))
                 score_source = 'estimated'
 
-            assert abs(sum(sub_scores) - target_total) < 1e-6
+            require(abs(sum(sub_scores) - target_total) < 1e-6)
 
             for si in range(6):
                 sno = si + 1
@@ -1786,7 +1791,7 @@ def polish_case_pack(pack: dict[str, Any]) -> dict[str, Any]:
                         '⑥原题源列“未设置消火栓按钮”【已复核不采信：依 GB 50974-2014 §11.0.19，消火栓按钮不宜直接启动消防水泵】。',
                     )
                 else:
-                    assert '已复核不采信' in _ref, f'Unexpected Q910197 ref: {_ref}'
+                    require('已复核不采信' in _ref, f'Unexpected Q910197 ref: {_ref}')
             # 按现行 GB 55037-2022 §4.2.2(3) 与 §6.4.3(8) 修订 2021 C6-S3（Q910244）并移除水印
             elif _sk == 'fire-case|2021|C6-S3':
                 _ref = (
@@ -1809,8 +1814,8 @@ def polish_case_pack(pack: dict[str, Any]) -> dict[str, Any]:
 
             if _sk in MANUAL_RUBRIC_OVERRIDES:
                 _override = MANUAL_RUBRIC_OVERRIDES[_sk]
-                assert abs(sum(sc for _, sc in _override) - _q['maxScore']) < 1e-6, (
-                    f'MANUAL_RUBRIC_OVERRIDES 总分不匹配 {_sk}: {sum(sc for _, sc in _override)} vs {_q["maxScore"]}'
+                require(abs(sum(sc for _, sc in _override) - _q['maxScore']) < 1e-6, (
+                    f'MANUAL_RUBRIC_OVERRIDES 总分不匹配 {_sk}: {sum(sc for _, sc in _override)} vs {_q["maxScore"]}')
                 )
                 _q['rubric'] = [
                     {
@@ -1959,7 +1964,7 @@ def polish_case_pack(pack: dict[str, Any]) -> dict[str, Any]:
                         '600mm≥max(4.5m×10%, 500mm)=500mm（原解析误用层高5.4m计算，开孔率20%≤25%应取吊顶下净高4.5m，结论不变）',
                     )
                 else:
-                    assert '4.5m×10%' in _exp, f'Unexpected Q910175 exp: {_exp}'
+                    require('4.5m×10%' in _exp, f'Unexpected Q910175 exp: {_exp}')
             elif _sk == 'fire-case|2022|C2-Q13':
                 _exp = _exp.replace('拉筋线松动', '钢丝拉绳松动')
 
@@ -1988,21 +1993,21 @@ def polish_case_pack(pack: dict[str, Any]) -> dict[str, Any]:
     for y in years:
         y_mats = [m for m in materials if m['year'] == y]
         y_qs = [q for q in questions if q['year'] == y]
-        assert len(y_mats) == 6, f'{y} 案例材料数 != 6: {len(y_mats)}'
-        assert len([q for q in y_qs if q['type'] == 'short_answer']) == 18, f'{y} 主观小问数 != 18'
+        require(len(y_mats) == 6, f'{y} 案例材料数 != 6: {len(y_mats)}')
+        require(len([q for q in y_qs if q['type'] == 'short_answer']) == 18, f'{y} 主观小问数 != 18')
         total_pt = sum(q.get('maxScore', 2) for q in y_qs)
-        assert abs(total_pt - 120.0) < 1e-6, f'{y} 卷面总分 != 120: {total_pt}'
+        require(abs(total_pt - 120.0) < 1e-6, f'{y} 卷面总分 != 120: {total_pt}')
 
     for q in questions:
-        assert q['stem'].strip(), f'空题干 {q["sourceKey"]}'
-        assert q['explanation'].strip(), f'空解析 {q["sourceKey"]}'
+        require(q['stem'].strip(), f'空题干 {q["sourceKey"]}')
+        require(q['explanation'].strip(), f'空解析 {q["sourceKey"]}')
         if q['type'] == 'short_answer':
-            assert q['referenceAnswer'].strip(), f'空参考答案 {q["sourceKey"]}'
+            require(q['referenceAnswer'].strip(), f'空参考答案 {q["sourceKey"]}')
             r_sum = sum(r['score'] for r in q['rubric'])
-            assert abs(r_sum - q['maxScore']) < 1e-6, f'rubric 总分不匹配 {q["sourceKey"]}: {r_sum} vs {q["maxScore"]}'
+            require(abs(r_sum - q['maxScore']) < 1e-6, f'rubric 总分不匹配 {q["sourceKey"]}: {r_sum} vs {q["maxScore"]}')
             for r in q['rubric']:
-                assert r['text'].strip() and r['score'] > 0 and abs(r['score'] * 2 - round(r['score'] * 2)) < 1e-6
-                assert r.get('keywords') and len(r['keywords']) > 0, f'空 keywords: {q["sourceKey"]} {r["id"]}'
+                require(r['text'].strip() and r['score'] > 0 and abs(r['score'] * 2 - round(r['score'] * 2)) < 1e-6)
+                require(r.get('keywords') and len(r['keywords']) > 0, f'空 keywords: {q["sourceKey"]} {r["id"]}')
 
     return pack
 
@@ -2035,6 +2040,12 @@ def main() -> int:
         in_path = args.polish_existing
         if not in_path.is_file():
             print(f'[ERROR] 未找到待精修文件: {in_path}', file=sys.stderr)
+            return 1
+        if not args.force:
+            print(
+                f'[ERROR] --polish-existing 会原地覆写 {in_path}，请先备份并显式传入 --force 确认。',
+                file=sys.stderr,
+            )
             return 1
         pack = json.loads(in_path.read_text(encoding='utf-8'))
         polish_case_pack(pack)
@@ -2084,7 +2095,7 @@ def main() -> int:
     img_dst_dir.mkdir(parents=True, exist_ok=True)
     for case_id, (src_name, dst_name, _) in VERIFIED_IMAGES.items():
         src_p = img_src_dir / src_name
-        assert src_p.is_file(), f'缺少图片源文件: {src_p} ({case_id})'
+        require(src_p.is_file(), f'缺少图片源文件: {src_p} ({case_id})')
         dst_p = img_dst_dir / dst_name
         if dst_name.endswith('.webp'):
             from PIL import Image, ImageOps

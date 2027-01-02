@@ -160,7 +160,20 @@ export function isSafeObjectKey(key: string): boolean {
   return Boolean(key) && !FORBIDDEN_OBJECT_KEYS.has(key)
 }
 
-export function getOwn<T>(rec: Record<string, T> | undefined | null, key: string): T | undefined {
+const RESERVED_SUBJECT_NAMES = new Set([...Object.getOwnPropertyNames(Object.prototype), ...FORBIDDEN_OBJECT_KEYS])
+
+/** Subject codes index plain pack maps; reject paths and Object.prototype method names. */
+export function isSafeSubjectCode(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 64 &&
+    /^[A-Za-z0-9_-]+$/.test(value) &&
+    !RESERVED_SUBJECT_NAMES.has(value)
+  )
+}
+
+export function getOwn<T>(rec: Readonly<Record<string, T>> | undefined | null, key: string): T | undefined {
   if (!rec || !isSafeObjectKey(key)) return undefined
   return Object.prototype.hasOwnProperty.call(rec, key) ? rec[key] : undefined
 }

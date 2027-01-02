@@ -17,6 +17,7 @@ export interface AssistantResponseUsage {
 export interface AssistantResponseMeta {
   citations?: AiCitation[]
   serverToolCalls?: unknown[]
+  serverToolCallsOmitted?: boolean
   webSearchUsed?: boolean
   usage?: AssistantResponseUsage
 }

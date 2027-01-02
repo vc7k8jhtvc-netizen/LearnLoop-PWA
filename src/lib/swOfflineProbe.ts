@@ -1,8 +1,8 @@
 import { dataCacheName, isShellCacheName } from './cacheNames'
-import { selectVisibleSubjects } from './examFocus'
+import { selectVisibleSubjects, type HiddenSubjectCodes } from './examFocus'
 import { getManifestDataStamp, loadManifest } from './packLoader'
 
-export async function hasOfflineData(): Promise<boolean> {
+export async function hasOfflineData(hiddenSubjectCodes?: HiddenSubjectCodes): Promise<boolean> {
   if (typeof caches === 'undefined' || typeof document === 'undefined') return false
   try {
     const manifest = await loadManifest()
@@ -20,7 +20,7 @@ export async function hasOfflineData(): Promise<boolean> {
     const cache = await caches.open(cacheName)
     const paths = [
       'data/manifest.json',
-      ...selectVisibleSubjects(manifest.subjects).flatMap(({ file, lectureFile }) =>
+      ...selectVisibleSubjects(manifest.subjects, hiddenSubjectCodes).flatMap(({ file, lectureFile }) =>
         lectureFile ? [file, lectureFile] : [file],
       ),
     ]

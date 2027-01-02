@@ -1,4 +1,4 @@
-import { MAX_OTHER_ANSWERS } from '../../lib/progressSanitize'
+import { MAX_OTHER_ANSWERS, getOwn } from '../../lib/progressSanitize'
 import { MAX_TEXT_ANSWER_LEN } from '../../lib/sanitize/validateRuns'
 import {
   extractCurrentRunNote,
@@ -61,7 +61,7 @@ export function applyDraftPatch(
     if (settledTarget && patch.note !== undefined) {
       const settledItem = settledTarget.items.find((item) => item.questionId === questionId)
       if (!settledItem) return prev
-      const pack = packs[settledTarget.subjectCode]
+      const pack = getOwn(packs, settledTarget.subjectCode)
       const q = pack?.questions.find((item) => item.id === questionId)
       // The settled item always carries the authoritative canonical id; never fall
       // back to the per-run questionId when the pack is missing or outdated.
@@ -170,7 +170,7 @@ export function applyDraftPatch(
   const nextNotes = { ...prev.questionNotes }
   let editedAt = Math.max(now, draftUpdatedAt)
   if (effectiveNoteChanged) {
-    const pack = packs[existingRun.subjectCode]
+    const pack = getOwn(packs, existingRun.subjectCode)
     const q = pack?.questions.find((item) => item.id === questionId)
     const cid = q?.canonicalId ?? questionId
     editedAt = Math.max(

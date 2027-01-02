@@ -255,6 +255,7 @@ export function AiAssistantModal({
           [targetMode]: {
             ...(res.citations ? { citations: res.citations } : {}),
             ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
+            ...(res.serverToolCallsOmitted ? { serverToolCallsOmitted: true } : {}),
             webSearchUsed: Boolean(res.webSearchUsed),
             ...(res.usage ? { usage: res.usage } : {}),
           },
@@ -314,6 +315,7 @@ export function AiAssistantModal({
             initialImageParts: initialPrompt.imageParts,
             initialAnswer,
             initialServerToolCalls: initialMeta[targetMode]?.serverToolCalls,
+            initialServerToolCallsOmitted: initialMeta[targetMode]?.serverToolCallsOmitted,
             history,
             question,
           }),
@@ -333,6 +335,7 @@ export function AiAssistantModal({
             content: res.text,
             ...(res.citations ? { citations: res.citations } : {}),
             ...(res.serverToolCalls ? { serverToolCalls: res.serverToolCalls } : {}),
+            ...(res.serverToolCallsOmitted ? { serverToolCallsOmitted: true } : {}),
             webSearchUsed: Boolean(res.webSearchUsed),
             ...(res.usage ? { usage: res.usage } : {}),
           },

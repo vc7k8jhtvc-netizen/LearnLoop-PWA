@@ -5,7 +5,6 @@ import {
   parseEnvelopeFromString,
   rememberKnownMirror,
   resetKnownMirrorCache,
-  sanitizeProgressSnapshot,
 } from './storageProgressMerge'
 
 export { sanitizeProgressSnapshot } from './storageProgressMerge'
@@ -22,6 +21,8 @@ import {
   writeLocalStorageString,
 } from './idbClient'
 import { mergeProgressWithTombstoneProtection } from './merge/tombstoneProtection'
+import { createProgressDropQuarantineSource, quarantineDroppedProgressRuns } from './progressDropQuarantine'
+import { countDroppedSanitizeEntries, sanitizeProgressWithReport } from './progressSanitize'
 import {
   PROGRESS_KEY,
   PROGRESS_LOCAL_KEY,
@@ -260,7 +261,20 @@ async function flushWriteQueue(): Promise<void> {
               getResetGeneration(existingLocal.resetGeneration) === latest.generation &&
               (existingLocal.mirrorWriteId || !hasApplied || existingLocal.revision > baseAppliedRev)
             ) {
-              const existingLocalProgress = sanitizeProgressSnapshot(existingLocal.data)
+              let existingLocalProgress = null
+              try {
+                const report = sanitizeProgressWithReport(existingLocal.data)
+                if (countDroppedSanitizeEntries(report) > 0) {
+                  await quarantineDroppedProgressRuns([
+                    createProgressDropQuarantineSource('本地镜像', existingLocal.data, report),
+                  ]).catch(() => {})
+                }
+                existingLocalProgress = report.progress
+              } catch {
+                await quarantineDroppedProgressRuns([
+                  createProgressDropQuarantineSource('本地镜像', existingLocal.data, null),
+                ]).catch(() => {})
+              }
               if (existingLocalProgress) {
                 effectiveValue = mergeProgressWithTombstoneProtection(
                   existingLocalProgress,

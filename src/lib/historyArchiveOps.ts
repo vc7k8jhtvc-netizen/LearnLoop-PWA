@@ -6,6 +6,7 @@ import { getOwn, hasSubjectiveProgressData, isSafeObjectKey } from './progressSa
 export interface RestoreHistoryArchiveResult {
   progress: SyncableProgress
   restoredRunIds: string[]
+  restoredNoteCount: number
   restoredCount: number
   restoredAt: number
 }
@@ -93,17 +94,38 @@ export function restoreHistoryArchive(
   }
 
   const restoredRunIds = [...revivedIds, ...liveMergeIds].sort()
-  if (restoredRunIds.length === 0) {
+  const clonedArchived = cloneProgress(archived)
+  const restoredNotes: Record<string, QuestionNoteRecord> = {}
+  for (const key of Object.keys(clonedArchived.questionNotes || {}).filter(isSafeObjectKey)) {
+    const source = getOwn(clonedArchived.questionNotes, key)
+    if (!source || !source.text.trim()) continue
+    const existing = getOwn(current.questionNotes, key)
+    if (!existing) {
+      restoredNotes[key] = { ...source }
+    } else if (!existing.text.trim()) {
+      // The note was cleared after the archive was exported: lift the archived
+      // note just above the current clearing tombstone so LWW restores it.
+      restoredNotes[key] = {
+        ...source,
+        updatedAt: Math.max(source.updatedAt, existing.updatedAt + 1),
+      }
+    } else if (source.updatedAt > existing.updatedAt) {
+      // Keep a newer non-empty local note untouched; only older archived notes lose.
+      restoredNotes[key] = { ...source }
+    }
+  }
+  const restoredNoteCount = Object.keys(restoredNotes).length
+  if (restoredRunIds.length === 0 && restoredNoteCount === 0) {
     return {
       progress: current,
       restoredRunIds: [],
+      restoredNoteCount: 0,
       restoredCount: 0,
       restoredAt: 0,
     }
   }
 
   const effectiveNow = Math.max(1, Math.floor(Number.isFinite(now) ? now : Date.now()))
-  const clonedArchived = cloneProgress(archived)
   const restorationMarkers: Record<string, number> = {}
   const settledToRestore: Record<string, SettledRun> = {}
   for (const runId of revivedIds) {
@@ -134,28 +156,13 @@ export function restoreHistoryArchive(
     const currentRestoredAt = getOwn(current.restoredRunIds, runId) ?? 0
     if (currentRestoredAt > 0) restorationMarkers[runId] = currentRestoredAt
   }
-  const restoredNotes: Record<string, QuestionNoteRecord> = {}
-  for (const key of Object.keys(clonedArchived.questionNotes || {}).filter(isSafeObjectKey)) {
-    const source = getOwn(clonedArchived.questionNotes, key)
-    if (!source || !source.text.trim()) continue
-    const existing = getOwn(current.questionNotes, key)
-    if (!existing) {
-      restoredNotes[key] = { ...source }
-    } else if (!existing.text.trim()) {
-      // The note was cleared after the archive was exported: lift the archived
-      // note just above the current clearing tombstone so LWW restores it.
-      restoredNotes[key] = {
-        ...source,
-        updatedAt: Math.max(source.updatedAt, existing.updatedAt + 1),
-      }
-    } else if (source.updatedAt > existing.updatedAt) {
-      // Keep a newer non-empty local note untouched; only older archived notes lose.
-      restoredNotes[key] = { ...source }
-    }
-  }
   const restorationSnapshot: SyncableProgress = {
     schemaVersion: hasSubjectiveProgressData({}, settledToRestore) ? 2 : 1,
-    updatedAt: Math.max(clonedArchived.updatedAt || 0, ...Object.values(restorationMarkers)),
+    updatedAt: Math.max(
+      clonedArchived.updatedAt || 0,
+      ...Object.values(restorationMarkers),
+      ...Object.values(restoredNotes).map((note) => note.updatedAt),
+    ),
     activeRuns: {},
     settledRuns: settledToRestore,
     deletedRunIds: {},
@@ -167,7 +174,8 @@ export function restoreHistoryArchive(
   return {
     progress: merged,
     restoredRunIds,
-    restoredCount: restoredRunIds.length,
+    restoredNoteCount,
+    restoredCount: restoredRunIds.length + restoredNoteCount,
     restoredAt: effectiveNow,
   }
 }

@@ -100,6 +100,20 @@ describe('AI settings draft persistence', () => {
     }
   })
 
+  it('disables the citations toggle before an API key is configured so no unsavable dirty state forms', async () => {
+    const dom = installMiniDom()
+    try {
+      renderComponent(h(AiAssistantSettingsCard, { onNotify: vi.fn() }), dom.container)
+      await flushAllMicrotasks()
+      const checkbox = dom.container.querySelector('#ai-show-citations') as unknown as HTMLInputElement
+      expect(checkbox.disabled).toBe(true)
+      expect(dom.container.textContent).toContain('配置并保存 API Key 后可修改此偏好')
+      expect(dom.container.textContent).not.toContain('有未保存更改')
+    } finally {
+      dom.teardown()
+    }
+  })
+
   it('never writes back a cleared API key or overwrites a rotated key when toggling citations (issue #42 P2-8)', async () => {
     await saveAiConfig({ ...VALID_CONFIG, showCitations: true })
     const dom = installMiniDom()

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import type { Plugin } from 'vite'
-import { isSafeRelativeDataPath } from '../src/lib/dataContract.mjs'
+import { isSafePackDataPath } from '../src/lib/dataContract.mjs'
 import { APP_CACHE_PREFIX } from '../src/lib/cacheNames.ts'
 import { selectVisibleSubjects } from '../src/lib/examFocus.ts'
 import { shouldAutoPrecacheBulkAssets } from '../src/lib/networkPolicy.ts'
@@ -23,7 +23,7 @@ export function collectManifestDataAssets(rootDir: string): string[] {
   const resolvedRoot = path.resolve(rootDir)
   const files = new Set<string>()
   const addSafeAsset = (rawFile: string, label: string) => {
-    if (!isSafeRelativeDataPath(rawFile)) {
+    if (!isSafePackDataPath(rawFile)) {
       throw new Error(`Unsafe manifest ${label} path: ${rawFile}`)
     }
     const cleanRel = rawFile.replace(/^\.\//, '')
@@ -33,6 +33,9 @@ export function collectManifestDataAssets(rootDir: string): string[] {
     }
     if (!fs.existsSync(resolved)) {
       throw new Error(`Manifest referenced ${label} missing: ${resolved}`)
+    }
+    if (fs.lstatSync(resolved).isSymbolicLink()) {
+      throw new Error(`Manifest referenced ${label} must not be a symbolic link: ${rawFile}`)
     }
     files.add(`./${cleanRel}`)
   }
@@ -99,7 +102,7 @@ export function minifyDistDataFiles(distDir: string): void {
   }
 
   const minifyAsset = (rawFile: string, label: string): string => {
-    if (!isSafeRelativeDataPath(rawFile)) {
+    if (!isSafePackDataPath(rawFile)) {
       throw new Error(`Unsafe manifest ${label} path: ${rawFile}`)
     }
     const cleanRel = rawFile.replace(/^\.\//, '')
@@ -109,6 +112,9 @@ export function minifyDistDataFiles(distDir: string): void {
     }
     if (!fs.existsSync(resolved)) {
       throw new Error(`Manifest referenced ${label} missing: ${resolved}`)
+    }
+    if (fs.lstatSync(resolved).isSymbolicLink()) {
+      throw new Error(`Manifest referenced ${label} must not be a symbolic link: ${rawFile}`)
     }
     const parsed = JSON.parse(fs.readFileSync(resolved, 'utf-8')) as {
       lectures?: Array<{

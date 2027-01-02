@@ -85,6 +85,21 @@ function clearSyncFormDraft(): void {
   }
 }
 
+function isSyncFormDirty(form: SyncConfigForm, settings: LocalSettings): boolean {
+  const base = pickSyncForm(settings)
+  return (
+    form.githubOwner !== base.githubOwner ||
+    form.githubRepo !== base.githubRepo ||
+    form.githubBranch !== base.githubBranch ||
+    form.githubPath !== base.githubPath ||
+    form.autoSyncOnSubmit !== base.autoSyncOnSubmit
+  )
+}
+
+function isCredFormDirty(form: SyncCredentials, saved: SyncCredentials): boolean {
+  return form.githubToken !== saved.githubToken || form.syncPassphrase !== saved.syncPassphrase
+}
+
 function resolveInitialSyncForm(settings: LocalSettings): { form: SyncConfigForm; dirty: boolean } {
   const base = pickSyncForm(settings)
   const draft = readSyncFormDraft()
@@ -187,6 +202,23 @@ export function CloudSyncSettingsCard({
       setCredForm(syncCredentials)
     }
   }, [syncCredentials])
+
+  // Keep dirty indicators truthful when the user edits a field back to its saved value.
+  useEffect(() => {
+    const nextDirty = isSyncFormDirty(syncForm, settings)
+    if (syncDirtyRef.current !== nextDirty) {
+      syncDirtyRef.current = nextDirty
+      setSyncDirty(nextDirty)
+    }
+  }, [syncForm, settings])
+
+  useEffect(() => {
+    const nextDirty = isCredFormDirty(credForm, syncCredentials)
+    if (credDirtyRef.current !== nextDirty) {
+      credDirtyRef.current = nextDirty
+      setCredDirty(nextDirty)
+    }
+  }, [credForm, syncCredentials])
 
   const syncTargetValid = Boolean(buildSyncTargetBinding(settings))
   const syncUnlocked =

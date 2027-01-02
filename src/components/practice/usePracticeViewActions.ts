@@ -83,6 +83,7 @@ export interface UsePracticeViewActionsParams {
   setAiAssistantMounted: (mounted: boolean) => void
   setAiAssistantState: (state: { open: boolean; mode: AiAssistantMode; triggerEl: HTMLElement | null }) => void
   setQuestionTransitionDir: (dir: 'next' | 'prev' | null) => void
+  onResetGridFilter?: () => void
 }
 
 export function usePracticeViewActions({
@@ -139,6 +140,7 @@ export function usePracticeViewActions({
   setAiAssistantMounted,
   setAiAssistantState,
   setQuestionTransitionDir,
+  onResetGridFilter,
 }: UsePracticeViewActionsParams) {
   const summaryEditTimerRef = useRef<number | null>(null)
   const aiSessionCacheRef = useRef(new Map<string, AiAssistantSessionSnapshot>())
@@ -305,6 +307,7 @@ export function usePracticeViewActions({
   function handleSwitchRunMode(mode: 'exam' | 'study') {
     if (!canSwitchRunMode || !activeRun || activeRun.mode === mode) return
     cancelAutoAdvance()
+    onResetGridFilter?.()
     onChangeRunMode(activeRun.id, mode)
     onNotify(mode === 'study' ? '已切换为「逐题看」模式' : '已切换为「模考」模式', 'info')
   }

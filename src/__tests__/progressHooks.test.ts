@@ -1835,6 +1835,93 @@ describe('Progress action hooks with MiniDOM', () => {
     settled.unmount()
   })
 
+  it('reports partial AI Grade backfill when some items fail strict binding', () => {
+    const pack = makeSampleSubjectPack()
+    const baseQuestion = pack.questions[2]
+    pack.questions = [
+      ...pack.questions,
+      {
+        ...baseQuestion,
+        id: 5,
+        canonicalId: 5,
+        sourceKey: '2025-5',
+        questionNo: 5,
+        sourceLabel: '2025年·第5题',
+      },
+    ]
+    const runId = 'partial-ai-binding'
+    const progress: SyncableProgress = {
+      ...createEmptyProgress(),
+      schemaVersion: 2,
+      activeRuns: {
+        [runId]: {
+          id: runId,
+          subjectCode: pack.subject.code,
+          title: '部分绑定回填',
+          subtitle: '共 2 题',
+          scopeKind: 'kp',
+          mode: 'study',
+          questionIds: [3, 5],
+          currentIndex: 0,
+          drafts: {
+            3: {
+              selected: [],
+              excluded: [],
+              note: '',
+              textAnswer: '作答3',
+              textAnswerUpdatedAt: 100,
+              updatedAt: 100,
+            },
+            5: {
+              selected: [],
+              excluded: [],
+              note: '',
+              textAnswer: '作答5',
+              textAnswerUpdatedAt: 100,
+              updatedAt: 100,
+            },
+          },
+          createdAt: 10,
+          updatedAt: 100,
+        },
+      },
+    }
+    const { result, progressRef, notify, unmount } = renderComposedActions(dom, pack, progress)
+    result.current.handleApplyAiGrades(
+      runId,
+      [
+        {
+          questionId: 3,
+          runId,
+          answerDigest: computeAnswerDigest('作答3'),
+          sourceLabel: '2025年·第3题',
+          maxScore: 4,
+          rubricScores: { r1: 1, r2: 1 },
+          computedScore: 4,
+          warnings: [],
+        },
+        {
+          questionId: 5,
+          runId,
+          answerDigest: computeAnswerDigest('过期作答'),
+          sourceLabel: '2025年·第5题',
+          maxScore: 4,
+          rubricScores: { r1: 0, r2: 0 },
+          computedScore: 0,
+          warnings: [],
+        },
+      ],
+      false,
+    )
+    expect(progressRef.current.activeRuns[runId].drafts[3].gradingStatus).toBe('ai_assisted')
+    expect(progressRef.current.activeRuns[runId].drafts[5].gradingStatus).toBeUndefined()
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/已成功回填 1 道.*已跳过 1 道轮次或作答摘要不匹配/),
+      'success',
+    )
+    unmount()
+  })
+
   it('skips AI grade backfill when the captured grading version changed, while keeping explicit unchanged overrides', () => {
     const pack = makeSampleSubjectPack()
     const runId = 'ai-version-settled'

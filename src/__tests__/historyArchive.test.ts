@@ -377,6 +377,26 @@ describe('historyArchive retention & size health', () => {
     expect(preserved.progress.questionNotes['903662']?.updatedAt).toBe(5000)
   })
 
+  it('restores cleared archive notes even when every archived run is already live and unchanged', () => {
+    const archived = createEmptyProgress()
+    archived.updatedAt = 2000
+    archived.settledRuns.r_live_note = makeSettledRun('r_live_note', 1000)
+    archived.questionNotes['903662'] = { canonicalId: 903662, text: '归档笔记', updatedAt: 1000 }
+
+    const current = createEmptyProgress()
+    current.updatedAt = 5000
+    current.settledRuns.r_live_note = makeSettledRun('r_live_note', 1000)
+    current.questionNotes['903662'] = { canonicalId: 903662, text: '', updatedAt: 4500 }
+
+    const restored = restoreHistoryArchive(current, archived, 6000)
+    expect(restored.restoredRunIds).toEqual([])
+    expect(restored.restoredNoteCount).toBe(1)
+    expect(restored.restoredCount).toBe(1)
+    expect(restored.progress.questionNotes['903662']?.text).toBe('归档笔记')
+    expect(restored.progress.questionNotes['903662']?.updatedAt).toBeGreaterThan(4500)
+    expect(restored.progress.settledRuns.r_live_note).toEqual(current.settledRuns.r_live_note)
+  })
+
   it('imports missing archive runs without minting restoration markers on a clean device', () => {
     const source = createEmptyProgress()
     source.updatedAt = 2000
